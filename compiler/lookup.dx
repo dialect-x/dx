@@ -7,6 +7,7 @@
 (import module)
 (import signature)
 (import source)
+(import std/line-index)
 (import std/map)
 (import std/option)
 (import std/path)
@@ -197,6 +198,17 @@
         ((Some data) (json/quote (try/result (source/digest data)))))
         (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+(fn/private component-imports [(core build/Component)] text/T
+  (let rows (array/map (get core hosts) (lambda [host]
+    (let/* [
+      (item (get host definition))
+      (file (get item source))
+      (point (line-index/position (source/lines file) (get (get item token) start)))]
+      (text/format "{\"module\":" (json/quote (get host module)) ",\"name\":" (json/quote (get host name))
+        ",\"path\":" (json/quote (get file path)) ",\"line\":" (get point line) ",\"column\":" (get point column)
+        ",\"retained\":" (if (get host retained) "true" "false") "}"))))
+    (text/format "[" (text/join rows ",") "]")))
 
 ; Loose checks, commands and modules bind the compiler and every file read to the cache record.
 (struct/private InputProof [(entry text/T) (root text/T) (repo text/T) (compiler text/T)])
@@ -442,7 +454,14 @@
           (mapping (line-map/create))
           (bytes (try/result (build/command input index (variant _ Some mapping))))]
           (variant _ Ok (variant _ Mapping bytes mapping))))
-      ((:or (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs))
+      ((ComponentInputs)
+        (let/* [
+          (core (try/result (build/component input index)))
+          (inputs (try/result (source-inputs original files)))]
+          (variant _ Ok (variant _ Lines (array/literal text/T
+            (text/format "{\"wasm\":\"" (base64/encode (get core bytes)) "\",\"inputs\":" inputs
+              ",\"hosts\":" (component-imports core) "}"))))))
+      ((:or (BuildInputs) (EmitInputs) (ModuleInputs))
         (let/* [
           (hosts ((vector/create text/T)))
           (bytes (try/result (match query
@@ -450,7 +469,6 @@
               ((Some _) (build/command input index :hosts hosts))
               ((None) (build/command input index))))
             ((EmitInputs) (build/selected input index start names))
-            ((ComponentInputs) (build/plain input index :component true))
             (_ (build/plain input index)))))]
           (variant _ Ok (match proof
             ((Some stamp)

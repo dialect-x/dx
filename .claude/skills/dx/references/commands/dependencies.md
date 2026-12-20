@@ -4,7 +4,7 @@
 
 Run `./dx deps [--json] [DIR]` to inspect the [local libraries](../language/namespaces.md#local-libraries) declared by `DIR/dx.lib`.
 The directory defaults to the caller's current directory.
-For editable libraries this command reads manifests only.
+Without `--target`, this command reads only manifests for editable libraries.
 It also verifies any [pinned snapshots](#fetching-pinned-git-libraries) against the project lockfile.
 It includes unused dependencies and does not require an entry program or check that exposed source files exist.
 Use `./dx check FILE` to check a program.
@@ -74,6 +74,29 @@ For example, list every dependency edge with jq.
 ```
 
 A missing manifest, a dependency cycle or a name conflict fails with a diagnostic on standard error and no graph on standard output.
+
+## Component host functions
+
+Use `dx deps --target NAME [DIR]` to inspect a [named component](targets.md#named-components).
+This form compiles the sources and validates the WIT world with wasm-tools.
+It writes a report without publishing any Wasm.
+
+```sh
+./dx deps --workspace . --target widget app/viewport
+./dx deps --workspace . --json --target widget app/viewport
+```
+
+The JSON object has a `target`, a versioned `world`, an `entry` and an `imports` array.
+Paths in this report are relative to the granted workspace.
+Each record identifies the core import by `module` and `name` and its dX declaration by `path`, `line` and `column`.
+Lines and Unicode scalar columns start at one and point to the local binding name.
+The viewport example reports `width` from `dx:viewport/metrics@0.1.0`.
+
+Select records with `retained` set to `true` to see which functions need a host.
+Other records describe declarations in loaded source files that the core module omitted.
+A pure component can have an empty list.
+This report covers function imports, including `$root` functions and imports in dependencies.
+It does not enumerate type declarations or grant permissions.
 
 ## Fetching pinned Git libraries
 

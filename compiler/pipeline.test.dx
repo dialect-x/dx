@@ -134,8 +134,11 @@
     (graph (get prepared graph))
     (index (get prepared index))]
     (and
-      (match (build/plain graph index :component true)
-        ((Ok bytes)
+      (match (build/component graph index)
+        ((Ok {bytes bytes hosts (:array
+          {module "dx:demo/debug@0.1.0" name "trace" retained false}
+          {module "$root" name "first" retained true}
+          {module "$root" name "second" retained true})})
           (match (wasm/imports bytes)
             ((Ok (Link {name "first"} (Link {name "second"} (Empty)))) true)
             (_ false)))
@@ -1691,8 +1694,8 @@
   (let/* [
     (prepared (editor (text/format "(fn/private signal [(b bool/T)] unit/T ())\n"
       "(export/values \"signal\" signal) (export/values \"notify\" signal)")))
-    (core (match (build/plain (get prepared graph) (get prepared index) :component true)
-      ((Ok bytes) bytes) (_ (trap))))]
+    (core (match (build/component (get prepared graph) (get prepared index))
+      ((Ok {bytes bytes hosts (:array)}) bytes) (_ (trap))))]
     (and
       (match (wasm/type-section (output prepared false))
         ((Ok {groups (:array {explicit true count 2})}) true)

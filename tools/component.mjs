@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {componentSnapshot, definitionPath, sourceDiagnostic, sourceLayout} from './standalone.mjs'
 
-const [compiler, workspace, entry, output, artifact, world, directory, ...dependencies] = process.argv.slice(2)
+const [compiler, workspace, entry, output, artifact, target, world, directory, ...dependencies] = process.argv.slice(2)
 
 function tool(args, input) {
   return execFileSync('wasm-tools', args, {input, stdio: 'pipe', maxBuffer: 256 * 1024 * 1024})
@@ -72,11 +72,22 @@ try {
     }
     checkRoot(work)
   }
-  const {bytes: core, inputs} = componentSnapshot(compiler, entry, layout)
+  const {bytes: core, inputs, hosts} = componentSnapshot(compiler, entry, layout)
   const embedded = tool(['component', 'embed', '--world', world, work, '-'], core)
   const bytes = tool(['component', 'new', '-'], embedded)
   tool(['validate', '-'], bytes)
-  if (output) {
+  if (artifact === 'deps-json' || artifact === 'deps') {
+    if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
+    if (artifact === 'deps-json') {
+      console.log(JSON.stringify({target, world, entry: layout.file, imports: hosts}))
+    } else {
+      const quote = JSON.stringify
+      const rows = hosts.map(({module, name, path, line, column, retained}) =>
+        '\n  (import ' + quote(module) + ' ' + quote(name) + ' (source ' + quote(path) + ' ' + line + ' ' + column +
+        ') (retained ' + retained + '))')
+      console.log('(component ' + quote(target) + ' (world ' + quote(world) + ') (entry ' + quote(layout.file) + ')' + rows.join('') + ')')
+    }
+  } else if (output) {
     for (const [path, digest] of inputs) {
       if (digest !== null) files.push(definitionPath(path, layout))
     }

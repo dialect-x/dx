@@ -33,10 +33,10 @@ function load(path, key, entry, layout, locate) {
   try {
     const artifact = readArtifact(path)
     if (!artifact || artifact.metadata.key !== key) return
-    const {inputs} = artifact.metadata
+    const {inputs, hosts} = artifact.metadata
     // Wasmtime must be able to open the standard directory even for a project without standard imports.
     if (statSync(layout.standard).isDirectory() && current(inputs, entry, layout.library, locate)) {
-      return {bytes: artifact.bytes, inputs}
+      return {bytes: artifact.bytes, inputs, hosts}
     }
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
@@ -70,11 +70,11 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   function accept(report) {
     // An older seed can check the file without supplying a reusable snapshot.
     if (query === 'check' && report === undefined) return
-    const {inputs, wasm, diagnostic} = JSON.parse(report)
+    const {inputs, wasm, diagnostic, hosts} = JSON.parse(report)
     if (diagnostic !== undefined) throw new Error(diagnostic)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
-    publish(base + slots[0], encodeArtifact({key, inputs}, bytes))
-    return {bytes, inputs, compilerHash}
+    publish(base + slots[0], encodeArtifact({key, inputs, hosts}, bytes))
+    return {bytes, inputs, compilerHash, hosts}
   }
   if (!compile) return {accept}
   const {seed, close, fail} = stageCompiler(compiler, binary)

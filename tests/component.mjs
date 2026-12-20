@@ -70,6 +70,9 @@ world probe {
   assert.deepEqual(readFileSync(output), pure)
   const core = join(cwd, 'flag.core.wasm')
   run('build', '--module', '--target', 'flag')
+  assert.deepEqual(JSON.parse(run('deps', '--json', '--target', 'flag')).imports, [
+    {module: 'dx:viewport/metrics@0.1.0', name: 'width', path: 'logic.dx', line: 1, column: 12, retained: false},
+  ])
   const trimmed = readFileSync(core)
   const module = new WebAssembly.Module(trimmed)
   assert.deepEqual(WebAssembly.Module.imports(module), [])
@@ -107,6 +110,55 @@ world probe {
   const guest = new WebAssembly.Instance(adapted, {$root: {source: x => 1 - x}})
   assert.equal(guest.exports.answer(1), 0)
   assert.equal(guest.exports.answer(0), 1)
+}
+
+// The same import name can occur in distinct declarations, even inside a dependency of a dependency.
+function requirements() {
+  const root = join(dir, 'local providers')
+  const app = join(root, 'app')
+  const layout = join(root, 'layout')
+  const metrics = join(root, 'metrics')
+  for (const path of [app, layout, metrics]) mkdirSync(path, {recursive: true})
+  const put = (base, file, value) => writeFileSync(join(base, file), value, {flag: 'wx'})
+  put(app, 'dx.lib', `(library "app"
+    (depend layout (path "../layout"))
+    (target widget (component "widget.dx") (world "dx:viewport/widget@0.1.0" (path ".")))
+    (target tool (command "main.dx")))`)
+  put(app, 'widget.dx', '(import layout/place) (fn center [(size i32/T)] i32/T (place/center size))')
+  put(app, 'main.dx', '(fn main [] unit/T ())')
+  put(app, 'widget.wit', readFileSync('wit/viewport/0.1.0/widget.wit'))
+  put(layout, 'dx.lib', '(library "layout" (expose place) (depend metrics (path "../metrics")))')
+  put(layout, 'place.dx', '(import metrics/screen) (fn center [(size i32/T)] i32/T (- (screen/width) size))')
+  put(metrics, 'dx.lib', '(library "metrics" (expose screen))')
+  const module = 'dx:viewport/metrics@0.1.0'
+  const source = `(import/fn left "${module}" "width" [] i32/T)
+(import/fn right "${module}" "width" [] i32/T)
+(fn width [] i32/T (right))`
+  put(metrics, 'screen.dx', source)
+  const dx = resolve('dx')
+  const args = ['deps', '--workspace', root]
+  const flags = ['--target', 'widget', app]
+  const report = () => JSON.parse(execFileSync(dx, [...args, '--json', ...flags]))
+  const row = {module, name: 'width', path: 'metrics/screen.dx', column: 12}
+  assert.deepEqual(report(), {
+    target: 'widget', world: 'dx:viewport/widget@0.1.0', entry: 'app/widget.dx',
+    imports: [{...row, line: 1, retained: false}, {...row, line: 2, retained: true}],
+  })
+  assert.equal(execFileSync(dx, [...args, ...flags], {encoding: 'utf8'}),
+    `(component "widget" (world "dx:viewport/widget@0.1.0") (entry "app/widget.dx")
+  (import "${module}" "width" (source "metrics/screen.dx" 1 12) (retained false))
+  (import "${module}" "width" (source "metrics/screen.dx" 2 12) (retained true)))
+`)
+  writeFileSync(join(metrics, 'screen.dx'), source.replace('(right)', '(left)'))
+  const retained = report().imports.filter(x => x.retained)
+  assert.deepEqual(retained, [{...row, line: 1, retained: true}])
+  execFileSync(dx, ['build', '--workspace', root, '--module', '--target', 'widget'], {cwd: app})
+  const core = new WebAssembly.Module(readFileSync(join(app, 'widget.core.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(core), retained.map(({module, name}) => ({module, name, kind: 'function'})))
+  const invalid = spawnSync(dx, [...args, '--target', 'tool', app], {encoding: 'utf8'})
+  assert.equal(invalid.status, 2)
+  assert.match(invalid.stderr, /expects a component target/)
+  assert.equal(invalid.stdout, '')
 }
 
 function targets() {
@@ -153,6 +205,8 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
   writeFileSync(contract, definition, {flag: 'wx'})
   assert.match(run(1, 'check', '--target', 'motion'), /outside the granted workspace/)
   run(0, 'check', ...flags)
+  assert.deepEqual(JSON.parse(hit(0, 'deps', '--workspace', '..', '--json', '--target', 'motion')),
+    {target: 'motion', world, entry: 'app/motion.dx', imports: []})
   assert.equal(existsSync(output), false)
   hit(0, 'build', ...flags)
   const good = readFileSync(component)
@@ -169,7 +223,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
     rmSync(alias)
   }
   writeFileSync(contract, definition.replace('ticks: s32', 'ticks: s64'))
-  for (const mode of ['check', 'build']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
+  for (const mode of ['check', 'build', 'deps']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
   assert.deepEqual(readFileSync(output), good)
   writeFileSync(contract, definition)
   writeFileSync(source, '(fn position [] i32/T 0)')
@@ -217,7 +271,7 @@ PATH=$DX_ORIGINAL_PATH exec wasmtime "$@"
 
   // Revalidate every WIT input on a core cache hit and preserve the working component.
   writeFileSync(contract, definition.replace('ticks: s32', 'ticks: s64'))
-  for (const mode of ['check', 'build']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
+  for (const mode of ['check', 'build', 'deps']) assert.match(hit(1, mode, ...flags), /type mismatch.*position/)
   writeFileSync(contract, definition.replace('dx:motion@0.1.0', 'dx:motion@0.1.1'))
   const missing = /dx:motion(?:\/simulation)?@0\.1\.0/
   assert.match(hit(1, 'check', ...flags), missing)
@@ -286,6 +340,7 @@ try {
   execFileSync('wasm-tools', [...encode, '-o', component], {input})
   execFileSync('wasm-tools', ['validate', component])
   targets()
+  requirements()
   booleans()
   const min = -2147483648
   const max = 2147483647

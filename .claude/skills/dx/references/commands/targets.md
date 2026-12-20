@@ -100,7 +100,8 @@ Commands and components share the same target names within a library.
 `dx build --target NAME` publishes `ENTRY.component.wasm` beside the source or writes to `-o FILE`.
 `dx build --module --target NAME` publishes `ENTRY.core.wasm` or writes to `-o FILE` after the same WIT checks.
 Use this core module with an adapter that implements the required imports and canonical ABI conventions.
-All three commands share the adapted core module while the compiler, workspace and dX inputs match.
+Use [`dx deps --target NAME`](dependencies.md#component-host-functions) to trace host imports to their declarations.
+These commands share the adapted core module while the compiler, workspace and dX inputs match.
 Each invocation reads all declared WIT packages, embeds the selected world and validates the result before publication.
 A failed build preserves an existing output.
 Use a component host to invoke the result.

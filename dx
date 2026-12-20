@@ -626,12 +626,45 @@ if [[ $mode == eval ]]; then
   expression_type "$@"
   exec node "$repo/tools/eval.mjs" "$@"
 fi
+resolve_target() {
+  local plan field
+  local -a fields
+  target_name=$2
+  # Compare WIT directories against the physical manifest location without changing the preopen.
+  plan=$(cd -P -- . && "${plain_compiler[@]}" \
+    --dir .::. "$1" target -- --manifest-root "$PWD" "$2" </dev/null)
+  # The compiler rejects line breaks in every field, including local WIT paths.
+  fields=()
+  while IFS= read -r field; do fields+=("$field"); done <<< "$plan"
+  entry=${fields[0]}
+  if (( ${#fields[@]} >= 3 )); then
+    component=("${fields[@]:1}")
+    if [[ $mode == run ]]; then
+      echo 'Build a component with dx build --target and invoke it through a component host.' >&2
+      exit 2
+    fi
+  elif [[ $mode == deps ]]; then
+    echo 'dx deps --target expects a component target.' >&2
+    exit 2
+  elif (( ${#module_flags[@]} )); then
+    usage
+    exit 2
+  elif (( ${#fields[@]} != 1 )); then
+    echo 'Invalid compiler target response.' >&2
+    exit 1
+  fi
+  if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
+    echo "dx.lib: expected a regular command entry beside the manifest: $entry" >&2
+    exit 1
+  fi
+}
 dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
   work=
   if [[ ( $# == 1 && ( $1 == --help || $1 == -h ) ) || ( $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ) ]]; then
-    echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
+    echo 'Usage: dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--target NAME] [DIR]'
     echo 'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).'
+    echo 'Use --target NAME to report declared and retained host functions of a component.'
     exit 0
   fi
   if [[ -n $local_seed ]]; then
@@ -653,6 +686,12 @@ dependencies() {
   fi
   query=deps
   if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
+  local name=
+  if [[ ${1-} == --target ]]; then
+    [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
+    name=$2
+    shift 2
+  fi
   [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   # Resolve explicit grants from the caller without searching CDPATH.
   unset CDPATH
@@ -661,6 +700,12 @@ dependencies() {
   if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then
     echo 'Expected a library inside the granted workspace without :: in its path.' >&2
     exit 1
+  fi
+  if [[ -n $name ]]; then
+    cd -P -- "$dir"
+    resolve_target "$compiler" "$name"
+    node "$repo/tools/component.mjs" "$compiler" "$root" "$entry" "" "$query" "$name" "${component[@]}"
+    exit
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
@@ -776,30 +821,7 @@ if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
-  # Compare WIT directories against the physical manifest location without changing the preopen.
-  plan=$(cd -P -- . && "${plain_compiler[@]}" \
-    --dir .::. "$standalone" target -- --manifest-root "$PWD" "$2" </dev/null)
-  # The compiler rejects line breaks in every field, including local WIT paths.
-  fields=()
-  while IFS= read -r field; do fields+=("$field"); done <<< "$plan"
-  entry=${fields[0]}
-  if (( ${#fields[@]} >= 3 )); then
-    component=("${fields[@]:1}")
-    if [[ $mode == run ]]; then
-      echo 'Build a component with dx build --target and invoke it through a component host.' >&2
-      exit 2
-    fi
-  elif (( ${#module_flags[@]} )); then
-    usage
-    exit 2
-  elif (( ${#fields[@]} != 1 )); then
-    echo 'Invalid compiler target response.' >&2
-    exit 1
-  fi
-  if [[ $entry != *.dx || $entry == */* || -L $entry || ! -f $entry ]]; then
-    echo "dx.lib: expected a regular command entry beside the manifest: $entry" >&2
-    exit 1
-  fi
+  resolve_target "$standalone" "$2"
   shift 2
 else
   entry=$1
@@ -824,7 +846,7 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && -z $workspace &
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
-    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "${component[@]}"
+    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" "${component[@]}"
   fi
   if (( stdio )); then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
@@ -1014,7 +1036,7 @@ esac
 if (( ${#component[@]} )); then
   artifact=component
   if (( ${#module_flags[@]} )); then artifact=core; fi
-  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "$artifact" "${component[@]}"
+  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "$artifact" "$target_name" "${component[@]}"
 fi
 if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv ) || ${#module_flags[@]} == 0 ) ]] &&
   { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then

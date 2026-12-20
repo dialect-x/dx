@@ -32,10 +32,20 @@
     (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
 
 ; Emits a plain module with implicit functions and explicit exports.
-; Uses structural function types at the canonical ABI boundary for component targets.
-(fn plain [(input source/Program) (index symbol/T) (component bool/T :default false)] (result/T byte-array/T text/T)
+(fn plain [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
   (let items (try/result (graph/check input index) :map-error signature/format-error)
-    (module-of input index items component)))
+    (module-of input index items (variant _ Plain))))
+
+; Pairs the adapted core module with its host declarations in import order.
+(struct Component [(bytes byte-array/T) (hosts (array/T emit/HostFunction))])
+
+; Uses structural function types at the canonical ABI boundary and records retained imports.
+(fn component [(input source/Program) (index symbol/T)] (result/T Component text/T)
+  (let/* [
+    (items (try/result (graph/check input index) :map-error signature/format-error))
+    (hosts ((vector/create emit/HostFunction)))
+    (bytes (try/result (module-of input index items (variant _ Component hosts))))]
+    (variant _ Ok (new Component bytes (array/of-vector hosts)))))
 
 ; Retain one independent module check separately from the editor's cursor recording.
 (struct/private ModuleCheck [(input source/Program) (index symbol/T) (functions (array/T body/Function))
@@ -62,7 +72,7 @@
       :baseline-index (option/map baseline (lambda [old] (get old index)))))
     (items (try/result (graph/check graph index :previous previous :dependencies (variant _ Some dependencies))
       :map-error signature/format-error))
-    (bytes (try/result (module-of graph index items false (variant _ Some dependencies))))]
+    (bytes (try/result (module-of graph index items (variant _ Plain) (variant _ Some dependencies))))]
     (do
       ; A reused body does not record its predictions in the new symbol index.
       ; Never retain a dependent pass or one with call target annotations.
@@ -72,7 +82,7 @@
         (_ ()))
       (variant _ Ok bytes))))
 
-(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (component bool/T)
+(fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (mode emit/Mode)
   (dependencies (option/T graph/Dependencies) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
@@ -92,7 +102,7 @@
                 (_ (variant _ Ok ())))))))))
       (vector/append exports (get declared functions))
       (result/map-error (emit/module start index items (array/of-vector exports)
-        (if component (variant _ Component) (variant _ Plain)) (get declared externals) :dependencies dependencies)
+        mode (get declared externals) :dependencies dependencies)
         signature/format-error))))
 
 (fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)
@@ -118,7 +128,7 @@
   (result/T byte-array/T text/T)
   (match entry
     ((Some target) (command-of input index items target :dependencies dependencies))
-    (_ (module-of input index items false dependencies))))
+    (_ (module-of input index items (variant _ Plain) dependencies))))
 
 ; Builds a command or plain module from an editor snapshot with a fresh symbol pass.
 (fn prepared [(snapshot pipeline/Prepared) (plain bool/T)] (result/T byte-array/T text/T)

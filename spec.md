@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Report the versioned host functions declared by a component and identify those retained in its core module.
-Include the source of each declaration so a transitive requirement can be traced to its library.
+Resolve a component's retained host functions against an explicit local selection of providers in dX.
+Distinguish missing, incompatible and ambiguous providers from a matching provider without a grant.
 
 ## Bootstrap details
+
+[`dx deps --target NAME`](.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the component and lists its host functions with source locations.
+The [emitter](compiler/emit.dx) marks the declarations retained by the core module, including imports from other libraries.
 
 [Effect reports](compiler/effect.dx) can skip repeated recursive calls on data after a separate walk with unknown arguments finds no host operations.
 [Pipeline checks](compiler/pipeline.test.dx) preserve the original paths through mutual recursion and effects from argument evaluation.
@@ -46,9 +49,6 @@ A [component build](docs/spec/components.md) drops unused host functions and can
 
 The [test command](.claude/skills/dx/references/commands/tests.md#test-sessions) accepts `test` and `list` requests for one saved dX file through `--stdio`.
 [Session checks](tests/dx-test.mjs) compare results after guest execution, invalid edits and repairs.
-
-The [integer proofs](verify/arithmetic.md) interpret widening and two-word arithmetic in dX and use an optional [solver interface](wit/README.md#bit-vector-solver).
-The [driver](verify/integer.mjs) replays counterexamples against the original and altered binaries.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

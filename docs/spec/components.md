@@ -35,6 +35,13 @@ Typed dX references and ordinary core modules retain their original function ide
 Checks discard the bytes and builds publish only after validation.
 Direct commands and plain modules remain independent of component tooling.
 
+A [target dependency report](../../.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the same core module and WIT packages.
+While ordering the imports, the [emitter](../../compiler/emit.dx) marks each host function by declaration identity.
+Two declarations with the same module and field can have different retention flags.
+The [component checks](../../tests/component.mjs) exercise this distinction across two library edges and an edit.
+Only retained declarations require runtime bindings.
+The report does not authorize any host operation.
+
 The [viewport hosts](../../host/README.md#viewport) supply `dx:viewport/metrics@0.1.0` only with an explicit width grant.
 The Linux host links the component while the browser adapter instantiates its core Wasm module directly.
 The motion component still runs without any grants.
