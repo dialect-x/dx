@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid constructing optional offsets while resolving qualified names.
-Keep import aliases, scalar operators and lookup failures consistent at the first slash.
+Reduce startup overhead for checking the formatting of several small dX files together.
+Preserve per-file UTF-8 validation, diagnostics and failure status.
 
 ## Bootstrap details
+
+[Name resolution](docs/spec/representation.md) scans for the first namespace separator without allocating an optional offset.
+[Lookup tests](compiler/symbol.test.dx) exercise aliases outside the BMP and operators containing a slash.
 
 The [evaluator](docs/spec/evaluator.md) displays the signed state of a reproducible [random generator](std/random.dx).
 [Replay tests](tests/random.test.dx) use the displayed state to reproduce the next draw.
@@ -46,9 +49,6 @@ The [JSON string cursor](std/json.dx) validates one quoted string and returns it
 
 The [coverage checker](compiler/coverage.dx) expands alternatives while selecting matching rows.
 [Coverage tests](compiler/coverage.test.dx) distinguish empty choices from missing constructors.
-
-The [reader](std/reader.dx) reuses delimiter storage when [structural queries](docs/spec/selector.md) skip files.
-[Reader tests](tests/reader.test.dx) cover mixed nesting, shorthand fields and the first invalid token.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

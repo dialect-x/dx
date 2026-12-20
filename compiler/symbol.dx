@@ -557,14 +557,20 @@
       (if (and external (get item private)) (raise (variant Error Private name))
         (variant _ Ok item)))))
 
+; Only the first slash separates an alias from its member, which can itself be `/`.
+; Return the length when the spelling has no namespace separator.
+(fn/private prefix-end [(name text/T) (at i32/T)] i32/T
+  (if (or (= at (text/code-unit-length name)) (= (text/code-unit-at name at) 47)) at
+    (prefix-end name (+ at 1))))
+
 (fn/private member-name [(spelling text/T) (slash i32/T)] text/T
   (text/slice-code-units spelling (+ slash 1) (text/code-unit-length spelling)))
 
 ; Resolves built-in types and operations through standard namespace aliases.
 ; @returns `None` when an ordinary import owns a built-in prefix.
 (fn scalar [(index T) (owner text/T) (written text/T)] (option/T text/T)
-  (match (text/index-of written "/")
-    ((Some slash)
+  (let slash (prefix-end written 0)
+    (if (= slash (text/code-unit-length written)) (variant _ Some written)
       (let/* [
         (prefix (text/slice-code-units written 0 slash))
         (is-type (and (= (+ slash 2) (text/code-unit-length written)) (text/ends-with written "T")))
@@ -590,22 +596,20 @@
             (match (lookup index owner (variant _ Type) written) ((Err (Unknown _)) true) (_ false)))
             (variant _ Some written))
           ((Some _) :when (match prefix ((:or "array" "byte-array" "text" "any" "none" "noextern" "nofunc" "noexn" "nocont" "contref" "extern" "immutable-array" "u16-array" "immutable-byte-array" "immutable-u16-array" "bool" "i32" "i64" "f32" "f64" "v128" "i8x16" "i16x8" "i32x4" "i64x2" "f32x4" "f64x2") true) (_ false)) (variant _ None))
-          (_ (variant _ Some written)))))
-    (_ (variant _ Some written))))
+          (_ (variant _ Some written)))))))
 
 ; Recognizes a qualified standard member.
 ; Requires the entire suffix after the first slash before looking up the alias.
 (fn imports [(index T) (owner text/T) (name text/T) (target text/T) (member text/T)] bool/T
   (and (text/ends-with name member)
-    (match (text/index-of name "/")
-      ((Some slash) :when (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
+    (let slash (prefix-end name 0)
+      (and (= (+ slash 1) (- (text/code-unit-length name) (text/code-unit-length member)))
         (match (scope-at index owner)
           ((non-null scope)
             (match (map/get (get scope aliases) (text/slice-code-units name 0 slash))
               ((Some path) (text/= path target))
               (_ false)))
-          (_ false)))
-      (_ false))))
+          (_ false))))))
 
 ; Resolves a written identifier.
 ; Follows a single import alias and enforces visibility in the requested name space.
@@ -613,9 +617,8 @@
   (match (scope-at index owner)
     (null (raise (variant Error MissingScope owner)))
     ((non-null scope)
-      (match (text/index-of spelling "/")
-        ((None) (find scope kind spelling false))
-        ((Some slash)
+      (let slash (prefix-end spelling 0)
+        (if (= slash (text/code-unit-length spelling)) (find scope kind spelling false)
           (match (map/get (get scope aliases) (text/slice-code-units spelling 0 slash))
             ((None) (find scope kind spelling false))
             ((Some target)

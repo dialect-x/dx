@@ -33,6 +33,8 @@ Bindings and declarations retain the original reader forms in source order withi
 
 The [declaration index](../../compiler/symbol.dx) records function, type, trait and global names separately and keeps their name tokens.
 [Lookup](../../compiler/lookup.dx) resolves local and alias-qualified names on stdin or in the local import graph.
+Only the first slash separates an import alias from its member, so `whole//` names `/` when `whole` is an alias for `std/i32`.
+If the prefix is unbound, lookup tries the complete spelling in the local scope.
 Pass several names to share a source graph and declaration index.
 Answers appear in argument order after every query succeeds.
 The [source loader](../../compiler/source.dx) accepts a read callback, tracks each module’s physical source and visits shared dependencies once.
