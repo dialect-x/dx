@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of registering deeply nested function types in a Wasm module.
-Keep the type order and bytes stable for singletons, linked modules and mutually recursive groups.
+Move workspace file queries and checked edits onto the same direct compiler path as ordinary files.
+Preserve the directory grants, failure messages and edit checks of the existing launcher.
 
 ## Bootstrap details
+
+The [layout pass](compiler/layout.dx) separates chains of nested types in its lookup table.
+Implicit recursion groups with one member keep their type indexes without constructing a sort key.
 
 [Wasm layout](compiler/layout.dx) follows the resolved arguments of an alias once per occurrence.
 The [pipeline tests](compiler/pipeline.test.dx) compare the emitted bytes of nested aliases and written callback types.
@@ -43,9 +46,6 @@ Calling the helper later accounts for its effects and those of its arguments.
 
 [Type equality](compiler/signature.dx) compares deeply nested callback inputs and results in order.
 The [program tests](compiler/program.test.dx) expand short alias declarations into 16,384 nested inputs.
-
-The [type printer](compiler/signature.dx) keeps unfinished arguments on the heap.
-Deep callback types retain their full text in diagnostics and position queries.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

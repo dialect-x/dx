@@ -50,6 +50,20 @@
       :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
+; Nested applications can share the same head and immediate argument heads at every level.
+; Follow the first compound argument to separate those chains without visiting their whole tree.
+(fn/private chain-key [(args (array/T signature/Type)) (slot i32/T) (code i32/T)] i32/T
+  (if (= slot (array/length args)) code
+    (match (signature/underlying (array/get args slot))
+      ({native-id null args (:as (:array _ :rest) nested)} (chain-key nested 0 (+ code 1)))
+      (_ (chain-key args (+ slot 1) code)))))
+
+(fn/private layout-key [(type signature/Type)] i32/T
+  (let code (signature/type-key type)
+    (match (signature/underlying type)
+      ({native-id null :args} (chain-key args 0 code))
+      (_ code))))
+
 ; Only the type key is shared within a bucket.
 (fn/private find-node [(items (Nullable Node)) (type signature/Type)] (Nullable Node)
   (match items
@@ -58,7 +72,7 @@
       (if (signature/same (get node type) type) items (find-node (get node prior) type)))))
 
 (fn/private known [(state T) (type signature/Type)] (Nullable Node)
-  (find-node (map/get-or (get state nodes) (signature/type-key type) (ref/null Node)) type))
+  (find-node (map/get-or (get state nodes) (layout-key type) (ref/null Node)) type))
 
 ; A null result requests further lowering, while a nullable Wasm reference has a concrete binary/Value.
 (fn/private scalar [(state T) (type signature/Type)] (Nullable binary/Value)
@@ -255,7 +269,11 @@
                       (array/map params (lambda [param] (assigned state param))) false (variant _ None))
                       (new binary/Member {:shape marker (array/literal i32/T)})))))))))]
           (variant _ Ok (binary/group heap entries :register-native false))))
-      ((None) (variant _ Ok (if (and (= (array/length nodes) 1) (! (get root cycle)))
+      ; An implicit group with one member has no peers to name or order.
+      ((None) :when (and (= (array/length nodes) 1) (get root cycle))
+        (let _ (reserve (binary/next-index heap) root)
+          (variant _ Ok (binary/group heap (array/literal _ (member state root))))))
+      ((None) (variant _ Ok (if (= (array/length nodes) 1)
         (let item (member state root)
           (set root index (match (get item shape)
             ((:or (Closure _) (Native _ _ _ _) (Continuation _ _ _)) (trap))
@@ -316,7 +334,7 @@
             (_ 127))))
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
-    (head (signature/type-key type))
+    (head (layout-key type))
     (prior (map/get-or (get state nodes) head (ref/null Node)))
     (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1 prior))]
     (do (set state count (+ order 1))
@@ -361,12 +379,36 @@
                     (walk state (list/prepend child frames))))))))))))
 
 ; Layout needs distinct occurrences for growth checks.
-; Copy only the resolved type because an alias can also retain its arguments in the expansion.
+; Copy only resolved arguments because an alias retains both its inputs and their expansion.
+(struct/private CopyFrame [(source (array/T signature/Type)) (out (array/T signature/Type))
+  (next i32/T) (rest (Nullable CopyFrame))])
+
+(fn/private copy-arguments [(source (array/T signature/Type)) (out (array/T signature/Type))
+  (i i32/T) (rest (Nullable CopyFrame))] unit/T
+  (if (= i (array/length source))
+    (match rest
+      (null ())
+      ((non-null frame)
+        (copy-arguments (get frame source) (get frame out) (get frame next) (get frame rest))))
+    (let/* [
+      (item (signature/underlying (array/get source i)))
+      (args (get item args))
+      (next (+ i 1))]
+      (if (= (array/length args) 0)
+        (do (array/set out i (with item {args args}))
+          (copy-arguments source out next rest))
+        (let children (array/repeat item (array/length args))
+          (do
+            (array/set out i (with item {args children}))
+            (copy-arguments args children 0 (if (= next (array/length source)) rest
+              (ref/nullable (new CopyFrame source out next rest))))))))))
+
 (fn/private fresh [(input signature/Type)] signature/Type
   (let/* [
     (base (signature/underlying input))
-    (args (get base args))]
-    (with base {args (if (= 0 (array/length args)) args (array/map args fresh))})))
+    (args (get base args))
+    (out (array/repeat base (array/length args)))]
+    (do (copy-arguments args out 0 (ref/null CopyFrame)) (with base {args out}))))
 
 (fn/private resolve [(state T) (type signature/Type)] (result/T Node signature/Error)
   (match (known state type)

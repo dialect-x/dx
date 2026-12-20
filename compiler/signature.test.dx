@@ -345,6 +345,16 @@
             (_ false)))))
     (_ false)))
 
+(test "closed emission types check pending results after deeply nested inputs"
+  (match (check "(fn (f A) [(x i32/T) (y A)] A y)")
+    ((Ok {parameters (:array {type x} {type y})})
+      (let deep (nest-input x x 20000)
+        (and (instance/closed deep)
+          (! (instance/closed (nest-input y x 20000)))
+          (! (instance/closed (nest-input deep y 1)))
+          (! (instance/closed (nest-result x y 20000))))))
+    (_ false)))
+
 (test "closed emission types exclude variables and projections in later alias arguments"
   (match (check (text/format
     "(trait Read (type Item)) (impl Read i32/T (type Item bool/T)) "

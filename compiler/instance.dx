@@ -59,16 +59,26 @@
         (do (map/put seen id (list/prepend pending items))
           (variant _ Ok (vector/push (get graph queue) pending))))))))
 
-(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T)] bool/T
-  (or (= i (array/length args))
-    (and (closed (array/get args i)) (closed-arguments args (+ i 1)))))
+(struct/private Remaining [(args (array/T signature/Type)) (next i32/T) (rest (Nullable Remaining))])
+
+(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T) (rest (Nullable Remaining))] bool/T
+  (if (= i (array/length args))
+    (match rest
+      (null true)
+      ((non-null frame) (closed-arguments (get frame args) (get frame next) (get frame rest))))
+    (let next (+ i 1)
+      (match (signature/underlying (array/get args i))
+        ({head (:or (Variable _ _) (Projection _ _ _))} false)
+        ({args (:array)} (closed-arguments args next rest))
+        ({args nested}
+          (closed-arguments nested 0 (if (= next (array/length args)) rest
+            (ref/nullable (new Remaining args next rest)))))))))
 
 ; Tests whether a type is independent of all remaining variables and projections.
 (fn closed [(type signature/Type)] bool/T
-  (let base (signature/underlying type)
-    (match (get base head)
-      ((:or (Variable _ _) (Projection _ _ _)) false)
-      (_ (closed-arguments (get base args) 0)))))
+  (match (signature/underlying type)
+    ({head (:or (Variable _ _) (Projection _ _ _))} false)
+    ({:args} (closed-arguments args 0 (ref/null Remaining)))))
 
 (fn/private edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
   (result/T unit/T signature/Error)
