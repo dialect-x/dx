@@ -54,7 +54,9 @@ A loose file uses the entry directory as its root.
 A [local library](dependencies.md) uses its own source directory.
 The file is private to that library even if it exposes a namespace of the same name.
 Another library can call a function in an exposed namespace that reads the setting.
-Pinned Git libraries currently inventory only dX sources and their manifest.
+For a [pinned Git library](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries), `dx fetch` includes settings imported from its exposed namespaces and their local dependencies.
+Commit the data file with the importing source.
+The lockfile covers its exact bytes even when the caller uses only another namespace.
 
 Definitions refer to the original quoted keys.
 Diagnostics and source maps use the original data file and the same position conventions as dX sources.

@@ -41,16 +41,21 @@ function depend(key, path, revision) {
 try {
   mkdirSync(app)
   mkdirSync(repos)
-  const item = '(struct/opaque T [(v text/T)]) (fn make [] T (new T "shared")) (fn read [(x T)] text/T (get x v))'
+  const item = '(import "labels.json" :as cfg) (struct/opaque T [(v text/T)]) ' +
+    '(fn make [] T (new T (cfg/title))) (fn read [(x T)] text/T (get x v))'
+  mkdirSync(join(repos, 'common'))
+  const labels = join(repos, 'common', 'labels.json')
+  writeFileSync(labels, '{"title":"shared"}', {flag: 'wx'})
   const shared = commit('common', '', item)
-  const other = commit('common', '', item.replace('shared', 'changed'))
-  const left = commit('left', depend('model', '../common', shared),
-    '(import model/api :as i) (fn make [] i/T (i/make))')
+  writeFileSync(labels, '{"title":"changed"}')
+  const other = commit('common', '', item)
+  const factory = '(import model/api :as i) (fn make [] i/T (i/make))'
+  const left = commit('left', depend('model', '../common', shared), factory)
   const reader = '(import data/api :as d) (fn read [(x d/T)] text/T (d/read x))'
   const right = commit('right', depend('data', '../common/', shared), reader)
   const allow = '(allow-git "../repos/common")'
-  const plan = (rev, grant = allow) => writeFileSync(manifest, '(library "app" ' + grant +
-    depend('factory', '../repos/left', left) + depend('view', '../repos/right', rev) + ')')
+  const plan = (rev, grant = allow, producer = left) => writeFileSync(manifest, '(library "app" ' + grant +
+    depend('factory', '../repos/left', producer) + depend('view', '../repos/right', rev) + ')')
   writeFileSync(entry, '(import std/cli) (import factory/api :as f) (import view/api :as v) ' +
     '(fn main [] unit/T (cli/println (v/read (f/make))))')
   plan(right, '')
@@ -67,6 +72,9 @@ try {
   assert.deepEqual(graph.libraries.right.dependencies, {data: 'common'})
   assert.equal(graph.libraries.common.repository, '../repos/common')
   assert.equal(graph.libraries.common.commit, shared)
+  assert.deepEqual(graph.libraries.common.files, ['api.dx', 'dx.lib', 'labels.json'])
+  assert.deepEqual(graph.libraries.left.files, ['api.dx', 'dx.lib'])
+  assert.deepEqual(graph.libraries.right.files, ['api.dx', 'dx.lib'])
   const cache = join(app, '_build/dx-deps')
   rmSync(cache, {recursive: true})
   command(0, 'fetch', '--locked')
@@ -90,7 +98,8 @@ try {
   assert.match(command(1, 'fetch', '--locked'), /Stale dx.lock/)
   assert.equal(readFileSync(lock, 'utf8'), altered)
   writeFileSync(lock, original)
-  plan(commit('right', depend('data', '../common', other), reader))
+  const next = commit('right', depend('data', '../common', other), reader)
+  plan(next)
   const failure = command(1, 'fetch')
   assert.ok(failure.includes(shared) && failure.includes(other), failure)
   assert.match(failure, /app -> left -> common.*app -> right/)
@@ -99,6 +108,14 @@ try {
   plan(commit('right', '(depend data (path "../common"))', reader))
   assert.match(command(1, 'fetch'), /cannot declare editable paths/)
   assert.equal(readFileSync(lock, 'utf8'), original)
+  // Move both parents to a commit that changes only the leaf's settings.
+  plan(next, allow, commit('left', depend('model', '../common', other), factory))
+  command(0, 'fetch')
+  const updated = JSON.parse(readFileSync(lock, 'utf8')).libraries.common
+  assert.equal(updated.commit, other)
+  assert.deepEqual(updated.files, graph.libraries.common.files)
+  assert.notEqual(updated.digest, graph.libraries.common.digest)
+  assert.equal(command(0, 'run', entry), 'changed\n')
 } finally {
   rmSync(work, {recursive: true, force: true})
 }

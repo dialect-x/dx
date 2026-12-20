@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a pinned Git library depend on its imported JSON settings.
-Verify offline builds, changed data and omission of unrelated files from the lock.
+Share argument type hints when a call uses the same expected and receiving type.
+Measure allocations and preserve callback checks across reordered and omitted arguments.
 
 ## Bootstrap details
+
+A [pinned library](docs/spec/dependencies.md) can import private JSON settings while building offline.
+[Git tests](tests/git-graph.mjs) change only the settings in a provider shared by two direct dependencies.
 
 The [effect checker](docs/spec/helper-positions.md) tracks fixed bounds on nullable callbacks beside a delegated input.
 [Generated helpers](verify/helper-rows.md) exercise null, absence and presence with both named and positional rows.
@@ -46,9 +49,6 @@ The [source mapper](docs/spec/mapping.md) transfers a command, its path table an
 
 A [quoted JSON import](docs/spec/data-imports.md) exposes typed settings and preserves locations in the data file.
 [Compiler tests](compiler/content.test.dx) cover diagnostics, edits, definitions and unused values.
-
-The [JSON reader](docs/spec/json.md) can report the original key and value ranges of each member of an object.
-[Decoder tests](tests/json-decode.test.dx) cover repeated keys, escapes, deep containers and malformed inputs.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

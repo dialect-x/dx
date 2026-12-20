@@ -25,6 +25,9 @@ The [Git host](../../tools/fetch.mjs) selects the checkout compiler once for the
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
+Each snapshot contains the provider's `dx.lib`, its dX sources and the [JSON settings](data-imports.md) imported from exposed namespaces or their local dependencies.
+The fetch plan follows names in source order and records settings once per path, including those imported through an inline namespace.
+The host sorts all selected paths together before computing the inventory digest.
 Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
 ## Namespace aliases and binders

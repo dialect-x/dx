@@ -66,45 +66,57 @@ function readGit(pin, work) {
   git(['-c', 'http.followRedirects=false', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--depth=1', '--', source, commit])
   if (git(['cat-file', '-t', commit]).toString().trim() !== 'commit') throw new Error('Expected a Git commit ID')
   const blobs = new Map()
+  const sources = []
   for (const row of decoder.decode(git(['ls-tree', '-rz', commit])).split('\0')) {
     if (!row) continue
     const tab = row.indexOf('\t')
     const name = row.slice(tab + 1)
-    if (name !== 'dx.lib' && !name.endsWith('.dx')) continue
-    const [mode, type, id] = row.slice(0, tab).split(' ')
-    if (!['100644', '100755'].includes(mode) || type !== 'blob' ||
-        /[:\\\r\n]/.test(name) || name.split('/').some(part => ['', '.', '..', '.git'].includes(part.toLowerCase()))) {
-      throw new Error('Unsupported Git source entry ' + JSON.stringify(name))
-    }
-    blobs.set(name, id)
+    if (name === 'dx.lib' || name.endsWith('.dx')) sources.push(name)
+    else if (!name.endsWith('.json')) continue
+    blobs.set(name, row.slice(0, tab).split(' '))
   }
   if (!blobs.has('dx.lib')) throw new Error('Pinned repository has no root dx.lib')
-  const files = [...blobs.keys()].sort()
-  const data = git(['cat-file', '--batch'], files.map(name => blobs.get(name) + '\n').join(''))
   const snapshot = join(work, 'snapshot')
-  let pos = 0, index = ''
-  for (const file of files) {
-    const end = data.indexOf(10, pos)
-    const [id, type, size] = data.toString('ascii', pos, end).split(' ')
-    const next = end + 1 + Number(size)
-    if (end < pos || id !== blobs.get(file) || type !== 'blob' || data[next] !== 10) throw new Error('Invalid Git blob stream')
-    const bytes = data.subarray(end + 1, next)
-    decoder.decode(bytes)
-    index += hash(bytes) + '  ' + file + '\n'
-    const path = join(snapshot, file)
-    mkdirSync(dirname(path), {recursive: true})
-    writeFileSync(path, bytes, {flag: 'wx'})
-    pos = next + 1
+  const hashes = new Map()
+  function stage(names) {
+    const ids = names.map(name => {
+      if (!blobs.has(name)) throw new Error('Missing Git source entry ' + JSON.stringify(name))
+      const [mode, type, id] = blobs.get(name)
+      if (!['100644', '100755'].includes(mode) || type !== 'blob' ||
+          /[:\\\r\n]/.test(name) || name.split('/').some(part => ['', '.', '..', '.git'].includes(part.toLowerCase()))) {
+        throw new Error('Unsupported Git source entry ' + JSON.stringify(name))
+      }
+      return id
+    })
+    const data = git(['cat-file', '--batch'], ids.join('\n') + '\n')
+    let pos = 0
+    for (const [i, file] of names.entries()) {
+      const end = data.indexOf(10, pos)
+      const [id, type, size] = data.toString('ascii', pos, end).split(' ')
+      const next = end + 1 + Number(size)
+      if (end < pos || id !== ids[i] || type !== 'blob' || data[next] !== 10) throw new Error('Invalid Git blob stream')
+      const bytes = data.subarray(end + 1, next)
+      decoder.decode(bytes)
+      hashes.set(file, hash(bytes))
+      const path = join(snapshot, file)
+      mkdirSync(dirname(path), {recursive: true})
+      writeFileSync(path, bytes, {flag: 'wx'})
+      pos = next + 1
+    }
   }
-  return {files, digest: hash(index), snapshot}
+  stage(sources)
+  const plan = JSON.parse(driver('--fetch-plan', snapshot, pin.repository))
+  if (plan.paths.length || plan.allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
+  if (plan.settings.length) stage(plan.settings)
+  const files = [...hashes.keys()].sort()
+  const index = files.map(file => hashes.get(file) + '  ' + file + '\n').join('')
+  return {files, digest: hash(index), snapshot, name: plan.name, git: plan.git}
 }
 
 function fetchLibrary(pin, previous) {
   const work = mkdtempSync(join(cache, '.fetch-'))
   try {
-    const {files, digest, snapshot} = readGit(pin, work)
-    const {name, paths, git, allowed} = JSON.parse(driver('--fetch-plan', snapshot, pin.repository))
-    if (paths.length || allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
+    const {files, digest, snapshot, name, git} = readGit(pin, work)
     if (previous?.repository === pin.repository && previous.commit === pin.commit &&
         (previous.digest !== digest || previous.name !== name)) {
       throw new Error('Pinned Git content differs from dx.lock for ' + name)
@@ -125,7 +137,8 @@ function chain(node) {
 }
 
 function fetchAll() {
-  const root = JSON.parse(driver('--fetch-plan', project, '.'))
+  // Only staged providers have a repository origin and need import discovery.
+  const root = JSON.parse(driver('--fetch-plan', project, ''))
   const permitted = new Set([...root.allowed, ...Object.values(root.git).map(pin => pin.repository)])
   if (!Object.keys(root.git).length) throw new Error('No direct Git dependencies in dx.lib')
   const old = existsSync(lock) ? JSON.parse(readFileSync(lock, 'utf8')) : null

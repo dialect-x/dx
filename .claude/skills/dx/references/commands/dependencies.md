@@ -105,8 +105,10 @@ Branches and tags are unsupported.
 Local working tree changes have no effect.
 Fetch reads Git objects in a temporary bare repository without checking out a worktree or running dependency scripts.
 Each provider must have a root `dx.lib`.
-The snapshot includes that manifest and all committed `.dx` files, which must be regular UTF-8 files.
-Other files are ignored.
+The snapshot includes that manifest, all committed `.dx` files and [JSON settings](../../../../../docs/spec/data-imports.md) imported by exposed namespaces or their local dependencies.
+All selected files must be regular UTF-8 files.
+Each provider's settings are private and use its own source directory.
+Other files stay out of the snapshot.
 
 A pinned library may request other exact Git commits.
 A relative repository path starts at the declaring repository directory.
@@ -136,6 +138,7 @@ The lockfile is the trusted record for offline checks.
 - On a new checkout run `dx fetch --locked` to populate `_build/dx-deps/`.
   This requires the entire graph to match and leaves the lock unchanged.
   For a project with a version 1 lock, review the manifest pins, move the old lock aside and run `dx fetch` to generate version 2.
+  If an older lock omitted an imported settings file, review the pins and move the lock aside before fetching again.
   A failed fetch leaves the previous lockfile intact.
 - To update a provider, change the commit in `dx.lib` and fetch again.
   Remove `dx.lock` if the last Git dependency is removed.

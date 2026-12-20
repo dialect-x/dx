@@ -1,4 +1,5 @@
 (import library)
+(import manifest)
 (import source)
 (import std/array)
 (import std/reader)
@@ -131,6 +132,34 @@
             (match (sources "private.dx")
               ((Err e) (text/= (source/format-error e) "private.dx:1:1: data file 'pkg/settings.json' is private to library 'data'"))
               (_ false)))))
+      (_ false))))
+
+(test "pinned settings follow local imports once per file and isolate inline namespaces"
+  (let/* [
+    (reads ((vector/create text/T)))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (do (vector/push reads file)
+        (match file
+          ("src/api.dx" (variant _ Ok (text/format
+            "(import inner) (namespace inner (import \"sub/\\u0073ite 🌱.json\" :as cfg)) "
+            "(import helper) (import std/text) (import dep/api :as remote)")))
+          ("src/helper.dx" (variant _ Ok (text/format
+            "(import \"root.json\" :as x) (import \"root.json\" :as y) "
+            "(import name.json :as code) (import \"dep/private.json\" :as hidden)")))
+          ("src/name.json.dx" (variant _ Ok "(import helper)"))
+          ("src/next.dx" (variant _ Ok "(import helper) (import inner)"))
+          ("src/inner.dx" (variant _ Ok "(import \"other.json\" :as cfg)"))
+          (_ (raise file))))))
+    (input (text/format "(library \"pkg\" (source \"src\") (expose api next)"
+      " (depend dep (git \"../other\" \"0123456789abcdef0123456789abcdef01234567\")))"))]
+    (match (manifest/read input)
+      ((Ok data)
+        (and (match (library/settings data load)
+          ((:array "src/other.json" "src/root.json" "src/sub/site 🌱.json") true)
+          (_ false))
+          (match (array/of-vector reads)
+            ((:array "src/api.dx" "src/helper.dx" "src/name.json.dx" "src/next.dx" "src/inner.dx") true)
+            (_ false))))
       (_ false))))
 
 (test "an internal namespace stays hidden after its provider loads it"

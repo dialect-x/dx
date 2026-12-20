@@ -62,6 +62,10 @@ The integration fixture in `tests/deps.mjs` checks shared opaque types, position
 Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
 Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
 The adapter supplies an origin to `fetch-plan` or candidate lockfile text to `check-lock` on stdin.
+An empty origin selects the local root.
+For a Git provider the compiler walks its exposed namespaces and their local imports to find [JSON settings](../../../../../docs/spec/data-imports.md).
+Keep per-entry inline names separate when sharing parsed files and stop at external library aliases.
+Verify that a shared transitive provider contributes its settings exactly once and that changing only those settings invalidates its snapshot.
 The [lock resolver](../../../../../compiler/lock.dx) checks every edge against the root grants and hashes each inventory before interpreting its manifest.
 Read pinned namespace contents from the verified snapshot.
 Test with a loader that counts reads and refuses access to files outside the inventory.

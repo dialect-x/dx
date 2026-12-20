@@ -320,9 +320,12 @@
             ((FetchPlan)
               (let/* [
                 (file (path/resolve dir "dx.lib"))
-                (data (try/result (manifest/read (try/result (read false file)) input :directory dir)
-                  :map-error (lambda [why] (manifest/diagnostic file why))))]
-                (array/literal text/T (manifest/fetch-plan data))))
+                (root (text/= input ""))
+                (data (try/result (manifest/read (try/result (read false file)) (if root "." input) :directory dir)
+                  :map-error (lambda [why] (manifest/diagnostic file why))))
+                (settings (if root (array/literal text/T)
+                  (library/settings data (lambda [path] (read false (path/resolve dir path))))))]
+                (array/literal text/T (manifest/fetch-plan data settings))))
             (_ (do (try/result (library/resolve dir (lambda [file] (read false file)) (variant _ Some input)))
               (array/literal text/T)))))]
           (return (variant _ Ok (variant _ Lines answers)))))

@@ -35,7 +35,7 @@
 
 (fn/private valid [(previous text/T) (file text/T)] bool/T
   (and (match (order/compare previous file) ((Less) true) (_ false))
-    (module/valid-path file) (or (text/= file "dx.lib") (text/ends-with file ".dx"))
+    (module/valid-path file) (or (text/= file "dx.lib") (text/ends-with file ".dx") (text/ends-with file ".json"))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
 ; Verifies the entire inventory before interpreting any provider declarations.
