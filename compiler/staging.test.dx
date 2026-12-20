@@ -5,7 +5,7 @@
 (import std/result)
 (import std/text)
 
-(fn/private positions [(code text/T)] (result/T (array/T i32/T) text/T)
+(fn/private positions [(code text/T)] (result/T (array/T (array/T i32/T)) text/T)
   (let/* [
     (files (adapter/files))
     (library (adapter/files))
@@ -18,8 +18,9 @@
       "(fn (value (A T)) [] A (method/static T value A))")))
     (input (try/result (adapter/open "app.dx" (adapter/loader files library) true)))
     (checked (try/result (program/check (get input graph) (get input index)) :map-error signature/format-error))]
-    (variant _ Ok (array/map (get checked computations) (lambda [item]
-      (get (get (get (get item signature) definition) token) start))))))
+    (variant _ Ok (array/map (get checked computations) (lambda [group]
+      (array/map group (lambda [item]
+        (get (get (get (get item signature) definition) token) start))))))))
 
 (test "compile orders both generated methods of one receiver before their caller"
   (match (positions (text/format
@@ -29,10 +30,20 @@
     "(fn value [] bool/T (compile (equal/same ((default/value Box)) ((default/value Box))))) "
     "(fn same [(a Leaf) (b Leaf)] bool/T (compile true)) "
     "(fn make [] Leaf (new Leaf (compile 42)))"))
-    ((Ok (:array first second outer)) (and (> first outer) (> second outer) (!= first second)))
+    ((Ok (:array (:array first second) (:array outer))) (and (> first outer) (> second outer) (!= first second)))
     (_ false)))
 
-(fn/private recursive [(body text/T)] (result/T (array/T i32/T) text/T)
+(test "a shared dependency starts one pass and later siblings stay in evaluation order"
+  (match (positions (text/format
+    "(fn left [] i32/T (compile (leaf))) "
+    "(fn right [] i32/T (compile (leaf))) "
+    "(fn leaf [] i32/T (compile 20)) "
+    "(fn separate [] i32/T (compile 5))"))
+    ((Ok (:array (:array leaf) (:array left right separate)))
+      (and (< left right) (< right leaf) (< leaf separate)))
+    (_ false)))
+
+(fn/private recursive [(body text/T)] (result/T (array/T (array/T i32/T)) text/T)
   (positions (text/format
     "(import std/equal) (global (mut g) bool/T true) "
     "(struct Leaf [(n i32/T)]) (enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
@@ -43,7 +54,7 @@
 (test "compile follows every payload of recursive derived equality"
   (and
     (match (recursive "(compile true)")
-      ((Ok (:array inner outer)) (> inner outer))
+      ((Ok (:array (:array inner) (:array outer))) (> inner outer))
       (_ false))
     (match (recursive "(value)")
       ((Err error) (text/contains error "cycle between compile expressions"))

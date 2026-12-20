@@ -11,8 +11,11 @@
 ; Binds one isolated scalar computation to its source snapshot, location and Wasm module.
 (struct Request [(id text/T) (snapshot text/T) (path text/T) (line i32/T) (column i32/T) (kind text/T) (wasm byte-array/T)])
 
-; Produces a canonical signed decimal result or reports why the computation failed.
-(type/alias Evaluator (-> Request (result/T text/T text/T)))
+; Distinguishes an available scalar from a request awaiting a host response.
+(enum Reply (Ready text/T) (Queued))
+
+; Answers immediately or queues a request for the next build pass.
+(type/alias Evaluator (-> Request (result/T Reply text/T)))
 
 (fn/private hash [(value text/T)] (result/T text/T text/T)
   (variant _ Ok (sha256/hex (try/result (utf8/encode value) :map-error (lambda [_] "invalid compile request")))))

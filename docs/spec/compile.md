@@ -53,6 +53,12 @@ It excludes the program's start function, imports and runtime initialization.
 The host executes a zero-argument export called `value` in a fresh instance.
 After validating the reply, the compiler substitutes the typed literal before deciding which functions the final program needs.
 
+Consecutive independent computations share one compiler pass.
+For example, in `(compile (+ (compile 20) (compile 22)))` the two inner requests can travel together.
+The outer request waits for both validated answers.
+Each computation still runs in its own instance.
+The compiler keeps dependency order so a later failure cannot hide an earlier one.
+
 A build accepts up to 128 distinct computations.
 The [command evaluator](../../tools/compile-evaluator.mjs) uses a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
 The compiler rejects a temporary module larger than 1 MiB.

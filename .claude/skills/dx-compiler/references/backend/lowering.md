@@ -6,6 +6,8 @@ For [build-time scalar values](../../../../../docs/spec/compile.md), run `./dx t
 Use `tests/commands.sh compile-evaluator compile-transport` for isolation, replay and command behavior.
 Run `node tests/compile-snapshot.mjs ADAPTER.wasm` with the matching checkout binding and Wasmtime on `PATH` for the evaluation exchange.
 Keep `tests/in-memory.mjs` runnable with an empty `PATH` so the bootstrap checks the adapter without external tools.
+When changing [staging order](../../../../../compiler/staging.dx), test a failing parent with a successful child before a later independent failure.
+The [exchange tests](../../../../../compiler/compile-exchange.test.dx) check partial retries and distinguish equal modules at different source locations.
 If a checker shortcut removes expressions after an exit, preserve their typed dependencies in `body/Function.omitted`.
 Test a forbidden operation in the removed branch and a callback returned by the exiting operand.
 The [program tests](../../../../../compiler/program.test.dx) check that returned callbacks still carry their effects.

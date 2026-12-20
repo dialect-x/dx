@@ -18,8 +18,10 @@
 (type/alias/private Key (pair/T text/T text/T))
 ; Resolves an unchecked library body against the active compiler snapshot.
 (type/alias Resolver (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+; Groups consecutive independent computations while preserving the first failure.
+(type/alias Plan (array/T (array/T body/Function)))
 (struct/private Graph [(index symbol/T) (resolve Resolver) (items (map/T Key body/Function))
-  (complete (map/T Key bool/T)) (ordered (vector/T body/Function))])
+  (levels (map/T Key i32/T)) (groups (vector/T (vector/T body/Function)))])
 (struct/private Pending [(origin instance/T) (derived (option/T derivation/T))])
 (struct/private Walk [(graph Graph) (root symbol/Definition) (seen (map/T i32/T (list/T Pending)))
   (queue (vector/T Pending)) (required (vector/T body/Function))])
@@ -154,29 +156,40 @@
         (try/result (visit walk origin derived))
         (scan walk (+ i 1))))))
 
-(fn/private order [(graph Graph) (helper body/Function)] (result/T unit/T signature/Error)
+; A negative level marks the active path, including dependencies reached through ordinary calls.
+(fn/private order [(graph Graph) (helper body/Function)] (result/T i32/T signature/Error)
   (let/* [
     (root (get (get helper signature) definition))
     (key (symbol/result-key root))
-    (complete (get graph complete))]
-    (match (map/get complete key)
-      ((Some true) (variant _ Ok ()))
-      ((Some false) (raise (problem root "cycle between compile expressions")))
+    (levels (get graph levels))
+    (groups (get graph groups))]
+    (match (map/get levels key)
+      ((Some level) :when (>= level 0) (variant _ Ok level))
+      ((Some _) (raise (problem root "cycle between compile expressions")))
       (_ (let/* [
-        (_ (if (>= (map/size complete) 128) (raise (problem root "expected at most 128 compile expressions")) ()))
+        (_ (if (>= (map/size levels) 128) (raise (problem root "expected at most 128 compile expressions")) ()))
         (walk (new Walk graph root (map/create) (vector/create) (vector/create)))]
         (do
-          (map/put complete key false)
+          (map/put levels key -1)
           (map/put (get graph items) key helper)
           (vector/push (get walk queue) (new Pending (new instance/T root (array/literal _) (variant _ None)) (variant _ None)))
           (try/result (scan walk 0))
-          (try/result (array/try-for-each (array/of-vector (get walk required)) (lambda [item] (order graph item))))
-          (map/put complete key true)
-          (variant _ Ok (vector/push (get graph ordered) helper))))))))
+          (let earliest (try/result (vector/try-fold (get walk required) 0
+            (lambda [(ready i32/T) (item body/Function)] (result/T i32/T signature/Error)
+              (let next (+ 1 (try/result (order graph item)))
+                (variant _ Ok (if (> next ready) next ready))))))
+            (do
+              ; Never move a later failure before the parent of an earlier computation.
+              (if (= earliest (vector/length groups)) (vector/push groups (vector/create)) ())
+              (let level (- (vector/length groups) 1)
+                (do
+                  (vector/push (vector/get groups level) helper)
+                  (map/put levels key level)
+                  (variant _ Ok level)))))))))))
 
 ; Orders closed scalar computations before their dependents without evaluating either.
 (fn plan [(index symbol/T) (items (array/T body/Function)) (resolve Resolver)]
-  (result/T (array/T body/Function) signature/Error)
+  (result/T Plan signature/Error)
   (if (! (array/any items (lambda [item] (get (get item signature) staged))))
     (variant _ Ok (array/literal _))
     (let/* [
@@ -194,5 +207,6 @@
                     (demand/inspect expr collect)
                     (list/for-each omitted (lambda [value] (demand/inspect value collect))))))
               (_ ())))))
-        (try/result (array/try-for-each (array/of-vector roots) (lambda [item] (order graph item))))
-        (variant _ Ok (array/of-vector (get graph ordered)))))))
+        (try/result (array/try-for-each (array/of-vector roots) (lambda [item]
+          (result/map (order graph item) (lambda [_] ())))))
+        (variant _ Ok (array/map (array/of-vector (get graph groups)) (lambda [group] (array/of-vector group))))))))

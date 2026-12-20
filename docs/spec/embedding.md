@@ -76,11 +76,19 @@ A failed pass with an empty `evaluation-request` has an ordinary diagnostic.
 A nonempty response contains a JSON header for a pending computation.
 
 Copy the module from `evaluation-wasm`, evaluate it in isolation and pass the header's ID, a success flag and the result or diagnostic to `supply-evaluation`.
-A mismatched or repeated ID returns false.
-After an accepted answer, repeat the build.
+A mismatched or repeated ID returns false and leaves the pending request in place.
+After an accepted answer, read `evaluation-request` again.
+Supply the remaining answers in order until the header is empty, then repeat the build.
+A failed or malformed answer cancels the rest of that group.
+The next build reports the failure at its source location.
+
+Independent computations can share one pass.
+The compiler closes a batch when the next computation needs an earlier result or queued module bytes reach 8 MiB.
+Since each module fits in 1 MiB, the pending Wasm occupies less than 9 MiB.
+
 The [request ID](../../compiler/compile-request.dx) covers the source snapshot, file, offset, scalar type and module digest.
 A changed input invalidates the exchange.
 Begin a new exchange for a separate build, including a retry after a reported failure.
 
 The [JavaScript binding](../../tools/in-memory.mjs) handles these steps for an [evaluator callback](../guide/embedding.md#evaluate-build-time-values).
-The [exchange tests](../../compiler/compile-exchange.test.dx) cover invalid edits, early errors and plain module cache hits.
+The [exchange tests](../../compiler/compile-exchange.test.dx) cover partial batches, invalid edits, early errors and plain module cache hits.

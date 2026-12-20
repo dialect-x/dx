@@ -163,7 +163,7 @@
 (enum Initializer (Global cell/T) (Table body/Table) (Passive body/Passive))
 
 ; Carries the checked functions, optional expression entry and module bindings into lowering.
-(struct Checked [(input source/Program) (computations (array/T body/Function)) (rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements)) (initializers (array/T Initializer))])
+(struct Checked [(input source/Program) (computations staging/Plan) (rec-groups record/Groups) (entry source/Unit) (functions (array/T body/Function)) (expression (option/T symbol/Definition)) (startup (option/T symbol/Definition)) (imports (array/T Import)) (segments (array/T memory/Segment)) (elements (array/T body/Elements)) (initializers (array/T Initializer))])
 
 (fn/private initializer [(index symbol/T) (unit source/Unit) (form reader/Form) (token reader/Form)
   (name text/T) (starts (vector/T symbol/Definition)) (command-main (option/T symbol/Definition))] (result/T unit/T signature/Error)
@@ -310,18 +310,22 @@
     (match (array/concat (array/literal _ first second)) ((Some items) items) (_ (trap)))))
 
 (fn/private verify [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
-  (dependencies (option/T Dependencies))] (result/T (array/T body/Function) signature/Error)
+  (dependencies (option/T Dependencies))] (result/T staging/Plan signature/Error)
   (let/* [
     (resolve (match dependencies
       ((None) check-definition)
       ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))
-    (computations (try/result (staging/plan index items resolve)))
+    (plan (try/result (staging/plan index items resolve)))
+    (computations (match plan
+      ((:array) (array/literal body/Function))
+      ((:array group) group)
+      (_ (match (array/concat plan) ((Some helpers) helpers) (_ (trap))))))
     (all (joined items computations))]
     (do
       (try/result (array/try-for-each computations (lambda [helper] (effect/contracts index helper resolve-body))))
       (try/result (instance/check index all (roots dependencies)))
       (try/result (effect/check index all previous resolve))
-      (variant _ Ok computations))))
+      (variant _ Ok plan))))
 
 ; Validates test computations with all callable declarations before any test module can execute them.
 (fn with-tests [(index symbol/T) (checked Checked) (tests (array/T body/Function))] (result/T Checked signature/Error)

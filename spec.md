@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Batch independent build-time values so a command can request several results in a single compiler pass.
-Keep each evaluation isolated and reject replies from an earlier source revision.
+Keep closed build-time computations fast when they call recursive library code through callbacks.
+Check all reachable definitions and explicit effect bounds without repeating the same analysis on generated helpers.
 
 ## Bootstrap details
 
 [Build-time expressions](docs/spec/compile.md) can evaluate closed scalar computations in isolated Wasm instances during a build.
-The command and [in-memory compiler](docs/guide/embedding.md#evaluate-build-time-values) check dependencies without running the expressions during editor queries.
+The command and [in-memory compiler](docs/spec/embedding.md#build-time-exchange) group independent requests and check source revisions before accepting results.
+Editor queries check the dependencies without executing the expressions.
 
 On Linux the [launcher](docs/spec/launcher.md) can check a new loose file without starting Node after verifying its compiler and import root.
 The dX command can display a nested source error for both direct checks and staged edits.

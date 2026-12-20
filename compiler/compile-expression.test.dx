@@ -176,10 +176,10 @@
     (input (prepare "(fn answer [] i32/T (compile (+ (compile 2) 40)))"))
     (calls ((vector/create text/T)))
     (expected (emit-module (prepare "(fn answer [] i32/T 42)")))
-    (evaluator (lambda [(request compile-request/Request)] (result/T text/T text/T)
+    (evaluator (lambda [(request compile-request/Request)] (result/T compile-request/Reply text/T)
       (do
         (vector/push calls (get request id))
-        (variant _ Ok (if (= (vector/length calls) 1) "2" "42")))))]
+        (variant _ Ok (variant _ Ready (if (= (vector/length calls) 1) "2" "42"))))))]
     (do
       (symbol/set-evaluator (get input index) (variant _ Some evaluator))
       (and
@@ -236,7 +236,7 @@
     (input (try/result (adapter/open "app.dx" session true)))
     (_ (try/result (adapter/check (variant _ Ok input))))
     (_ (symbol/set-evaluator (get input index)
-      (variant _ Some (lambda [item] (if (text/= (get item kind) "i32") (variant _ Ok "42") (variant _ Err "expected i32"))))))]
+      (variant _ Some (lambda [item] (if (text/= (get item kind) "i32") (variant _ Ok (variant _ Ready "42")) (variant _ Err "expected i32"))))))]
     (emit-module input)))
 
 (test "compile checks unannotated standard bodies before requesting their values"
@@ -263,7 +263,7 @@
       (symbol/set-evaluator index (variant _ Some (lambda [request]
         (do
           (vector/push seen (get request kind))
-          (variant _ Ok "1")))))
+          (variant _ Ok (variant _ Ready "1"))))))
       (and
         (result/is-ok (suite/list (get input graph) index))
         (= (vector/length seen) 0)

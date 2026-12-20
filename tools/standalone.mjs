@@ -252,8 +252,11 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
     if (pending) {
       const line = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(pending)
       if (!scalar || !line.endsWith('\n')) throw incompatibleCompiler('compile-time')
-      const response = answerScalar(line.slice(0, -1), answers, !answers.length && (layout.stdin || block))
-      captured ??= response.source
+      for (const frame of line.slice(0, -1).split('\n')) {
+        const {answer, source} = answerScalar(frame, answers, !answers.length && (layout.stdin || block))
+        captured ??= source
+        if (answer.error) break
+      }
       input = JSON.stringify({answers, source: captured})
       scalar = 'replay'
     }

@@ -89,6 +89,13 @@ function checkCompileExpressions(module) {
   assert.equal(new Set(last.map(r => r.request.id)).size, 4)
   assert.equal(new Set(last.map(r => r.request.snapshot)).size, 1)
 
+  // A later independent failure must not jump ahead of a dependent one.
+  const ordered = changed('(fn answer [] i32/T (compile (i32/div 1 (compile 0))))\n' +
+    '(fn later [] i32/T (compile (i32/div 1 0)))')
+  const offset = requests.length
+  assert.equal(ordered.compile(entry).error, 'app.dx:1:22: compile-time expression trapped')
+  assert.deepEqual(requests.slice(offset).map(item => item.request.line), [1, 1])
+
   // A runtime initializer stays in the output but cannot run in the evaluation module.
   const start = changed('(fn/private reset [] unit/T (trap)) (start reset)\n' + source)
   const staged = start.compile(entry)

@@ -4447,12 +4447,15 @@
   (let functions (try/result (array/try-map (get graph functions) (lambda [item] (substitute index item))))
     (variant _ Ok (with graph {functions functions computations (array/literal _)}))))
 
-; Use the regular selected-export emitter without any runtime initialization roots.
-(fn/private compute [(entry text/T) (index symbol/T) (graph program/Checked) (helper body/Function)
-  (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)]
-  (result/T unit/T signature/Error)
+; Independent helpers share one checked graph but each gets its own module and evaluation.
+(struct/private Batch [(entry text/T) (index symbol/T) (graph program/Checked)
+  (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)
+  (mut bytes i32/T) (mut pending (option/T signature/Error))])
+
+(fn/private compute [(batch Batch) (helper body/Function)] (result/T unit/T signature/Error)
   (let/* [
-    (pass (symbol/with-constants index constants))
+    (pass (get batch index))
+    (graph (get batch graph))
     (item (try/result (substitute pass helper)))
     (sig (get item signature))
     (target (get sig definition))
@@ -4461,24 +4464,46 @@
     (error (lambda [(message text/T)] (signature/problem source site message)))
     (kind (match (get (signature/underlying (get sig result)) name)
       ("i32/T" "i32") ("i64/T" "i64") ("bool/T" "bool") (_ (trap))))
-    (checked (try/result (materialized pass graph)))
-    (functions (array/prepend item (get checked functions)))
-    (isolated (with checked {functions functions startup (variant _ None) imports (array/literal _)
+    (functions (array/prepend item (get graph functions)))
+    (isolated (with graph {functions functions startup (variant _ None) imports (array/literal _)
       segments (array/literal _) elements (array/literal _) initializers (array/literal _)}))
     (exports (array/literal program/Export (new program/Export "value" target false)))
-    (bytes (try/result (lower-module entry pass isolated exports (variant _ Selected) (array/literal _)
+    (bytes (try/result (lower-module (get batch entry) pass isolated exports (variant _ Selected) (array/literal _)
       (variant _ None) (array/literal _) (variant _ None)) :map-error (lambda [problem] (error (get problem message)))))
-    (request (try/result (compile-request/create snapshot source (get site start) kind bytes) :map-error error))
-    (reply (try/result (apply evaluate request) :map-error error))
-    (value (try/result (compile-request/decode kind reply) :map-error error))]
+    (request (try/result (compile-request/create (get batch snapshot) source (get site start) kind bytes) :map-error error))
+    (reply (try/result (apply (get batch evaluate) request) :map-error error))]
+    (match reply
+      ((Queued)
+        (do
+          (if (= (get batch bytes) 0)
+            (set batch pending (variant _ Some (error "compile requires a build-time evaluator"))) ())
+          (set batch bytes (+ (get batch bytes) (byte-array/length bytes)))
+          (variant _ Ok ())))
+      ((Ready text)
+        (let value (try/result (compile-request/decode kind text) :map-error error)
+          (do
+            (map/put (get batch constants) (pair/make (get target owner) (get (get target form) start)) value)
+            (variant _ Ok ())))))))
+
+(fn/private compute-group [(entry text/T) (index symbol/T) (graph program/Checked) (group (array/T body/Function))
+  (constants symbol/Constants) (snapshot text/T) (evaluate compile-request/Evaluator)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (pass (symbol/with-constants index constants))
+    (checked (if (= (map/size constants) 0) graph (try/result (materialized pass graph))))
+    (batch (new Batch entry pass checked constants snapshot evaluate 0 (variant _ None)))]
     (do
-      (map/put constants (pair/make (get target owner) (get (get target form) start)) value)
-      (variant _ Ok ()))))
+      ; Stop collecting after 8 MiB so the host retains less than 9 MiB of pending Wasm.
+      (try/result (array/try-for-each group (lambda [item]
+        (if (>= (get batch bytes) 8388608) (variant _ Ok ()) (compute batch item)))))
+      (match (get batch pending)
+        ((Some error) (raise error))
+        (_ (variant _ Ok ()))))))
 
 (fn/private materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
   (match (get graph computations)
     ((:array) (variant _ Ok graph))
-    ((:as (:array first :rest) helpers)
+    ((:as (:array (:array first :rest) :rest) groups)
       (let/* [
         (root (get (get first signature) definition))
         (error (lambda [(message text/T)] (signature/problem (get root source) (get root token) message)))
@@ -4488,8 +4513,9 @@
         (snapshot (try/result (compile-request/snapshot (get graph input)) :map-error error))
         (constants ((map/create (pair/T text/T i32/T) compile-request/Scalar)))]
         (do
-          (try/result (array/try-for-each helpers (lambda [item] (compute entry index graph item constants snapshot run))))
-          (materialized (symbol/with-constants index constants) graph))))))
+          (try/result (array/try-for-each groups (lambda [group] (compute-group entry index graph group constants snapshot run))))
+          (materialized (symbol/with-constants index constants) graph))))
+    (_ (trap))))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
 ; @param dependencies Supplies the same validated standard bodies used for this check.

@@ -155,6 +155,43 @@ try {
   assert.equal(module(invoke(args)).answer(), 43)
   writeFileSync(client, '(fn answer [] i32/T 44)')
   assert.match(replay(answer), /input changed/)
+
+  // Identical sibling modules have distinct identities and share one compiler pass.
+  const twins = '(fn answer [] i32/T (compile (+ (compile 21) (compile 21))))'
+  writeFileSync(client, twins)
+  const requests = raw('once')
+  assert.equal(requests.status, 4)
+  const lines = requests.stdout.trimEnd().split('\n')
+  assert.equal(lines.length, 2)
+  const answers = []
+  const [left, right] = lines.map(frame => answerScalar(frame, answers).answer)
+  assert.deepEqual(answers, [left, right])
+  assert.notEqual(left.id, right.id)
+  assert.equal(left.snapshot, right.snapshot)
+  assert.deepEqual(answers.map(item => item.value), ['21', '21'])
+  const batch = items => raw('replay', JSON.stringify({answers: items, source: null}))
+  for (const replies of [[right, left], [left, left], [left, {...right, snapshot: '0'.repeat(64)}]]) {
+    const rejected = batch(replies)
+    assert.equal(rejected.status, 1)
+    assert.equal(rejected.stdout, '')
+    assert.match(rejected.stderr, /input changed/)
+  }
+  const dependent = batch(answers)
+  assert.equal(dependent.status, 4)
+  const parent = answerScalar(dependent.stdout.trimEnd(), answers).answer
+  assert.equal(parent.value, '42')
+  assert.equal(answers.length, 3)
+  assert.equal(batch(answers).status, 0)
+  assert.equal(module(invoke(args)).answer(), 42)
+  const failed = batch([left, {id: right.id, snapshot: right.snapshot, error: 'second evaluation failed'}])
+  assert.equal(failed.status, 1)
+  assert.match(failed.stderr, /client\.dx:1:\d+: second evaluation failed/)
+  assert.equal(failed.stdout, '')
+  writeFileSync(client, twins + '\n')
+  const stale = batch(answers)
+  assert.equal(stale.status, 1)
+  assert.match(stale.stderr, /input changed/)
+  assert.equal(stale.stdout, '')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

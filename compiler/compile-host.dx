@@ -11,16 +11,16 @@
 (type/alias/private Lines (iter/T (result/T text/T cli/TextReadError)))
 
 ; Holds only the answers and input of one compiler invocation.
-(struct/opaque T [(mode text/T) (answers (array/T json/T)) (mut used i32/T)
+(struct/opaque T [(mode text/T) (answers (array/T json/T)) (mut used i32/T) (mut sent bool/T)
   (mut source (option/T text/T)) (lines (option/T Lines))])
 
 ; Selects the private host protocol only when the launcher explicitly grants it.
 (fn open [(session bool/T)] (option/T T)
   (match (cli/env "DX_SCALAR_HOST")
     ((Some "session") :when session
-      (variant _ Some (new T "session" (array/literal _) 0 (variant _ None) (variant _ Some (cli/stdin-lines)))))
+      (variant _ Some (new T "session" (array/literal _) 0 false (variant _ None) (variant _ Some (cli/stdin-lines)))))
     ((Some (:as (:or "once" "defer") mode)) :when (! session)
-      (variant _ Some (new T mode (array/literal _) 0 (variant _ None) (variant _ None))))
+      (variant _ Some (new T mode (array/literal _) 0 false (variant _ None) (variant _ None))))
     ((Some "replay") :when (! session)
       (match (cli/read-stdin-text)
         ((Ok input)
@@ -28,7 +28,7 @@
             ((Ok (Object (:array {key "answers" value (Array answers)}
               {key "source" value (:as (:or (String _) (Null)) source)})))
               :when (and (> (array/length answers) 0) (<= (array/length answers) 128))
-              (variant _ Some (new T "replay" answers 0
+              (variant _ Some (new T "replay" answers 0 false
                 (match source ((String code) (variant _ Some code)) (_ (variant _ None))) (variant _ None))))
             (_ (do (cli/eprintln "invalid compile-time replay") (cli/exit 1) (trap)))))
         (_ (do (cli/eprintln "cannot read compile-time replay") (cli/exit 1) (trap)))))
@@ -49,16 +49,16 @@
     (_ (cli/stdin-lines))))
 
 ; An exact shape prevents duplicate fields and an answer never crosses a source revision.
-(fn/private answer [(item compile-request/Request) (reply json/T)] (result/T text/T text/T)
+(fn/private answer [(item compile-request/Request) (reply json/T)] (result/T compile-request/Reply text/T)
   (match reply
     ((Object (:array {key "id" value (String id)} {key "snapshot" value (String snapshot)}
       {key (:as (:or "value" "error") field) value (String value)}))
       (if (and (text/= (get item id) id) (text/= (get item snapshot) snapshot))
-        (if (text/= field "value") (variant _ Ok value) (raise value))
+        (if (text/= field "value") (variant _ Ok (variant _ Ready value)) (raise value))
         (raise "compile-time input changed during evaluation")))
     (_ (raise "invalid compile-time reply"))))
 
-(fn/private evaluate [(host T) (item compile-request/Request)] (result/T text/T text/T)
+(fn/private evaluate [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
   (match (array/maybe-get (get host answers) (get host used))
     ((Some reply) (do (set host used (+ (get host used) 1)) (answer item reply)))
     (_ (do
@@ -66,13 +66,13 @@
       (if (text/= (get host mode) "defer") (do (cli/eprintln "DXSCALAR1") (cli/exit 4)) ())
       (cli/println (text/format "DXSCALAR1 {\"request\":" (compile-request/metadata item)
         ",\"wasm\":\"" (base64/encode (get item wasm)) "\",\"source\":"
-        (match (get host source) ((Some code) :when (text/= (get host mode) "once") (json/quote code)) (_ "null")) "}"))
+        (match (get host source) ((Some code) :when (and (! (get host sent)) (text/= (get host mode) "once")) (json/quote code)) (_ "null")) "}"))
       (match (get host lines)
         ((Some input)
           (match (iter/next input)
             ((Some (Ok line)) (answer item (try/result (json/read line) :map-error (lambda [_] "invalid compile-time reply"))))
             (_ (raise "cannot read compile-time reply"))))
-        ((None) (do (cli/exit 4) (trap))))))))
+        ((None) (do (set host sent true) (variant _ Ok (variant _ Queued)))))))))
 
 ; Installs an evaluator only on an opted-in emission pass.
 (fn evaluator [(state (option/T T))] (option/T compile-request/Evaluator)
@@ -83,6 +83,8 @@
 ; Refuses to publish an artifact if a changed input removed a request while retrying.
 (fn (finish Item) [(state (option/T T)) (result (result/T Item text/T))] (result/T Item text/T)
   (match state
+    ; Return only request frames until every constant needed by the next pass is available.
+    ((Some {sent true}) (do (cli/exit 4) (trap)))
     ((Some host) :when (and (result/is-ok result) (!= (get host used) (array/length (get host answers))))
       (raise "compile-time input changed during evaluation"))
     (_ result)))

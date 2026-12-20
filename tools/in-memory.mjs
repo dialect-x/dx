@@ -158,21 +158,24 @@ function instantiate(module, standardLibrary, prepared, evaluateScalar) {
       for (;;) {
         const result = output(compile(workspace))
         if (!result.error) return result
-        const header = unpack(host['evaluation-request'](workspace))
+        let header = unpack(host['evaluation-request'](workspace))
         if (!header) return result
-        const request = JSON.parse(header)
-        const bytes = copyBytes(host['evaluation-wasm'](workspace))
-        let reply
-        try {
-          reply = evaluateScalar(request.kind, bytes, Object.freeze(request))
-        } catch {
-          reply = {error: 'compile-time evaluator failed'}
-        }
-        const success = typeof reply?.value === 'string' && reply.error === undefined
-        const text = success ? reply.value : reply?.error
-        const valid = typeof text === 'string' && text.length <= 1024 && text.isWellFormed()
-        if (!host['supply-evaluation'](workspace, pack(request.id), Number(success && valid),
-          pack(valid ? text : 'invalid compile-time result'))) return result
+        do {
+          const request = JSON.parse(header)
+          const bytes = copyBytes(host['evaluation-wasm'](workspace))
+          let reply
+          try {
+            reply = evaluateScalar(request.kind, bytes, Object.freeze(request))
+          } catch {
+            reply = {error: 'compile-time evaluator failed'}
+          }
+          const success = typeof reply?.value === 'string' && reply.error === undefined
+          const text = success ? reply.value : reply?.error
+          const valid = typeof text === 'string' && text.length <= 1024 && text.isWellFormed()
+          if (!host['supply-evaluation'](workspace, pack(request.id), Number(success && valid),
+            pack(valid ? text : 'invalid compile-time result'))) return result
+          header = unpack(host['evaluation-request'](workspace))
+        } while (header)
       }
     }
     // The tables never change within this snapshot, but cursor positions are unbounded.

@@ -27,6 +27,92 @@
 (fn/private for-builds [(check (-> text/T bool/T))] bool/T
   (array/all (array/literal text/T "module" "selected" "command") check))
 
+(fn/private siblings [] text/T
+  (text/format
+    "(fn value [] i32/T (compile (+ (compile 21) (compile 21)))) "
+    "(fn main [] unit/T (do (value) ()))"))
+
+(test "one build queues sibling modules before their dependent across all entry points"
+  (for-builds (lambda [mode]
+    (let/* [
+      (files (adapter/files))
+      (session (adapter/loader files (adapter/files)))
+      (_ (adapter/put files "app.dx" (ordinary)))
+      (expected (build mode session))
+      (_ (adapter/put files "app.dx" (siblings)))
+      (_ (adapter/begin-evaluation session))
+      (_ (build mode session))
+      (first (pending-id session))
+      (bytes (adapter/evaluation-wasm session))]
+      (and
+        (result/is-ok expected)
+        (adapter/supply-evaluation session first true "21")
+        (! (text/= (adapter/evaluation-request session) ""))
+        (! (adapter/supply-evaluation session first true "21"))
+        (equal/same bytes (adapter/evaluation-wasm session))
+        (let second (pending-id session)
+          (and
+            (! (text/= first second))
+            (adapter/supply-evaluation session second true "21")
+            (text/= (adapter/evaluation-request session) "")
+            (result/is-err (build mode session))
+            (! (adapter/supply-evaluation session second true "21"))
+            (adapter/supply-evaluation session (pending-id session) true "42")
+            (equal/same (build mode session) expected))))))))
+
+(test "a retry after a partial reply identifies the next unanswered computation"
+  (let/* [
+    (files (adapter/files))
+    (session (adapter/loader files (adapter/files)))
+    (_ (adapter/put files "app.dx" "(fn value [] i32/T (compile 21))\n(fn next [] i32/T (compile 21))"))
+    (_ (adapter/begin-evaluation session))
+    (first (build "module" session))
+    (_ (adapter/supply-evaluation session (pending-id session) true "21"))
+    (next (pending-id session))
+    (second (build "module" session))]
+    (and
+      (text/starts-with (adapter/message first) "app.dx:1:21:")
+      (text/starts-with (adapter/message second) "app.dx:2:20:")
+      (text/= next (pending-id session))
+      (adapter/supply-evaluation session next true "21")
+      (result/is-ok (build "module" session)))))
+
+(test "a partial batch cannot finish after the source changes"
+  (let/* [
+    (files (adapter/files))
+    (session (adapter/loader files (adapter/files)))
+    (_ (adapter/put files "app.dx" (siblings)))
+    (_ (adapter/begin-evaluation session))
+    (_ (build "module" session))
+    (_ (adapter/supply-evaluation session (pending-id session) true "21"))
+    (second (pending-id session))
+    (_ (adapter/put files "app.dx" (text/format (siblings) "\n")))
+    (changed (build "module" session))]
+    (and
+      (text/contains (adapter/message changed) "compile inputs changed during evaluation")
+      (text/= (adapter/evaluation-request session) "")
+      (! (adapter/supply-evaluation session second true "21"))
+      (do
+        (adapter/begin-evaluation session)
+        (build "module" session)
+        (! (text/= (pending-id session) second))))))
+
+(test "a failed or invalid answer cancels queued siblings"
+  (array/all (array/literal bool/T true false) (lambda [success]
+    (let/* [
+      (files (adapter/files))
+      (session (adapter/loader files (adapter/files)))
+      (_ (adapter/put files "app.dx" (siblings)))
+      (_ (adapter/begin-evaluation session))
+      (_ (build "module" session))
+      (id (pending-id session))]
+      (and
+        (adapter/supply-evaluation session id success (if success "021" "cancelled"))
+        (text/= (adapter/evaluation-request session) "")
+        (text/contains (adapter/message (build "module" session))
+          (if success "invalid compile-time result" "cancelled"))
+        (text/= (adapter/evaluation-request session) ""))))))
+
 (test "a failed source load clears an earlier compile request before a retry"
   (for-builds (lambda [mode]
     (let/* [
