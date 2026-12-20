@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid creating option values around the inference context in the expression checker.
-Keep inference for delayed expressions and contextual callback results unchanged.
+Skip irrelevant files when a structural query allows several exact names.
+Keep diagnostics and edit counts consistent between fresh and repeated searches.
 
 ## Bootstrap details
+
+The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.md) passes a nullable inference context when a generic argument can supply a partial type.
+[Callback tests](compiler/body.test.dx) check delayed arguments before and after a sibling fixes the result type.
 
 [Position queries](.claude/skills/dx-compiler/references/lookup/positions.md) match a cursor array or return null without wrapping the result.
 [Compiler tests](compiler/symbol.test.dx) check duplicate positions, half-open source ranges and report replay.
@@ -46,10 +49,6 @@ The [effect checker](docs/spec/factory-rows.md) separates setup from invoking a 
 
 [Nullable references](.claude/skills/dx/references/types/nullable.md) accept `(ref/null _)` when the context supplies the reference type.
 [Defaults](.claude/skills/dx/references/language/arguments.md#parameter-defaults) on parameters and fields can supply null, and [explicit callbacks](verify/optional-callbacks.md#nullable-and-optional-bounds) still need to satisfy the declared bound.
-
-[Directory listing](app/list-directory.dx) declares its path and default once with [`cli/optional-or`](.claude/skills/dx/references/commands/cli.md).
-The generated help shows the same default and an explicit empty argument still reaches the directory API.
-[Test reports](tools/test-report.dx) share the format choices and derive each command’s help and fallback from one typed value.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -4,6 +4,8 @@
 
 For local inference, trace `delay`, `delayed-call` and `delayed-reference`.
 The delayed binding retains its original scope and plain aliases share the inferred closure.
+When a generic argument supplies a context, pass it through `infer-with-context` so `callback-hints` can distinguish an unresolved input from a concrete type.
+Keep that distinction for delayed locals under partial arrow annotations and test both sibling orders with `./dx test --filter 'a delayed callback keeps' compiler/body.test.dx`.
 Keep each annotation’s declaration token with its open type so missing slots point back to the right binding.
 When an annotated alias needs a stored closure, use the slot returned by `specialize-local` even if the original call was a projection.
 Test the actual Wasm result and reference identity after an earlier direct call.

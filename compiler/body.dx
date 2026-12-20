@@ -390,12 +390,12 @@
         ((Ready value) :when (! (signature/exits (get value type)))
           (let ready (variant (option/T signature/Type) Some (get value type))
             (do (match inputs
-              ((Some known) (try/result (merge-inputs known (get value form) (callback-hints ready (variant _ None)))))
+              ((Some known) (try/result (merge-inputs known (get value form) (callback-hints ready (ref/null inference/T)))))
               ((None) ()))
               (variant _ Ok ready))))
         ((Pending scope form {demand (Partial site (:as {type {name "->"}} ctor))}) :when (ref/same site form)
           (let hints (callback-hints (variant _ Some (get ctor type))
-            (variant _ Some (inference/of-binders (get ctor variables))))
+            (ref/nullable (inference/of-binders (get ctor variables))))
             (match inputs
               ((None) (first-evidence parts (+ i 1) (variant _ Some (new Inputs scope hints))))
               ((Some known) (do (try/result (merge-inputs known form hints))
@@ -451,7 +451,7 @@
         ((Some _)
           (match (lambda-type/parse form)
             ((Some input) :when choice
-              (callback scope input (callback-hints hint (variant _ None)) (variant _ None) true))
+              (callback scope input (callback-hints hint (ref/null inference/T)) (variant _ None) true))
             (_ (infer scope form hint :recipient recipient))))))))
 
 (fn/private strict [(form reader/Form) (type signature/Type) (name text/T) (args (array/T Expr))] Expr
@@ -495,7 +495,7 @@
       (match (signature/underlying type) ({head (Builtin) name "->"} true) (_ false)))
       (match (lambda-type/parse form)
         ((Some input)
-          (let value (try/result (callback scope input (callback-hints prior (variant _ None)) guide (! eager)))
+          (let value (try/result (callback scope input (callback-hints prior (ref/null inference/T)) guide (! eager)))
             (variant _ Ok (variant Branch Ready value))))
         (_ (branch scope form expected guide :recipient recipient))))
     (_ (branch scope form expected guide :recipient recipient))))
@@ -1781,15 +1781,15 @@
               (result (try/result (parameter-body local params (+ i 1) body expected guide)))]
               (variant _ Ok (projected body value binding result)))))))))
 
-(fn/private callback-hints [(expected (option/T signature/Type)) (context (option/T inference/T))]
+(fn/private callback-hints [(expected (option/T signature/Type)) (context (Nullable inference/T))]
   (array/T (option/T signature/Type))
   (match expected
     ((Some type) (match (signature/underlying type)
       ({head (Builtin) name "->" args types}
         (array/map types (lambda [t]
           (match context
-            ((Some state) (inference/hint state t))
-            ((None) (variant _ Some t))))))
+            ((non-null state) (inference/hint state t))
+            (null (variant _ Some t))))))
       (_ (array/literal (option/T signature/Type)))))
     ((None) (array/literal (option/T signature/Type)))))
 
@@ -1850,8 +1850,8 @@
     (match (signature/underlying pattern)
       ({head (Builtin) name "->" args types} :when callback-input
         (let output (array/get types (- (array/length types) 1))
-          (infer scope form (variant _ Some pattern) (variant _ Some context) (inference/partial context output) receiver
-            :recipient (if named (variant _ Some pattern) (variant _ None)))))
+          (infer-with-context scope form (variant _ Some pattern) (ref/nullable context)
+            (inference/partial context output) receiver (if named (variant _ Some pattern) (variant _ None)))))
       (_ (infer scope form (inference/hint context pattern) :guide (inference/partial context pattern)
         :recipient (if named (variant _ Some pattern) (variant _ None)))))))
 
@@ -2534,7 +2534,7 @@
       (variant _ Ok expr))))
 
 (fn/private delayed-reference [(site reader/Form) (token reader/Form) (pending Delayed) (receiver bool/T)
-  (expected (option/T signature/Type)) (context (option/T inference/T)) (guide (option/T signature/Constructor))
+  (expected (option/T signature/Type)) (context (Nullable inference/T)) (guide (option/T signature/Constructor))
   (recipient (option/T signature/Type))]
   (result/T Expr signature/Error)
   (match expected
@@ -2543,11 +2543,11 @@
         (scope (get pending scope))
         (raw (match (get pending input)
           ((Choice init)
-            (if (and (function/forwarder type) (match context ((None) true) (_ false)))
+            (if (and (function/forwarder type) (ref/is-null context))
               (try/result (infer scope init expected :recipient recipient))
               (raise (get pending problem))))
           ((:or (Method init _) (Unbound init)) (match context
-            ((Some state) (try/result (generic-argument scope init state type)))
+            ((non-null state) (try/result (generic-argument scope init state type)))
             (_ (try/result (infer scope init expected)))))
           ((Lambda input) (try/result (callback scope input (callback-hints expected context) guide)))))
         ; Keep the checked receiver contract on the binding so later uses cannot erase it.
@@ -2567,7 +2567,7 @@
         (state (inference/of-binders (get ctor variables)))
         (args (get (signature/underlying (get ctor type)) args))
         (output (array/get args (- (array/length args) 1)))]
-        (delayed-reference site token pending receiver (variant _ Some (get ctor type)) (variant _ Some state)
+        (delayed-reference site token pending receiver (variant _ Some (get ctor type)) (ref/nullable state)
           (inference/partial state output) recipient)))
     (_ (match (get pending family)
       ((Some group)
@@ -6478,7 +6478,7 @@
           (_ (trap))))))))
 
 (fn/private infer-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (op text/T)
-  (expected (option/T signature/Type)) (context (option/T inference/T)) (guide (option/T signature/Constructor))
+  (expected (option/T signature/Type)) (context (Nullable inference/T)) (guide (option/T signature/Constructor))
   (receiver bool/T) (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (match op
     ("|>" (pipe-call scope form items expected guide))
@@ -6535,7 +6535,7 @@
               ((Group 40 (:array {value (Symbol (:or "call/targets" "call/frequency"))} :rest))
                 (raise (error scope input "combine call hints with :frequency")))
               (_ ()))
-            (predictions scope form rows (try/result (infer scope input expected context guide receiver recipient)))))
+            (predictions scope form rows (try/result (infer-with-context scope input expected context guide receiver recipient)))))
         (_ (raise (error scope form "expected (call/targets [(function percentage) ...] invocation)")))))
     ("call/frequency"
       (match items
@@ -6548,7 +6548,7 @@
               ((Group 40 (:array {value (Symbol "call/frequency")} :rest))
                 (raise (error scope input "duplicate call frequency")))
               (_ ())))
-            (value (try/result (infer scope input expected context guide receiver recipient)
+            (value (try/result (infer-with-context scope input expected context guide receiver recipient)
               :map-error (lambda [problem] (tail-error form input problem))))]
             (match (get value op)
               ((:or (Call _ _) (Indirect _ _ _)) (variant _ Ok (with value {:form})))
@@ -6562,10 +6562,15 @@
       (branches scope form items expected guide recipient))
     (_ (invoke scope form items op expected guide))))
 
+; Only a generic callback argument needs the caller's inference state to resolve its hints.
 (fn/private infer [(scope Scope) (form reader/Form) (expected (option/T signature/Type) :default (variant _ None))
-  (context (option/T inference/T) :default (variant _ None))
   (guide (option/T signature/Constructor) :default (variant _ None)) (receiver bool/T :default false)
   (recipient (option/T signature/Type) :default (variant _ None))] (result/T Expr signature/Error)
+  (infer-with-context scope form expected (ref/null inference/T) guide receiver recipient))
+
+(fn/private infer-with-context [(scope Scope) (form reader/Form) (expected (option/T signature/Type))
+  (context (Nullable inference/T)) (guide (option/T signature/Constructor)) (receiver bool/T)
+  (recipient (option/T signature/Type))] (result/T Expr signature/Error)
   (match (get form value)
     ((Symbol name)
       (match (try/result (target scope form name))

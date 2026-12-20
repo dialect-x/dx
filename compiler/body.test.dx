@@ -122,6 +122,21 @@
       (reports "(fn f [] i32/T\n  (let x (let (g (array/T _)) (array/literal _) g) 0))"
         "input.dx:2:27: cannot infer '_' in the type of local 'g'" true))))
 
+(test "a delayed callback keeps its partial type through a sequence"
+  (let/* [
+    (code (lambda [(expr text/T)] (text/format
+      "(fn f [(flag bool/T)] i32/T\n  (let step (lambda [x] x)\n    " expr "))")))
+    (partial "(as (-> _ _) (do step))")
+    (known "(lambda [(y i32/T)] 42)")
+    (accepts (lambda [(left text/T) (right text/T)]
+      (let index (index-of (code (text/format "(let choose (if flag " left " " right ") (choose 17))")))
+        (result/is-ok (body/check index (signature index "f"))))))]
+    (and (accepts partial known) (accepts known partial)
+      (reports (code (text/format "(let choose " partial " 0)"))
+        "input.dx:2:22: cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'" true)
+      (reports (code (text/format "(let choose (if flag " partial " (lambda [(y i32/T)] true)) 0)"))
+        "input.dx:2:25: lambda result expects bool/T, got i32/T" true))))
+
 (test "a partial ascription uses a sibling without discarding explicit constraints"
   (let accepts (lambda [annotation reverse]
     (let index (index-of (returned-choice annotation reverse true))
