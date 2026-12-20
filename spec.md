@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate a host support matrix in dX from the local provider manifests.
-Reuse the resolver's validation and check the documented platform, ABI, feature and permission requirements against the files.
+Fix command emission for discarded conditionals that fold to a sequence.
+Preserve side effects and early exits and verify both ordinary execution and optimized builds.
 
 ## Bootstrap details
+
+The [provider support matrix](host/README.md#provider-support-matrix) is generated in dX from the same manifests used for resolution.
+[Command checks](tests/provider.mjs) compare the documented table with fresh output.
 
 The [function checker](compiler/function.dx) now reuses a successful type result when no checked alias needs expansion.
 [Alias checks](compiler/signature.test.dx) preserve the source token, parameter contracts and receiver diagnostics.
@@ -46,9 +49,6 @@ The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.d
 
 [`std/wit-id`](std/wit-id.dx) parses the exact versioned names used by [component targets](compiler/manifest.dx).
 [Tests](tests/wit-id.test.dx) cover lowercase identifiers, semantic versions and round trips with build labels.
-
-[Component builds](docs/spec/components.md) preserve the exact version of each host interface.
-[Tests](tests/component.mjs) inspect the resulting component when two compatible versions are available and either or both are used.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

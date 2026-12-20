@@ -34,6 +34,11 @@ function widget(status, ...options) {
 }
 
 try {
+  // Exercise the public command and compare the complete table, including row order.
+  const matrix = run(0, ['run', '--read-dir', 'host', 'tools/provider-matrix.dx',
+    'viewport-browser.json', 'viewport-native.json', 'solver/provider.json'])
+  const section = readFileSync('host/README.md', 'utf8').split('### Provider support matrix\n\n')[1]
+  assert.equal(matrix, section.split('\n\n')[0] + '\n')
   cpSync('app/viewport', viewport, {recursive: true})
   cpSync('wit/viewport', join(root, 'wit/viewport'), {recursive: true})
   const pure = JSON.parse(run(0, ['deps', '--workspace', '.', '--json', '--target', 'motion',

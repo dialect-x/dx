@@ -7,6 +7,22 @@ The [native viewport](viewport-native.json), [browser viewport](viewport-browser
 The [provider checks](../tests/provider.mjs) exercise missing capabilities, version and signature differences, ambiguous implementations and denied access.
 Run `tests/commands.sh provider` for the selection checks and `tests/commands.sh --native component-host` to exercise the viewport hosts.
 
+### Provider support matrix
+
+| Provider | Interface | Function | Platform | ABI | Runtime features | Grant |
+| --- | --- | --- | --- | --- | --- | --- |
+| `solver-z3` | `dx:solver/bit-vector@0.1.0` | `check` | `linux-x86-64` | `component` | `component-model`, `function-references`, `gc`, `tail-call`, `wasmtime-48`, `z3` | `solver` |
+| `viewport-browser` | `dx:viewport/metrics@0.1.0` | `width` | `browser` | `core` | `function-references` | `width` |
+| `viewport-wasmtime` | `dx:viewport/metrics@0.1.0` | `width` | `linux-x86-64` | `component` | `component-model`, `wasmtime-48` | `width` |
+
+These rows describe advertised capabilities.
+Deployments still need the listed runtime features and explicit host permissions.
+Regenerate the table from the repository root using the [dX matrix tool](../tools/provider-matrix.dx).
+
+```sh
+./dx run --read-dir host tools/provider-matrix.dx viewport-browser.json viewport-native.json solver/provider.json
+```
+
 ## Rust workspace
 
 Use the optional Cargo workspace at the repository root for native hosts.

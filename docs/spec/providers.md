@@ -56,6 +56,8 @@ Invalid input produces a diagnostic on stderr and no partial report.
 A provider file describes one implementation of a versioned interface.
 The [browser manifest](../../host/viewport-browser.json) advertises the core Wasm adapter.
 The [native manifest](../../host/viewport-native.json) advertises the Wasmtime component host.
+The [support matrix](../../host/README.md#provider-support-matrix) reads these files with the same validator as the resolver.
+It shows all advertised functions, including those unused by a given component.
 
 | Field | Meaning |
 | --- | --- |

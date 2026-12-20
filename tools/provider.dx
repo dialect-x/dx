@@ -16,8 +16,10 @@
 ; Keeps each selected manifest's origin for diagnostics.
 (struct File [(path text/T) (source text/T)] :derive [json/Decode])
 
-(struct/private Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode])
-(struct/private Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
+; Declares one exact function signature and the grant required to bind it.
+(struct Offer [(name text/T) (signature text/T) (grant text/T)] :derive [json/Decode])
+; Describes a local provider for one versioned interface on a target platform.
+(struct Manifest [(id text/T) (platform text/T) (abi text/T) (features (array/T text/T))
   (module text/T) (functions (array/T Offer))] :derive [json/Decode])
 
 ; Identifies a function required from one interface in the validated component.
@@ -87,9 +89,11 @@
           () (raise "expected unique function names"))
         (if (text/= (text/trim (get item signature)) "") (raise "expected a function signature") ())
         (if (wit-id/is-identifier (get item grant)) (variant _ Ok ()) (raise "invalid grant name")))))))]
-    (variant _ Ok data)))
+    (variant _ Ok (with data {features (unique (get data features))}))))
 
-(fn/private load [(files (array/T File))] (result/T (array/T Manifest) text/T)
+; Checks selected provider files and returns their manifests in provider ID order.
+; Rejects repeated IDs and diagnoses malformed input at its source file.
+(fn load [(files (array/T File))] (result/T (array/T Manifest) text/T)
   (let/* [
     (ids ((set/create text/T)))
     (items (try/result (array/try-map files (lambda [(file File)] (result/T Manifest text/T)
@@ -108,7 +112,7 @@
     (_ (different "interface" (get data module) module))
     (_ (different "platform" (get data platform) (get target platform)))
     (_ (different "ABI" (get data abi) (get target abi)))
-    (_ (array/for-each (unique (get data features)) (lambda [feature]
+    (_ (array/for-each (get data features) (lambda [feature]
       (if (includes (get target features) feature) ()
         (vector/push reasons (text/format "missing feature " feature))))))
     (_ (array/for-each functions (lambda [func]

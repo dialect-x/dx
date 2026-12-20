@@ -1,0 +1,37 @@
+(import provider)
+(import provider-matrix)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private manifest [(id text/T) (platform text/T)] provider/File
+  (new provider/File "host.json" (text/format
+    "{\"id\":" (json/quote id) ",\"platform\":" (json/quote platform) ",\"abi\":\"core\","
+    "\"module\":\"dx:display/measure@1.0.0\",\"features\":[\"zoom\",\"color\",\"zoom\"],"
+    "\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"read\"},"
+    "{\"name\":\"height\",\"signature\":\"() -> s32\",\"grant\":\"read\"}]}")))
+
+(test "the matrix keeps provider order stable and lists each offered function"
+  (let/* [
+    (first (manifest "mobile" "phone"))
+    (last (manifest "web" "browser"))]
+    (match (provider-matrix/matrix (array/literal _ last first))
+      ((Ok table)
+        (and
+          (match (provider-matrix/matrix (array/literal _ first last)) ((Ok other) (text/= table other)) (_ false))
+          (= (array/length (text/split table "\n")) 6)
+          (text/contains table "| `mobile` | `dx:display/measure@1.0.0` | `width` |")
+          (text/contains table "| `height` | `browser` | `core` | `color`, `zoom` | `read` |")))
+      (_ false))))
+
+(test "a label cannot inject a Markdown column or split a row"
+  (match (provider-matrix/matrix (array/literal _ (manifest "web" "a|`b\nc")))
+    ((Ok table)
+      (and (= (array/length (text/split table "\n")) 4)
+        (text/contains table "`a\\u007c\\u0060b\\nc`")))
+    (_ false)))
+
+(test "a malformed manifest prevents publishing any rows"
+  (match (provider-matrix/matrix (array/literal _ (manifest "web" "browser") (new provider/File "bad.json" "{}")))
+    ((Err why) (text/contains why "bad.json"))
+    (_ false)))

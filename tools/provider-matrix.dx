@@ -1,0 +1,47 @@
+(import provider)
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/result)
+(import std/text)
+
+; Keep labels on one line and escape delimiters that could change the Markdown table.
+(fn/private code [(value text/T)] text/T
+  (let/* [
+    (quoted (json/quote value))
+    (body (text/slice-code-units quoted 1 (- (text/code-unit-length quoted) 1)))
+    (safe (text/replace (text/replace body "`" "\\u0060") "|" "\\u007c"))]
+    (text/format "`" (if (text/= safe "") quoted safe) "`")))
+
+(fn/private row [(out text/Builder) (data provider/Manifest) (item provider/Offer)] unit/T
+  (let features (array/map (get data features) code)
+    (text/append out (text/format "\n| " (code (get data id)) " | " (code (get data module))
+      " | " (code (get item name)) " | " (code (get data platform)) " | " (code (get data abi))
+      " | " (if (= (array/length features) 0) "None" (text/join features ", "))
+      " | " (code (get item grant)) " |"))))
+
+; Renders one row per advertised function after validating the entire provider selection.
+(fn matrix [(files (array/T provider/File))] (result/T text/T text/T)
+  (let/* [
+    (providers (try/result (provider/load files)))
+    (out (text/builder))]
+    (do
+      (text/append out "| Provider | Interface | Function | Platform | ABI | Runtime features | Grant |\n")
+      (text/append out "| --- | --- | --- | --- | --- | --- | --- |")
+      (array/for-each providers (lambda [item]
+        (array/for-each (get item functions) (lambda [offer] (row out item offer)))))
+      (variant _ Ok (text/of-builder out)))))
+
+(fn/private read [(path text/T)] (result/T provider/File text/T)
+  (match (cli/read-file-text path :follow false)
+    ((Ok data) (variant _ Ok (new provider/File path data)))
+    ((Err (Io code)) (raise (text/format path ": cannot read provider file, I/O error " code)))
+    ((Err (InvalidUtf8 at)) (raise (text/format path ": invalid UTF-8 at byte " at)))))
+
+; Writes a Markdown support table for provider files relative to the granted directory.
+(fn main [] unit/T
+  (let paths (cli/parse-as "provider-matrix" "Show the functions offered by local host providers."
+    (cli/rest "file" "Provider manifest relative to the granted directory." :required true))
+    (match (result/and-then (array/try-map paths read) matrix)
+      ((Ok output) (cli/println output))
+      ((Err message) (do (cli/eprintln message) (cli/exit 1))))))
