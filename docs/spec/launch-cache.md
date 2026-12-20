@@ -55,6 +55,11 @@ Checkout evaluation, recovery and resident checks and builds select the compiler
 The [startup tests](../../tests/local-compiler.mjs) count launches, check complete rebuild diagnostics and protect compiler aliases from session output.
 The shell rejects invalid session input and output paths before rebuilding.
 
+On Linux, `check`, `build` and `run` with `--target` can reuse a checkout compiler verified against the current seed and sources.
+The launcher compares the published command with the verified copy and keeps its path for both manifest resolution and compilation.
+This protects the selected compiler and its aliases from build output.
+The compiler reads the manifest on every invocation.
+
 The launcher uses [the dX import reader](../../tools/host-import.dx) after fallback validation for modules the host engine cannot inspect directly.
 It decodes the full import section before reporting any functions, including those after memory64 limits and custom page sizes.
 The compiler adapter, source and documentation readers, host import reader, source mapper and recovery tool use [one fixed transfer page per instance](../../std/transfer.dx).

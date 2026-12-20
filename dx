@@ -242,8 +242,6 @@ cached_inputs() {
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
       actual=$(sha256sum <<< "$snapshot") || return 1
       [[ ${actual%% *} == "$proof" ]] || return 1
-      # The first line covers the private copy, which the seed and checkout inputs already identify.
-      snapshot=${snapshot#*$'\n'}
     else
       verify_inputs "$proof" "${files[@]}" < "$run_module"
     fi
@@ -651,6 +649,20 @@ if [[ $mode == eval ]]; then
   expression_type "$@"
   exec node "$repo/tools/eval.mjs" "$@"
 fi
+# Target builds also protect aliases of the published compiler from output.
+target_compiler() {
+  local cache=${DX_CACHE_DIR:-$repo/_build} snapshot published
+  if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* && /$cache/ != */../* &&
+        -f $repo/tools/local-compiler.mjs && ! -L $repo/tools/local-compiler.mjs ]] &&
+     type -P cmp rm >/dev/null && stream_work && cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
+    published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
+    if [[ -f $published && ! -L $published ]] && cmp -s "$work/dx.wasm" "$published"; then
+      printf '%s\n' "$published"
+      return
+    fi
+  fi
+  node "$repo/tools/local-compiler.mjs" --save-run
+}
 resolve_target() {
   local plan field
   local -a fields
@@ -860,7 +872,7 @@ component=()
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
-  if [[ -n $local_seed ]]; then standalone=$(node "$repo/tools/local-compiler.mjs"); fi
+  if [[ -n $local_seed ]]; then standalone=$(target_compiler); fi
   resolve_target "$standalone" "$2"
   shift 2
 else
@@ -934,9 +946,10 @@ refresh_file() (
   work=$(mktemp -d "$cache/.$mode.XXXXXXXX" 2>/dev/null) || exit 2
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then
-    if ! cached_checkout "$work/dx.wasm" --capture 2>/dev/null || (( ${#snapshot} > 65536 )); then
-      exit 2
-    fi
+    cached_checkout "$work/dx.wasm" --capture 2>/dev/null || exit 2
+    # The first line covers the private copy, which the seed and checkout inputs already identify.
+    snapshot=${snapshot#*$'\n'}
+    (( ${#snapshot} <= 65536 )) || exit 2
   else
     case $standalone in /*) selected=$standalone ;; *) selected=$PWD/${standalone#./} ;; esac
     if ! cp -- "$selected" "$work/dx.wasm" 2>/dev/null || ! snapshot=$(sha256sum < "$work/dx.wasm"); then

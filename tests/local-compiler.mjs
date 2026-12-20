@@ -926,9 +926,10 @@ async function checkCheckout(shim, jobs) {
     const scratch = mkdtempSync(join(work, 'stdin cache '))
     let serial = 0
     const read = (expected, count, mode = 'check', cache = scratch) => {
-      const input = expected ? 'live λ ' + ++serial : 'ok'
+      const input = mode === 'target' ? '' : expected ? 'live λ ' + ++serial : 'ok'
+      const args = mode === 'target' ? ['check', '--target', 'app'] : mode === 'deps' ? [mode] : [mode, '-']
       writeFileSync(launches, '')
-      const child = spawnSync(dx, mode === 'deps' ? [mode] : [mode, '-'], {
+      const child = spawnSync(dx, args, {
         cwd: app, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8', input,
       })
       assert.equal(child.status, expected ? 1 : 0, child.stderr)
@@ -947,6 +948,18 @@ async function checkCheckout(shim, jobs) {
     read('first', 1, 'deps', graph)
     read('first', 0, 'deps', graph)
     read('first', 0, 'check', graph)
+    // Both manifest selection and compilation must use the verified published command.
+    const targets = mkdtempSync(join(work, 'target cache '))
+    if (spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0) {
+      read('first', 1, 'target', targets)
+      read('first', 0, 'target', targets)
+      const dir = join(targets, 'dx-compiler-v1')
+      const published = join(dir, readdirSync(dir)[0])
+      const bytes = readFileSync(published)
+      writeFileSync(published, Buffer.alloc(bytes.length))
+      read('first', 1, 'target', targets)
+      assert.deepEqual(readFileSync(published), bytes)
+    }
     read('first', 1)
     read('first', 0)
     read(null, 0)
@@ -959,6 +972,7 @@ async function checkCheckout(shim, jobs) {
     read('first', 0)
     writeFileSync(standard, '(fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
+    read('other', 1, 'target', targets)
     read('other', 1, 'deps', graph)
     read('other', 0, 'deps', graph)
     read('other', 1)

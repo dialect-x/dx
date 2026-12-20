@@ -31,9 +31,12 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 ## Next small milestone
 
 Keep generic calls on nested [type aliases](.claude/skills/dx-compiler/references/typing/specialization.md) from repeatedly expanding the same arguments.
-Check inferred and explicit calls, discarded arguments, wide signatures and recursive growth.
+Preserve the source of type errors when an alias reorders or ignores arguments and distinguish finite recursion from growth.
 
 ## Bootstrap details
+
+On Linux, `check`, `build` and `run` with `--target` can [reuse the checkout compiler](docs/spec/launch-cache.md).
+Manifest selection and compilation use the same verified command.
 
 [Generic inference](.claude/skills/dx-compiler/references/typing/specialization.md) visits nested callback inputs before their results without using one Wasm stack frame per type.
 A deferred argument or an expected result with 16,384 nested callbacks still leaves the [source diagnostic](compiler/program.test.dx) at the faulty operand.
@@ -43,9 +46,6 @@ The [JSON reader](docs/spec/json.md) locates the original fields with `:locate-f
 
 The [launcher](docs/spec/inspection.md) can inspect files and check edits directly with `--workspace`.
 Library entries keep the workspace grant and loose files keep their own directory.
-
-The [layout pass](compiler/layout.dx) separates chains of nested types in its lookup table.
-Implicit recursion groups with one member keep their type indexes without constructing a sort key.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
