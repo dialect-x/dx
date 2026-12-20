@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let users check JSON settings directly and inspect a key at its original location.
-Support an explicit module build and verify which values survive when another program imports the settings.
+Share one dX selector across short lists of files without granting access to their directories.
+Keep results in argument order, preserve repeated paths and test the fallback for inputs outside the byte limit.
 
 ## Bootstrap details
+
+[JSON settings](docs/spec/data-imports.md#check-a-settings-file-directly) work as direct entries for checking, key lookups and explicit Wasm module builds.
+[Compiler tests](compiler/content.test.dx) ensure a direct entry accepts the same keys as an imported file and retains the original key positions.
 
 The [checkout tests](tests/local-compiler.mjs) run independent commands against the same broken compiler in parallel.
 Each group finishes before another edit, cache change or cleanup.
@@ -46,9 +49,6 @@ The [import walker](compiler/library.dx) and [effect checker](compiler/effect.dx
 
 The [body checker](compiler/body.dx) shares type hints across arguments and keeps a callback contract only where needed.
 [Inference tests](compiler/body.test.dx) check lambda types and preservation of callback bounds after argument reordering or omission.
-
-A [pinned library](docs/spec/dependencies.md) can import private JSON settings while building offline.
-[Git tests](tests/git-graph.mjs) change only the settings in a provider shared by two direct dependencies.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
@@ -183,7 +183,7 @@ Keep previews, exact original source outside edited ranges and regression tests 
 ### Data modules
 
 The [JSON settings mapper](docs/spec/data-imports.md) translates a local file to typed declarations with source ranges.
-Keep the mapping read-only and require an explicit import.
+Keep the mapping read-only and require an explicit import or a named data file as the entry.
 Use a second format to check the design before exposing a general interface for content mappers.
 
 Use lazy child adapters for hierarchical data and explicit identity for graphs.

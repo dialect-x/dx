@@ -616,12 +616,12 @@ function checkSource(pack, read) {
     assert.equal(compareGraph('main.dx', {'main.dx': source}), 'main.dx:' + message)
   }
   assert.equal(compareGraph('missing.dx', {}), 'missing.dx: not found')
-  assert.equal(compareGraph('../escape.dx', {}), 'expected a relative .dx entry path: ../escape.dx')
+  assert.equal(compareGraph('../escape.dx', {}), 'expected a relative path to a .dx file, .json file or script: ../escape.dx')
   const bytes = query('', 0, {root: '.', file, standard: true, kind: 'emit', name: 'format-error'})
   const actual = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports['format-error']
   for (const [i, message] of [
     "项目.dx:2:1: expected a name after ':'", '项目.dx:2:1: duplicate name name',
-    'expected a relative .dx entry path: 项目.dx', '项目.dx: missing', '项目.dx:2:1: dep: unavailable',
+    'expected a relative path to a .dx file, .json file or script: 项目.dx', '项目.dx: missing', '项目.dx:2:1: dep: unavailable',
   ].entries()) {
     const error = host.failure(i, pack('项目.dx'), pack('🙂\nx'))
     assert.equal(read(actual(error)), message)

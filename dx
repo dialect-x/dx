@@ -951,8 +951,13 @@ esac
 if (( ${#component[@]} )); then
   exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "${component[@]}"
 fi
-if [[ $entry != - && $entry != *.dx ]] && { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
-  echo 'Expected a .dx file or an extensionless script with a shebang.' >&2
+if [[ $entry != - && $entry != *.dx && ( $entry != *.json || ${#module_flags[@]} == 0 ) ]] &&
+  { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then
+  if (( ${#module_flags[@]} )); then
+    echo 'Expected a .dx file, a .json settings file or an extensionless script with a shebang.' >&2
+  else
+    echo 'Expected a .dx file or an extensionless script with a shebang.' >&2
+  fi
   exit 2
 fi
 if (( stdio )); then

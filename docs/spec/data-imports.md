@@ -22,10 +22,24 @@ The exported `answer` function returns `4242`.
 Change the number to a JSON string and the compiler reports the type mismatch at the call in `main.dx`.
 Use `./dx definition main.dx 4 20` to jump to the key for `port`.
 
+## Check a settings file directly
+
+Run `./dx check settings.json` to validate the object before importing it.
+For the one-line example above, `./dx type settings.json 1 19` reports `(-> i32/T)` for the `port` getter.
+`./dx definition settings.json 1 19` points to the opening quote of its key.
+A checker session can also receive edits to the JSON text with [`check-source`](../../.claude/skills/dx/references/commands/check.md).
+
+Run `./dx build --module settings.json -o settings.wasm` to use the settings from a Wasm host.
+This exports **every** key as a function under its decoded name, including unused values.
+To expose only selected values, import the file in a dX module and export the functions your host needs.
+A settings file is data and cannot run as a command.
+
 ## Values and names
 
 The [content mapper](../../compiler/content.dx) turns each member of a top-level JSON object into a public zero-argument function in memory.
-Each key must be a distinct, valid dX function name after JSON escape decoding.
+Each decoded key must be distinct and valid as a public function name in a namespace.
+A key like `"if"` works as `(cfg/if)` because the function belongs to the settings namespace.
+Keys containing `/` are invalid.
 A key such as `"server.port"` needs a different spelling such as `"server-port"`.
 The compiler checks every member even when callers use only some of them.
 

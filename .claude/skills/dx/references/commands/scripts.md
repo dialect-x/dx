@@ -100,6 +100,9 @@ For `./dx run` or ordinary `./dx build`, write a command with an explicit `(fn m
 
 Use `./dx build --module FILE.dx` to [call dX from a Wasm host](../../../../../docs/guide/wasm.md).
 Place `--module` after any compiler and workspace selection and before the source path.
+For [JSON settings](../../../../../docs/spec/data-imports.md#check-a-settings-file-directly), run `./dx check settings.json` before importing the file.
+Building it directly with `./dx build --module settings.json` exports a getter for every key.
+
 Public monomorphic functions become exports alongside any explicit exports.
 Add `(module/exports explicit)` to expose only the declared exports.
 An entry expression exports a function named `main`.

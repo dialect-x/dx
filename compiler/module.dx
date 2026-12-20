@@ -48,6 +48,14 @@
     (! (text/contains name "\u0000"))
     (! (array/any (text/split name "/") (lambda [part] (match part ((:or "" "." "..") true) (_ false)))))))
 
+; Checks the suffix and line boundaries required for a JSON settings path.
+(fn settings-path [(path text/T)] bool/T
+  (and (text/ends-with path ".json") (! (text/contains path "\r")) (! (text/contains path "\n"))))
+
+; Gives a mapped file a distinct identity from a namespace with the same spelling.
+(fn file-owner [(path text/T)] text/T
+  (text/format path ":file"))
+
 ; Mapped file identities cannot collide with namespace names since written paths exclude colons.
 (fn mapped [(owner text/T)] bool/T
   (text/ends-with owner ":file"))
@@ -72,7 +80,7 @@
     (aliases (get scope aliases))
     (_ (if (or (! (valid name (or inline file))) (text/= alias "") (text/contains alias "/"))
       (raise (variant Error Invalid at)) ()))
-    (name (if file (text/format name ":file") name))
+    (name (if file (file-owner name) name))
     (name (match (get state resolve)
       ((Some resolve) (try/result (apply resolve (get state owner) name inline)
         :map-error (lambda [why] (variant Error Resolution at why))))
@@ -91,7 +99,7 @@
 (fn/private header [(items (array/T reader/Form)) (at i32/T) (inline bool/T)] (result/T Header Error)
   (match items
     ((:array _ {value (Text path)} {value (Keyword "as")} {value (Symbol alias)})
-      :when (and (! inline) (text/ends-with path ".json") (! (text/contains path "\r")) (! (text/contains path "\n")))
+      :when (and (! inline) (settings-path path))
       (variant _ Ok (new Header path alias 4 true)))
     ((:array _ {value (Symbol name)} {value (Keyword "as")} {value (Symbol alias)} :rest)
       (variant _ Ok (new Header name alias 4 false)))

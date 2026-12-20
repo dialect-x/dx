@@ -115,6 +115,64 @@
         ((Ok {units (:array _ {body {declarations (:array)}})}) true)
         (_ false)))))
 
+(test "settings entries reuse mapped imports and keep original key positions"
+  (let/* [
+    (cache (source/cache))
+    (json "{\r\n \"n\":\"🍋\", \"p\\u006frt\":1}")
+    (entry (lambda [(data text/T)]
+      (source/load-entry "settings.json" (lambda [_] (trap)) false (variant _ None) (variant _ None)
+        :reuse (variant _ Some cache) :overlay (variant _ Some data))))
+    (client "(import \"settings.json\" :as cfg) (fn port [] i32/T (cfg/port))")]
+    (and
+      (result/is-ok (files client json (variant _ Some cache)))
+      (match (entry json)
+        ((Ok graph)
+          (and
+            (= (source/parse-count cache) 0)
+            (match (pipeline/prepare graph "check" "" :editor true)
+              ((Ok pass)
+                (and
+                  (match (pipeline/query pass 2 13 false) ((Ok "(-> i32/T)") true) (_ false))
+                  (match (pipeline/query pass 2 13 true) ((Ok "settings.json:2:11") true) (_ false))
+                  (result/is-ok (build/prepared pass true))))
+              (_ false))))
+        (_ false))
+      (match (entry "{\"port\":null}") ((Err (Content _ {at 8})) true) (_ false))
+      (result/is-ok (entry json))
+      (= (source/parse-count cache) 0))))
+
+(test "settings names follow the same member rules in a module and an import"
+  (let/* [
+    (check (lambda [(json text/T)]
+      (let graph (try/result (source/load "settings.json" (lambda [_] (variant _ Ok json))) :map-error source/format-error)
+        (result/and-then (pipeline/prepare graph "check" "") pipeline/verify))))
+    (valid "{\"if\":2,\"+\":5,\"1\":7}")
+    (invalid "{\"a/b\":7}")
+    (client "(import \"settings.json\" :as cfg) (fn f [] i32/T (+ (cfg/if) (+ (cfg/+) (cfg/1))))")]
+    (and
+      (result/is-ok (check valid))
+      (result/is-ok (result/and-then (prepare client valid) pipeline/verify))
+      (match (check invalid)
+        ((Err message)
+          (and (text/= message "settings.json:1:2: invalid declaration name 'a/b'")
+            (match (result/and-then (prepare client invalid) pipeline/verify)
+              ((Err other) (text/= message other))
+              (_ false))))
+        (_ false)))))
+
+(test "only settings entries use the data mapper"
+  (let reject (lambda [(name text/T)]
+    (match (source/load name (lambda [_] (trap)))
+      ((Err (InvalidEntry path)) (text/= path name))
+      (_ false)))
+    (and (reject "x.JSON") (reject "../x.json") (reject "line\nx.json") (reject "x.json:file")
+      (match (source/load "invalid.json" (lambda [_] (variant _ Ok "(fn port [] i32/T 42)")))
+        ((Err (Content _ _)) true)
+        (_ false))
+      (match (source/load-block "x.json" (lambda [_] (trap)) false "(test \"yes\" true)")
+        ((Ok {units (:array {body {declarations (:array _)}})}) true)
+        (_ false)))))
+
 (test "JSON edits refresh positions and values while preserving retained and unused settings"
   (let/* [
     (cache (source/cache))

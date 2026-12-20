@@ -69,7 +69,7 @@
     ((Read s e) (reader/format-error (get s path) (get s text) e))
     ((Content s {at at message message}) (reader/diagnostic (get s path) (get s text) at message))
     ((Module s e) (module/format-error (get s path) (get s text) e))
-    ((InvalidEntry file) (text/format "expected a relative .dx entry path: " file))
+    ((InvalidEntry file) (text/format "expected a relative path to a .dx file, .json file or script: " file))
     ((Unavailable file why) (text/format file ": " why))
     ((Import s at file why) (text/format (location s at) ": " file ": " why))))
 
@@ -275,11 +275,13 @@
       (let/* [
         (leaf (option/value-or (path/file-name entry) ""))
         (module-file (text/ends-with leaf ".dx"))
-        (_ (match block
-          ((None) :when (and (! module-file) (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)))
-          (_ ())))
+        (other-file (and (! module-file) (option/is-none block)))
+        (settings (and other-file (module/settings-path entry)))
+        (script (and other-file (! settings)))
+        (_ (if (and script (text/contains leaf ".")) (raise (variant Error InvalidEntry entry)) ()))
         (id (if (and standard (text/starts-with entry "std/")) entry leaf))
         (owner (match resolver
+          (_ :when settings (module/file-owner leaf))
           ((Some _) "")
           (_ (match block
             ((None) :when module-file (text/slice id 0 (- (text/code-unit-length id) 3)))
@@ -294,9 +296,7 @@
             ((Some text) text)
             (_ (try/result (apply read file) :map-error (lambda [why] (variant Error Unavailable file why))))))
           ((Some text) (if (reader/has-test text) text ""))))
-        (_ (match block
-          ((None) :when (and (! module-file) (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)))
-          (_ ())))
+        (_ (if (and script (! (text/starts-with content "#!"))) (raise (variant Error InvalidEntry entry)) ()))
         (first (try/result (register state (create file content) owner)))]
         (do
           (try/result (dependencies state root read owner first))

@@ -2216,6 +2216,7 @@ function checkDataImports() {
   writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(fn port [] i32/T (cfg/port))', {flag: 'wx'})
   writeFileSync(file, '{\r\n  "port": null\r\n}', {flag: 'wx'})
   const diagnostic = file + ':2:11: expected a string, boolean or signed 32-bit JSON integer'
+  assert.equal(invoke(['check', file], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['type', entry, '2', '20'], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['check', entry], {status: 1}), diagnostic + '\n')
   const reply = invoke(['check', '--stdio', entry], {input: 'check\n'})
@@ -2224,6 +2225,32 @@ function checkDataImports() {
   const data = '{"label":"🌱", "p\\u006frt": 4242}'
   writeFileSync(file, data)
   assert.equal(invoke(['definition', entry, '2', '20']), file + ':1:15\n')
+  assert.equal(invoke(['definition', file, '1', '18']), file + ':1:15\n')
+  assert.equal(invoke(['type', file, '1', '18']), '(-> i32/T)\n')
+  const input = [
+    'check-source ' + JSON.stringify('{"port":true}') + ' type 1 3',
+    'check-source ' + JSON.stringify('{\r\n  "port": null\r\n}'),
+    'type 1 18',
+  ].join('\n') + '\n'
+  const session = invoke(['check', '--stdio', file], {input})
+  assert.deepEqual(session.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type: '(-> bool/T)'}, {ok: false, diagnostic}, {ok: true, type: '(-> i32/T)'},
+  ])
+  const direct = join(root, 'data.wasm')
+  const build = (...flags) => {
+    invoke(['build', '--module', ...flags, '-o', direct])
+    return new WebAssembly.Module(readFileSync(direct))
+  }
+  const settings = build(file)
+  assert.deepEqual(WebAssembly.Module.imports(settings), [])
+  assert.deepEqual(WebAssembly.Module.exports(settings).map(e => e.name), ['label', 'port'])
+  assert.equal(new WebAssembly.Instance(settings).exports.port(), 4242)
+  assert.deepEqual(WebAssembly.Module.exports(build(entry)).map(e => e.name), ['port'])
+  assert.match(invoke(['build', file, '-o', direct], {status: 2}), /Expected a \.dx file/)
+  const changed = data.replace('4242', '4343')
+  writeFileSync(file, changed)
+  assert.equal(new WebAssembly.Instance(build(file)).exports.port(), 4343)
+  writeFileSync(file, data)
   writeFileSync(entry, '\n(fn main [] unit/T (if (= (port) 4242) () (trap)))', {flag: 'a'})
   const binary = join(root, 'settings.wasm')
   invoke(['build', '--source-map', entry, '-o', binary])

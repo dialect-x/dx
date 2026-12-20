@@ -1,4 +1,5 @@
 (import memory-op)
+(import module)
 (import std/text)
 
 (fn/private spelling [(name text/T) (i i32/T)] bool/T
@@ -174,8 +175,9 @@
       (reservation (text/format (text/slice owner 4 (text/code-unit-length owner)) "/" name)))
     (_ (reservation (text/format owner "/" name)))))
 
+; Keep public settings names identical when a data file is checked as an entry.
 (fn/private member [(owner text/T) (entry text/T)] bool/T
-  (or (! (text/= owner entry)) (text/starts-with owner "std/")))
+  (or (! (text/= owner entry)) (text/starts-with owner "std/") (module/mapped owner)))
 
 ; Checks a named Wasm declaration in both its local and qualified forms.
 (fn binding-status [(owner text/T) (entry text/T) (name text/T)] Status
