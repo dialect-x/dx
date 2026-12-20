@@ -1854,6 +1854,12 @@ function checkDirectorySearch() {
     const nested = names.slice(0, 2).join('\n') + '\n'
     assert.equal(invoke([...query, ...roots], auto), nested + skill + '\n' + visible + nested)
     assert.equal(invoke(['search', 'absent', ...roots], {...auto, status: 1}), '')
+    // An explicit file keeps its label and bypasses the directory filters.
+    const mixed = ['./lookup/.hidden', './lookup//a', 'lookup/binary', 'lookup/a']
+    assert.equal(invoke([...query, ...mixed], auto), mixed[0] + '\n' + nested + nested)
+    assert.equal(invoke(['search', 'absent', ...mixed], {...auto, status: 1}), '')
+    assert.equal(invoke(['search', 'Straße', 'lookup/a', 'lookup/binary'], auto),
+      names.slice(0, 2).map(name => name + ':2:Straße\n').join(''))
     assert.equal(invoke(['search', '-i', 'STRASSE', './lookup//.'], auto),
       names.map(name => name + ':2:Straße\n').join(''))
     assert.equal(invoke(['search', 'absent'], {...auto, status: 1}), '')
@@ -1912,6 +1918,8 @@ function checkSearchResume() {
       const later = 'again/a:1:match later\n'
       assert.equal(invoke([...listing, 'again', '.', 'again'], {selected: '', input: 'match stdin'}),
         later + expected + '-:1:match stdin\n' + later + later)
+      assert.equal(invoke([...listing, 'again/a', '.', 'again/a'], {selected: '', input: 'match stdin'}),
+        later + expected + '-:1:match stdin\n' + later + later)
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -1959,6 +1967,14 @@ function checkDirectoryResume() {
     assert.equal(resumed.status, 2)
     assert.equal(resumed.stdout, original.stdout)
     assert.equal(resumed.stderr, original.stderr)
+    // A cursor in a mixed list must also skip any preceding regular file.
+    const mixed = (...flags) => spawnSync(dx, ['search', ...flags, '(f ', 'resume/a.dx', 'resume', 'resume/a.dx'],
+      {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+    const actual = mixed()
+    const expected = mixed('--compiler', compiler)
+    assert.equal(actual.status, 2)
+    assert.equal(actual.stdout, expected.stdout)
+    assert.equal(actual.stderr, expected.stderr)
     // A cursor in the second root must skip the first even when its paths repeat.
     for (const [tool, ...options] of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
       const attempt = (...flags) => spawnSync(dx, [tool, ...flags, ...options, 'resume/a', 'resume', 'resume/a'],

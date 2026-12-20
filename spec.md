@@ -35,6 +35,9 @@ Compare the returned targets with an inline throw and keep any effects of evalua
 
 ## Bootstrap details
 
+A [mixed search](.claude/skills/dx/references/commands/search.md) can run up to four files and directories through the prepared dX command.
+It streams each file separately and opens only the requested directories in argument order.
+
 The [section reader](pkg/README.md#reading-one-markdown-section) can search titles and fragments across a page or inside one section.
 Use `./dx run pkg/section.dx --search row < docs/glossary.md` to find the callback and host row definitions.
 
@@ -46,9 +49,6 @@ Both the original module and the payload can change afterward without affecting 
 
 The [binary writer](docs/spec/emission.md) packs the code section into the final module directly from its own buffer.
 Length-boundary tests check the first body, following data and module name together.
-
-The [builder prefix proof](verify/builder-prefix.md) checks the fragment copies and the final UTF-16 cut against the complete input.
-Its Wasm controls split a surrogate pair across appends and detect both missed units and reads past the final fragment.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -114,14 +114,16 @@ Explicit files bypass traversal filters.
 The command reads one file at a time and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
-An installation can search a short list of regular files, stdin, several directories or the default repository directly in dX.
+An installation can search stdin, several directories or the default repository directly in dX.
+Lists of up to four regular files and directories can use the same dX command once per path.
+For example, `./dx search -l search spec.md docs` streams `spec.md` without a directory grant and then opens only `docs`.
 A directory list shares one matcher and grants each root separately in argument order.
 Repeated directories repeat their matches.
 A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
-The host shares one matcher across longer file lists, mixed inputs and queries with an explicit compiler.
-It also handles file lists in a checkout until a single-input search has prepared the dX command.
+The host shares one matcher across longer lists containing files, lists containing stdin and queries with an explicit compiler.
+It also handles lists containing files in a checkout until a single-input or directory search has prepared the dX command.
 Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
 The host supplies search input separately, including stdin for `-`.
