@@ -46,9 +46,19 @@ Place the selection inside a constructor and repeat it outside the constructor.
 Compare a return directly inside a payload with the same return in a tail branch.
 
 Expect 32 accepted controls and 64 rejected cases.
-The checker conservatively reports an unresolved indirect call when the early return prevents it from identifying the returned callback.
+Each rejection must report the concrete path `root -> read -> env.read`.
+A return from the current function contributes its own possible callback alongside the ordinary result.
+A return inside a nested lambda belongs to that lambda.
 The mutation strips `return` even when another operation still needs its operand.
 It must admit a program that reaches the host read when the flag is set.
+
+Run `node verify/effect.mjs --model returnTargets --mutate` for 72 programs and 144 executions.
+The [generator](option-callback.dx) returns a closure or native reference directly, in an option or in a result.
+Put the host import in the early return, the ordinary value or neither.
+Check both operands of an eager `select`, an ignored argument of an ordinary call and a shadowed local binding.
+An unused lambda can return the opposite callback without changing the factory’s return value.
+All 24 host-independent programs must pass and the other 48 must name the import.
+The mutation omits the explicit returns from the factory summary and must admit a forbidden read.
 
 ## Propagated absence
 

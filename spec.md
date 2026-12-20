@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Identify callback targets from [early returns inside computed operands](verify/optional-callbacks.md#returns-inside-computed-operands).
-Retain conservative diagnostics for unknown targets and compare both branches with executed calls.
+Track a callback returned directly by a [`try` expression](verify/exceptions.md) with a known handler.
+Compare the handler and ordinary paths with executed calls and retain conservative diagnostics for unknown payloads.
 
 ## Bootstrap details
+
+[Callback factories](verify/optional-callbacks.md#returns-inside-computed-operands) combine explicit returns inside computed operands with the ordinary result.
+The checker reports the reachable host calls by name and keeps returns from nested lambdas separate.
 
 The checker distinguishes a [known optional callback](verify/optional-callbacks.md#guards-and-exits-for-optional-callbacks) from one that may be absent.
 It checks a guarded `Some` arm only when the callback may be present and keeps the fallback when absence is possible.
@@ -46,9 +49,6 @@ This lets one patch update calls of different lengths while preserving comments 
 
 Repeated [standard library checks](docs/spec/launch-cache.md) can reuse a validated result for a regular module in the installation.
 Checks after edits retain its `std/` namespace and validate the compiler and its dependencies.
-
-The [effect checker](docs/spec/helpers.md) tracks whether a generic helper returns `Some` or `None` after specialization.
-It accounts for [early returns](verify/optional-callbacks.md#propagated-absence) through `try/option` before ruling out a caller’s fallback.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

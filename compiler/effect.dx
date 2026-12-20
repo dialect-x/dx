@@ -39,7 +39,7 @@
 (type/alias/private Forwarder (-> symbol/Definition bool/T))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (mut eligible (option/T bool/T)) (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
-  (mut eager (option/T demand/Eager))])
+  (mut eager (option/T demand/Eager)) (mut explicit-returns bool/T)])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -876,11 +876,14 @@
             (inputs (new Summary expr types args indices (variant _ None)))
             (next (ref/nullable (variant Parent Restore bindings scope bucket inputs stack)))
             (local (environment (get sig body-context) active (get sig parameters) args
-              :project (fallback-view (get call view)) :indices indices))]
-            (descend inner local expr
-              (match (get (get call view) propagated)
-                ((Empty) next)
-                (_ (ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next)))))))
+              :project (fallback-view (get call view)) :indices indices))
+            (continuation (match (get (get call view) propagated)
+              ((Empty) next)
+              (_ (ref/nullable (variant Parent Exits (specialize inner (get sig result)) (get (get call view) propagated) next)))))]
+            ; A return in a computed operand bypasses the operation that would consume it.
+            (if (get (get call view) explicit-returns)
+              (branches inner local (exits inner local expr) continuation)
+              (descend inner local expr continuation))))
         (_ (resume-value bindings scope stack (variant _ None)))))))
 
 (fn/private has-type [(types (list/T signature/Type)) (type signature/Type)] bool/T
@@ -3991,7 +3994,8 @@
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
-            (new View forwards types checked output split (dispatcher checked output) (variant _ None) (list/empty) (map/create) (variant _ None))))
+            (new View forwards types checked output split (dispatcher checked output)
+              (variant _ None) (list/empty) (map/create) (variant _ None) false)))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -4089,7 +4093,12 @@
                 (let target (if (deferred-error view) (forwarded-error view operand) operand)
                   (set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))))
               (_ (array/set early 0 true))))
-          ((:or (Return _) (TryOption _ _ _)) (array/set early 0 true))
+          ; Only the factory walk can merge an explicit return with the normal callback.
+          ((Return _)
+            (match collect
+              ((Some view) :when (signature/callable (get view output)) (set view explicit-returns true))
+              (_ (array/set early 0 true))))
+          ((TryOption _ _ _) (array/set early 0 true))
           (_ ()))) :nested false)
       (! (array/get early 0)))))
 
@@ -4103,7 +4112,8 @@
           (or (signature/bounded result)
             (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
               ; A generic payload can specialize to data whose caller still observes a propagated None.
-              :collect (if (or (get view split) (propagation/is-result result) (optional-callback result))
+              :collect (if (or (get view split) (signature/callable result)
+                (propagation/is-result result) (optional-callback result))
                 (variant _ Some view) (variant _ None))))))
         (_ false))
         (do (set view eligible (variant _ Some ok)) ok)))))]

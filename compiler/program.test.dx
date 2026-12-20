@@ -11401,15 +11401,20 @@
   (let/* [
     (run (lambda [(expr text/T)] (check (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn ignore [(n i32/T)] (-> i32/T) local) "
       "(fn make [(flag bool/T)] (-> i32/T) " expr ") "
       "(fn root [(flag bool/T)] i32/T :effects [] (apply (make flag)))") "")))
     (denied (lambda [(expr text/T)]
       (match (run expr)
-        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
         (_ false))))]
     (and
       (denied "(select (if flag (return read) local) local false)")
       (denied "(select local (if flag (return read) local) true)")
+      (denied "(ignore (if flag (return read) 0))")
+      (denied "(select (let f local (let f read (if flag (return f) local))) local false)")
+      (result/is-ok (run "(ignore (if flag (return local) 0))"))
+      (result/is-ok (run "(select (let f read (let f local (if flag (return f) local))) local false)"))
       (result/is-ok (run "(select read local false)"))
       (result/is-ok (run "(select local read true)"))
       (match (run "(if flag (return read) local)")

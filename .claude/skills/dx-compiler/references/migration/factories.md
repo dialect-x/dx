@@ -14,6 +14,7 @@ Pair it with [`propagatedResults`](../../../../../verify/error-handling.md#propa
 
 For an explicit `return`, distinguish a tail branch from a constructor payload and test the discarded operand on both sides of an eager `select`.
 Run [`returnPositions`](../../../../../verify/optional-callbacks.md#returns-inside-computed-operands) and compare these with a discarded callback value that never runs.
+Use `returnTargets` to distinguish a factory exit from a return in a nested lambda and check the resolved path through a shadowed local.
 
 Run `factoryInputs` to compare creating a callback with invoking it on both branches.
 For eagerly checked inline factories, compare the returned targets in `effect/same-target`.

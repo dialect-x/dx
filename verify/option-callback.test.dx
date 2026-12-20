@@ -71,7 +71,7 @@
     (and
       (coverage cases 96 64 0)
       (match (array/get cases 1)
-        ({text code diagnostics (:array "cannot verify :effects []: root -> indirect call")
+        ({text code diagnostics (:array "cannot verify :effects []: root -> read -> env.read")
           runs (:array {calls 0 result 3} {calls 1 result 7})}
           (text/contains code "(select local (if flag (return (variant Pack Some read)) local) true)"))
         (_ false))
@@ -85,6 +85,26 @@
         (_ false))
       (match (array/get cases 95)
         ({expected false report (Some "(effects)") runs (:array {calls 0 result 3} {calls 0 result 3})} true)
+        (_ false)))))
+
+(test "early callback identities respect shadowed aliases and the return destination of a nested lambda"
+  (let cases (sample/return-targets)
+    (and
+      (coverage cases 72 48 0)
+      (match (array/get cases 3)
+        ({text code input 1 runs (:array {calls 0 result 3} {calls 1 result 7})}
+          (text/contains code "(keep local (if flag (return read) local))"))
+        (_ false))
+      (match (array/get cases 8)
+        ({text code report (Some "(effects)") runs (:array {result 3} {result 3})}
+          (text/contains code "(let f read (let f local "))
+        (_ false))
+      (match (array/get cases 70)
+        ({input 0 diagnostics (:array "cannot verify :effects []: root -> read -> env.read")} true)
+        (_ false))
+      (match (array/get cases 71)
+        ({text code expected false report (Some "(effects)")}
+          (text/contains code "(lambda [] (return (variant Pack Ok (ref/func read))))"))
         (_ false)))))
 
 (test "generic option propagation distinguishes the final constructor from the actual return"

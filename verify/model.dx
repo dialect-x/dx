@@ -199,6 +199,8 @@
       (register "enum-callback" "enum-results" 256 rows drop-success-targets :rule (variant _ Direct))
       (register "option-callback" "return-positions" 96 rows
         (change "((Return value) :when tail (forwarding-result" "((Return value) (forwarding-result"))
+      (register "option-callback" "return-targets" 72 rows
+        (change "(branches inner local (exits inner local expr) continuation)" "(descend inner local expr continuation)"))
       (register "result-mapper" "propagated-results" 256 rows drop-success-targets :rule (variant _ Sequence))
       (register "enum-callback" "enum-parameters" 512 rows merge-callbacks :rule (variant _ Direct))
       (register "enum-callback" "captured-enums" 512 rows trap-forwarding :rule (variant _ Direct))

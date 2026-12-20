@@ -172,18 +172,57 @@
       "  ((" (if result "Err _" "None") ") " (if (= mode 0) "(read)" "5") ")))"))
     (replay (text/replace source " :effects []" ""))
     (expected (!= mode 2))
-    (direct (or (= mode 0) (= site 3)))
-    (report (if expected (text/format "(effects"
-      (if direct "\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))" "")
-      (if (= site 3) "" "\n  (unresolved \"indirect call\" (path \"root\"))") ")") "(effects)"))
-    (diagnostics (if direct (denied expected " :effects []" "")
-      (if expected (array/literal _ "cannot verify :effects []: root -> indirect call") (array/literal _))))]
+    (report (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))
+    (diagnostics (denied expected " :effects []" ""))]
     (new Case {text source :expected input 1 :replay unbounded replay
       runs (array/literal _ (new Run 0 0 0 3) (if expected (new Run 1 1 0 7) (new Run 1 0 0 3)))
       report (variant _ Some report) :diagnostics})))
 
 ; Compares early returns inside payloads and eager selections with returns in tail position.
 (fn return-positions [] (array/T Case) (array/init 96 return-position))
+
+; Put a forbidden import in the explicit return, the ordinary value or neither.
+(fn/private return-target [(i i32/T)] Case
+  (let/* [
+    (mode (i32/% i 3))
+    (site (i32/% (i32// i 3) 4))
+    (shape (i32/% (i32// i 12) 3))
+    (native (>= i 36))
+    (kind (if native "FnRef" "->"))
+    (type (match shape (0 "F") (1 "(option/T F)") (_ "(result/T F i32/T)")))
+    (wrap (lambda [(value text/T)] (match shape
+      (0 value)
+      (1 (text/format "(variant Pack Some " value ")"))
+      (_ (text/format "(variant Pack Ok " value ")")))))
+    (early (target (if (= mode 0) 2 1) native))
+    (normal (target (if (= mode 1) 2 1) native))
+    (unused (target (if (= mode 0) 1 2) native))
+    (choice (lambda [(value text/T)]
+      (text/format "(if flag (return " (wrap value) ") " normal ")")))
+    (arg (match site
+      (0 (text/format "(select " (choice early) " " normal " false)"))
+      (1 (text/format "(keep " normal " " (choice early) ")"))
+      (2 (text/format "(keep " normal " (let f " unused " (let f " early " " (choice "f") ")))"))
+      (_ (text/format "(let spare (lambda [] (return " (wrap unused) ")) (select " normal " " (choice early) " true))"))))
+    (call (if native "(apply f)" "(f)"))
+    (body (if (= shape 0) (text/format "(let f (make flag) " call ")")
+      (text/format "(match (make flag) ((" (if (= shape 1) "Some" "Ok") " f) " call ") (_ 5))")))
+    (source (text/format "(import std/option)\n(import std/result)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)\n"
+      "(type/alias F (" kind " i32/T))\n(type/alias Pack " type ")\n"
+      "(fn keep [(x F) (ignored F)] F x)\n(fn make [(flag bool/T)] Pack " (wrap arg) ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] " body ")"))
+    (replay (text/replace source " :effects []" ""))
+    (expected (!= mode 2))
+    (input (if (= mode 0) 1 0))
+    (run (lambda [(n i32/T)] (if (and expected (= n input)) (result n 1) (new Run n 0 0 3))))
+    (report (if expected "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\")))" "(effects)"))]
+    (new Case {text source :expected :input :replay unbounded replay
+      runs (array/literal _ (run 0) (run 1)) report (variant _ Some report)
+      diagnostics (denied expected " :effects []" "")})))
+
+; Checks callback identity across eager selections, ordinary calls and shadowing.
+(fn return-targets [] (array/T Case) (array/init 72 return-target))
 
 ; Keep the final constructor constant while the operand can return None from the enclosing helper.
 (fn/private absence [(i i32/T)] Case

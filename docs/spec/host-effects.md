@@ -13,6 +13,8 @@ An `if` or `select` inside an operand can supply either callback.
 The checker inspects the condition and both operands for earlier throws, including the discarded value of an eager `select`.
 An explicit [return inside an operand](../../verify/optional-callbacks.md#returns-inside-computed-operands) can bypass the selection or an enclosing constructor.
 The checker only replaces a return with its value when the surrounding branch or sequence would return that value unchanged.
+When a callback factory can return early, the checker combines the returned callbacks with the ordinary result.
+This includes a return while evaluating an ignored argument and excludes returns from nested lambdas.
 It checks the operands of each scalar instruction even when a handler ignores the result.
 A Wasm trap bypasses the handler while a call in an operand can deliver a different callback.
 An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.
