@@ -22,6 +22,10 @@ The [signature checks](../../tests/signatures.mjs) compare those names in source
 The variadic example includes its result type and required import in module help, direct lookup and search.
 [Release checks](../../tests/help.mjs) compile the built-in examples and [catalog checks](../../tests/doc-test.mjs) compare the checkout and installed renderers.
 
+The launcher loads [command help](../../tools/command-help.sh) on demand for `dx help`, `dx help COMMAND` and its own usage errors.
+The overview and command pages share summaries and use the same syntax as the launcher diagnostics.
+These paths require only Bash.
+
 Packaged offline help uses [a dX Wasm module](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
 The module imports no host functions.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.

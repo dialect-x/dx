@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the command launcher show its overview, usage and command help without starting Node.
-Keep offline library help, structured output and package diagnostics intact.
+Reduce the cost of validating files that cannot match a structural query.
+Preserve the ordinary reader’s first error and cover deep nesting and field shorthand.
 
 ## Bootstrap details
+
+The launcher loads [command summaries and usage](tools/command-help.sh) only for command help and launcher usage errors.
+The [help checks](tests/help.mjs) exercise these paths with Node disabled and keep library lookups separate.
 
 The [effect checker](docs/spec/factory-rows.md) preserves callback dependencies through immutable records built from captures.
 [Generated pairs](verify/optional-callbacks.md#nullable-and-optional-rows) compare the inferred and written invocation bounds.
@@ -46,9 +49,6 @@ The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.
 
 [Position queries](.claude/skills/dx-compiler/references/lookup/positions.md) match a cursor array or return null without wrapping the result.
 [Compiler tests](compiler/symbol.test.dx) check duplicate positions, half-open source ranges and report replay.
-
-[JSON Lines failures](docs/spec/json.md) support `text/Display` when their input error does.
-[Streaming commands](.claude/skills/dx/references/commands/streams.md) use `cli/format-stdin-error` to keep stdin diagnostics separate from file errors.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

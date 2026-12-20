@@ -6,8 +6,8 @@ import {join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
 const root = resolve(process.argv[2] || '.')
-function run(args, status = 0, input = '') {
-  const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm'}
+function run(args, status = 0, input = '', options = {}) {
+  const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm', ...options}
   // Offline help must ignore compiler cache configuration even for declaration queries.
   if (args[0] === 'help') env.DX_CACHE_DIR = 'relative'
   const result = spawnSync(join(root, 'dx'), args, {encoding: 'utf8', input, env})
@@ -16,11 +16,27 @@ function run(args, status = 0, input = '') {
   return status ? result.stderr : result.stdout
 }
 assert.match(run(['upgrade'], 2), /managed installation/)
-const overview = run(['help'])
-assert.equal(run(['--help']), overview)
-assert.equal(run(['-h']), overview)
+// Require exact topic names even when the parent shell ignores case.
+// Fail any accidental Node launch on the plain command pages.
+const plain = (args, status = 0) => run(args, status, '', {
+  BASHOPTS: 'nocasematch', NODE_OPTIONS: '--dx-help-needs-no-node',
+})
+const overview = plain(['help'])
+for (const flag of ['-h', '--help']) {
+  assert.equal(plain([flag]), overview)
+  assert.equal(plain(['help', flag]), overview)
+  assert.equal(plain(['upgrade', flag]), plain(['help', 'upgrade']))
+}
+const unknown = 'Unknown help topic.' +
+  ' Try dx help.\n'
+for (const args of [[''], ['-H'], ['--HELP'], ['Run'], ['missing'], ['run', 'extra'], ['--help', 'extra']]) {
+  assert.equal(plain(['help', ...args], 2), unknown)
+}
+const usage = plain([], 2)
+assert.match(usage, /^Usage: dx eval .*dx inspect\|run .*dx \{check\|build\|run\} /)
+assert.equal(usage, plain(['check'], 2))
 for (const [, command] of overview.matchAll(/^  (\w+) +/gm)) {
-  const detail = run(['help', command])
+  const detail = plain(['help', command])
   assert.ok(detail.includes('dx ' + command + ' '), command)
   if (['type', 'definition', 'references', 'rename', 'effects', 'calls', 'bindings'].includes(command)) {
     const forms = run([command, '--help']).split('\n').filter(line => line.startsWith('Usage: '))

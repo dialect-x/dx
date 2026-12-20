@@ -1,40 +1,14 @@
 import {existsSync, readFileSync, readdirSync} from 'node:fs'
-import {readFile, SourceError} from './check-source.mjs'
+import {isModuleFile, readFile, SourceError} from './check-source.mjs'
 import {builtins} from './builtin-help.mjs'
 
-const commands = {
-  run: 'Run a script, build target or Wasm command.',
-  build: 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).',
-  check: 'Check types and diagnostics.',
-  eval: 'Evaluate expressions interactively or from the command line.',
-  test: 'Discover and run tests and documentation examples.',
-  deps: 'List dependencies.',
-  fetch: 'Fetch dependencies and check the lockfile.',
-  fmt: 'Format or check dX files and Markdown examples.',
-  search: 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).',
-  select: 'Query or edit source forms.',
-  fix: 'Preview or apply delimiter repairs.',
-  type: 'Inspect the type at a source location.',
-  definition: 'Locate a declaration.',
-  references: 'Find uses of a binding.',
-  rename: 'Rename a binding and its references.',
-  bindings: 'List bindings in a source file.',
-  calls: 'Inspect calls in a source file.',
-  effects: 'Explain host access for one or more functions.',
-  inspect: 'Inspect a Wasm command and its requested permissions.',
-  locate: 'Map Wasm offsets to source positions.',
-  recover: 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).',
-  upgrade: 'Update a managed installation to the latest release.',
-  help: 'Browse commands, standard library documentation and local modules.',
-}
 const root = new URL('../std/', import.meta.url)
-const [synopsis, ...args] = process.argv.slice(2)
-const usage = synopsis.split('\n')[0].replace(/^Usage: dx /, '').split(' | dx ')
+const args = process.argv.slice(2)
 const sexp = args[0] === '--sexp'
 const topics = sexp ? args.slice(1) : args
 const [topic, arg, member] = topics
 const libraryTopic = topic === 'std' || topic?.startsWith('std/') || topic === '--search'
-const modules = libraryTopic && readdirSync(root).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
+const modules = libraryTopic && readdirSync(root).filter(isModuleFile)
   .map(name => name.slice(0, -3)).sort()
 
 function fail(message) {
@@ -82,12 +56,6 @@ function help() {
   if (sexp && topic !== 'std' && !topic?.startsWith('std/') && topic !== '--search') {
     fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}')
   }
-  if (!topics.length || (topics.length === 1 && ['-h', '--help'].includes(topic))) {
-    console.log('Usage: dx COMMAND [OPTIONS]\n')
-    for (const [name, summary] of Object.entries(commands)) console.log('  ' + name.padEnd(13) + summary)
-    console.log('\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL]\ndx help --search TERM\ndx help --sexp std')
-    return
-  }
   if (topic === '--search' && arg && topics.length === 2) {
     let matched = false
     for (const name of modules) {
@@ -108,64 +76,7 @@ function help() {
   if (topic === 'std' && arg && topics.length <= 3) return showLibrary(arg, member)
   const path = /^std\/([^/]+)(?:\/(.+))?$/.exec(topic)
   if (path && topics.length <= (path[2] ? 1 : 2)) return showLibrary(path[1], path[2] ?? arg)
-  if (topics.length !== 1 || !Object.hasOwn(commands, topic)) fail('Unknown help topic. Try dx help.')
-  console.log(commands[topic] + '\n')
-  if (topic === 'upgrade') return console.log('dx upgrade  (quick installs only)')
-  if (topic === 'help') {
-    console.log('dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}]')
-    console.log('Use --file - to read source from stdin. Local help reads declarations without resolving imports.')
-    return
-  }
-  if (topic === 'eval') {
-    console.log("Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.")
-    console.log('Each expression starts with fresh bindings and can use builtins without imports.')
-    console.log(`Try dx eval --import std/path '(path/resolve "src/lib" "../main.dx")' to use a standard module.`)
-    console.log('Repeat --import for more standard modules.')
-    console.log('Workspace imports and host calls are unavailable.')
-    console.log('Use --type to check an expression and print its inferred type without running it.')
-    console.log('Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.')
-    console.log('Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.')
-    console.log('Nullable integers, text and arrays display null when absent.\n')
-  }
-  if (['check', 'type', 'definition', 'references', 'rename', 'effects', 'bindings', 'calls'].includes(topic)) {
-    console.log('Use - to read dX from stdin. Use --workspace DIR for local imports.\n')
-  }
-  if (topic === 'test') {
-    console.log('Use - to read one test suite from stdin. Use --workspace DIR for local imports.')
-    console.log('Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path.\n')
-  }
-  if (topic === 'check') {
-    console.log('With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.')
-    console.log('Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).')
-    console.log('Use rename POSITION NAME for a checked preview in the source field without writing a file.')
-    console.log('Use patch followed by (replace QUERY FORM) or (remove QUERY) clauses to check simultaneous edits.')
-    console.log('Add :expect N inside an edit clause to require exactly N matches.')
-    console.log('Each line receives one JSON reply.\n')
-  }
-  if (topic === 'fmt') console.log('Use - to format dX from stdin and write to stdout or --check - to check without printing the source.\n')
-  if (topic === 'select') {
-    console.log('Use (exact FORM) to match a whole expression by its delimiters and written tokens.')
-    console.log('Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).')
-    console.log('Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).')
-    console.log('Use --source to print the complete revised file or pass - to read source from stdin.')
-    console.log('Use --check to type-check the patch before printing it or applying it with --write.\n')
-  }
-  if (topic === 'type') {
-    console.log('Use --with-definition to get type and definition together for each offset or selected atom.')
-    console.log('Use --sexp with --select to query written names, spans, types and function results.\n')
-  }
-  if (topic === 'build') {
-    console.log('Use - for command source or --module - for module source on stdin.')
-    console.log('Wasm and WAT go to stdout unless -o FILE is given. Native output needs -o FILE.')
-    console.log('Use --workspace DIR for local imports. Source maps require a source file.\n')
-  }
-  if (topic === 'run') {
-    console.log('Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.')
-    console.log('Use a .dx filename or an extensionless name with a shebang.\n')
-  }
-  for (const line of usage) {
-    const [modes] = line.split(' ')
-    if (modes.replace(/[{}]/g, '').split('|').includes(topic)) console.log('dx ' + topic + line.slice(modes.length))
-  }
+  fail('Unknown help topic.' +
+    ' Try dx help.')
 }
 help()

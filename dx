@@ -19,14 +19,7 @@ inspection_forms() {
   esac
 }
 usage() {
-  local mode form line='Usage: dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio] | dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR] | dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR] | dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm | dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx] | dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...] | dx locate [--compiler FILE.wasm] OFFSET... < FILE.map | dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...] | dx fix [--compiler FILE.wasm] ([--write] FILE | -) | dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE... | dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
-  local -a forms
-  for mode in calls bindings effects type definition references rename; do
-    inspection_forms "$mode"
-    for form in "${forms[@]}"; do line+=" | $form"; done
-  done
-  echo "$line"' | dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -) | dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...] | dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...] | dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat] | dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]' >&2
-  echo 'Set DX_COMPILER to an absolute path to a trusted compiler. An explicit --compiler takes precedence.' >&2
+  source "$repo/tools/command-help.sh" usage
 }
 case ${BASH_SOURCE[0]} in
   */*) repo=${BASH_SOURCE[0]%/*} ;;
@@ -54,8 +47,11 @@ if [[ ${1-} == upgrade ]]; then
 fi
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
-  node "$repo/tools/help.mjs" "$(usage 2>&1)" "$@"
-  exit $?
+  case ${1-} in
+    std|std/*|--file|--search|--sexp) exec node "$repo/tools/help.mjs" "$@" ;;
+  esac
+  source "$repo/tools/command-help.sh" help "$@"
+  exit
 fi
 [[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then

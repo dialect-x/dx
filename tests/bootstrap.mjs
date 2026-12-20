@@ -69,7 +69,7 @@ async function verify() {
       filter: file => files.includes(path) || statSync(file).isDirectory() || file.endsWith('.dx') ||
         (['pkg', 'app', 'bench'].includes(path) && ['dx.lib', 'dx.lock'].includes(basename(file))) ||
         file.endsWith('.md') || hostChecks.has(file) ||
-        (path === 'tools' && (file.endsWith('.mjs') || basename(file) === 'check-docs.sh')) ||
+        (path === 'tools' && /\.(mjs|sh)$/.test(file)) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
         (includeNative && path === 'tests' && file.endsWith('.wast')) ||

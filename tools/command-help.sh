@@ -1,0 +1,140 @@
+# The launcher loads command syntax only for help or a usage error.
+command_forms() {
+  local mode
+  local -a forms
+  syntax=(
+    'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
+    'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
+    'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [DIR]'
+    'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
+    'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx]'
+    'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
+    'dx locate [--compiler FILE.wasm] OFFSET... < FILE.map'
+    'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
+    'dx fix [--compiler FILE.wasm] ([--write] FILE | -)'
+    'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
+    'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
+  )
+  for mode in calls bindings effects type definition references rename; do
+    inspection_forms "$mode"
+    syntax+=("${forms[@]}")
+  done
+  syntax+=(
+    'dx check [--compiler FILE.wasm [--workspace DIR]] ([--stdio] FILE | -)'
+    'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
+    'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
+  )
+}
+if [[ $1 == usage ]]; then
+  command_forms
+  printf -v line '%s | ' "${syntax[@]}"
+  printf 'Usage: %s\n' "${line% | }" >&2
+  printf '%s %s\n' 'Set DX_COMPILER to an absolute path to a trusted compiler.' \
+    'An explicit --compiler takes precedence.' >&2
+  return
+fi
+shift
+
+# Use one summary per command for both the overview and the command page.
+unknown_topic() {
+  printf '%s %s\n' 'Unknown help topic.' \
+    'Try dx help.' >&2
+  exit 2
+}
+if [[ $# == 1 ]] && { [ "$1" = -h ] || [ "$1" = --help ]; }; then shift; fi
+topic=${1-}
+if [[ $# == 0 ]]; then
+  printf 'Usage: dx COMMAND [OPTIONS]\n\n'
+elif [[ $# != 1 || -z $topic ]]; then
+  unknown_topic
+fi
+describe() {
+  local form names
+  if [[ -z $topic ]]; then
+    printf '  %-13s%s\n' "$1" "$2"
+    return
+  fi
+  [ "$topic" = "$1" ] || return 0
+  printf '%s\n\n' "$2"
+  shift 2
+  for form in "$@"; do printf '%s\n\n' "$form"; done
+  command_forms
+  syntax+=('dx upgrade  (quick installs only)'
+    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}]
+Use --file - to read source from stdin.\
+ Local help reads declarations without resolving imports.")
+  for form in "${syntax[@]}"; do
+    # Share the grouped inspect|run and {check|build|run} forms with usage errors.
+    form=${form#dx }
+    names=${form%% *}
+    names=${names#\{}
+    names=${names%\}}
+    if [[ "|$names|" == *"|$topic|"* ]]; then printf 'dx %s %s\n' "$topic" "${form#* }"; fi
+  done
+  exit 0
+}
+
+source_note="Use - to read dX from stdin.\
+ Use --workspace DIR for local imports."
+describe run 'Run a script, build target or Wasm command.' \
+'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
+Use a .dx filename or an extensionless name with a shebang.'
+describe build 'Compile a command or library with optional Wasm or WAT output to stdout (-o -).' \
+"Use - for command source or --module - for module source on stdin.
+Wasm and WAT go to stdout unless -o FILE is given.\
+ Native output needs -o FILE.
+Use --workspace DIR for local imports.\
+ Source maps require a source file."
+describe check 'Check types and diagnostics.' "$source_note" \
+'With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
+Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
+Use rename POSITION NAME for a checked preview in the source field without writing a file.
+Use patch followed by (replace QUERY FORM) or (remove QUERY) clauses to check simultaneous edits.
+Add :expect N inside an edit clause to require exactly N matches.
+Each line receives one JSON reply.'
+describe eval 'Evaluate expressions interactively or from the command line.' \
+"Try dx eval '(i31/from-i32 -1)' or omit the expression for an interactive session.
+Each expression starts with fresh bindings and can use builtins without imports.
+Try dx eval --import std/path '(path/resolve \"src/lib\" \"../main.dx\")' to use a standard module.
+Repeat --import for more standard modules.
+Workspace imports and host calls are unavailable.
+Use --type to check an expression and print its inferred type without running it.
+Use --stdio for one JSON reply per input line and put --timeout MS before --stdio.
+Pair fields, array elements, variant payloads and SIMD bytes share a 16-slot budget per result.
+Nullable integers, text and arrays display null when absent."
+describe test 'Discover and run tests and documentation examples.' \
+"Use - to read one test suite from stdin.\
+ Use --workspace DIR for local imports.
+Use --stdin-file FILE.dx to resolve imports as if the suite were saved at that path."
+describe deps 'List dependencies.'
+describe fetch 'Fetch dependencies and check the lockfile.'
+describe fmt 'Format or check dX files and Markdown examples.' \
+'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.'
+describe search 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).'
+describe select 'Query or edit source forms.' \
+'Use (exact FORM) to match a whole expression by its delimiters and written tokens.
+Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).
+Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).
+Use --source to print the complete revised file or pass - to read source from stdin.
+Use --check to type-check the patch before printing it or applying it with --write.'
+describe fix 'Preview or apply delimiter repairs.'
+describe type 'Inspect the type at a source location.' "$source_note" \
+'Use --with-definition to get type and definition together for each offset or selected atom.
+Use --sexp with --select to query written names, spans, types and function results.'
+describe definition 'Locate a declaration.' "$source_note"
+describe references 'Find uses of a binding.' "$source_note"
+describe rename 'Rename a binding and its references.' "$source_note"
+describe bindings 'List bindings in a source file.' "$source_note"
+describe calls 'Inspect calls in a source file.' "$source_note"
+describe effects 'Explain host access for one or more functions.' "$source_note"
+describe inspect 'Inspect a Wasm command and its requested permissions.'
+describe locate 'Map Wasm offsets to source positions.'
+describe recover 'Recover dX from Wasm (- for stdin) or WAT (--wat - for stdin, requires wasm-tools).'
+describe upgrade 'Update a managed installation to the latest release.'
+describe help 'Browse commands, standard library documentation and local modules.'
+
+[[ -z $topic ]] || unknown_topic
+printf '\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL]\ndx help --search TERM\ndx help --sexp std\n'
