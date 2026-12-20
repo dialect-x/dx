@@ -184,7 +184,7 @@ replace_file() {
 check_edit() {
   local label=$1 entry dir compiler=$repo/lib/dx.wasm heap message status
   local -a source=() args
-  inspection_file || return 1
+  inspection_file "$workspace" || return 1
   if [[ -f $repo/tools/bootstrap.mjs ]]; then
     compiler=$work/dx.wasm
     cached_checkout "$compiler" 2>/dev/null || return 1
@@ -263,8 +263,13 @@ edit_file() {
 }
 # Only the leading --check forms share a single saved file and its import roots.
 checked_patch() {
-  local action=preview
+  local action=preview workspace=
   shift
+  if [ "${1-}" = --workspace ]; then
+    [[ -n ${2-} && $2 != --* && ! -L $repo/tools/select.mjs ]] && stream_arguments "$2" || return 0
+    workspace=$2
+    shift 2
+  fi
   if [ "${1-}" = --write ] || [ "${1-}" = --source ]; then action=${1#--}; shift; fi
   [[ $# == 2 && $1 != --* && $2 != -* && $2 == *.dx && -d $repo/std && ! -L $repo/std ]] || return 0
   edit_file "$2" "$1" "$action"

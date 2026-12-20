@@ -16,7 +16,7 @@ For a loose file or piped input the [launcher](../../dx) can return a successful
 This includes `type --sexp --with-definition` and `calls --bindings`.
 Piped queries share the empty workspace used by `check -` unless the caller supplies `--workspace`.
 Queries on compiler files can use the bootstrap heap when Linux has enough available memory and the visible control groups impose no limit.
-The [launcher tests](../../tests/local-compiler.mjs) compare this path with explicit workspace selection.
+The [launcher tests](../../tests/local-compiler.mjs) compare explicit workspace selection with a direct file query.
 
 Piped checks and inspections can now use an explicit `--workspace` directly with a packaged, supplied or verified checkout compiler.
 The [launcher](../../dx) grants the resolved directory and the standard library.
@@ -26,8 +26,10 @@ The [dependency command](../../compiler/dependency.dx) uses [`reader/read-roots`
 Editing and navigation still use full documents.
 [Reader tests](../../tests/reader.test.dx) check multiple roots, shorthand fields and diagnostics after the first form.
 
-The [launcher](../../dx) sends inspections of ordinary local library files and the installed standard library straight to dX.
-[Launcher checks](../../tests/launcher.mjs) exercise a manifest dependency and the standard namespace with Node blocked.
+File inspections and [checked structural edits](launcher.md) can share an explicit workspace without a layout subprocess.
+The [launcher](../../dx) verifies that the entry is inside the workspace and passes a library entry relative to that root.
+A loose file still resolves imports from its own directory and the standard library.
+[Launcher checks](../../tests/launcher.mjs) exercise sibling libraries and the standard namespace with Node blocked.
 
 Use `dx type --with-definition FILE --offsets N ...` or `dx type --with-definition FILE --select QUERY` for paired answers in a single command.
 One checked snapshot supplies both fields, including for stdin and resident checker requests.

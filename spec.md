@@ -30,16 +30,16 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move workspace file queries and checked edits onto the same direct compiler path as ordinary files.
-Preserve the directory grants, failure messages and edit checks of the existing launcher.
+Expose the immediate fields of an object in a [JSON settings file](docs/spec/data-imports.md) as a typed record.
+Preserve field positions, unused import elimination and the behavior of existing table imports.
 
 ## Bootstrap details
 
+The [launcher](docs/spec/inspection.md) can inspect files and check edits directly with `--workspace`.
+Library entries keep the workspace grant and loose files keep their own directory.
+
 The [layout pass](compiler/layout.dx) separates chains of nested types in its lookup table.
 Implicit recursion groups with one member keep their type indexes without constructing a sort key.
-
-[Wasm layout](compiler/layout.dx) follows the resolved arguments of an alias once per occurrence.
-The [pipeline tests](compiler/pipeline.test.dx) compare the emitted bytes of nested aliases and written callback types.
 
 A returned lambda can pass a captured callback to a helper that [invokes it directly](docs/spec/row-polymorphism.md).
 Calling the helper later accounts for its effects and those of its arguments.

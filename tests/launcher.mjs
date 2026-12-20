@@ -2124,6 +2124,29 @@ function checkTypedPatch() {
   assert.equal(readFileSync(path, 'utf8'), edited)
   rmSync(path)
   rmSync(dep)
+
+  // Resolve a sibling library against the same root for navigation and checked writes.
+  const root = mkdtempSync(join(app, 'workspace '))
+  const client = join(root, 'client')
+  const api = join(root, 'api')
+  mkdirSync(client)
+  mkdirSync(api)
+  const save = (file, source) => writeFileSync(file, source, {flag: 'wx'})
+  save(join(client, 'dx.lib'), '(library "client" (depend dep (path "../api")))')
+  save(join(api, 'dx.lib'), '(library "api" (expose data))')
+  const data = join(api, 'data.dx')
+  save(data, '(fn n [] i32/T 42)')
+  const entry = join(client, 'main.dx')
+  const original = '(import dep/data)\n(fn answer [] i32/T (data/n))'
+  save(entry, original)
+  const workspace = ['--workspace', root]
+  assert.equal(invoke(['definition', ...workspace, entry, '2', '22'], {selected: ''}), data + ':1:5\n')
+  const edit = ['select', '--check', ...workspace, '--write']
+  assert.match(invoke([...edit, invalid, entry], {selected: '', status: 2}), /function result expects bool\/T/)
+  assert.equal(readFileSync(entry, 'utf8'), original)
+  assert.equal(invoke([...edit, query, entry], {selected: ''}), entry + ':2:5: answer => changed\n')
+  assert.equal(readFileSync(entry, 'utf8'), original.replace('answer', 'changed'))
+  rmSync(root, {recursive: true})
 }
 
 // Repairs replace a single file only after checking the original source again.

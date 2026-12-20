@@ -14,7 +14,7 @@ The [distribution checks](../../tests/launcher.mjs) exercise single-source comma
 
 On Linux, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
 The selector receives no directory grants.
-Only the compiler receives the original source and standard library directories when it checks the proposed source.
+Only the compiler receives the [source root](inspection.md) and standard library directories when it checks the proposed source.
 The check does not publish a cache entry for an unsaved revision.
 
 The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.

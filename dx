@@ -435,17 +435,20 @@ large_inspection() {
   done < "$proc/meminfo"
   return 1
 }
+# Resolve from the caller even for a literal dash or a path ending in a newline.
+workspace_root() {
+  local requested=$1
+  # A parent component after a link can require lexical resolution first.
+  [[ /$requested/ != */../* || $requested =~ ^(\.\./)*\.\.$ ]] || return 1
+  case $requested in /*) ;; *) requested=./$requested ;; esac
+  root=$(cd -P -- "$requested" 2>/dev/null && printf '%s/' "$PWD") || return 1
+  root=${root%/}
+  [[ $root != *::* ]]
+}
 # Give piped source only the requested workspace or an empty directory.
 stdin_workspace() {
   local requested=$1 tmp=${TMPDIR:-${TMP:-${TEMP:-/tmp}}}
-  if [[ -n $requested ]]; then
-    # Resolve from the caller even for a literal dash or a path ending in a newline.
-    [[ /$requested/ != */../* ]] || return 1
-    case $requested in /*) ;; *) requested=./$requested ;; esac
-    root=$(cd -P -- "$requested" 2>/dev/null && printf '%s/' "$PWD") || return 1
-    root=${root%/}
-    [[ $root != *::* ]] || return 1
-  fi
+  if [[ -n $requested ]]; then workspace_root "$requested" || return 1; fi
   [[ $repo != *::* && ! -L $repo/tools/standalone.mjs && $tmp == /* ]] &&
     type -P wasmtime mktemp cat rm >/dev/null &&
     work=$({ cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]] && cd -P -- "$tmp" &&
@@ -463,11 +466,20 @@ inspection_file() {
   [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
+  # Validate containment for every file, but grant the wider root only to a library.
+  local root=$dir relative=${entry##*/}
+  if [[ -n ${1-} ]]; then
+    [[ /$compiler != */../* && -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/standalone.mjs ]] &&
+      workspace_root "$1" || return 1
+    relative=${entry#"${root%/}/"}
+    [[ $relative != "$entry" ]] || return 1
+  fi
   # Match the namespace selected by sourceLayout before allocating checkout scratch.
   source=(--entry "${entry##*/}")
   if [[ -e $dir/dx.lib ]]; then
     [[ -f $dir/dx.lib ]] || return 1
-    source+=(--library)
+    dir=$root
+    source=(--entry "$relative" --library)
   elif [[ $dir -ef $repo/std ]]; then
     source=(--entry "std/${entry##*/}")
   fi
@@ -504,15 +516,17 @@ inspect_source() {
     dir=$root
     label='<stdin>'
   else
-    # Keep noncanonical paths and explicit workspaces in the layout helper.
-    [[ -z $workspace && $label != -* ]] || return 0
+    [[ $label != -* ]] || return 0
+    if [[ -n $workspace ]]; then
+      [[ ! -L $repo/tools/type.mjs ]] && type -P wasmtime >/dev/null && stream_arguments "$workspace" "$@" || return 0
+    fi
     case $label in
       *.dx) ;;
       # Preserve the host diagnostic if the runtime is unavailable for a data query.
       *.json|*.csv) type -P wasmtime >/dev/null || return 0 ;;
       *) return 0 ;;
     esac
-    inspection_file || return 0
+    inspection_file "$workspace" || return 0
     if [[ -n $local_seed ]]; then
       work=$(mktemp -d 2>/dev/null) || return 0
       trap 'rm -rf -- "$work"' EXIT
@@ -538,6 +552,11 @@ inspect_source() {
     fi
     printf 'Usage: %s\n' "${forms[index]}" >&2
     exit 2
+  fi
+  # Preserve the host’s signal diagnostic if a workspace inspection was interrupted.
+  if [[ -n $workspace && $label != '<stdin>' && -z $message && $status -gt 128 ]]; then
+    local signal
+    if signal=$(kill -l "$status" 2>/dev/null); then status=SIG$signal; fi
   fi
   # A workspace link can change while the compiler runs.
   # Resolve diagnostics against the directory passed to the compiler.

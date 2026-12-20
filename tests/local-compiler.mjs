@@ -898,6 +898,7 @@ async function checkCheckout(shim, jobs) {
     assert.equal(plain.stdout, granted.stdout)
     assert.equal(plain.stderr, granted.stderr)
   }
+  assert.equal(readFileSync(launches, 'utf8'), '')
   assert.equal(inspect(['--workspace', 'missing', 'app.dx', '0', '1']).status, 2)
   assert.equal(inspect(['--workspace', 'missing', 'app.dx', '1', '5']).status, 1)
   const interrupted = spawnSync(dx, ['type', '--compiler', local, '--workspace', '.', 'app.dx', '1', '5'],
