@@ -8,6 +8,7 @@ cd "$work"
 cat > repeated.dx <<'DX'
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/text)
 
 (enum Mode (Read) (Write))
@@ -26,12 +27,12 @@ cat > repeated.dx <<'DX'
 
 (fn main [] unit/T
   (cli/run-with "demo" "Repeatable arguments."
-    (cli/combine (cli/counted-flag "verbose" "v") (cli/options "include" "I" "DIR") header)
+    (command/combine (command/counted-flag "verbose" "v") (command/options "include" "I" "DIR") header)
     (array/literal _
-      (cli/command "run" "Run."
-        (cli/combine
-          (cli/choices "mode" (array/literal Mode (variant Mode Read) (variant Mode Write)) spelling "m")
-          (cli/rest "word")
+      (command/subcommand "run" "Run."
+        (command/combine
+          (command/choices "mode" (array/literal Mode (variant Mode Read) (variant Mode Write)) spelling "m")
+          (command/rest "word")
           body)
         run))))
 DX

@@ -84,7 +84,7 @@ Each occurrence is checked before the handler runs.
 `argument/numbers` returns a fresh array of explicit integers and `argument/values` preserves their original spellings.
 Both arrays are empty when the option is absent.
 A fallback on `argument/integer` affects only the scalar lookup.
-`argument/integers` and `cli/integers` have no fallback.
+`argument/integers` and `command/integers` have no fallback.
 
 Required named options appear in the usage line and carry a required marker in the option list.
 Omission yields `MissingOption "--output"`.
@@ -124,7 +124,10 @@ A value may start with a dash.
 A lone `-` is positional.
 Use `--` before a child command to pass through its options literally.
 
-For tests or custom presentation, `(argument/parse name summary specs argv)` accepts an array of text excluding the program name.
+For direct lookup, `(argument/parse name summary specs argv)` accepts an array of text excluding the program name.
+Use `(argument/parse-with name summary specs argv decode)` to map a successful parse to a value of your choice.
+Its decoder receives an `argument/T` and contributes its own host effects.
+Use [command/parse](supplied-arguments.md) to derive a typed decoder from the declarations.
 Match `(Ok (Run opts))`, `(Ok (Help message))`, `(Ok (Version value))` or `(Err error)`.
 Render with `(argument/help name summary specs)` or `(argument/diagnostic name error)`.
 The compiler checks `:effects []` on `argument/parse` and `argument/help`, including the callbacks that convert values and render defaults.

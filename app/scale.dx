@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 
 (fn/private scale [(factor f64/T) (values (array/T f64/T))] unit/T
   (array/for-each values (lambda [n] (cli/println (f64/* factor n)))))
@@ -8,7 +9,7 @@
 ; Scales each value by the supplied factor or halves it by default.
 (fn main [] unit/T
   (cli/parse-as "scale" "Multiply each value by a factor."
-    (cli/combine
-      (cli/decimal-or "factor" (f64/literal 0.5) "f" :help "Multiplier.")
-      (cli/decimals "value" "v" :required true :help "Number to scale.")
+    (command/combine
+      (command/decimal-or "factor" (f64/literal 0.5) "f" :help "Multiplier.")
+      (command/decimals "value" "v" :required true :help "Number to scale.")
       scale)))

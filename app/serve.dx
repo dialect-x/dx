@@ -1,5 +1,6 @@
 (import shared/rpc)
 (import std/cli)
+(import std/command)
 (import std/result)
 (import std/tcp)
 (import std/text)
@@ -34,10 +35,10 @@
 ; Parses a loopback port, request count and timeout for a server command.
 (fn launch [(name text/T) (summary text/T) (start-server (-> i32/T i32/T i32/T unit/T))] unit/T
   (cli/parse-as name summary
-    (cli/combine3
-      (cli/required-integer "port" "Server port." :min 1 :max 65535)
-      (cli/integer-or "count" 1 "n" "N" :min 1 :max 1024 :help "Number of requests to serve.")
-      (cli/integer-or "timeout" 10000 "t" "MS" :min 1 :max 30000 :help "Budget per accept and per exchange.")
+    (command/combine3
+      (command/required-integer "port" "Server port." :min 1 :max 65535)
+      (command/integer-or "count" 1 "n" "N" :min 1 :max 1024 :help "Number of requests to serve.")
+      (command/integer-or "timeout" 10000 "t" "MS" :min 1 :max 30000 :help "Budget per accept and per exchange.")
       start-server)))
 
 ; Serves a bounded number of JSON-RPC requests on loopback.

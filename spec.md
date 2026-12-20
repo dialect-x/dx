@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let typed command parsers accept a supplied array of words for tests and embedding.
-Return help, version requests and structured errors to the caller and run the decoder only for a valid invocation.
+Reduce the cost of [checking host effects](docs/spec/host-effects.md) in commands that import the standard library.
+Measure fresh checks and preserve callback diagnostics, declared bounds and emitted code.
 
 ## Bootstrap details
+
+Use [std/command](.claude/skills/dx/references/commands/supplied-arguments.md) to parse supplied words without process imports.
+Typed field constructors and combinations moved there from `std/cli`, which still reads process arguments and handles output.
 
 [Array concatenation](.claude/skills/dx/references/standard-library/ordering.md) checks the element limit before copying groups into fresh slots.
 Typed [command parsers](.claude/skills/dx/references/commands/cli.md) use it to combine declarations in order.
@@ -43,9 +46,6 @@ A failed check leaves the file unchanged and prints no match rows.
 
 The [flow checker](pkg/analysis/README.md#linking-nested-results-to-parameters) can follow a parameter through an early `return`.
 Every explicit return and the ordinary result must lead to the same binding.
-
-A [callback factory](docs/spec/row-polymorphism.md) leaves an unused lambda’s body out of its inferred effects.
-Choosing the callback still contributes any effects of evaluating the condition.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

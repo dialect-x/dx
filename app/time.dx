@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/clock)
 (import std/duration)
 (import std/option)
@@ -35,8 +36,8 @@
 ; Reports elapsed time on stderr and optionally fails a successful run that exceeds the limit.
 (fn main [] unit/T
   (cli/parse-as "time" "Run a granted executable and report elapsed time on stderr."
-    (cli/combine3
-      (cli/duration "max" "m" :help "Fail after a successful run longer than this duration.")
-      (cli/required "program" "Absolute executable path.")
-      (cli/rest "arguments" "Use -- before the program to pass options.")
+    (command/combine3
+      (command/duration "max" "m" :help "Fail after a successful run longer than this duration.")
+      (command/required "program" "Absolute executable path.")
+      (command/rest "arguments" "Use -- before the program to pass options.")
       run)))

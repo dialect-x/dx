@@ -5015,17 +5015,17 @@ async function checkDiagnosticNames() {
     }
     // Changing one parser can make a previously required handler argument optional.
     for (const [first, second, type] of [
-      ['(cli/required-option "input")', '(cli/option-or "format" "csv")', null],
-      ['(cli/option "input")', '(cli/option-or "format" "csv")', '(option/T text/T) text/T'],
-      ['(cli/required-option "input")', '(cli/option "format")', 'text/T (option/T text/T)'],
-      ['(cli/required-option "input")', '(cli/option-or "format" "csv")', null],
+      ['(command/required-option "input")', '(command/option-or "format" "csv")', null],
+      ['(command/option "input")', '(command/option-or "format" "csv")', '(option/T text/T) text/T'],
+      ['(command/required-option "input")', '(command/option "format")', 'text/T (option/T text/T)'],
+      ['(command/required-option "input")', '(command/option-or "format" "csv")', null],
     ]) {
-      const line = `  (cli/combine ${first} ${second} size))`
-      writeFileSync(file, ['(import std/cli)', '(fn size [(path text/T) (format text/T)] i32/T 0)',
-        '(fn parser [] (cli/Parser i32/T)', line].join('\n'))
+      const line = `  (command/combine ${first} ${second} size))`
+      writeFileSync(file, ['(import std/command)', '(fn size [(path text/T) (format text/T)] i32/T 0)',
+        '(fn parser [] (command/Parser i32/T)', line].join('\n'))
       const result = await request()
       if (type) {
-        assert.equal(result.diagnostic, `${file}:4:${line.indexOf('size') + 1}: argument 3 of 'cli/combine' ` +
+        assert.equal(result.diagnostic, `${file}:4:${line.indexOf('size') + 1}: argument 3 of 'command/combine' ` +
           `expects (-> ${type} i32/T), got (-> text/T text/T i32/T)`)
       } else assert.deepEqual(result, {ok: true})
     }

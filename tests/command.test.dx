@@ -1,0 +1,121 @@
+(import std/argument)
+(import std/command)
+(import std/equal)
+(import std/result)
+(import std/text)
+
+(fn/private (step A) [(trace (array/T i32/T)) (digit i32/T) (value A)] A
+  (do
+    (array/set trace 0 (+ (* 10 (array/get trace 0)) digit))
+    value))
+
+(fn/private (watch A) [(trace (array/T i32/T)) (digit i32/T) (parser (command/Parser A))] (command/Parser A)
+  (command/combine (command/empty) parser (lambda [ignored item] (step trace digit item))))
+
+(fn/private inputs [(trace (array/T i32/T))] (command/Parser text/T)
+  (command/combine4
+    (watch trace 1 (command/integer-or "jobs" 4 "j" :min 1 :max 8))
+    (watch trace 2 (command/counted-flag "verbose" "v"))
+    (watch trace 3 (command/required "file"))
+    (watch trace 4 (command/rest "extra"))
+    (lambda [jobs verbose file extra]
+      (step trace 5 (text/format jobs "/" verbose "/" file "/" (text/join extra ","))))))
+
+(test "supplied words decode once per group in declaration order and leave the input intact"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (inputs trace))
+    (words (array/literal _ "-vvj3" "--" "--help" "a" "b"))]
+    (and
+      (match (command/parse "demo" "" parser words)
+        ((Ok (Run value)) (text/= value "3/2/--help/a,b"))
+        (_ false))
+      (= (array/get trace 0) 12345)
+      (equal/same words (array/literal _ "-vvj3" "--" "--help" "a" "b"))
+      (do
+        (array/set trace 0 0)
+        (match (command/parse "demo" "" parser (array/literal _ "next"))
+          ((Ok (Run value)) (text/= value "4/0/next/"))
+          (_ false)))
+      (= (array/get trace 0) 12345))))
+
+(test "typed help version and completion leave every decoder idle"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (inputs trace))]
+    (and
+      (match (command/parse "demo" "Check a file." parser (array/literal _ "-h") :version "2")
+        ((Ok (Help message))
+          (and (text/contains message "Check a file.") (text/contains message "--version")
+            (text/contains message "--jobs <N>")))
+        (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "-vV") :version "2" :version-short "V")
+        ((Ok (Version value)) (text/= value "2"))
+        (_ false))
+      (equal/same (command/complete parser (array/literal _ "--vers") :version "2") (array/literal _ "--version"))
+      (= (array/get trace 0) 0))))
+
+(test "typed input errors preserve the offending word and do not decode partial inputs"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (inputs trace))]
+    (and
+      (match (command/parse "demo" "" parser (array/literal _ "--jobs=9" "input"))
+        ((Err (InvalidInteger name value 1 8)) (and (text/= name "--jobs") (text/= value "9")))
+        (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "-vv"))
+        ((Err (MissingArgument name)) (text/= name "file"))
+        (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "--dx-complete"))
+        ((Err (UnknownOption key _)) (text/= key "--dx-complete"))
+        (_ false))
+      (= (array/get trace 0) 0))))
+
+(test "empty typed groups still contribute their decoded values"
+  (let empty (command/empty)
+    (match (command/parse "ready" "" (command/combine3 empty empty empty (lambda [a b c] 42)) (array/literal _))
+      ((Ok (Run 42)) true)
+      (_ false))))
+
+(fn/private routes [(trace (array/T i32/T))] (array/T (command/Route i32/T i32/T))
+  (array/literal _
+    (command/subcommand "skip" "Other." (watch trace 9 (command/empty)) (lambda [n unused] (trap)))
+    (command/subcommand "go" "Run." (watch trace 2 (command/required-integer-option "count" "c"))
+      (lambda [n count] (step trace 3 (+ n count))))))
+
+(test "dispatch decodes shared inputs then the selected inputs and returns the handler result"
+  (let/* [
+    (trace (array/literal _ 0))
+    (shared (watch trace 1 (command/integer-or "offset" 0 "o")))
+    (argv (array/literal _ "-o2" "go" "-c40"))]
+    (and
+      (match (command/dispatch "demo" "" shared (routes trace) argv)
+        ((Ok (Run 42)) true)
+        (_ false))
+      (= (array/get trace 0) 123))))
+
+; Keeps completion independent of process I/O even with user-supplied handlers.
+(fn/private suggestions [(parser (command/Parser i32/T)) (commands (array/T (command/Route i32/T i32/T)))]
+  bool/T :effects []
+  (and
+    (equal/same (command/complete parser (array/literal _ "--off")) (array/literal _ "--offset"))
+    (equal/same (command/complete-commands parser commands (array/literal _ "g")) (array/literal _ "go"))
+    (equal/same (command/complete-commands parser commands (array/literal _ "go" "--co")) (array/literal _ "--count"))))
+
+(test "subcommand information errors and completion skip shared and local decoders"
+  (let/* [
+    (trace (array/literal _ 0))
+    (shared (watch trace 1 (command/integer-or "offset" 0)))
+    (commands (routes trace))]
+    (and
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go" "-h"))
+        ((Ok (Help message)) (and (text/contains message "--offset") (text/contains message "--count")))
+        (_ false))
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "--version") :version "2")
+        ((Ok (Version value)) (text/= value "2"))
+        (_ false))
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go"))
+        ((Err (InCommand name (MissingOption key))) (and (text/= name "go") (text/= key "--count")))
+        (_ false))
+      (suggestions shared commands)
+      (= (array/get trace 0) 0))))

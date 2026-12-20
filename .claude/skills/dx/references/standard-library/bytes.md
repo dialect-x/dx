@@ -37,7 +37,7 @@ Use `(ref/same left right)` to check whether two names refer to the same buffer.
 
 `(byte-array/of-array items)` copies the low eight bits of each i32 into a fresh buffer.
 Later mutations of either input or output are independent.
-For checked input, the [UTF-8 decoder](../../../../../app/utf8-decode.dx) uses `cli/rest-integers` to reject values outside 0 through 255 before packing.
+For checked input, the [UTF-8 decoder](../../../../../app/utf8-decode.dx) uses `command/rest-integers` to reject values outside 0 through 255 before packing.
 
 `byte-array/create` zero-fills the buffer.
 `byte-array/maybe-get` returns `None` for an invalid index.

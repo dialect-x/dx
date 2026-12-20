@@ -7,6 +7,7 @@ cd "$work"
 
 cat > render.dx <<'DX'
 (import std/cli)
+(import std/command)
 (import std/text)
 
 (fn/private render [(path text/T) (format text/T)] unit/T
@@ -14,9 +15,9 @@ cat > render.dx <<'DX'
 
 (fn main [] unit/T
   (cli/parse-as "render" "Render a file."
-    (cli/combine
-      (cli/required-option "input" "i" "FILE" "Input file.")
-      (cli/option-or "format" "csv" "f" "FORMAT" "Output format.")
+    (command/combine
+      (command/required-option "input" "i" "FILE" "Input file.")
+      (command/option-or "format" "csv" "f" "FORMAT" "Output format.")
       render) :version "2.1"))
 DX
 check_render() {

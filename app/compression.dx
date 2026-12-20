@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/result)
 (import std/text)
 
@@ -15,10 +16,10 @@
 (fn run [(name text/T) (summary text/T)
   (transform (-> text/T byte-array/T i32/T (result/T byte-array/T text/T)))] unit/T
   (match (cli/parse-as name summary
-    (cli/combine3
-      (cli/required-choice "format" (array/literal text/T "gzip" "zlib" "raw") (lambda [s] s))
-      (cli/integer-or "limit" 16777216 :min 0 :max 67108864 :help "Maximum output bytes.")
-      (cli/integer-or "input-limit" 16777216 :min 0 :max 67108864 :help "Maximum input bytes.")
+    (command/combine3
+      (command/required-choice "format" (array/literal text/T "gzip" "zlib" "raw") (lambda [s] s))
+      (command/integer-or "limit" 16777216 :min 0 :max 67108864 :help "Maximum output bytes.")
+      (command/integer-or "input-limit" 16777216 :min 0 :max 67108864 :help "Maximum input bytes.")
       (lambda [format limit input-limit] (process transform format limit input-limit))))
     ((Ok output) (cli/write-bytes output))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))

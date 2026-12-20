@@ -13,7 +13,7 @@ The JSON writer rejects nonfinite tokens.
 Run `tests/run-wasm.sh text json` and `./dx test tests/f32.test.dx tests/f64.test.dx tests/json-decode.test.dx tests/json-encode.test.dx`.
 
 [Decimal options](../../.claude/skills/dx/references/commands/cli.md) support optional, required, defaulted and repeated finite `f64/T` values.
-The [scale command](../../app/scale.dx) uses `cli/decimal-or` to supply a typed factor and display it in help.
+The [scale command](../../app/scale.dx) uses `command/decimal-or` to supply a typed factor and display it in help.
 Explicit argument counts exclude defaults.
 The [in-range command](../../app/in-range.dx) reads inclusive bounds, filters standard input and keeps the original spelling of each matching number.
 Run `tests/commands.sh decimal-options` to check parsing, completion, help and tree shaking.

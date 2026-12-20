@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/enum)
 (import std/equal)
 
@@ -20,9 +21,9 @@
 (fn main [] unit/T
   (let fallback (variant Language English)
     (cli/parse-as "greet" "Print a greeting."
-      (cli/combine
-        (cli/flag "loud" "l" "Use capitals.")
-        (cli/choice-or "language" fallback (enum/alternatives fallback)
+      (command/combine
+        (command/flag "loud" "l" "Use capitals.")
+        (command/choice-or "language" fallback (enum/alternatives fallback)
           code "L" "CODE" "Greeting language.")
         greet)
       :version "1.0")))

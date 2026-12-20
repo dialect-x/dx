@@ -1,6 +1,7 @@
 (import provider)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/json)
 (import std/result)
 (import std/text)
@@ -41,7 +42,7 @@
 ; Writes a Markdown support table for provider files relative to the granted directory.
 (fn main [] unit/T
   (let paths (cli/parse-as "provider-matrix" "Show the functions offered by local host providers."
-    (cli/rest "file" "Provider manifest relative to the granted directory." :required true))
+    (command/rest "file" "Provider manifest relative to the granted directory." :required true))
     (match (result/and-then (array/try-map paths read) matrix)
       ((Ok output) (cli/println output))
       ((Err message) (do (cli/eprintln message) (cli/exit 1))))))

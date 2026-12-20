@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/iter)
 
 (fn/private repeat [(count i32/T) (message text/T)] unit/T
@@ -8,7 +9,7 @@
 ; Prints the message on the requested number of lines from 1 through 100.
 (fn main [] unit/T
   (cli/parse-as "repeat" "Print a message several times."
-    (cli/combine
-      (cli/required-integer-option "count" "n" :min 1 :max 100 :help "Number of lines.")
-      (cli/required "message" "Text to print.")
+    (command/combine
+      (command/required-integer-option "count" "n" :min 1 :max 100 :help "Number of lines.")
+      (command/required "message" "Text to print.")
       repeat)))

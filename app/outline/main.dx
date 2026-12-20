@@ -4,12 +4,13 @@
 (import doc/declaration)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/text)
 
 ; Prints a tab-separated outline of the dX module on standard input.
 (fn main [] unit/T
   (do
-    (cli/parse-as "outline" "List public dX declarations from stdin." (cli/empty))
+    (cli/parse-as "outline" "List public dX declarations from stdin." (command/empty))
     (match (cli/read-stdin-text)
       ((Ok source)
         (array/for-each (declaration/entries source)

@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/csv)
 (import std/iter)
 (import std/json)
@@ -15,7 +16,7 @@
 ; Requires each key and writes null as an empty cell.
 (fn main [] unit/T
   (let keys (cli/parse-as "json-csv" "Convert JSON objects on stdin to CSV. Null becomes an empty cell."
-    (cli/rest "key" "Required scalar field, in output order." :required true))
+    (command/rest "key" "Required scalar field, in output order." :required true))
     (do
       (cli/println (csv/write-row keys))
       (iter/for-each (json/try-lines (cli/stdin-chunks) (json/decode-fields keys cell))

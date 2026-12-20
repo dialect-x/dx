@@ -1,5 +1,6 @@
 (import repository)
 (import std/cli)
+(import std/command)
 (import std/directory)
 (import std/glob)
 (import std/iter)
@@ -35,9 +36,9 @@
 ; Prints matching paths under the chosen root and optionally stops after the first.
 (fn main [] unit/T
   (cli/parse-as "find-files" "List repository files under a granted directory."
-    (cli/combine4
-      (cli/flag "first" "f" "Stop at the first matching file.")
-      (cli/options "suffix" "s" :help "Match files ending in any supplied suffix.")
-      (cli/option "glob" "g" "PATTERN" "Match the printed path using ?, * or **.")
-      (cli/optional-or "root" "." "Relative directory.")
+    (command/combine4
+      (command/flag "first" "f" "Stop at the first matching file.")
+      (command/options "suffix" "s" :help "Match files ending in any supplied suffix.")
+      (command/option "glob" "g" "PATTERN" "Match the printed path using ?, * or **.")
+      (command/optional-or "root" "." "Relative directory.")
       run)))

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/directory)
 (import std/text)
 
@@ -11,7 +12,7 @@
 ; Prints entries sorted by name and defaults to the current directory.
 (fn main [] unit/T
   (let path (cli/parse-as "list-directory" "List a granted directory in name order."
-    (cli/optional-or "path" "." "Relative directory."))
+    (command/optional-or "path" "." "Relative directory."))
     (match (cli/read-directory path)
       ((Ok entries)
         (array/for-each (array/sorted-by entries (lambda [entry] (get entry name))) display))

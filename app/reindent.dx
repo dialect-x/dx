@@ -1,10 +1,11 @@
 (import std/cli)
+(import std/command)
 (import std/text)
 
 ; Moves a UTF-8 block from stdin to a new margin without changing its line endings.
 (fn main [] unit/T
   (let prefix (cli/parse-as "reindent" "Strip the shared margin of a block on stdin."
-    (cli/option-or "prefix" "" "p" "TEXT" "Prefix each nonblank line after removing the margin."))
+    (command/option-or "prefix" "" "p" "TEXT" "Prefix each nonblank line after removing the margin."))
     (match (cli/read-stdin-text)
       ((Ok source) (cli/print (text/indent (text/dedent source) prefix)))
       ((Err error)

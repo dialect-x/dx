@@ -33,6 +33,7 @@
 - [Source ranges for JSON errors](standard-library/json-locations.md)
 - [Custom JSON decoders](standard-library/decoders.md)
 - [Typed validation and structured diagnostics](standard-library/validation.md)
+- [Typed command parsers and subcommands](commands/supplied-arguments.md)
 - [Trees, parser combinators and S-expressions](standard-library/parsing.md)
 - [Directed graphs](standard-library/graphs.md)
 

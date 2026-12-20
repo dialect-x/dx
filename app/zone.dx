@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/datetime)
 (import std/option)
 (import std/result)
@@ -37,10 +38,10 @@
 ; Converts between UTC instants and local times using a binary TZif file on stdin.
 (fn main [] unit/T
   (match (cli/parse-as "zone" "Convert timestamps using TZif data on stdin."
-    (cli/combine
-      (cli/choice "resolve" (array/literal zoned/Policy (variant _ Reject) (variant _ Earlier) (variant _ Later))
+    (command/combine
+      (command/choice "resolve" (array/literal zoned/Policy (variant _ Reject) (variant _ Earlier) (variant _ Later))
         policy-name :help "Convert local times to UTC with this clock change policy.")
-      (cli/rest "timestamp" "Instant with an offset or local time with --resolve." :required true)
+      (command/rest "timestamp" "Instant with an offset or local time with --resolve." :required true)
       convert))
     ((Ok lines) (array/for-each lines (lambda [line] (cli/println line))))
     ((Err error) (do (cli/eprintln error) (cli/exit 1)))))

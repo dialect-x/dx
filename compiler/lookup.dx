@@ -24,6 +24,7 @@
 (import std/base64)
 (import std/byte-array)
 (import std/cli)
+(import std/command)
 (import std/json)
 (import std/result)
 (import std/set)
@@ -1008,18 +1009,18 @@
 ; Resolves declarations, checks typed functions or emits selected Wasm exports.
 (fn main [] unit/T
   (cli/parse-as "lookup" "Inspect declarations, check local functions or emit a Wasm module."
-    (cli/combine4
-      (cli/combine
-        (cli/combine4
-          (cli/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
-          (cli/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
-          (cli/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
-          (cli/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
+    (command/combine4
+      (command/combine
+        (command/combine4
+          (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
+          (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
+          (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
+          (command/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
           (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false)))
-        (cli/flag "library" :help "Resolve imports through dx.lib beside the entry.")
+        (command/flag "library" :help "Resolve imports through dx.lib beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
-      (cli/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
-      (cli/required-choice "kind" (array/literal Query
+      (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
+      (command/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (cli/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session to allow only checker requests with optional display roots.")
+      (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session to allow only checker requests with optional display roots.")
       run)))

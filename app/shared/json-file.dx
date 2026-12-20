@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/directory :as dir)
 (import std/diagnostic :as d)
 (import std/iter)
@@ -32,10 +33,10 @@
 (struct Options [(structured bool/T) (progress bool/T)])
 
 ; Parses the reporting flags shared by JSON directory commands.
-(fn options [] (cli/Parser Options)
-  (cli/combine
-    (cli/flag "json" :help "Write diagnostics as JSON Lines on stderr.")
-    (cli/flag "progress" :help "Report counts every 100 paths and at the end of each phase.")
+(fn options [] (command/Parser Options)
+  (command/combine
+    (command/flag "json" :help "Write diagnostics as JSON Lines on stderr.")
+    (command/flag "progress" :help "Report counts every 100 paths and at the end of each phase.")
     (lambda [structured progress] (new Options structured progress))))
 
 (fn/private emit [(settings Options) (event d/T)] unit/T

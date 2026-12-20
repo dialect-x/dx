@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/option)
 (import std/result)
 (import std/semver)
@@ -25,7 +26,7 @@
 ; Prints the highest semantic version from stdin and keeps the first spelling on ties.
 (fn main [] unit/T
   (do
-    (cli/parse-as "latest" "Select the highest semantic version from one version per line." (cli/empty))
+    (cli/parse-as "latest" "Select the highest semantic version from one version per line." (command/empty))
     (match (cli/fold-stdin-lines (new State (i64/literal "0") (variant _ None)) step)
       ((Ok state)
         (match (get state best)

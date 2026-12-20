@@ -4,6 +4,7 @@
 (import physics/motion)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/text)
 
 (fn/private point [(index i32/T)] motion/Body
@@ -24,7 +25,7 @@
 (fn main [] unit/T
   (let/* [
     (ticks (cli/parse-as "replay" "Simulate 257 points above a floor at 64 ticks per second."
-      (cli/integer-or "ticks" 256 "n" "N" :min 0 :max 100000 :help "Number of simulation steps.")))
+      (command/integer-or "ticks" 256 "n" "N" :min 0 :max 100000 :help "Number of simulation steps.")))
     (state (motion/of-array (array/init 257 point)))
     (_ (advance state ticks))
     (hash (array/fold (motion/snapshot state) -2128831035 checksum))]

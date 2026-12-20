@@ -1,5 +1,6 @@
 (import shared/http-route :as router)
 (import std/cli)
+(import std/command)
 (import std/http)
 (import std/result)
 (import std/text)
@@ -44,6 +45,6 @@
 (fn main [] unit/T
   (inspect (http/reader)
     (cli/parse-as "http" "Read one HTTP/1.1 request from stdin."
-      (cli/choice-or "mode" (variant Mode Summary)
+      (command/choice-or "mode" (variant Mode Summary)
         (array/literal Mode (variant _ Echo) (variant _ Replay)) spelling
         :label "MODE" :help "Print a summary, echo the body or replay the server routes."))))

@@ -25,6 +25,7 @@ check_greet wasmtime run greet.wasm
 
 cat > translate.dx <<'DX'
 (import std/cli)
+(import std/command)
 (import std/enum)
 (import std/equal)
 (import std/option)
@@ -40,10 +41,10 @@ cat > translate.dx <<'DX'
 
 (fn main [] unit/T
   (cli/parse-as "translate" "Choose languages."
-    (cli/combine
+    (command/combine
       (let fallback (variant Language English)
-        (cli/optional-choice-or "target" fallback (enum/alternatives fallback) code "Output language."))
-      (cli/optional-choice "source"
+        (command/optional-choice-or "target" fallback (enum/alternatives fallback) code "Output language."))
+      (command/optional-choice "source"
         (array/literal _ (variant Language French) (variant Language English)) code "Input language.")
       show)))
 DX

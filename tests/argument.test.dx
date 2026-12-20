@@ -412,7 +412,7 @@
         ((Ok (Run opts)) (equal/same (argument/selections opts level) (array/literal _ 1 2 1)))
         (_ false)))))
 
-(fn/private limits [(argv (array/T text/T))] (result/T argument/Action argument/Error)
+(fn/private limits [(argv (array/T text/T))] (result/T (argument/Action argument/T) argument/Error)
   (argument/parse "demo" ""
     (array/literal _
       (argument/integer "limit" "l" :min -1 :max 9)

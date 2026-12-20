@@ -2,31 +2,33 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
-Use `cli/required-choice-option` when the caller must choose explicitly.
+Use `command/required-choice-option` when the caller must choose explicitly.
 In [measure](../../../../../app/measure.dx), the handler receives a `Unit` enum.
 The [derived values](../standard-library/defaults.md#enumerating-cases) supply every case in declaration order.
 The spelling function supplies the words used in help, parsing and completion.
 Omitting `--unit` or passing an unknown spelling exits with status 2 before the handler runs.
 
 ```lisp
+(import std/command)
 (import std/enum)
 (enum Unit (Bytes) (CodeUnits) :derive [enum/Values])
 
-(cli/required-choice-option "unit"
+(command/required-choice-option "unit"
   ((enum/values Unit))
   spelling "u" "UNIT" "Count UTF-8 bytes or UTF-16 code units.")
 ```
 
-For a named option with a typed default, use `cli/choice-or`.
+For a named option with a typed default, use `command/choice-or`.
 The [greeting example](../../../../../app/greet.dx) passes a `Language` enum to its handler.
 
 ```dx
+(import std/command)
 (import std/enum)
 (import std/equal)
 (enum Language (English) (French) :derive [enum/Values equal/Eq])
 
 (let fallback (variant Language English)
-  (cli/choice-or "language" fallback (enum/alternatives fallback)
+  (command/choice-or "language" fallback (enum/alternatives fallback)
     code "L" "CODE" "Greeting language."))
 ```
 
@@ -38,16 +40,17 @@ The parser uses those names for help, completion and validation.
 The last explicit selection wins.
 Use `argument/choice-or` with the same arguments for a pure `argument/Choices` declaration.
 
-For a positional argument, use `cli/optional-choice` to preserve omission or `cli/optional-choice-or` for a concrete default.
+For a positional argument, use `command/optional-choice` to preserve omission or `command/optional-choice-or` for a concrete default.
 With the same `Language` and `code` as the greeting example, this declaration accepts `en` or `fr` and defaults to English.
 
 ```dx
+(import std/command)
 (let fallback (variant Language English)
-  (cli/optional-choice-or "target" fallback (enum/alternatives fallback)
+  (command/optional-choice-or "target" fallback (enum/alternatives fallback)
     code "Output language."))
 ```
 
-For an optional selection without a default, give `cli/optional-choice` the complete list of values.
+For an optional selection without a default, give `command/optional-choice` the complete list of values.
 Its handler receives `(option/T Language)`.
 The pure equivalents are `argument/optional-choice-or` and `(argument/choices (argument/optional "target") values code)`.
 A default appears in help and completion but does not count as an explicit occurrence.
@@ -101,11 +104,13 @@ The selected values retain their original identities.
 
 Use `cli/run-with` for typed handlers.
 The shared parser supplies the first argument to every handler.
-Each `cli/command` pairs a local parser with a handler whose second argument matches that parser.
-Use `(cli/empty)` for either position when there are no fields.
+Each `command/subcommand` pairs a local parser with a handler whose second argument matches that parser.
+Use [command/dispatch](supplied-arguments.md#subcommands) to select and run a handler with a supplied array of arguments.
+Use `(command/empty)` for either position when there are no fields.
 
 ```dx
 (import std/cli)
+(import std/command)
 (import std/text)
 
 (fn/private greet [(loud bool/T) (name text/T)] unit/T
@@ -116,10 +121,10 @@ Use `(cli/empty)` for either position when there are no fields.
 
 (fn main [] unit/T
   (cli/run-with "hello" "Send a greeting."
-    (cli/flag "loud" "l" "Use capitals.")
+    (command/flag "loud" "l" "Use capitals.")
     (array/literal _
-      (cli/command "greet" "Say hello." (cli/required "name") greet)
-      (cli/command "bye" "Say goodbye." (cli/empty) bye))
+      (command/subcommand "greet" "Say hello." (command/required "name") greet)
+      (command/subcommand "bye" "Say goodbye." (command/empty) bye))
     :version "1.0" :version-short "V"))
 ```
 
@@ -129,13 +134,13 @@ The parser validates declarations for every command, then decodes only the selec
 Help, version, completion and usage errors skip decoding.
 The optional `:version-short` also works with `cli/parse-as` when `:version` is set.
 
-In [test-report](../../../../../tools/test-report.dx), `cli/choice` supplies an optional format enum to both commands.
+In [test-report](../../../../../tools/test-report.dx), `command/choice` supplies an optional format enum to both commands.
 Derived `enum/Values` gives help, validation and completion the same order.
 The private `report` helper uses each command’s typed default in its help and passes it to the handler when the option is absent.
 `list` defaults to `csv` and `show` defaults to `description`.
 The last explicit `--format` wins on either side of the command.
-The `list` parser combines a defaulted filter with `cli/rest-choices` to produce an iterator.
-The `show` parser uses `cli/required-choice` to return one catalog row.
+The `list` parser combines a defaulted filter with `command/rest-choices` to produce an iterator.
+The `show` parser uses `command/required-choice` to return one catalog row.
 Each choice parser takes a name, an array and a spelling function.
 A named option also accepts a short name and a value label before the help text.
 

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/selector)
 (import std/text)
 
@@ -9,7 +10,7 @@
 ; Prints half-open UTF-16 ranges for a query over standard input.
 (fn main [] unit/T
   (let expr (cli/parse-as "select-span" "Find written forms in dX source on stdin."
-    (cli/required "query" "Structural selector."))
+    (command/required "query" "Structural selector."))
     (match (selector/try-parse expr)
       ((Err message) (fail message))
       ((Ok query)

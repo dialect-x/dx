@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/text)
 (import std/utf8)
 
@@ -27,9 +28,9 @@
 ; Previews literal replacements in a UTF-8 file or commits the result with --write.
 (fn main [] unit/T
   (cli/parse-as "replace" "Replace literal text in a file. Preview on stdout by default."
-    (cli/combine4
-      (cli/flag "write" "w" "Replace the file using a new inode with default permissions.")
-      (cli/required "path" "Relative file in a trusted directory.")
-      (cli/required "search" "Nonempty text to find.")
-      (cli/required "replacement" "Text to insert in its place.")
+    (command/combine4
+      (command/flag "write" "w" "Replace the file using a new inode with default permissions.")
+      (command/required "path" "Relative file in a trusted directory.")
+      (command/required "search" "Nonempty text to find.")
+      (command/required "replacement" "Text to insert in its place.")
       run)))

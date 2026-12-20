@@ -77,12 +77,12 @@ Run `./dx test tests/directory-walk.test.dx` and compare the finder with `dx sea
 For [directory listing](commands/directories.md), run `tests/run-wasm.sh directory` for page boundaries and descriptor cleanup and `tests/commands.sh --native directory` for real grants.
 When adding a WASI import to a shared module, check host fixtures that instantiate unrelated commands using that module.
 
-For [small commands](commands/cli.md), use `cli/parse-as` with `cli/combine` for two fields, `cli/combine3` for three or `cli/combine4` for four.
+For [small commands](commands/cli.md), use `cli/parse-as` with `command/combine` for two fields, `command/combine3` for three or `command/combine4` for four.
 Pass the typed arguments directly to a handler.
 Test help and errors before reading stdin.
-Use `cli/optional-or` for positional defaults so help and handler agree.
-Use `cli/required-option` or `cli/option-or` for a guaranteed text value.
-Use `cli/integer` to preserve omission and `cli/integer-or` for an explicit fallback.
+Use `command/optional-or` for positional defaults so help and handler agree.
+Use `command/required-option` or `command/option-or` for a guaranteed text value.
+Use `command/integer` to preserve omission and `command/integer-or` for an explicit fallback.
 Run `tests/commands.sh arguments` for basic parsing, `integer-options`, `decimal-options`, `duration-options`, `text-options` or `choice-options` for typed fields, `repeated` for counts and repeated options and `subcommands` for typed routing.
 Add `tree-tools directory formats` for imports, file finding and CSV.
 
@@ -93,7 +93,7 @@ Test default rendering separately, as in the [decimal checks](../../../../tests/
 
 Use [typed choices](commands/choices.md) for enum or record selections.
 When every payload-free case is a valid choice, use [derived values](standard-library/defaults.md#enumerating-cases) and keep the CLI spellings explicit.
-Use `(enum/alternatives fallback)` with `cli/choice-or` for named options or `cli/optional-choice-or` for positional arguments.
+Use `(enum/alternatives fallback)` with `command/choice-or` for named options or `command/optional-choice-or` for positional arguments.
 Check a middle fallback to verify that completion lists it first and retains the order of the other cases.
 Pass the same declaration to the parser via `argument/choice-spec` and to `argument/choice` for the last value or `argument/selections` for every explicit occurrence.
 Use [cli/parse-as](commands/cli.md) for typed single commands and [cli/run-with](commands/choices.md#subcommands) for typed subcommands.

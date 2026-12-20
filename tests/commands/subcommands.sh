@@ -8,6 +8,7 @@ cd "$work"
 # Only the selected command checks required fields and decodes values.
 cat > routes.dx <<'DX'
 (import std/cli)
+(import std/command)
 
 (fn/private fail [(left bool/T) (right bool/T)] unit/T (trap))
 
@@ -18,19 +19,19 @@ cat > routes.dx <<'DX'
   (cli/println (array/length items)))
 
 (fn main [] unit/T
-  (cli/run-with "demo" "Select a command." (cli/empty)
+  (cli/run-with "demo" "Select a command." (command/empty)
     (array/literal _
-      (cli/command "skip" "Unselected."
-        (cli/combine (cli/flag "left") (cli/flag "right") fail) ready)
-      (cli/command "words" "Count words."
-        (cli/combine3 (cli/empty) (cli/rest "word" :required true) (cli/empty)
+      (command/subcommand "skip" "Unselected."
+        (command/combine (command/flag "left") (command/flag "right") fail) ready)
+      (command/subcommand "words" "Count words."
+        (command/combine3 (command/empty) (command/rest "word" :required true) (command/empty)
           (lambda [before words after] words))
         count)
-      (cli/command "colors" "Count colors."
-        (cli/rest-choices "color" (array/literal _ "red" "blue") (lambda [x] x) :required true)
+      (command/subcommand "colors" "Count colors."
+        (command/rest-choices "color" (array/literal _ "red" "blue") (lambda [x] x) :required true)
         count)
-      (cli/command "go" "Selected."
-        (cli/combine (cli/empty) (cli/empty) (lambda [left right] ())) ready))))
+      (command/subcommand "go" "Selected."
+        (command/combine (command/empty) (command/empty) (lambda [left right] ())) ready))))
 DX
 [[ $("$repo/dx" run routes.dx go) == ready ]]
 "$repo/dx" run routes.dx skip -h > out

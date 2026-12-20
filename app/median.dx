@@ -1,5 +1,6 @@
 (import std/bag)
 (import std/cli)
+(import std/command)
 (import std/queue)
 (import std/result)
 (import std/text)
@@ -33,7 +34,7 @@
 (fn main [] unit/T
   (let/* [
     (width (cli/parse-as "median" "Print the lower median of each sliding window."
-      (cli/required-integer "width" "Number of consecutive input lines." :min 1)))
+      (command/required-integer "width" "Number of consecutive input lines." :min 1)))
     (initial (new Window (queue/empty) (bag/empty) (i64/from-i32 0)))]
     (match (cli/fold-stdin-lines initial (lambda [(w Window) (s text/T)] (result/T Window text/T) (step width w s)))
       ((Ok _) ())

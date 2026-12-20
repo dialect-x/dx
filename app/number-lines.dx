@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/result)
 (import std/text)
 
@@ -26,7 +27,7 @@
 ; Numbers file or stdin lines from a configurable starting value.
 (fn main [] unit/T
   (cli/parse-as "number-lines" "Print numbered lines."
-    (cli/combine
-      (cli/optional-or "file" "-" "Input file or - for stdin.")
-      (cli/optional-integer-or "start" 1 "First line number." :min 0)
+    (command/combine
+      (command/optional-or "file" "-" "Input file or - for stdin.")
+      (command/optional-integer-or "start" 1 "First line number." :min 0)
       run)))

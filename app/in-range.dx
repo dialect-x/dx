@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/f64)
 (import std/iter)
 (import std/option)
@@ -33,7 +34,7 @@
 ; Keeps lines within the inclusive bounds.
 (fn main [] unit/T
   (cli/parse-as "in-range" "Keep decimal lines within inclusive bounds."
-    (cli/combine
-      (cli/required-decimal-option "min" "m" :help "Lower bound.")
-      (cli/decimal "max" "M" :help "Upper bound.")
+    (command/combine
+      (command/required-decimal-option "min" "m" :help "Lower bound.")
+      (command/decimal "max" "M" :help "Upper bound.")
       run)))

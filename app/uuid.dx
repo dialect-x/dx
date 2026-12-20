@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/hex)
 (import std/uuid)
 
@@ -11,7 +12,7 @@
 ; Prints a UUID in canonical lowercase form with optional hyphen removal.
 (fn main [] unit/T
   (cli/parse-as "uuid" "Normalize a UUID."
-    (cli/combine
-      (cli/flag "compact" "c" "Print 32 hexadecimal digits without hyphens.")
-      (cli/required "uuid" "A hyphenated UUID.")
+    (command/combine
+      (command/flag "compact" "c" "Print 32 hexadecimal digits without hyphens.")
+      (command/required "uuid" "A hyphenated UUID.")
       show)))

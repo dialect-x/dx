@@ -53,8 +53,9 @@ fi
 
 cat > repeated.dx <<'DX'
 (import std/cli)
+(import std/command)
 (fn main [] unit/T
-  (let values (cli/parse-as "limits" "Collect thresholds." (cli/decimals "limit" "l" :required true))
+  (let values (cli/parse-as "limits" "Collect thresholds." (command/decimals "limit" "l" :required true))
     (cli/println (and (= (array/length values) 2)
       (f64/= (array/get values 0) (f64/literal 0.5))
       (f64/= (array/get values 1) (f64/literal -2))))))
@@ -105,6 +106,7 @@ fi
 
 cat > positional.dx <<'DX'
 (import std/cli)
+(import std/command)
 (import std/option)
 (import std/text)
 
@@ -113,11 +115,11 @@ cat > positional.dx <<'DX'
 
 (fn main [] unit/T
   (cli/parse-as "point" "Read coordinates."
-    (cli/combine4
-      (cli/required-decimal "x")
-      (cli/optional-decimal-or "y" (f64/literal 0.5) "Vertical coordinate.")
-      (cli/optional-decimal "z")
-      (cli/rest-decimals "extra")
+    (command/combine4
+      (command/required-decimal "x")
+      (command/optional-decimal-or "y" (f64/literal 0.5) "Vertical coordinate.")
+      (command/optional-decimal "z")
+      (command/rest-decimals "extra")
       show)))
 DX
 "$repo/dx" build positional.dx -o point.wasm

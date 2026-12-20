@@ -2,6 +2,7 @@
 (import std/option)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/csv)
 (import std/enum)
 (import std/iter)
@@ -39,21 +40,21 @@
   (output format (iter/of-array (array/literal _ row))))
 
 (fn/private (report A) [(name text/T) (summary text/T) (fallback Format)
-  (local (cli/Parser A)) (handle (-> Format A unit/T))] (cli/Route (option/T Format))
+  (local (command/Parser A)) (handle (-> Format A unit/T))] (command/Route (option/T Format) unit/T)
   (let description (text/join (array/literal _ summary " Defaults to --format=" (format-name fallback) ".") "")
-    (cli/command name description local
+    (command/subcommand name description local
       (lambda [selected input] (handle (option/value-or selected fallback) input)))))
 
 ; Discovers focused test groups.
 ; Lists groups with optional filters or shows the coverage of a single group.
 (fn main [] unit/T
   (cli/run-with "test-report" "Explore focused WasmGC tests."
-    (cli/choice "format" ((enum/values Format)) format-name "f" "FORMAT" "Choose the output format.")
+    (command/choice "format" ((enum/values Format)) format-name "f" "FORMAT" "Choose the output format.")
     (array/literal _
       (report "list" "List test groups." (variant Format Csv)
-        (cli/combine
-          (cli/option-or "filter" "" "s" :help "Only show names containing TEXT.")
-          (cli/rest-choices "area"
+        (command/combine
+          (command/option-or "filter" "" "s" :help "Only show names containing TEXT.")
+          (command/rest-choices "area"
             (array/literal test-group/Area
               (variant test-group/Area Collections) (variant test-group/Area Encoding)
               (variant test-group/Area Streams) (variant test-group/Area Protocols) (variant test-group/Area Wasm))
@@ -61,6 +62,6 @@
           select-rows)
         output)
       (report "show" "Describe one test group." (variant Format Description)
-        (cli/required-choice "group" (array/of-iter (test-group/rows)) (lambda [row] (get row name)) "Test group name.")
+        (command/required-choice "group" (array/of-iter (test-group/rows)) (lambda [row] (get row name)) "Test group name.")
         show))
     :version "0.1.0" :version-short "V"))

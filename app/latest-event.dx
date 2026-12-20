@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/iter)
 (import std/json)
 (import std/map)
@@ -27,7 +28,7 @@
 ; Keeps the first event on ties and waits for valid input before printing.
 (fn main [] unit/T
   (do
-    (cli/parse-as "latest-event" "Select the latest id, at and data per UUID from JSON Lines on stdin." (cli/empty))
+    (cli/parse-as "latest-event" "Select the latest id, at and data per UUID from JSON Lines on stdin." (command/empty))
     (let rows (json/try-lines (cli/stdin-chunks) (as (json/Decoder Event) json/decode))
       (match (iter/fold-results rows ((map/create uuid/T Event)) latest)
         ((Err error) (fail (json/format-line-error error cli/format-stdin-error)))

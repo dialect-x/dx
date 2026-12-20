@@ -2,6 +2,7 @@
 (import std/array)
 (import std/byte-array)
 (import std/cli)
+(import std/command)
 (import std/json)
 (import std/line-index)
 (import std/map)
@@ -100,7 +101,7 @@
 ; Lists effect checker mutation sites under a read-only grant to compiler.
 (fn main [] unit/T
   (cli/parse-as "site" "Find effect mutation sites with --read-dir compiler."
-    (cli/combine
-      (cli/flag "check" "c" "Only report missing or ambiguous sites.")
-      (cli/optional-or "term" "" "Literal substring of the model name, compiler path or original text.")
+    (command/combine
+      (command/flag "check" "c" "Only report missing or ambiguous sites.")
+      (command/optional-or "term" "" "Literal substring of the model name, compiler path or original text.")
       run)))

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/csv)
 (import std/iter)
 (import std/json)
@@ -32,5 +33,5 @@
 (fn main [] unit/T
   (run (cli/parse-as "csv-columns"
     "Print selected CSV columns as a JSON array per row.\nDiagnostic record and field numbers start at one."
-    (cli/integers "column" "c" "INDEX" :min 0 :required true
+    (command/integers "column" "c" "INDEX" :min 0 :required true
       :help "Zero-based column index. Missing fields become null."))))

@@ -9,6 +9,7 @@
 (import flow-tag)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/map)
 (import std/option)
 (import std/result)
@@ -95,14 +96,14 @@
 ; Opens only explicitly listed files relative to the granted directory.
 (fn main [] unit/T
   (match (cli/parse-as "check-flow" "Check a dx calls snapshot from stdin."
-    (cli/combine4
-      (cli/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
-      (cli/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
-      (cli/combine
-        (cli/flag "explain" :help "Show why each incomplete check stopped.")
-        (cli/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
+    (command/combine4
+      (command/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
+      (command/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
+      (command/combine
+        (command/flag "explain" :help "Show why each incomplete check stopped.")
+        (command/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
         (lambda [explain sexp] (new Output explain sexp)))
-      (cli/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
+      (command/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
         :help "Run one rule after validating all annotations.")
       run))
     ((Ok _) ())

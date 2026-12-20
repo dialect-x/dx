@@ -1,5 +1,6 @@
 (import shared/json-file)
 (import std/cli)
+(import std/command)
 (import std/diagnostic :as d)
 (import std/iter)
 (import std/json)
@@ -49,9 +50,9 @@
 ; Previews whitespace changes to visible JSON files and writes only on request.
 (fn main [] unit/T
   (cli/parse-as "format-json" "Format JSON files under a trusted directory. Preview changes by default."
-    (cli/combine4
-      (cli/flag "write" "w" "Replace changed files with new inodes and default permissions.")
-      (cli/flag "check" :help "List changed paths and exit 1 if formatting is needed.")
+    (command/combine4
+      (command/flag "write" "w" "Replace changed files with new inodes and default permissions.")
+      (command/flag "check" :help "List changed paths and exit 1 if formatting is needed.")
       (json-file/options)
-      (cli/optional-or "root" "." "Directory relative to the granted root.")
+      (command/optional-or "root" "." "Directory relative to the granted root.")
       run)))

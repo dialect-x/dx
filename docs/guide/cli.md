@@ -3,7 +3,8 @@
 [Documentation](../index.md#walkthroughs) · [Quick start](../../README.md#quick-start) · [Glossary](../glossary.md)
 
 Use [typed argument declarations](../../.claude/skills/dx/references/commands/cli.md) to generate `-h` and `--help`, validate input and pass values directly to a handler.
-Use `cli/combine`, `cli/combine3` or `cli/combine4` for two, three or four inputs.
+Choose [command/parse](../../.claude/skills/dx/references/commands/supplied-arguments.md) to test a parser with an argument array and `cli/parse-as` to read process arguments.
+Use `command/combine`, `command/combine3` or `command/combine4` for two, three or four inputs.
 
 Save this as `hello.dx`.
 The handler receives a boolean and a string.
@@ -11,6 +12,7 @@ The default name appears in help automatically.
 
 ```dx
 (import std/cli)
+(import std/command)
 (import std/text)
 
 (fn greet [(loud bool/T) (name text/T)] unit/T
@@ -18,9 +20,9 @@ The default name appears in help automatically.
 
 (fn main [] unit/T
   (cli/parse-as "hello" "Greet someone."
-    (cli/combine
-      (cli/flag "loud" "l" "Capitalize the greeting.")
-      (cli/optional-or "name" "world" "Who to greet.")
+    (command/combine
+      (command/flag "loud" "l" "Capitalize the greeting.")
+      (command/optional-or "name" "world" "Who to greet.")
       greet)))
 ```
 
@@ -37,11 +39,11 @@ For example, `./dx run hello.dx -- -h` greets someone named `-h`.
 
 ## Collect arguments and flags
 
-For a list of positional integers, use `(cli/rest-integers "byte" :min 0 :max 255 :required true)`.
+For a list of positional integers, use `(command/rest-integers "byte" :min 0 :max 255 :required true)`.
 The [UTF-8 decoder](../../app/utf8-decode.dx) receives the checked values as an array.
 Try `./dx run app/utf8-decode.dx 72 105 33` to print `Hi!`.
 
-The [repeat command](../../app/repeat.dx) declares a required named integer with `(cli/required-integer-option "count" "n" :min 1 :max 100)`.
+The [repeat command](../../app/repeat.dx) declares a required named integer with `(command/required-integer-option "count" "n" :min 1 :max 100)`.
 The handler gets an `i32/T`.
 Try the script, then package the same source with its generated help.
 
@@ -56,7 +58,7 @@ Run `./dx run app/measure.dx -h` to see the available spellings.
 Try `./dx run app/measure.dx -ubytes '🍐'` for 4 or `./dx run app/measure.dx --unit=utf16 '🍐'` for 2.
 
 A single declaration can collect several values.
-The [CSV column filter](../../app/csv-columns.dx) passes `(cli/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
+The [CSV column filter](../../app/csv-columns.dx) passes `(command/integers "column" "c" "INDEX" :min 0 :required true)` to `cli/parse-as`.
 The handler receives an `(array/T i32/T)` with the column indices in command-line order.
 
 The [multilingual greeting](../../app/greet.dx) accepts typed language choices.

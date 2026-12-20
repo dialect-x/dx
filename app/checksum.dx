@@ -1,6 +1,7 @@
 (import std/adler32)
 (import std/byte-array)
 (import std/cli)
+(import std/command)
 (import std/crc32)
 (import std/hex)
 (import std/text)
@@ -17,7 +18,7 @@
 ; Prints the checksum of binary standard input as eight hexadecimal digits.
 (fn main [] unit/T
   (let algorithm (cli/parse-as "checksum" "Compute a checksum of stdin."
-    (cli/required-choice "algorithm" (array/literal text/T "crc32" "adler32") (lambda [s] s)))
+    (command/required-choice "algorithm" (array/literal text/T "crc32" "adler32") (lambda [s] s)))
     (if (text/= algorithm "crc32")
       (checksum 0 crc32/update)
       (checksum 1 adler32/update))))

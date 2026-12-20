@@ -2,6 +2,7 @@
 (import std/reader)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/digraph)
 (import std/directory)
 (import std/iter)
@@ -79,12 +80,12 @@
 ; Reads local files and reports their imports in the selected direction.
 (fn main [] unit/T
   (cli/parse-as "dependency" "Trace source imports under the granted directory."
-    (cli/combine3
-      (cli/combine3
-        (cli/flag "reverse" "r" "Find namespaces that depend on any starting namespace.")
-        (cli/flag "direct" "d" "Only list immediate neighbors.")
-        (cli/flag "component" "c" "Keep only namespaces mutually reachable with a start.")
+    (command/combine3
+      (command/combine3
+        (command/flag "reverse" "r" "Find namespaces that depend on any starting namespace.")
+        (command/flag "direct" "d" "Only list immediate neighbors.")
+        (command/flag "component" "c" "Keep only namespaces mutually reachable with a start.")
         (lambda [backward direct component] (new View backward direct component)))
-      (cli/option-or "prefix" "" "p" "PATH" "Namespace prefix for the directory, e.g. std.")
-      (cli/rest "namespace" "One or more namespaces or quoted data paths, e.g. std/json std/text." :required true)
+      (command/option-or "prefix" "" "p" "PATH" "Namespace prefix for the directory, e.g. std.")
+      (command/rest "namespace" "One or more namespaces or quoted data paths, e.g. std/json std/text." :required true)
       run)))

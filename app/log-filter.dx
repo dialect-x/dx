@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/option)
 (import std/order)
 (import std/result)
@@ -48,10 +49,10 @@
 ; Filters timestamped lines from stdin in input order and optionally renders times in UTC.
 (fn main [] unit/T
   (match (cli/parse-as "log-filter" "Filter lines starting with an offset timestamp followed by a space or tab."
-    (cli/combine3
-      (cli/option "since" :label "TIME" :help "Include this instant and later entries.")
-      (cli/option "before" :label "TIME" :help "Exclude this instant and later entries.")
-      (cli/flag "utc" :help "Rewrite timestamps in UTC.")
+    (command/combine3
+      (command/option "since" :label "TIME" :help "Include this instant and later entries.")
+      (command/option "before" :label "TIME" :help "Exclude this instant and later entries.")
+      (command/flag "utc" :help "Rewrite timestamps in UTC.")
       window))
     ((Err message) (fail 2 message))
     ((Ok w)

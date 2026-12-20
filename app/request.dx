@@ -1,5 +1,6 @@
 (import shared/json-http)
 (import std/cli)
+(import std/command)
 (import std/http)
 (import std/json)
 (import std/jsonrpc :as rpc)
@@ -69,11 +70,11 @@
 ; Calls the echo method once on a loopback JSON-RPC server.
 (fn main [] unit/T
   (match (cli/parse-as "request" "Send one JSON-RPC echo request to 127.0.0.1."
-    (cli/combine4
-      (cli/required-integer "port" "Server port." :min 1 :max 65535)
-      (cli/required "message" "Text to echo.")
-      (cli/integer-or "timeout" 1000 "t" "MS" :min 1 :max 30000 :help "Total exchange deadline in milliseconds.")
-      (cli/flag "http" :help "Send POST /rpc over HTTP/1.1 instead of raw TCP.")
+    (command/combine4
+      (command/required-integer "port" "Server port." :min 1 :max 65535)
+      (command/required "message" "Text to echo.")
+      (command/integer-or "timeout" 1000 "t" "MS" :min 1 :max 30000 :help "Total exchange deadline in milliseconds.")
+      (command/flag "http" :help "Send POST /rpc over HTTP/1.1 instead of raw TCP.")
       request))
     ((Ok message) (cli/println message))
     ((Err problem) (do (cli/eprintln problem) (cli/exit 1)))))

@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/json)
 (import std/result)
 (import std/text)
@@ -45,7 +46,7 @@
 ; Checks the structure and values of a JSON server configuration from stdin.
 (fn main [] unit/T
   (let structured (cli/parse-as "check-config" "Validate a JSON server configuration from stdin."
-    (cli/flag "json" :help "Write a JSON report with typed paths."))
+    (command/flag "json" :help "Write a JSON report with typed paths."))
     (match (cli/read-stdin-text)
       ((Err _) (fail structured (v/root-error "could not read UTF-8 input")))
       ((Ok source)

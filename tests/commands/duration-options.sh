@@ -8,16 +8,17 @@ cd "$work"
 
 cat > options.dx <<'DX'
 (import std/cli)
+(import std/command)
 (import std/duration)
 (import std/text)
 (fn run [(limit duration/T) (delay duration/T) (samples (array/T duration/T))] unit/T
   (cli/println (text/format limit " " delay " " (array/length samples))))
 (fn main [] unit/T
   (cli/parse-as "demo" "Read durations."
-    (cli/combine3
-      (cli/required-duration-option "limit" "l")
-      (cli/duration-or "delay" (duration/of-milliseconds 1250) "d")
-      (cli/durations "sample" "s")
+    (command/combine3
+      (command/required-duration-option "limit" "l")
+      (command/duration-or "delay" (duration/of-milliseconds 1250) "d")
+      (command/durations "sample" "s")
       run)))
 DX
 "$dx" build options.dx -o options.wasm
@@ -34,6 +35,7 @@ grep -Fxq "demo: invalid --limit '0.5ns', expected a duration in ns, us, ms or s
 set -C
 cat > positional.dx <<'DX'
 (import std/cli)
+(import std/command)
 (import std/duration)
 (import std/option)
 (import std/text)
@@ -43,11 +45,11 @@ cat > positional.dx <<'DX'
 
 (fn main [] unit/T
   (cli/parse-as "schedule" "Read durations."
-    (cli/combine4
-      (cli/required-duration "start")
-      (cli/optional-duration-or "step" (duration/of-milliseconds 1250) "Step size.")
-      (cli/optional-duration "end")
-      (cli/rest-durations "extra")
+    (command/combine4
+      (command/required-duration "start")
+      (command/optional-duration-or "step" (duration/of-milliseconds 1250) "Step size.")
+      (command/optional-duration "end")
+      (command/rest-durations "extra")
       show)))
 DX
 set +C

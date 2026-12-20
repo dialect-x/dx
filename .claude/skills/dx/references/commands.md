@@ -36,6 +36,7 @@
 ## Write a command
 
 - [Declaring a CLI](commands/cli.md)
+- [Parsing supplied arguments in tests and embedded modules](commands/supplied-arguments.md)
 - [Option and argument declarations](commands/options.md)
 - [Typed choices and subcommands](commands/choices.md)
 - [Shell completion](commands/completion.md)

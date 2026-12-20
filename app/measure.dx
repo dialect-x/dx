@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/enum)
 (import std/utf8)
 
@@ -21,9 +22,9 @@
 ; Prints the length of the supplied text in the chosen unit.
 (fn main [] unit/T
   (cli/parse-as "measure" "Measure a string."
-    (cli/combine
-      (cli/required-choice-option "unit"
+    (command/combine
+      (command/required-choice-option "unit"
         ((enum/values Unit))
         spelling "u" "UNIT" "Count UTF-8 bytes or UTF-16 code units.")
-      (cli/required "text" "String to measure.")
+      (command/required "text" "String to measure.")
       measure)))

@@ -3,6 +3,7 @@
 
 (import std/base64)
 (import std/cli)
+(import std/command)
 (import std/list)
 (import std/result)
 (import std/text)
@@ -51,9 +52,9 @@
 ; Reads a scene module from stdin and writes a standalone HTML document.
 (fn main [] unit/T
   (match (cli/parse-as "frame-page" "Bundle a trusted dX scene module from stdin as an offline HTML page."
-    (cli/combine
-      (cli/integer-or "ticks" 1440 :min 1 :help "Number of ticks before the scene loops.")
-      (cli/integer-or "rate" 60 :min 1 :max 240 :help "Number of logical ticks per second.")
+    (command/combine
+      (command/integer-or "ticks" 1440 :min 1 :help "Number of ticks before the scene loops.")
+      (command/integer-or "rate" 60 :min 1 :max 240 :help "Number of logical ticks per second.")
       page))
     ((Ok html) (cli/println html))
     ((Err message) (do (cli/eprintln message) (cli/exit 1)))))

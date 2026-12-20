@@ -1,5 +1,6 @@
 (import std/base64)
 (import std/cli)
+(import std/command)
 (import std/iter)
 (import std/result)
 (import std/text)
@@ -60,7 +61,7 @@
 ; Encodes stdin as Base64 or decodes padded input with optional streaming.
 (fn main [] unit/T
   (cli/parse-as "base64" "Encode stdin as Base64 without line breaks."
-    (cli/combine
-      (cli/flag "decode" "d" "Decode canonical padded Base64 from stdin.")
-      (cli/flag "stream" "" "With --decode, write complete groups even if later input fails.")
+    (command/combine
+      (command/flag "decode" "d" "Decode canonical padded Base64 from stdin.")
+      (command/flag "stream" "" "With --decode, write complete groups even if later input fails.")
       run)))

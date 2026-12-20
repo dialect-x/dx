@@ -5,6 +5,7 @@
 (import doc/navigation)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/directory)
 (import std/iter)
 (import std/map)
@@ -148,8 +149,8 @@
 ; Checks local links and optionally the distance from an index to each selected page.
 (fn main [] unit/T
   (cli/parse-as "check-links" "Check local Markdown links and fragments."
-    (cli/combine3
-      (cli/option "from" :label "INDEX" :help "Require a path from this index to every selected page.")
-      (cli/integer "depth" :min 0 :help "Limit the number of links from the index supplied with --from.")
-      (cli/rest "path" "Markdown file or directory under the granted root.")
+    (command/combine3
+      (command/option "from" :label "INDEX" :help "Require a path from this index to every selected page.")
+      (command/integer "depth" :min 0 :help "Limit the number of links from the index supplied with --from.")
+      (command/rest "path" "Markdown file or directory under the granted root.")
       run)))

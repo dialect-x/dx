@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/iter)
 (import std/sexp)
 (import std/text)
@@ -37,7 +38,7 @@
 ; Prints matching nodes in preorder or preserves the source of matching top-level records.
 (fn main [] unit/T
   (cli/parse-as "sexp-query" "Read tagged trees on stdin and select nodes by tag."
-    (cli/combine
-      (cli/flag "records" :help "Print only matching top-level records, preserving their original spelling.")
-      (cli/required "tag" "Node name to select.")
+    (command/combine
+      (command/flag "records" :help "Print only matching top-level records, preserving their original spelling.")
+      (command/required "tag" "Node name to select.")
       run)))

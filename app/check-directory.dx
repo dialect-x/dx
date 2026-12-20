@@ -1,6 +1,7 @@
 (import check-config)
 (import shared/json-file)
 (import std/cli)
+(import std/command)
 (import std/result)
 (import std/validation :as v)
 
@@ -14,7 +15,7 @@
 ; Reports all failing paths in traversal order and exits with status 1 on any failure.
 (fn main [] unit/T
   (cli/parse-as "check-directory" "Validate JSON server configurations recursively."
-    (cli/combine
+    (command/combine
       (json-file/options)
-      (cli/optional-or "root" "." "Directory relative to the granted root.")
+      (command/optional-or "root" "." "Directory relative to the granted root.")
       run)))

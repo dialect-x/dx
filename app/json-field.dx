@@ -1,4 +1,5 @@
 (import std/cli)
+(import std/command)
 (import std/json)
 (import std/json-pointer :as pointer)
 (import std/option)
@@ -59,7 +60,7 @@
 ; Skips missing values and stops on malformed input or an ambiguous path.
 (fn main [] unit/T
   (cli/parse-as "json-field" "Print one value from each matching JSON line."
-    (cli/combine
-      (cli/flag "pointer" :help "Interpret the key as a JSON Pointer such as /servers/0/host.")
-      (cli/required "key" "Object key to select.")
+    (command/combine
+      (command/flag "pointer" :help "Interpret the key as a JSON Pointer such as /servers/0/host.")
+      (command/required "key" "Object key to select.")
       choose)))

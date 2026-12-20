@@ -1,6 +1,7 @@
 (import std/reader)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/iter)
 (import std/json)
 (import std/text)
@@ -41,4 +42,4 @@
 ; Prints the written spans of parsed forms for inspection.
 (fn main [] unit/T
   (run (cli/parse-as "range" "List written dX ranges from stdin in child-first order."
-    (cli/flag "values" "v" "Show expanded forms in parent-first order with values and numeric bits."))))
+    (command/flag "values" "v" "Show expanded forms in parent-first order with values and numeric bits."))))

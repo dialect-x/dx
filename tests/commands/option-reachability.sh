@@ -10,8 +10,9 @@ cd "$work"
 for kind in flag duration required-duration optional-duration rest-durations decimal required-decimal optional-decimal rest-decimals integer required-integer optional-integer rest-integers; do
   cat > "$kind.dx" <<DX
 (import std/cli)
+(import std/command)
 (fn main [] unit/T
-  (let _ (cli/parse-as "demo" "" (cli/$kind "value")) ()))
+  (let _ (cli/parse-as "demo" "" (command/$kind "value")) ()))
 DX
   "$dx" build "$kind.dx" --format wat -o "$kind.wat"
   if grep -Fq 'monotonic-clock' "$kind.wat"; then exit 1; fi
@@ -43,3 +44,37 @@ DX
     exit 1
   fi
 done
+
+# A typed parser in a plain module needs no process imports.
+cat > supplied.dx <<'DX'
+(import std/command)
+
+; Decodes a fixed argument list without a process or a host call.
+(fn answer [] i32/T :effects []
+  (let parser (command/combine (command/flag "add") (command/integer-or "count" 7)
+    (lambda [add n] (if add (+ n 1) n)))
+    (match (command/parse "sample" "" parser (array/literal _ "--count=41" "--add"))
+      ((Ok (Run n)) n)
+      (_ -1))))
+DX
+"$dx" build --module supplied.dx -o supplied.wasm
+wasm-tools print supplied.wasm > supplied.wat
+if grep -F '(import ' supplied.wat; then exit 1; fi
+wasmtime run --invoke answer supplied.wasm > out 2> err || { cat err >&2; exit 1; }
+grep -Fxq 42 out
+
+# The host bound must still include the user callback.
+cat > effect.dx <<'DX'
+(import std/command)
+(import/fn touch "sample" "touch" [] i32/T)
+
+; Rejects a decoder with undeclared effects.
+(fn answer [] i32/T :effects []
+  (let parser (command/combine (command/flag "add") (command/integer-or "count" 7)
+    (lambda [add n] (if add (+ n (touch)) n)))
+    (match (command/parse "sample" "" parser (array/literal _ "--count=41" "--add"))
+      ((Ok (Run n)) n)
+      (_ -1))))
+DX
+if "$dx" check effect.dx > out 2> err; then exit 1; fi
+grep -Fq 'cannot verify :effects []: answer -> command/parse -> argument/parse-with -> touch -> sample.touch' err

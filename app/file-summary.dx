@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/csv)
 (import std/directory)
 (import std/iter)
@@ -26,7 +27,7 @@
 ; Uses an empty field for files without an extension.
 (fn main [] unit/T
   (let root (cli/parse-as "file-summary" "Count files by extension as CSV."
-    (cli/optional-or "root" "." "Relative directory."))
+    (command/optional-or "root" "." "Relative directory."))
     (match (rows root cli/read-directory)
       ((Ok lines)
         (do (cli/println "extension,count")
