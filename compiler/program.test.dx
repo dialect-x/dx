@@ -12481,6 +12481,30 @@
       (reject "(saved task)" "(unused (tick)) (saved task)" "delay -> tick -> env.tick")
       (reject "(saved task)" "(saved (do (tick) task))" "delay -> tick -> env.tick"))))
 
+(test "a local callback copy defers its invocation without losing other uses"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+      "(fn invoke [(k (-> i32/T))] i32/T (k)) (struct Box [(k (-> i32/T))]) "))
+    (make (text/format
+      "(fn make [(f (-> i32/T))] (-> i32/T) :effects [] "
+      "  (lambda [] (let/* [(k f) (h k) (f local)] (+ (h) (invoke read))))) "))
+    (skip (text/format prefix make "(fn root [] i32/T :effects [] (let saved (make local) 0))"))
+    (bad (lambda [(body text/T)]
+      (match (check (text/format prefix
+        "(fn root [] i32/T :effects [] (let/* [(k read) (h k) (k local)] " body "))") "")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (check skip ""))
+      (text/= (report-effects skip "root") "(effects)")
+      (match (check (text/replace skip "(make local) 0" "(make local) (saved)") "")
+        ((Err {message message}) (text/contains message "root -> invoke -> read -> env.read"))
+        (_ false))
+      (bad "(h)")
+      (bad "(invoke h)")
+      (bad "(apply (get (new Box h) k))"))))
+
 (test "a data capture charges its argument immediately and its callback at each use"
   (let/* [
     (prefix (text/format

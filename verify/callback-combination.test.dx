@@ -75,7 +75,15 @@
 (test "capturing data preserves argument evaluation and the callback row at each use"
   (let cases (model/captured-data)
     (and
-      (matrix cases 96 54)
+      (matrix cases 192 108)
+      (match (array/get cases 17)
+        ((Repeated {:text expected true runs (:array {calls 1 ticks 1 result 21})})
+          (text/contains text "(alias saved) (f local)"))
+        (_ false))
+      (match (array/get cases 113)
+        ((Repeated {:text expected true runs (:array {calls 1 ticks 1 result 21})})
+          (! (text/contains text "(alias saved)")))
+        (_ false))
       (match (array/get cases 92)
         ((Repeated {expected false runs (:array {calls 0 ticks 1 result 0})}) true)
         (_ false))

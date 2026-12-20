@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve invocation effects when a returned lambda calls a captured callback through a local alias.
-Check copies and shadowing alongside uses that store or forward the callback.
+Avoid exhausting the compiler stack on deeply nested callback input types.
+Check type aliases through `dx check` and preserve the order of comparison for ordinary programs.
 
 ## Bootstrap details
+
+A returned lambda can call a captured callback through [local copies](docs/spec/row-polymorphism.md).
+Shadowing the old name leaves the earlier copies tied to the original callback.
 
 [Type equality](compiler/signature.dx) compares the last type argument in tail position.
 The [regression tests](compiler/signature.test.dx) exercise equal and unequal callback results nested 20,000 levels deep.
@@ -43,9 +46,6 @@ It forwards stderr as bytes and keeps the last 128 KiB to locate a trap in the r
 
 A function can return a lambda that captures ordinary data alongside callbacks it invokes directly.
 The [callback checks](verify/returned-callbacks.md#sequences-composition-and-choices) separate argument evaluation from calls inside the lambda.
-
-A [saved test session](docs/spec/tests.md) can reuse the module it just compiled.
-The next request reads the published record and verifies the test names, source inputs and module bytes.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

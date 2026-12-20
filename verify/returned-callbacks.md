@@ -67,9 +67,10 @@ The returned lambda passes two ordinary closures or native function references t
 Check the inferred type, setup tick and host reads when the caller discards, saves, repeats or forwards the result.
 Disabling capture at the factory must let the checker miss a read that execution reaches.
 
-Run `node verify/effect.mjs --model capturedData --mutate` for 96 programs that capture a scalar, a record or an immutable array alongside a callback.
+Run `node verify/effect.mjs --model capturedData --mutate` for 192 programs that capture a scalar, a record or an immutable array alongside a callback.
 An argument calls `tick` before the factory runs, including when the result is discarded.
 The lambda combines a direct callback call with a helper invocation.
+Half of the programs invoke a local copy after shadowing the original name.
 Check the inferred row, the rejection path, each result and the number of calls across direct, repeated and forwarded uses.
 Removing capture for factories with parameters must expose a forbidden read.
 

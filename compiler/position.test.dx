@@ -2249,6 +2249,16 @@
       (at code 5 5 "(-> (FnRef i32/T :effects [read]) :effects [])" false)
       (at code 6 5 "(-> (-> (-> i32/T) :effects [(row 0)]) (-> i32/T) :effects [(row 0)])" false))))
 
+(test "callback aliases in a returned lambda keep the row of the original parameter"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn invoke [(k (-> i32/T))] i32/T (k))\n"
+    "(fn direct [(f (-> i32/T))] (-> i32/T) (lambda [] (+ (f) (invoke read))))\n"
+    "(fn saved [(f (-> i32/T))] (-> i32/T)\n"
+    "  (lambda [] (let/* [(k f) (h k) (f read)] (+ (h) (invoke read)))))")
+    (let row "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [read (row 0)]) :effects [])"
+      (and (at code 3 5 row false) (at code 4 5 row false)))))
+
 (test "a returned lambda retains its data and callback inputs across a helper call"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

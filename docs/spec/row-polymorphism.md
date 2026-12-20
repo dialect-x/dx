@@ -28,6 +28,7 @@ A mutable step or an unresolved alternative prevents the checker from reporting 
 A function can return a lambda directly and leave its host calls to the caller that invokes it.
 For this check the lambda must return supported data.
 It can [capture data and callbacks](../../verify/returned-callbacks.md#sequences-composition-and-choices) if it uses each callback only for direct calls.
+Calling through an immutable local copy keeps the original callback’s effects even after a new binding shadows its name.
 Evaluating the arguments still contributes to the caller’s effects even if it discards the lambda.
 
 Higher-order helper types can select one callback by name or by position and case.

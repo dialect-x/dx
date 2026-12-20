@@ -248,7 +248,8 @@
 
 (fn/private captured [(i i32/T)] Case
   (let/* [
-    (kind (i32// i 32))
+    (kind (i32// (i32/% i 96) 32))
+    (call (if (< i 96) "(let/* [(saved f) (alias saved) (f local)] (alias))" "(f)"))
     (left (bit i 4))
     (right (bit i 3))
     (alias (bit i 2))
@@ -261,7 +262,7 @@
     (source (text/format (header)
       "(struct Box [(n i32/T)])\n"
       "(fn make [(x " type ") (f (-> i32/T))] (-> i32/T) :effects []\n"
-      "  (lambda [] (+ " read " (+ (f) (invoke " (target right) ")))))\n"
+      "  (lambda [] (+ " read " (+ " call " (invoke " (target right) ")))))\n"
       "(fn invoke [(k (-> i32/T))] i32/T (k))\n"
       "(fn run [(k (-> i32/T))] i32/T (k))\n"
       "(fn root [] i32/T :effects [tick] (let h "
@@ -278,7 +279,7 @@
       queries (array/literal _ run) (diagnostic/call denied "tick" "read" via)))))
 
 ; Checks scalar, record and array captures alongside a callback and independent helper calls.
-(fn captured-data [] (array/T Case) (array/init 96 captured))
+(fn captured-data [] (array/T Case) (array/init 192 captured))
 
 (fn/private sequence [(i i32/T)] Case
   (let/* [
