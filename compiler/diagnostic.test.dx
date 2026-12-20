@@ -1849,6 +1849,8 @@
       68 "field 'v' of record '(Box bool/T)' expects bool/T, got i32/T")
     (rejects "(struct (Box T) [(v T)]) (fn run [] i32/T (get (new (Box i32/T bool/T) 1) v))"
       54 "type 'Box' expects 1 type argument, got 2")
+    (rejects "(struct (Box T) [(v T)]) (fn run [] i32/T (get (new (Box _ _) 1) v))"
+      54 "type 'Box' expects 1 type argument, got 2")
     (rejects "(struct (Box T) [(v T)]) (fn run [] unit/T (set (new (Box i32/T) 1) v 2))"
       69 "field 'v' of record '(Box i32/T)' is immutable")
     (rejects "(struct (Bad T) [(mut value (Bad (array/T T)))])" 30 "expanding generic layout for 'Bad'")

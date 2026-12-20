@@ -107,11 +107,9 @@
 (fn format-error [(problem Error)] text/T
   (text/format (source/location (get problem source) (get (get problem token) start)) ": " (get problem message)))
 
-(fn/private check-arity [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
-  (kind text/T :default "type")]
-  (result/T unit/T Error)
-  (if (= wanted actual) (variant _ Ok ())
-    (raise (error ctx token (text/format kind " '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))))
+(fn/private arity-error [(ctx Context) (token reader/Form) (name text/T) (wanted i32/T) (actual i32/T)
+  (kind text/T :default "type")] Error
+  (error ctx token (text/format kind " '" name "' expects " wanted (if (= wanted 1) " type argument, got " " type arguments, got ") actual)))
 
 (fn/private contains-definition [(stack (list/T symbol/Definition)) (item symbol/Definition)] bool/T
   (match stack
@@ -256,9 +254,13 @@
 ; Checks the argument count and binds the declaration parameters to actual types.
 (fn member-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (args (array/T Type)) (public-interface bool/T)] (result/T Context Error)
-  (let params (type-params head)
-    (do (try/result (check-arity ctx head (symbol/spelling (get ctx index) (get ctx display-owner) item) (- (array/length params) 1) (array/length args)))
-      (instantiate ctx item params args (list/empty) public-interface))))
+  (let/* [
+    (params (type-params head))
+    (wanted (- (array/length params) 1))
+    (actual (array/length args))]
+    (if (= wanted actual)
+      (instantiate ctx item params args (list/empty) public-interface)
+      (raise (arity-error ctx head (symbol/spelling (get ctx index) (get ctx display-owner) item) wanted actual)))))
 
 (fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbol/Definition Error)
   (let/* [
@@ -326,10 +328,14 @@
         (raise (error ctx token (text/format "private type in public signature: " name))) ())
       (match (get (get item form) value)
         ((Group _ (:as (:array {value (Symbol tag)} head :rest) forms))
-          (let params (type-params head)
+          (let/* [
+            (params (type-params head))
+            (wanted (- (array/length params) 1))
+            (actual (array/length args))]
             (do
-              (try/result (check-arity ctx token name (- (array/length params) 1) (array/length args)
-                (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type"))))
+              (if (= wanted actual) ()
+                (raise (arity-error ctx token name wanted actual
+                  (match tag ((:or "type/alias" "type/alias/private") "type alias") (_ "type")))))
               (match tag
                 ((:or "fn/type" "fn/type/private")
                   (match forms
@@ -448,7 +454,7 @@
         (do
           (if (array/any (get ctx ambiguous) (lambda [label] (text/= label name)))
             (raise (error ctx token (text/format "ambiguous associated type '" name "'"))) ())
-          (try/result (check-arity ctx token name 0 count))
+          (if (= count 0) () (raise (arity-error ctx token name 0 count)))
           (match (get bound head)
             ((Variable binder _) :when (and (! (ref/same binder token)) (text/= name (get bound name)))
               (symbol/refer (get ctx index) (source ctx) token (get bound source) binder))
@@ -460,17 +466,18 @@
         (match name
           ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))
             (raise (error ctx token "expected a function result type"))))
-          ((:or "array/T" "immutable-array/T") (do (try/result (check-arity ctx token name 1 count))
-            (variant _ Ok (variant Head Builtin))))
+          ((:or "array/T" "immutable-array/T")
+            (if (= count 1) (variant _ Ok (variant Head Builtin))
+              (raise (arity-error ctx token name 1 count))))
           ("Nullable"
-            (do (try/result (check-arity ctx token name 1 count))
+            (do (if (= count 1) () (raise (arity-error ctx token name 1 count)))
               (try/result (nullable (get (get ctx item) source) token (array/get args 0)))
               (variant _ Ok (variant Head Builtin))))
           ((:or "_" "type/of")
             (raise (error ctx token (text/format "unsupported annotation: " name))))
           (_ (if (name/primitive name)
-            (do (try/result (check-arity ctx token name 0 count))
-              (variant _ Ok (variant Head Builtin)))
+            (if (= count 0) (variant _ Ok (variant Head Builtin))
+              (raise (arity-error ctx token name 0 count)))
             (named ctx token name args contract))))))))
 
 (fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
@@ -803,9 +810,11 @@
           (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false false (array/literal _)))
           (vars (try/result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
-          (_ (if bare () (try/result (check-arity ctx token name (array/length vars) (- (array/length written) 1)))))
+          (wanted (array/length vars))
+          (actual (- (array/length written) 1))
+          (_ (if (or bare (= wanted actual)) () (raise (arity-error ctx token name wanted actual))))
           (open ((vector/create reader/Form)))
-          (args (try/result (array/try-init (array/length vars) (lambda [(i i32/T)] (result/T Type Error)
+          (args (try/result (array/try-init wanted (lambda [(i i32/T)] (result/T Type Error)
             (let/* [
               (binder (array/get vars i))
               (site (if bare token (array/get written (+ 1 i))))]

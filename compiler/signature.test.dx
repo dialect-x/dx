@@ -38,6 +38,39 @@
       (ref/same first last))
     (_ false)))
 
+(test "member arity errors use the display namespace and the declared head"
+  (match (check (text/format
+    "(namespace data/model :as m (struct (Pair A B) [(left A) (right B)])) "
+    "(fn f [(x (m/Pair i32/T bool/T))] (m/Pair i32/T bool/T) x)"))
+    ((Ok {body-context ctx result {head (Named item) args args}})
+      (match (get (get item form) value)
+        ((Group _ (:array _ head :rest))
+          (let/* [
+            (local (signature/context (signature/index ctx) item (get item owner)))
+            (one (array/literal signature/Type (array/get args 0)))]
+            (and
+              (match (signature/member-context ctx item head args false)
+                ((Ok child) (and (text/= (signature/owner child) (get item owner))
+                  (text/= (signature/display-owner child) (signature/display-owner ctx))))
+                (_ false))
+              (match (signature/member-context ctx item head one false)
+                ((Err {token token message "type 'm/Pair' expects 2 type arguments, got 1"}) (ref/same token head))
+                (_ false))
+              (match (signature/member-context local item head one false)
+                ((Err {token token message "type 'Pair' expects 2 type arguments, got 1"}) (ref/same token head))
+                (_ false)))))
+        (_ false)))
+    (_ false)))
+
+(test "type arity checks precede applying substitutions and testing nullability"
+  (and
+    (match (check "(fn (f A) [(x (A bool/T))] unit/T ())")
+      ((Err {token {value (Symbol "A")} message "type 'A' expects 0 type arguments, got 1"}) true)
+      (_ false))
+    (match (check "(fn f [(x (Nullable i32/T bool/T))] unit/T ())")
+      ((Err {token {value (Symbol "Nullable")} message "type 'Nullable' expects 1 type argument, got 2"}) true)
+      (_ false))))
+
 (test "native callbacks preserve declaration identity through aliases and compare anonymous slots"
   (match (check (text/format
     "(fn/type First (FnRef i32/T)) (fn/type Second (FnRef i32/T)) (type/alias Alias First) "

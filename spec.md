@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Cut allocation on successful type argument count checks.
-Keep errors precise for explicit type arguments, inferred holes and incomplete type constructors.
+Reduce the cost of checking a broken checkout compiler across multiple commands.
+Keep source edits sequential and verify process status, diagnostics and worker limits.
 
 ## Bootstrap details
+
+The [signature checker](compiler/signature.dx) formats a type argument count error only when the counts differ.
+[Signature tests](compiler/signature.test.dx) check the displayed namespace, offending token and order of diagnostics.
 
 [`array/fold-right`](.claude/skills/dx/references/standard-library/packed.md#array-traversal) reads slots in descending order and passes each element before the accumulator.
 The [import walker](compiler/library.dx) and [effect checker](compiler/effect.dx) use it to preserve source order and share the remaining work list.
@@ -46,9 +49,6 @@ A [pinned library](docs/spec/dependencies.md) can import private JSON settings w
 
 The [effect checker](docs/spec/helper-positions.md) tracks fixed bounds on nullable callbacks beside a delegated input.
 [Generated helpers](verify/helper-rows.md) exercise null, absence and presence with both named and positional rows.
-
-The [dependency report](docs/guide/inspection.md#exploring-dependencies-and-data) accepts quoted data paths in either direction.
-[Tool tests](tests/tree-tools.mjs) distinguish data files from namespaces with the same spelling in reports, signatures and debug names.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
