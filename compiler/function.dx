@@ -211,6 +211,22 @@
 (fn row-helper [(ctx signature/Context) (type signature/Type)] bool/T
   (and (helper-candidate type) (helper-shape ctx type (lambda [arg] (row-data ctx arg)) :arrays true)))
 
+; A fixed callback carries its own bound even when another input supplies a row.
+(fn/private fixed-callback [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+  (match (signature/option-leaf type)
+    ({head (Builtin) name (:or "->" "FnRef") permissions (non-null {slots (:array) calls (:array)}) :args}
+      (callback-data args accept))
+    (_ false)))
+
+; Check both cases independently so one fixed callback cannot hide an unsupported sibling.
+(fn/private fixed-input [(type signature/Type) (accept (-> signature/Type bool/T))] bool/T
+  (and (signature/bounded type)
+    (match (propagation/parts (signature/option-leaf type))
+      ((Some {success ok failure err})
+        (and (or (fixed-callback ok accept) (apply accept ok))
+          (or (fixed-callback err accept) (apply accept err))))
+      (_ (fixed-callback type accept)))))
+
 ; A local call can replay array reads.
 ; A written helper can check a fixed callback alongside the inputs that supply its rows.
 (fn/private helper-shape [(ctx signature/Context) (type signature/Type) (accept (-> signature/Type bool/T))
@@ -219,11 +235,7 @@
     ({head (Builtin) name "->" :args}
       (let callback (lambda [(arg signature/Type)]
         (or (helper-callback ctx arg accept)
-          (if arrays (array-input arg :accept accept)
-            (match (signature/option-leaf arg)
-              ({head (Builtin) name (:or "->" "FnRef") permissions (non-null {slots (:array)}) :args}
-                (callback-data args accept))
-              (_ false)))))
+          (if arrays (array-input arg :accept accept) (fixed-input arg accept))))
         (and (> (array/length args) 1)
           (apply accept (array/get args (- (array/length args) 1)))
           (array/any args callback)
@@ -269,9 +281,8 @@
           (do
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
-            (match (signature/payload-permissions (array/get args slot))
-              ((non-null _) (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")))
-              (_ ()))
+            (if (and (signature/bounded (array/get args slot)) (text/= (open-case (array/get args slot)) ""))
+              (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")) ())
             (if (helper-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
             (if (or (text/= tag "") (propagation/callback-pair (default/row-leaf (array/get args slot)))) ()
@@ -578,6 +589,15 @@
                     (_ (and has-rows (result-input ctx input))))))))))))
     (_ false)))
 
+; Resolve named and written results alike without treating an inner row as a fixed bound.
+(fn/private helper-parameter [(ctx signature/Context) (input reader/Form)] (result/T signature/Type signature/Error)
+  (if (> (signature/callback-bound input) 0) (callback-type (signature/index ctx) ctx input)
+    (let type (try/result (checked-alias ctx input :mixed true))
+      (match (signature/permissions type)
+        ((non-null {slots (:array _ :rest)})
+          (raise (signature/error ctx input "expected a direct callback contract in a helper input")))
+        (_ (variant _ Ok type))))))
+
 ; Canonicalize names before checking the ordinary numeric helper contract.
 ; Only input arrows bind names and each spelling can cover several positions.
 (fn/private helper-contract [(ctx signature/Context) (written reader/Form) (parts (array/T reader/Form))]
@@ -601,8 +621,7 @@
             ((Some _)
               (let [stripped type] (try/result (unbound-wrapper ctx input arrow))
                 (do (array/set plain i stripped) (variant _ Ok type))))
-            (_ :when (result-input ctx input) (checked-alias ctx input :mixed true))
-            (_ (callback-payload ctx input (variant _ None) (variant _ None) "a helper input" :options true)))))))))
+            (_ (helper-parameter ctx input)))))))))
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)
@@ -643,7 +662,7 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ (variant _ Ok type)))))
 
-; A nullable reference, helper input or result case can hold a direct callback contract.
+; A nullable reference or result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
   (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result") (options bool/T :default false)]

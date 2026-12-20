@@ -10203,6 +10203,34 @@
       (reject (text/replace source "[read]" "[]") dep "root -> p/use -> both -> read -> env.read")
       (reject (text/replace source "(_ 0)" "(_ (read))") absent "root -> both -> read -> env.read"))))
 
+(test "an imported result keeps both fixed callback bounds beside a named row"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (import std/option :as o) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Pure (-> i32/T :effects [])) (type/alias Step (-> i32/T :effects [tick])) "
+      "(type/alias Choice (o/T (r/T Step Pure))) "
+      "(type/alias H (-> Choice (-> i32/T :effects [(row E)]) i32/T :effects [tick (row E)])) "
+      "(fn local [] i32/T 42) (fn use [(k H) (f (-> i32/T))] i32/T :effects [tick (call f)] "
+      "(k (variant _ Some (variant _ Ok tick)) f))"))
+    (code (text/format
+      "(import std/result) (import std/option) (import dep :as p) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn both [(x (option/T (result/T (-> i32/T) (-> i32/T)))) (f (-> i32/T))] i32/T "
+      "(+ (match x ((Some (Ok g)) (g)) ((Some (Err h)) (h)) (_ 0)) (f))) "
+      "(fn root [] i32/T :effects [p/tick read] (p/use both read))"))
+    (narrow (text/replace dep "tick (row E)" "(row E)"))
+    (reject (lambda [(input text/T) (library text/T) (reason text/T)] bool/T
+      (match (check input library)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check code (text/replace dep "Ok tick" "Err local")))
+      (result/is-ok (check (text/replace code "Ok g)) (g)" "Ok g)) 0") narrow))
+      (reject code (text/replace dep "Ok tick" "Err tick") "callback argument 'k' must be host-independent")
+      (reject code (text/replace dep "tick (row E)" "tick (row 0)") "a fixed callback cannot supply a callback row")
+      (reject code (text/replace narrow "Ok tick" "Err local") "root -> both -> p/tick -> env.tick")
+      (reject (text/replace code "[p/tick read]" "[read]") dep "root -> p/use -> both -> p/tick -> env.tick"))))
+
 (test "host effects check a native input alongside an optional result row"
   (let/* [
     (input (text/format

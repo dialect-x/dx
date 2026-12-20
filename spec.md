@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow a helper with a variable callback row to accept a separate fixed callback in either case of a standard result.
-Check both the callback supplied by the caller and the imports the helper may use when it receives that case.
+Shorten warm test listings for full discovery and filtered runs.
+Preserve ordered names, diagnostics and cache invalidation when a dependency changes.
 
 ## Bootstrap details
+
+The [effect checker](docs/spec/helper-positions.md) keeps separate fixed callback bounds in either result case beside a variable row.
+[Generated helper tests](verify/helper-rows.md) compare imported permissions, optional wrappers, native references and closures.
 
 After a verified edit the [position checker](docs/spec/positions.md) can record one independent function body on demand.
 [Revision tests](compiler/revision.test.dx) compare subsequent queries across functions and full call reports with a fresh check.
@@ -43,9 +46,6 @@ The [emitter](docs/spec/specialization.md) reuses closed types for known layouts
 
 The [scalar evaluator](compiler/fold.dx) returns a nullable result and looks up captured values by binder identity.
 [Direct tests](compiler/body.test.dx) distinguish zero and negative values from unknown results.
-
-The [effect checker](docs/spec/helper-positions.md) keeps fixed callback bounds through nested standard options beside a variable row.
-[Generated helper tests](verify/helper-rows.md) compare both input orders, native references and closures.
 
 [Binding analysis](compiler/demand.dx) looks up generated locals by the identity of their source forms.
 [Body tests](compiler/body.test.dx) check distinct values at the same source offset in both declaration orders.

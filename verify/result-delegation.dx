@@ -305,50 +305,65 @@
   (let names (array/literal _ "local" "read" "tick")
     (array/init 576 (lambda [i] (paired names i)))))
 
-; Each arrangement checks both signatures with and without an alias.
 ; A fixed tick can be missing on the helper or the root, while a local callback needs neither grant.
-(fn/private fixed-helper [(index i32/T)] Case
+; The result cases alternate aliases and pass data on the first call and the fixed callback on the second.
+(fn/private fixed-helper [(index i32/T) (tag text/T)] Case
   (let/* [
-    (group (i32// index 24))
+    (result (! (text/= tag "")))
+    (width (if result 8 24))
+    (group (i32// index width))
     (depth (- 2 (i32// group 8)))
     (swap (bit group 2))
     (open (bit group 1))
     (fixed (bit group 0))
-    (i (i32/% index 24))
+    (i (i32/% index width))
     (tick (< i 16))
-    (alias (bit i (if tick 3 2)))
+    (alias (if result (bit (+ group (i32// i 2)) 0) (bit i (if tick 3 2))))
     (omit (if tick (i32/% (i32// i 2) 4) (if (bit i 1) 3 2)))
     (missing (= omit 0))
     (named (! (bit i 0)))
     (grant (if tick "tick" ""))
     (slot (if swap "(row 1)" "(row 0)"))
     (pair (lambda [(a text/T) (b text/T)] (if swap (text/format b " " a) (text/format a " " b))))
-    (closed (wrap depth "option/T" (arrow fixed grant :explicit true)))
-    (helper (lambda [(bind bool/T) (allowed text/T)]
-      (text/format "(-> " (pair (arrow open (if bind "(row E)" "")) closed)
+    (payload (lambda [(callback text/T)]
+      (wrap depth "option/T" (match tag
+        ("Ok" (text/format "(result/T " callback " i32/T)"))
+        ("Err" (text/format "(result/T i32/T " callback ")"))
+        (_ callback)))))
+    (closed (payload (arrow fixed grant :explicit true)))
+    (helper (lambda [(bind bool/T) (allowed text/T) (input text/T)]
+      (text/format "(-> " (pair (arrow open (if bind "(row E)" "")) input)
         " i32/T :effects [" (grants allowed (if bind "(row E)" slot)) "])")))
-    (signature (text/format "(-> " (helper false grant) " " (arrow open "(row 1)")
-      " i32/T :effects [" (grants grant "(row 1)") "])"))
-    (params (pair (text/format "(a " (arrow open "") ")") (text/format "(b " (wrap depth "option/T" (arrow fixed "")) ")")))
-    (args (pair "f" (wrap depth "variant _ Some" (reference fixed (if tick "tick" "local")))))
-    (call (if (= depth 0) "(apply b)" (text/format "(match b (" (wrap depth "Some" "g") " (apply g)) (_ 0))")))
+    (signature (text/format "(-> " (helper false grant closed) " " (arrow open "(row 1)")
+      (if result " bool/T" "") " i32/T :effects [" (grants grant "(row 1)") "])"))
+    (params (pair (text/format "(a " (arrow open "") ")") (text/format "(b " (payload (arrow fixed "")) ")")))
+    (target (reference fixed (if tick "tick" "local")))
+    (arg (if result (text/format "(if flag (variant _ " tag " " target ") (variant _ "
+      (if (text/= tag "Ok") "Err" "Ok") " 4))") target))
+    (args (pair "f" (wrap depth "variant _ Some" arg)))
+    (call (if result (text/format "(match b " (arm depth tag "g" true) " (_ 0))")
+      (if (= depth 0) "(apply b)" (text/format "(match b (" (wrap depth "Some" "g") " (apply g)) (_ 0))"))))
     (render (lambda [(k text/T) (limit text/T)]
       (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"
-        (if (= depth 0) "" " (import std/option)")
-        "\n(fn local [] i32/T 42)\n" (if alias (text/format "(type/alias Handler " k ")") "")
+        (if (= depth 0) "" " (import std/option)") (if result " (import std/result)" "")
+        "\n(fn local [] i32/T 42)\n" (if (and alias result) (text/format "(type/alias Task " closed ") ") "")
+        (if alias (text/format "(type/alias Handler " k ")") "")
         "\n(fn/private both [" params "] i32/T (+ (apply a) " call "))"
-        "\n(fn/private use [(k " (if alias "Handler" k) ") (f " (arrow open "(row F)") ")] i32/T :effects ["
+        "\n(fn/private use [(k " (if alias "Handler" k) ") (f " (arrow open "(row F)") ")"
+        (if result " (flag bool/T)" "") "] i32/T :effects ["
         (grants grant "(row F)") "] (k " args "))"
         "\n(fn root [(flag bool/T)] i32/T" limit " (let h both (+ (use h " (reference open "local")
-        ") (if flag (use h " (reference open "read") ") 0))))")))
+        (if result " false" "") ") (if flag (use h " (reference open "read") (if result " true" "") ") 0))))")))
     (bound (grants (if (= omit 1) "" grant) (if (= omit 2) "" "read")))
-    (source (if missing (render (helper named "") "")
-      (render (helper named grant) (text/format " :effects [" bound "]"))))
-    (replay (render (helper named grant) ""))
+    (input (if (and alias result) "Task" closed))
+    (replay (render (helper named grant input) ""))
+    (source (if missing (render (helper named "" input) "")
+      (render (helper named grant input) (text/format " :effects [" bound "]"))))
     (root (report "\"root\" \"use\" \"both\"" "" true tick))
     (value (if tick 11 42))
-    (runs (array/literal _ (new Run 0 0 (if tick 1 0) (+ 42 value))
-      (new Run 1 1 (if tick 2 0) (+ 49 (* 2 value)))))
+    (runs (if result (array/literal _ (new Run 0 0 0 42) (new Run 1 1 1 60))
+      (array/literal _ (new Run 0 0 (if tick 1 0) (+ 42 value))
+        (new Run 1 1 (if tick 2 0) (+ 49 (* 2 value))))))
     (denied (match omit (2 "read") (3 "") (_ "tick")))
     (diagnostics (if missing
       (array/literal _ (text/format "callback argument 'k' exceeds its permitted effects: " (failure slot "both -> " "tick")))
@@ -357,6 +372,9 @@
       1 (array/literal _ denied) runs diagnostics (variant _ RootOnly) (! named))))
 
 ; Checks both positions of a delegated input and a fixed callback across two uses of the same helper.
-; Repeats the comparison with one and two standard options around the fixed input.
+; Places the fixed callback directly or in either result case beneath zero to two standard options.
+; Each result case has 24 shapes with four grant combinations in both spellings.
 (fn fixed-helper-rows [] (array/T Case)
-  (array/init 576 fixed-helper))
+  (array/init 960 (lambda [i]
+    (if (< i 576) (fixed-helper i "")
+      (fixed-helper (i32/% i 192) (if (< i 768) "Ok" "Err"))))))

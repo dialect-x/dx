@@ -15,7 +15,11 @@ When one callback has a fixed bound, a positional grant must select the other ca
 The helper needs its own permission for any imports it may invoke through the fixed callback.
 The same rule applies when a fixed closure or native function reference and a delegated callback occupy separate inputs.
 For example, `(-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])` requires a host-independent first input and delegates the second.
-The fixed input can also have consecutive `option/T` wrappers.
+The [fixed input](../../.claude/skills/dx/references/language/helper-bounds.md#a-fixed-result-beside-a-named-row) can also be a standard result with fixed callbacks in one or both cases.
+For a single fixed callback the other case must contain supported data.
+Consecutive standard options can wrap the result or its fixed callbacks.
+An alias preserves each payload's own bound.
+Check each reachable callback against the permission on its case and include its imports in the helper’s proof when the helper can invoke it.
 An absent callback cannot weaken the contract that the helper must satisfy for other calls.
 Only a delegated input can supply a row.
 Check each fixed input against its own bound and prove the helper with every import allowed by that bound, even if one caller supplies a local function.

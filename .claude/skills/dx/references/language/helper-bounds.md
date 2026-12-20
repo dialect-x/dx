@@ -181,3 +181,34 @@ The checker verifies `offline` and `online` using only the helper’s type.
 It checks `twice` against that promise at both calls in `run`.
 Adding a direct `(read)` to `twice` would break the promise even in `online`.
 To allow that extra call, write `:effects [read (row 0)]` on the helper and include `read` in the calling function’s bound.
+
+## A fixed result beside a named row
+
+A helper can combine a [result](result-cases.md) with a separate callback whose permissions vary at each call.
+In this example the cached computation must be host-independent.
+The fallback can use the imports supplied by its caller.
+
+```dx
+(import std/result)
+
+(type/alias Cached (result/T (-> i32/T :effects []) text/T))
+(type/alias Load (-> Cached (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
+
+(fn/private resolve [(load Load) (hit bool/T) (fetch (-> i32/T :effects [(row F)]))] i32/T
+  :effects [(row F)]
+  (load (if hit (variant _ Ok (lambda [] 42)) (variant _ Err "miss")) fetch))
+
+(fn/private choose [(cached (result/T (-> i32/T) text/T)) (fallback (-> i32/T))] i32/T
+  (match cached
+    ((Ok value) (value))
+    ((Err _) (fallback))))
+
+(test "a fixed cached computation and a separate fallback"
+  (and
+    (= (resolve choose true (lambda [] (trap))) 42)
+    (= (resolve choose false (lambda [] 7)) 7)))
+```
+
+The positional spelling for the fallback is `(row 1)`.
+A fixed callback in `Ok` or `Err` cannot supply a row.
+If it permits a host import, a helper that invokes it must allow that import even on a call that supplies the opposite case.

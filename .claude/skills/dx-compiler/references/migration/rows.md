@@ -72,5 +72,8 @@ For mixed result inputs, keep the resolved payload types when normalizing local 
 In `effect/proof-inputs`, preserve the fixed callback even when the helper omits the named row from its grants.
 Use `mixedHelperRows` to check that both spellings produce identical Wasm and the same projected row.
 For separate inputs, check the supplied helper against every import allowed by the fixed callback even when the caller passes a local function.
+For a result with fixed bounds, build the proof input with `permitted-value` so each case has its own targets.
+Use a different permission in each case and compare the written result with an alias under standard options.
+Omit one permission on the helper and pass the opposite case to confirm the proof still covers both.
 Run the `fixedHelperRows` model and the [revision tests](../../../../../compiler/revision.test.dx) after changing this proof.
 Keep bounded receivers private in module replays and export a host-callable entry point.

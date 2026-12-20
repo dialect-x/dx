@@ -274,8 +274,8 @@
           "(variant Target RowInput 0 (signature/row-case bound slot))"))
       (register "delivery" "mixed-rows" 96 rows forget-captures)
       (register "callback-helper" "direct-helper-rows" 128 rows skip-invocation)
-      (register "result-delegation" "fixed-helper-rows" 576 rows
-        (change "(new Callback slot (permitted-targets fixed))"
+      (register "result-delegation" "fixed-helper-rows" 960 rows
+        (change "(new Callback slot (permitted-value ctx type fixed (list/empty)))"
           "(new Callback slot (variant _ Direct (single (variant _ Closure))))"))
       (register "row" "mixed-helper-rows" 768 rows skip-result-input)
       (register "row" "case-helper-rows" 768 rows skip-result-input)
