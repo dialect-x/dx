@@ -1000,6 +1000,24 @@
       (complete (text/format base "({kind (C true _)} 1) ({kind (C false _) flag true} 2)")
         "{kind (C false _) flag false}"))))
 
+(test "an ignored field keeps each later alternative with its sibling"
+  (let/* [
+    (prefix (text/format "(enum K (A) (B) (C)) (struct R [(skip bool/T) (kind K) (flag bool/T)]) "
+      "(fn f [(r R)] i32/T (match r "))
+    (first "({kind (:or (A) (B)) flag false} 1) ")
+    (other "({kind (C)} 2) ")
+    (verify (lambda [(arms text/T)]
+      (let source (text/format prefix arms "({flag true kind (B)} 3)")
+        (and
+          (match (check (text/format source "))") "")
+            ((Err {message "match on R is missing case {kind (A) flag true}"}) true)
+            (_ false))
+          (result/is-ok (check (text/format source " ({kind (A) flag true} 4)))") ""))
+          (match (check (text/format source " ({kind (A) flag false} 4) (_ 5)))") "")
+            ((Err {message "unreachable match pattern"}) true)
+            (_ false))))))]
+    (and (verify (text/format first other)) (verify (text/format other first)))))
+
 (test "enum payload coverage follows field identity across reordered record patterns"
   (let failure (lambda [(arms text/T) (expected text/T)]
     (match (check (text/format "(struct Flags [(active bool/T) (ready bool/T)]) (enum E (None) (Some Flags)) "

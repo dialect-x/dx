@@ -59,14 +59,26 @@
 (fn/private expand [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
   (list/fold rows (list/empty) add-row))
 
+(fn/private selected [(items (Nullable (list/T (list/T Pattern))))] (list/T (list/T Pattern))
+  (match items (null (list/empty)) ((non-null rows) rows)))
+
+; An empty choice can leave no expanded rows even after a match.
+; Reserve null for a branch that matched no row.
 (fn/private specialize [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))]
-  (list/T (list/T Pattern))
-  (list/filter-map rows (lambda [items]
-    (match items
-      ((Link (Any) rest) (variant _ Some (push fields (array/length fields) rest)))
-      ((Link (Case _ _ i children) rest) :when (= i index)
-        (variant _ Some (push children (array/length children) rest)))
-      (_ (variant _ None))))))
+  (Nullable (list/T (list/T Pattern)))
+  (specialize-into rows index fields (ref/null (list/T (list/T Pattern)))))
+
+(fn/private specialize-into [(rows (list/T (list/T Pattern))) (index i32/T) (fields (array/T Pattern))
+  (out (Nullable (list/T (list/T Pattern))))] (Nullable (list/T (list/T Pattern)))
+  (match rows
+    ((Empty) out)
+    ((Link items tail)
+      (let next (match items
+        ((Link (Any) rest) (ref/nullable (add-row (selected out) (push fields (array/length fields) rest))))
+        ((Link (Case _ _ i children) rest) :when (= i index)
+          (ref/nullable (add-row (selected out) (push children (array/length children) rest))))
+        (_ out))
+        (specialize-into tail index fields next)))))
 
 (fn/private absent [(arities (array/T i32/T)) (i i32/T)] i32/T
   (if (or (= i (array/length arities)) (< (array/get arities i) 0)) i
@@ -98,8 +110,8 @@
   (if (= i (array/length arities)) (variant _ None)
     (let/* [
       (fields (array/repeat (variant Pattern Any) (array/get arities i)))
-      (branch (specialize rows i fields))]
-      (match (search branch (push fields (array/length fields) rest))
+      (branch (selected (specialize rows i fields)))]
+      (match (search-column branch (push fields (array/length fields) rest))
         ((None) (split rows rest arities labels (+ i 1)))
         ((:as (Some found) answer)
           (prefix (case-pattern labels i (get found path)) (array/length fields) answer))))))
@@ -120,12 +132,12 @@
         (if (= i count) (split rows rest arities labels 0)
           (let example (case-pattern labels i (list/empty))
             (match (specialize rows -1 (array/literal Pattern))
-              ((Empty)
+              (null
                 (let name (match labels
                   ((Tags tags) (array/get tags i))
                   ((Constructors cases) (get (array/get cases i) name)))
                   (variant _ Some (new Missing type name (list/prepend example (list/empty))))))
-              ((:as _ defaults) (prefix example 0 (search defaults rest))))))))))
+              ((non-null defaults) (prefix example 0 (search-column defaults rest))))))))))
 
 (fn/private search [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (search-column (expand rows) candidate))
@@ -338,8 +350,13 @@
       (sequence active rest type parts more))
     (sequence rows rest type parts more)))
 
-; The matrix is nonempty here.
-; An empty candidate is therefore covered.
+; Each head here is a wildcard.
+; Expand the next column directly in the same order as the rows.
+(fn/private suffixes [(rows (list/T (list/T Pattern)))] (list/T (list/T Pattern))
+  (list/fold rows (list/empty) (lambda [out items] (add-row out (list/tail items)))))
+
+; A matching row covers an empty candidate.
+; An empty choice can leave no rows after expansion.
 (fn/private search-column [(rows (list/T (list/T Pattern))) (candidate (list/T Pattern))] (option/T Missing)
   (match candidate
     ((Empty) (variant _ None))
@@ -366,8 +383,8 @@
     ((Link (Or choices) rest) (alternatives rows choices rest 0))
     ((Link (Case type names i fields) rest)
       (match (specialize rows i (array/repeat (variant Pattern Any) (array/length fields)))
-        ((Empty) (variant _ Some (gap type (case-pattern names i (list/empty)))))
-        ((:as _ branch) (search branch (push fields (array/length fields) rest)))))
+        (null (variant _ Some (gap type (case-pattern names i (list/empty)))))
+        ((non-null branch) (search-column branch (push fields (array/length fields) rest)))))
     ((Link (Any) rest)
       (match (list/find rows (lambda [items] (match items ((Link (Any) _) false) (_ true))))
         ((Some (Link (Record type labels _ _) _))
@@ -378,20 +395,20 @@
         ((Some (Link (Checked target _) _))
           (match (specialize rows -1 (array/literal Pattern))
             ; The enclosing class supplies the test and no specific heap type covers the open remainder.
-            ((Empty)
+            (null
               (let found (match (reference/kind target)
                 ("funcref" (gap "funcref" "non-null"))
                 ("structref" (gap "eq/T" "struct"))
                 (_ (gap "eq/T" "array")))
                 (variant _ Some (with found {path (list/prepend "_" (list/empty))}))))
-            ((:as _ defaults) (prefix "" 0 (search defaults rest)))))
+            ((non-null defaults) (prefix "" 0 (search-column defaults rest)))))
         ((Some (Link (Text _) _))
           (if (list/any rows (lambda [items] (match items ((Link (Array "u16-array/T" _ _) _) true) (_ false))))
             (slots rows rest "u16-array/T" (array/literal Pattern) true)
             (strings rows rest (variant _ None))))
         ((Some (Link (Interval _ _ wide) _)) (full-range rows rest wide))
         ((Some (Link (Case type names _ _) _)) (wildcard rows rest type names))
-        (_ (prefix "" 0 (search (list/map rows (lambda [items] (list/tail items))) rest)))))))
+        (_ (prefix "" 0 (search-column (suffixes rows) rest)))))))
 
 ; Construct and expand the first column in one pass.
 (fn/private matrix [(previous (array/T Pattern))] (list/T (list/T Pattern))

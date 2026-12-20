@@ -6,9 +6,18 @@ For `match`, the checker supports enum cases, nested payload patterns, boolean, 
 In `pattern/collect-choices`, flatten adjacent `:or` groups before choosing the canonical binding tokens.
 Keep unions inside constructors, aliases and fields local to the child pattern.
 Run `./dx test --filter alternative compiler/body.test.dx` for binding identities and locations.
-Use the `cli-diagnostics` group for imported pattern errors and `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` for guard order and side effects.
+Run `tests/run-wasm.sh cli-diagnostics` for imported pattern errors and `tests/commands.sh pattern-edits patterns-emission` for source edits and emission.
+Use `tests/run-wasm.sh --runtime --adapter ADAPTER.wasm` for guard order and side effects.
 Each guard and body can use the bindings of its own pattern.
 A guarded arm contributes no coverage because the guard may fail.
+
+When changing coverage traversal, keep rows in their existing order until `add-row` expands the leading alternatives and prepends them.
+Test an ignored column before a choice and a constrained sibling with `./dx test --filter 'an ignored field keeps' compiler/program.test.dx`.
+Check that filling the reported gap succeeds and repeating an earlier combination still fails.
+
+In `specialize`, distinguish no matching row from a matched row whose next column expands to no alternatives.
+The coverage API accepts an empty choice even though ordinary source patterns require alternatives.
+Run `./dx test --filter 'a repeated case' compiler/coverage.test.dx` when combining row selection and expansion.
 
 For checked references, start with `reference.dx` and compare `pattern/narrow` with `body/cast`.
 Use a namespace for a record meant to have runtime identity.

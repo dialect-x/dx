@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated work when specializing rows in the pattern coverage checker.
-Preserve the first uncovered case and the handling of empty choices.
+Provide a JSON string cursor for readers that need the token boundary and syntax errors.
+Use it for test discovery and validation without copying plain strings.
 
 ## Bootstrap details
+
+The [coverage checker](compiler/coverage.dx) expands alternatives while selecting matching rows.
+[Coverage tests](compiler/coverage.test.dx) distinguish empty choices from missing constructors.
 
 The [reader](std/reader.dx) reuses delimiter storage when [structural queries](docs/spec/selector.md) skip files.
 [Reader tests](tests/reader.test.dx) cover mixed nesting, shorthand fields and the first invalid token.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/factory-rows.md) preserves callback dependencies 
 
 [Structural queries](.claude/skills/dx/references/commands/selectors.md) can skip a file when none of the alternatives has its required tokens.
 The [selector](docs/spec/selector.md) still checks syntax, replacement validity and explicit match counts.
-
-The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.md) passes a nullable inference context when a generic argument can supply a partial type.
-[Callback tests](compiler/body.test.dx) check delayed arguments before and after a sibling fixes the result type.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
