@@ -1,8 +1,6 @@
-(import std/argument)
 (import std/array)
 (import std/cli)
 (import std/directory)
-(import std/option)
 (import std/text)
 
 (fn/private display [(entry directory/Entry)] unit/T
@@ -12,10 +10,8 @@
 ; Inspects a granted directory.
 ; Prints entries sorted by name and defaults to the current directory.
 (fn main [] unit/T
-  (let/* [
-    (opts (cli/parse "list-directory" "List a granted directory in name order."
-      (array/literal _ (argument/optional "path" "Relative directory (default .)."))))
-    (path (option/value-or (argument/value opts "path") "."))]
+  (let path (cli/parse-as "list-directory" "List a granted directory in name order."
+    (cli/optional-or "path" "." "Relative directory."))
     (match (cli/read-directory path)
       ((Ok entries)
         (array/for-each (array/sorted-by entries (lambda [entry] (get entry name))) display))

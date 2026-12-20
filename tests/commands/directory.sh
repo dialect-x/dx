@@ -16,6 +16,16 @@ printf '%s\n' {001..420}"-λ🙂" > many
 source_file="$repo/app/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm
 check_directory() {
+  local status=0
+  "$@" --help > out
+  grep -Fxq '      Relative directory. (default: .)' out
+  "$@" --dx-complete --h > out
+  printf '%s\0' --help | cmp - out
+  "$@" --dx-complete . > out
+  [[ ! -s out ]]
+  "$@" empty extra > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  grep -Fxq "list-directory: unexpected argument 'extra'" err
   "$@" > out
   cmp expected out
   "$@" empty > out

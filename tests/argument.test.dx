@@ -117,6 +117,16 @@
           (text/contains (argument/help "demo" "" specs) "(default: \"\")")))
       (_ false))))
 
+(test "a positional text fallback leaves an explicit empty path intact"
+  (let specs (array/literal _ (argument/optional "path" :fallback "."))
+    (and
+      (match (argument/parse "list" "" specs (array/literal _))
+        ((Ok (Run opts)) (and (! (argument/has opts "path")) (text/= (argument/expect-value opts "path") ".")))
+        (_ false))
+      (match (argument/parse "list" "" specs (array/literal _ ""))
+        ((Ok (Run opts)) (and (argument/has opts "path") (text/= (argument/expect-value opts "path") "")))
+        (_ false)))))
+
 (test "text fallback rejects choices outside the declared set before parsing"
   (let bad (argument/one-of (argument/option "format" :fallback "xml") (array/literal _ "json"))
     (match (argument/parse "demo" "" (array/literal _ bad) (array/literal _ "--help"))

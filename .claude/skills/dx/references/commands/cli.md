@@ -83,6 +83,7 @@ See [greet](../../../../../app/greet.dx).
 
 For an optional positional argument, use `cli/optional` when the handler needs to distinguish omission.
 Use `cli/optional-or` to pass a concrete default and show it in generated help.
+For example, [list-directory](../../../../../app/list-directory.dx) uses `(cli/optional-or "path" "." "Relative directory.")` to list the granted root when the path is omitted.
 An explicit empty string stays empty.
 In a pure parser, `(argument/optional "root" :fallback ".")` gives the same behavior.
 Use `argument/expect-value` to read the result.

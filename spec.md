@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Declare the default directory once in the listing command.
-Use the same value in help output and when the caller omits the path.
+Infer the reference type for `(ref/null _)` in a nullable context.
+Allow null defaults on parameters and record fields while preserving callback checks.
 
 ## Bootstrap details
+
+[Directory listing](app/list-directory.dx) declares its path and default once with [`cli/optional-or`](.claude/skills/dx/references/commands/cli.md).
+The generated help shows the same default and an explicit empty argument still reaches the directory API.
 
 [`map/clone`](.claude/skills/dx/references/standard-library/maps.md) copies a table without comparing or hashing keys.
 [Editor snapshots](docs/spec/collections.md) share the file texts and keep independent mappings in the same iteration order.
@@ -46,9 +49,6 @@ The [paired error tests](verify/error-handling.md#raised-and-forwarded-errors) d
 
 The [effect checker](docs/spec/match-effects.md) can use a boolean argument to select an error callback through an immutable alias or a negation.
 [Repeated calls](verify/error-handling.md#raised-and-forwarded-errors) keep their decisions separate and a guard still contributes earlier calls and exits.
-
-The [contract checker](docs/spec/contracts.md) stores a callback’s effect bound directly on its type.
-A missing bound leaves the callback unrestricted and an explicit `:effects []` forbids host calls.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
