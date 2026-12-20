@@ -507,6 +507,29 @@
 (fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
 
+; Consume adjacent matching closers before dispatching the next token.
+; Leave the first mismatch to validate so it reports the original position.
+(fn/private after-closers [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] i32/T
+  (if (and (> depth 0) (< at (text/code-unit-length s))
+    (= (text/code-unit-at s at) (closer (text/code-unit-at s (array/get stack (- depth 1))))))
+    (after-closers s (+ at 1) stack (- depth 1))
+    at))
+
+; Only true, false and null can start with a lowercase letter and fail as a field name.
+; Leave those initials and other possible literal spellings to the atom classifier.
+(fn/private shorthand-name [(s text/T) (at i32/T) (end i32/T)] bool/T
+  (let c (text/code-unit-at s at)
+    (or (and (i32/less-unsigned (- c 97) 26) (!= c 116) (!= c 102) (!= c 110))
+      (symbol-name (text/slice-code-units s at end)))))
+
+; Only the parser knows whether an ambiguous keyword in braces is field shorthand.
+(fn/private atom-error [(s text/T) (at i32/T) (end i32/T)] (result/T unit/T Error)
+  (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
+    (if (= end (+ at 1)) (raise (variant Error InvalidKeyword at))
+      (do
+        (try/result (read-filtered s (lambda [_] false)))
+        (variant _ Ok ())))))
+
 ; Keep each open delimiter's original offset so failures can reuse the first scan.
 ; Once a group closes, its next sibling reuses the same slot.
 (fn/private validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] (result/T unit/T Error)
@@ -516,6 +539,10 @@
         (raise (variant Error Unclosed start (closer (text/code-unit-at s start))))))
     (let c (text/code-unit-at s at)
       (match c
+        ((:range 97 122)
+          (let end (atom-limit s (+ at 1) true)
+            (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
+              (validate s end stack depth))))
         (59 (validate s (comment-end s (+ at 1)) stack depth))
         ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth))
         (34 (match (json/try-skip-string-at s at)
@@ -533,20 +560,18 @@
               (validate s (+ at 1) next (+ depth 1)))))
         ((:or 41 93 125)
           (if (and (> depth 0) (= c (closer (text/code-unit-at s (array/get stack (- depth 1))))))
-            (validate s (+ at 1) stack (- depth 1))
+            (let end (after-closers s (+ at 1) stack (- depth 1))
+              (validate s end stack (- depth (- end at))))
             (raise (variant Error UnexpectedClose at c))))
-        (_ :when (separator c) (validate s (+ at 1) stack depth))
-        (_ (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
-          (match end
-            (_ :when (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end))))
-            (_ :when (and (= c 58) (= end (+ at 1))) (raise (variant Error InvalidKeyword at)))
-            ; Only the parser knows whether a keyword in braces is a field shorthand.
-            (_ :when (and (= c 58) (> depth 0) (= (text/code-unit-at s (array/get stack (- depth 1))) 123)
-              (! (symbol-name (text/slice-code-units s (+ at 1) end))))
-              (do
-                (try/result (read-filtered s (lambda [_] false)))
-                (variant _ Ok ())))
-            (_ (validate s end stack depth)))))))))
+        (_ (if (separator c) (validate s (+ at 1) stack depth)
+          (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
+            (if (and (> end at)
+              (or (!= c 58)
+                (and (> end (+ at 1))
+                  (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
+                    (shorthand-name s (+ at 1) end)))))
+              (validate s end stack depth)
+              (atom-error s at end)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)

@@ -1,3 +1,4 @@
+(import std/array)
 (import std/iter)
 (import std/reader)
 (import std/option)
@@ -152,6 +153,13 @@
           ((Err (UnexpectedClose at 93)) (= at (text/code-unit-length prefix)))
           (_ false)))))))
 
+(test "a closing run stops at the first mismatch, extra closer or unfinished parent"
+  (and
+    (match (reader/try-validate "([{x}])a({b})") ((Ok _) true) (_ false))
+    (match (reader/try-validate "([{x}]]") ((Err (UnexpectedClose 6 93)) true) (_ false))
+    (match (reader/try-validate "([{x}])}") ((Err (UnexpectedClose 7 125)) true) (_ false))
+    (match (reader/try-validate "{([{x}])") ((Err (Unclosed 0 125)) true) (_ false))))
+
 (test "a keyword still needs a name outside field shorthand"
   (and
     (match (reader/try-validate "[:true :null :1 ::x :]") ((Err (InvalidKeyword 20)) true) (_ false))
@@ -194,6 +202,16 @@
     (match (reader/try-validate "(new T {:true})") ((Err (InvalidKeyword 8)) true) (_ false))
     (match (reader/try-validate "|> v (with {:9})") ((Err (InvalidKeyword 12)) true) (_ false))
     (match (reader/try-validate "new {::x}") ((Err (InvalidKeyword 5)) true) (_ false))))
+
+(test "validating a field name distinguishes literals from symbols with the same initial"
+  (and
+    (array/all (array/literal text/T "true" "false" "null" "0" "-3.5" ":nested")
+      (lambda [name]
+        (match (reader/try-validate (text/format "(new T {:" name "})"))
+          ((Err (InvalidKeyword 8)) true)
+          (_ false))))
+    (array/all (array/literal text/T "a" "z" "title" "false?" "nullable" "truex" "01" "-" "Ω" "🍋")
+      (lambda [name] (result/is-ok (reader/try-validate (text/format "(new T {:" name "})")))))))
 
 (test "validation follows quoted strings and comments and reports the first reader error"
   (and
@@ -374,6 +392,7 @@
           (_ false))
         (match (reader/read-one keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
         (match (reader/try-validate keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
+        (match (reader/try-validate (foreign-unit "item" unit "x")) ((Err (UnpairedSurrogate 4)) true) (_ false))
         (match (reader/maybe-i64 (new reader/Form 0 3 (variant reader/Value Text digits)))
           ((None) true)
           (_ false)))))))

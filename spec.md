@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep source validation fast on complete files as well as those with missing delimiters.
-Compare the direct Wasm validator with installed previews, including deep groups, field shorthand and malformed inputs.
+Track effects through comparators built from projections and through chained comparisons.
+Check construction separately from invocation, including tie breaking, stored comparators and repeated captures.
 
 ## Bootstrap details
+
+[Source validation](std/reader.dx) skips consecutive matching closers and recognizes common field names without slicing each keyword.
+The [reader tests](tests/reader.test.dx) check the original positions of mismatches, unfinished groups, reserved words and unpaired surrogates.
 
 On Linux, [checks of loose files](docs/spec/launcher.md) can reuse verified imports such as `data/labels.csv` and `config/local/settings.json`.
 The [launcher tests](tests/local-compiler.mjs) exercise backdated changes, linked directories and names that require the host cache.
@@ -46,9 +49,6 @@ The [effect checker](docs/spec/factory-rows.md) keeps distinct callback choices 
 
 On Linux, a [new loose file](docs/spec/launcher.md) can use the verified checkout compiler or the installed command for its first check.
 [Launcher tests](tests/local-compiler.mjs) cover an unfinished file and an existing check from a workspace.
-
-[Syntax validation](std/reader.dx) remembers the source offsets of unmatched openers and reports delimiter errors during the first scan.
-The [reader tests](tests/reader.test.dx) compare diagnostics with full parses across nested groups and ambiguous field shorthand.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.
