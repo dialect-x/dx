@@ -35,6 +35,9 @@ Compare the direct Wasm validator with installed previews, including deep groups
 
 ## Bootstrap details
 
+The [effect checker](docs/spec/factory-rows.md) keeps distinct callback choices reachable even when another call passes the same function twice.
+[Generated examples](verify/returned-callbacks.md#helper-results-and-inline-factories) exercise both invocation orders with records, options and results.
+
 On Linux, a [new loose file](docs/spec/launcher.md) can use the verified checkout compiler or the installed command for its first check.
 [Launcher tests](tests/local-compiler.mjs) cover an unfinished file and an existing check from a workspace.
 
@@ -46,9 +49,6 @@ The [checker tests](compiler/program.test.dx) retain the assertion and the surro
 
 `dx fix --edits` lists [missing delimiters](.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) at their original lines and columns.
 The [formatter](std/formatter.dx) also returns validated insertions with UTF-16 offsets to dX callers.
-
-[Delimiter repair](docs/spec/formatting.md) validates the original source and the proposed edit without retaining a syntax tree.
-[Formatter tests](tests/formatter.test.dx) check quoted text and field shorthand before and after the repair.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

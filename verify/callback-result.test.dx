@@ -44,6 +44,24 @@
 (fn/private outcome [(run sample/Run) (input i32/T) (result i32/T)] bool/T
   (and (= (get run input) input) (= (get run result) result) (= (get run calls) (if (= result 7) 1 0))))
 
+(test "duplicate callbacks keep both orders of a separate choice reachable"
+  (let cases (sample/duplicate-targets)
+    (and (matrix cases 96 48 0)
+      (array/all cases (lambda [item]
+        (match (get item runs)
+          ((:array a b)
+            (let/* [
+              (first (= (get item input) 1))
+              (reached (if first b a))
+              (skipped (if first a b))]
+              (and
+                (= (get a input) 0) (= (get b input) 1)
+                (= (get skipped calls) 0) (= (get skipped result) 6)
+                (if (get item expected)
+                  (and (= (get reached calls) 1) (= (get reached result) 10))
+                  (and (= (get reached calls) 0) (= (get reached result) 8))))))
+          (_ false)))))))
+
 (test "record projections respect named fields even in reversed initializer order"
   (let cases (sample/record-results)
     (and (matrix cases 256 128 0)

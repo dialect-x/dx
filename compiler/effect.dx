@@ -2201,9 +2201,14 @@
   (array/fold args ((list/empty Callback)) (lambda [out arg]
     (add-argument out arg (known-value bindings scope (get arg value))))))
 
+; Substitution can map several inputs to the same callback.
+; For example, [f f] must stay distinct from [f g] in either visit order.
 (fn/private same-targets [(a Targets) (b Targets)] bool/T
-  (and (= (list/length a) (list/length b))
-    (list/all a (lambda [item] (contains b item)))))
+  (or (ref/same a b)
+    (let count (list/length a)
+      (and (= count (list/length b))
+        (list/all a (lambda [item] (contains b item)))
+        (or (< count 2) (list/all b (lambda [item] (contains a item))))))))
 
 (type/alias/private Comparisons (vector/T (pair/T Shape Shape)))
 

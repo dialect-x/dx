@@ -247,6 +247,8 @@
       (register "receiver" "result-rows" 1504 rows (change "(union items (list/map actual dependency))" "items"))
       (register "callback-combination" "result-identity" 4 rows
         (change "(list/map actual dependency)" "actual"))
+      (register "callback-result" "duplicate-targets" 96 rows
+        (change "(list/all b (lambda [item] (contains a item)))" "true"))
       (register "callback-result" "inline-factories" 72 rows (change "(same-targets items other)" "true"))
       (register "callback-result" "factory-inputs" 48 rows
         (change "(variant Parent Producers rest args prior stack)"

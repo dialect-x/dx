@@ -4901,6 +4901,26 @@
         ((Err {message "cannot verify :effects []: edit -> invoke -> read -> env.read"}) true)
         (_ false)))))
 
+(test "repeated selections of a local callback cannot hide another available target"
+  (let/* [
+    (helpers (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Item [(run (-> i32/T))]) (fn use [(item Item)] i32/T (apply (get item run))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "(let choose (lambda [(a (-> i32/T)) (b (-> i32/T))] (new Item (if flag a b))) "))
+    (sum (lambda [(left text/T) (right text/T)]
+      (check (text/format helpers "(+ (use (choose " left ")) (use (choose " right ")))))") "")))
+    (reject (lambda [(left text/T) (right text/T)]
+      (match (apply sum left right)
+        ((Err {message "cannot verify :effects []: root -> use -> read -> env.read"}) true)
+        (_ false))))]
+    (and
+      (result/is-ok (apply sum "local local" "local local"))
+      (apply reject "local read" "local local")
+      (apply reject "local local" "local read")
+      (apply reject "read local" "local local")
+      (apply reject "local local" "read local"))))
+
 (test "host effects converge when recursive callback choices gain a target"
   (let helpers (text/format
     "(fn local [] i32/T 1) (fn other [] i32/T 2) (import/fn read \"env\" \"read\" [] i32/T) "

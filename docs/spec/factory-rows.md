@@ -64,6 +64,10 @@ The effect checker follows a conditional return in a `do` sequence through the r
 It combines the possible callback targets even when both final arms return explicitly.
 An unknown exit prevents inference of a complete result row.
 
+A factory can return a choice in a record, option or result.
+Two parameters may receive the same callback at one call site and different callbacks at another.
+The checker retains every reachable target across those calls, regardless of their order.
+
 A factory can choose between forwarding lambdas with `if`, `match` or `select`.
 Its result row combines the possible invocation effects.
 The checker retains effects of conditions, guards and setup even when the result is discarded.

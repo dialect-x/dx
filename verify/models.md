@@ -118,7 +118,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Captured results and enum parameters](returned-callbacks.md#captured-results-and-enum-parameters) | `capturedResults`, `capturedEnums`, `enumParameters` |
 | [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |
 | [Result rows and identity functions](returned-callbacks.md#result-rows-and-identity-functions) | `resultRows`, `resultIdentity` |
-| [Helper results and inline factories](returned-callbacks.md#helper-results-and-inline-factories) | `helperResults`, `inlineFactories`, `factoryInputs` |
+| [Helper results and inline factories](returned-callbacks.md#helper-results-and-inline-factories) | `helperResults`, `inlineFactories`, `factoryInputs`, `duplicateTargets` |
 | [Splitting results and options](result-propagation.md#splitting-results-and-options) | `splitResults`, `optionalSplit` |
 | [Saved, forwarded and native callbacks](result-propagation.md#saved-forwarded-and-native-callbacks) | `savedSplit`, `forwardedOptions`, `nativeSplit` |
 | [Intermediate results and nested propagation](result-propagation.md#intermediate-results-and-nested-propagation) | `splitPropagation`, `intermediateResults`, `nestedPropagation` |

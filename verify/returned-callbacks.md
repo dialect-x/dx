@@ -96,6 +96,12 @@ Four programs return a local capture on input zero and call the second factoryâ€
 The mutation witness uses input one in those four programs.
 Removing this check must allow a forbidden read inside the factory.
 
+Run `node verify/effect.mjs --model duplicateTargets --mutate` for 96 programs that apply one factory twice.
+One invocation supplies the same local callback twice.
+The other pairs it with a different local callback or an import.
+Vary the visit order, branch, callback representation and argument projection for records, options and results.
+The mutation checks membership in only one direction and can miss a host read when comparing two equally long lists.
+
 Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
 Compare aliases, shadowing, conditional results, calls inside the factory and early returns.
 Two conservative rejections call only local callbacks after early returns.

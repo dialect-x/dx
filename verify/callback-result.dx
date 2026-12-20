@@ -60,6 +60,52 @@
   (let use-saved (if swap (! right) right)
     (if use-saved saved incoming)))
 
+(fn/private duplicate-target [(i i32/T)] Case
+  (let/* [
+    (kind (i32// i 32))
+    (native (bit i 4))
+    (project (bit i 3))
+    (reverse (bit i 2))
+    (first (bit i 1))
+    (host (bit i 0))
+    (type (arrow native))
+    (local (target native false))
+    (other (if host (target native true) (if native "(ref/func other)" "other")))
+    (params (if project "[(p Pair)]" (text/format "[(a " type ") (b " type ")]")))
+    (choice (if project "(if (= flag 1) (get p left) (get p right))" "(if (= flag 1) a b)"))
+    (call (lambda [(a text/T) (b text/T)]
+      (text/format "(invoke (choose " (if project "(new Pair " "") a " " b (if project ")))" "))"))))
+    (repeated (apply call local local))
+    (mixed (if first (apply call other local) (apply call local other)))
+    (imports (match kind (1 "(import std/option)\n") (2 "(import std/result)\n") (_ "")))
+    (output (match kind
+      (1 (text/format "(option/T " type ")"))
+      (2 (text/format "(result/T " type " i32/T)"))
+      (_ "Item")))
+    (wrap (match kind
+      (1 (text/format "(variant " output " Some " choice ")"))
+      (2 (text/format "(variant " output " Ok " choice ")"))
+      (_ (text/format "(new Item " choice ")"))))
+    (body (match kind
+      (1 "(match x ((Some run) (apply run)) (_ 0))")
+      (2 "(match x ((Ok run) (apply run)) (_ 0))")
+      (_ "(apply (get x run))")))
+    (source (text/format imports (prelude) "(fn other [] i32/T 5)\n"
+      (if project (text/format "(struct Pair [(left " type ") (right " type ")])\n") "")
+      (if (= kind 0) (text/format "(struct Item [(run " type ")])\n") "")
+      "(fn invoke [(x " output ")] i32/T " body ")\n"
+      "(fn root [(flag i32/T)] i32/T :effects []\n"
+      "  (let choose (lambda " params " " wrap ")\n"
+      "    (+ " (if reverse repeated mixed) " " (if reverse mixed repeated) ")))"))
+    (branch (if first 1 0))
+    (reached (new Run branch (if host 1 0) (if host 10 8)))
+    (skipped (new Run (- 1 branch) 0 6))]
+    (predict source (if first (array/literal _ skipped reached) (array/literal _ reached skipped))
+      branch :route (variant _ Invoke))))
+
+; Checks a repeated callback beside a choice of two callbacks in both visit orders.
+(fn duplicate-targets [] (array/T Case) (array/init 96 duplicate-target))
+
 (fn/private record-result [(i i32/T)] Case
   (let/* [
     (native (bit i 7))
