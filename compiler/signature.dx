@@ -35,14 +35,15 @@
 
 ; Preserves a resolved type for later checks.
 ; Combines its origin and display spelling with the resolved head and arguments.
+; On a callback, null leaves host access unbounded and an empty row forbids host calls.
 ; A native callback or continuation can carry its declaring definition in native-id.
 (struct Type [(source source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))
-  (permissions (option/T Effects)) (native-id (Nullable symbol/Definition))])
+  (permissions (Nullable Effects)) (native-id (Nullable symbol/Definition))])
 
 ; Constructs a type without a callback requirement.
 ; A checked callback can add a bound without changing its Wasm representation.
 (fn make [(file source/Source) (token reader/Form) (name text/T) (head Head) (args (array/T Type))] Type
-  (new Type file token name head args (variant _ None) (ref/null symbol/Definition)))
+  (new Type file token name head args (ref/null Effects) (ref/null symbol/Definition)))
 
 ; Binds a trait member to a type in the surrounding declaration.
 ; Keeps its name and resolved type together.
@@ -1088,30 +1089,30 @@
 (fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
   (make-type ctx token name items))
 
-; Reads one result arm's callback contract beneath its standard options.
+; Reads one result arm's callback bound through standard options or returns null when absent.
 ; A nested result has its own case identities and cannot supply a single permission list.
-(fn payload-permissions [(type Type)] (option/T Effects)
+(fn payload-permissions [(type Type)] (Nullable Effects)
   (match type
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (payload-permissions item))
     (_ (get type permissions))))
 
-; Reads a representative bound for a checked boundary.
+; Returns a representative bound for a checked boundary or null when unbounded.
 ; For two fixed result callbacks, check the permissions on each payload separately.
-(fn permissions [(type Type)] (option/T Effects)
+(fn permissions [(type Type)] (Nullable Effects)
   (match type
     ({head (Builtin) name "Nullable" args (:array item)} (get item permissions))
     ({head (Named {owner "std/option" token {value (Symbol "T")}}) args (:array item)}
       (permissions item))
     ({head (Named {owner "std/result" token {value (Symbol "T")}}) args (:array ok err)}
       (match (payload-permissions ok)
-        ((None) (payload-permissions err))
+        (null (payload-permissions err))
         ((:as _ bound) bound)))
     (_ (get type permissions))))
 
 ; Recognizes a callback guarantee retained on a checked annotation.
 (fn bounded [(type Type)] bool/T
-  (match (permissions type) ((Some _) true) (_ false)))
+  (! (ref/is-null (permissions type))))
 
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
 (fn receiver [(type Type)] bool/T
@@ -1150,10 +1151,10 @@
 
 (fn/private accepts-single-bound [(required Type) (offered Type)] bool/T
   (match (permissions required)
-    ((None) true)
-    ((Some (:as {imports allowed slots required-slots} wanted))
+    (null true)
+    ((non-null (:as {imports allowed slots required-slots} wanted))
       (match (permissions offered)
-        ((Some (:as {imports actual slots offered-slots calls (:array)} given)) :when (array/all offered-slots (lambda [slot]
+        ((non-null (:as {imports actual slots offered-slots calls (:array)} given)) :when (array/all offered-slots (lambda [slot]
           (let tag (row-case wanted slot)
             (and (array/any required-slots (lambda [allowed] (= slot allowed)))
               (or (text/= tag "") (text/= tag (row-case given slot)))))))
@@ -1196,8 +1197,8 @@
 
 (fn/private suffix [(type Type) (display (option/T (-> symbol/Definition text/T)) :default (variant _ None))] text/T
   (match (get type permissions)
-    ((None) ")")
-    ((Some {:imports :slots :calls :projections})
+    (null ")")
+    ((non-null {:imports :slots :calls :projections})
       (let names (array/map imports (lambda [item]
         (match display
           ((Some show) (apply show item))

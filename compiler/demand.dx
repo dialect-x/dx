@@ -330,7 +330,7 @@
 ; Recognizes an argument whose helper can invoke its callback under a checked row.
 (fn row-argument [(arg body/Argument)] bool/T
   (match (get arg contract)
-    ((Some {type {permissions (Some {slots slots})}}) (> (array/length slots) 0))
+    ((Some {type {permissions (non-null {slots slots})}}) (> (array/length slots) 0))
     (_ false)))
 
 ; Defers a forwarder only when a named callee can supply its actual receivers.

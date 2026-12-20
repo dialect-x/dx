@@ -319,7 +319,7 @@
 ; Every checked write enforces this declaration, including writes through mutable aliases.
 (fn/private stored-permission [(scope Scope) (type signature/Type)] Known
   (match (signature/permissions type)
-    ((Some allowed) (permitted-value (get scope context) type allowed (list/empty)))
+    ((non-null allowed) (permitted-value (get scope context) type allowed (list/empty)))
     (_ (trap))))
 
 ; A case declaration supplies the bound even when the enclosing enum came from a parameter.
@@ -429,14 +429,14 @@
     ((Some {success success failure failure})
       (let error (signature/payload-permissions failure)
         (match (signature/payload-permissions success)
-          ((Some ok) (match error
-            ((Some err) (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
+          ((non-null ok) (match error
+            ((non-null err) (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
             (_ (array/literal Contract (new Contract "Ok" ok)))))
           (_ (match error
-            ((Some err) (array/literal Contract (new Contract "Err" err)))
+            ((non-null err) (array/literal Contract (new Contract "Err" err)))
             (_ (array/literal Contract)))))))
     (_ (match (signature/permissions type)
-      ((Some bound) (array/literal Contract (new Contract "" bound)))
+      ((non-null bound) (array/literal Contract (new Contract "" bound)))
       (_ (array/literal Contract))))))
 
 ; Preserve the tag when a bounded result flows into a match or another early return.
@@ -446,8 +446,8 @@
     ((Some {success success failure failure})
       (match (result-input ctx type (lambda [name]
         (match (signature/payload-permissions (if (text/= name "Ok") success failure))
-          ((Some (:as {calls (:array)} grant)) (permitted-targets grant))
-          ((Some grant) (result-targets grant args))
+          ((non-null (:as {calls (:array)} grant)) (permitted-targets grant))
+          ((non-null grant) (result-targets grant args))
           (_ (variant Known Direct (single (variant _ Unknown)))))))
         ((Ok value) value)
         (_ (variant _ Direct (single (variant _ Unknown))))))
@@ -467,11 +467,11 @@
       (array/for-each parameters (lambda [param]
         (let token (get param token)
           (match (signature/permissions (get param type))
-            ((Some (:as {imports (:array) slots (:array) calls (:array)} bound))
+            ((non-null (:as {imports (:array) slots (:array) calls (:array)} bound))
               :when (text/= (function/open-case (get param type)) "")
               (bind scope token (permitted-value ctx (get param type) bound (list/empty))))
             ; A concrete caller can supply a narrower target than the abstract allowance.
-            ((Some allowed) :when (match (lookup scope token) ((None) true) (_ false))
+            ((non-null allowed) :when (match (lookup scope token) ((None) true) (_ false))
               (bind scope token (permitted-value ctx (get param type) allowed (list/empty))))
             (_ ())))))
       scope)))
@@ -672,7 +672,7 @@
     ((Some (:as {checked {signature sig body (Some expr)}} view))
       :when (match (factory-body view) ((Some _) true) (_ false))
       (match (signature/permissions (get sig result))
-        ((Some allowed)
+        ((non-null allowed)
           :when (array/all (contracts-of (get sig result)) (lambda [entry] (= (array/length (get (get entry permissions) calls)) 0)))
           (resume-value bindings scope stack (variant _ Some (permitted-value (get sig body-context) (get sig result) allowed (list/empty)))))
         ; A closed dispatcher has one environment per specialization regardless of the discarded inputs.
@@ -881,7 +881,7 @@
     (let/* [
       (sig (get call sig))
       (_ (match (signature/permissions (get sig result))
-        ((Some bound)
+        ((non-null bound)
           (let value (permitted-value (get sig body-context) (get sig result) bound args)
             (return (resume-value bindings scope stack (variant _ Some value)))))
         (_ ())))
@@ -2127,7 +2127,7 @@
     ((Some (Direct items)) :when (demand/row-argument arg)
       (let results (list/map items returned-target)
         (match (get arg contract)
-          ((Some {type {permissions (Some bound)}})
+          ((Some {type {permissions (non-null bound)}})
             :when (and (list/any results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _)) true) (_ false))))
               (list/all results (lambda [item] (match item ((:or (Predicate _) (Produced _) (Matched _) (Named _ _)) true) (_ false)))))
             ; A helper can itself escape, so preserve the row for subsequent invocations.
@@ -2149,7 +2149,7 @@
         ((Some (Direct items)) (list/any items delayed-helper))
         (_ false)))))
     (match (get arg contract)
-      ((Some {type {permissions (Some bound)}})
+      ((Some {type {permissions (non-null bound)}})
         (add-callback out (get arg slot) (variant _ Some (permitted-targets bound))))
       (_ (trap)))
     (add-callback out (get arg slot) value)))
@@ -3290,7 +3290,7 @@
   (result-input ctx type (lambda [name]
     (if (text/= name tag) allowed
       (match (signature/permissions type)
-        ((Some fixed) :when (text/= tag (function/open-case type)) (permitted-targets fixed))
+        ((non-null fixed) :when (text/= tag (function/open-case type)) (permitted-targets fixed))
         (_ (variant Known Direct (single (variant _ Unknown)))))))))
 
 ; Complementary grants cover the whole slot while overlapping grants are duplicates.
@@ -4020,7 +4020,7 @@
     ((Some {success success failure failure})
       (let plain (lambda [(type signature/Type)] bool/T
         (match (signature/ordinary-reference type)
-          ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+          ({head (Builtin) name (:or "->" "FnRef") permissions null} true)
           (_ false)))
         (and (plain success) (plain failure))))
     (_ false)))
@@ -4051,7 +4051,7 @@
   (match (get checked body)
     ((Some expr) :when (or split (optional-arm output) (record-choices output expr)
       (match (signature/ordinary-reference output)
-        ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+        ({head (Builtin) name (:or "->" "FnRef") permissions null} true)
         (_ false)))
       (let/* [
         (fallback (and (propagation/error-callback (get (get checked signature) result))
@@ -4069,7 +4069,7 @@
 ; Exclude outer reads so recursion cannot wrap a previous argument in a fresh closure.
 (fn/private dispatcher [(checked body/Function) (output signature/Type)] bool/T
   (match output
-    ({head (Builtin) name "->" permissions (None)}
+    ({head (Builtin) name "->" permissions null}
       (match (get checked body)
         ((Some {op (Lambda params body)})
           (match (forwarding-op body)
@@ -4438,7 +4438,7 @@
       types (array/literal _)))
     (call (try/result (infer index cache owner root resolve true actual)))
     (result (match (signature/ordinary-reference (get view output))
-      ({head (Builtin) name (:or "->" "FnRef") permissions (None)}
+      ({head (Builtin) name (:or "->" "FnRef") permissions null}
         (try/result (infer index cache owner root resolve true actual
           :invocation (result-callback-case (get (get (get view checked) signature) result)))))
       (_ (variant _ None))))
@@ -4575,7 +4575,7 @@
             ({presence (Required) :type}
               (let input (specialize bindings type)
                 (match (signature/ordinary-reference input)
-                  ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
+                  ({head (Builtin) name (:or "->" "FnRef") permissions null :args}
                     (and (callback-parameter type)
                       (function/callback-data args (lambda [arg] (function/row-data (get sig body-context) arg)))))
                   (_ (function/row-data (get sig body-context) input)))))
@@ -4746,7 +4746,7 @@
         (if (and (! granted) (text/= tag ""))
           ; Invoking a fixed callback still requires the helper to cover its imports.
           (match (get type permissions)
-            ((Some (:as {slots (:array)} fixed)) (variant _ Ok (vector/push inputs (new Callback slot (permitted-targets fixed)))))
+            ((non-null (:as {slots (:array)} fixed)) (variant _ Ok (vector/push inputs (new Callback slot (permitted-targets fixed)))))
             (_ (variant _ Ok ())))
           (let/* [
             (target (variant Known Direct (single (if granted (variant _ Closure) (variant _ Unknown)))))

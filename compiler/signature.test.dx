@@ -47,6 +47,18 @@
         (signature/same x y) (! (signature/same x z))))
     (_ false)))
 
+(test "an empty callback bound is distinct from a missing bound and preserves each annotation"
+  (match (check (text/format
+    "(fn f [(plain (-> i32/T)) (first (-> i32/T :effects [])) "
+    "(second (-> i32/T :effects [])) (wrapped (Nullable (-> i32/T :effects [])))] unit/T ())"))
+    ((Ok {parameters (:array {type plain} {type first} {type second} {type wrapped})})
+      (and (! (signature/bounded plain)) (signature/bounded first) (signature/bounded wrapped)
+        (signature/same plain first) (! (signature/accepts-bound first plain))
+        (signature/accepts-bound plain first) (signature/accepts-bound first second)
+        (ref/same (signature/permissions first) (signature/payload-permissions first))
+        (! (ref/same (signature/permissions first) (signature/permissions second)))))
+    (_ false)))
+
 (test "aliases substitute in their definition scope without capturing a caller type parameter"
   (match (check "(namespace p/q :as m (struct T []) (type/alias (F A) (-> T A))) (fn (f T) [(x (m/F T))] (m/F T) x)")
     ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))

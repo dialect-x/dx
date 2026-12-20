@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the allocation cost of a missing callback effect bound.
-Keep an unannotated callback distinct from one explicitly restricted to no host calls.
+Use a known boolean argument to select the error callback returned by a guarded match.
+Keep earlier calls and exits in the guard and check each invocation independently.
 
 ## Bootstrap details
+
+The [contract checker](docs/spec/contracts.md) stores a callback’s effect bound directly on its type.
+A missing bound leaves the callback unrestricted and an explicit `:effects []` forbids host calls.
 
 [Array shrinking](docs/spec/parsing.md#property-shrinking) copies the two retained ranges around a deletion.
 The [candidate tests](tests/shrink.test.dx) check the original search order, independent slots and shared elements.
@@ -48,9 +51,6 @@ Aliases preserve its identity and anonymous signatures still compare their param
 The [reader](docs/spec/reader.md) can share repeated symbol values when loading dependencies or opening a document for editing.
 Each occurrence retains its own form and source position.
 The compiler discards the lookup table before saving the snapshot.
-
-A [saved option](docs/spec/result-case-rows.md) keeps its known cases through `let`, `let/*` and `do` before a final match.
-The checker still includes calls and error callbacks from the [earlier steps](verify/error-handling.md#raised-and-forwarded-errors).
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

@@ -2,7 +2,10 @@
 
 [Specification](../../spec.md) · [Typed effects](index.md#typed-effects) · [Glossary](../glossary.md)
 
-Named functions now accept required host-independent callback parameters.
+An unannotated callback places no upper bound on its host calls.
+A parameter with `:effects []` requires a callback that can run without host calls.
+The [signature checker](../../compiler/signature.dx) stores a null reference for a missing bound and a distinct permission record for each explicit annotation.
+The two types have the same Wasm representation, so the checker must enforce the requirement before emission.
 The [contracts model](../../verify/bounds.md#contracts-aliases-and-higher-order-calls) checks admission even when a callee ignores its argument.
 A captured lambda is checked once per binding environment in each proof.
 The [editor checks](../../tests/check-session.mjs) exercise a chain of 2,000 closures with two uses of each predecessor.

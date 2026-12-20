@@ -3,6 +3,9 @@
 [Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
 
 Use `signature/permissions` to read a parameter or result bound and keep the annotation on the callback itself for rendering.
+A null result leaves the callback unbounded.
+An explicit `:effects []` supplies a bound even when all its arrays are empty.
+Use the [signature tests](../../../../../compiler/signature.test.dx) to check both directions of acceptance and the identity of repeated annotations.
 Run `node verify/effect.mjs --model optionalBounds --mutate` to cover direct payloads, explicit options and absent defaults.
 Validate the resolved presence on declarations and aliases because omitted arguments bypass the proof for supplied values.
 Keep the selected callback requirement on `body/Argument` because aliases of one declaration can restrict different slots.

@@ -162,7 +162,7 @@
 
 (fn/private direct [(type signature/Type)] bool/T
   (match (signature/underlying type)
-    ({head (Builtin) name "->" permissions (None)} true)
+    ({head (Builtin) name "->" permissions null} true)
     (_ false)))
 
 ; Keep the outer wrapper visible when marking an inferred callback slot.
@@ -173,13 +173,13 @@
     (_ (default/row-leaf type))))
 
 (fn/private with-row [(type signature/Type) (row signature/Effects)] signature/Type
-  (let marked (with (signature/underlying (row-type type)) {permissions (variant _ Some row)})
+  (let marked (with (signature/underlying (row-type type)) {permissions (ref/nullable row)})
     (match (default/row-payload type)
       ((Some _) (default/with-row-leaf type (with-row (default/row-leaf type) row)))
       (_ (match (propagation/parts type)
         ((Some {type base success success failure failure})
           (with base {args (if (propagation/callback-pair type)
-            (array/literal _ (with (signature/underlying success) {permissions (variant _ Some row)}) marked)
+            (array/literal _ (with (signature/underlying success) {permissions (ref/nullable row)}) marked)
             (if (propagation/error-callback type)
               (array/literal _ success marked)
               (array/literal _ marked failure)))}))
@@ -247,7 +247,7 @@
   (let/* [
     (candidate (lambda [(input signature/Type)] bool/T
       (match (signature/ordinary-reference input)
-        ({head (Builtin) name (:or "->" "FnRef") permissions (None)} true)
+        ({head (Builtin) name (:or "->" "FnRef") permissions null} true)
         (_ false))))
     (factory (or (signature/bounded result) (callback result)))
     (row-input (lambda [(input signature/Type)] bool/T

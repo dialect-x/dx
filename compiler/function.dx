@@ -167,7 +167,7 @@
     (leaf (default/row-leaf type))
     (safe (lambda [(input signature/Type)] bool/T
       (match (signature/ordinary-reference input)
-        ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args} (callback-data args accept))
+        ({head (Builtin) name (:or "->" "FnRef") permissions null :args} (callback-data args accept))
         (_ false))))]
     (match (propagation/parts leaf)
       ((Some {success success failure failure}) :when (propagation/callback-pair leaf)
@@ -190,7 +190,7 @@
   (match (signature/underlying type)
     ({head (Builtin) name "immutable-array/T" args (:array element)}
       (match (signature/ordinary-reference element)
-        ({head (Builtin) name (:or "->" "FnRef") permissions (None) :args}
+        ({head (Builtin) name (:or "->" "FnRef") permissions null :args}
           (match accept ((Some check) (callback-data args check)) (_ true)))
         (_ false)))
     (_ false)))
@@ -221,7 +221,7 @@
         (or (helper-callback ctx arg accept)
           (if arrays (array-input arg :accept accept)
             (match arg
-              ({head (Builtin) name (:or "->" "FnRef") permissions (Some {slots (:array)}) :args}
+              ({head (Builtin) name (:or "->" "FnRef") permissions (non-null {slots (:array)}) :args}
                 (callback-data args accept))
               (_ false)))))
         (and (> (array/length args) 1)
@@ -270,7 +270,7 @@
             (if (>= slot (- (array/length args) 1))
               (raise (signature/error ctx entry (text/format "callback row position " slot " is outside the helper inputs"))) ())
             (match (get (array/get args slot) permissions)
-              ((Some _) (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")))
+              ((non-null _) (raise (signature/error ctx entry "a fixed callback cannot supply a callback row")))
               (_ ()))
             (if (helper-callback ctx (array/get args slot) accept) ()
               (raise (signature/error ctx entry (text/format "callback row position " slot " is not a callback"))))
@@ -334,8 +334,8 @@
   (match (propagation/parts (default/row-leaf type))
     ((Some {type leaf success success failure failure}) :when (propagation/callback-pair leaf)
       (match (get success permissions)
-        ((Some _) :when (! (signature/bounded failure)) "Err")
-        ((None) :when (signature/bounded failure) "Ok")
+        ((non-null _) :when (! (signature/bounded failure)) "Err")
+        (null :when (signature/bounded failure) "Ok")
         (_ "")))
     (_ "")))
 
@@ -416,7 +416,7 @@
       ({head (Builtin) name "immutable-array/T" args (:array item)} (signature/ordinary-reference item))
       (_ (raise (signature/error ctx entry "expected an immutable array of callbacks")))))
     (_ (match item
-      ({head (Builtin) name (:or "->" "FnRef") permissions (None)} ())
+      ({head (Builtin) name (:or "->" "FnRef") permissions null} ())
       (_ (raise (signature/error ctx entry "expected an immutable array of unbounded callbacks")))))
     (_ (try/result (call-case ctx item entry "element")))]
     (variant _ Ok (new signature/Dependency (new signature/RowBinding slot "") entry
@@ -517,7 +517,7 @@
                   (_ (array/literal signature/Dependency))))
                 (fixed (array/filter entries (lambda [entry] (! (apply dependency entry)))))
                 (allowed (try/result (permissions index ctx fixed)))]
-                (variant _ Ok (with type {token written permissions (variant _ Some (new signature/Effects allowed slots calls (array/of-vector projections)))}))))
+                (variant _ Ok (with type {token written permissions (ref/nullable (new signature/Effects allowed slots calls (array/of-vector projections)))}))))
             (_ (raise (signature/error ctx (array/get parts (+ end 1)) "expected a list of host functions for callback effects")))))
         (_ (trap))))))
 
@@ -657,8 +657,8 @@
       (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
       (try/result (outer-alias ctx site holes)))
       (match (if options (signature/payload-permissions type) (get type permissions))
-        ((None) :when (! (signature/bounded type)) (variant _ Ok type))
-        ((Some {slots (:array)}) (variant _ Ok type))
+        (null :when (! (signature/bounded type)) (variant _ Ok type))
+        ((non-null {slots (:array)}) (variant _ Ok type))
         (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))))
 
 ; A checked boundary can enforce each result case beneath consecutive standard options.
@@ -686,9 +686,9 @@
         (try/result (checked-alias ctx child holes parameters :mixed mixed)))
         (do
           (match (signature/permissions payload)
-            ((Some {slots (:array) :calls})
+            ((non-null {slots (:array) :calls})
               :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
-            ((Some _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
+            ((non-null _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
             (_ ()))
           (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
@@ -704,7 +704,7 @@
       (if (signature/written-bound written) (contract-type index ctx written)
         (let type (try/result (checked-alias ctx written))
           (match (signature/permissions type)
-            ((Some {slots (:array _ :rest)})
+            ((non-null {slots (:array _ :rest)})
               (raise (signature/error ctx written "a helper row contract requires a checked parameter")))
             (_ (variant _ Ok type))))))))
 
@@ -772,7 +772,7 @@
     ; A named receiver keeps the permissions resolved in its declaration namespace.
     ; Plain arrows keep the ordinary value-binding checks and their source locations.
     (types (match (parameter-type index ctx written)
-      ((Ok (:as {head (Builtin) name "->" permissions (None) :args} type))
+      ((Ok (:as {head (Builtin) name "->" permissions null :args} type))
         :when (or (signature/receiver type) (array/any params (lambda [param] (signature/receiver (get param type))))) args)
       (_ (return (variant _ Ok (variant _ None))))))
     (count (array/length params))
@@ -1079,7 +1079,7 @@
       ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]
     (match (signature/permissions type)
-      ((Some {slots (:array _ :rest)})
+      ((non-null {slots (:array _ :rest)})
         (raise (signature/error ctx written "a helper row contract requires a checked parameter")))
       (_ (variant _ Ok (new signature/Constructor type variables))))))
 
