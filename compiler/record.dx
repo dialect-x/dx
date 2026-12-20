@@ -587,8 +587,11 @@
               (_ (try/result (check-options item forms 3 false)))
               (child (try/result (signature/member-context ctx item head (get type args) (text/= tag "struct"))))
               (declaration (try/result (signature/declaration-context ctx item head (text/= tag "struct"))))
+              (count (- (array/length items) 1))
+              (_ (if (> count 10000)
+                (raise (signature/problem (get item source) (array/get items 10001) "record exceeds 10000 fields")) ()))
               (seen ((set/create text/T)))
-              (slots (try/result (array/try-init (- (array/length items) 1)
+              (slots (try/result (array/try-init count
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only)))))]
               (do
                 (try/result (check-layout ctx item type slots data-only bases))

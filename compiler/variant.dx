@@ -36,6 +36,9 @@
       (if (set/insert seen name)
         (let/* [
           (count (- (array/length items) 1))
+          ; Each case stores its tag in the first of the 10,000 WasmGC fields.
+          (_ (if (> count 9999)
+            (raise (signature/problem (get item source) (array/get items 10000) "enum case exceeds 9999 payload fields")) ()))
           (payload (try/result (array/try-init count (lambda [i]
             (let written (array/get items (+ i 1))
               (if data-only (signature/annotation ctx written) (function/storage-type ctx written)))))))

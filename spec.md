@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reject records wider than 10,000 fields during type checking.
-Report the first excess field before constructing a WasmGC struct or importing a matching JSON row.
+Map nonempty arrays of uniform JSON objects to typed immutable rows.
+Use field names across reordered rows and report missing, duplicate, extra or incompatible fields in the original JSON.
 
 ## Bootstrap details
+
+[Record declarations](docs/spec/record-types.md) report the first field beyond the 10,000-field WasmGC limit.
+[Enum cases](docs/spec/enums.md) reserve one field for the tag and allow up to 9,999 payload fields.
 
 [JSON readers](std/json.dx) can locate the fields of object rows with `:locate-rows true`.
 [Range checks](tests/json-decode.test.dx) cover both root kinds, duplicate keys, escaped spellings and nested field values.
@@ -46,9 +49,6 @@ The [provider support matrix](host/README.md#provider-support-matrix) is generat
 
 The [function checker](compiler/function.dx) now reuses a successful type result when no checked alias needs expansion.
 [Alias checks](compiler/signature.test.dx) preserve the source token, parameter contracts and receiver diagnostics.
-
-[Component checks](tests/component.mjs) reject a compatible patch version substituted for a retained WIT interface.
-The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.dx) before replacing either artifact.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

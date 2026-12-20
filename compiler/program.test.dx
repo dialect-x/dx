@@ -45,6 +45,23 @@
     "(fn compute [] i32/T (let point (new Item 17 25) "
     "  (+ (api/start (get point data)) (api/data (get point start)))))") "")))
 
+(test "records accept 10000 fields and report the first excess field at its declaration"
+  (let fields (text/join (array/init 10000 (lambda [i] (text/format "(f" i " i32/T)"))) "")
+    (and
+      (result/is-ok (check (text/format "(struct Row [" fields "])") ""))
+      (array/all (array/literal _ "struct Row" "struct/private (Row A)" "struct/opaque Row") (lambda [head]
+        (match (check "(import dep)" (text/format "(" head " [" fields "\n(overflow i32/T)(last bool/T)])"))
+          ((Err problem) (text/= (signature/format-error problem) "dep.dx:2:1: record exceeds 10000 fields"))
+          (_ false)))))))
+
+(test "enum payloads leave one WasmGC field for the case tag"
+  (let payload (text/join (array/repeat " i32/T" 9999) "")
+    (and
+      (result/is-ok (check (text/format "(enum Wide (Empty) (Full" payload "))") ""))
+      (match (check "(import dep)" (text/format "(enum Wide (Empty) (Full" payload "\n  i32/T bool/T))"))
+        ((Err problem) (text/= (signature/format-error problem) "dep.dx:2:3: enum case exceeds 9999 payload fields"))
+        (_ false)))))
+
 (test "private traits and private receivers can use private implementation prerequisites"
   (let accepts (lambda [(bound text/T) (trait text/T) (receiver text/T)]
     (result/is-ok (check (text/format

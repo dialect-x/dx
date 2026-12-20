@@ -2,6 +2,9 @@
 
 [Specification](../../spec.md) · [Wasm types and recovery](index.md#wasm-types-and-recovery) · [Glossary](../glossary.md)
 
+A record can declare up to 10,000 fields, including inherited fields.
+The checker reports the first excess field at its declaration.
+
 Use `(struct Row [(value i32/T)] :wasm/open)` for a non-final WasmGC record root.
 Ordinary records remain final.
 A record can declare `:wasm/parent Base` after its complete field list.

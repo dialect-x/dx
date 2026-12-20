@@ -24,6 +24,7 @@ Each construction still allocates a fresh reference with an immutable tag.
 Imported types retain their owner, name, type arguments and case count in the recursion group.
 Rebuild both sides of a Wasm interface that passes these types when upgrading from the previous layout.
 Enums with payloads retain their separate case subtypes.
+Each case can carry up to 9,999 payload fields because the tag occupies the first of the 10,000 [WasmGC struct fields](record-types.md).
 
 [Derived enumeration](../../bench/enums.md#derived-enumeration) uses an array literal for up to eight cases and a counted loop for larger enums.
 Every call creates a fresh array with one fresh value per case in declaration order.
