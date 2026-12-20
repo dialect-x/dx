@@ -4,7 +4,6 @@
 (import std/f32)
 (import std/f64)
 (import std/json)
-(import std/list)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -507,32 +506,43 @@
 (fn read-filtered [(source text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
   (variant _ Ok (get (try/result (parse source (variant _ Filter keep))) written)))
 
-; A balanced source with complete tokens is valid if every keyword could be a field shorthand.
-; Leave ambiguous keywords and the first error location to the ordinary reader.
-(fn/private balanced [(s text/T) (at i32/T) (stack (list/T i32/T))] bool/T
-  (if (= at (text/code-unit-length s))
-    (match stack ((Empty) true) (_ false))
+; The stack stores one expected closer per level and reuses each slot for later siblings.
+; Leave ambiguous keywords inside braces and the first error location to the ordinary reader.
+(fn/private balanced [(s text/T) (at i32/T) (stack byte-array/T) (depth i32/T)] bool/T
+  (if (= at (text/code-unit-length s)) (= depth 0)
     (let c (text/code-unit-at s at)
       (match c
-        (59 (balanced s (comment-end s (+ at 1)) stack))
+        (59 (balanced s (comment-end s (+ at 1)) stack depth))
+        ((:or 32 10) (balanced s (after-indent s (+ at 1)) stack depth))
         (34 (match (json/try-read-string-at s at)
-          ((Ok [_ end]) (balanced s end stack))
+          ((Ok [_ end]) (balanced s end stack depth))
           (_ false)))
-        ((:or 40 91 123) (balanced s (+ at 1) (list/prepend (closer c) stack)))
+        ((:or 40 91 123)
+          ; All three closers fit in one byte and every opener takes a source unit.
+          (let next (if (< depth (byte-array/length stack)) stack
+            (let/* [
+              (limit (text/code-unit-length s))
+              (capacity (if (> depth (- limit depth)) limit (* depth 2)))
+              (out (byte-array/repeat 0 capacity))]
+              (do (byte-array/copy out 0 stack 0 depth) out)))
+            (do
+              (byte-array/set next depth (closer c))
+              (balanced s (+ at 1) next (+ depth 1)))))
         ((:or 41 93 125)
-          (match stack
-            ((Link close rest) :when (= c close) (balanced s (+ at 1) rest))
-            (_ false)))
-        (_ (if (separator c) (balanced s (+ at 1) stack)
-          (let end (atom-limit s at true)
+          (and (> depth 0) (= c (byte-array/get stack (- depth 1))) (balanced s (+ at 1) stack (- depth 1))))
+        (_ (if (separator c) (balanced s (+ at 1) stack depth)
+          (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
             (and (> end at)
               (or (!= c 58)
-                (and (> end (+ at 1)) (symbol-name (text/slice-code-units s (+ at 1) end))))
-              (balanced s end stack)))))))))
+                ; Only a keyword directly inside braces can become field shorthand.
+                (and (> end (+ at 1))
+                  (or (= depth 0) (!= (byte-array/get stack (- depth 1)) 125)
+                    (symbol-name (text/slice-code-units s (+ at 1) end)))))
+              (balanced s end stack depth)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)
-  (if (balanced source (source-start source) (list/empty))
+  (if (balanced source (source-start source) (byte-array/repeat 0 32) 0)
     (variant _ Ok ())
     (do
       (try/result (read-filtered source (lambda [_] false)))

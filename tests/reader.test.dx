@@ -136,6 +136,27 @@
       (match (skip "new x y z {:true}") ((Ok (:array)) true) (_ false))
       (match (skip "|> x y z (with {:true})") ((Err (InvalidKeyword 16)) true) (_ false)))))
 
+(test "validation grows a mixed stack and reuses it after returning to the outer brace"
+  (iter/all (iter/range 1 46) (lambda [n]
+    (let/* [
+      (open (text/join (array/repeat "([{" n) ""))
+      (close (text/join (array/repeat "}])" n) ""))
+      (item (text/format open "\n    :name [::name :9] \"}]\"    " close))
+      (prefix (text/format "(new T {one " item " two " item " "))]
+      (and
+        (result/is-ok (reader/try-validate (text/format prefix ":three})")))
+        (match (reader/try-validate (text/format prefix ":true})"))
+          ((Err (InvalidKeyword at)) (= at (text/code-unit-length prefix)))
+          (_ false))
+        (match (reader/try-validate (text/format prefix "])"))
+          ((Err (UnexpectedClose at 93)) (= at (text/code-unit-length prefix)))
+          (_ false)))))))
+
+(test "a keyword still needs a name outside field shorthand"
+  (and
+    (match (reader/try-validate "[:true :null :1 ::x :]") ((Err (InvalidKeyword 20)) true) (_ false))
+    (match (reader/try-validate "    : ; later\n  )") ((Err (InvalidKeyword 4)) true) (_ false))))
+
 (test "validation distinguishes ordinary keywords from invalid field shorthands"
   (and
     (match (reader/try-validate "(new T {:x :y}) {:true :9} ::alias") ((Ok _) true) (_ false))

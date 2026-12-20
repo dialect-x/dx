@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of validating files that cannot match a structural query.
-Preserve the ordinary reader’s first error and cover deep nesting and field shorthand.
+Reduce repeated work when specializing rows in the pattern coverage checker.
+Preserve the first uncovered case and the handling of empty choices.
 
 ## Bootstrap details
+
+The [reader](std/reader.dx) reuses delimiter storage when [structural queries](docs/spec/selector.md) skip files.
+[Reader tests](tests/reader.test.dx) cover mixed nesting, shorthand fields and the first invalid token.
 
 The launcher loads [command summaries and usage](tools/command-help.sh) only for command help and launcher usage errors.
 The [help checks](tests/help.mjs) exercise these paths with Node disabled and keep library lookups separate.
@@ -46,9 +49,6 @@ The [selector](docs/spec/selector.md) still checks syntax, replacement validity 
 
 The [expression checker](.claude/skills/dx-compiler/references/lookup/inference.md) passes a nullable inference context when a generic argument can supply a partial type.
 [Callback tests](compiler/body.test.dx) check delayed arguments before and after a sibling fixes the result type.
-
-[Position queries](.claude/skills/dx-compiler/references/lookup/positions.md) match a cursor array or return null without wrapping the result.
-[Compiler tests](compiler/symbol.test.dx) check duplicate positions, half-open source ranges and report replay.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

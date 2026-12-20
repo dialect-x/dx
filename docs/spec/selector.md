@@ -50,6 +50,9 @@ After a failed read, the [launcher](../../dx) uses the [last published root and 
 The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer lists containing files, lists containing stdin, explicit compilers and profiled searches.
 
 [Resident queries](../../tools/select.mjs) retain the validated text of skipped files up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
+[`reader/try-validate`](../../std/reader.dx) tracks expected closing delimiters in a reusable byte array.
+A bare colon always needs a name, while only keywords directly inside braces can be field shorthand.
+The ordinary reader resolves ambiguous cases and supplies the first diagnostic.
 The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
 The [reader module](../../compiler/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
 The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
