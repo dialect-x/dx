@@ -199,6 +199,25 @@ function exactVersions() {
     })
     assert.deepEqual(imports.sort(), expected.map(v => 'dx:viewport@' + v))
   }
+  // With only the older interface in the world, encoding used to rewrite the newer core import.
+  const component = join(cwd, 'screen.component.wasm')
+  const before = readFileSync(component)
+  const path = join(cwd, 'screen.wit')
+  writeFileSync(path, readFileSync(path, 'utf8').replace('import ' + owner(newer) + ';', ''))
+  const flags = ['--target', 'sum']
+  for (const command of [['check'], ['build'], ['build', '--module'], ['deps'], ['deps', '--json']]) {
+    const result = spawnSync(dx, [...command, ...flags], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stdout, '')
+    assert.ok(result.stderr.includes('screen.dx:2:12: no exact WIT interface'), result.stderr)
+    assert.ok(result.stderr.includes(owner(newer) + '#width'), result.stderr)
+    assert.ok(result.stderr.includes(owner(older)), result.stderr)
+    assert.deepEqual(readFileSync(component), before)
+    assert.equal(existsSync(join(cwd, 'screen.core.wasm')), false)
+  }
+  execFileSync(dx, ['build', '--module', 'screen.dx'], {cwd})
+  const module = new WebAssembly.Module(readFileSync(join(cwd, 'screen.wasm')))
+  assert.deepEqual(WebAssembly.Module.imports(module).map(i => i.module), [owner(older), owner(newer)])
 }
 
 function targets() {

@@ -126,32 +126,48 @@
       :map-error (lambda [why] (text/format module "#" label ": " why))))]
     (variant _ Ok (vector/push out (new Function module label value)))))
 
-(fn/private visit [(graph Graph) (out (vector/T Function)) (entry json/Member)] (result/T unit/T text/T)
+(enum/private Collect (Interfaces (vector/T text/T)) (Functions (vector/T Function)))
+
+(fn/private visit [(graph Graph) (out Collect) (entry json/Member)] (result/T unit/T text/T)
   (match (get entry value)
-    ((Object (:array {key "function" value item})) (add graph out "$root" item))
+    ((Object (:array {key "function" value item}))
+      (match out
+        ((Interfaces _) (variant _ Ok ()))
+        ((Functions rows) (add graph rows "$root" item))))
     ((Object (:array {key "type"})) (variant _ Ok ()))
     ((Object (:array {key "interface" value ref}))
       (let/* [
         (item (try/result (lookup (get graph interfaces) (field ref "id"))))
         (module (try/result (module-name graph item (get entry key))))]
-        (match (field item "functions")
-          ((Object fields) (array/try-for-each fields (lambda [row] (add graph out module (get row value)))))
-          (_ (raise "expected WIT interface functions")))))
+        (match out
+          ((Interfaces names) (variant _ Ok (vector/push names module)))
+          ((Functions rows)
+            (match (field item "functions")
+              ((Object fields) (array/try-for-each fields (lambda [row] (add graph rows module (get row value)))))
+              (_ (raise "expected WIT interface functions")))))))
     (_ (raise "unsupported WIT import"))))
+
+(fn/private collect [(graph json/T) (out Collect)] (result/T unit/T text/T)
+  (let doc (try/result ((json/decode Graph) graph) :map-error text/of)
+    (match (get doc worlds)
+      ((:array world)
+        (match (field world "imports")
+          ((Object fields) (array/try-for-each fields (lambda [row] (visit doc out row))))
+          (_ (raise "expected WIT imports"))))
+      (_ (raise "expected one component world")))))
+
+; Lists the actual imported interface names without restricting the types they use.
+(fn interfaces [(graph json/T)] (result/T (array/T text/T) text/T)
+  (let out ((vector/create text/T))
+    (do
+      (try/result (collect graph (variant _ Interfaces out)))
+      (variant _ Ok (array/of-vector out)))))
 
 ; Reads function imports from the wasm-tools WIT JSON of one validated component.
 ; Follows named types through lists, variants and aliases and skips type-only imports.
 ; Rejects other required shapes or signatures exceeding 64 type levels or 65,536 UTF-16 code units.
 (fn imports [(graph json/T)] (result/T (array/T Function) text/T)
-  (let/* [
-    (doc (try/result ((json/decode Graph) graph) :map-error (lambda [error] (text/of error))))
-    (out ((vector/create Function)))]
-    (match (get doc worlds)
-      ((:array world)
-        (match (field world "imports")
-          ((Object fields)
-            (do
-              (try/result (array/try-for-each fields (lambda [row] (visit doc out row))))
-              (variant _ Ok (array/of-vector out))))
-          (_ (raise "expected WIT imports"))))
-      (_ (raise "expected one component world")))))
+  (let out ((vector/create Function))
+    (do
+      (try/result (collect graph (variant _ Functions out)))
+      (variant _ Ok (array/of-vector out)))))

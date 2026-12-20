@@ -41,6 +41,9 @@ Two declarations with the same module and field can have different retention fla
 The [component checks](../../tests/component.mjs) exercise this distinction across two library edges and an edit.
 Only retained declarations require runtime bindings.
 Component encoding preserves each version exactly, even when the world declares a newer compatible patch release.
+Before publishing, the launcher compares retained versioned imports with the interfaces in the final component.
+A compatible substitute in the world produces a diagnostic at the original declaration.
+This check does not restrict the WIT function types available to ordinary builds.
 The report does not authorize any host operation.
 Use [local host providers](providers.md) to compare the retained functions with a platform, ABI, runtime features and explicit grants.
 

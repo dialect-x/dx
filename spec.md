@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reject a retained versioned core import if component encoding substitutes a different patch version from the world.
-Cover check, build and dependency reports while keeping plain modules independent of WIT.
+Generate a host support matrix in dX from the local provider manifests.
+Reuse the resolver's validation and check the documented platform, ABI, feature and permission requirements against the files.
 
 ## Bootstrap details
+
+[Component checks](tests/component.mjs) reject a compatible patch version substituted for a retained WIT interface.
+The [launcher](tools/component.mjs) checks the final names with [dX](tools/wit.dx) before replacing either artifact.
 
 [Local provider plans](docs/spec/providers.md) check versioned component imports against a platform, ABI, features and proposed grants.
 [Resolver tests](tools/provider.test.dx) distinguish missing, incompatible, ambiguous, ungranted and unsupported bindings.
@@ -46,9 +49,6 @@ Cover check, build and dependency reports while keeping plain modules independen
 
 The [body checker](compiler/body.dx) locates the first argument that transfers control without allocating an option for each search.
 [Tests](compiler/body.test.dx) preserve evaluation order and later diagnostics for named arguments.
-
-[`dx deps --target NAME`](.claude/skills/dx/references/commands/dependencies.md#component-host-functions) checks the component and lists its host functions with source locations.
-The [emitter](compiler/emit.dx) marks the declarations retained by the core module, including imports from other libraries.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

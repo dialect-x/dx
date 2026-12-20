@@ -10,6 +10,20 @@
     "],\"packages\":[" packages "],\"types\":[" types "]}")
     (match (json/read source) ((Ok graph) (wit/imports graph)) (_ (trap)))))
 
+(test "interface identity checks accept function types outside provider resolution"
+  (let data (text/format
+    "{\"worlds\":[{\"imports\":{\"width\":{\"function\":{\"kind\":\"freestanding\",\"name\":\"width\",\"params\":[]}},\"interface-0\":{\"interface\":{\"id\":0}}}}],"
+    "\"interfaces\":[{\"name\":\"metrics\",\"package\":0,\"functions\":{\"read\":"
+    "{\"name\":\"read\",\"kind\":\"freestanding\",\"params\":[],\"result\":0}}}],"
+    "\"packages\":[{\"name\":\"dx:viewport@0.1.0\"}],\"types\":[{\"kind\":{\"record\":{\"fields\":[]}}}]}")
+    (match (json/read data)
+      ((Ok graph)
+        (match (wit/interfaces graph)
+          ((Ok (:array "dx:viewport/metrics@0.1.0"))
+            (match (wit/imports graph) ((Err _) true) (_ false)))
+          (_ false)))
+      (_ false))))
+
 (test "WIT module names keep the full package version and skip type-only imports"
   (match (read "\"interface-1\":{\"interface\":{\"id\":1}},\"pixel\":{\"type\":0}"
     :interfaces (text/format "{\"name\":\"extra\",\"package\":0,\"functions\":{\"unused\":{}}},"

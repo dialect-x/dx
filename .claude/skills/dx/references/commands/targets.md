@@ -89,6 +89,7 @@ The WIT path is relative to the manifest and may refer to a sibling directory wi
 
 Use lowercase identifiers with hyphen-separated words and an exact semantic version.
 When a world imports compatible versions of the same interface, each retained import keeps its declared version.
+If the world offers only a different version, update the WIT declaration or the dX import to agree exactly.
 Each word starts with a letter and may contain digits.
 Keep each package in regular `.wit` files in its own directory.
 For a world that includes another package, list every additional package directory inside `world` with `(depend (path "..."))`.

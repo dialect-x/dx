@@ -2,9 +2,11 @@
 (import wit)
 (import std/array)
 (import std/json)
+(import std/option)
 (import std/result)
 (import std/text)
 (import std/transfer)
+(import std/wit-id)
 
 (export "memory" (memory transfer/page)) ; Shares a fixed page with the launcher.
 (export "text-buffer" transfer/text-buffer) ; Allocates an input message.
@@ -12,8 +14,9 @@
 (export "units" transfer/unit-count) ; Measures a reply in UTF-16 code units.
 (export "copy-text" transfer/write-text) ; Copies one output page.
 
-(struct/private Declaration [(module text/T) (name text/T) (retained bool/T)] :derive [json/Decode])
-(struct/private Request [(target provider/Target) (files (array/T provider/File))
+(struct/private Declaration [(module text/T) (name text/T) (retained bool/T)
+  (path text/T) (line i32/T) (column i32/T)] :derive [json/Decode])
+(struct/private Request [(target (option/T provider/Target)) (files (array/T provider/File))
   (imports (array/T Declaration)) (graph json/T)] :derive [json/Decode])
 
 ; The component encoder can remap core names or absorb an imported resource operation.
@@ -26,12 +29,29 @@
       (variant _ Ok ())
       (raise (text/format "no exact WIT function for retained core import " (get item module) "#" (get item name)))))))
 
-(fn/private plan [(request text/T)] (result/T provider/Plan text/T)
+; A single compatible version in the selected world can silently replace a core import.
+; Check the actual interface identity even when no provider report was requested.
+(fn/private check-versions [(items (array/T Declaration)) (graph json/T)] (result/T unit/T text/T)
+  (let names (try/result (wit/interfaces graph))
+    (array/try-for-each items (lambda [(item Declaration)] (result/T unit/T text/T)
+      (let name (get item module)
+        (if (or (! (get item retained)) (option/is-none (wit-id/parse name))
+          (array/any names (lambda [actual] (text/= name actual))))
+          (variant _ Ok ())
+          (raise (text/format (get item path) ":" (get item line) ":" (get item column)
+            ": no exact WIT interface for retained core import " name "#" (get item name)
+            " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")"))))))))
+
+(fn/private plan [(request text/T)] (result/T (option/T provider/Plan) text/T)
   (let/* [
     (data (try/result ((json/read-as Request) request) :map-error text/of))
+    (_ (try/result (check-versions (get data imports) (get data graph))))
+    (target (match (get data target)
+      ((Some value) value)
+      ((None) (return (variant _ Ok (variant _ None))))))
     (functions (try/result (wit/imports (get data graph))))
     (_ (try/result (check-imports (get data imports) functions)))]
-    (provider/resolve (get data target) (get data files) functions)))
+    (result/map (provider/resolve target (get data files) functions) (lambda [value] (variant _ Some value)))))
 
 ; Prints the same decisions alongside the component's import locations.
 (fn/private details [(value provider/Plan)] text/T
@@ -65,6 +85,7 @@
 (fn resolve [(input transfer/TextInput) (structured bool/T)] text/T
   (match (plan (transfer/seal-text input))
     ((Err message) (text/format "{\"error\":" (json/quote message) "}"))
-    ((Ok value) (match (if structured (json/write value) (json/write (new Display (get value ready) (details value))))
+    ((Ok (None)) "null")
+    ((Ok (Some value)) (match (if structured (json/write value) (json/write (new Display (get value ready) (details value))))
       ((Ok data) data)
       (_ (trap))))))

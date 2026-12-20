@@ -46,7 +46,7 @@ function checkRoot(work) {
 }
 
 // Pass only explicit files and the validated component's public WIT to a pure dX module.
-function resolveProviders(bytes, imports) {
+function checkImports(bytes, imports) {
   const [platform, abi] = args
   const features = []
   const grants = []
@@ -64,11 +64,12 @@ function resolveProviders(bytes, imports) {
   const source = fileURLToPath(new URL('./provider-report.dx', import.meta.url))
   const api = new WebAssembly.Instance(toolModule(compiler, source)).exports
   const {inputText, readText} = transfer(api)
-  const request = {target: {platform, abi, features, grants}, files, imports, graph}
+  const target = boundary ? {platform, abi, features, grants} : null
+  const request = {target, files, imports, graph}
   const plan = JSON.parse(readText(api.resolve(inputText(JSON.stringify(request)), artifact === 'deps-json')))
-  if (plan.error) throw new Error(plan.error)
-  if (!plan.ready) process.exitCode = 1
-  return plan
+  if (plan?.error) throw new Error(plan.error)
+  if (plan && !plan.ready) process.exitCode = 1
+  return plan ?? undefined
 }
 
 function publish(bytes, files) {
@@ -107,9 +108,10 @@ try {
   // A world can list compatible versions while the core uses only the older one.
   const bytes = tool(['component', 'new', '--merge-imports-based-on-semver=false', '-'], embedded)
   tool(['validate', '-'], bytes)
+  if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
+  const check = boundary > 0 || hosts.some(item => item.retained && item.module.includes('@'))
+  const resolution = check ? checkImports(bytes, hosts) : undefined
   if (artifact === 'deps-json' || artifact === 'deps') {
-    if (!Array.isArray(hosts)) throw new Error('This compiler does not report component imports.')
-    const resolution = boundary > 0 ? resolveProviders(bytes, hosts) : undefined
     if (artifact === 'deps-json') {
       console.log(JSON.stringify({target, world, entry: layout.file, imports: hosts, resolution}))
     } else {

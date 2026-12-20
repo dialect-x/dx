@@ -86,7 +86,7 @@ try {
   writeFileSync(entry, program.replace('metrics@0.1.0', 'metrics@0.1.1'))
   for (const target of [web, linux]) {
     assert.match(run(1, [...command, ...target, ...providers, ...grant, viewport], true),
-      /no exact WIT function for retained core import dx:viewport\/metrics@0\.1\.1#width/)
+      /no exact WIT interface for retained core import dx:viewport\/metrics@0\.1\.1#width/)
   }
 
   // An imported resource can require host behavior without listing a freestanding function.
