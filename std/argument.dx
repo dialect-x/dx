@@ -374,8 +374,7 @@
 (fn/private (default-choices A) [(fallback A) (alternatives (array/T A)) (spelling (-> A text/T))
   (declare (-> text/T Spec))] (Choices A)
   (let/* [
-    (items (array/init (+ 1 (array/length alternatives))
-      (lambda [i] (if (= i 0) fallback (array/get alternatives (- i 1))))))
+    (items (array/prepend fallback alternatives))
     (words (array/map items spelling))
     (spec (declare (array/get words 0)))]
     (new Choices (indexed spec words) items)))

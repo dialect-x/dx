@@ -26,6 +26,12 @@
 (fn (clone T) [(items (array/T T))] (array/T T)
   (copy-range items 0 (array/length items)))
 
+; Puts `item` before a shallow copy of `items`.
+; Copies the slots in linear time and shares any referenced elements.
+(fn (prepend T) [(item T) (items (array/T T))] (array/T T)
+  (let result (array/repeat item (+ 1 (array/length items)))
+    (do (array/copy result 1 items 0 (array/length items)) result)))
+
 ; Copies the half-open range from `start` up to `end` into independent slots.
 ; @returns `None` for reversed or out-of-bounds indices.
 (fn (slice T) [(items (array/T T)) (start i32/T) (end i32/T)] (option/T (array/T T))

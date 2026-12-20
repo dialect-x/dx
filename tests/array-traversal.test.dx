@@ -55,6 +55,24 @@
         (= (array/get (array/get b 1) 0) 8)
         (= (array/length (array/of-list ((list/empty i32/T)))) 0)))))
 
+(test "prepend puts one item before an empty or populated array"
+  (and
+    (match (array/prepend 3 (array/literal i32/T)) ((:array 3) true) (_ false))
+    (match (array/prepend 3 (array/literal _ 1 4)) ((:array 3 1 4) true) (_ false))))
+
+(test "prepend preserves nullable references in independent slots"
+  (let/* [
+    (row (array/literal _ 7))
+    (none (ref/null (array/T i32/T)))
+    (items (array/literal _ (ref/nullable row) none))
+    (out (array/prepend none items))]
+    (do
+      (array/set items 0 none)
+      (array/set out 2 (ref/nullable row))
+      (and (ref/is-null (array/get out 0))
+        (ref/same row (ref/require-non-null (array/get out 1)))
+        (ref/is-null (array/get items 1))))))
+
 (test "slices copy a half-open range and allow an empty suffix"
   (let items (array/literal _ 7 42 9)
     (and

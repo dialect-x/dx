@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Add a shallow array prepend operation and use it for command-line choices and version flags.
-Check independent slots, shared references and command size with and without these features.
+Use the same operation when the compiler adds a receiver or target before a list of arguments.
+Check operand order, emitted bytes and diagnostics for traits, indirect calls and continuations.
 
 ## Bootstrap details
+
+[`array/prepend`](std/array.dx) creates a new array with an item before a shallow copy of the original elements.
+[Command options](std/argument.dx) use it to place a typed default before its alternatives.
 
 [Markdown queries](.claude/skills/dx/references/commands/markdown.md) let `dx select` find headings, examples and paragraphs in a read-only view.
 The [Markdown reader](std/markdown.dx) can deliver each block to a callback in source order.
@@ -46,9 +49,6 @@ When upgrading from v0.2.0, recompile linked modules together if they exchange v
 
 [Symbol collection](compiler/symbol.dx) inserts declarations once and rejects a repeated name before publishing its scope.
 The [index tests](compiler/symbol.test.dx) check the second declaration’s location and reuse of earlier definitions after a rejected edit.
-
-[Formatting](docs/spec/formatting.md) checks short lists of dX and Markdown files with the bundled dX reader.
-The [launcher checks](tests/launcher.mjs) cover mixed diagnostics and single-file Markdown writes without Node on Linux.
 
 For compiler rebuilds and release checks, see [self-hosting](#self-hosting).
 The [topic index](docs/spec/index.md) links to the implementation notes and tests for each area.

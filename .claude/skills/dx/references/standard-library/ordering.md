@@ -150,7 +150,9 @@ Supply an explicit element type if no item or enclosing expression determines it
 
 Indices and counts use i32.
 Out-of-bounds reads, writes and bulk ranges trap at runtime.
-Import `std/array` for `array/maybe-get`, `array/clone`, `array/slice`, `array/init` and `array/map`.
+Import `std/array` for `array/maybe-get`, `array/clone`, `array/prepend`, `array/slice`, `array/init` and `array/map`.
+Use `(array/prepend item xs)` to put one item before a shallow copy of `xs` in linear time.
+For example, [argument parsing](../../../../../std/argument.dx) puts a typed default before its alternatives.
 Use `(array/slice xs start end)` to copy the half-open range from `start` up to `end`.
 An empty range at the end returns `Some` with an empty array.
 Reversed or out-of-bounds indices return `None`.

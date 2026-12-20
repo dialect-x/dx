@@ -1134,9 +1134,7 @@
   (let fields (get parser specs)
     (match version
       ((None) fields)
-      ((Some value)
-        (array/init (+ 1 (array/length fields))
-          (lambda [i] (if (= i 0) (argument/version value short) (array/get fields (- i 1)))))))))
+      ((Some value) (array/prepend (argument/version value short) fields)))))
 
 ; Obtains typed arguments for a single command.
 ; Runs the parser with automatic help, optional version output and error handling.
