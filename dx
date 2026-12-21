@@ -1393,7 +1393,7 @@ set_host_flags() {
 run_module=$work/command.wasm
 runner+=("$output")
 compiler_format=$format
-if [[ $mode == build && $OSTYPE == linux* && $format == wasm && $entry != - &&
+if [[ $mode == build && $OSTYPE == linux* && ( $format == wasm || $format == wat ) && $entry != - &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
   compiler_format=run
   if (( ${#module_flags[@]} )); then compiler_format=module; fi
@@ -1402,8 +1402,10 @@ elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
 fi
 reuse_wasm() {
   local mode=$compiler_format entry=$proof_entry
+  if [[ $format == wat ]] && ! type -P wasm-tools >/dev/null; then return 1; fi
   check_destination && reuse_file
 }
+print_wat=(wasm-tools print --name-unnamed "$run_module" -o "$work/command.wat")
 # Plain builds can reuse the same validated command as a run.
 # The embedded runner applies the current directory grant after validation.
 if (( stream )); then
@@ -1412,13 +1414,18 @@ if (( stream )); then
   query_stdin "$query" "$run_module"
   # Older validators can lack a feature flag, so retry only the staged binary.
   validate_core "$run_module" || node "$repo/tools/standalone.mjs" --validate "$run_module" </dev/null
-  if [[ $format == wat ]]; then
-    wasm-tools print --name-unnamed "$run_module" -o "$work/command.wat" </dev/null
-  fi
+  if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
+  # A printer failure must leave the destination intact without retrying the tool.
+  if [[ $format == wat ]] && ! "${print_wat[@]}" </dev/null >/dev/null 2>"$work/error"; then
+    node "$repo/tools/standalone.mjs" --source-error "${proof_entry%/*}" "${proof_entry##*/}" \
+      "Command failed: ${print_wat[*]}" <"$work/error"
+    exit 1
+  fi
   imports='false false false'
 else
+  if [[ $format == wat ]]; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
 fi

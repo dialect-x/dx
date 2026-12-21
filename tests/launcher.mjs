@@ -1363,6 +1363,10 @@ function checkScriptEdits() {
       writeFileSync(script + '.dx', '(fn get [] i32/T 42)', {flag: 'wx'})
       const execute = () => invoke(['run', script, 'a b', '--help'], {selected: ''})
       const build = (file, ...flags) => invoke(['build', ...flags, file, '-o', output], {selected: ''})
+      const checkWat = (file, ...flags) => {
+        const expected = execFileSync(tool, ['print', '--name-unnamed', output], {encoding: 'utf8'})
+        assert.equal(invoke(['build', ...flags, file, '--format', 'wat', '-o', '-'], {selected: ''}), expected)
+      }
       const moduleValue = () => {
         build(library, '--module')
         return new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.read()
@@ -1393,10 +1397,12 @@ function checkScriptEdits() {
       writeFileSync(library, read.replace(' 0)', ' 1)'))
       utimesSync(library, 1, 1)
       assert.equal(moduleValue(), 44)
+      checkWat(library, '--module')
       writeFileSync(script, source.replace('(answer/get)', '(+ (answer/get) 2)'))
       utimesSync(script, 1, 1)
       assert.equal(build(script), '')
       assert.ok(WebAssembly.validate(readFileSync(output)))
+      checkWat(script)
       assert.equal(execute(), '45\na b --help\n')
       // The compiler must detect a host requirement even when the entry does not mention it.
       const indirect = join(cache, 'indirect.dx')
@@ -1425,6 +1431,22 @@ function checkWarmBuild() {
     invoke(module)
     const library = readFileSync(output)
     assert.notDeepEqual(program, library)
+    // The printer runs once and never publishes partial output.
+    const tool = join(bin, 'wasm-tools')
+    writeFileSync(tool, `#!/bin/bash
+echo "$1" >>"$DX_CACHE_DIR/attempts"
+echo partial >"$5"
+echo 'main.dx:1:2: printer failed' >&2
+exit 7
+`, {flag: 'wx', mode: 0o755})
+    try {
+      const diagnostic = invoke([...command, '--format', 'wat'], {status: 1})
+      assert.equal(diagnostic, join(app, 'main.dx') + ':1:2: printer failed\n')
+      assert.equal(readFileSync(join(cache, 'attempts'), 'utf8'), 'print\n')
+      assert.deepEqual(readFileSync(output), library)
+    } finally {
+      rmSync(tool)
+    }
     blockNode()
     for (const [args, bytes] of [[command, program], [module, library]]) {
       assert.equal(invoke(args), '')

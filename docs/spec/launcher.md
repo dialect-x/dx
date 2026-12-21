@@ -132,7 +132,8 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 If an edit makes a custom host necessary, the launcher hands the file back to the host, which can compile it again before checking grants.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
-On Linux a [plain Wasm build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
+On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
+For WAT the launcher runs `wasm-tools print --name-unnamed` on the verified binary and publishes the result only after the printer succeeds.
 The [launcher tests](../../tests/launcher.mjs) check first builds, separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](../../tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
