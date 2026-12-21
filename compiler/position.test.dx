@@ -21,6 +21,20 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "a returned local reports both holes and its binding through nested sequences"
+  (let code (text/format
+    "(fn make [(flag bool/T)] (-> i32/T bool/T)\n"
+    "  (let (step (-> _ _))\n"
+    "    (do () (if flag (lambda [x] (> x 0)) (lambda [y] (< y 0))))\n"
+    "    (do () (do () step))))")
+    (and
+      (at code 2 18 "i32/T" false)
+      (at code 2 20 "bool/T" false)
+      (at code 3 36 "sample.dx:3:30")
+      (at code 3 57 "sample.dx:3:51")
+      (at code 4 19 "sample.dx:2:9")
+      (at code 4 19 "(-> i32/T bool/T)" false))))
+
 (test "a method effect resolves its source positions and substitutes each caller's receiver"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

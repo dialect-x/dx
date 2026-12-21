@@ -6164,7 +6164,7 @@
                   ((Some plan) (annotation-error plan (variant _ Some token) init problem))
                   (_ problem))
                   (return (finish-values rest (variant _ Err (tail-error (get site form) init cause))))))
-              (_ (raise problem))))))
+              (_ (return (pending-error scope site i problem rest)))))))
         (checked (match annotation
           ((None) value)
           ((Some plan) (try/result (finish-annotations scope value
@@ -6211,6 +6211,13 @@
         (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value)))))
       (do (vector/push (get site out) entry)
         (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))))
+
+; Following do never crosses a binding.
+(fn/private sequence-tail [(body reader/Form)] reader/Form
+  (match (get body value)
+    ((Group 40 (:as (:array {value (Symbol "do")} _ :rest) items))
+      (sequence-tail (array/get items (- (array/length items) 1))))
+    (_ body)))
 
 ; Bare aliases and local callbacks must remain available for specialization at each use.
 (fn/private returned-expression [(init reader/Form)] bool/T
@@ -6276,18 +6283,68 @@
               (report-alias ctx init decl)) ())
           (with scope {locals (list/prepend entry (get scope locals))}))))))))
 
+(fn/private returns-binding [(scope Scope) (site BindingSite) (i i32/T) (binder reader/Form)
+  (tail reader/Form)] bool/T
+  (match (get tail value)
+    ((Symbol used) :when (and (! (text/= used "_"))
+      (match (lambda-type/binder binder) ((Some name) (text/= used name)) (_ false))
+      (or (= i 0) (still-visible scope (get site items) (+ i 1) used))) true)
+    (_ false)))
+
+; A preceding step can exit, so a resolved initializer keeps its original type.
+; Recover a missing hint through enclosing results without checking each initializer again.
+(fn/private sequence-hint [(site BindingSite) (stack (Nullable PendingValue)) (prior (Nullable BindingSite))]
+  (Nullable BindingSite)
+  (if (option/is-some (get site expected)) (ref/nullable site)
+    (let best (if (and (ref/is-null prior) (option/is-some (get site guide))) (ref/nullable site) prior)
+      (match stack
+        ((non-null (:or (Body _ rest) (Sequence _ _ _ _ rest))) (sequence-hint site rest best))
+        ((non-null (Local scope outer i token _ result rest))
+          :when (or (option/is-some result)
+            (returns-binding scope outer i token (sequence-tail (get outer body))))
+          (sequence-hint outer rest best))
+        (_ best)))))
+
+(fn/private needs-sequence [(scope Scope) (site BindingSite) (i i32/T) (binder reader/Form)
+  (init reader/Form) (problem signature/Error)] bool/T
+  (match (get problem demand)
+    ((Invalid) false)
+    (_ (and (returned-expression init) (returns-binding scope site i binder (sequence-tail (get site body)))))))
+
+; Finish this retry here so the enclosing initializers cannot repeat an unsuccessful hint.
+(fn/private sequence-binding [(scope Scope) (site BindingSite) (i i32/T) (binder reader/Form)
+  (init reader/Form) (stack (Nullable PendingValue)) (hint BindingSite)] (result/T Expr signature/Error)
+  (let/* [
+    (outer (get site form))
+    (expected (get hint expected))
+    (guide (get hint guide))
+    (entry (match (get binder value)
+      ((Group 40 (:array token annotation))
+        (new Binding token (try/result (annotated scope annotation init (variant _ Some token) (list/empty)
+          expected guide (variant _ Some outer)))))
+      (_ (new Binding binder (try/result (tail-value scope outer init expected guide))))))]
+    (bound-value scope site i entry stack)))
+
+; A nested initializer finishes on the pending stack.
+; Recover the original annotation only on a failed check, before retrying at most once.
+(fn/private pending-error [(scope Scope) (site BindingSite) (i i32/T) (problem signature/Error)
+  (stack (Nullable PendingValue))] (result/T Expr signature/Error)
+  (let item (if (= i 0) (get site form) (array/get (get site items) i))
+    (match (get item value)
+      ((Group 40 (:or (:array _ binder init _) (:array binder init)))
+        :when (needs-sequence scope site i binder init problem)
+        (match (sequence-hint site stack (ref/null BindingSite))
+          ((non-null hint) (sequence-binding scope site i binder init stack hint))
+          (_ (raise problem))))
+      (_ (raise problem)))))
+
 (fn/private binding-value [(scope Scope) (site BindingSite) (i i32/T) (item reader/Form)
   (binder reader/Form) (init reader/Form) (stack (Nullable PendingValue))] (result/T Expr signature/Error)
   (do
     ; A returned initializer can still be used in a later binding, so it gets only type hints.
     ; Keep the binding so its initializer runs once and references retain their declaration.
     (let/* [
-      (returned (match (get (get site body) value)
-        ((Symbol used) :when (and (! (text/= used "_"))
-          (match (lambda-type/binder binder) ((Some name) (text/= used name)) (_ false))
-          (returned-expression init)
-          (or (= i 0) (still-visible scope (get site items) (+ i 1) used))) true)
-        (_ false)))
+      (returned (and (returns-binding scope site i binder (get site body)) (returned-expression init)))
       (tail (if returned (variant (option/T reader/Form) Some init) (variant _ None)))]
       (if (or returned (nested-value init))
         (match (get binder value)
@@ -6313,6 +6370,10 @@
       (_ (match entry
         ((Ok (:as {token {value (Symbol _)}} binding))
           (return (bound-value scope site i binding stack)))
+        ((Err problem) :when (needs-sequence scope site i binder init problem)
+          (match (sequence-hint site stack (ref/null BindingSite))
+            ((non-null hint) (return (sequence-binding scope site i binder init stack hint)))
+            (_ ())))
         ((Err _)
           (match (try/result (declaration-alias scope binder init))
             ((Some inner) (return (bindings inner site (if (= i 0) 0 (+ i 1)) stack)))

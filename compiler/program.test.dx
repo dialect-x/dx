@@ -1316,6 +1316,37 @@
         ((Err {message "cannot infer type argument 'A' for 'option/T'"}) true)
         (_ false)))))
 
+(test "nested sequence results try one hint even if it leaves the type ambiguous"
+  (let check-depth (lambda [(n i32/T) (out text/T) (accept bool/T)]
+    (let/* [
+      (prefix (text/format "(enum (Maybe A) (None) (Some A)) (fn f [(probe i32/T)] " out " "
+        (text/join (array/repeat "(let x " n) "") "(do "))
+      (code (text/format prefix "probe (variant Maybe None))"
+        (text/join (array/repeat " (do 0 x))" n) "") ")"))
+      (file (source/create "test.dx" code))
+      (input (match (source/single file) ((Ok graph) graph) (_ (trap))))
+      (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
+      (cursor (new symbol/Cursor file (text/code-unit-length prefix) true "" -1 (variant _ None)))
+      (direct (symbol/for-pass index (array/literal _ cursor)))
+      (checked (program/check input direct))]
+      (and
+        (match checked
+          ((Ok _) accept)
+          ((Err {message message}) (and (! accept) (text/contains message "cannot infer type argument 'A'"))))
+        (= (symbol/report-count direct) 2))))
+    (and (check-depth 128 "(Maybe i32/T)" true) (check-depth 8 "bool/T" false))))
+
+(test "an inferred sequence result keeps its setup effects"
+  (let code (text/format
+    "(import/fn tick \"env\" \"tick\" [] i32/T) "
+    "(fn root [] (array/T i32/T) :effects [tick] "
+    "  (let rows (array/literal _) (do (tick) rows)))")
+    (and
+      (result/is-ok (check code ""))
+      (match (check (text/replace code "[tick]" "[]") "")
+        ((Err {message message}) (text/contains message "root -> tick -> env.tick"))
+        (_ false)))))
+
 (test "a private result mismatch identifies the fixed nested argument beside a hole"
   (program-error (text/format
     "(import std/result)\n"

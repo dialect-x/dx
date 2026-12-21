@@ -92,6 +92,24 @@
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ((g (Step i32/T i32/T)) (variant Step Seed 7))] g)") missing)
       (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] g)") missing))))
 
+(test "a sequence passes a missing type to its last visible local only"
+  (let/* [
+    (accepts (lambda [(body text/T)]
+      (let index (index-of (returned-local body))
+        (result/is-ok (body/check index (signature index "f"))))))
+    (missing "cannot infer the type of lambda parameter 'x'. Add an annotation such as '(x i32/T)'")]
+    (and
+      (accepts "(let g (next (lambda [x] x)) (do 0 (do 1 g)))")
+      (accepts "(let/* [(g (next (lambda [x] x))) ({g other} (new Box (variant Step Seed 7)))] (do 0 g))")
+      (reports (returned-local "(let g (next (lambda [x] x)) (do g (variant Step Seed 7)))") missing)
+      (reports (returned-local "(let/* [(g (next (lambda [x] x))) ({:g} (new Box (variant Step Seed 7)))] (do 0 g))")
+        missing)
+      (reports (returned-local "(let g (next (lambda [x] x)) (do (let g (variant Step Seed 7) g)))") missing)
+      (reports "(fn f [] (-> i32/T i32/T) (let (g (-> _ bool/T)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
+        "input.dx:1:71: lambda result expects bool/T, got i32/T" true)
+      (reports "(fn f [] (-> i32/T i32/T) (let (g (-> bool/T _)) (if true (lambda [x] x) (lambda [x] x)) (do 0 g)))"
+        "function result expects (-> i32/T i32/T), got (-> bool/T bool/T)"))))
+
 (fn/private returned-choice [(annotation text/T) (reverse bool/T) (ascribed bool/T :default false)] text/T
   (let/* [
     (seed "(variant Step Seed 42)")

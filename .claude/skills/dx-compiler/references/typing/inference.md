@@ -41,6 +41,10 @@ For a returned local, keep the original annotation for checking the completed in
 Test both the unresolved position and the resolved types with distinct input and output types.
 Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the `partial.dx` case in `tests/script.mjs`.
 
+When changing retries, nest a result that stays ambiguous under the supplied hint as well as one the hint resolves.
+Use a cursor on an initializer token and `symbol/report-count` to detect repeated visits independently of machine speed.
+Run `./dx test --filter 'nested sequence results' compiler/program.test.dx` and include an incompatible final value after an early exit in [partial locals](../../../../../tests/partial-locals.test.dx).
+
 ## Callback inference
 
 Run `./dx test --filter 'nested callback' compiler/body.test.dx compiler/pipeline.test.dx` for nested parameter conflicts and receiver queries.

@@ -158,7 +158,20 @@ See the [evaluation order tests](../../../../../tests/partial-locals.test.dx).
 
 Each initializer runs once in the scope of the preceding bindings.
 The new name becomes visible after its type is complete.
-Ordinary uses in the body cannot fill a hole.
+When the body returns the local, the expected result can fill missing types in the initializer.
+This works for the final name in a `do` sequence as long as no later binding shadows it.
+
+```dx
+(fn/private empty [] (array/T i32/T)
+  (let (rows (array/T _)) (array/literal _)
+    (do (array/length rows) rows)))
+
+(test "a returned local uses the sequence result type"
+  (= (array/length (empty)) 0))
+```
+
+Here the function result supplies `i32/T`.
+The call to `array/length` alone cannot fill the hole.
 For example, `(let (xs (array/T _)) (array/literal _) (array/length xs))` needs an explicit element type on either the binding or the literal.
 An initializer that always exits supplies no type evidence.
 Use a complete annotation in that case.

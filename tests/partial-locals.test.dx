@@ -239,6 +239,28 @@
       (= (array/get (get (get rows left) first) 0) 123)
       (array/get (get (get rows right) second) 0))))
 
+(fn/private choose-step [(count (array/T i32/T)) (flag bool/T)] (-> i32/T i32/T)
+  (let/* [
+    ((step (-> _ _)) (do (mark count 1)
+      (if flag (lambda [x] (+ x 1)) (lambda [x] (- x 1)))))
+    (_ (mark count 2))]
+    (do (mark count 3) (do (mark count 4) step))))
+
+(test "a returned local receives its input type across setup without repeating any step"
+  (let/* [
+    (count (array/literal _ 0))
+    (up (choose-step count true))
+    (down (choose-step count false))]
+    (and (= (up 41) 42) (= (down 43) 42) (= (array/get count 0) 12341234))))
+
+(fn/private stop-before-name [(count (array/T i32/T))] (array/T bool/T)
+  (let numbers (array/literal _ (mark count 1))
+    (do (return (array/literal _ (= (mark count 2) 12))) numbers)))
+
+(test "an earlier exit leaves a discarded local's inferred element type intact"
+  (let count (array/literal _ 0)
+    (and (array/get (stop-before-name count) 0) (= (array/get count 0) 12))))
+
 (test "nested do tails receive a later argument type"
   (let/* [
     (count (array/literal _ 0))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Infer the type of a returned local when it is the final expression of a `do` block.
-Keep the earlier expressions in order and respect shadowing and written type annotations.
+Display JSON Pointers in the interactive evaluator with their original spelling.
+Preserve the slot and text limits for nested previews and keep the formatter subject to effect checks.
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can depend on both a captured callback and its own input.
-When its producer chooses between lambdas, the effect checker can defer a fallback that every lambda leaves unread.
+A [local returned through a sequence](docs/spec/inference.md#returning-a-local-through-a-sequence) can use the expected result to fill missing types.
+The checker keeps resolved initializers intact and checks earlier steps for effects and exits.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

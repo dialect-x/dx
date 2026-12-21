@@ -61,6 +61,19 @@ A later field can still supply a missing callback signature.
 A [local array helper](../../tests/standalone/callback.test.dx) can infer callback inputs and empty values from a later destination or the expected array result.
 Array copies use independent source and destination element types even through a forwarding lambda.
 
+## Returning a local through a sequence
+
+For a [local binding](../../.claude/skills/dx/references/types/partial.md), a final name can carry contextual type information to its initializer.
+Follow the last step of nested `do` expressions and check that the binding still names the same declaration after later entries in `let/*`.
+A field label alone does not introduce a new binding.
+A wildcard never supplies this information.
+
+Keep an initializer's resolved type because an earlier step can exit before the final name.
+When inference lacks information, look through enclosing result positions for an expected type or the nearest partial type.
+Check the original annotation and preserve its hole locations.
+An unsuccessful retry stops at the initializer so outer bindings cannot repeat the same work.
+The original binding stays in the program and its initializer runs once in source order.
+
 ## Inferring an array allocation
 
 [Array allocations](../../.claude/skills/dx/references/standard-library/arrays.md) can infer a written `_` from an expected element type in `new-default`, `from-data` and `from-elements`.
