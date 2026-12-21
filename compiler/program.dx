@@ -6,6 +6,7 @@
 (import growth)
 (import global :as cell)
 (import memory)
+(import name)
 (import std/reader)
 (import record)
 (import reference)
@@ -41,8 +42,26 @@
       ((Some prior) :when (ref/same item (get (get prior signature) definition)) (variant _ Ok prior))
       (_ (check-definition index item)))))
 
+; Check every written argument, even when an outer alias discards it.
+; A binder that hides a type name requires the ordinary arity diagnostic.
+(fn/private alias-chain [(known (set/T text/T)) (binder text/T) (form reader/Form)] bool/T
+  (match (get form value)
+    ((Symbol label) (text/= label binder))
+    ((Group 40 (:array {value (Symbol label)} arg))
+      (and (! (text/= label binder)) (set/contains known label) (alias-chain known binder arg)))
+    (_ false)))
+
+; Compose only public unary aliases checked earlier in this namespace.
+; Concrete uses still expand normally with fresh occurrences and source locations.
+(fn/private composed-alias [(known (set/T text/T)) (item symbol/Definition)] bool/T
+  (match (get (get item form) value)
+    ((Group 40 (:array _ {value (Group 40 (:array _ {value (Symbol binder)}))} (:as {value (Group 40 _)} body)))
+      (and (name/valid-type-parameter binder) (alias-chain known binder body)))
+    (_ false)))
+
 ; Check declarations with their own type variables before any use can specialize them.
-(fn/private check-type [(layouts growth/T) (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)
+(fn/private check-type [(layouts growth/T) (known (set/T text/T))
+  (index symbol/T) (owner text/T) (file source/Source) (tag text/T) (head reader/Form)
   (linked (option/T (vector/T signature/Type)) :default (variant _ None))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -52,12 +71,19 @@
       (_ (raise (signature/problem file token "expected a type name")))))
     (item (try/result (symbol/lookup index owner (variant _ Type) name)
       :map-error (lambda [_] (signature/problem file token "unknown type"))))
+    ; A declaration may be named `_` even though a type application rejects that spelling.
+    (eligible (and (text/= tag "type/alias") (! (symbol/observes-positions index)) (name/valid-type-parameter name)))
+    (_ (if (and eligible (composed-alias known item))
+      (do (set/insert known name) (return (variant _ Ok ()))) ()))
     (ctx (signature/for-body (signature/context index item owner)))
     (type (get (try/result (signature/constructor ctx token :contract (ref/nullable (ref/func function/alias-contract)))) type))]
     (match tag
       ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private")
         (record/check-native ctx (signature/underlying type)))
-      ((:or "type/alias" "type/alias/private") (variant _ Ok ()))
+      ((:or "type/alias" "type/alias/private")
+        (do
+          (if (and eligible (signature/unconditional-alias type)) (do (set/insert known name) ()) ())
+          (variant _ Ok ())))
       ((:or "enum" "enum/private" "enum/opaque")
         (let cases (try/result (variant/cases ctx type file token))
           (do (array/for-each cases (lambda [item]
@@ -390,6 +416,8 @@
         (let/* [
           ; A negative slot keeps the ordinary loader index.
           (delta (if (< first 0) 0 (- first (vector/length out))))
+          ; Keep the checked public names local to this unit and pass.
+          (known ((set/create text/T)))
           (module (get unit body))
           (owner (get module owner))
           ; A planned edit retains unit identity only for an unchanged import closure.
@@ -425,10 +453,10 @@
                         ((Some _) ()))))))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque") tag))}
                   head _ {value (Keyword (:or "wasm/open" "wasm/parent" "wasm/descriptor"))} :rest))
-                  (check-type layouts index owner (get unit source) tag head :linked (variant _ Some linked)))
+                  (check-type layouts known index owner (get unit source) tag head :linked (variant _ Some linked)))
                 ((Group 40 (:array {value (Symbol (:as (:or "struct" "struct/private" "struct/opaque"
                   "enum" "enum/private" "enum/opaque" "array/type" "array/type/private" "fn/type" "fn/type/private" "cont/type" "cont/type/private" "type/alias" "type/alias/private") tag))} head :rest))
-                  (if shared (variant _ Ok ()) (check-type layouts index owner (get unit source) tag head)))
+                  (if shared (variant _ Ok ()) (check-type layouts known index owner (get unit source) tag head)))
                 ((Group 40 (:array {value (Symbol "wasm/rec")} {value (Group 91 members)}))
                   (record/register-group rec-groups index owner (get unit source) form members))
                 ((Group 40 (:array {value (Symbol "wasm/rec")} :rest))

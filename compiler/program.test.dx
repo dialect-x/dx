@@ -3283,6 +3283,46 @@
     (program-error "(enum (Box FnRef) (Put FnRef))" (bad-parameter "12" "FnRef"))
     (program-error "(type/alias (Box Nullable) Nullable)" (bad-parameter "18" "Nullable"))))
 
+(test "composed alias declarations keep concrete expansion and discarded arguments distinct"
+  (let declarations (text/format
+    "(type/alias (Row A) (array/T A)) (type/alias (Grid B) (Row (Row B)))\n"
+    "(type/alias (Ignore A) i32/T) (type/alias (Skip B) (Ignore (Grid B)))\n")
+    (and
+      (result/is-ok (check (text/format declarations
+        "(fn grid [(x (Grid bool/T))] (array/T (array/T bool/T)) x) "
+        "(fn skip [(x (Skip bool/T))] i32/T x)") ""))
+      (program-error (text/format declarations "(fn bad [(x (Grid bool/T))] bool/T x)")
+        "3:36: function result expects bool/T, got (array/T (array/T bool/T))")
+      (program-error (text/format declarations "(type/alias (Bad T) (Skip (Missing T)))") "3:28: unknown type 'Missing'")
+      (program-error (text/format declarations "(type/alias (Bad T) (Ignore (Bad T)))") "3:30: cyclic type alias: Bad -> Bad"))))
+
+(test "composed alias declarations respect binders, holes and namespace boundaries"
+  (and
+    (program-error "(type/alias (F A) A) (type/alias (G F) (F F))" "1:41: type 'F' expects 0 type arguments, got 1")
+    (program-error "(type/alias (_ A) A) (type/alias (G B) (_ (_ B)))" "1:44: unsupported annotation: _")
+    (program-error "(type/alias (F A) A) (type/alias (G _) (F (F _)))" (bad-parameter "37" "_"))
+    (program-error "(type/alias (F A) A) (type/alias (G T) (F (F B)))" "1:46: unknown type 'B'")
+    (program-error "(namespace first (type/alias (F A) A)) (namespace second (type/alias (G T) (F (F T))))"
+      "1:80: unknown type 'F'")))
+
+(test "composed alias declarations retain arity, visibility and callback checks"
+  (and
+    (program-error "(type/alias (F A) A) (type/alias (G T) (F (F T)) extra)" "1:35: invalid type alias")
+    (program-error "(type/alias (F A B) A) (type/alias (G T) (F (F T)))"
+      "1:46: type alias 'F' expects 2 type arguments, got 1")
+    (program-error "(type/alias/private (F A) A) (type/alias (G T) (F (F T)))" "1:52: private type in public signature: F")
+    (program-error "(type/alias (F A) (FnRef A i32/T :effects [])) (type/alias (G T) (F (F T)))"
+      "1:70: a callback contract alias requires a checked parameter, result, field or payload")))
+
+(test "composed alias declarations retain each editor reference"
+  (let/* [
+    (file (source/create "input.dx" "(type/alias (F A) (FnRef A i32/T)) (type/alias (G B) (F (F B)))"))
+    (graph (match (source/single file) ((Ok tree) tree) (_ (trap))))
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) (symbol/recording table file)) (_ (trap))))]
+    (and
+      (result/is-ok (program/check graph index))
+      (= (symbol/report-count index) 8))))
+
 (test "generic parameters cannot capture reserved binders even when unused"
   (array/all (array/literal _ "Self" "_" "->" "array/T" "funcref" "exception") (lambda [name]
     (program-error (text/format "(fn (fake " name ") [] bool/T true)") (bad-parameter "11" name)))))

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid expanding [composed unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) just to validate a declaration.
-Preserve diagnostics, editor queries and limits on expansion when the alias is used.
+Reduce [checkout cache](.claude/skills/dx-compiler/references/tooling/sessions.md) overhead when a self-build reproduces its seed byte for byte.
+Keep checking every source and exercising edits, damaged entries and compiler replacement.
 
 ## Bootstrap details
+
+[Composed unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) can reuse earlier declaration checks within one source unit.
+Uses still expand with fresh type occurrences and editor queries retain all source references.
 
 A [build-time computation](docs/spec/compile.md#text-values) can return up to 128 UTF-16 code units.
 The compiler inserts an ordinary text literal and preserves every code unit.

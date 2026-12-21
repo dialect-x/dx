@@ -114,13 +114,19 @@
     ((Some log) (set log complete true))
     (_ ())))
 
+; Reports whether this pass can record references or answer position queries.
+(fn observes-positions [(index T)] bool/T
+  (match index
+    ({recording (None) cursors (:array)} false)
+    (_ true)))
+
 ; Shares inferred results without recording more answers during export validation.
 ; Keep silent member and callee resolutions out of recording and cursor passes.
 (fn without-cursors [(index T)] T
-  (match index
-    ({recording (None) cursors (:array)} index)
-    (_ (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor)
-      members (map/create) callees (map/create)}))))
+  (if (observes-positions index)
+    (with index {recording (variant _ None) direct (variant _ None) cursors (array/literal Cursor)
+      members (map/create) callees (map/create)})
+    index))
 
 ; Keeps the checked results and isolates any further resolution to one cursor.
 (fn focus [(index T) (cursor Cursor)] T

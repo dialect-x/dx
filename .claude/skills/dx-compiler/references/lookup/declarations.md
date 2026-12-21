@@ -64,6 +64,12 @@ Check both written references and the fixed names in the alias body when changin
 Use `./dx test --filter 'repeated unary aliases' compiler/signature.test.dx` for declaration order, visibility, cycle errors and reference restrictions.
 Compare [partial annotations](../../../dx/references/types/partial.md) through the editor as well as a regular build.
 
+[Declaration checking](../../../../../compiler/program.dx) can validate a composition of earlier public unary aliases in the same unit without expanding it.
+The chain must end at the declaration’s own parameter and every written argument must be valid, even under an alias that discards it.
+Keep this shortcut out of cursor and recording passes so every source reference remains visible.
+Use `./dx test --filter 'composed alias declarations' compiler/program.test.dx` and compare `./dx test --filter deep compiler/program.test.dx` against a control.
+Include reversed declarations as a timing control because inspecting the expanded type can duplicate work.
+
 A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
 Emitting a function that calls it includes the host import and adapts boolean and unit results.

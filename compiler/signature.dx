@@ -533,6 +533,14 @@
     ({head (:or (Builtin) (Named _)) :args} (array/all args repeatable))
     (_ false)))
 
+; Recognizes a checked unary alias whose body permits any well-formed argument.
+; Inspect a single constructor over leaves to avoid rewalking expanded forward aliases.
+(fn unconditional-alias [(type Type)] bool/T
+  (match type
+    ({head (Alias _ (:as {head (:or (Substitution _) (Builtin) (Named _)) :args} body)) args (:array _)}
+      (and (array/all args (lambda [arg] (= (array/length (get arg args)) 0))) (repeatable body)))
+    (_ false)))
+
 ; Rebuild the spelling and expansion with fresh occurrences in source order.
 ; A nested application binds its own rewritten argument before rebuilding its body.
 (fn/private rebind [(index symbol/T) (type Type) (bound Type)] Type
