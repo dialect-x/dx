@@ -30,14 +30,15 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep closed build-time computations fast when they call recursive library code through callbacks.
-Check all reachable definitions and explicit effect bounds without repeating the same analysis on generated helpers.
+Bound the cost of checking recursive functions with explicit effects when they process nested data.
+Keep callback targets and diagnostics precise, including cases where a coarse check has to retry.
 
 ## Bootstrap details
 
-[Build-time expressions](docs/spec/compile.md) can evaluate closed scalar computations in isolated Wasm instances during a build.
-The command and [in-memory compiler](docs/spec/embedding.md#build-time-exchange) group independent requests and check source revisions before accepting results.
-Editor queries check the dependencies without executing the expressions.
+[Build-time expressions](docs/spec/compile.md) evaluate closed scalar computations in isolated Wasm instances.
+The [dependency check](compiler/staging.dx) follows callback sources even in unused expressions.
+The [effect checker](compiler/effect.dx) enforces written bounds separately.
+Independent requests can share a compiler pass, and editor queries do not execute them.
 
 On Linux the [launcher](docs/spec/launcher.md) can check a new loose file without starting Node after verifying its compiler and import root.
 The dX command can display a nested source error for both direct checks and staged edits.

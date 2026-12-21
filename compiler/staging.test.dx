@@ -62,3 +62,41 @@
     (match (recursive "(global/get g)")
       ((Err error) (text/contains error "compile cannot depend on runtime globals"))
       (_ false))))
+
+(fn/private rejects [(code text/T) (message text/T)] bool/T
+  (match (positions code)
+    ((Err error) (text/contains error message))
+    (_ false)))
+
+(test "closed compile values can call through mutable fields while written bounds still apply"
+  (let/* [
+    (cell "(struct Cell [(mut run (-> i32/T))]) ")
+    (call "(let cell (new Cell (lambda [] 42)) (apply (get cell run)))")
+    (value "(fn answer [] i32/T (compile (work)))")
+    (program (lambda [bound] (text/format cell "(fn work [] i32/T " bound call ") " value)))]
+    (and
+      (result/is-ok (positions (program "")))
+      (rejects (program ":effects [] ") "cannot verify :effects []: work -> indirect call")
+      (rejects (text/format cell
+        "(fn apply-pure [(f (-> i32/T :effects []))] i32/T (f)) "
+        "(fn answer [] i32/T (compile (let cell (new Cell (lambda [] 42)) (apply-pure (get cell run)))))")
+        "callback argument 'f' must be host-independent"))))
+
+(test "compile rejects host references stored in closures, dropped arguments and derived methods"
+  (let blocked (lambda [code] (rejects (text/format "(import/fn read \"host\" \"read\" [] i32/T) " code)
+    "compile cannot depend on a host import"))
+    (and
+      (blocked (text/format
+        "(struct Cell [(mut run (-> i32/T))]) "
+        "(fn value [] i32/T (compile (let c (new Cell (lambda [] 42)) (do (set c run read) (apply (get c run))))))"))
+      (blocked (text/format
+        "(struct Cell [(mut run (-> i32/T))]) "
+        "(fn value [] i32/T (compile (let c (new Cell read) (do (set c run (lambda [] 42)) (apply (get c run))))))"))
+      (blocked (text/format
+        "(fn ignore [(f (-> i32/T))] i32/T 42) "
+        "(fn value [] i32/T (compile (ignore (lambda [] (read)))))"))
+      (blocked (text/format
+        "(import std/equal) (struct Leaf [(n i32/T)]) "
+        "(enum Chain (End) (Link Leaf Chain) :derive [equal/Eq]) "
+        "(impl equal/Eq Leaf (equal same)) (fn same [(a Leaf) (b Leaf)] bool/T (= (read) 1)) "
+        "(fn value [] bool/T (compile (equal/same (variant Chain End) (variant Chain End))))")))))

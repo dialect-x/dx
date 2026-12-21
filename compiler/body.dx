@@ -6535,9 +6535,9 @@
     ; Spaces cannot occur in a source identifier.
     (name (mark (text/format "compile at " (get form start))))
     (empty (with head {value (variant _ Group 91 (array/literal reader/Form (mark "list")))}))
-    (bound (with head {value (variant _ Keyword "effects")}))
+    ; Staging checks every reference in this closed graph, including deferred and unreachable calls.
     (wrapper (with form {value (variant _ Group 40
-      (array/literal reader/Form (mark "fn/private") name empty (mark "_") bound empty input))}))
+      (array/literal reader/Form (mark "fn/private") name empty (mark "_") input))}))
     (item (new symbol/Definition (get scope source) (get scope owner) name wrapper true))
     (ctx (signature/for-compile (get scope context) item))
     (sig (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) (builtin scope head "unit/T")

@@ -8,6 +8,8 @@ Run `node tests/compile-snapshot.mjs ADAPTER.wasm` with the matching checkout bi
 Keep `tests/in-memory.mjs` runnable with an empty `PATH` so the bootstrap checks the adapter without external tools.
 When changing [staging order](../../../../../compiler/staging.dx), test a failing parent with a successful child before a later independent failure.
 The [exchange tests](../../../../../compiler/compile-exchange.test.dx) check partial retries and distinguish equal modules at different source locations.
+For closed computations, follow all references in the [staging walk](../../../../../compiler/staging.dx) and enforce written callback contracts separately.
+Adding `:effects []` to a generated helper repeats that work and can reject calls through local mutable fields.
 If a checker shortcut removes expressions after an exit, preserve their typed dependencies in `body/Function.omitted`.
 Test a forbidden operation in the removed branch and a callback returned by the exiting operand.
 The [program tests](../../../../../compiler/program.test.dx) check that returned callbacks still carry their effects.

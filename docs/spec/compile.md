@@ -37,6 +37,21 @@ It rejects host imports, imported tags and access to runtime globals, linear mem
 A dead branch or an operand following a definite exit cannot hide a forbidden dependency.
 Runtime grants such as `--env` give the evaluator no additional permissions.
 
+A closed computation can call a function stored in a mutable field because the checker sees every source of that value.
+It checks both callbacks in this example, including the one that gets replaced.
+Written [effect bounds](effect-inference.md) on functions and callback parameters still apply.
+
+```dx
+(struct Cell [(mut run (-> i32/T))])
+
+(test "a build-time computation can replace a stored callback"
+  (= 42 (compile
+    (let cell (new Cell (lambda [] 1))
+      (do
+        (set cell run (lambda [] 42))
+        (apply (get cell run)))))))
+```
+
 One computation can use a function containing another `compile` expression.
 The inner value must be available first.
 Ordinary recursion is valid, but a cycle between values is an error.
