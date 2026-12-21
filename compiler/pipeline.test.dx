@@ -2206,6 +2206,16 @@
         (and (slot nested false) (slot flat false) (slot alias true) (slot delayed true)))
       (_ false))))
 
+(test "flat alternatives need only one shared local per name"
+  (let bytes (output (editor (text/format
+    "(enum Order (Forward text/T i32/T) (Reverse i32/T bool/T text/T)) "
+    "(fn label [(item Order)] text/T "
+    "  (match item ((:or (Forward s n) (Reverse n _ s)) :when (> n 0) s) (_ \"\")))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array entry :rest))
+        (match (wasm/body-locals bytes (get entry body)) ((Ok {count 2}) true) (_ false)))
+      (_ false))))
+
 (fn/private payload-casts [(total i32/T) (op wasm/Instruction)] i32/T
   (match op
     ((Block _ body) (list/fold body total payload-casts))

@@ -207,6 +207,23 @@
     (keep (lambda [(x eq/T)] (match x ((non-null original) original))))]
     (ref/same value (keep value))))
 
+(enum/private Order (Forward Box i32/T) (Reverse i32/T bool/T Box) (Wrapped Box i32/T bool/T))
+
+(fn/private reordered [(item Order)] (-> i32/T)
+  (match item
+    ((:or (Forward box n) (Reverse n _ box) (Wrapped box n true))
+      :when (> n 0) (lambda [] (+ (get box n) n)))
+    (_ (lambda [] -1))))
+
+(test "alternatives share reordered bindings with a nested test and a capturing closure"
+  (let box (new Box 40)
+    (and
+      (= (apply (reordered (variant _ Forward box 1))) 41)
+      (= (apply (reordered (variant _ Reverse 2 false box))) 42)
+      (= (apply (reordered (variant _ Reverse 0 true box))) -1)
+      (= (apply (reordered (variant _ Wrapped box 3 true))) 43)
+      (= (apply (reordered (variant _ Wrapped box 3 false))) -1))))
+
 (enum/private Message (Skip) (Payload Box i64/T) (Abort) (Number i32/T))
 
 (fn/private reader [(message Message)] (-> i32/T)

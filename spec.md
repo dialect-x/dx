@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Investigate redundant copies when [pattern alternatives](.claude/skills/dx-compiler/references/lookup/match.md) select the same bindings from different fields.
-Check reordered names, guards, captured values and failed casts against the current compiler.
+Reduce the cost of rechecking compiler inputs in [saved test sessions](docs/spec/tests.md).
+Measure single requests, repeated checks and edits while preserving byte comparisons and current file grants.
 
 ## Bootstrap details
+
+Flat [pattern alternatives](docs/spec/control-emission.md) write fields directly into the shared locals for their binding names.
+A reordered choice still checks its payload type and the guard sees the first successful choice.
 
 [Pattern matching](docs/spec/control-emission.md) tests simple projected values on the Wasm stack.
 Selected arms retain non-null reference types while bindings that cross conditionals use defaultable locals.

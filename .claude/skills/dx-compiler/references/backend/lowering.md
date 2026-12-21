@@ -19,6 +19,8 @@ The [program tests](../../../../../compiler/program.test.dx) check that returned
 When changing an enum payload in the emitter, search for the case name in tests as well as the qualified type.
 Inferred constructors such as `(variant _ Record ...)` can appear only in fixtures.
 Run `./dx test compiler/binary.test.dx compiler/pipeline.test.dx` before starting the clean bootstrap.
+To check a new pipeline regression against an earlier emitter, copy the revised test into a private archive of the earlier revision.
+Selecting an older `--compiler` builds the suite with that compiler, but the suite imports the emitter from the surrounding source tree.
 Keep the payload cast even if a match arm ignores every field.
 Check both a guarded arm and at least three unguarded cases with dense tags.
 Verify that only the second test emits `br_table`.

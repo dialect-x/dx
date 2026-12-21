@@ -66,7 +66,9 @@ Guards and bindings end the run.
 Ordered matches and branch tables skip wildcard field reads while retaining the enum tag and payload cast checks.
 Direct bindings save their field before the guard runs without testing the saved value.
 When every field binds a name or ignores its value, the tag selects the branch that reads the payload.
-An alternative with bindings can use the same branch to initialize its shared locals.
+A flat alternative writes each field directly into the shared local for its binding name.
+This preserves the mapping when choices bind the same names in different orders.
+An alternative with nested tests copies its bindings only after those tests pass.
 
 The [emitter](../../compiler/emit.dx) tests a projected literal, integer interval or case without payloads directly on the Wasm stack.
 A flat arm can keep a non-null reference local because the selected branch initializes it before the guard or body can read it.

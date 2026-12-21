@@ -2415,9 +2415,16 @@ function checkJumpTables() {
     (match item ((Empty) 0) ((Pair _ x) x) ((Single _) -1))))`, [[-3], [0], [5]], {results: [-1, 0, 5]})
   const dense = listing(table)
   assert.match(dense, /struct\.get \d+ 0\s+br_table/)
+  for (const body of [wat, dense]) assert.doesNotMatch(body, /struct\.get \d+ 1\b/)
+
+  // An alternative can write directly to a shared binding after checking the payload type.
+  const shared = compareEmission(`
+(enum Row (Pair i32/T i32/T) (Single i32/T))
+(fn f [(n i32/T)] i32/T
+  (let item (if (< n 0) (variant Row Single n) (variant Row Pair 7 n))
+    (match item ((:or (Pair _ x) (Single x)) x))))`, [[-3], [0], [5]], {results: [-3, 0, 5]})
   // A foreign module can supply Pair fields with the tag of Single.
-  for (const body of [wat, dense]) {
-    assert.doesNotMatch(body, /struct\.get \d+ 1\b/)
+  for (const body of [wat, dense, listing(shared)]) {
     assert.match(body, /struct\.get \d+ 2\b/)
     const changed = body.replace(/i32\.const 0(?=\s+i32\.const 7\s+local\.get 0\s+struct\.new)/, 'i32.const 1')
     assert.notEqual(changed, body)

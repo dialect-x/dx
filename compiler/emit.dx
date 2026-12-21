@@ -759,8 +759,13 @@
       (constant out 0)
       (vector/push out 11))))
 
-; Visit all selected fields in order, even when an earlier field did not match.
 ; Enum payload indices follow the tag and require a cast before every field load.
+(fn/private read-payload [(out (vector/T i32/T)) (target i32/T) (i i32/T)] unit/T
+  (do (cast out false (variant _ Ref target))
+    (gc out 2 target)
+    (binary/unsigned out (+ i 1))))
+
+; Visit all selected fields in order, even when an earlier field did not match.
 (fn/private project-parts [(state State) (index i32/T) (target i32/T) (opcode i32/T)
   (parts (array/T declaration/Pattern)) (i i32/T) (tested bool/T) (selected bool/T :default false)]
   (result/T bool/T signature/Error)
@@ -772,9 +777,7 @@
         ((Wildcard) tested)
         (_ (do (read-slot state index)
           (if (= opcode 2)
-            (do (cast out false (variant _ Ref target))
-              (gc out 2 target)
-              (binary/unsigned out (+ i 1)))
+            (read-payload out target i)
             (do (constant out i) (gc out opcode target)))
           (try/result (project-field state part tested :selected selected))))))]
       (project-parts state index target opcode parts (+ i 1) next :selected selected))))
@@ -880,8 +883,30 @@
       (if tested (vector/push out 113) ())
       (variant _ Ok true))))
 
+; Each checked binding in a flat choice names exactly one field.
+(fn/private payload-index [(fields (array/T declaration/Pattern)) (token reader/Form) (i i32/T)] i32/T
+  (if (ref/same (get (array/get fields i) form) token) i (payload-index fields token (+ i 1))))
+
+; Flat alternatives fill their shared slots before any guard or body can read them.
+(fn/private share-fields [(state State) (index i32/T) (choice declaration/Alternative)
+  (params (array/T declaration/Binding)) (targets (array/T Binding)) (pending i32/T) (i i32/T)]
+  (result/T unit/T signature/Error)
+  (if (= i (array/length targets)) (variant _ Ok ())
+    (let/* [
+      (out (get state out))
+      (target (array/get targets i))
+      (token (pattern/corresponding choice (get target token)))]
+      (do
+        (match (get (get choice pattern) op)
+          ((Case _ _ _ fields) :when (>= pending 0)
+            (do (read-slot state index)
+              (read-payload out pending (payload-index fields token 0))))
+          (_ (do (try/result (read-binding state token (get (array/get params i) type))) ())))
+        (binary/local-set out (get target index))
+        (share-fields state index choice params targets pending (+ i 1))))))
+
 ; Alternatives may bind the same name to different positions.
-; Copy the first successful choice's values into shared locals.
+; Write a selected field directly to its shared slot even if the next choice orders its names differently.
 (fn/private alternatives [(state State) (index i32/T) (choices (array/T declaration/Alternative))]
   (result/T unit/T signature/Error)
   (let/* [
@@ -906,13 +931,8 @@
               (do (try/result (predicate state index (get choice pattern)))
                 (vector/push out 13)
                 (return (variant _ Ok (vector/push out 0)))) ())
-            (try/result (open-pattern state index (get choice pattern)))
-            (try/result (array/try-fold targets 0
-              (lambda [(i i32/T) (target Binding)] (result/T i32/T signature/Error)
-                (let token (pattern/corresponding choice (get target token))
-                  (do (try/result (read-binding state token (get (array/get params i) type)))
-                    (binary/local-set out (get target index))
-                    (variant _ Ok (+ i 1)))))))
+            (let pending (try/result (open-pattern state index (get choice pattern) :defer true))
+              (try/result (share-fields state index choice params targets pending 0)))
             (constant out 1)
             (vector/push out 12)
             (vector/push out 1)
@@ -949,9 +969,9 @@
     (equal-constant out (get item index))))
 
 ; A matching tag proves a flat pattern, but the payload cast can still trap.
-; Project bindings inside the successful branch without materializing a second boolean.
-(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern)]
-  (result/T unit/T signature/Error)
+; Return the payload type index for deferred fields or -1 when all slots are ready.
+(fn/private open-pattern [(state State) (index i32/T) (part declaration/Pattern) (defer bool/T :default false)]
+  (result/T i32/T signature/Error)
   (let out (get state out)
     (match (get part op)
       ((Case _ item _ fields) :when (and (> (array/length fields) 0) (flat-fields fields))
@@ -960,10 +980,13 @@
             (test-tag out group item)
             (vector/push out 4)
             (vector/push out 64)
-            (project-case state index (binary/case-type group (get item index)) fields))))
+            (let target (binary/case-type group (get item index))
+              (if defer (variant _ Ok target)
+                (do (try/result (project-case state index target fields)) (variant _ Ok -1)))))))
       (_ (do (try/result (predicate state index part))
         (vector/push out 4)
-        (variant _ Ok (vector/push out 64)))))))
+        (vector/push out 64)
+        (variant _ Ok -1))))))
 
 ; Different cases can have identical payload fields.
 ; Compare the tag before casting or reading any payload field.
