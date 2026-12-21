@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the standalone formatter for explicit library manifests, S-expression files and dX scripts where the host supports it.
-Compare checks, previews, writes and diagnostics in a checkout and an installation with and without Node.
+Recognize a script only when its first two bytes are the literal shebang marker.
+Check formatting and launch decisions for short files, byte order marks, line breaks and embedded NUL bytes.
 
 ## Bootstrap details
 
-The [editor boundary proof](verify/editor-boundary.md) checks the emitted Wasm for safe reads and a correct answer at every signed offset.
-A separate cursor model compares UTF-16 and diagnostic positions at 2,054,353 offsets.
+The [standalone formatter](docs/spec/formatting.md) handles explicit `dx.lib` manifests, `.sexp` files and extensionless scripts alongside dX and Markdown.
+An installation with Node alone can format files or stdin using its bundled catalog.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -1829,6 +1829,34 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fmt', '--check', name, 'invalid.dx', './' + name, 'formatted.dx'], invalid),
     name + '\ninvalid.dx: The encoded data was not valid for encoding utf-8\n./' + name + '\n')
   {
+    // Explicit project files and scripts share the formatter even without Node.
+    const folder = join(app, 'preview-format')
+    const manifest = 'preview-format/dx.lib'
+    const script = 'preview-format/run'
+    const form = 'preview-format/query.sexp'
+    const header = '#!/usr/bin/env dx\n'
+    const library = '\ufeff(library "app"\r\n(target main (command "main.dx")))\r\n'
+    mkdirSync(folder)
+    try {
+      write(manifest, library)
+      write(script, header + unformatted)
+      write(form, '(task\nstart)')
+      assert.equal(invoke(['fmt', '--check', manifest], invalid), manifest + '\n')
+      assert.equal(invoke(['fmt', '--check', script, manifest, form], invalid), [script, manifest, form, ''].join('\n'))
+      if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
+        assert.equal(invoke(['fmt', manifest], auto), '')
+        assert.equal(readFileSync(join(app, manifest), 'utf8'), library.replace('(target', '  (target'))
+        if (canBatchFormat()) {
+          assert.equal(invoke(['fmt', script, form], auto), '')
+          assert.equal(readFileSync(join(app, script), 'utf8'), header + '(fn f [] i32/T\n  1)\n')
+          assert.equal(readFileSync(join(app, form), 'utf8'), '(task\n  start)')
+        }
+      }
+    } finally {
+      rmSync(folder, {recursive: true, force: true})
+    }
+  }
+  {
     // Check only closed examples and keep the order of failures in a mixed batch.
     const guide = 'notes 🙂.mD'
     const path = join(app, guide)
@@ -3324,13 +3352,28 @@ function checkInstalledCommands() {
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
   assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /ENOENT/)
-  // A mixed host fallback uses the installed catalog even without Wasmtime or a tool cache.
+  // The host can format every kind of input with the installed catalog and no tool cache.
   const onlyNode = mkdtempSync(join(work, 'format host '))
   symlinkSync(join(bin, 'bash'), join(onlyNode, 'bash'))
   symlinkSync(process.execPath, join(onlyNode, 'node'))
-  const mixed = spawnSync(dx, ['fmt', '--check', 'another file.dx', 'guide.md'], {
-    cwd: app, encoding: 'utf8', env: {...env, PATH: onlyNode, DX_CACHE_DIR: join(onlyNode, 'cache')},
+  const hostFormat = (...args) => spawnSync(dx, ['fmt', ...args], {
+    cwd: app, encoding: 'utf8', input: '(f\nx)', env: {...env, PATH: onlyNode, DX_CACHE_DIR: join(onlyNode, 'cache')},
   })
+  const hostCheck = (...files) => hostFormat('--check', ...files)
+  const preview = hostFormat('-')
+  assert.equal(preview.status, 0, preview.stderr)
+  assert.equal(preview.stdout, '(f\n  x)')
+  assert.equal(hostCheck('another file.dx').status, 0)
+  for (const [file, label] of [['-', '<stdin>'], ['guide.md', 'guide.md']]) {
+    const result = hostCheck(file)
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stderr, label + '\n')
+  }
+  write('layout.sexp', '(f\nx)')
+  const form = hostCheck('layout.sexp')
+  assert.equal(form.status, 1, form.stderr)
+  assert.equal(form.stderr, 'layout.sexp\n')
+  const mixed = hostCheck('another file.dx', 'guide.md')
   assert.equal(mixed.status, 1, mixed.stderr)
   assert.equal(mixed.stdout, '')
   assert.equal(mixed.stderr, 'guide.md\n')

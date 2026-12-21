@@ -91,9 +91,9 @@ stream_files() {
     fi
   fi
   (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
+  [[ $mode != fmt ]] || format_paths "$@" || return 0
   for path in "$@"; do
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
-      [[ $mode != fmt || $path == *.dx || $path == *.[mM][dD] ]] || return 0
       kinds+=f
     elif [[ $mode != fmt ]] && stream_directory "$path"; then
       kinds+=d
@@ -203,9 +203,9 @@ format_files() (
   # Dynamic file descriptors and empty arrays under nounset require Bash 4.4 or newer.
   [[ $OSTYPE == linux* && -d /proc/self/fd ]] &&
     (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
-    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" || exit 4
+    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" && format_paths "$@" || exit 4
   for path in "$@"; do
-    [[ ( $path == *.dx || $path == *.[mM][dD] ) && -f $path && ! -L $path && -r $path ]] || exit 4
+    [[ -f $path && ! -L $path && -r $path ]] || exit 4
   done
   read_stream_inputs 262144 65536 "" "$@" && stream_work && prepare_stream_tool preview || exit 4
   { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
@@ -335,8 +335,9 @@ stage_edit() {
 }
 edit_file() {
   local work= run_module template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
-  [[ $OSTYPE == linux* && ( $mode != fmt || $1 == *.dx || $1 == *.[mM][dD] ) && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
+  [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
+  [[ $mode != fmt ]] || format_paths "$1" || return 0
   if [[ $mode == select ]]; then tool=select; failure=2; fi
   if [[ $mode != fmt && $checked != preview && $checked != source ]]; then
     type -P stat chmod mv >/dev/null || return 0

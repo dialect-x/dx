@@ -321,6 +321,17 @@ stream_tool() {
   fi
   release_stream_tool
 }
+# Let explicit manifests, s-expressions and scripts use the same formatter as dX sources.
+format_paths() {
+  local path name
+  for path in "$@"; do
+    [[ $path == *.dx || $path == *.[mM][dD] ]] && continue
+    [[ $path != - && $path != --* && ! -L $path ]] && stream_arguments "$path" || return 1
+    name=${path##*/}
+    [[ $name == dx.lib || $name == *.sexp ]] && continue
+    [[ $name != *.* && -s $path ]] && has_shebang "$path" 2>/dev/null || return 1
+  done
+}
 if [[ $mode == fix || $mode == fmt ]]; then
   input=
   if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
@@ -329,14 +340,14 @@ if [[ $mode == fix || $mode == fmt ]]; then
   elif [[ $# == 2 && $mode == fix && $1 == --edits ]]; then
     preview=edits
     input=$2
-  elif [[ $# == 2 && $mode == fmt && $1 == --check && ( $2 == - || $2 == *.dx || $2 == *.[mM][dD] ) ]]; then
+  elif [[ $# == 2 && $mode == fmt && $1 == --check ]] && { [[ $2 == - ]] || format_paths "$2"; }; then
     preview=check
     input=$2
   fi
   if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
     label=$input
     if [[ $input == - ]]; then label='<stdin>'; fi
-    stream_tool preview "$input" "$preview" "$label"
+    if [[ $mode == fix ]] || type -P wasmtime >/dev/null; then stream_tool preview "$input" "$preview" "$label"; fi
   fi
 fi
 # Only directory queries, multiple files and staged writes need the remaining stream helpers.
