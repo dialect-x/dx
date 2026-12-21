@@ -425,6 +425,24 @@
         ({denied (:array "tick") diagnostics (:array "cannot verify :effects [read]: root -> make -> live -> tick -> env.tick")} true)
         (_ false)))))
 
+(test "discarding the callback retains an aliased factory's argument and setup but skips its read"
+  (let cases (row/method-captures)
+    (and
+      (matrix cases 64 32)
+      (match (array/get cases 8)
+        ({text source expected false runs (:array {calls 0 ticks 2 result 0})}
+          (text/contains source "(let alias f (alias (tick)))"))
+        (_ false))
+      (match (array/get cases 10)
+        ({denied (:array "tick") diagnostics (:array "cannot verify :effects []: root -> fetch -> tick -> env.tick")} true)
+        (_ false))
+      (match (array/get cases 12)
+        ({denied (:array "read") runs (:array {calls 1 ticks 2 result 18})} true)
+        (_ false))
+      (match (array/get cases 58)
+        ({expected false runs (:array {calls 0 ticks 0 result 0})} true)
+        (_ false)))))
+
 (test "a direct tick outranks a wrapped read until the grant permits the tick"
   (let cases (row/substitutions)
     (and

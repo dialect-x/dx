@@ -2280,6 +2280,23 @@
       (proof-change gate "" provider (text/replace provider "(-> i32/T) idle" "(-> i32/T) read")
         "use -> provider/read -> env.read"))))
 
+(test "an imported static method rechecks the captured argument and the returned callback separately"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")
+    (provider (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(trait Source (make [i32/T] (-> i32/T) :static)) "
+      "(fn live [(x i32/T)] (-> i32/T) (lambda [] x)) "
+      "(impl Source i32/T (make live)) "
+      "(fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
+      "  (let f (method/ref Source make A) (f 42)))"))]
+    (and
+      (proof-change (text/replace gate ":effects []" ":effects [provider/read]") "" provider
+        (text/replace provider "(f 42)" "(f (read))")
+        "fetch -> read -> env.read")
+      (proof-change gate "" provider (text/replace provider "(lambda [] x)" "(lambda [] (+ x (read)))")
+        "use -> provider/read -> env.read"))))
+
 (test "edits to an import or a globally selected method invalidate a later bound"
   (let/* [
     (local "(import/fn read \"env\" \"read\" [] i32/T) (fn expose [(x i32/T)] i32/T x)")

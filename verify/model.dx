@@ -278,8 +278,11 @@
         (change "(_ (need (get arg value) stack))"
           "(_ (if (= (get arg slot) 1) stack (need (get arg value) stack)))" :file "demand"))
       (register "row" "method-results" 192 rows
-        (change "(named-result bindings scope item types (array/literal body/Argument) (list/empty) stack)"
+        (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
           "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))
+      (register "row" "method-captures" 64 rows
+        (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
+          "(resume-value bindings scope stack (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
       (register "row" "row-choices" 192 rows (change "(join out part)" "()"))
       (register "delivery" "relay-choices" 96 rows skip-alternative)
       (register "delivery" "inline-relays" 60 rows (change "(ref/same saved expr)" "false"))

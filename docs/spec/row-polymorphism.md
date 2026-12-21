@@ -157,11 +157,13 @@ Type queries on the method name in a grant show the same input and result types 
 
 At each concrete call, follow the selected implementation with that call’s type arguments.
 An unresolved operation prevents an empty host bound.
-When a nullary static method returns a callback, check the work of producing the callback on every call.
+When a static method with no method type parameters returns a callback, check every argument and the work of producing the callback.
+Its parameters must satisfy the same data requirements as the method grant.
 Follow the returned callback separately if its implementation is known and the caller invokes it.
 This also applies to a callback stored in an immutable field of a fresh record.
 An open or recursive producer with no known target cannot prove a promised callback bound.
 The [methodResults verifier](../../verify/helper-rows.md#callbacks-from-static-methods) distinguishes immediate calls from calls delayed by a lambda.
+The [methodCaptures verifier](../../verify/helper-rows.md#callbacks-from-static-methods) also checks callbacks that capture a method argument.
 The [methodInputs verifier](../../verify/helper-rows.md#static-method-arguments) checks calls through aliases and evaluation of later arguments.
 The [methodRows verifier](../../verify/helper-rows.md#static-method-effects) compares both receiver orders, aliases and concrete host traces.
 General quantification and unification of arbitrary rows remain open.

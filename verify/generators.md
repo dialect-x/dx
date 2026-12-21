@@ -22,7 +22,7 @@ It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
 The [methodRows model](helper-rows.md#static-method-effects) checks a dependency on one of two bounded type parameters.
 The [methodInputs model](helper-rows.md#static-method-arguments) distinguishes argument effects from those of the selected method.
-The [methodResults model](helper-rows.md#callbacks-from-static-methods) counts setup and invocation separately for a callback returned by a static method.
+The [methodResults and methodCaptures models](helper-rows.md#callbacks-from-static-methods) count setup and invocation separately for a callback returned by a static method.
 `distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.

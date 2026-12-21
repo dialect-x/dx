@@ -142,16 +142,25 @@ The mutation skips an argument and must expose a forbidden call to `tick`.
 
 ## Callbacks from static methods
 
-Run `node verify/effect.mjs --model methodResults --mutate` for 192 programs with one local implementation and another that calls `tick` and returns a callback that calls `read`.
+Run `node verify/effect.mjs --model methodResults --mutate` for 192 programs with a nullary method.
+One implementation is local and the other calls `tick` and returns a callback that calls `read`.
 Use direct dispatch, a method reference, a local binding or a generic helper.
 Two more variants delay the method call inside a lambda.
 Switch the order of the two specializations and return either a named function or a closure.
+
+Run `node verify/effect.mjs --model methodCaptures --mutate` for 64 programs that call `tick` to obtain a data argument.
+Pass it directly, through an alias of a method reference, through a generic helper or inside a delayed call.
+The selected implementation captures the argument and the host implementation also ticks during setup.
+Discarding its immediate result must preserve both ticks without calling `read`.
+Invoking it adds the read to the captured value.
 
 Compare all four grants for a caller that discards or invokes the result.
 Count the setup tick even when the immediate result is discarded.
 Discarding a lambda that delays the method call skips both imports.
 Require the same Wasm across all four grant combinations after removing rejected bounds.
-The mutation loses the method’s return target and must expose a forbidden read when setup is allowed.
+Each mutation must expose a forbidden read when setup is allowed.
+The first drops the method’s return target.
+The second substitutes a callable closure with no effects so the alias still resolves when invoked.
 
 ## Event callbacks and enum errors
 

@@ -765,6 +765,15 @@
       (variant _ Ok (new Modifiers true (variant _ Some target))))
     (_ (raise (signature/problem source site "unsupported trait method modifiers")))))
 
+; Checks the declared modifier when a resolved call no longer records its surface syntax.
+(fn static-method [(trait symbol/Definition) (name text/T)] bool/T
+  (match (member (get trait form) name)
+    ((Some {value (Group 40 parts)})
+      (match (modifiers (get trait source) (get trait token) parts)
+        ((Ok {static true}) true)
+        (_ false)))
+    (_ false)))
+
 ; A more specific parent can shadow an ancestor reachable through another path.
 (fn/private declaring-trait [(index symbol/T) (owner text/T) (trait symbol/Definition) (name text/T)
   (source source/Source) (site reader/Form)] (result/T symbol/Definition signature/Error)

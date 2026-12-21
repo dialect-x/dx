@@ -50,3 +50,25 @@
   (let direct (method/ref f/Make make i32/T)
     (and (= (method f/Make read (packed 42)) 42)
       (= ((bounded i32/T) 17) (direct 17)))))
+
+; Selects an operation that closes over the given offset.
+(trait Offset
+  (make [i32/T] (-> i32/T i32/T) :static))
+
+(fn/private add [(x i32/T)] (-> i32/T i32/T)
+  (lambda [y] (+ x y)))
+
+(impl Offset i32/T (make add))
+
+(fn/private (choose (A Offset)) [(n i32/T)] (-> i32/T i32/T)
+  :effects [(call (method/ref Offset make A))]
+  (let create (method/ref Offset make A) (create n)))
+
+(fn/private apply-both [(n i32/T)] i32/T :effects []
+  (let/* [
+    (first ((choose i32/T) n))
+    (second ((choose i32/T) 2))]
+    (+ (first 1) (second 3))))
+
+(test "two calls of a static method keep distinct captured arguments"
+  (and (= (apply-both 36) 42) (= (apply-both -6) 0)))

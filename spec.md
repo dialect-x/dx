@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a callback returned by a static method with data arguments through direct calls, references and aliases.
-Check the argument and factory effects separately from invoking the callback.
+Follow a returned callback stored in an immutable field through an alias of the static method.
+Keep the invocation requirement when the callback captures a data argument.
 
 ## Bootstrap details
 
-A [saved test session](docs/spec/tests.md) can keep checked dependencies for both listings and execution.
-Listing still checks unselected tests and skips Wasm emission and build-time evaluation.
+The [effect checker](docs/spec/row-polymorphism.md#static-method-effects) follows callbacks returned by static methods with data parameters.
+Argument evaluation, method setup and a later callback invocation contribute their own effects.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -149,3 +149,7 @@ The port reader uses a derived decoder with no host calls.
 
 A callback, an unresolved `Self` or an open associated type in an input prevents this grant.
 The checker also examines fields and case payloads for hidden callbacks.
+
+A method can return a closure over its data arguments.
+The [offset example](../../../../../tests/static-methods.test.dx) calls a method reference twice with different arguments and runs each returned closure.
+Its caller can declare `:effects []` because the selected implementation and both closures use only integer arithmetic.

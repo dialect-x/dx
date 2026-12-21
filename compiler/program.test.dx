@@ -5974,6 +5974,36 @@
         (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))"
           "\n  (import/fn \"env\" \"tick\" (path \"root\" \"fetch\" \"live\" \"tick\")))")))))
 
+(test "a static method alias separates argument and setup effects from its returned callback"
+  (let/* [
+    (head (text/format
+      "(import/fn argument \"env\" \"argument\" [] i32/T) "
+      "(import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(trait Source (make [i32/T] (-> i32/T) :static)) "
+      "(fn live [(x i32/T)] (-> i32/T) (do (setup) (lambda [] (+ x (read))))) "
+      "(impl Source bool/T (make live)) "
+      "(fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A)) argument] "
+      "  (let make (method/ref Source make A) (make (argument)))) "))
+    (discard "(fn root [] i32/T :effects [argument setup] (let task ((fetch bool/T)) 0))")
+    (invoke (text/replace discard " 0)" " (task))"))
+    (factory "(fn root [] (-> i32/T :effects [read]) :effects [argument setup] ((fetch bool/T)))")
+    (check-root (lambda [(body text/T)] (check (text/format head body) "")))
+    (reject (lambda [(body text/T) (path text/T)]
+      (match (check-root body)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check-root discard))
+      (reject (text/replace discard "[argument setup]" "[setup]") "root -> fetch -> argument -> env.argument")
+      (reject (text/replace discard "[argument setup]" "[argument]") "root -> fetch -> live -> setup -> env.setup")
+      (reject invoke "root -> read -> env.read")
+      (result/is-ok (check-root (text/replace invoke "[argument setup]" "[argument setup read]")))
+      (result/is-ok (check-root factory))
+      (reject (text/replace factory "[read]" "[]")
+        "returned callback must be host-independent: cannot verify :effects []: root -> read -> env.read")
+      (reject "(fn (root (B Source)) [] (-> i32/T :effects [read]) ((fetch B)))" "root -> indirect call"))))
+
 (test "a static method result follows callbacks in returned immutable fields"
   (let/* [
     (head (text/format

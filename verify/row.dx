@@ -635,6 +635,46 @@
 ; Compares a projected static method with the same method on an independent type parameter.
 (fn method-rows [] (array/T Case) (array/init 128 method-row))
 
+; Allow the setup tick first so dropping the callback exposes a forbidden read in isolation.
+(fn/private method-grants [(program text/T) (annotation text/T) (i i32/T) (execution Run) (via text/T)] Case
+  (let/* [
+    (item (grants program (i32/^ i 2) execution via))
+    (errors (get item diagnostics))]
+    (with item {sameAsPrevious (!= (i32/& i 3) 0)
+      replay (if (get item expected) (text/replace program annotation "") (get item text))
+      diagnostics (if (> (array/length errors) 1) (array/literal _ (array/get errors 0)) errors)})))
+
+; The argument yields 11 and the live factory ticks once more before returning a callback.
+; Invocation adds a read worth 7 while an outer lambda delays all three steps.
+(fn/private method-input-result [(i i32/T)] Case
+  (let/* [
+    (used (bit i 2))
+    (live (bit i 3))
+    (style (i32/>>> i 4))
+    (delayed (= style 3))
+    (active (or used (! delayed)))
+    (body (match style
+      (0 "(let f (method/ref Source make A) (let alias f (alias (tick))))")
+      (1 "(method/static Source make A (tick))")
+      (2 "((make A) (tick))")
+      (_ "(lambda [] (apply ((make A) (tick))))")))
+    (annotation (if delayed " :effects []" " :effects [(call (method/ref Source make A)) tick]"))
+    (program (text/format (prelude)
+      "(trait Source (make [i32/T] (-> i32/T) :static))\n"
+      "(fn live [(x i32/T)] (-> i32/T) (do (tick) (lambda [] (+ x (read)))))\n"
+      "(fn pure [(x i32/T)] (-> i32/T) (lambda [] x))\n"
+      "(impl Source i32/T (make live))\n"
+      "(impl Source bool/T (make pure))\n"
+      "(fn (make (X Source)) [(x i32/T)] (-> i32/T) (method/static Source make X x))\n"
+      "(fn (fetch (A Source)) [] (-> i32/T)" annotation " " body ")\n"
+      "(fn root [] i32/T\n  (let ask fetch (let task ((ask " (if live "i32/T" "bool/T") ")) "
+      (if used "(task)" "0") ")))"))
+    (read (and used live))
+    (ticks (if active (if live 2 1) 0))
+    (execution (new Run 0 (if read 1 0) ticks (if used (if live 18 11) 0)))
+    (via (if (or delayed (and read (! (bit i 0)))) "" "fetch -> "))]
+    (method-grants program annotation i execution via)))
+
 (fn/private method-result [(i i32/T)] Case
   (let/* [
     (used (bit i 2))
@@ -666,16 +706,14 @@
     (execution (run (if used 1 0) 0 (if (or used immediate) 1 0)))
     ; Invoking the returned callback reaches read directly, one step closer than even a delayed tick.
     (via (if (and used (! (bit i 0))) ""
-      (text/format (if immediate "fetch -> " "") (if through "make -> " "") "live -> ")))
-    ; Allow the setup tick first so dropping the callback exposes a forbidden read in isolation.
-    (item (grants program (i32/^ i 2) execution via))
-    (errors (get item diagnostics))]
-    (with item {sameAsPrevious (!= (i32/& i 3) 0)
-      replay (if (get item expected) (text/replace program annotation "") (get item text))
-      diagnostics (if (> (array/length errors) 1) (array/literal _ (array/get errors 0)) errors)})))
+      (text/format (if immediate "fetch -> " "") (if through "make -> " "") "live -> ")))]
+    (method-grants program annotation i execution via)))
 
 ; Separates effects of selecting a callback from those of running it.
 (fn method-results [] (array/T Case) (array/init 192 method-result))
+
+; Separates a captured method argument from effects of selecting and invoking the callback.
+(fn method-captures [] (array/T Case) (array/init 64 method-input-result))
 
 ; Checks two independent substitutions through a helper that also ticks on every call.
 (fn substitutions [] (array/T Case)
