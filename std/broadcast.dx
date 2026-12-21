@@ -59,6 +59,16 @@
   (option/map (index state key) (lambda [i]
     (channel/size (get (array/get (get state entries) i) buffer)))))
 
+; Reports whether this subscription's full queue prevents publication on an open snapshot.
+; Returns false for a closed broadcaster or an absent subscription.
+(fn (blocks-publication Item) [(state (T Item)) (key (Subscription Item))] bool/T
+  (and (! (is-closed state))
+    (match (index state key)
+      ((Some i)
+        (let buffer (get (array/get (get state entries) i) buffer)
+          (= (channel/size buffer) (get key capacity))))
+      ((None) false))))
+
 ; Removes one queue and its backlog without affecting any other subscription.
 ; Canceling an absent handle preserves the snapshot.
 (fn (cancel Item) [(state (T Item)) (key (Subscription Item))] (T Item)

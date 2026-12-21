@@ -9,7 +9,8 @@
 
 (fn/private expect [(feed change-feed/T) (method text/T) (path text/T) (status i32/T)
   (input (option/T byte-array/T) :optional) (output text/T :default "")
-  (headers (array/T http/Header) :default (array/literal _)) (id text/T :default "")] bool/T
+  (headers (array/T http/Header) :default (array/literal _)) (id text/T :default "")
+  (blocked text/T :default "")] bool/T
   (match (change-feed/handle feed
     (new http/Request method path headers (option/value-or input (byte-array/literal))))
     ((Ok wire)
@@ -17,6 +18,10 @@
         ((Ok response)
           (and (= (get response status) status)
             (match (http/header-values response "Cache-Control") ((:array "no-store") true) (_ false))
+            (match (http/header-values response "Change-Blocked-By")
+              ((:array value) (and (= status 503) (! (text/= blocked "")) (text/= value blocked)))
+              ((:array) (text/= blocked ""))
+              (_ false))
             (match (http/header-values response "Change-Id")
               ((:array value) (and (= status 200) (text/= value id)))
               ((:array) (!= status 200))
@@ -45,7 +50,7 @@
       (expect feed "POST" "/changes" 202 :input (bytes "a.dx"))
       (expect feed "GET" "/lint" 200 :output "a.dx" :id "/lint/1")
       (confirm feed "/lint" "/lint/1" 204)
-      (expect feed "POST" "/changes" 503 :input (bytes "b.dx"))
+      (expect feed "POST" "/changes" 503 :input (bytes "b.dx") :blocked "/test")
       (expect feed "GET" "/lint" 204)
       (expect feed "DELETE" "/test" 204)
       (expect feed "GET" "/test" 404)
@@ -55,6 +60,24 @@
       (expect feed "GET" "/lint" 200 :output "b.dx" :id "/lint/2")
       (confirm feed "/lint" "/lint/2" 204)
       (expect feed "GET" "/lint" 204))))
+
+(test "a blocked publication names both routes in fixed order without reflecting request data"
+  (let/* [
+    (feed (change-feed/create))
+    (fake (array/literal _ (new http/Header "Change-Blocked-By" "/unknown")
+      (new http/Header "Change-Id" "/lint/42")))]
+    (and
+      (expect feed "DELETE" "/lint" 204)
+      (expect feed "PUT" "/lint" 204)
+      (expect feed "POST" "/changes" 202 :input (bytes "private\r\nlabel") :headers fake)
+      (expect feed "POST" "/changes" 503 :input (bytes "retry") :headers fake :blocked "/lint, /test")
+      (expect feed "GET" "/test" 200 :output "private\r\nlabel" :id "/test/1")
+      (confirm feed "/test" "/test/1" 204)
+      (expect feed "POST" "/changes" 503 :input (bytes "retry") :blocked "/lint")
+      (expect feed "GET" "/lint" 200 :output "private\r\nlabel" :id "/lint/1")
+      (confirm feed "/lint" "/lint/1" 204 :method "DELETE")
+      (expect feed "POST" "/changes" 202 :input (bytes "retry"))
+      (expect feed "GET" "/test" 200 :output "retry" :id "/test/2"))))
 
 (test "joining and leaving are idempotent and no change is retained without readers"
   (let feed (change-feed/create)
@@ -75,7 +98,7 @@
       (expect feed "DELETE" "/test" 204)
       (expect feed "POST" "/changes" 202 :input (bytes "first"))
       (expect feed "GET" "/lint" 200 :output "first" :id "/lint/1")
-      (expect feed "POST" "/changes" 503 :input (bytes "second"))
+      (expect feed "POST" "/changes" 503 :input (bytes "second") :blocked "/lint")
       (expect feed "GET" "/lint" 200 :output "first" :id "/lint/1")
       (confirm feed "/lint" "/lint/1" 204)
       (confirm feed "/lint" "/lint/1" 409)
@@ -151,7 +174,7 @@
       (expect feed "GET" "/lint" 204)
       (expect feed "POST" "/changes" 202 :input (bytes "same"))
       (expect feed "DELETE" "/lint" 409 :headers expired)
-      (expect feed "POST" "/changes" 503 :input (bytes "later"))
+      (expect feed "POST" "/changes" 503 :input (bytes "later") :blocked "/lint")
       (expect feed "GET" "/lint" 200 :output "same" :id "/lint/2")
       (confirm feed "/lint" "/lint/2" 204)
       (expect feed "GET" "/lint" 204))))
@@ -168,7 +191,7 @@
         :headers (array/literal _ (new http/Header "Change-Id" "/test/1")))
       (expect feed "GET" "/test" 200 :output "first" :id "/test/1")
       (confirm feed "/lint" "/lint/1" 204)
-      (expect feed "POST" "/changes" 503 :input (bytes "later"))
+      (expect feed "POST" "/changes" 503 :input (bytes "later") :blocked "/test")
       (confirm feed "/test" "/test/1" 204 :method "DELETE")
       (expect feed "POST" "/changes" 202 :input (bytes "later"))
       (expect feed "GET" "/test" 404)

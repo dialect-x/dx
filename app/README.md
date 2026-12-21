@@ -180,7 +180,7 @@ change_feed_request "$feed_url/lint"
 
 The first publication returns 202 and the linter reads `src/first.dx`.
 It acknowledges the change by sending the `Change-Id` header from that response.
-The second publication returns 503 because the test worker has yet to acknowledge the first change.
+The second publication returns 503 with `Change-Blocked-By: /test` because the test worker has yet to acknowledge the first change.
 The test worker reads its pending change and cancels its subscription with that delivery’s identifier.
 The watcher retries and the linter reads `src/second.dx`.
 The server exits after the eighth request.
@@ -197,6 +197,13 @@ The server exits after the eighth request.
 Send a nonempty UTF-8 label of at most 1,024 bytes to `/changes` and leave worker request bodies empty.
 The server never opens or resolves a path.
 The publisher owns retries after a 503 response.
+
+A 503 caused by full queues lists the affected routes in one `Change-Blocked-By` header.
+The only values are `/lint`, `/test` and `/lint, /test` in that fixed order.
+The header contains no label or delivery identifier.
+A 503 with no subscribers or an exhausted delivery counter omits the header.
+The list describes the failed attempt and can become stale.
+A supervisor considering cancellation should first inspect the worker with GET and decide whether to cancel that delivery using its current `Change-Id`.
 
 A worker can repeat a GET after a lost reply.
 The same label and identifier stay queued until acknowledgement or cancellation.

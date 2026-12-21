@@ -280,11 +280,12 @@ try {
   // Each request uses a fresh connection to the same two bounded subscriptions.
   const changes = [
     ['POST', '/changes', 202, {input: 'src/🙂.dx'}],
+    ['POST', '/changes', 503, {input: 'try.dx', blocked: '/lint, /test'}],
     ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
     ['GET', '/test', 200, {expected: 'src/🙂.dx', id: '/test/1'}],
     ['DELETE', '/test', 204, {id: '/test/1'}],
     ['DELETE', '/test', 404, {id: '/test/1'}],
-    ['POST', '/changes', 503, {input: 'next.dx'}],
+    ['POST', '/changes', 503, {input: 'next.dx', blocked: '/lint'}],
     ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
     ['POST', '/lint', 204, {id: '/lint/1'}],
     ['POST', '/changes', 202, {input: 'next.dx'}],
@@ -298,16 +299,24 @@ try {
     ['POST', '/changes', 202, {input: 'src/🙂.dx'}],
     ['DELETE', '/test', 409, {id: '/test/1'}],
     ['GET', '/test', 200, {expected: 'src/🙂.dx', id: '/test/3'}],
-    ['DELETE', '/test', 204],
+    ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/3'}],
+    ['POST', '/lint', 204, {id: '/lint/3'}],
+    ['POST', '/changes', 503, {input: 'blocked.dx', blocked: '/test'}],
+    ['DELETE', '/test', 204, {id: '/test/3'}],
+    ['POST', '/changes', 202, {input: 'blocked.dx'}],
+    ['GET', '/lint', 200, {expected: 'blocked.dx', id: '/lint/4'}],
+    ['DELETE', '/lint', 204],
+    ['POST', '/changes', 503, {input: 'no-readers.dx'}],
   ]
   const feed = start('./dx', ['run', ...grant, 'app/change-feed.dx', port, '--count', String(changes.length + 1)])
   await feed.ready(ready)
   const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
   assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)
-  for (const [method, path, status, {input = '', expected = '', id} = {}] of changes) {
+  for (const [method, path, status, {input = '', expected = '', id, blocked} = {}] of changes) {
     const headers = id && method !== 'GET' ? {'Change-Id': id} : {}
     const reply = await checkHttp(port, method, path, Buffer.from(input), status, Buffer.from(expected), headers)
     assert.equal(reply['cache-control'], 'no-store')
+    assert.equal(reply['change-blocked-by'], blocked)
     assert.equal(reply['change-id'], method === 'GET' ? id : undefined)
   }
   await feed.finish()

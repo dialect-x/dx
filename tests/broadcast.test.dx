@@ -48,6 +48,25 @@
               (match (bus/receive without slow) ((Missing) true) (_ false)))))
         (_ false)))))
 
+(test "every full queue blocks an open snapshot, including those behind the first blocker"
+  (let/* [
+    ({key a state first} (join ((bus/create i32/T)) 2))
+    ({key b state both} (join (send first 10) 1))
+    (full (send both 20))
+    (partial (expect full a 10))
+    (closed (bus/close full))]
+    (and
+      (! (bus/blocks-publication both a))
+      (bus/blocks-publication full a)
+      (bus/blocks-publication full b)
+      (! (bus/blocks-publication partial a))
+      (bus/blocks-publication partial b)
+      (! (bus/blocks-publication (bus/cancel full b) b))
+      (! (bus/blocks-publication first b))
+      (! (bus/blocks-publication closed a))
+      (match (bus/peek closed a) ((Some 10) true) (_ false))
+      (bus/blocks-publication full a))))
+
 (test "handles distinguish siblings and cancellation releases a full queue"
   (let/* [
     (empty ((bus/create i32/T)))
@@ -60,6 +79,8 @@
     (and
       (! (ref/same a b))
       (! (ref/same a c))
+      (! (bus/blocks-publication full b))
+      (! (bus/blocks-publication full c))
       (match (bus/subscribe empty 0) ((InvalidCapacity) true) (_ false))
       (match (bus/subscribe empty -1) ((InvalidCapacity) true) (_ false))
       (match (bus/subscribe closed 0) ((Closed) true) (_ false))
@@ -106,6 +127,7 @@
 (fn/private agrees [(m Model) (r Reader)] bool/T
   (let {key key at at active active} r
     (and
+      (bool/= (bus/blocks-publication (get m state) key) (and (! (get m closed)) (full r (get m n))))
       (match (bus/pending (get m state) key)
         ((None) (! active))
         ((Some count) (and active (= count (- (get m n) at)))))

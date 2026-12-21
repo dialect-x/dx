@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Report the workers blocking a change feed publication without exposing event labels or delivery identifiers.
-Use the existing subscription handles and preserve all queues on a rejected publication.
+Use the dX command for direct inspections and checked edits of extensionless scripts.
+Preserve diagnostics, file identity and workspace access in the checkout and installed launcher.
 
 ## Bootstrap details
 
-The [emitter](docs/spec/revisions.md) can reuse local read analysis of an unchanged dependency in a saved build.
-A hit requires the identical checked expression and the same folding mode.
+The [change feed](app/README.md#relay-file-changes-to-local-workers) names the full worker queues blocking a publication.
+The [broadcast query](std/broadcast.dx) uses a subscription handle and leaves the queues unchanged.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -113,6 +113,9 @@ Keys identify specific subscriptions even when two readers join separate branche
 | `(Closed item)` | Stop publishing on this branch. |
 
 A retry targets the subscribers present at the time of that retry.
+Use `(broadcast/blocks-publication state key)` to check each known subscription without publishing or removing an event.
+On an open broadcaster it returns true for every full queue, including any after the first one reported by `Full`.
+An absent subscription or a closed broadcaster returns false, even if a closed queue still has events to drain.
 `(broadcast/peek state key)` returns `Some` with the oldest queued item without freeing a slot.
 It returns `None` if the subscription is absent or has no items.
 `receive` returns `(Received item next)`, `Empty`, `Drained` or `Missing` for an absent handle.
@@ -123,6 +126,7 @@ These operations use an ordered array of queues, so publishing and receiving tak
 The caller supplies scheduling and retry policy.
 The [loopback change feed](../../../../../app/README.md#relay-file-changes-to-local-workers) uses `peek` to serve repeated reads after a lost reply.
 The publisher gets HTTP 503 until each worker acknowledges the event or cancels its subscription.
+For full queues the feed uses `blocks-publication` to name the affected worker routes in `Change-Blocked-By`.
 A worker echoes its delivery’s `Change-Id` when canceling so a delayed retry cannot remove a replacement subscription.
 
 ```dx
@@ -135,6 +139,8 @@ A worker echoes its delivery’s `Change-Id` when canceling so a delayed retry c
         ((Published next)
           (let closed (bus/close next)
             (and
+              (bus/blocks-publication next key)
+              (! (bus/blocks-publication closed key))
               (match (bus/peek closed key) ((Some "saved") true) (_ false))
               (match (bus/receive closed key)
                 ((Received "saved" rest)

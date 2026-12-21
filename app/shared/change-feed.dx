@@ -18,7 +18,7 @@
 (type/alias/private Reply (result/T byte-array/T text/T))
 
 (fn/private reply [(method text/T) (status i32/T) (label text/T :default "")
-  (id text/T :default "") (allow text/T :default "")] Reply
+  (id text/T :default "") (allow text/T :default "") (blocked text/T :default "")] Reply
   (let/* [
     (body (try/result (utf8/encode label) :map-error (lambda [_] "cannot encode label")))
     (cache (new http/Header "Cache-Control" "no-store"))
@@ -26,6 +26,7 @@
       (200 (array/literal _ cache (new http/Header "Content-Type" "text/plain; charset=utf-8")
         (new http/Header "Change-Id" id)))
       (405 (array/literal _ cache (new http/Header "Allow" allow)))
+      (503 :when (! (text/= blocked "")) (array/literal _ cache (new http/Header "Change-Blocked-By" blocked)))
       (_ (array/literal _ cache))))]
     (result/map-error (http/write-response method status body :headers headers)
       (lambda [_] "cannot encode response"))))
@@ -38,6 +39,18 @@
       (match (bus/subscribe (get feed state) 1)
         ((Subscribed key next) (do (set feed state next) (set worker key (variant _ Some key))))
         (_ (trap))))))
+
+; Only the fixed worker routes belong in a publisher reply.
+(fn/private blocks [(feed T) (worker Worker)] bool/T
+  (match (get worker key)
+    ((Some key) (bus/blocks-publication (get feed state) key))
+    ((None) false)))
+
+(fn/private blocked-by [(feed T)] text/T
+  (let/* [
+    (lint (blocks feed (get feed lint)))
+    (test (blocks feed (get feed test)))]
+    (if lint (if test "/lint, /test" "/lint") (if test "/test" ""))))
 
 (fn/private publish [(feed T) (request http/Request)] Reply
   (let/* [
@@ -53,6 +66,7 @@
     (number (+ (get feed last) 1))]
     (match (bus/publish (get feed state) (new Change number label))
       ((Published next) (do (set feed state next) (set feed last number) (reply method 202)))
+      ((Full _ _) (reply method 503 :blocked (blocked-by feed)))
       (_ (reply method 503)))))
 
 (fn/private delivery-id [(request http/Request) (change Change)] text/T

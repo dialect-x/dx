@@ -13,6 +13,7 @@ The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a 
 The [host adapter](../../app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
 
 The [loopback change feed](../../app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
+For a publication blocked by full queues, it checks each subscription with `broadcast/blocks-publication` and reports only fixed worker routes in `Change-Blocked-By`.
 A worker sends its current `Change-Id` with POST to acknowledge the change or DELETE to cancel the subscription.
 A supervisor can cancel unconditionally by omitting that header on DELETE.
 The [handler tests](../../app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
