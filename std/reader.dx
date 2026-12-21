@@ -3,6 +3,7 @@
 (import std/decimal)
 (import std/f32)
 (import std/f64)
+(import std/hex)
 (import std/json)
 (import std/option)
 (import std/result)
@@ -23,7 +24,7 @@
 ; Reports malformed input.
 ; Identifies a delimiter, atom or string failure at its source offset.
 (enum Error (ExtraForm i32/T) (UnexpectedClose i32/T i32/T) (Unclosed i32/T i32/T)
-  (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T) (UnpairedSurrogate i32/T))
+  (InvalidKeyword i32/T) (UnterminatedString i32/T) (InvalidString i32/T) (UnpairedSurrogate i32/T) (HexOverflow i32/T))
 ; Inspects parsed source at two levels.
 ; Keeps the root forms and the written occurrences in closing order.
 (struct Document [(roots (array/T Form)) (written (array/T Form))])
@@ -40,16 +41,31 @@
 (struct/private Frame [(mut parent (Nullable Frame))
   (mut base i32/T) (mut start i32/T) (mut close i32/T) (mut fields bool/T)])
 
-; Reads an exact signed decimal argument to i64/literal.
-; Accepts an optional leading plus without converting through floating point.
-(fn maybe-i64 [(arg Form)] (option/T i64/T)
+(fn/private hex-atom [(token text/T) (at i32/T)] (result/T Value Error)
+  (match (hex/read-u64 token 2)
+    ((Err (Malformed)) (variant _ Ok (variant _ Symbol token)))
+    ((Ok n) :when (= (i64/high-bits n) 0)
+      (variant _ Ok (variant _ Number token (f64/from-i64 n))))
+    (_ (raise (variant Error HexOverflow at)))))
+
+; Reads exact i64/literal bits or reports the invalid spelling.
+; Accepts a signed decimal string with an optional plus or an unsigned hexadecimal string.
+(fn try-i64 [(arg Form)] (result/T i64/T text/T)
   (match (get arg value)
+    ((Text digits) :when (text/starts-with digits "0x")
+      (match (hex/read-u64 digits 2)
+        ((Ok n) (variant _ Ok n))
+        ((Err (Overflow)) (raise "hexadecimal literal exceeds 64 bits"))
+        ((Err (Malformed)) (raise "expected an unsigned hexadecimal i64/T literal"))))
     ((Text digits)
-      (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
+      (let n (if (and (> (text/code-unit-length digits) 1) (= (text/code-unit-at digits 0) 43)
         (!= (text/code-unit-at digits 1) 45))
         (text/parse-i64 (text/slice-code-units digits 1 (text/code-unit-length digits)))
-        (text/parse-i64 digits)))
-    (_ (variant _ None))))
+        (text/parse-i64 digits))
+        (result/of-option n "expected a signed decimal i64/T literal")))
+    ((Number token _) :when (text/starts-with token "0x")
+      (raise "expected a quoted hexadecimal i64/T literal"))
+    (_ (raise "expected a signed decimal i64/T literal"))))
 
 ; Preserves exact integers and floating-point bit patterns across literal uses.
 (enum Wide (Int64 i64/T) (Float32 i32/T) (Float64 i64/T) (Vector128 (array/T i32/T)))
@@ -85,11 +101,13 @@
   (match name
     ("v128/literal" (variant _ Ok (variant Wide Vector128 (try/result (lanes arg 256)))))
     ("i64/literal"
-      (match (maybe-i64 arg)
-        ((Some n) (variant _ Ok (variant _ Int64 n)))
-        (_ (raise (new LiteralError arg "expected a signed decimal i64/T literal")))))
+      (match (try-i64 arg)
+        ((Ok n) (variant _ Ok (variant _ Int64 n)))
+        ((Err message) (raise (new LiteralError arg message)))))
     ("f64/literal"
       (match (get arg value)
+        ((Number token _) :when (text/starts-with token "0x")
+          (raise (new LiteralError arg "expected a decimal number literal")))
         ((Number _ n) (variant _ Ok (variant _ Float64 (i64/reinterpret-f64 n))))
         (_ (raise (new LiteralError arg "expected a number literal")))))
     ("f32/literal"
@@ -179,10 +197,13 @@
           (i64/literal "-4503599627370496") (i64/literal "9218868437227405312")))))
         (variant Value Number token value)))))
 
-; Reads an i32 literal only when its original decimal spelling denotes an integer.
+; Reads an i32 literal as a signed decimal integer or an unsigned hexadecimal bit pattern.
 ; Rejects fractional values that happen to round to integers in binary64.
 (fn maybe-i32-literal [(form Form)] (option/T i32/T)
   (match (get form value)
+    ((Number token n) :when (text/starts-with token "0x")
+      (let bits (i32/truncate-saturating-f64-unsigned n)
+        (if (f64/= (f64/from-i32-unsigned bits) n) (variant _ Some bits) (variant _ None))))
     ((Number token n) :when (decimal/is-integer token) (maybe-i32 n))
     (_ (variant _ None))))
 
@@ -236,7 +257,10 @@
 
 ; Shorthand fields already have nonempty, well-formed keyword names.
 (fn/private symbol-name [(token text/T)] bool/T
-  (and (!= (text/code-unit-at token 0) 58) (match (atom token) ((Symbol _) true) (_ false))))
+  (and (!= (text/code-unit-at token 0) 58)
+    (if (text/starts-with token "0x")
+      (match (hex/read-u64 token 2) ((Err (Malformed)) true) (_ false))
+      (match (atom token) ((Symbol _) true) (_ false)))))
 
 ; Checks whether a token without its leading colon can stand for a binding name.
 ; Returns false for empty or malformed UTF-16 input.
@@ -391,7 +415,9 @@
                   ((non-null names) :when (and (> c 58) (<= (- end start) 32))
                     (shared-atom names s start end c))
                   (_ (let token (text/slice-code-units s start end)
-                    (if keyword (variant Value Keyword token) (atom token))))))]
+                    (if keyword (variant Value Keyword token)
+                      (if (and (= c 48) (text/starts-with token "0x"))
+                        (try/result (hex-atom token at)) (atom token)))))))]
                 (new Form at end value)))
             (do
               (match (get item value)
@@ -606,13 +632,18 @@
             (raise (variant Error UnexpectedClose at c))))
         (_ (if (separator c) (validate s (+ at 1) stack depth closed)
           (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
-            (if (and (> end at)
-              (or (!= c 58)
-                (and (> end (+ at 1))
-                  (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
-                    (shorthand-name s (+ at 1) end)))))
-              (validate s end stack depth closed)
-              (atom-error at end)))))))))
+            ; A long hexadecimal spelling can overflow the i32 range.
+            (if (and (= c 48) (> end at) (> (- end at) 10) (= (text/code-unit-at s (+ at 1)) 120))
+              (do
+                (try/result (hex-atom (text/slice-code-units s at end) at))
+                (validate s end stack depth closed))
+              (if (and (> end at)
+                (or (!= c 58)
+                  (and (> end (+ at 1))
+                    (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
+                      (shorthand-name s (+ at 1) end)))))
+                (validate s end stack depth closed)
+                (atom-error at end))))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)
@@ -739,7 +770,7 @@
 (fn error-offset [(error Error)] i32/T
   (match error
     ((:or (ExtraForm offset) (UnexpectedClose offset _) (Unclosed offset _) (InvalidKeyword offset)
-      (UnterminatedString offset) (InvalidString offset) (UnpairedSurrogate offset)) offset)))
+      (UnterminatedString offset) (InvalidString offset) (UnpairedSurrogate offset) (HexOverflow offset)) offset)))
 
 ; Describes a reader failure without its location.
 (fn error-message [(error Error)] text/T
@@ -749,6 +780,7 @@
     ((Unclosed _ c) (text/format "unclosed delimiter, expected " (delimiter c)))
     ((InvalidKeyword _) "expected a name after ':'")
     ((UnpairedSurrogate _) "unpaired UTF-16 surrogate in atom")
+    ((HexOverflow _) "hexadecimal literal exceeds 32 bits")
     ((:or (UnterminatedString _) (InvalidString _)) "invalid string literal")))
 
 ; Translates the error into a located diagnostic.

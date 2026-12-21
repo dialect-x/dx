@@ -3845,7 +3845,7 @@
           ((Group 40 (:array _ {value (Symbol "_")}))
             (array-operation state expr "array/literal" (array/literal body/Expr)))
           ((Boolean value) (variant _ Ok (constant out (if value 1 0))))
-          ((Number _ n) (match (reader/maybe-i32 n)
+          ((Number _ _) (match (reader/maybe-i32-literal (get expr form))
             ((Some value) (variant _ Ok (constant out value)))
             (_ (trap))))
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))

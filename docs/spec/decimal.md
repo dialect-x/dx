@@ -70,6 +70,10 @@ The integer namespaces now combine source functions and built-in operators under
 
 [Integer literals](../../.claude/skills/dx/references/language/syntax.md#reader) must denote whole numbers before binary64 rounding.
 This also applies to memory limits, static offsets, alignment hints, table limits and data bytes.
+A hexadecimal atom supplies an unsigned magnitude through 2³²−1 for range checks and the same bits in an `i32/T` expression, pattern or default.
+An `i64/literal` takes a signed decimal string or an unsigned hexadecimal string through `"0xffffffffffffffff"`.
+The [hexadecimal reader](../../std/hex.dx) checks all digits before reporting overflow and also decodes the fraction of explicit NaN payloads.
+Decimal floating-point literals, JSON numbers and command-line integers keep their own grammars.
 A memory64 offset or a 64-bit table limit above 2⁵³−1 requires an explicit `i64/literal` bit pattern.
 [Literal defaults](../../.claude/skills/dx/references/language/arguments.md#parameter-defaults) resolve aliases where the parameter or field is declared.
 An alias for `std/i64` also works in exact patterns, alternatives and range endpoints.

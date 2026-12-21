@@ -30,7 +30,12 @@ The [reader tests](../../tests/reader.test.dx) cover colliding names, synthetic 
 The [reader](../../std/reader.dx) scans past an already checked initial character while retaining full validation for UTF-16 surrogate pairs.
 [Source tests](../../compiler/source.test.dx) check entry positions and promotion of a cached dependency to the entry file.
 
-The [source reader](../../std/reader.dx) recognizes a lone minus as a symbol and single decimal digits directly.
+The [source reader](../../std/reader.dx) classifies a complete `0x` token with one or more ASCII hexadecimal digits as a number.
+It preserves the spelling and unsigned magnitude through `0xffffffff` and reports `HexOverflow` at the token start above that limit.
+An invalid digit leaves the whole token a symbol, even after a prefix that would overflow.
+The same classification applies to shorthand binding names and validation without a document.
+
+The reader recognizes a lone minus as a symbol and single decimal digits directly.
 It reports an unpaired surrogate in an atom at its original offset and shares the JSON scanner for string literals.
 An unfinished string still takes precedence over invalid escapes until its closing quote arrives.
 The [reader tests](../../tests/reader.test.dx) preserve the original UTF-16 spans around decoded strings.

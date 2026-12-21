@@ -264,12 +264,12 @@
 
 (test "validating a field name distinguishes literals from symbols with the same initial"
   (and
-    (array/all (array/literal text/T "true" "false" "null" "0" "-3.5" ":nested")
+    (array/all (array/literal text/T "true" "false" "null" "0" "-3.5" "0xFF" "0x100000000" ":nested")
       (lambda [name]
         (match (reader/try-validate (text/format "(new T {:" name "})"))
           ((Err (InvalidKeyword 8)) true)
           (_ false))))
-    (array/all (array/literal text/T "a" "z" "title" "false?" "nullable" "truex" "01" "-" "Ω" "🍋")
+    (array/all (array/literal text/T "a" "z" "title" "false?" "nullable" "truex" "01" "0xg" "-" "Ω" "🍋")
       (lambda [name] (result/is-ok (reader/try-validate (text/format "(new T {:" name "})")))))))
 
 (test "validation follows quoted strings and comments and reports the first reader error"
@@ -419,6 +419,40 @@
         (_ false)))
     (_ false)))
 
+(test "hexadecimal atoms keep their written digits, unsigned magnitude and i32 bits"
+  (match (reader/read "0x0000000aB 0x80000000 0xFFFFFFFF")
+    ((Ok {roots (:array small min (:as {value (Number "0xFFFFFFFF" magnitude)} mask))})
+      (and
+        (match (reader/maybe-i32-literal small) ((Some 171) true) (_ false))
+        (match (reader/maybe-i32-literal min) ((Some -2147483648) true) (_ false))
+        (match (reader/maybe-i32-literal mask) ((Some -1) true) (_ false))
+        (f64/= magnitude (f64/literal 4294967295))))
+    (_ false)))
+
+(test "wide integer strings keep all bits and require an exact spelling"
+  (match (reader/read "\"0x8000000000000001\" \"0x00000FFFFFFFFFFFFFFFF\" \"+00123\" \"0xFG\"")
+    ((Ok {roots (:array high mask plus malformed)})
+      (and
+        (match (reader/try-i64 high) ((Ok (i64/literal "-9223372036854775807")) true) (_ false))
+        (match (reader/try-i64 mask) ((Ok (i64/literal "-1")) true) (_ false))
+        (match (reader/try-i64 plus) ((Ok (i64/literal "123")) true) (_ false))
+        (match (reader/try-i64 malformed) ((Err "expected an unsigned hexadecimal i64/T literal") true) (_ false))))
+    (_ false)))
+
+(test "only complete lowercase-prefixed hexadecimal atoms reserve names"
+  (and
+    (! (reader/is-symbol "0x1e3"))
+    (! (reader/is-symbol "0x100000000"))
+    (array/all (array/literal _ "0x" "0X1" "-0x1" "+0x1" "0xA_B" "0xg" "0x10000000000000000g" "0x𝟙" "0x1/name")
+      (lambda [token]
+        (and (reader/is-symbol token)
+          (match (reader/read-one token)
+            ((Ok (Some {value (Symbol name)})) (text/= name token))
+            (_ false)))))
+    (match (reader/read "🙂 0x100000000)") ((Err (HexOverflow 3)) true) (_ false))
+    (match (reader/try-validate "🙂 0x100000000)") ((Err (HexOverflow 3)) true) (_ false))
+    (result/is-ok (reader/try-validate "0x0000000000001 0x100000000g :0xff \"0x100000000\""))))
+
 (test "integer literals retain the source precision lost by floating-point conversion"
   (match (reader/read "1.00 100e-2 1.00000000000000001 -1e-400")
     ((Ok {roots (:array a b c d)})
@@ -477,8 +511,8 @@
         (match (reader/read-one keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
         (match (reader/try-validate keyword) ((Err (UnpairedSurrogate 1)) true) (_ false))
         (match (reader/try-validate (foreign-unit "item" unit "x")) ((Err (UnpairedSurrogate 4)) true) (_ false))
-        (match (reader/maybe-i64 (new reader/Form 0 3 (variant reader/Value Text digits)))
-          ((None) true)
+        (match (reader/try-i64 (new reader/Form 0 3 (variant reader/Value Text digits)))
+          ((Err "expected a signed decimal i64/T literal") true)
           (_ false)))))))
 
 (test "unpaired host text inside quotes respects JSON pairing and incomplete input"
@@ -522,6 +556,32 @@
   (match (reader/snapshot source :previous (variant _ Some old))
     ((Ok next) (reader/document next))
     (_ (trap))))
+
+(test "an equal-length edit between a name and a hexadecimal value checks the changed token"
+  (let/* [
+    (spaces (text/from-code-units (array/repeat 32 1024) 0 1024))
+    (name (text/format "(first)(0x00000000g)(last)" spaces))
+    (number (text/format "(first)(0x00000000A)(last)" spaces))
+    (bad (text/format "(first)(0x100000000)(last)" spaces))]
+    (match (reader/snapshot name :share-symbols true)
+      ((Ok old)
+        (and
+          (found name "0x00000000g")
+          (! (found number "0x00000000A"))
+          (match (get (reader/document old) roots)
+            ((:array first _ last)
+              (match (get (revision old number) roots)
+                ((:array left {value (Group 40 (:array {value (Number "0x00000000A" value)}))} right)
+                  (and (ref/same first left) (ref/same last right) (f64/= value (f64/literal 10))))
+                (_ false)))
+            (_ false))
+          (match (reader/snapshot bad :previous (variant _ Some old))
+            ((Err (HexOverflow 8)) true)
+            (_ false))
+          (match (reader/read-candidates bad "fn" "missing" (lambda [_] false))
+            ((Err (HexOverflow 8)) true)
+            (_ false))))
+      (_ false))))
 
 (test "snapshot symbol sharing preserves written identities and distinct occurrences on edits"
   (let/* [

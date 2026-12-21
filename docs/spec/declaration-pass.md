@@ -37,7 +37,7 @@ The suite compares all eleven [module collector](../../compiler/module.dx) bodie
 
 Integer literals and inclusive ranges share an interval representation with signed 64-bit endpoints.
 The subject width determines both the exhaustiveness domain and the Wasm comparison instructions.
-Exact `i64/literal` bounds use the same decimal parser as expressions.
+Exact `i64/literal` bounds use the same signed decimal or unsigned hexadecimal string parser as expressions.
 Wrapping subtraction and unsigned comparison handle ranges that cross zero, including both signed extremes.
 Coverage splits a range where the set of matching arms changes and checks the remaining payload fields at each split.
 The dX checker also supports text equality, UTF-16 code unit access, slicing and construction from code units.

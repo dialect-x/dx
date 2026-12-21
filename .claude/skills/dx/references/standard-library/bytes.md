@@ -68,6 +68,12 @@ Use `hex/encode` for two lowercase digits per byte or pass `:uppercase true`.
 The decoder accepts either case and rejects separators, prefixes and whitespace.
 `hex/maybe-digit` recognizes one ASCII hexadecimal digit by UTF-16 code unit.
 
+`hex/read-u64` reads an unsigned integer from a nonempty run of hexadecimal digits through the end of the string.
+The optional `start` is a zero-based UTF-16 offset, so `(hex/read-u64 "0xff" 2)` reads `ff`.
+The result carries all 64 bits in an `i64/T`.
+A missing or invalid digit gives `Malformed` even if the preceding digits overflow.
+A complete value above `ffffffffffffffff` gives `Overflow`.
+
 ```dx
 (import std/hex)
 (import std/text)

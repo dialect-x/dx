@@ -132,9 +132,7 @@
   (if wide
     (match (get form value)
       ((Group 40 (:array {value (Symbol name)} arg)) :when (wide-pattern scope name)
-        (match (reader/maybe-i64 arg)
-          ((Some n) (variant _ Ok n))
-          (_ (raise (error scope arg "expected a signed decimal i64/T literal")))))
+        (result/map-error (reader/try-i64 arg) (lambda [message] (error scope arg message))))
       (_ (raise (error scope form "expected an i64/literal pattern"))))
     (variant _ Ok (i64/from-i32 (try/result (bound scope form))))))
 

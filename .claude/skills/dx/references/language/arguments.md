@@ -51,7 +51,7 @@ Passing `:high 42 :low 1` sets both bounds.
 The compiler checks every default at its declaration, including in unused and generic functions.
 Scalar defaults require a concrete type or a concrete alias.
 Use i32 numbers, booleans, text, `()` or an explicit `i64/literal`, `f32/literal`, `f64/literal` or `v128/literal` form.
-Use a decimal string for i64 and f32, a number for f64 and sixteen bytes for v128.
+Use a signed decimal or unsigned hexadecimal string for i64, a decimal string for f32, a decimal number for f64 and sixteen bytes for v128.
 
 A parameter or field default resolves [import aliases](../../../../../tests/standalone/literal.test.dx) in the namespace that declares it.
 For example, after `(import std/i64 :as w)`, a parameter can use `(n w/T :default (w/literal "7"))`.

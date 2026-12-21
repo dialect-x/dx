@@ -31,6 +31,27 @@
     (match (hex/maybe-digit -1) ((None) true) (_ false))
     (match (hex/maybe-digit 65536) ((None) true) (_ false))))
 
+(test "unsigned hexadecimal integers accept any leading zeroes and reject malformed or overflowing digits"
+  (and
+    (match (hex/read-u64 "000000000000000000000001A") ((Ok (i64/literal "26")) true) (_ false))
+    (match (hex/read-u64 "0xFffFFFFFffffffff" 2) ((Ok (i64/literal "-1")) true) (_ false))
+    (match (hex/read-u64 "10000000000000000") ((Err (Overflow)) true) (_ false))
+    (match (hex/read-u64 "10000000000000000g") ((Err (Malformed)) true) (_ false))
+    (match (hex/read-u64 "f" -1) ((Err (Malformed)) true) (_ false))
+    (match (hex/read-u64 "0xf" 3) ((Err (Malformed)) true) (_ false))
+    (array/all (array/literal _ "" "0xA" "-f" "+f" "f_f" "f " "𝟘")
+      (lambda [s] (match (hex/read-u64 s) ((Err (Malformed)) true) (_ false))))))
+
+(test "unsigned hexadecimal integers recover each high and low bit from big-endian bytes"
+  (let data (byte-array/create 8)
+    (array/all (array/init 64 (lambda [i] i)) (lambda [i]
+      (let bits (i64/<< (i64/literal "1") (i64/from-i32 i))
+        (and
+          (byte-array/write-i64-be data 0 bits)
+          (match (hex/read-u64 (hex/encode data :uppercase (>= i 32)))
+            ((Ok value) (i64/= value bits))
+            (_ false))))))))
+
 (fn/private all-bytes [(s text/T)] bool/T
   (match (hex/decode s)
     ((Ok data)

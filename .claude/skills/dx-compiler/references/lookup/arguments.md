@@ -22,7 +22,7 @@ Explicit calls put the type arguments in the call head.
 For example, `((list/empty Frame))` has one type argument and no value arguments.
 Use `_` for individual unknowns, as in `((pick i32/T _) 1 true)`.
 Nested holes such as `(-> _ _)` can resolve independently.
-The numeric subset includes `i64/literal` with signed decimal text, `f64/reinterpret-i64`, `f64/from-i32`, `i32/truncate-saturating-f64` and `f64/=`.
+The numeric subset includes `i64/literal` with signed decimal or unsigned hexadecimal text, `f64/reinterpret-i64`, `f64/from-i32`, `i32/truncate-saturating-f64` and `f64/=`.
 
 For nested calls, run `./dx run --read-dir . compiler/lookup.dx --std --entry compiler/coverage.dx body expand strings product`.
 In `expand`, the result of the outer fold guides the inner empty list.

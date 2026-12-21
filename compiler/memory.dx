@@ -10,6 +10,7 @@
 (import std/equal)
 (import std/f32)
 (import std/f64)
+(import std/hex)
 (import std/iter)
 (import std/json)
 (import std/option)
@@ -65,6 +66,10 @@
 
 (struct/private Address [(symbols symbol/T) (owner text/T) (file source/Source) (wide bool/T)])
 
+; The reader has already checked the range and every digit of each hexadecimal token.
+(fn/private integer-token [(raw text/T)] bool/T
+  (or (text/starts-with raw "0x") (decimal/is-integer raw)))
+
 ; Numeric literals are exact up to 2^53 - 1.
 ; An i64 literal supplies all 64 bits, including words with the sign bit set.
 (fn/private immediate [(context Address) (form reader/Form) (table bool/T :default false)] (result/T i64/T signature/Error)
@@ -72,7 +77,7 @@
     (wide (get context wide))
     (file (get context file))]
     (match (get form value)
-      ((Number raw n) :when (and (decimal/is-integer raw) (f64/>= n (f64/literal 0.0))
+      ((Number raw n) :when (and (integer-token raw) (f64/>= n (f64/literal 0.0))
         (f64/< n (if wide (f64/literal 9007199254740992.0) (f64/literal 4294967296.0))))
         (variant _ Ok (i64/truncate-f64 n)))
       ((Number _ n) :when (and wide (f64/>= n (f64/literal 9007199254740992.0)))
@@ -81,9 +86,8 @@
           "use i64/literal for memory immediates above 9007199254740991"))))
       ((Group 40 (:array {value (Symbol name)} arg)) :when wide
         (match (symbol/scalar (get context symbols) (get context owner) name)
-          ((non-null "i64/literal") (match (reader/maybe-i64 arg)
-            ((Some bits) (variant _ Ok bits))
-            (_ (raise (signature/problem file arg "expected a signed decimal i64 literal")))))
+          ((non-null "i64/literal")
+            (result/map-error (reader/try-i64 arg) (lambda [message] (signature/problem file arg message))))
           (_ (raise (signature/problem file form "expected an i64 literal")))))
       (_ :when table (raise (signature/problem file form (if wide "expected an unsigned table limit or i64/literal"
         "expected a table limit in 0 through 4294967295"))))
@@ -276,7 +280,7 @@
       ((Group 40 (:as (:array (:as {value (Symbol "as")} token) :rest) items))
         (raise (signature/problem file token (text/format "'as' expects 2 arguments, got " (- (array/length items) 1)))))
       ((Number raw n) :when (! wide)
-        (if (decimal/is-integer raw)
+        (if (integer-token raw)
           (variant _ Ok (variant _ Constant (try/result (address-bits file form n nested))))
           (raise (signature/problem file form "invalid Wasm32 offset"))))
       ((Group 40 (:array {value (Symbol "global/get")} token))
@@ -309,6 +313,8 @@
 (fn/private integer-bits [(file source/Source) (form reader/Form) (width i32/T)]
   (result/T i64/T signature/Error)
   (match (get form value)
+    ((Text digits) :when (and (= width 8) (text/starts-with digits "0x"))
+      (result/map-error (reader/try-i64 form) (lambda [message] (signature/problem file form message))))
     ((Text digits) :when (= width 8)
       (let value (if (text/starts-with digits "-") (text/parse-i64 digits)
         (text/parse-u64 (if (text/starts-with digits "+")
@@ -325,24 +331,10 @@
           (_ (f64/literal 9007199254740992.0))))
         (lower (if (= width 8) (f64/literal -9007199254740991.0)
           (f64/* (f64/literal -0.5) limit)))]
-        (if (and (f64/>= n lower) (f64/< n limit) (decimal/is-integer raw))
+        (if (and (f64/>= n lower) (f64/< n limit) (integer-token raw))
           (variant _ Ok (i64/truncate-f64 n))
           (raise (signature/problem file form "integer data outside the literal range")))))
     (_ (raise (signature/problem file form "expected an integer data literal")))))
-
-(fn/private payload [(name text/T) (limit i64/T) (at i32/T) (bits i64/T)] (option/T i64/T)
-  (if (= at (text/code-unit-length name))
-    (if (i64/is-zero bits) (variant _ None) (variant _ Some bits))
-    (let/* [
-      (code (text/code-unit-at name at))
-      (digit (match code
-        ((:range 48 57) (- code 48))
-        ((:range 65 70) (- code 55))
-        ((:range 97 102) (- code 87))
-        (_ -1)))
-      (next (i64/| (i64/<< bits (i64/from-i32 4)) (i64/from-i32 digit)))]
-      (if (or (< digit 0) (i64/>= next limit)) (variant _ None)
-        (payload name limit (+ at 1) next)))))
 
 ; Construct special values as bits to preserve signaling NaNs and their signs.
 (fn/private special [(name text/T) (single bool/T)] (option/T i64/T)
@@ -358,7 +350,9 @@
       ("inf" (i64/from-i32 0))
       ("nan" (i64/>>> limit (i64/from-i32 1)))
       (_ :when (text/starts-with magnitude "nan:0x")
-        (try/option (payload magnitude limit 6 (i64/from-i32 0))))
+        (match (hex/read-u64 magnitude 6)
+          ((Ok payload) :when (and (! (i64/is-zero payload)) (i64/less-unsigned payload limit)) payload)
+          (_ (return (variant _ None)))))
       (_ (return (variant _ None)))))]
     (variant _ Some (i64/| sign (i64/| exponent fraction)))))
 
@@ -366,7 +360,7 @@
   (result/T i64/T signature/Error)
   (let bits (match (get form value)
     ((Symbol name) (special name (= width 4)))
-    ((Number _ n) :when (and (= width 8) (f64/is-finite n))
+    ((Number raw n) :when (and (= width 8) (! (text/starts-with raw "0x")) (f64/is-finite n))
       (variant _ Some (i64/reinterpret-f64 n)))
     ((Text digits) :when (and (= width 4)
       (match (json/read-number digits) ((Ok token) (text/= digits token)) (_ false)))

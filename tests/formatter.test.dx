@@ -75,6 +75,12 @@
     ((Err {offset at message message}) (text/= (reader/diagnostic "x" source at message) expected))
     (_ false)))
 
+(test "formatting preserves hexadecimal tokens while delimiter repair checks their width"
+  (and
+    (formats "(f\n0x0000Ff 0x100000000)" "(f\n  0x0000Ff 0x100000000)")
+    (repairs "(f 0x0000Ff \"0x100000000\"" "(f 0x0000Ff \"0x100000000\")")
+    (refuses "🙂 0x100000000" "x:1:3: hexadecimal literal exceeds 32 bits")))
+
 (test "repair preserves readable code even with unconventional indentation"
   (let source " \t(trait/view&private T)\n(let/* [(x 1)]\n x)"
     (repairs source source)))

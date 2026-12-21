@@ -67,7 +67,7 @@ Distinct spellings of the same decoded string cover the same values.
 
 Run `./dx run --read-dir . compiler/lookup.dx --std --entry std/reader.dx body separator` for a mix of integer literals and ranges inside one alternative group.
 Use `body advance` to include text indexing and recursive calls.
-For 64-bit patterns, trace `reader/maybe-i64` through `pattern/endpoint`, `coverage/segment-end` and `emit/predicate`.
+For 64-bit patterns, trace `reader/try-i64` through `pattern/endpoint`, `coverage/segment-end` and `emit/predicate`.
 Exercise the exact endpoints and a gap above the binary64 precision limit in `checkWidePatterns` and `compiler/coverage.test.dx`.
 Text operations include `text/=`, `text/code-unit-length`, `text/code-unit-at`, `text/slice` and `text/from-code-units`.
 

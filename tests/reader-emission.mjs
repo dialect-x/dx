@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 const errors = new Map([
   ['(with x {:a b :c}) (new {:true})', "1:26: expected a name after ':'"],
   ['🙂 :', "1:3: expected a name after ':'"],
+  ['🙂 0x100000000', '1:3: hexadecimal literal exceeds 32 bits'],
   ['(foo [x)', '1:8: unexpected closing delimiter )'],
   ['(x', '1:1: unclosed delimiter, expected )'],
   ['}', '1:1: unexpected closing delimiter }'],
@@ -25,7 +26,7 @@ function describe(token) {
   if (token.startsWith(':')) return 'keyword ' + token.slice(1)
   if (token === 'null') return 'null'
   if (token === 'true' || token === 'false') return 'boolean ' + token
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token)) {
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token) || /^0x[0-9a-fA-F]+$/.test(token)) {
     const bits = new DataView(new ArrayBuffer(8))
     bits.setFloat64(0, Number(token))
     return 'number ' + token + ' ' + bits.getBigInt64(0)

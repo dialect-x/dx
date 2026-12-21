@@ -1,6 +1,18 @@
 (memory narrow 1 2)
 (memory wide i64/T 1 2)
 
+(passive-data masks [(:i64 0xffffffff "0xFFFFFFFFFFFFFFFF") (:i16 0xBEEF) (:i8 0x80)])
+
+(test "hexadecimal data checks its unsigned width before writing little-endian bytes"
+  (do
+    (memory/init narrow masks 0x100 0 19)
+    (and
+      (i64/= (memory/load-i64 narrow 256) (i64/literal "4294967295"))
+      (i64/= (memory/load-i64 narrow :offset 0x08 256) (i64/literal "-1"))
+      (= (memory/load-byte narrow 272) 239)
+      (= (memory/load-byte narrow 273) 190)
+      (= (memory/load-byte narrow 274) 128))))
+
 (test "mixed copies take a narrow count in both directions and retain the low byte"
   (do
     (memory/store-byte narrow 0 300)

@@ -76,7 +76,7 @@ Cover the remaining strings with a binder or wildcard.
 A wildcard on the enclosing constructor or match also covers them.
 
 Match an i32 payload with an ordinary numeric literal, as in `((Some 0) empty-case)`.
-Match an i64 payload with the explicit decimal-string form, as in `((Some (i64/literal "9007199254740993")) large-case)`.
+Match an i64 payload with a signed decimal or unsigned hexadecimal string, as in `((Some (i64/literal "0x20000000000001")) large-case)`.
 A later binder can handle every other integer.
 Repeated equivalent literals are reachable only while earlier guards can fall through.
 

@@ -719,6 +719,18 @@
     (rejects "(fn f [] i64/T (i64/literal \"9223372036854775808\"))"
       29 "expected a signed decimal i64/T literal")))
 
+(test "hexadecimal integer diagnostics distinguish token width, string arguments and destination type"
+  (and
+    (marked "(fn f [] i32/T " "|0x100000000)" "hexadecimal literal exceeds 32 bits")
+    (marked "(fn f [] i32/T " "|0xFG)" "unbound name '0xFG'")
+    (marked "(fn f [] i32/T (let " "|0x2a 17 0x2a))" "unsupported let binding")
+    (marked "(fn f [] i64/T (i64/literal " "|0x2a))" "expected a quoted hexadecimal i64/T literal")
+    (marked "(fn f [] i64/T (i64/literal " "|\"0x2g\"))" "expected an unsigned hexadecimal i64/T literal")
+    (marked "(fn f [] i64/T (i64/literal " "|\"0x10000000000000000\"))" "hexadecimal literal exceeds 64 bits")
+    (marked "(fn f [] f64/T (f64/literal " "|0xFF))" "expected a decimal number literal")
+    (marked "(passive-data seed [(:i8 " "|0xFFFFFFFF)])" "integer data outside the literal range")
+    (marked "(passive-data seed [(:f64 " "|0xFF)])" "invalid floating-point data literal")))
+
 (test "reserved declarations explain their role at the written name"
   (and
     (rejects "(fn/private start [] i32/T 0)" 13 "'start' is reserved for a module declaration")
@@ -1998,7 +2010,8 @@
       (marked prefix "|9007199254740992)" "use i64/literal for table limits above 9007199254740991")
       (marked prefix "|1.00000000000000001)" "expected an unsigned table limit or i64/literal")
       (marked prefix "|-1)" "expected an unsigned table limit or i64/literal")
-      (marked prefix "(i64/literal |\"9223372036854775808\"))" "expected a signed decimal i64 literal")
+      (marked prefix "(i64/literal |\"9223372036854775808\"))" "expected a signed decimal i64/T literal")
+      (marked prefix "(i64/literal |\"0x10000000000000000\"))" "hexadecimal literal exceeds 64 bits")
       (marked prefix "(i64/literal \"-1\") |(i64/literal \"0\"))" "table maximum below minimum")
       (marked prefix "(i64/literal \"-2\") |(i64/literal \"-3\"))" "table maximum below minimum"))))
 
@@ -2309,6 +2322,7 @@
     (rejects "(passive-data seed [(:f64 1e999)])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f32 nan:0x800000)])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f64 nan:0x10000000000000)])" 27 "invalid floating-point data literal")
+    (rejects "(passive-data seed [(:f64 nan:0xFFFFFFFFFFFFFFFF)])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f64 nan:0x0)])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f32 nan:0x)])" 27 "invalid floating-point data literal")
     (rejects "(passive-data seed [(:f32 -nan:0xZ)])" 27 "invalid floating-point data literal")

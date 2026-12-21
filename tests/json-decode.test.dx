@@ -162,6 +162,12 @@
           ((Ok output) (text/= output "{\"x\":1.0000001}")) (_ false))))
     (_ false)))
 
+(test "JSON rejects hexadecimal numbers and preserves their quoted spelling"
+  (and
+    (match (json/read "0xff") ((Err 1) true) (_ false))
+    (match (json/read-number "0xff") ((Err 1) true) (_ false))
+    (match (json/read-string "\"0xff\"") ((Ok "0xff") true) (_ false))))
+
 (test "binary32 JSON decoding reports width and retains the rejected token"
   (and
     (match (json/decode-f32 (variant json/T Number "1e39"))

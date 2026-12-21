@@ -48,7 +48,8 @@ For example, `[7 (:i16 4660 -2) 9]` yields `07 34 12 fe ff 09`.
 Wasm binaries store the resulting bytes, so declaration recovery renders a byte list.
 
 In an i64 run, quote decimal integers to use the full range −2⁶³ through 2⁶⁴−1.
-For example, `(:i64 "9007199254740993" "18446744073709551615")` writes two eight-byte words.
+Alternatively, write the unsigned hexadecimal bit pattern in a string, as in `(:i64 "0x20000000000001" "0xffffffffffffffff")`.
+A bare hexadecimal token supplies an unsigned magnitude through `0xffffffff`, so `(:i64 0xffffffff)` writes four `ff` bytes followed by four zero bytes.
 Unquoted whole numbers are accepted from −(2⁵³−1) through 2⁵³−1.
 The compiler rejects larger unquoted values because the numeric reader uses binary64.
 
@@ -130,7 +131,7 @@ Both immediate options are optional and can appear in either order.
 Memory32 accepts an unsigned 32-bit offset.
 Memory64 accepts a plain nonnegative integer through 2⁵³−1 or an exact `i64/literal` whose bits supply the unsigned offset.
 For example, `:offset (i64/literal "-1")` encodes 2⁶⁴−1.
-The compiler checks the decimal spelling before converting the offset.
+The compiler checks the original spelling before converting the offset.
 For example, `:offset 10e-1` means one byte and `:offset 1e-400` is invalid.
 Adding a dynamic address to the maximum offset traps if the sum overflows the address width.
 For i32 loads and stores the alignment can be 1, 2 or 4 bytes.

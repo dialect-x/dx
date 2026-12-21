@@ -81,11 +81,16 @@ The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5
 - Parentheses group forms.
   Whitespace and commas separate them.
   A semicolon outside a string starts a comment through the end of the line.
-- Strings and numbers use JSON syntax.
+- Strings and decimal numbers use JSON syntax.
   The reader keeps both the written digits and the IEEE 754 double value.
   Integer positions accept `1.0` and `10e-1` because both denote exactly one.
   They reject `1e-400` and `1.00000000000000001` even though rounding to binary64 gives zero and one respectively.
-  It reads a token such as `1x` as a symbol.
+- A lowercase `0x` prefix followed by one or more ASCII hexadecimal digits denotes a 32-bit integer bit pattern.
+  Digits accept either case and any number of leading zeroes.
+  For example, `0x2A` is `42` and `0xffffffff` is `-1` in an `i32/T` expression.
+  A complete hexadecimal token above `0xffffffff` is a read error.
+  Use `(i64/literal "0xFFFFFFFFFFFFFFFF")` for a 64-bit pattern.
+- Other tokens such as `01`, `1e+`, `0X10`, `-0x1`, `0x`, `0xG` and `0xA_B` remain symbols.
   A leading colon with a nonempty remainder creates a keyword.
   A bare colon is a read error.
 - Slashes are ordinary symbol characters.
@@ -98,8 +103,6 @@ The seven form kinds are null (`null`), boolean (`true`, `false`), number (`-2.5
   An unexpected closing delimiter points to the closer.
   An unclosed group points to its opener.
 
-The reader recognizes JSON numbers.
-Tokens such as `01`, `1e+` and `0x10` are symbols.
 Each output line is a JSON event.
 A list starts with `["list"]` and finishes with `["end"]`.
 Number events carry the hexadecimal binary64 bit pattern so signed zero and overflow compare exactly.

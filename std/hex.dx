@@ -30,6 +30,26 @@
   (let n (digit unit)
     (if (< n 0) (variant _ None) (variant _ Some n))))
 
+; Distinguishes a malformed spelling from a well-formed number too large for 64 bits.
+(enum IntegerError (Malformed) (Overflow))
+
+(fn/private digits [(s text/T) (at i32/T) (bits i64/T) (overflow bool/T)] (result/T i64/T IntegerError)
+  (if (= at (text/code-unit-length s))
+    (if overflow (raise (variant IntegerError Overflow)) (variant _ Ok bits))
+    (let n (digit (text/code-unit-at s at))
+      (if (< n 0) (raise (variant IntegerError Malformed))
+        (digits s (+ at 1) (i64/| (i64/<< bits (i64/from-i32 4)) (i64/from-i32 n))
+          (or overflow (! (i64/is-zero (i64/>>> bits (i64/from-i32 60))))))))))
+
+; Reads the rest of the string as one unsigned 64-bit hexadecimal integer.
+; Accepts leading zeroes and either case without a sign, prefix or separators.
+; An invalid digit anywhere takes precedence over overflow.
+; @param start Zero-based UTF-16 offset of the first digit.
+(fn read-u64 [(s text/T) (start i32/T :default 0)] (result/T i64/T IntegerError)
+  (if (i32/less-unsigned start (text/code-unit-length s))
+    (digits s start (i64/from-i32 0) false)
+    (raise (variant IntegerError Malformed))))
+
 ; Identifies the first invalid digit or a missing final digit by zero-based UTF-16 offset.
 (enum Error (InvalidCharacter i64/T) (UnexpectedEnd i64/T))
 

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support hexadecimal integer masks in i32 expressions and quoted i64 literals.
-Check invalid digits, exact width limits, patterns and Wasm round trips without introducing new syntax into the bootstrap sources.
+Reuse unaffected compiler checks when an edit changes the cases of a plain enum.
+Compare resident and fresh diagnostics and output for importers, derived declarations and subsequent body edits.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/reachability.md) tracks a producer that picks between plain lambdas using Boolean parameters.
-It verifies captures across nested choices and explicit returns and charges calls when the selected helper runs.
+The [source reader](docs/spec/reader.md) accepts unsigned hexadecimal bit patterns as i32 atoms and in quoted `i64/literal` arguments.
+Expressions, patterns and typed data check the written bits at their respective widths.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

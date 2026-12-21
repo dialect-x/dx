@@ -2333,6 +2333,17 @@
             (result/is-ok (emit-read checked)))))
       (_ false))))
 
+(test "hexadecimal integers match decimal constants in defaults, globals, patterns and data"
+  (let make (lambda [(mask text/T) (wide text/T) (byte text/T)]
+    (output (editor (text/format
+      "(global g i32/T " mask ") "
+      "(fn unwrap [(x i32/T :default " mask ")] i32/T x) "
+      "(fn call [] i32/T (unwrap)) "
+      "(fn bits [(x i32/T)] i64/T (match x (" mask " (i64/literal \"" wide "\")) (_ (i64/literal \"0\")))) "
+      "(memory m 1) (data m 0 [(:i8 " byte ") (:i32 " mask ") (:i64 \"" wide "\")])")) false))
+    (equal/same (make "0xFFFFFFFF" "0x8000000000000001" "0xff")
+      (make "-1" "-9223372036854775807" "255"))))
+
 (test "literal bit conversions emit the same module as typed constants"
   (let same (lambda [(type text/T) (value text/T) (literal text/T)]
     (let bytes (lambda [(expr text/T)] (output (editor (text/format "(fn f [] " type " " expr ")")) false))

@@ -27,6 +27,20 @@
   (fn last [(v vector/T :default (vector/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 255]))] i32/T
     (i8x16/extract-lane-unsigned v 15)))
 
+(fn/private swap-adjacent [(word i32/T :default 0x80FF00AB)] i32/T
+  (i32/| (i32/>>> (i32/& word 0xFF00FF00) 8)
+    (i32/<< (i32/& word 0x00FF00FF) 8)))
+
+(test "hexadecimal masks preserve the high bit in defaults and patterns"
+  (and
+    (= (swap-adjacent) 0xff80ab00)
+    (= (swap-adjacent (swap-adjacent 0x80000000)) -2147483648)
+    (match -1 (0xFFFFFFFF true) (_ false))
+    (= (sample/classify (i64/literal "0x0020000000000001")) 1)
+    (match (i64/from-bits -2147483648 1)
+      ((i64/literal "0x8000000000000001") true)
+      (_ false))))
+
 (test "bit conversions preserve signaling NaNs and evaluate dynamic words once in order"
   (let/* [
     (count (array/literal i32/T 0))

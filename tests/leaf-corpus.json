@@ -80,7 +80,16 @@
     ]
   },
   {
-    "source": "00 -01 1. .5 -.5 1e 1E+ 1e- 1.x 1.0e +0 --1 1x １ 2_000 0x10 12🙂 0.4.2 1e3e4 NaN Infinity",
+    "source": "0x10 0xFf 0x80000000 0x00000000ffffffff",
+    "values": [
+      ["Number", "0x10"],
+      ["Number", "0xFf"],
+      ["Number", "0x80000000"],
+      ["Number", "0x00000000ffffffff"]
+    ]
+  },
+  {
+    "source": "00 -01 1. .5 -.5 1e 1E+ 1e- 1.x 1.0e +0 --1 1x １ 2_000 0xg 0X10 -0x1 0xA_B 12🙂 0.4.2 1e3e4 NaN Infinity",
     "values": [
       ["Symbol", "00"],
       ["Symbol", "-01"],
@@ -97,7 +106,10 @@
       ["Symbol", "1x"],
       ["Symbol", "１"],
       ["Symbol", "2_000"],
-      ["Symbol", "0x10"],
+      ["Symbol", "0xg"],
+      ["Symbol", "0X10"],
+      ["Symbol", "-0x1"],
+      ["Symbol", "0xA_B"],
       ["Symbol", "12🙂"],
       ["Symbol", "0.4.2"],
       ["Symbol", "1e3e4"],
