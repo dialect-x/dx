@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated Linux [search and selection](docs/spec/launcher.md) startup costs by reusing the cache key for a built-in tool.
-Verify the private Wasm copy and every input on a hit and keep the original lookup available if a hint is missing or stale.
+Support bounded [build-time text values](docs/spec/compile.md) in closed `compile` expressions.
+Keep the existing evaluator limits and check literal pooling, exact UTF-16 code units and diagnostics across both compiler interfaces.
 
 ## Bootstrap details
+
+The Linux [launcher](docs/spec/launcher.md) can reuse a tool's cached entry key for search, selection and preview.
+It still verifies the private command and every input and can recover from a stale key without Node.
 
 A nested [tail match](docs/spec/control-emission.md) reports when its final path already exits.
 An explicit return or enclosing arm then avoids a redundant transfer.

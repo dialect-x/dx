@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -19,6 +19,28 @@ const args = ['search', 'needle', 'tree']
 const options = {cwd: work, encoding: 'utf8'}
 const expected = 'tree/file:1:needle\n'
 const run = () => execFileSync(dx, args, options)
+
+// A hint miss must leave the canonical proof usable without Node.
+function checkToolKey() {
+  if (process.platform !== 'linux' || spawnSync('bash', ['-c', 'type -P sha256sum']).status !== 0) return
+  const env = {...process.env, DX_COMPILER: ''}
+  const entry = realpathSync(dx)
+  const probe = ['search', 'needle', 'tree/file']
+  const search = () => execFileSync(entry, probe, {...options, env})
+  assert.equal(search(), expected)
+  const hint = join(work, '_build', 'dx-run-v1', 'search.dx.key')
+  const saved = readFileSync(hint, 'utf8')
+  assert.match(saved, /^[0-9a-f]{64} /)
+  const bin = mkdtempSync(join(work, 'no host '))
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 91\n', {flag: 'wx', mode: 0o755})
+  env.PATH = bin + ':' + env.PATH
+  assert.equal(search(), expected)
+  writeFileSync(hint, '0'.repeat(64) + saved.slice(64))
+  assert.equal(search(), expected)
+  // An uppercase key names a different cache file even with nocasematch enabled.
+  writeFileSync(hint, saved.slice(0, 64).toUpperCase() + saved.slice(64))
+  assert.equal(execFileSync('bash', ['-O', 'nocasematch', entry, ...probe], {...options, env}), expected)
+}
 
 async function checkModules(warm) {
   const entry = join(work, 'sample.dx')
@@ -62,6 +84,7 @@ async function checkModules(warm) {
   const seed = join(work, 'lib/dx.wasm')
   const format = ['fmt', '--check', 'sample.dx']
   writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
+  checkToolKey()
   assert.equal(execFileSync(dx, format, warm), '')
   // A small command replays a real reader build without another full compiler startup.
   const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')

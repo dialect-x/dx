@@ -22,6 +22,10 @@ The [directory traversal](../../tools/repository.dx) keeps repeated paths and re
 
 The Linux [launcher](../../dx) reads each cache record in one pass and checks every listed input before using the saved command.
 The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
+Checkout search, selection and preview commands can reuse their [entry path keys](../../tools/standalone-cache.mjs).
+The key only chooses a candidate.
+The launcher still verifies the private command copy and every input and retries the canonical path key if the hint points elsewhere.
+The [search cache checks](../../tests/search-cache.mjs) exercise this retry without Node.
 
 [Checkout compiler selection](../../tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
 [Launcher tests](../../tests/local-compiler.mjs) change file contents while preserving length and timestamps and check that a failed compiler cache write is reported.

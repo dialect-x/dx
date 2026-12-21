@@ -126,7 +126,8 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
       paths.set(key, digest)
     }
   }
-  const base = join(cacheDir, 'dx-' + mode + '-v1', hash(entry) + (checkout ? '.local' : ''))
+  const key = hash(entry)
+  const base = join(cacheDir, 'dx-' + mode + '-v1', key + (checkout ? '.local' : ''))
   // The first sha256sum input is either the private command or the standard directory here-string.
   let sums = hash(mode === 'check' ? layout.standard + '\n' : bytes) + '  -\n' + compilerHash + '  ' + resolve(compiler) + '\n'
   const source = /^(?:(?:std|compiler)\/)?[a-zA-Z0-9_-]+(?:\.dx)?$/
@@ -137,4 +138,9 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   const index = [hash(sums), ...Array.from(paths.keys()).slice(1)].join('\n') + '\n'
   if (mode !== 'check') publish(base + '.wasm', bytes)
   publish(base + '.inputs', index)
+  // The hint selects a candidate and never replaces verification of its bytes and ordered inputs.
+  if (process.platform === 'linux' && mode === 'run' && ['preview.dx', 'select.dx', 'search.dx'].includes(layout.file) &&
+      entry === fileURLToPath(new URL(layout.file, import.meta.url))) {
+    publish(join(dirname(base), layout.file + '.key'), key + ' ' + entry + '\n')
+  }
 }

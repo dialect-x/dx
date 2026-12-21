@@ -188,7 +188,9 @@ cached_inputs() {
   # An entry edited since the last proof was published can skip this lookup.
   # Timestamps only reject candidates and never validate one.
   if [[ -n $reject_newer && $entry -nt $cache ]]; then return 1; fi
-  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  if [[ ${1-} == --tool ]]; then key=$2
+  else key=$(printf '%s' "$entry" | sha256sum) || return 1
+  fi
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then
     [[ ! -L $repo/compiler && ! -e $repo/compiler/dx.lib && ! -L $repo/compiler/dx.lib ]] || return 1
@@ -255,6 +257,19 @@ stream_work() {
   work=$(mktemp -d "${1:-${TMPDIR:-/tmp}/.dx-tool-XXXXXXXX}" 2>/dev/null) || return 1
   trap 'rm -rf -- "$work"' EXIT
 }
+# An optional hint selects a proof and may belong to another checkout.
+cached_tool() {
+  local hint=${DX_CACHE_DIR:-$repo/_build}/dx-run-v1/${entry##*/}.key key label canonical
+  if [[ $hint == /* && -f $hint && ! -L $hint ]] && IFS=' ' read -r key label < "$hint" &&
+     [ "$label" = "$entry" ] && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
+    cached_inputs --tool "$key" && return 0
+    # Retry a wrong key without checking a stale proof twice after an edit.
+    canonical=$(printf '%s' "$entry" | sha256sum) || return 1
+    [ "${canonical%% *}" != "$key" ] && cached_inputs --tool "${canonical%% *}"
+  else
+    cached_inputs
+  fi
+}
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
   local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
@@ -272,7 +287,7 @@ prepare_stream_tool() {
     local_seed=$standalone
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
-  if cached_inputs 2>/dev/null; then return 0; fi
+  if cached_tool 2>/dev/null; then return 0; fi
   # A cold list query can build its shared matcher and report compiler errors in one host.
   if [[ ${2-} == --cached ]]; then return 1; fi
   # Verify fresh builds too and keep stdin untouched for a possible fallback.
