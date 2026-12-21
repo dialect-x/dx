@@ -115,6 +115,7 @@ An absent separator gives `None`.
 
 Use `(text/split source separator)` for a fresh `(array/T text/T)` of fields.
 Nonempty separators preserve empty fields and match without overlap.
+A single UTF-16 unit uses a direct scan while longer separators share one prefix table across fields.
 An empty separator splits by Unicode scalar value and keeps each unpaired surrogate in a separate field.
 For example, splitting `"A🙂"` on `""` gives two fields.
 Use `(text/join fields separator)` to put a separator between successive fields.
@@ -131,7 +132,8 @@ Each takes the source followed by the search text.
 `index-of` returns the first UTF-16 code-unit offset as `Some`, or `None` for a miss.
 An empty search matches at zero.
 Comparisons are exact and case-sensitive.
-Substring search uses a prefix table and takes linear time in the combined input length.
+Substring search takes linear time in the combined input length.
+For `index-of`, `contains` and `split-once`, a longer needle needs a prefix table only if the first candidate fails and later starts remain.
 
 Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
 The form evaluates each argument once, left to right, and renders it before evaluating the next one.

@@ -270,47 +270,64 @@
       (if (= matched 0) (build-prefixes needle table (+ i 1) 0)
         (build-prefixes needle table i (array/get table (- matched 1)))))))
 
-(fn/private find-prefix [(source text/T) (needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] (option/T i32/T)
-  (if (= i (text/code-unit-length source)) (variant (option/T i32/T) None)
+(fn/private find-prefix [(source text/T) (needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] i32/T
+  (if (= i (text/code-unit-length source)) -1
     (if (= (text/code-unit-at source i) (text/code-unit-at needle matched))
       (if (= (+ matched 1) (text/code-unit-length needle))
-        (variant (option/T i32/T) Some (- i matched))
+        (- i matched)
         (find-prefix source needle table (+ i 1) (+ matched 1)))
       (if (= matched 0) (find-prefix source needle table (+ i 1) 0)
         (find-prefix source needle table i (array/get table (- matched 1)))))))
 
-; A single unit cannot have a nonempty proper prefix.
-(fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] (option/T i32/T)
-  (if (= at (text/code-unit-length source)) (variant _ None)
-    (if (= (text/code-unit-at source at) unit) (variant _ Some at)
+; Returns the first matching offset at or after the requested start or -1 on a miss.
+(fn/private find-unit [(source text/T) (unit i32/T) (at i32/T)] i32/T
+  (if (>= at (text/code-unit-length source)) -1
+    (if (= (text/code-unit-at source at) unit) at
       (find-unit source unit (+ at 1)))))
 
-; Locates the first occurrence of a substring.
-; @returns its UTF-16 offset or zero for an empty needle.
-(fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
+; Checks the first possible ending before building a prefix table.
+; After a mismatch the next start can overlap the failed candidate.
+(fn/private locate [(source text/T) (needle text/T)] i32/T
   (let n (text/code-unit-length needle)
-    (if (= n 0) (variant _ Some 0)
-      (if (< (text/code-unit-length source) n) (variant _ None)
-        (if (= n 1) (find-unit source (text/code-unit-at needle 0) 0)
-          (let table (array/new-default i32/T n)
-            (do (build-prefixes needle table 1 0) (find-prefix source needle table 0 0))))))))
+    (if (= n 1) (find-unit source (text/code-unit-at needle 0) 0)
+      (if (= n 0) 0
+        (let/* [
+          (last (- n 1))
+          (at (- (find-unit source (text/code-unit-at needle last) last) last))]
+          (if (< at 0) -1
+            (if (matches-units source at needle 0) at
+              (if (= (+ at n) (text/code-unit-length source)) -1
+                (let table (array/new-default i32/T n)
+                  (do (build-prefixes needle table 1 0) (find-prefix source needle table (+ at 1) 0)))))))))))
+
+; Locates the first occurrence of a substring.
+; An empty needle matches at zero.
+; @returns `Some` with the first UTF-16 offset or `None` on a miss.
+(fn index-of [(source text/T) (needle text/T)] (option/T i32/T)
+  (let at (locate source needle)
+    (if (< at 0) (variant _ None) (variant _ Some at))))
 
 ; Separates a key from its value.
 ; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))
-  (let at (try/option (index-of source separator))
-    (variant option/T Some (pair/make (slice-code-units source 0 at)
-      (slice-code-units source (+ at (text/code-unit-length separator)) (text/code-unit-length source))))))
+  (let at (locate source separator)
+    (if (< at 0) (variant _ None)
+      (variant _ Some (pair/make (slice-code-units source 0 at)
+        (slice-code-units source (+ at (text/code-unit-length separator)) (text/code-unit-length source)))))))
 
 ; Tests for a literal substring.
 ; Accepts any matching position including an empty needle.
 (fn contains [(source text/T) (needle text/T)] bool/T
-  (match (index-of source needle) ((Some _) true) ((None) false)))
+  (>= (locate source needle) 0))
 
-(fn/private split-fields [(source text/T) (separator text/T) (prefixes (array/T i32/T)) (start i32/T) (out (vector/T text/T))] unit/T
-  (match (find-prefix source separator prefixes start 0)
-    ((None) (vector/push out (slice-code-units source start (text/code-unit-length source))))
-    ((Some at)
+; A one-unit separator needs no prefix table, even between adjacent matches.
+(fn/private split-fields [(source text/T) (separator text/T) (prefixes (Nullable (array/T i32/T)))
+  (start i32/T) (out (vector/T text/T))] unit/T
+  (let at (match prefixes
+    (null (find-unit source (text/code-unit-at separator 0) start))
+    ((non-null table) (find-prefix source separator table start 0)))
+    (if (< at 0)
+      (vector/push out (slice-code-units source start (text/code-unit-length source)))
       (do (vector/push out (slice-code-units source start at))
         (split-fields source separator prefixes (+ at (text/code-unit-length separator)) out)))))
 
@@ -329,9 +346,10 @@
     (do
       (if (= n 0) (split-scalars source 0 out)
         (if (> n (text/code-unit-length source)) (vector/push out source)
-          (let prefixes (array/new-default i32/T n)
-            (do (build-prefixes separator prefixes 1 0)
-              (split-fields source separator prefixes 0 out)))))
+          (let prefixes (if (= n 1) (ref/null (array/T i32/T))
+            (let table (array/new-default i32/T n)
+              (do (build-prefixes separator table 1 0) (ref/nullable table))))
+            (split-fields source separator prefixes 0 out))))
       (array/of-vector out))))
 
 ; Replaces nonoverlapping literal matches from left to right.

@@ -98,6 +98,53 @@
         ((Some {first a second b}) (and (text/= a high) (text/= b "🙂")))
         (_ false)))))
 
+(test "literal searches keep overlapping candidates after a false ending"
+  (let/* [
+    (source "caaaa!")
+    (needle "aaa")
+    (raw (ref/cast text/T (units/literal 56320 0 55296)))
+    (input (ref/cast text/T (units/literal 55296 0 56320 0 55296)))]
+    (and
+      (match (text/index-of source needle) ((Some 1) true) (_ false))
+      (text/contains source needle)
+      (match (text/split-once source needle)
+        ((Some {first a second b}) (and (text/= a "c") (text/= b "a!")))
+        (_ false))
+      (match (text/index-of input raw) ((Some 2) true) (_ false))
+      (match (text/split "aaaaaa!" needle)
+        ((:array a b c) (and (text/= a "") (text/= b "") (text/= c "!")))
+        (_ false)))))
+
+(test "literal searches reject missing and incomplete candidates"
+  (and
+    (match (text/index-of "compile" "Compile") ((None) true) (_ false))
+    (match (text/index-of "aaa" "aaaa") ((None) true) (_ false))
+    (match (text/index-of "aaaaaa" "aaaA") ((None) true) (_ false))
+    (! (text/contains "aaaaaa" "baaa"))
+    (match (text/split-once "aaa" "baa") ((None) true) (_ false))
+    (match (text/split-once "abc" "")
+      ((Some {first a second b}) (and (text/= a "") (text/= b "abc")))
+      (_ false))))
+
+(test "one-unit splits preserve adjacent boundaries and unpaired UTF-16 units"
+  (let/* [
+    (zero (ref/cast text/T (units/literal 0)))
+    (high (ref/cast text/T (units/literal 55357)))
+    (low (ref/cast text/T (units/literal 56898)))
+    (source (ref/cast text/T (units/literal 0 55357 0 0 56898 0)))]
+    (and
+      (match (text/split source zero)
+        ((:array a b c d e)
+          (and (text/= a "") (text/= b high) (text/= c "") (text/= d low) (text/= e "")))
+        (_ false))
+      (match (text/split "🙂🙂" low)
+        ((:array a b c) (and (text/= a high) (text/= b high) (text/= c "")))
+        (_ false))
+      (match (text/split "" zero)
+        ((:array one) (text/= one ""))
+        (_ false))
+      (text/= (text/replace source zero "") "🙂"))))
+
 (test "literal separators match raw units and preserve both sides"
   (let/* [
     (high (ref/cast text/T (units/literal 55357)))

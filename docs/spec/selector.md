@@ -130,7 +130,9 @@ The [search tests](../../tests/search.mjs) cross every vector lane and stop at t
 
 [Literal text search](../../std/text.dx) scans a one-unit needle without allocating a prefix table.
 [Tests](../../tests/text.test.dx) check the first matching UTF-16 offset even when the needle is one half of a surrogate pair.
-Longer needles still use the linear-time prefix search.
+Longer needles first try the earliest possible match ending with the final unit.
+If it fails and more starts remain, linear-time prefix search resumes one unit after that candidate’s start to preserve overlaps.
+Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.
 
 The [resident selector](../../tools/select.mjs) compares every file with its last successful byte sequence before decoding it again.
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.

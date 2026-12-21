@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid building a prefix table for literal text searches that succeed on the first possible ending or have no possible ending.
-Check overlapping matches, ordinary compiler requests and the size of standalone search functions.
+Allow [closed scalar computations](docs/spec/compile.md) in global initializers.
+Preserve source order and constant-expression rules for ordinary reads, and emit evaluated values exactly like literals.
 
 ## Bootstrap details
+
+[Literal search](std/text.dx) can find the first occurrence before building a prefix table.
+Splitting at a single UTF-16 code unit uses the same direct scan.
 
 The effect checker follows [callback copies through fresh records](docs/spec/effect-inference.md#copying-callback-fields).
 A choice can come before or after the field read, and only an invocation incurs the stored callback’s effects.
