@@ -33,8 +33,9 @@ case $repo in
   *) repo=$(cd -- "${repo:-/}" && pwd) ;;
 esac
 has_shebang() {
-  local prefix
-  [[ -f $1 && -r $1 ]] && IFS= read -r -n 2 prefix < "$1" && [[ $prefix == '#!' ]]
+  local LC_ALL=C prefix
+  # A NUL ends the two-byte probe so Bash cannot skip it.
+  [[ -f $1 && -r $1 ]] && IFS= read -r -n 2 -d '' prefix < "$1" && [[ $prefix == '#!' ]]
 }
 # The kernel passes the script path first and appends the guest arguments.
 if [[ ${1-} != -* && ( ${1-} == */* || ${1-} == *.dx ) ]] && has_shebang "$1"; then

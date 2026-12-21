@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recognize a script only when its first two bytes are the literal shebang marker.
-Check formatting and launch decisions for short files, byte order marks, line breaks and embedded NUL bytes.
+Read single-slice CSV fields without allocating a new builder for every field.
+Preserve stream boundaries, source errors and byte-for-byte output while measuring wide rows and escaped quotes.
 
 ## Bootstrap details
 
-The [standalone formatter](docs/spec/formatting.md) handles explicit `dx.lib` manifests, `.sexp` files and extensionless scripts alongside dX and Markdown.
-An installation with Node alone can format files or stdin using its bundled catalog.
+The [script launcher](docs/spec/launcher.md#loose-scripts) and [formatter](docs/spec/formatting.md) recognize `#!` at byte zero.
+An embedded NUL can no longer turn another file into a script.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

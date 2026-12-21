@@ -144,6 +144,7 @@ It labels stream diagnostics `<stdin>` and rejects empty input so an upstream fa
 The launcher bypasses the file cache for this virtual entry.
 
 The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
+The launcher and formatter recognize `#!` only as the first two bytes, with no leading byte order mark or intervening NUL.
 The reader ignores a leading `#!` line at offset zero and preserves source offsets.
 [Shared cases](../../tests/reader-boundary.test.dx) check the reader and [Tree-sitter](../../tree-sitter-dx/test/boundary.mjs) against the same written forms and UTF-16 ranges.
 An extensionless script can import a sibling `.dx` module of the same name.

@@ -135,10 +135,14 @@ function checkSourcePreviews(launches) {
   const script = join(app, 'preview-tool')
   writeFileSync(script, '#!/usr/bin/env dx\n' + fixed, {flag: 'wx'})
   assert.equal(run(['fmt', '--check', 'preview-tool', 'preview.md']), '')
-  rmSync(script)
   rmSync(guide)
   assert.equal(run(['fix', '-'], input), fixed)
   assert.equal(readFileSync(launches, 'utf8'), '')
+  // An embedded NUL cannot turn an unknown file into a script.
+  writeFileSync(script, '#\0!/usr/bin/env dx\n' + fixed)
+  assert.equal(run(['fmt', '--check', 'preview-tool']), '')
+  assert.match(readFileSync(launches, 'utf8'), /indent-dx\.mjs/)
+  rmSync(script)
 
   writeFileSync(dependency, '(fn label [] text/T "one")', {flag: 'wx'})
   writeFileSync(tool, '(import std/cli) (import preview-label) (fn main [] unit/T (cli/print (preview-label/label)))')

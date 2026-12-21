@@ -1703,6 +1703,10 @@ function checkShebang() {
     assert.match(invoke(['select', '(form fn main)', name]), /:4:1: \(fn main/)
     writeFileSync(path, '#!/usr/bin/env dx\n(fn main [] unit/T missing)\n')
     assert.equal(invoke(['check', name], {status: 1}), path + ":2:20: unbound name 'missing'\n")
+    for (const prefix of ['', '#', '\0#!', '#\0!', '\ufeff#!', '\n#!']) {
+      writeFileSync(path, prefix)
+      assert.match(invoke([path], {status: 2}), /^Usage: dx /)
+    }
     rmSync(path)
   }
 }
