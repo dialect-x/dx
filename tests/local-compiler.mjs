@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
-import {execFile, execFileSync, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {once} from 'node:events'
 import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
 import {encodeArtifact, hash, readArtifact} from '../tools/artifact.mjs'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
@@ -1136,6 +1138,35 @@ async function checkCheckout(shim, jobs) {
     })
     assert.equal(suite.status, 0, suite.stderr)
     assert.equal(suite.stdout, 'ok <stdin> · fixed point\n1 passed, 0 failed, 0 file errors\n')
+    // A retained compiler must recheck every imported source even after a successful test.
+    const body = join(root, 'compiler/body.dx')
+    const bodyBytes = readFileSync(body)
+    const saved = join(app, 'fixed.test.dx')
+    writeFileSync(saved, '(test "fixed point" true)', {flag: 'wx'})
+    const child = spawn(dx, ['test', '--stdio', 'fixed.test.dx'], {cwd: app, env: {...env, ...hit}, timeout: 30000})
+    const lines = protocolLines(child.stdout)
+    const closed = once(child, 'close')
+    async function repeat() {
+      child.stdin.write('test\n')
+      return JSON.parse((await lines.next()).value)
+    }
+    try {
+      const first = await repeat()
+      assert.equal(first.status, 0, first.stderr)
+      assert.deepEqual(await repeat(), first)
+      const changed = Buffer.from(bodyBytes)
+      changed[0] ^= 1
+      writeFileSync(body, changed)
+      utimesSync(body, 1, 1)
+      assert.match((await repeat()).stderr, /unexpected rebuild/)
+      writeFileSync(body, bodyBytes)
+      utimesSync(body, 1, 1)
+      assert.deepEqual(await repeat(), first)
+    } finally {
+      child.stdin.end()
+      assert.deepEqual(await closed, [0, null])
+      rmSync(saved)
+    }
     const input = '(fn app [] unit/T ())'
     const directory = mkdtempSync(join(work, 'selector tree '))
     writeFileSync(join(directory, 'example.dx'), input, {flag: 'wx'})

@@ -12,10 +12,13 @@ export function localCompiler() {
 }
 
 /** Retains a checkout compiler's verified digest for the current invocation. */
-export function localCommand() {
+export function localCommand(last) {
   try {
-    const selected = selection()
-    if (selected) return {compiler: selected.compiler, digest: selected.checkout?.digest}
+    const selected = selection(last)
+    if (selected) {
+      const {compiler, checkout} = selected
+      return {compiler, digest: checkout?.digest, verified: checkout?.verified}
+    }
   } catch (error) {
     throw Object.assign(new Error(rebuildError(error)), {exitCode: 1})
   }
@@ -25,17 +28,18 @@ function rebuildError(error) {
   return 'Could not rebuild the dX compiler with lib/dx.wasm.\n' + error.message
 }
 
-function selection() {
+function selection(last) {
   const root = fileURLToPath(new URL('../', import.meta.url))
   const seed = join(root, 'lib/dx.wasm')
   if (!existsSync(seed)) return
   if (!existsSync(join(root, 'tools/bootstrap.mjs'))) return {compiler: seed}
   const entry = join(root, 'compiler/lookup.dx')
   const layout = sourceLayout(entry)
-  const {bytes, inputs, compilerHash, sameCompiler} = commandSnapshot(seed, entry, layout)
+  const snapshot = commandSnapshot(seed, entry, layout, last)
+  const {bytes, inputs, compilerHash, sameCompiler, outputHash, verified} = snapshot
   // Keep a session on one generation even if another command rebuilds after an edit.
-  const digest = sameCompiler ? compilerHash : hash(bytes)
-  const checkout = {seed, inputs, compilerHash, digest, bytes, layout}
+  const digest = sameCompiler ? compilerHash : outputHash ?? hash(bytes)
+  const checkout = {seed, inputs, compilerHash, digest, bytes, layout, verified}
   const dir = join(cacheDir, 'dx-compiler-v1')
   const path = join(dir, digest + '.wasm')
   try {

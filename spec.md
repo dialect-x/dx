@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of rechecking compiler inputs in [saved test sessions](docs/spec/tests.md).
-Measure single requests, repeated checks and edits while preserving byte comparisons and current file grants.
+Let a [change feed worker](app/README.md#relay-file-changes-to-local-workers) cancel only the delivery it received.
+Check delayed retries after a worker rejoins and retain unconditional cancellation for the supervisor.
 
 ## Bootstrap details
+
+A [saved test session](docs/spec/tests.md) can keep up to 8 MiB of verified compiler inputs and compare their contents on later requests.
+It rereads the files under the current grants and creates fresh test instances.
 
 Flat [pattern alternatives](docs/spec/control-emission.md) write fields directly into the shared locals for their binding names.
 A reordered choice still checks its payload type and the guard sees the first successful choice.

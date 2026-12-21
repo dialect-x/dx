@@ -3,11 +3,13 @@ import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
-import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
+import {encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
 
 const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
+// A session's first verified read needs storage independent of the reusable scratch buffer.
+const snapshot = {buffer: Buffer.alloc}
 
-function current(inputs, entry, library, locate) {
+function current(inputs, entry, library, locate, saved) {
   const files = new Map()
   // Each digest consumes the bytes synchronously before the next read can overwrite them.
   let scratch
@@ -28,24 +30,40 @@ function current(inputs, entry, library, locate) {
       // Require a canonical parent and reject links at the leaf before reading it.
       const resolved = realpathSync.native(path)
       if (resolved !== path && dirname(resolved) !== dirname(path)) return false
-      if (!lstatSync(path).isFile() || hash(readFileSync(path, reader)) !== digest) return false
+      if (!lstatSync(path).isFile()) return false
+      const previous = saved?.sources.get(digest)
+      const bytes = readFileSync(path, saved && !previous ? snapshot : reader)
+      if (previous ? !previous.equals(bytes) : hash(bytes) !== digest) return false
+      if (saved && !previous && bytes.buffer.byteLength <= saved.remaining) {
+        saved.sources.set(digest, bytes)
+        saved.remaining -= bytes.buffer.byteLength
+      }
     }
   }
   if (!files.get(entry)) return false
   return !library || (files.has(join(dirname(entry), 'dx.lock')) && !!files.get(join(dirname(entry), 'dx.lib')))
 }
 
-function load(path, key, entry, layout, locate, seed) {
+function load(path, key, entry, layout, locate, seed, last) {
   try {
-    const artifact = readArtifact(path)
+    const artifact = readArtifact(path, last)
     if (!artifact) return
+    let retained
+    if (last) {
+      // A different seed or a different command record replaces the entire set of verified inputs.
+      const remaining = last.remaining - last.record.buffer.byteLength
+      if (remaining < 0) last.record = last.artifact = undefined
+      else retained = artifact.verified ??= {remaining, sources: new Map()}
+    }
     const {inputs, hosts, key: saved} = artifact.metadata
     // Only byte-identical self-builds omit the payload and refer to the seed hashed into this key.
     const fixed = seed !== null && artifact.bytes.length === 0
     if (saved !== (fixed ? 'seed:' + key : key)) return
     // Wasmtime must be able to open the standard directory even for a project without standard imports.
-    if (statSync(layout.standard).isDirectory() && current(inputs, entry, layout.library, locate)) {
-      return {bytes: fixed ? seed : artifact.bytes, inputs, hosts}
+    if (statSync(layout.standard).isDirectory() && current(inputs, entry, layout.library, locate, retained)) {
+      if (retained && !fixed) artifact.outputHash ??= hash(artifact.bytes)
+      const bytes = fixed ? seed : artifact.bytes
+      return {bytes, inputs, hosts, outputHash: artifact.outputHash, verified: retained?.sources}
     }
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
@@ -56,11 +74,10 @@ function load(path, key, entry, layout, locate, seed) {
  * Reuses only successful checks and builds from the selected compiler and current source snapshots.
  * Without a compiler callback a miss returns a function to accept the corresponding batch report.
  */
-export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout) {
+export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout, last) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
   // Checkout selection already fixed this generation, including the bytes to stage on a miss.
-  const binary = checkout ? checkout.bytes : readFileSync(compiler)
-  const compilerHash = checkout ? checkout.digest : hash(binary)
+  const {bytes: binary, digest: compilerHash} = checkout ?? readCompiler(compiler, last)
   const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   // Several tools can request different exports from the same file.
   const base = query === 'build'
@@ -71,7 +88,7 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   const slots = query !== 'module' ? ['.bin']
     : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
   for (const suffix of slots) {
-    const hit = load(base + suffix, key, entry, layout, locate, query === 'build' ? binary : null)
+    const hit = load(base + suffix, key, entry, layout, locate, query === 'build' ? binary : null, last?.input)
     // A self-hosted build can reproduce the seed exactly.
     if (hit) return {...hit, compilerHash, sameCompiler: binary.equals(hit.bytes)}
   }

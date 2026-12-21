@@ -13,6 +13,8 @@ Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache evi
 
 A [test session](../../.claude/skills/dx/references/commands/tests.md#test-sessions) serializes requests for one saved dX file.
 The [runner](../../tools/test.mjs) checks the compiler, workspace and source inputs on every request.
+The [host](../../tools/standalone-cache.mjs) can retain up to 8 MiB of the selected compiler, its build record and verified compiler inputs for byte comparisons.
+It rereads each file under the current grants and hashes inputs that do not fit.
 A session can reuse the last verified record and its decoded Wasm module when the complete cache file is byte-identical.
 After a successful cache write the next request can reuse the compiled module while reading the test names and ranges from disk.
 It retains no test results or guest instances.

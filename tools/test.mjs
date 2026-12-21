@@ -62,6 +62,7 @@ if (session && (list || stdin || paths.length !== 1 || !paths[0].endsWith('.dx')
 
 if (session) {
   options.lastSuite = {}
+  options.lastCompiler = {}
   const {protocolLines, standaloneSession} = await import('./standalone-session.mjs')
   let worker, previous
   options.compileSuite = async ({compiler, workspace, digest}, {entry, heap, selection}) => {
@@ -187,7 +188,7 @@ async function test(list, reply) {
   }
 
   try {
-    if (!standalone.compiler) Object.assign(standalone, localCommand())
+    if (!standalone.compiler) Object.assign(standalone, localCommand(standalone.lastCompiler))
     if (!standalone.compiler) throw new Error('Missing lib/dx.wasm.')
     standalone.lowMemory = jobs > memoryJobs
     if (stdin) {

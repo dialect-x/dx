@@ -1,6 +1,6 @@
 // Cache the compiled suite and source locations together.
 // Never cache results.
-import {encodeArtifact, hash, publish, readArtifact} from './artifact.mjs'
+import {encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
@@ -21,10 +21,10 @@ export function testCachePath(entry, index) {
   return join(cacheDir, hash('standalone\0' + standard + '\0' + key) + '.bin')
 }
 
-async function cached(artifact, entry, compiler, list, source, layout, matchesFilter, imports, decode) {
+async function cached(artifact, entry, standalone, list, source, layout, matchesFilter, imports, decode) {
   try {
     const {metadata: suite, bytes} = artifact
-    if (suite.compiler !== compiler || !Object.hasOwn(suite.inputs, entry) ||
+    if (suite.compiler !== standalone.digest || !Object.hasOwn(suite.inputs, entry) ||
         (!list && !bytes.length)) return
     if (suite.workspace !== (layout.library ? layout.root : undefined)) return
     for (const [file, expected] of Object.entries(suite.inputs)) {
@@ -36,7 +36,10 @@ async function cached(artifact, entry, compiler, list, source, layout, matchesFi
       if (realpathSync.native(file) !== file) return
       const shared = file !== entry && file.endsWith('.dx')
       if (shared && imports.get(file) === expected) continue
-      const digest = hash(file === entry ? source : readFileSync(file))
+      // A checkout input can also be a suite import, even under a different name.
+      // Compare the fresh read under this suite's grants before sharing its digest.
+      const data = file === entry ? source : readFileSync(file)
+      const digest = shared && standalone.verified?.get(expected)?.equals(data) ? expected : hash(data)
       if (shared) imports.set(file, digest)
       if (digest !== expected) return
     }
@@ -234,7 +237,7 @@ async function prepareWorkers(compiler, groups, ready, jobs) {
 export async function* compileTests(entries, list, jobs, standalone, filter = '', narrow = false) {
   const matchesFilter = ([name]) => name.includes(filter)
   const selection = narrow ? filter : undefined
-  const compiler = standalone.digest ?? hash(readFileSync(standalone.compiler))
+  const compiler = standalone.digest ?? readCompiler(standalone.compiler, standalone.lastCompiler).digest
   standalone = {...standalone, digest: compiler}
   const ready = new Set()
   // A listing shares validation work without loading modules or running any tests.
@@ -267,7 +270,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
         if (record && record.metadata?.selection === selection) {
-          item.result = await cached(record, entry, compiler, list, source, layout, matchesFilter, imports, decode)
+          item.result = await cached(record, entry, standalone, list, source, layout, matchesFilter, imports, decode)
         }
         if (!item.result) {
           const {promise, resolve: finish} = Promise.withResolvers()

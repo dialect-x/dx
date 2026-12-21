@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createHash} from 'node:crypto'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -84,14 +84,20 @@ async function checkCachedBatch(compiler, entries) {
 }
 
 async function checkCachedSession(compiler, entry) {
-  const options = {compiler, lastSuite: {}}
+  const selected = join(cwd, '.session-compiler.wasm')
+  cpSync(compiler, selected, {force: false, errorOnExist: true})
+  const options = {compiler: selected, lastSuite: {}, lastCompiler: {}}
   async function load(list = false) {
     const [{result}] = await Array.fromAsync(compileTests([entry], list, 1, options))
     return result
   }
   const {module: first} = await load()
   assert.ok(first instanceof WebAssembly.Module)
+  const saved = options.lastCompiler.input
   assert.ok((await load(true)).module === null, 'a listing must skip the module')
+  if (statSync(selected).size <= 8 * 1024 ** 2) {
+    assert.ok(saved && options.lastCompiler.input === saved, 'the session must reuse the verified compiler')
+  }
   assert.ok((await load()).module === first, 'a repeated session must reuse its module')
   // Tampering with the payload leaves the old digest and file size intact.
   const path = testCachePath(entry.file)
@@ -107,6 +113,19 @@ async function checkCachedSession(compiler, entry) {
   const next = await load()
   assert.ok(next.module === rebuilt.module, 'the first repeat must reuse the newly published module')
   assert.deepEqual(next.tests, metadata.tests)
+  // A same-size compiler replacement still invalidates this session's verified digest.
+  const invalid = readFileSync(selected)
+  invalid[0] ^= 1
+  writeFileSync(selected, invalid)
+  utimesSync(selected, 1, 1)
+  assert.ok((await load()).error)
+  // An oversized compiler must displace the previous selection without staying in the session.
+  truncateSync(selected, 8 * 1024 ** 2 + 1)
+  assert.ok((await load()).error)
+  assert.equal(options.lastCompiler.input, undefined)
+  writeFileSync(selected, readFileSync(compiler))
+  utimesSync(selected, 1, 1)
+  assert.ok((await load()).module === next.module)
 }
 
 function checkInput() {

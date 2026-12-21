@@ -7,6 +7,22 @@ const digestSize = 32
 /** Returns the SHA-256 identity of a source, compiler or cache key. */
 export const hash = data => checksum('sha256', data)
 
+/**
+ * Reads the selected compiler anew and reuses its digest only for byte-identical contents.
+ * Keep a session slot private and treat its bytes as read-only.
+ */
+export function readCompiler(path, last) {
+  const bytes = readFileSync(path)
+  if (last?.input?.bytes.equals(bytes)) return last.input
+  const current = {bytes, digest: hash(bytes)}
+  // One session can retain up to 8 MiB of seed, command record and verified source bytes together.
+  if (last) {
+    current.remaining = 8 * 1024 ** 2 - bytes.buffer.byteLength
+    last.input = current.remaining >= 0 ? current : undefined
+  }
+  return current
+}
+
 /** Encodes one JSON line and the raw Wasm payload under a single SHA-256 digest. */
 export function encodeArtifact(metadata, bytes) {
   const header = Buffer.from(JSON.stringify(metadata) + '\n')

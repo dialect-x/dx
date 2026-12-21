@@ -272,7 +272,7 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
   }
 }
 
-function cached(compiler, entry, layout, query, names = [], {checkout, heap} = {}) {
+function cached(compiler, entry, layout, query, names = [], {checkout, heap, last} = {}) {
   checkGrants(layout.root)
   return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
     seed => {
@@ -283,12 +283,12 @@ function cached(compiler, entry, layout, query, names = [], {checkout, heap} = {
         if (query !== 'check' || !error.message.startsWith("lookup: invalid kind 'check-inputs', expected one of ")) throw error
         compileStandalone(seed, entry, 'check', {layout})
       }
-    }, checkout)
+    }, checkout, last)
 }
 
 /** Returns the compiled bytes and input digests of a command. */
-export function commandSnapshot(compiler, entry, layout = sourceLayout(entry)) {
-  return cached(compiler, entry, layout, 'build')
+export function commandSnapshot(compiler, entry, layout = sourceLayout(entry), last) {
+  return cached(compiler, entry, layout, 'build', [], {last})
 }
 
 /** Reuses a component's adapted core module and input digests before WIT embedding. */
