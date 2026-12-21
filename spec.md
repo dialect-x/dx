@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the startup cost of formatting several files in one invocation.
-Reuse the [dX formatter](tools/builtin/format.dx) and check diagnostics, unchanged inputs and file permissions before switching the launcher.
-
 Fold constant bit conversions into a single Wasm literal when the operands are known.
 Check exact signed zeros, NaN payloads and the code emitted for dynamic operands.
 
 ## Bootstrap details
+
+On Linux the [formatter](docs/spec/formatting.md) can update a small batch of dX and Markdown files with one [dX command](tools/preview.dx).
+It checks every file before sending revisions to the launcher.
+The launcher verifies the byte counts and rereads each source before the first write.
 
 [Text equality and test diagnostics](compiler/text-op.dx) share a UTF-16 comparison loop.
 It skips empty inputs and stops at the first differing code unit or the common limit.

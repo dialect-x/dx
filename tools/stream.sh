@@ -24,7 +24,8 @@ run_directories() {
 }
 # Send up to sixteen 64 KiB files in one stream without granting their directories.
 read_stream_inputs() {
-  local path size sizes total=0 status=0 i=0 LC_ALL=C
+  local limit=$1 path size sizes total=0 status=0 i=0 LC_ALL=C
+  shift
   local -a lengths
   [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
     builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
@@ -32,7 +33,7 @@ read_stream_inputs() {
     [[ $size =~ ^(0|[1-9][0-9]{0,4})$ && $size -le 65536 ]] || return 1
     total=$((total + size))
   done
-  (( total <= 524288 )) || return 1
+  (( total <= limit )) || return 1
   total=0
   for path in "$@"; do
     size=${lengths[i]}
@@ -81,7 +82,7 @@ stream_files() {
   done
   # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
   if [[ $kinds != *d* && ( $mode == select || $# -ge 4 ) ]]; then
-    if read_stream_inputs "$@"; then
+    if read_stream_inputs 524288 "$@"; then
       batch=1
       if [[ $mode != fmt ]]; then tool=("$mode"); fi
     elif [[ $mode != fmt ]]; then
@@ -157,6 +158,58 @@ stream_directories() {
   fi
   release_stream_tool
 }
+# Stage every revision before opening any destination for writing.
+# Status 4 hands an unsupported batch back to the ordinary reader.
+format_files() (
+  local path work= run_module status=0 fd i other size original extra
+  local -a files=() sources=() report=() held=() edits=()
+  # The content comparison must remain case-sensitive under inherited shell options.
+  shopt -u nocasematch
+  # Dynamic file descriptors and empty arrays under nounset require Bash 4.4 or newer.
+  [[ $OSTYPE == linux* && -d /proc/self/fd ]] &&
+    (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
+    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" || exit 4
+  for path in "$@"; do
+    [[ ( $path == *.dx || $path == *.[mM][dD] ) && -f $path && ! -L $path && -r $path ]] || exit 4
+  done
+  read_stream_inputs 262144 "$@" && stream_work && prepare_stream_tool preview || exit 4
+  { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
+    "${plain_compiler[@]}" "$run_module" stages "${files[@]}" >"$work/result" 2>"$work/report" || status=$?
+  if [[ $status == 3 && -s $work/report ]]; then cat "$work/report" >&2; exit 1; fi
+  [[ $status == 0 ]] && builtin mapfile report <"$work/report" &&
+    (( ${#report[@]} == $# + 1 )) && [[ ${report[$#]} == $'ready\n' ]] || exit 4
+  # Split the verified byte counts without dropping trailing newlines.
+  local LC_ALL=C
+  exec <"$work/result" || exit 4
+  for i in "${!sources[@]}"; do
+    if [[ ${report[i]} == $'unchanged\n' ]]; then continue; fi
+    [[ ${report[i]} =~ ^formatted\ (0|[1-9][0-9]{0,6})$'\n'$ ]] || exit 4
+    size=${BASH_REMATCH[1]}
+    IFS= read -r -d '' -n "$size" 'edits[i]' && [[ ${#edits[i]} == "$size" ]] || exit 4
+    [[ -w ${files[i*2]} ]] || exit 4
+  done
+  if IFS= read -r -d '' -n 1 extra; then exit 4; fi
+  (( ${#edits[@]} )) || exit 0
+  # Recheck all inputs and retain the original inodes through publication.
+  # Leave repeated files to the host's path ordering.
+  for i in "${!sources[@]}"; do
+    path=${files[i*2]}
+    [[ -f $path && ! -L $path ]] && { exec {fd}<"$path"; } 2>/dev/null || exit 4
+    for other in "${held[@]}"; do [[ ! $path -ef /proc/self/fd/$other ]] || exit 4; done
+    held[i]=$fd
+    status=0
+    IFS= read -r -d '' -n "$((${#sources[i]} + 1))" original <&"$fd" 2>/dev/null || status=$?
+    [[ $status == 1 && $original == "${sources[i]}" && $path -ef /proc/self/fd/$fd ]] || exit 4
+  done
+  for i in "${!edits[@]}"; do
+    fd=${held[i]}
+    if ! { builtin printf '%s' "${edits[i]}" >"/proc/self/fd/$fd"; } 2>/dev/null; then
+      builtin printf '%s' "${edits[i]}" |
+        node "$repo/tools/indent-dx.mjs" --retry-write "${files[i*2]}" "${#edits[i]}" 3<&"$fd" || exit 1
+    fi
+  done
+  exit 0
+)
 # Only emit selector rows after the edit succeeds, even if a consumer closes early.
 finish_edit() {
   if [[ $mode == select ]]; then cat 3<&- 2>/dev/null || :; fi

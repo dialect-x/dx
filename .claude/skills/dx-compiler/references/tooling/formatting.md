@@ -14,7 +14,9 @@ Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm i
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` and `.md` files use the preview command without directory grants.
-On Linux, `dx fmt FILE.dx` and `dx fmt GUIDE.md` can pass a private snapshot to that same formatter.
+On Linux, `dx fmt` can pass private snapshots to that same formatter for one regular file or a [short list](../../../dx/references/commands/check.md).
+For a staged batch, reject incomplete reports and unexpected trailing bytes before writing any file.
+Check mixed Markdown and source, an error after a valid change, repeated destinations and a same-length edit with only the letter case changed.
 Check revisions shorter than their source, a removed input and a short final write in the launcher tests.
 Keep the retry on the original descriptor so the host never reformats a partial source or recreates a removed input.
 For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.

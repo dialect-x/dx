@@ -27,9 +27,10 @@ With Bash and Wasmtime, the installed launcher can check up to sixteen readable 
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
 On Linux the launcher can send several small files to one formatter.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
-On Linux, `./dx fmt FILE.dx` and `./dx fmt GUIDE.md` can also use this formatter for a single regular file.
-The launcher compares the source snapshot with the open file and checks the output byte count before updating the same inode.
-Longer checks, other file extensions and multi-file writes use the host to share readers across inputs.
+On Linux, `./dx fmt FILE.dx` and `./dx fmt GUIDE.md` can also use this formatter to update a regular file.
+With Bash 4.4 or newer, two to sixteen regular files can share one formatter for writes when each is at most 64 KiB and the list totals at most 256 KiB.
+The launcher verifies the output lengths and compares each source snapshot with its open file before writing through the original descriptors.
+Larger batches, symlinks, repeated destinations, embedded NUL bytes and other extensions can fall back to the Node host.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.

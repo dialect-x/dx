@@ -1687,6 +1687,12 @@ function checkStreamLoading() {
   }
 }
 
+// Multi-file writes need dynamic descriptors and empty arrays under nounset.
+function canBatchFormat() {
+  return process.platform === 'linux' && existsSync('/proc/self/fd') &&
+    spawnSync('bash', ['-uc', 'a=(); : "${a[@]}"; exec {fd}</dev/null'], {env}).status === 0
+}
+
 // Run before Node joins the path so a fallback cannot hide a missing preview.
 async function checkSourcePreviews() {
   const auto = {selected: ''}
@@ -1742,6 +1748,33 @@ async function checkSourcePreviews() {
       assert.equal(invoke(['fmt', '--check', guide], auto), '')
       assert.equal(invoke(['fmt', 'bad.MD'], invalid), 'bad.MD: The encoded data was not valid for encoding utf-8\n')
       assert.deepEqual(readFileSync(join(app, 'bad.MD')), Buffer.from([0xff]))
+      if (canBatchFormat()) {
+        const file = join(app, 'batch.dx')
+        const backup = join(app, 'batch.dx~')
+        const keep = join(app, 'clean.md')
+        const original = '\ufeff(fn f [] text/T\r\n       "🙂")\r\n\n'
+        write('batch.dx', original)
+        write('broken.dx', ']')
+        writeFileSync(path, prose)
+        chmodSync(file, 0o751)
+        linkSync(file, backup)
+        utimesSync(keep, 1, 1)
+        const files = [guide, 'clean.md', 'batch.dx']
+        assert.equal(invoke(['fmt', ...files, 'bad.MD', 'broken.dx'], invalid),
+          "bad.MD: The encoded data was not valid for encoding utf-8\nbroken.dx:1:1: unexpected ']'\n")
+        assert.equal(readFileSync(path, 'utf8'), prose)
+        assert.equal(readFileSync(file, 'utf8'), original)
+        assert.equal(invoke(['fmt', ...files], auto), '')
+        assert.equal(readFileSync(path, 'utf8'), formatted)
+        assert.equal(readFileSync(backup, 'utf8'), original.replace('       ', '  '))
+        assert.equal(lstatSync(file).ino, lstatSync(backup).ino)
+        assert.equal(lstatSync(file).mode & 0o777, 0o751)
+        utimesSync(file, 1, 1)
+        assert.equal(invoke(['fmt', ...files], auto), '')
+        assert.equal(lstatSync(file).mtimeMs, 1000)
+        assert.equal(lstatSync(keep).mtimeMs, 1000)
+        for (const name of ['batch.dx', 'batch.dx~', 'broken.dx']) rmSync(join(app, name))
+      }
     }
     for (const file of [guide, 'clean.md', 'bad.MD', 'repair.md']) rmSync(join(app, file))
   }
@@ -2236,6 +2269,34 @@ exec "$COMPARE" "$@"`, {flag: 'wx', mode: 0o755})
   }
 }
 
+// Simulate a case-only edit after the launcher has captured both source files.
+function checkChangedBatch() {
+  if (!canBatchFormat()) return
+  const engine = join(bin, 'wasmtime')
+  const second = join(app, 'late.dx')
+  env.REAL_ENGINE = realpathSync(engine)
+  env.BASHOPTS = 'nocasematch'
+  rmSync(engine)
+  try {
+    writeFileSync(engine, `#!/bin/bash
+case " $* " in
+  *" stages "*) printf '(b\\nY)' >late.dx ;;
+esac
+exec "$REAL_ENGINE" "$@"`, {flag: 'wx', mode: 0o755})
+    write('early.dx', '(a\nx)')
+    write('late.dx', '(b\ny)')
+    assert.equal(invoke(['fmt', 'early.dx', 'late.dx'], {selected: ''}), '')
+    assert.equal(readFileSync(second, 'utf8'), '(b\n  Y)')
+    assert.equal(readFileSync(join(app, 'early.dx'), 'utf8'), '(a\n  x)')
+  } finally {
+    for (const name of ['early.dx', 'late.dx']) rmSync(join(app, name), {force: true})
+    rmSync(engine, {force: true})
+    symlinkSync(env.REAL_ENGINE, engine)
+    delete env.REAL_ENGINE
+    delete env.BASHOPTS
+  }
+}
+
 // Simulate a short final write after the formatter has published a complete revision.
 function checkFormatRetry() {
   if (process.platform !== 'linux' || !existsSync('/proc/self/fd')) return
@@ -2432,6 +2493,7 @@ async function checkDirect() {
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
   checkFormatRetry()
+  checkChangedBatch()
   checkSearchResume()
   checkDirectoryResume()
   if (focus === '--previews') {

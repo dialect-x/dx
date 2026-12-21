@@ -398,7 +398,14 @@ if [[ $mode == fmt ]]; then
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
   if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_files "$@"; fi
-  if [[ -z ${flags[0]-} && $# == 1 ]] && load_stream_tools; then edit_file "$1"; fi
+  if [[ -z ${flags[0]-} && $# -le 16 ]] && load_stream_tools; then
+    if [[ $# == 1 ]]; then edit_file "$1"
+    elif declare -F format_files >/dev/null; then
+      status=0
+      format_files "$@" || status=$?
+      if [[ $status != 4 ]]; then exit "$status"; fi
+    fi
+  fi
   exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
 fi
 # Select the standalone heap for large Linux inspections only when every visible group is unlimited.

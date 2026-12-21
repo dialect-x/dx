@@ -38,8 +38,8 @@ The [launcher](../../dx) uses the same setting for direct inspections on Linux w
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.
-On Linux, `dx fmt FILE.dx` can use the same command to format a single regular file.
-The launcher checks the output length and compares the source with the open file before writing through its original descriptor.
+On Linux, `dx fmt` can use the same command to update a single regular file or a [small batch](formatting.md).
+The launcher checks the output lengths and compares each source with its open file before writing through the original descriptors.
 [Launcher tests](../../tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](../../tests/select.mjs) cover a closed output pipe.
 
@@ -76,7 +76,8 @@ After verifying that directory is inside the requested workspace, the launcher c
 Library manifests still use the workspace layout selected by the host.
 
 On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.
-Both commands and the formatter share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
+Both commands and formatting checks share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
+Formatting writes use a [smaller limit](formatting.md) of 256 KiB for the batch.
 They validate the byte boundaries before publishing any output.
 Each query uses the captured files in argument order and keeps repeated paths.
 

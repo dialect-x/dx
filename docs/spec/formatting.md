@@ -11,12 +11,18 @@ An explicit `--compiler FILE.wasm` selects the editing module built with that co
 [`std/markdown`](../../std/markdown.dx) locates the closed fences that [`formatter/format-examples`](../../std/formatter.dx) can edit.
 A `.md` extension selects Markdown formatting regardless of case.
 Stdin and delimiter repair always use the dX reader.
-On Linux the launcher can stage a single regular dX or Markdown file and verify the input and output before updating its original inode.
+On Linux the launcher can stage changes to regular dX and Markdown files without granting the formatter access to their directories.
+With Bash 4.4 or newer it can combine two to sixteen files of at most 64 KiB each and 256 KiB in total.
+The formatter holds each revision until every file has passed.
+It writes changed bytes to stdout and one status per input followed by a completion marker to stderr.
+The launcher validates all byte counts and rechecks every source before publishing the first change.
+It keeps an open descriptor for each file so a path replacement cannot redirect a write.
+A failed write retries the full revision through that descriptor.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
 For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
 
-When a list of up to sixteen regular dX and Markdown files cannot use the batch reader and Node is absent, the installed launcher can run the bundled formatter separately for each file.
+For checks on up to sixteen regular dX and Markdown files, the installed launcher can run the bundled formatter separately for each file when the batch reader and Node are unavailable.
 It preserves diagnostic order and the combined status.
 
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
