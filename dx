@@ -1098,6 +1098,9 @@ if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
 fi
 # A loose entry keeps its own import root even inside a wider workspace.
+loose_directory() (
+  cd -P -- "$1" && [ "$PWD" = "$1" ] && [[ ! -e dx.lib && ! -L dx.lib ]]
+) 2>/dev/null
 # Keep the original spelling for output paths and any host diagnostics.
 proof_entry=$entry
 proof_layout() {
@@ -1112,7 +1115,7 @@ proof_layout() {
     [[ $stdio == 0 ]] && stream_arguments "$workspace" "$entry" &&
       workspace_root "$workspace" && [[ ${entry#"${root%/}/"} != "$entry" ]] || return 1
   fi
-  (cd -P -- "${entry%/*}" && [ "$PWD" = "${entry%/*}" ] && [[ ! -e dx.lib && ! -L dx.lib ]]) 2>/dev/null
+  loose_directory "${entry%/*}"
 }
 format=wasm
 if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
@@ -1394,7 +1397,8 @@ run_module=$work/command.wasm
 runner+=("$output")
 compiler_format=$format
 if [[ $mode == build && $OSTYPE == linux* && ( $format == wasm || $format == wat ) && $entry != - &&
-      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
+      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout &&
+      { [[ $format != wat ]] || type -P wasm-tools >/dev/null; }; then
   compiler_format=run
   if (( ${#module_flags[@]} )); then compiler_format=module; fi
 elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
@@ -1402,8 +1406,13 @@ elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
 fi
 reuse_wasm() {
   local mode=$compiler_format entry=$proof_entry
-  if [[ $format == wat ]] && ! type -P wasm-tools >/dev/null; then return 1; fi
   check_destination && reuse_file
+}
+# A host build can publish a proof when the printer sees the same loose source directory.
+host_wat_proof() {
+  local dir=${proof_entry%/*}
+  [[ $compiler_choice == default && -f $proof_entry && ! -L $proof_entry && ! -L $repo/std ]] &&
+    stream_arguments "$proof_entry" && proof_directory "$dir" && loose_directory "$dir"
 }
 print_wat=(wasm-tools print --name-unnamed "$run_module" -o "$work/command.wat")
 # Plain builds can reuse the same validated command as a run.
@@ -1417,17 +1426,17 @@ if (( stream )); then
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
-  # A printer failure must leave the destination intact without retrying the tool.
-  if [[ $format == wat ]] && ! "${print_wat[@]}" </dev/null >/dev/null 2>"$work/error"; then
-    node "$repo/tools/standalone.mjs" --source-error "${proof_entry%/*}" "${proof_entry##*/}" \
-      "Command failed: ${print_wat[*]}" <"$work/error"
-    exit 1
-  fi
   imports='false false false'
 else
-  if [[ $format == wat ]]; then compiler_format=wat; fi
+  if [[ $format == wat && $compiler_format != wat ]] && ! host_wat_proof; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})
+fi
+# A printer failure must leave the destination intact without retrying the tool.
+if [[ $format == wat && $compiler_format != wat ]] && ! "${print_wat[@]}" </dev/null >/dev/null 2>"$work/error"; then
+  node "$repo/tools/standalone.mjs" --source-error "${proof_entry%/*}" "${proof_entry##*/}" \
+    "Command failed: ${print_wat[*]}" <"$work/error"
+  exit 1
 fi
 read -r clock process tcp <<< "$imports"
 set_host_flags "$clock" "$process" "$tcp"

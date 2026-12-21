@@ -1375,8 +1375,17 @@ function checkScriptEdits() {
       const previous = join(cache, 'previous.dx')
       writeFileSync(previous, '(fn value [] i32/T 42)', {flag: 'wx'})
       const recorded = ['build', '--module', previous, '-o', output]
-      assert.equal(invoke([...recorded, '--format', 'wat'], {selected: join(checkout, 'lib/dx.wasm')}), '')
+      const installed = join(checkout, 'lib/dx.wasm')
+      assert.equal(invoke([...recorded, '--format', 'wat'], {selected: installed}), '')
+      // A default WAT request can verify an existing host build for later requests.
+      const command = join(cache, 'command.dx')
+      writeFileSync(command, '(fn main [] unit/T ())', {flag: 'wx'})
+      const wat = ['build', command, '--format', 'wat', '-o', '-']
+      const expected = invoke(wat, {selected: installed})
+      assert.match(expected, /\(export "_start"/)
+      assert.equal(invoke(wat, {selected: ''}), expected)
       blockNode()
+      assert.equal(invoke(wat, {selected: ''}), expected)
       assert.equal(invoke(recorded, {selected: '', status: 91}), 'node fallback\n')
       // An explicit compiler may predate the input reports needed for a direct first build.
       assert.equal(invoke(['build', '--module', library, '-o', output], {status: 91}), 'node fallback\n')

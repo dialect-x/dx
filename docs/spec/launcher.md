@@ -134,6 +134,7 @@ The [launcher tests](../../tests/local-compiler.mjs) check an edit during compil
 
 On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
 For WAT the launcher runs `wasm-tools print --name-unnamed` on the verified binary and publishes the result only after the printer succeeds.
+When the default compiler verifies an existing host build for a loose file, it can save the same proof for subsequent WAT or Wasm requests.
 The [launcher tests](../../tests/launcher.mjs) check first builds, separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](../../tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
