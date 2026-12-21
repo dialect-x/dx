@@ -83,13 +83,16 @@
 
 (struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
 
+; Literal loads need not allocate a temporary instruction stream.
+(enum/private Deferred (Instructions (array/T i32/T)) (TextLoad i32/T i32/T i32/T i32/T) (GlobalRead i32/T))
+
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
 
 ; Shares type indices across functions.
 ; Interns heap layouts in discovery order.
 (struct/opaque Heap [
-  (deferred (vector/T (array/T i32/T)))
+  (deferred (vector/T Deferred))
   (tags (vector/T i32/T))
   (tag-imports (vector/T TagImport))
   (snapshots (vector/T Snapshot))
@@ -536,7 +539,7 @@
 (struct/private Hint [(offset i32/T) (value Payload)])
 (type/alias/private HintTable (map/T i32/T (vector/T Hint)))
 (struct/private Hints [(branches HintTable) (frequencies HintTable) (targets HintTable)
-  (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T (array/T i32/T)))])
+  (pending (vector/T (-> (array/T Weighted)))) (deferred (array/T Deferred))])
 
 ; Emits the i32 value of a completed unit expression unless the next instruction drops it.
 (fn unit [(out (vector/T i32/T))] unit/T
@@ -559,7 +562,15 @@
 
 ; Defines the next deferred sequence in index order without nested metadata.
 (fn define-instructions [(heap Heap) (code (array/T i32/T))] unit/T
-  (vector/push (get heap deferred) code))
+  (vector/push (get heap deferred) (variant _ Instructions code)))
+
+; Defines a delayed reference to a direct global.
+(fn define-global [(heap Heap) (slot i32/T)] unit/T
+  (vector/push (get heap deferred) (variant _ GlobalRead slot)))
+
+; Defines a delayed lookup in the cached text pool.
+(fn define-literal [(heap Heap) (index i32/T) (offset i32/T) (count i32/T) (helper i32/T)] unit/T
+  (vector/push (get heap deferred) (variant _ TextLoad index offset count helper)))
 
 ; Marks the following opcode with an unsigned instruction frequency byte.
 (fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
@@ -661,7 +672,15 @@
         (_ :when (>= word 536870912)
           (match hints
             ((Some tables)
-              (instructions out (array/get (get tables deferred) (- word 536870912)) hosts))
+              (match (array/get (get tables deferred) (- word 536870912))
+                ((Instructions code) (instructions out code hosts))
+                ((GlobalRead slot) (do (vector/push out 35) (unsigned out slot)))
+                ((TextLoad index offset count helper)
+                  (do
+                    (vector/push out 65) (signed out index)
+                    (vector/push out 65) (signed out offset)
+                    (vector/push out 65) (signed out count)
+                    (vector/push out 16) (unsigned out (+ (array/length hosts) helper))))))
             (_ (trap))))
         (516
           (if (and (< (+ stop 1) (array/length words)) (= (array/get words (+ stop 1)) 26))
@@ -1006,6 +1025,10 @@
         (byte-array/set out at unit)
         (byte-array/set out (+ at 1) (i32/>>> unit 8))
         (append-text out (+ at 2) s (+ i 1))))))
+
+; Appends little-endian UTF-16 units to a premeasured segment and returns the next byte offset.
+(fn write-text [(out byte-array/T) (at i32/T) (s text/T)] i32/T
+  (append-text out at s))
 
 ; With a null target, measure just the segment headers and lengths without visiting the bytes.
 (fn/private data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)

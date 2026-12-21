@@ -36,8 +36,9 @@ The [text pool checker](../../verify/text-pool.md) verifies this sequence in emi
 A mutable global initialized from a literal holds its own reference to the shared array.
 
 The test runner creates a fresh instance for each case.
-When a suite has at least 32 distinct literals with a single load and no global initializer, the emitter packs those literals into a separate passive data segment.
-The first load of each value uses `array.new_data` and subsequent executions of the same load reuse the cached reference in that instance.
+After global initializers claim their literals, the emitter counts the remaining distinct values across the suite.
+With at least 32 it packs those values into a separate passive data segment.
+The first load of each value uses `array.new_data` and all later loads of the same value reuse the cached reference in that instance.
 The [pipeline tests](../../compiler/pipeline.test.dx) check that a suite with only eligible literals loses its start function at the threshold while retaining one data segment.
 The [text tests](../../tests/text.test.dx) check reference identity and mutation alongside active data and a dropped passive segment.
 The writer omits unused helpers, literal storage and GC types.

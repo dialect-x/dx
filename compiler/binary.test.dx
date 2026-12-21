@@ -328,6 +328,37 @@
         7 5 1 1 102 0 0
         10 11 1 9 0 65 0 251 7 0 251 15 11))))
 
+(test "delayed text reads use signed constants and imported function offsets"
+  (let/* [
+    (heap (binary/heap))
+    (_ (binary/import-function heap "env" "f" (array/literal _) (array/literal _)))
+    (out ((vector/create i32/T)))
+    (_ (binary/defer-instructions out 0))
+    (_ (binary/defer-instructions out 1))
+    (_ (binary/defer-instructions out 2))
+    (_ (binary/define-global heap 1))
+    (_ (binary/define-literal heap 63 64 8192 1))
+    (_ (binary/define-instructions heap (array/literal i32/T 106)))
+    (items (array/literal _ (scalar 0 0 (array/of-vector out)) (scalar 3 0 (array/literal _ 32 0))))
+    (slot (variant binary/Global Scalar (variant _ I32) false (array/literal _ 65 0)))
+    (bytes (binary/module (array/literal _ "read") items heap (array/repeat slot 2)))]
+    (match (wasm/code-bodies bytes)
+      ((Ok (:array {offset at length n} _))
+        (match (byte-array/slice bytes at (+ at n))
+          ((Some data) (equal/same data (byte-array/literal 0 35 1 65 63 65 192 0 65 128 192 0 16 2 106 11)))
+          (_ false)))
+      (_ false))))
+
+(test "text segments keep exact UTF-16 units across adjacent and empty entries"
+  (let/* [
+    (bytes (byte-array/repeat 7 14))
+    (start (binary/write-text bytes 1 "λ🙂"))
+    (next (binary/write-text bytes start ""))
+    (raw (ref/cast text/T (u16-array/literal 0 65279 55296)))
+    (end (binary/write-text bytes next raw))]
+    (and (= start 7) (= next start) (= end 13)
+      (equal/same bytes (byte-array/literal 7 187 3 61 216 66 222 0 0 255 254 0 216 7)))))
+
 (test "text literals initialize one global from passive little-endian UTF-16 data"
   (let/* [
     (heap (binary/heap))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations when encoding delayed text literals in the compiler.
-Keep emitted bytes, content sharing and the order of pooled strings unchanged.
+Read big-endian 32-bit fields directly from their four bytes.
+Check unaligned offsets, signed results and short inputs and measure the change in standalone Wasm size.
 
 ## Bootstrap details
 
-The [interactive evaluator](.claude/skills/dx/references/commands/previews.md) shows JSON Pointers with their original spelling.
-Arrays of pointers keep the existing preview limits and the compiler checks the formatter's host effects.
+The [test compiler](docs/spec/runtime.md) records delayed text reads as references to a global or a cached literal.
+It writes the final instructions directly and shares the UTF-16 writer with ordinary modules.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

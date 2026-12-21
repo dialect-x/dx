@@ -68,6 +68,8 @@ In `binary.dx`, literal globals allocate non-null arrays in their constant expre
 Mutable cells can copy the reference before the initializer fills the arrays and calls the dX start target.
 Only test suites defer text loads in `emit/finish-text`.
 Resolve repeated loads after all initializers have claimed their globals so every use shares the same reference.
+Trace `binary/define-global` for promoted slots and small pools and `binary/define-literal` for cached loads.
+Check the signed constants at 63, 64 and 8,192 and the loader index after function imports with `compiler/binary.test.dx`.
 Retain direct reads for ordinary builds because a single load site can run in a hot loop.
 Compare the data counts in `compiler/pipeline.test.dx` and run `tests/text.test.dx` for repeated loads, aliases and data drops.
 Keep the data count and data section conditional on data because an initializer can run without text.

@@ -295,45 +295,33 @@
     (if (< slot 0) (binary/defer-instructions out (- -1 slot))
       (load-global out slot))))
 
-(fn/private pack-text [(bytes byte-array/T) (s text/T) (offset i32/T) (i i32/T :default 0)] i32/T
-  (if (= i (text/code-unit-length s)) offset
-    (if (byte-array/write-i16-le bytes offset (text/code-unit-at s i))
-      (pack-text bytes s (+ offset 2) (+ i 1))
-      (trap))))
-
 ; Resolve all references after global initializers have claimed their shared literals.
 ; Small pools keep direct reads to avoid a separate loader.
 (fn/private finish-text [(plan Plan) (out (vector/T binary/Function))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
     (slots (array/map delayed (lambda [s]
-      (pair/make s (match (map/get (get plan indices) s) ((Some slot) slot) (_ (trap)))))))
-    (pending (array/filter slots (lambda [[_ slot]] (< slot 0))))
-    (size (array/length pending))
+      (match (map/get (get plan indices) s) ((Some slot) slot) (_ (trap))))))
+    (size (array/fold slots 0 (lambda [n slot] (if (< slot 0) (+ n 1) n))))
     (use-cache (>= size 32))
+    ; Unpromoted slots still encode the delayed literal's index.
     (bytes (byte-array/create (if (! use-cache) 0
-      (array/fold pending 0 (lambda [n [s _]]
-        (let count (text/code-unit-length s)
-          (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count)))))))))
+      (array/fold slots 0 (lambda [n slot]
+        (if (>= slot 0) n
+          (let count (text/code-unit-length (array/get delayed (- -1 slot)))
+            (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))))
     (helper (vector/length out))]
     (do
-      (array/fold slots (pair/make 0 0) (lambda [[index offset] [s slot]]
-        (let code ((vector/create i32/T))
-          (if (and use-cache (< slot 0))
-            (let count (text/code-unit-length s)
-              (do
-                (constant code index)
-                (constant code offset)
-                (constant code count)
-                (vector/push code 16)
-                (binary/function-index code helper)
-                (binary/define-instructions (get plan heap) (array/of-vector code))
-                (pair/make (+ index 1) (pack-text bytes s offset))))
-            (do
-              (vector/push code 35)
-              (binary/unsigned code (if (< slot 0) (literal-slot plan s) slot))
-              (binary/define-instructions (get plan heap) (array/of-vector code))
-              (pair/make index offset))))))
+      (array/fold slots (pair/make 0 0) (lambda [pos slot]
+        (if (>= slot 0)
+          (do (binary/define-global (get plan heap) slot) pos)
+          (let s (array/get delayed (- -1 slot))
+            (if use-cache
+              (let [index offset] pos
+                (do
+                  (binary/define-literal (get plan heap) index offset (text/code-unit-length s) helper)
+                  (pair/make (+ index 1) (binary/write-text bytes offset s))))
+              (do (binary/define-global (get plan heap) (literal-slot plan s)) pos))))))
       (if (! use-cache) ()
         (let body (text-op/literal (get plan heap) (get plan globals) (memory/literal-slot (get plan memories) bytes) size)
           (do (vector/push out body)
