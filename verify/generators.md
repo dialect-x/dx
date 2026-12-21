@@ -53,9 +53,10 @@ Each pair must emit identical Wasm and preserve the calls and results on both in
 
 ## Factories and callback results
 
-The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits` and `recordExits`.
+The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits`, `recordExits` and `recordOperands`.
 They check 169 programs with two independent callback choices or a closure that travels through the host.
 Another 192 programs distinguish callback exits from code that cannot run and 180 follow records through early returns.
+The last 150 move the return into a computed operand and execute both input values.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.

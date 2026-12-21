@@ -41,7 +41,7 @@
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
-  (mut eager (option/T demand/Eager)) (mut explicit-returns bool/T) (thrown (Nullable body/Expr))])
+  (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr)) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -1058,9 +1058,9 @@
               ((Empty) next)
               ((:as _ failures) (ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next)))))]
             ; A return in a computed operand bypasses the operation that would consume it.
-            (if (get view explicit-returns)
-              (branches inner local (exits inner local expr :reachable true) continuation)
-              (descend inner local expr continuation))))
+            (match (get view explicit-returns)
+              ((Empty) (descend inner local expr continuation))
+              (_ (branches inner local (exits inner local expr :reachable true) continuation)))))
         (_ :when (match (relay-parent stack)
           ((Some parent) (same-summary parent expr types args indices))
           (_ false))
@@ -1653,6 +1653,18 @@
       (stored-value scope bindings (array/get steps (- (array/length steps) 1)) fallback))
     (_ fallback)))
 
+; The last choice in a factory with explicit returns is its original body.
+; Ordinary branches inside the factory do not own that continuation.
+(fn/private returned-fields [(stack (Nullable Parent)) (items (array/T body/Initializer))] bool/T
+  (let same (lambda [(expr body/Expr)]
+    (match (get (body/result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
+    (match stack
+      ((non-null (Restore _ _ _ {expr expr} _ _)) (same expr))
+      ((non-null (Branches choices next _ (non-null (Restore _ _ _ {expr expr} _ _))))
+        (and (ref/same expr (array/get choices (- (array/length choices) 1)))
+          (same (array/get choices (- next 1)))))
+      (_ false))))
+
 ; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
 (fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
   (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stack (Nullable Parent))] (option/T Known)
@@ -1664,13 +1676,11 @@
       (if (get (get item field) mutable)
         (fields bindings scope type items (+ i 1) entries stack)
         (let next (ref/nullable (variant Parent RecordField type items i entries stack))
-          (match stack
-            ((non-null (Restore _ _ _ {expr expr} _ _))
-              :when (and (! (get (get item field) checked))
-                (match (get (get item value) op) ((Lambda _ _) true) (_ false))
-                (match (get (body/result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
-              (resume-value bindings scope next (stored-target scope bindings (get item value))))
-            (_ (descend bindings scope (get item value) next))))))))
+          (if (and (! (get (get item field) checked))
+            (match (get (get item value) op) ((Lambda _ _) true) (_ false))
+            (returned-fields stack items))
+            (resume-value bindings scope next (stored-target scope bindings (get item value)))
+            (descend bindings scope (get item value) next)))))))
 
 ; Route optional callback matches through the same reachable arms as other enums.
 ; Their payloads still merge as direct targets.
@@ -3256,7 +3266,7 @@
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
   (view (option/T View) :default (variant _ None))
-  (returned (option/T body/Expr) :default (variant _ None))
+  (returned (list/T body/Expr) :default (variant _ Empty))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let/* [
@@ -3282,7 +3292,7 @@
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
   (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false) (eager bool/T :default false)
   (helpers (option/T View) :default (variant _ None))
-  (returned (option/T body/Expr) :default (variant _ None))
+  (returned (list/T body/Expr) :default (variant _ Empty))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
     (factory (get search factory))
@@ -4447,7 +4457,7 @@
               ; The eager walk must classify every slot afresh if the proof failed partway.
               (cache (if (and unused (! composed)) (map/create) inputs))]
               (new View forwards types checked output split (dispatcher checked output) composed
-                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) false (direct-throw original)))))
+                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) (list/empty) (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -4509,6 +4519,10 @@
 (fn/private deferred-error [(view View)] bool/T
   (or (get view split) (callable (get view output))))
 
+; Merge explicit returns with the normal result for callbacks and records of callbacks.
+(fn/private joins-returns [(type signature/Type)] bool/T
+  (or (signature/callable type) (record/is-record (signature/underlying type))))
+
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.
 (fn/private single-exit [(expr body/Expr) (allow-error bool/T :default false)
@@ -4548,9 +4562,10 @@
                   (set view propagated (list/prepend (variant _ Propagate operand target mapper) (get view propagated)))))
               (_ (array/set early 0 true))))
           ; Only the factory walk can merge an explicit return with the normal callback.
-          ((Return _)
+          ((Return value)
             (match collect
-              ((Some view) :when (signature/callable (get view output)) (set view explicit-returns true))
+              ((Some view) :when (joins-returns (get view output))
+                (set view explicit-returns (list/prepend (body/result-tail value) (get view explicit-returns))))
               (_ (array/set early 0 true))))
           ((TryOption _ _ _) (array/set early 0 true))
           (_ ()))) :nested false)
@@ -4560,7 +4575,7 @@
   (let result (get (get (get view checked) signature) result)
     (single-exit expr :allow-error (and (callable (get view output)) (! (propagation/error-callback result)))
       ; A generic payload can specialize to data whose caller still observes a propagated None.
-      :collect (if (or (get view split) (signature/callable result)
+      :collect (if (or (get view split) (joins-returns result)
         (propagation/is-result result) (optional-callback result))
         (variant _ Some view) (variant _ None)))))
 
@@ -4610,6 +4625,18 @@
     ((Some parent) (or (ref/same item (get parent target)) (reentered parent item)))
     (_ false)))
 
+; Defer a stored lambda only when the target walk can account for the same return.
+(fn/private returned-values [(view View) (expr body/Expr) (origin instance/T)] (list/T body/Expr)
+  (match (body/result-tail expr)
+    ((:as {op (Variant _ _ _)} tail)
+      :when (and (ordinary-case tail) (! (reentered origin (get origin target)))
+        (match (factory-body view) ((Some _) true) (_ false))) (list/prepend tail (list/empty)))
+    ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false))
+      (list/prepend tail (get view explicit-returns)))
+    (_ :when (and (record/is-record (signature/underlying (get view output)))
+      (match (factory-body view) ((Some _) true) (_ false))) (get view explicit-returns))
+    (_ (list/empty))))
+
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
   (resolve Resolver)]
@@ -4637,12 +4664,7 @@
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
                 :eager (get view getter)
-                :returned (match (body/result-tail expr)
-                  ((:as {op (Variant _ _ _)} tail)
-                    :when (and (ordinary-case tail) (! (reentered (get work origin) item))
-                      (match (factory-body view) ((Some _) true) (_ false))) (variant _ Some tail))
-                  ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false)) (variant _ Some tail))
-                  (_ (variant _ None)))
+                :returned (returned-values view expr (get work origin))
                 :helpers (if (or (get sig helpers) (get sig contracts)) (variant _ Some view) (variant _ None))
                 :fallback (fallback-view view) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
 

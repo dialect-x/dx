@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track callbacks returned early from an argument to a record constructor in a local initializer.
-Check both the early value and the final result when the caller invokes the callback.
+Retain known boolean arguments inside a callback returned in a record or enum.
+Keep both possibilities when the callback captures a dynamic flag.
 
 ## Bootstrap details
+
+The effect checker can track [records returned from operands](docs/spec/effect-inference.md#records-returned-from-operands).
+It checks setup at construction and follows each immutable callback when invoked.
 
 [Written effect bounds](docs/spec/effect-inference.md#recursive-calls-and-known-cases) can check recursive calls over many enum cases together.
 The checker retains callback targets and retries with precise cases on paths that need them.

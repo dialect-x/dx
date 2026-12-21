@@ -6335,7 +6335,7 @@
         ((Err {message message}) (text/contains message "root -> read -> env.read"))
         (_ false)))))
 
-(test "record exits keep mutable fields and returns embedded in operands unresolved"
+(test "record exits through operands expose immutable callbacks and leave mutable fields unresolved"
   (let/* [
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T) (struct H [(mut run (-> i32/T))]) "
       "(fn local [] i32/T 42) "
@@ -6343,9 +6343,39 @@
       "(fn root [(flag bool/T)] i32/T :effects [read] (apply (get (make flag) run)))"))
     (unknown (lambda [(text text/T)] bool/T
       (match (check text "") ((Err {message message}) (text/contains message "root -> indirect call")) (_ false))))]
-    (and (unknown source)
-      (unknown (text/replace (text/replace source "mut run" "run") "(if flag (return (new H read)) 0)"
-        "(+ 1 (if flag (return (new H read)) 0))")))))
+    (let/* [
+      (nested (text/replace source "(if flag (return (new H read)) 0)" "(+ 1 (if flag (return (new H read)) 0))"))
+      (fixed (text/replace nested "mut run" "run"))]
+      (and (unknown source) (unknown nested)
+        (result/is-ok (check fixed ""))
+        (match (check (text/replace fixed ":effects [read]" ":effects []") "")
+          ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+          (_ false))))))
+
+(test "returns in constructor operands check setup before the consumer invokes either closure"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn write \"env\" \"write\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct H [(run (-> i32/T))]) (struct Cell [(n i32/T)]) "
+      "(fn make [(flag bool/T)] H "
+      "  (let c (new Cell (if flag (return (new H (lambda [] (+ 1 (read))))) (tick))) "
+      "    (new H (lambda [] (+ (get c n) (write)))))) "
+      "(fn root [(flag bool/T)] i32/T :effects ["))
+    (source (lambda [allowed value]
+      (text/format prefix allowed "] (let h (make flag) " value "))")))
+    (invoke "(apply (get h run))")
+    (denied (lambda [allowed value reason]
+      (match (check (source allowed value) "")
+        ((Err {message message}) (text/contains message (text/format "root -> " reason)))
+        (_ false))))]
+    (and
+      (result/is-ok (check (source "tick" "0") ""))
+      (result/is-ok (check (source "tick read write" invoke) ""))
+      (denied "" "0" "make -> tick -> env.tick")
+      (denied "tick read" invoke "write -> env.write")
+      (denied "tick write" invoke "read -> env.read"))))
 
 (test "host effects follow generic factory chains and rebind the selected slot"
   (let helpers (text/format

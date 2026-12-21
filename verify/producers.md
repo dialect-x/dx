@@ -87,12 +87,19 @@ The factory stores the callback directly or through an alias, captures it in a l
 The consumer reads the field directly or through a named helper.
 The model checks the reported path and bound, then executes each unbounded module to verify the result and number of host calls.
 A guard returning a record exposes its callback to the consumer.
-An exit inside an arithmetic operand remains unresolved even when a particular execution only invokes a local function.
+The same applies when a return interrupts an arithmetic operand.
+The mutation loses a captured callback in an immutable field and must allow a forbidden read.
 
 Run `node verify/effect.mjs --model recordExits --mutate` for 180 programs that return a record from either branch.
 Store an argument directly or through a forwarding lambda and compare both flag values.
 The root invokes the callback, passes the record to a helper or discards it.
 Replacing an early return with the continuation must expose a forbidden call on the selected input.
+
+Run `node verify/effect.mjs --model recordOperands --mutate` for 150 programs with [a return inside an operand](../docs/spec/effect-inference.md#records-returned-from-operands).
+The five forms cover addition, a sequence, a scalar field initializer, a call argument and a callback field initializer.
+Check both input values and distinguish a read during setup from a read through a returned callback.
+The mutation drops the early values from the join while preserving the information that their lambdas are stored.
+It must expose a missed call when the consumer invokes the earlier field.
 
 Run `node verify/effect.mjs --model wrappers --mutate` for 72 more programs where the outer factory calls an inner factory.
 Vary which factory captures a callback, invokes it eagerly or returns early.

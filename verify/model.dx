@@ -64,6 +64,9 @@
     (factory (variant (option/T Support) Some (new Support "factory.dx" "tests/fixtures/result-factory.dx")))
     (ignore-arguments (change "(_ (need (get arg value) stack))" "(_ stack)" :file "demand"))
     (invert-case (change "(same-case tag item)" "(! (same-case tag item))"))
+    (omit-explicit-returns
+      (change "(branches inner local (exits inner local expr :reachable true) continuation)"
+        "(descend inner local expr continuation)"))
     (ignore-mutable (change "(if (get (get item field) mutable)" "(if false"))
     (drop-stored (change "(stored-value scope bindings (get arg value) value)" "value"))
     (forget-captures (change "(variant _ Captured value bindings scope)" "(variant _ Closure)"))
@@ -207,8 +210,7 @@
       (register "enum-callback" "enum-results" 256 rows drop-success-targets)
       (register "option-callback" "return-positions" 96 rows
         (change "((Return value) :when tail (forwarding-result" "((Return value) (forwarding-result"))
-      (register "option-callback" "return-targets" 72 rows
-        (change "(branches inner local (exits inner local expr :reachable true) continuation)" "(descend inner local expr continuation)"))
+      (register "option-callback" "return-targets" 72 rows omit-explicit-returns)
       (register "result-mapper" "propagated-results" 256 rows drop-success-targets)
       (register "enum-callback" "enum-parameters" 512 rows merge-callbacks)
       (register "enum-callback" "captured-enums" 512 rows trap-forwarding)
@@ -443,6 +445,7 @@
         (change "((non-null param) (vector/push pending (argument-proof"
           "((non-null param) :when (= (get arg slot) 0) (vector/push pending (argument-proof"))
       (register "contract" "contracts" 48 run skip-argument-proof)
+      (register "factory" "record-operands" 150 run omit-explicit-returns)
       (register "factory" "record-exits" 180 run
         (change "(variant body/Op If condition yes (continue-arm parent i no rest))"
           "(variant body/Op If condition rest (continue-arm parent i no rest))"))
@@ -481,7 +484,9 @@
         (change "(same-field (get entry field) (get member field))"
           "(! (same-field (get entry field) (get member field)))"))
       (register "factory" "wrappers" 72 run (change "(same-callbacks (get entry args) args)" "true"))
-      (register "factory" "factories" 48 run (change "(! (array/get early 0))" "true"))
+      (register "factory" "factories" 48 run
+        (change "(stored-target scope bindings (get item value))"
+          "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
       (register "contract" "indexed-grants" 48 run
         (change "(new Run (- i 1) unknown)" "(new Run (- i 1) (single target))"))
       (register "projection" "indexed-inputs" 128 run

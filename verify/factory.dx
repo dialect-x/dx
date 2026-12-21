@@ -9,14 +9,14 @@
 (struct Run [(calls i32/T) (result i32/T) (exchange bool/T) (input i32/T)] :derive [json/Encode])
 
 ; Describes the earliest host access and the outcome of replaying the unbounded program.
-(struct Case [(text text/T) (expected bool/T) (unresolved bool/T) (path (option/T (array/T text/T)))
+(struct Case [(text text/T) (expected bool/T) (path (option/T (array/T text/T)))
   (reports (option/T (map/T text/T text/T))) (runs (array/T Run)) (input i32/T)] :derive [json/Encode])
 
 ; Encodes the selected cases before changing the compiler.
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 ; A record can call its argument in either constructor or leave it for the consumer.
-(enum/private Site (Consumer) (Outer) (Inner) (Unknown))
+(enum/private Site (Consumer) (Outer) (Inner))
 
 (fn/private bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
@@ -40,11 +40,8 @@
       "\n(fn root [] i32/T :effects []\n  (+ (* 2 " (call record direct first) ") " (call record direct second) "))"))
     (calls (+ (if first 1 0) (if second 1 0)))
     (value (+ (* 2 (if first 7 42)) (if second 7 42)))
-    (unknown (match site ((Unknown) true) (_ false)))
     (path (match site
-      ((Unknown) (variant (option/T (array/T text/T)) Some
-        (if direct (array/literal _ "root") (array/literal _ "root" "invoke"))))
-      (_ :when (= calls 0) (variant _ None))
+      (_ :when (= calls 0) (variant (option/T (array/T text/T)) None))
       ((Outer) (variant _ Some (array/literal _ "root" "make" "read")))
       ((Inner) (variant _ Some (array/literal _ "root" "make" "inner" "read")))
       ((Consumer) (variant _ Some (if direct (array/literal _ "root" "read")
@@ -53,7 +50,7 @@
       (let m ((map/create text/T text/T))
         (do (map/put m "make" "(effects)") (variant (option/T (map/T text/T text/T)) Some m)))
       (variant _ None)))]
-    (new Case source (or unknown (> calls 0)) unknown path reports (array/literal _ (new Run calls value false 0)) 0)))
+    (new Case source (> calls 0) path reports (array/literal _ (new Run calls value false 0)) 0)))
 
 ; Returning a closure across the host boundary does not invoke it.
 (fn/private exchange [] Case
@@ -64,7 +61,7 @@
     (reports ((map/create text/T text/T)))
     (_ (map/put reports "offer" "(effects)"))
     (_ (map/put reports "invoke" "(effects\n  (callback \"f\" (path \"invoke\")))"))]
-    (new Case source true false (variant _ Some (array/literal _ "root" "invoke" "read"))
+    (new Case source true (variant _ Some (array/literal _ "root" "invoke" "read"))
       (variant _ Some reports) (array/literal _ (new Run 1 7 false 0) (new Run 1 7 true 0)) 0)))
 
 ; Returns two independently chosen callbacks through the same helper or exchanges one with the host.
@@ -100,7 +97,6 @@
       (text/format "(fn make " signature body ")")))
     (site (match mode
       (3 (if wrapped (variant Site Inner) (variant _ Outer)))
-      (5 (variant _ Unknown))
       ((:or 6 7) (variant _ Outer))
       (_ (variant _ Consumer))))]
     (predict i definitions site :record true)))
@@ -123,7 +119,7 @@
       (variant (option/T (array/T text/T)) Some (if setup (array/literal _ "root" "make" "read")
         (if via (array/literal _ "root" "invoke" "read") (array/literal _ "root" "read"))))
       (variant _ None)))]
-    (new Case source expected false path (variant _ None) (array/literal _ no yes)
+    (new Case source expected path (variant _ None) (array/literal _ no yes)
       (if (> (get no calls) 0) 0 1))))
 
 ; These paths all leave the sequence but can choose different callbacks.
@@ -176,7 +172,13 @@
     (2 (text/format "(do (match flag (true (return " yes ")) (false ())) " no ")"))
     (3 (text/format "(let _ (if flag (return " yes ") (return " no ")) " yes ")"))
     (4 (text/format "(if flag (return " yes ") " no ")"))
-    (_ (text/format "(let saved " yes " (do (if flag (return saved) ()) " no "))"))))
+    (5 (text/format "(let saved " yes " (do (if flag (return saved) ()) " no "))"))
+    (6 (text/format "(let _ (+ 1 (if flag (return " yes ") 0)) " no ")"))
+    (7 (text/format "(let _ (do (if flag (return " yes ") ()) 42) " no ")"))
+    (8 (text/format "(let _ (new Cell (if flag (return " yes ") 42)) " no ")"))
+    (9 (text/format "(let _ (id (if flag 42 (return " no "))) " yes ")"))
+    (10 (text/format "(new Hooks (if flag (return " yes ") g))"))
+    (_ (trap))))
 
 (fn/private stored [(target text/T) (closure bool/T)] text/T
   (if closure (text/format "(new Hooks (lambda [] (" target ")))") (text/format "(new Hooks " target ")")))
@@ -198,6 +200,7 @@
       (_ (text/format "(apply (get " make " run))"))))
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 42)\n"
       "(struct Hooks [(run (-> i32/T))])\n"
+      (match shape (8 "(struct Cell [(n i32/T)])\n") (9 "(fn id [(x i32/T)] i32/T x)\n") (_ ""))
       "(fn make [(flag bool/T) (f (-> i32/T)) (g (-> i32/T))] Hooks "
       (if setup (text/format "(do (read) " create ")") create) ")\n"
       "(fn invoke [(h Hooks)] i32/T (apply (get h run)))\n"
@@ -210,3 +213,7 @@
 ; Checks both paths through a record factory and both consumers as well as discarded records.
 (fn record-exits [] (array/T Case)
   (array/init 180 record-choice))
+
+; Exercises returns from arithmetic, sequences, constructors and call operands on both paths.
+(fn record-operands [] (array/T Case)
+  (array/init 150 (lambda [i] (record-choice (+ 180 i)))))

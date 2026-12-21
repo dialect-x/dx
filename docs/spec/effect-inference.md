@@ -67,3 +67,29 @@ The [pipeline checks](../../compiler/pipeline.test.dx) verify breadth-first path
 The [effect checker](../../compiler/effect.dx) stops inferring a display row once an unresolved call has made it incomplete.
 It still infers independent result rows and follows all reachable calls for permission checks and effect reports.
 The [program tests](../../compiler/program.test.dx) count body resolutions for both operations.
+
+## Records returned from operands
+
+A `return` in a constructor argument bypasses that constructor and the rest of the function.
+When a factory returns a record, the checker can follow a callback in an immutable field on both the early and normal paths.
+Setup runs when the factory is called.
+The callback body runs only when the field is invoked.
+
+```dx
+(struct Cell [(n i32/T)])
+(struct Counter [(read (-> i32/T))])
+
+(fn/private counter [(empty bool/T)] Counter
+  (let cell (new Cell (if empty (return (new Counter (lambda [] 0))) 42))
+    (new Counter (lambda [] (get cell n)))))
+
+; Reads the counter on either return path.
+(fn value [(empty bool/T)] i32/T :effects []
+  (apply (get (counter empty) read)))
+
+(test "a return in a constructor argument can supply a callback"
+  (and (= (value true) 0) (= (value false) 42)))
+```
+
+The [model checks](../../verify/producers.md#early-exits-factories-and-wrappers) execute both paths with and without a consumer.
+A mutable field can change after construction, so it cannot supply the same guarantee.

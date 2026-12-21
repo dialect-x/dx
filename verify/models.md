@@ -114,7 +114,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Independent permissions by case](producers.md#independent-permissions-by-case) | `pairedProducers`, `optionalCaseProducers` |
 | [Callbacks returned in payloads](producers.md#callbacks-returned-in-payloads) | `payloadResults`, `optionalResults` |
 | [Invoking returned callbacks](producers.md#invoking-returned-callbacks) | `returns` |
-| [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `recordExits`, `wrappers` |
+| [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `recordExits`, `recordOperands`, `wrappers` |
 | [Deferred helpers](returned-callbacks.md#deferred-helpers) | `deferredHelpers` |
 | [Captured results and enum parameters](returned-callbacks.md#captured-results-and-enum-parameters) | `capturedResults`, `capturedEnums`, `enumParameters` |
 | [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `comparatorRows`, `recursiveComparators`, `returningComparators`, `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |

@@ -756,7 +756,12 @@
       (array/init (+ i 1) (lambda [j] (array/get steps j))))
     (_ steps)))
 
-(fn/private inspect-steps [(returned (option/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
+(fn/private delivered [(values (list/T body/Expr)) (expr body/Expr)] bool/T
+  (match values
+    ((Empty) false)
+    ((Link value rest) (or (ref/same value expr) (delivered rest expr)))))
+
+(fn/private inspect-steps [(returned (list/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))
   (until-exit bool/T)] unit/T
@@ -817,8 +822,8 @@
                 (need base (field-step (get field checked) value rest)))
               ((Variant _ {checked checked} args)
                 :when (and defer-fields (or (> (array/length checked) 0)
-                  (match returned ((Some saved) (ref/same saved expr)) (_ false))))
-                (let stored (match returned ((Some saved) (ref/same saved expr)) (_ false))
+                  (delivered returned expr)))
+                (let stored (delivered returned expr)
                   (iter/fold (iter/range 0 (array/length args)) rest (lambda [stack i]
                     (let value (array/get args i)
                       (match (get value op)
@@ -851,9 +856,7 @@
               ((NewDescribed items descriptor) :when defer-fields
                 (field-steps items (need descriptor rest)))
               ((New items) :when defer-fields
-                (field-steps items rest :returned (match returned
-                  ((Some saved) (ref/same saved expr))
-                  (_ false))))
+                (field-steps items rest :returned (delivered returned expr)))
               ((With base items) :when defer-fields (need base (field-steps items rest)))
               (_ (value-steps live expr ordinary rest)))
             visit nested defer-fields delay fallback refine-match until-exit))))))
@@ -890,7 +893,7 @@
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
-  (returned (option/T body/Expr) :default (variant _ None))
+  (returned (list/T body/Expr) :default (variant _ Empty))
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))

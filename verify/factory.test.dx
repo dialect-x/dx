@@ -62,15 +62,38 @@
           runs (:array {calls 1 result 0} {calls 1 result 0})} true)
         (_ false)))))
 
-(test "a returned record can distinguish a known pure case from an untracked exit"
+(test "both a guard and a nested exit can return a pure callback through an alias"
   (let items (factory/wrappers)
     (and
       (match (array/get items 68)
-        ({expected false unresolved false path (None) runs (:array {calls 0 result 126})} true)
+        ({expected false path (None) runs (:array {calls 0 result 126})} true)
         (_ false))
       (match (array/get items 44)
-        ({expected true unresolved true path (Some (:array "root" "invoke")) runs (:array {calls 0 result 126})} true)
+        ({expected false path (None) runs (:array {calls 0 result 126})} true)
         (_ false)))))
+
+(test "each operand shape distinguishes setup from a discarded or invoked callback"
+  (let items (factory/record-operands)
+    (and
+      (= (array/length items) 150)
+      (= (array/length (array/filter items (lambda [item] (get item expected)))) 90)
+      (array/all (array/init 5 (lambda [n] (* n 30))) (lambda [start]
+        (and
+          (match (array/get items (+ start 7))
+            ({expected false path (None) runs (:array {calls 0 result 0} {calls 0 result 0})} true)
+            (_ false))
+          (match (array/get items (+ start 9))
+            ({input 1 path (Some (:array "root" "invoke" "read"))
+              runs (:array {calls 0 result 42} {calls 1 result 7})} true)
+            (_ false))
+          (match (array/get items (+ start 17))
+            ({input 0 path (Some (:array "root" "read"))
+              runs (:array {calls 1 result 7} {calls 0 result 42})} true)
+            (_ false))
+          (match (array/get items (+ start 25))
+            ({path (Some (:array "root" "make" "read"))
+              runs (:array {calls 1 result 0} {calls 1 result 0})} true)
+            (_ false))))))))
 
 (test "a callback exit witness selects a flag that reaches the denied import"
   (let items (factory/callback-exits)
@@ -87,8 +110,7 @@
         (let/* [
           (runs (get item runs))
           (denied (get item expected))]
-          (and (! (get item unresolved))
-            (bool/= (> (get (array/get runs (get item input)) calls) 0) denied)
+          (and (bool/= (> (get (array/get runs (get item input)) calls) 0) denied)
             (bool/= (array/any runs (lambda [run] (> (get run calls) 0))) denied))))))))
 
 (test "setup runs before a returned callback and code after the exit never runs"
