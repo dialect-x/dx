@@ -566,7 +566,7 @@
 ; Leave the work list dispatcher before descending into a nested control expression.
 (fn/private local-operand [(state State) (results Results) (rest LocalStep) (expr body/Expr) (tail bool/T)]
   (result/T bool/T signature/Error)
-  (if (or (try/result (strict state expr tail)) (signature/exits (get expr type)))
+  (if (try/result (strict state expr tail))
     (variant _ Ok true)
     (local-steps state results rest)))
 
@@ -1172,7 +1172,7 @@
         ((:as (:or (Let _ _) (Do _)) op) :when (> count 1)
           (do (try/result (locals state (with-op expr op) tail results)) (variant _ Ok ())))
         ((Match subject arms) :when (> count 1)
-          (branches state (get expr type) subject arms tail :results results))
+          (do (try/result (branches state (get expr type) subject arms tail results)) (variant _ Ok ())))
         ((If _ _ _) :when (> count 1)
           (do (try/result (branch-steps out tail results false (list/prepend (variant _ Arm state expr) (list/empty))))
             (variant _ Ok ())))
@@ -1260,7 +1260,7 @@
       ((None) (discard-value state (ordinary) value))
       ((Some token)
         (let/* [
-          (_ (if (or (try/result (strict state value false)) (signature/exits (get value type)))
+          (_ (if (try/result (strict state value false))
             (return (variant _ Ok true)) ()))
           (mask (record/limit (get item field)))
           (_ (if (= mask 0) () (do (constant (get state out) mask) (vector/push (get state out) 113))))
@@ -1635,14 +1635,15 @@
         (emit-table out targets fallback)
         (variant _ Ok true)))))
 
+; Only a match with no result block can pass its final transfer to an enclosing arm.
 (fn/private branches [(state State) (type signature/Type) (subject body/Expr) (cases (array/T body/Arm)) (tail bool/T)
   (results Results)]
-  (result/T unit/T signature/Error)
+  (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (arms (if (get (get state plan) command) (fold/candidates subject cases) cases))
-    (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok ())) ()))
-    (_ (if (try/result (direct-leaves state subject arms)) (return (variant _ Ok ())) ()))
+    (_ (if (try/result (direct-results state subject arms tail results)) (return (variant _ Ok false)) ()))
+    (_ (if (try/result (direct-leaves state subject arms)) (return (variant _ Ok false)) ()))
     ; A conditional local may need a non-null check on each read.
     ; Narrow it once and give nullable parameters a slot for the present branch.
     (index (match (get subject op)
@@ -1673,7 +1674,8 @@
               ((Bind) (vector/push (get state slots) (new Binding (get child form) index)))
               (_ ()))
             (try/result (emit-results inner present results :tail tail))
-            (return (variant _ Ok (vector/push out 11)))))
+            (vector/push out 11)
+            (return (variant _ Ok false))))
         ((None) ()))
       (try/result (match (jump-table arms fallback)
         ((Some table)
@@ -1682,14 +1684,18 @@
         ((None) :when (match (signature/underlying (get subject type)) ({head (Builtin) name "text/T"} true) (_ false))
           (ordered-arms inner index arms tail results 0 fallback))
         ((None) (linear-arms inner index arms tail results 0 fallback))))
-      (if (= fallback (array/length arms)) (vector/push out 0)
+      (if (= fallback (array/length arms))
+        (do (vector/push out 0) (if direct (return (variant _ Ok true)) ()))
         (let item (array/get arms fallback)
           (do
             (match (get item pattern)
               ({op (Bind) form token} (vector/push (get state slots) (new Binding token index)))
               (_ ()))
-            (try/result (emit-results inner (get item body) results :tail tail)))))
-      (variant _ Ok (if direct () (vector/push out 11))))))
+            (if direct
+              (return (strict inner (get item body) tail))
+              (try/result (emit-results inner (get item body) results :tail tail))))))
+      (vector/push out 11)
+      (variant _ Ok false))))
 
 ; GC instructions take unsigned type indices.
 ; Reference types in signatures and block results use signed heap indices instead.
@@ -1910,14 +1916,14 @@
               (binary/unsigned out type))))
         (fill-text state type target cursor parts (- remaining 1))))))
 
-(fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T unit/T signature/Error)
+(fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (type (binary/text-type (get (get state plan) heap)))
     (parts (try/result (array/try-map args (lambda [arg] (fragment state arg type)))))]
     (match parts
-      ((:array) (variant _ Ok (literal state "")))
-      ((:array {slot index decimal (None)}) (variant _ Ok (load out index)))
+      ((:array) (do (literal state "") (variant _ Ok false)))
+      ((:array {slot index decimal (None)}) (do (load out index) (variant _ Ok false)))
       (_ (let/* [
         (cursor (measure state parts))
         (_ (load out cursor))
@@ -1926,19 +1932,19 @@
         (do (fill-text state type target cursor parts (array/length parts))
           (load out target)
           (variant _ Ok (if (array/any args (lambda [arg] (text/= (get (concrete state (get arg type)) name) "text/T")))
-            (call state (variant _ Validate) tail) ()))))))))
+            (queued-call state (variant _ Validate) tail) false))))))))
 
 (fn/private text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
-  (result/T unit/T signature/Error)
+  (result/T bool/T signature/Error)
   (let out (get state out)
     (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
       (variant _ Ok
         (match name
-          ("text/=" (call state (variant _ Equal) tail))
-          ("text/from-code-units" (call state (variant _ FromUnits) tail))
-          ("text/slice" (call state (variant _ Slice) tail))
-          ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15)))
-          (_ (indexed-access state expr 251 13 (binary/text-type (get (get state plan) heap)))))))))
+          ("text/=" (queued-call state (variant _ Equal) tail))
+          ("text/from-code-units" (queued-call state (variant _ FromUnits) tail))
+          ("text/slice" (queued-call state (variant _ Slice) tail))
+          ("text/code-unit-length" (do (vector/push out 251) (vector/push out 15) false))
+          (_ (do (indexed-access state expr 251 13 (binary/text-type (get (get state plan) heap))) false)))))))
 
 (fn/private shape [(state State) (expr body/Expr)] (result/T storage/Record signature/Error)
   (storage/record-layout (get (get state plan) types) (concrete state (get expr type))))
@@ -3145,21 +3151,18 @@
 ; Only strict parents may discard their remaining work on that evidence.
 (fn/private strict [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (if (! (signature/exits (get expr type))) (emit-value state expr tail)
-    ; Wasm resumes validation at the end of a nested block.
-    ; Reassert that this expression has no normal continuation.
-    (let emitted (emit-value state expr tail)
-      (do (match emitted
-        ((Ok false)
-          (match (get expr op)
-            ; These transfers already leave the current Wasm block unreachable.
-            ((:or (Return _) (Leave _ _) (Break _) (Continue _) (Throw _ _) (Rethrow _)) ())
-            ((Trap)
-              (do (mark state (get state out) (get expr form))
-                (vector/push (get state out) 0)
-                (restore state)))
-            (_ (vector/push (get state out) 0))))
-        (_ ()))
-        emitted))))
+    (do
+      (if (try/result (emit-value state expr tail)) ()
+        (match (get expr op)
+          ; These transfers already leave the current Wasm block unreachable.
+          ((:or (Return _) (Leave _ _) (Break _) (Continue _) (Throw _ _) (Rethrow _)) ())
+          ((Trap)
+            (do (mark state (get state out) (get expr form))
+              (vector/push (get state out) 0)
+              (restore state)))
+          ; Wasm resumes validation at the end of a nested block.
+          (_ (vector/push (get state out) 0))))
+      (variant _ Ok true))))
 
 (enum/private BranchStep
   (Open State body/Expr body/Expr body/Expr bool/T Results bool/T)
@@ -3409,9 +3412,9 @@
             (vector/push out 12)
             (variant _ Ok (binary/unsigned out depth)))))
       ((Return arg)
-        (do (try/result (if (< (get state depth) 0) (return-value state arg (! (get state protected)))
-          (expression state arg false)))
-          (variant _ Ok (exit state))))
+        (let stopped (try/result (if (< (get state depth) 0)
+          (return-value state arg (! (get state protected))) (strict state arg false)))
+          (variant _ Ok (if stopped () (exit state)))))
       ((Continue target)
         (do (vector/push out 12)
           (variant _ Ok (binary/unsigned out (label-depth (get state labels) target 0)))))
@@ -3443,7 +3446,7 @@
       ((With base inputs) (copy-record state base inputs))
       ((Get _ _ _) (reads state expr (list/empty)))
       ((Set base _ field value) (assignment state base field value (list/empty)))
-      ((Match subject arms) (branches state (get expr type) subject arms tail (ordinary)))
+      ((Match subject arms) (return (branches state (get expr type) subject arms tail (ordinary))))
       ((Text value) (variant _ Ok (literal state value)))
       ((Int n) (variant _ Ok (constant out n)))
       ((Vector128 bytes)
@@ -3566,7 +3569,7 @@
               (if (text/starts-with name "f64/") (vector/push out 189) ())
               (if high (do (vector/push out 66) (vector/push out 32) (vector/push out 136)) ())
               (variant _ Ok (vector/push out 167)))))))
-      ((Primitive "text/format" args) (format-text state args tail))
+      ((Primitive "text/format" args) (return (format-text state args tail)))
       ((Primitive "select" args)
         (do
           (if (get (get state plan) command)
@@ -3581,7 +3584,7 @@
       ((Primitive "and" args) (logical state args 0 true tail))
       ((Primitive "or" args) (logical state args 0 false tail))
       ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
-        (text-operation state expr name args tail))
+        (return (text-operation state expr name args tail)))
       ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (local-cell state token)
         (return (read-binding state token (get expr type))))
       ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (local-cell state token)
@@ -3674,8 +3677,8 @@
           (specialize state (get expr type)) (array/map instances (lambda [type] (specialize state type)))))
           (do (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
             (mark state out (get expr form))
-            (call state work tail)
-            (variant _ Ok (restore state)))))
+            (let stopped (queued-call state work tail)
+              (do (restore state) (return (variant _ Ok stopped)))))))
       ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
         (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
           (instruction-hints state (get expr form))
@@ -3962,13 +3965,13 @@
   (match (get state native-output) ((Some _) true) (_ false)))
 
 ; Convert only at a real function exit, including explicit returns inside nested control flow.
-(fn/private return-value [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
+(fn/private return-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (match (get state native-output)
-    ((None) (expression state expr tail))
+    ((None) (strict state expr tail))
     ((Some (:array))
       (let stopped (try/result (strict state expr tail))
-        (variant _ Ok (if (or stopped (signature/exits (get expr type))) () (vector/push (get state out) 26)))))
-    ((Some results) (emit-results state expr (ordinary results) :tail tail))))
+        (do (if stopped () (vector/push (get state out) 26)) (variant _ Ok stopped))))
+    ((Some results) (do (try/result (emit-results state expr (ordinary results) :tail tail)) (variant _ Ok false)))))
 
 ; Add a typed loop only when at least one tail call branches back to this exact specialization.
 (fn/private function-code [(state State) (output (array/T binary/Value)) (loop Recursion)] (array/T i32/T)
@@ -4050,7 +4053,7 @@
               ((Some body)
                 (let native (with state {native-output (variant _ Some output)})
                   (do (mark native (get native out) (get body form))
-                    (try/result (return-value native body true)))))
+                    (try/result (return-value native body true)) ())))
               ((None)
                 (do (try/result (host-call state sig))
                   (if (= (array/length (get expected args)) 0) (vector/push (get state out) 26)

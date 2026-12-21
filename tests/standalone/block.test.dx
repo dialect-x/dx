@@ -71,6 +71,17 @@
       (= (dispatch-join trace 3) 42)
       (= (get trace digits) 1221234))))
 
+(fn/private nested [(trace Trace) (x i32/T) (y i32/T)] i32/T
+  (return (match (mark trace x)
+    (1 (match (mark trace y) (2 (return (mark trace 3))) (_ (+ 40 (mark trace 2)))))
+    (_ (match (mark trace y) (4 44) (_ (mark trace 5)))))))
+
+(test "a nested tail match returns a final call or finishes its pending sum"
+  (let trace (new Trace 0)
+    (and (= (nested trace 1 2) 3) (= (get trace digits) 123)
+      (= (nested trace 1 6) 42) (= (get trace digits) 123162)
+      (= (nested trace 7 8) 5) (= (get trace digits) 123162785))))
+
 (test "select evaluates both candidates before its condition"
   (let trace (new Trace 0)
     (and (= (select (mark trace 1) (mark trace 2) (= (mark trace 3) 3)) 1)

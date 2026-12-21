@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid emitting a second transfer when the last arm of a nested [tail match](docs/spec/control-emission.md) already exits.
-Keep the return after an arm that can finish normally and validate the Wasm control stack.
+Reduce repeated Linux [search and selection](docs/spec/launcher.md) startup costs by reusing the cache key for a built-in tool.
+Verify the private Wasm copy and every input on a hit and keep the original lookup available if a hint is missing or stale.
 
 ## Bootstrap details
+
+A nested [tail match](docs/spec/control-emission.md) reports when its final path already exits.
+An explicit return or enclosing arm then avoids a redundant transfer.
 
 An ordinary [match in tail position](docs/spec/control-emission.md) can return a selected value directly.
 A wildcard arm can fall through to the caller without a shared result block.

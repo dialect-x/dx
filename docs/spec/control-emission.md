@@ -18,6 +18,8 @@ A [match arm](../../tests/standalone/block.test.dx) that returns, throws or bran
 The emitter can omit the final branch to the shared result when the arm ends in such a transfer or a tail call.
 An ordinary match in tail position can return a selected value directly and let its wildcard result fall through to the caller.
 This removes the shared result block and lets the binary writer combine adjacent stores and loads of the same local.
+If the wildcard [already exits](../../compiler/pipeline.test.dx), an enclosing arm or explicit return can omit its own transfer.
+A [pending sum](../../tests/standalone/block.test.dx) still needs the value from a wildcard that finishes normally.
 A match used in pending arithmetic or a native result conversion still needs its join.
 When a conditional returns on only one path, the other path must still deliver the arm value.
 An ordinary call to an imported procedure still supplies a dX unit value after the call.

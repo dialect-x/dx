@@ -56,6 +56,8 @@ Some initializer paths copy raw bytes without resolving instruction markers.
 
 When adding a trapping constant expression, test an unused global, a zero-length table default and an unused passive segment.
 Check the emitted sections in the [pipeline tests](../../../../../compiler/pipeline.test.dx) alongside a nontrapping control that can disappear.
+To demonstrate a regression against the previous emitter, run the new test in a temporary checkout of the previous compiler sources.
+`DX_COMPILER` selects the command that builds the suite while the suite imports the emitter from that checkout.
 Check instantiation separately in the [proposal tests](../../../../../tests/commands/proposals.sh).
 Some engines delay passive segment evaluation until its first use.
 

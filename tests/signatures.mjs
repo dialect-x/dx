@@ -483,6 +483,12 @@ function checkFormatting(min, max, pack, read) {
   const listing = bytes => execFileSync('wasm-tools', ['print', '-'], {input: bytes, encoding: 'utf8'})
   assert.doesNotMatch(listing(numbers), /\(data |\(start |\(array \(mut i32\)/)
   compare('(fn f [] text/T (text/format))', [[]], {results: ['']})
+  // A text fragment needs a validating tail call while a single number falls through.
+  const formatted = compare(`(fn f [(n i32/T)] text/T
+    (match n (0 (text/format n "!")) (1 (text/format n)) (_ "other")))`,
+    [[0], [1], [2]], {results: ['0!', '1', 'other']})
+  assert.match(listing(formatted), /\breturn_call\b/)
+  assert.doesNotMatch(listing(formatted), /\breturn_call\b[^\n]*\n\s*return\b/)
   compareEmission(`(import std/text)
 (global (mut visits) i32/T 0)
 (struct Count [])
