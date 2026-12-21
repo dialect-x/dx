@@ -88,7 +88,7 @@ An inferred local choice retains the receiver contract at later uses.
 Forwarding the same closure recursively can reuse a previous visit.
 When recursion creates new forwarding closures, inspect their bodies conservatively to keep the search finite.
 
-Current row polymorphism is limited to host imports indexed by callback position.
+The checker can also [project a static method’s host calls](row-polymorphism.md#static-method-effects) from a bounded type parameter.
 Generalize row variables in function signatures and instantiate them freshly at each use.
 Unify rows across higher-order calls and preserve the relationship through local aliases and imported signatures.
 Count a repeated host import once and keep unresolved rows distinct from the empty row.

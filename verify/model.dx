@@ -270,6 +270,7 @@
         (change "(invoke search work calls actual indices)" "()"))
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
+      (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
       (register "row" "row-choices" 192 rows (change "(join out part)" "()"))
       (register "delivery" "relay-choices" 96 rows skip-alternative)
       (register "delivery" "inline-relays" 60 rows (change "(ref/same saved expr)" "false"))

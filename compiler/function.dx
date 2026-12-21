@@ -420,6 +420,8 @@
 (fn call-dependency [(index symbol/T) (ctx signature/Context) (params (array/T declaration/Parameter))
   (entry reader/Form) (token reader/Form)] (result/T signature/Dependency signature/Error)
   (match (get token value)
+    ((Group 40 (:array {value (Symbol "method/ref")} :rest))
+      (raise (signature/error ctx token "a method effect requires (call (method/ref Trait method TypeParameter)) in a named function bound")))
     ((Group 40 (:array {value (Symbol "immutable-array/get")} receiver position))
       (resolve-path index ctx params entry receiver (list/empty) (variant _ Some position)))
     (_ (resolve-path index ctx params entry token (list/empty) (variant _ None)))))

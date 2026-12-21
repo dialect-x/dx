@@ -19,6 +19,7 @@ The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `ro
 The same module generates `permissions` and `native` for 252 choices whose callback bound applies even when the helper ignores its argument.
 It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
+The [methodRows model](helper-rows.md#static-method-effects) checks a dependency on one of two bounded type parameters.
 `distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 
 Each rejected row predicts the complete diagnostic following the source location, including the denied call path or the incompatible callback types.

@@ -2119,6 +2119,20 @@
       "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
+(test "a method effect rechecks both the projected receiver and the selected implementation"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [] ((provider/value i32/T bool/T)))")
+    (provider (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (trait Clock (now [] i32/T :static)) "
+      "(fn idle [] i32/T 42) (impl Clock i32/T (now idle)) (impl Clock bool/T (now read)) "
+      "(fn (value (A Clock) (B Clock)) [] i32/T :effects [(call (method/ref Clock now A))] "
+      "  (method/static Clock now A))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "method/ref Clock now A" "method/ref Clock now B")
+        "value -> trait method now on A in Clock")
+      (proof-change gate "" provider (text/replace provider "(now idle)" "(now read)")
+        "use -> provider/value -> provider/read -> env.read"))))
+
 (test "edits to an import or a globally selected method invalidate a later bound"
   (let/* [
     (local "(import/fn read \"env\" \"read\" [] i32/T) (fn expose [(x i32/T)] i32/T x)")

@@ -79,3 +79,36 @@ An unconstrained type variable alone cannot establish that the payload is callab
 A local binding that shadows `f` receives no permission from the parameter.
 When a bounded caller forwards its own callback it can declare the corresponding parameter in its own bound.
 These annotations describe a named function’s body and leave the function type and Wasm signature unchanged.
+
+## Static method effects
+
+A type argument can select a host operation even when a function takes no callback.
+In a named function’s `:effects` list, grant the call to the exact [method reference](../types/methods.md) on that type parameter.
+
+```dx
+(import std/default :as d)
+
+(fn (fresh (A d/T)) [] A
+  :effects [(call (method/ref d/T value A))]
+  ((d/value A)))
+
+(fn offline [] i32/T :effects [] ((fresh i32/T)))
+
+(test "a method effect follows the selected default"
+  (and (= (offline) 0) (text/= ((fresh text/T)) "")))
+```
+
+The bound on `fresh` allows the effects of the selected default even through `d/value`.
+The integer default requires no host imports.
+A default implementation that calls `read` would require its caller to allow `read`.
+Calling `read` directly inside `fresh` would require a separate permission on `fresh`.
+
+Use a static method with no arguments and no method type parameters.
+The receiver must be a bounded type parameter.
+Another binder with the same trait has a separate dependency.
+This grant applies only to the named function’s own calls.
+It cannot grant effects to a returned closure or relax a callback argument’s contract.
+
+At the declaration, `dx type` shows `(-> A :effects [(call (method/ref d/T value A))])`.
+At the use inside `offline` it shows `(-> i32/T :effects [])`.
+The [effect report](../commands/grants.md#querying-host-access) follows each concrete implementation independently.

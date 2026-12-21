@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track the effects of a nullary static trait method selected by a generic type parameter.
-Check the method and its receiver at the declaration and report concrete host imports after specialization.
+Follow a callback returned by a nullary static method once its implementation is known.
+Keep the effects of calling the method separate from the effects of invoking the callback.
 
 ## Bootstrap details
 
-On Linux the [launcher](docs/spec/launcher.md) can send up to 64 paths and 512 KiB of files to one dX search, selector or formatting check.
-Larger batches use a bundled or verified command, leaving formatting writes unchanged.
+A [static method effect](docs/spec/row-polymorphism.md#static-method-effects) can follow a nullary static method through a bounded type parameter.
+Concrete calls check the host imports of the selected implementation.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

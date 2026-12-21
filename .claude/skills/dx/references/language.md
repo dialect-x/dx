@@ -26,6 +26,7 @@
 - [Returning callbacks in either result case](language/result-contracts.md)
 - [Storing callbacks in records and enums](language/stored-callbacks.md)
 - [Helper contracts and named rows](language/helper-bounds.md)
+- [Static method effects selected by a type parameter](language/queries.md#static-method-effects)
 - [Fixed callbacks beside a named row](language/fixed-inputs.md)
 - [Forwarding a callback through cases, nulls and options](language/forwarding.md)
 - [Passing a callback through a result](language/result-arguments.md)

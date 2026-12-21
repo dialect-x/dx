@@ -117,6 +117,20 @@ The verifier checks the unspecialized declaration and both call-site types, incl
 It compares all checker replies and emitted modules with substitution disabled.
 Ignoring type arguments in the cache must expose a forbidden call.
 
+## Static method effects
+
+Run `node verify/effect.mjs --model methodRows --mutate` for 64 pairs of annotated generic helpers.
+Each helper selects a static method on one of two type parameters with the same trait.
+Vary direct dispatch, immediate application of a method reference, a local copy and a call through another generic helper.
+Exercise one or two calls, with or without an ordinary callback.
+Specialize a local alias twice, changing which call reaches `read`.
+
+In each pair the correct grant selects the invoked binder and the incorrect grant selects the other binder.
+That sibling always has a host-independent implementation.
+Check the declaration and both specialized types on the accepted programs.
+For the rejected programs remove the bound for execution and require identical Wasm within each pair.
+Ignoring the receiver binder in the mutation must accept a false promise and execute a forbidden read.
+
 ## Event callbacks and enum errors
 
 Run `node verify/effect.mjs --model eventRows --mutate` for 360 programs passing a record or an enum to an optional callback.

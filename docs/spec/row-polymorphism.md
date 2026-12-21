@@ -2,7 +2,8 @@
 
 [Specification](../../spec.md) · [Typed effects](index.md#typed-effects) · [Glossary](../glossary.md)
 
-dX supports row polymorphism for host imports tied to callback positions.
+A host effect can depend on a [static method](#static-method-effects) selected by a bounded type parameter.
+dX also supports rows tied to callback positions.
 In a function with an explicit host bound, a named callback can bind a row with `(-> i32/T :effects [(row E)])`.
 The callback may be a required input, the innermost payload of consecutive standard options or either payload of a required standard result.
 Both direct functions and higher-order helpers can receive that result in consecutive standard options.
@@ -54,7 +55,7 @@ An enclosing `:effects [(row E)]` permits the helper to invoke any callback bind
 Multiple binders contribute their union and each call substitutes its own arguments.
 The name is local to the function and occupies a separate namespace from types and values.
 The checker rejects unknown names and duplicate permissions for the same callback.
-Rows cannot yet be quantified independently of callback parameters and there are no user-defined effect handlers.
+A variable part of a row requires a callback dependency or a static method selected by a type parameter.
 
 For a helper that logs and invokes a callback with host effect row `ε`, the inferred requirement is `{log} ∪ ε`.
 The [query notation](../../.claude/skills/dx/references/language/helper-bounds.md#named-rows) uses `(row 0)` for the first parameter and numbers subsequent positions from there.
@@ -96,7 +97,7 @@ Only a callback declared inside the option supplies a row, even when a bare payl
 An omitted callback contributes no invocation but host imports in the fallback still count.
 Type queries use the resolved arguments at the call site to select trait implementations.
 The checker caches each declaration’s rows separately for each ordered sequence of type arguments.
-An unspecialized declaration whose trait dispatch is unresolved stays unrestricted.
+An unresolved trait call outside a written method dependency leaves the inferred arrow unrestricted.
 Each invoked callback can resolve to one or more named functions or forwarded parameters with supported inputs and results.
 A choice joins all their imports and caller slots.
 An unresolved alternative prevents a proof from the remaining alternatives.
@@ -134,3 +135,22 @@ In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E
 A helper with local row binders resolves its row names only against its own inputs.
 Those names can shadow an enclosing function’s rows and never escape the helper.
 A shared name expands to all matching positions before the checker validates duplicates and callback types.
+
+## Static method effects
+
+A named function can use `(call (method/ref Trait method T))` in its immediate host bound.
+The [method reference](../../.claude/skills/dx/references/language/queries.md#static-method-effects) must select a static method with no arguments or method type parameters on a bounded type parameter `T`.
+Neither an instance method nor a concrete receiver can introduce this dependency.
+Callback contracts, field permissions and returned arrows cannot grant it.
+
+Resolve the method to its declaring trait, including inherited members.
+The declaring trait, method name and receiver binder identify the dependency.
+Repeated grants of the same dependency are invalid.
+At an open call, substitute the caller’s receiver before matching the grant.
+Two type parameters with the same bound remain distinct.
+A helper’s own host calls and any callback requirements remain separate obligations.
+
+At each concrete call, follow the selected implementation with that call’s type arguments.
+An unresolved operation prevents an empty host bound.
+The [methodRows verifier](../../verify/helper-rows.md#static-method-effects) compares both receiver orders, aliases and concrete host traces.
+General quantification and unification of arbitrary rows remain open.

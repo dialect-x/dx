@@ -21,6 +21,29 @@
             ((Ok answer) (text/= answer expected))
             ((Err _) false)))))))
 
+(test "a method effect resolves its source positions and substitutes each caller's receiver"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(trait Clock (now [] i32/T :static))\n"
+    "(fn local [] i32/T 21)\n"
+    "(impl Clock i32/T (now local))\n"
+    "(impl Clock bool/T (now read))\n"
+    "(fn (sample (A Clock)) [] i32/T :effects [(call (method/ref Clock now A))]\n"
+    "  (+ (method/static Clock now A) (method/static Clock now A)))\n"
+    "(fn (proxy (B Clock)) [] i32/T :effects [(call (method/ref Clock now B))] ((sample B)))\n"
+    "(fn sum [] i32/T (let h sample (+ ((h i32/T)) ((h bool/T)))))")
+    (let generic "(-> i32/T :effects [(call (method/ref Clock now A))])"
+      (and
+        (at code 6 6 generic false)
+        (at code 6 61 "sample.dx:2:8")
+        (at code 6 67 "sample.dx:2:15")
+        (at code 6 67 "(-> i32/T)" false)
+        (at code 6 71 "sample.dx:6:14")
+        (at code 8 77 "(-> i32/T :effects [(call (method/ref Clock now B))])" false)
+        (at code 9 23 generic false)
+        (at code 9 37 "(-> i32/T :effects [])" false)
+        (at code 9 49 "(-> i32/T :effects [read])" false)))))
+
 (test "a custom descriptor reference points to its record declaration"
   (let code "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])"
     (and (at code 1 31 "sample.dx:2:9") (at code 3 14 "sample.dx:2:9"))))

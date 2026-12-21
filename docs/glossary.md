@@ -242,6 +242,12 @@ A Markdown fence delimits a code block with a run of backticks or tildes.
 [`std/markdown`](../.claude/skills/dx/references/standard-library/markdown.md#fenced-code) reports the original body range for each closed fence.
 Use [Markdown queries](../.claude/skills/dx/references/commands/markdown.md) to select fences inside a section.
 
+### Method effect
+
+A [method effect](../.claude/skills/dx/references/language/queries.md#static-method-effects) depends on the static method selected by a bounded type parameter.
+For example, `(call (method/ref d/T value A))` permits the host calls of the default implementation for `A`.
+The [checker](../compiler/effect.dx) compares the declaring trait, method name and receiver binder.
+
 ### Model
 
 A [verification model](../verify/effects.md#select-models) generates programs and predicts their behavior independently of the compiler under test.

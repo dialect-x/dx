@@ -387,6 +387,23 @@
     (and (correct 24 plain fixed) (correct 68 fixed plain)
       (correct 152 plain fixed) (correct 100 fixed plain))))
 
+(test "a method effect cannot use the sibling type parameter with a pure implementation"
+  (let cases (row/method-rows)
+    (and (matrix cases 128 64)
+      (iter/all (iter/range 0 64) (lambda [i]
+        (let/* [
+          (correct (array/get cases (* i 2)))
+          (wrong (array/get cases (+ 1 (* i 2))))
+          (label (if (= 0 (i32/& i 1)) "A" "B"))
+          (grant (text/format "(call (method/ref Clock now " label "))"))]
+          (and
+            (text/contains (get correct text) grant)
+            (! (text/contains (get wrong text) grant))
+            (get wrong sameAsPrevious)
+            (text/contains (array/get (get wrong diagnostics) 0) (text/format "trait method now on " label " in Clock"))
+            (= (array/length (get correct queries)) 3)
+            (= (get (array/get (get wrong runs) 0) calls) (if (= (i32/& i 4) 0) 1 2)))))))))
+
 (test "a direct tick outranks a wrapped read until the grant permits the tick"
   (let cases (row/substitutions)
     (and

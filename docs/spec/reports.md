@@ -17,6 +17,10 @@ An omitted optional field or a `None` layer contributes no callback calls.
 The checker infers the field path for a direct return or a lambda forwarding its arguments to the field.
 For example, `dx type` displays the latter dependency as `(row (get 0 task) Err)` when `box` is the first parameter.
 
+A [method effect](row-polymorphism.md#static-method-effects) appears as `(method/ref "Trait" "method" "T" (path ...))` in the open function’s report.
+The receiver name follows the current binder through generic calls.
+A concrete report follows the chosen implementation and retains a shortest path to each host import.
+
 A resident report can reuse standard function bodies from the [validated revision](revisions.md).
 Each root still traces its own calls with the current callback arguments.
 The [revision tests](../../compiler/revision.test.dx) follow a helper across a same-width caller edit, a changed body, an invalid callback contract and recovery.

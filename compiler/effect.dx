@@ -98,8 +98,9 @@
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
   (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T i32/T (list/T Work)))
+(struct/private MethodRow [(decl symbol/Definition) (name text/T) (binder reader/Form)])
 (struct/private Annotation [(site reader/Form) (entries (array/T reader/Form)) (slots (array/T i32/T))
-  (projections (array/T signature/RowBinding))])
+  (projections (array/T signature/RowBinding)) (mut methods (list/T MethodRow))])
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (mut seen Visits)])
@@ -107,13 +108,13 @@
 (enum/private CycleResult (EmptyCycle) (Unproven) (Retry i32/T))
 (enum/private CycleCheck (Cycles (map/T Key CycleResult)) (Probing instance/T i32/T))
 (struct/private Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
-  (found (set/T text/T)) (rows (set/T text/T)) (cycles CycleCheck)])
+  (found (set/T text/T)) (rows (set/T text/T)) (cycles CycleCheck) (project bool/T)])
 ; Describes a helper’s host requirements as fixed imports plus the rows of invoked arguments.
 ; Slots are zero-based positions in this signature and have no identity outside it.
 (struct Row [(imports (array/T symbol/Definition)) (slots (array/T i32/T))])
 (struct/private Inference [(params (array/T declaration/Parameter)) (imports (vector/T symbol/Definition))
   (slots (set/T i32/T)) (projections (vector/T signature/RowBinding))
-  (fields (option/T (vector/T signature/Dependency))) (compose bool/T) (mut complete bool/T)])
+  (fields (option/T (vector/T signature/Dependency))) (compose bool/T) (methods (Nullable (vector/T MethodRow))) (mut complete bool/T)])
 (enum/private Mode (Enforce Annotation Imports (Nullable Trial)) (Collect Report) (Infer Inference))
 (enum/private Job (Visit Work) (Inspect Work body/Expr inference/T Scope bool/T))
 (struct/private Scheme [(types (array/T signature/Type)) (row (option/T Row))])
@@ -3050,10 +3051,43 @@
       (follow search work item (array/literal signature/Type) (list/empty)))
     (_ ())))
 
+; A method row belongs to the declaring trait and its exact receiver binder.
+; Static dispatch through another generic helper substitutes the caller's binder first.
+(fn/private same-method [(row MethodRow) (decl symbol/Definition) (name text/T) (binder reader/Form)] bool/T
+  (and (ref/same (get row decl) decl) (text/= (get row name) name) (ref/same (get row binder) binder)))
+
+(fn/private method-fields [(index symbol/T) (owner text/T) (decl symbol/Definition) (name text/T) (binder reader/Form)]
+  (array/T text/T)
+  (array/literal _ (symbol/spelling index owner decl) name (match (get binder value) ((Symbol label) label) (_ (trap)))))
+
+(fn/private project-method [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
+  (name text/T) (binder reader/Form)] bool/T
+  (let matches (lambda [(row MethodRow)] (same-method row decl name binder))
+    (match (get search mode)
+      ((Enforce bound _ _) (list/any (get bound methods) matches))
+      ((Infer {methods (non-null rows)})
+        (do
+          (if (vector/any rows matches) () (vector/push rows (new MethodRow decl name binder)))
+          true))
+      ((Collect (:as {project true} report))
+        (do (record-finding report work "method/ref" (method-fields index (get report owner) decl name binder)) true))
+      (_ false))))
+
 (fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
-  (let unresolved (lambda [] (unknown search work (text/format "trait method " name)))
+  (let unresolved (lambda []
+    (unknown search work
+      (match (get search mode)
+        ((Enforce {methods (Link _ _)} _ _)
+          (match (get receiver head)
+            ((Variable _ _)
+              (match (path (get work origin) (list/empty))
+                ((Link root _) (text/format "trait method " name " on " (signature/render-type receiver)
+                  " in " (symbol/display-name index (get root owner) decl)))
+                (_ (trap))))
+            (_ (text/format "trait method " name))))
+        (_ (text/format "trait method " name)))))
     (if (instance/closed receiver)
       (match (trait/resolve-method index decl name receiver inputs output extra body/resolve)
         ((Ok (Direct target types)) (follow search work target types args :indices indices))
@@ -3066,7 +3100,10 @@
                 (variant _ Some (new derivation/T decl name receiver output inputs dispatch))))
             (_ (unresolved))))
         (_ (unresolved)))
-      (unresolved))))
+      (match (get receiver head)
+        ((Variable token _) :when (and (= 0 (array/length inputs)) (= 0 (array/length extra))
+          (project-method index search work decl name token)) ())
+        (_ (unresolved))))))
 
 ; Generated values introduce no callback bindings of their own.
 (fn/private inspect-derived [(index symbol/T) (search Search) (work Work) (item derivation/T)]
@@ -3378,7 +3415,7 @@
       (:as {value (Keyword "effects")} site) {value (Group 91 entries)} :rest))
       ; Drop the synthetic list head before interpreting the written effects.
       (variant _ Some (new Annotation site (array/init (- (array/length entries) 1)
-        (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T) (array/literal _))))
+        (lambda [i] (array/get entries (+ i 1)))) (array/literal i32/T) (array/literal _) (list/empty))))
     (_ (variant _ None))))
 
 ; Optional wrappers share the invocation bound of their innermost callback.
@@ -3498,7 +3535,7 @@
       ((Some result) result)
       (_ (trap)))))
 
-; Keep the written field path and its optional case together in diagnostics.
+; Keep the written method reference or field path and its optional case together in diagnostics.
 (fn/private field-label [(source text/T) (entry reader/Form)] text/T
   (match (get entry value)
     ((Group 40 (:as (:array _ arg :rest) parts))
@@ -3662,6 +3699,49 @@
           (_ (raise (duplicate)))))
       (_ (raise (duplicate))))))
 
+; Identifies functions that request a static method dependency in their own host bound.
+(fn method-rows [(item symbol/Definition)] bool/T
+  (match (get (get item form) value)
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} _ _ _ {value (Keyword "effects")}
+      {value (Group 91 entries)} :rest))
+      (array/any entries (lambda [entry]
+        (match (get entry value)
+          ((Group 40 (:array {value (Symbol "call")} {value (Group 40 (:array {value (Symbol "method/ref")} :rest))})) true)
+          (_ false)))))
+    (_ false)))
+
+(fn/private method-grant [(index symbol/T) (sig declaration/Function) (bound Annotation) (entry reader/Form)
+  (reference reader/Form)] (result/T unit/T signature/Error)
+  (let ctx (get sig body-context)
+    (match (get reference value)
+      ((Group 40 (:array _ (:as {value (Symbol label)} target) (:as {value (Symbol name)} site)
+        (:as {value (Symbol _)} argument)))
+        (let/* [
+          (root (get sig definition))
+          (owner (get root owner))
+          (file (get root source))
+          (decl (try/result (symbol/lookup index owner (variant _ Trait) label)
+            :map-error (lambda [_] (signature/error ctx target (symbol/unknown index owner (variant _ Trait) label)))))
+          (receiver (signature/underlying (try/result (signature/annotation ctx argument))))
+          (token (match (get receiver head)
+            ((Variable binder _) binder)
+            (_ (raise (signature/error ctx argument "a method effect requires a bounded type parameter")))))
+          (method (try/result (trait/method-signature index sig site decl name receiver (variant _ Static 0))))
+          (origin (get method trait))]
+          (do
+            (if (!= 0 (array/length (get method variables)))
+              (raise (signature/error ctx site "a method effect requires a non-generic method")) ())
+            (if (list/any (get bound methods) (lambda [row] (same-method row origin name token)))
+              (raise (signature/error ctx entry "duplicate method effect")) ())
+            (symbol/refer index file target (get decl source) (get decl token))
+            (match (trait/method-token origin name)
+              ((Some at) (symbol/refer index file site (get origin source) at))
+              (_ ()))
+            (signature/report ctx site (signature/make file site "->" (variant _ Builtin) (array/literal _ (get method result))))
+            (set bound methods (list/prepend (new MethodRow origin name token) (get bound methods)))
+            (variant _ Ok ()))))
+      (_ (raise (signature/error ctx reference "expected (method/ref Trait method TypeParameter)"))))))
+
 (fn/private resolve-bound [(index symbol/T) (sig declaration/Function) (bound Annotation)]
   (result/T Allowance signature/Error)
   (let/* [
@@ -3679,6 +3759,8 @@
                 (raise (signature/problem file entry (text/format "duplicate host function " name))))))
           ((Group 40 (:array {value (Symbol "row")} (:as {value (Symbol name)} site)))
             (authorize-row sig site name calls))
+          ((Group 40 (:array {value (Symbol "call")} (:as {value (Group 40 (:array {value (Symbol "method/ref")} :rest))} ref)))
+            (do (try/result (method-grant index sig bound entry ref)) (variant _ Ok calls)))
           ((Group 40 (:as (:array {value (Symbol "call")} arg :rest) parts))
             :when (<= (array/length parts) 3)
             (let dep (try/result (function/call-dependency index (get sig body-context) (get sig parameters) entry arg))
@@ -4750,7 +4832,7 @@
       (function/row-data (get sig body-context) (get sig result))
       (array/all (get sig parameters) (lambda [p] (function/row-data (get sig body-context) (get p type)))))
       () (return (variant _ Unproven))))
-    (out (new Report index (get item owner) (get sig parameters) (set/create) (set/create) (variant _ Probing origin limit)))
+    (out (new Report index (get item owner) (get sig parameters) (set/create) (set/create) (variant _ Probing origin limit) false))
     (probe (new Search (factories index cache resolve) (map/create) (list/empty) (variant _ Collect out)
       (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (_ (enqueue probe origin (list/empty)))]
@@ -4901,7 +4983,9 @@
 (struct CaseRows [(success signature/Effects) (failure signature/Effects)])
 
 ; Separates construction from invocation of a single callback or two case-specific callbacks.
-(struct Rows [(call (option/T signature/Effects)) (result (option/T signature/Effects)) (cases (option/T CaseRows))])
+; Method dependencies belong to the immediate call and use the querying namespace.
+(struct Rows [(call (option/T signature/Effects)) (result (option/T signature/Effects)) (cases (option/T CaseRows))
+  (methods (array/T text/T))])
 
 ; Infers display rows without changing checked types or the concrete call graph.
 (fn infer-rows [(index symbol/T) (items (array/T body/Function)) (owner text/T) (root symbol/Definition)
@@ -4909,24 +4993,32 @@
   (let/* [
     (cache (bodies items))
     (view (try/result (checked-body index cache root resolve types)))
+    ; Keep open substitutions so a forwarded method row names the caller's binder.
     ; A result factory must use the same error specialization for both rows.
-    (actual (if (or (> (array/length (get view types)) 0) (row-arguments (get (get view checked) signature) types))
-      types (array/literal _)))
-    (call (try/result (infer index cache owner root resolve true actual)))
+    (project (method-rows root))
+    (actual (if (or project (> (array/length (get view types)) 0)
+      (row-arguments (get (get view checked) signature) types)) types (array/literal _)))
+    (methods (if project (ref/nullable ((vector/create MethodRow))) (ref/null (vector/T MethodRow))))
+    (call (try/result (infer index cache owner root resolve true actual methods)))
     (result (match (signature/ordinary-reference (get view output))
       ({head (Builtin) name (:or "->" "FnRef") permissions null}
-        (try/result (infer index cache owner root resolve true actual
+        (try/result (infer index cache owner root resolve true actual (ref/null (vector/T MethodRow))
           :invocation (result-callback-case (get (get (get view checked) signature) result)))))
       (_ (variant _ None))))
     (cases (if (get view split)
       (let/* [
-        (ok (try/result (infer index cache owner root resolve true actual :invocation "Ok")))
-        (err (try/result (infer index cache owner root resolve true actual :invocation "Err")))]
+        (ok (try/result (infer index cache owner root resolve true actual (ref/null (vector/T MethodRow)) :invocation "Ok")))
+        (err (try/result (infer index cache owner root resolve true actual (ref/null (vector/T MethodRow)) :invocation "Err")))]
         (match ok
           ((Some row) (option/map err (lambda [other] (new CaseRows row other))))
           (_ (variant _ None))))
       (variant (option/T CaseRows) None)))]
-    (variant _ Ok (new Rows call result cases))))
+    (variant _ Ok (new Rows call result cases
+      (match methods
+        ((non-null rows) (array/map (array/of-vector rows) (lambda [row]
+          (text/format "(call (method/ref "
+            (text/join (method-fields index owner (get row decl) (get row name) (get row binder)) " ") "))"))))
+        (_ (array/literal _)))))))
 
 (fn/private result-callback-case [(type signature/Type)] text/T
   (if (propagation/error-callback type) "Err" "Ok"))
@@ -5004,7 +5096,8 @@
 
 ; A closed row with no imports is positive evidence of host independence.
 (fn/private infer [(index symbol/T) (cache Bodies) (owner text/T) (root symbol/Definition) (resolve Resolver)
-  (compose bool/T) (types (array/T signature/Type)) (invocation (option/T text/T) :optional)]
+  (compose bool/T) (types (array/T signature/Type)) (methods (Nullable (vector/T MethodRow)))
+  (invocation (option/T text/T) :optional)]
   (result/T (option/T signature/Effects) signature/Error)
   (let/* [
     (view (try/result (checked-body index cache root resolve types)))
@@ -5014,7 +5107,7 @@
     ; Display rows retain projections while reusable schemes only support whole slots.
     (fields (if compose (variant (option/T (vector/T signature/Dependency)) Some (vector/create))
       (variant _ None)))
-    (out (new Inference params (vector/create) (set/create) (vector/create) fields compose true))
+    (out (new Inference params (vector/create) (set/create) (vector/create) fields compose methods true))
     ; A reusable scheme must conservatively account for the entire argument.
     (calls (inputs sig owner (if compose (variant _ DisplayRows) (variant _ WholeSlots))))
     (_ (try/result (match invocation
@@ -5069,7 +5162,7 @@
       (_
         (let value (match (checked-body index cache item resolve types)
           ((Ok {checked checked}) :when (simple (get checked signature) types)
-            (match (infer index cache (get item owner) item resolve false types)
+            (match (infer index cache (get item owner) item resolve false types (ref/null (vector/T MethodRow)))
               ((Ok row) (option/map row (lambda [summary] (new Row (get summary imports) (get summary slots)))))
               (_ (variant option/T None))))
           (_ (variant _ None)))
@@ -5191,7 +5284,7 @@
   (let/* [
     (checked (get (try/result (checked-body index cache root resolve (array/literal _))) checked))
     (out (new Report index owner (get (get checked signature) parameters) (set/create) (set/create)
-      (variant _ Cycles (map/create))))
+      (variant _ Cycles (map/create)) (method-rows root)))
     (_ (try/result (walk index cache (map/create) root (variant _ Collect out)
       (inputs (get checked signature) owner (variant _ TraceCases)) resolve)))
     (rows (set/values (get out rows)))]
@@ -5250,7 +5343,7 @@
     (written (array/filter (get permissions calls) (lambda [dep] (set/insert seen (get (get dep entry) start)))))
     (entries (array/of-list (list/append (list/of-array fixed)
       (list/of-array (array/map written (lambda [dep] (get dep entry)))))))
-    (bound (new Annotation site entries slots (get permissions projections)))
+    (bound (new Annotation site entries slots (get permissions projections) (list/empty)))
     (mode (variant Mode Enforce bound allowed (ref/null Trial)))
     (search (new Search (factories index cache resolve) (map/create) (list/empty) mode (vector/create) (queue/empty) (map/create) (map/create) (variant _ None) ""))
     (origin (new instance/T root (array/literal signature/Type) (variant _ None)))
@@ -5396,6 +5489,9 @@
           (match (annotation root)
             ((Some bound)
               (let allowed (try/result (resolve-bound index (get item signature) bound))
-                (let proof (proof-for proofs (get allowed imports))
+                ; Two projections can grant different methods under the same fixed imports.
+                (let proof (match (get bound methods)
+                  ((Empty) (proof-for proofs (get allowed imports)))
+                  (_ (new Proof (get allowed imports) (map/create))))
                   (enforce index cache proof root bound (get allowed callbacks) resolve (set/create)))))
             (_ (variant _ Ok ())))))))))

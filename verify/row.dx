@@ -589,6 +589,52 @@
           {queries (array/literal _ (array/literal _ "7 6" "(-> (-> i32/T) i32/T)")
             (array/literal _ "11 10" (parameter left)) (array/literal _ "12 9" (parameter right)))}))))))
 
+(fn/private method-row [(i i32/T)] Case
+  (let/* [
+    (wrong (bit i 0))
+    (second (bit i 1))
+    (first-host (bit i 2))
+    (repeat (bit i 3))
+    (callback (bit i 4))
+    (style (i32/>>> i 5))
+    (receiver (if second "B" "A"))
+    (grant (if wrong (if second "A" "B") receiver))
+    (permission (lambda [(name text/T)] (text/format "(call (method/ref Clock now " name "))")))
+    (limit (bound (permission grant) (if callback "(call f)" "")))
+    (ref (text/format "(method/ref Clock now " receiver ")"))
+    (pull (match style
+      (0 (text/format "(method/static Clock now " receiver ")"))
+      (1 (text/format "(apply " ref ")"))
+      (2 (text/format "(let ask " ref " (ask))"))
+      (_ (text/format "((fetch " receiver "))"))))
+    (body (if repeat (text/format "(+ " pull " " pull ")") pull))
+    (use (lambda [(host bool/T) (arg text/T)]
+      (text/format "((alias " (if host (if second "i32/T bool/T" "bool/T i32/T") "i32/T i32/T") ")"
+        (if callback (text/format " " arg) "") ")")))
+    (source (text/format (prelude)
+      "(trait Clock (now [] i32/T :static))\n"
+      "(impl Clock i32/T (now local))\n"
+      "(impl Clock bool/T (now read))\n"
+      "(fn (fetch (X Clock)) [] i32/T (method/static Clock now X))\n"
+      "(fn (invoke (A Clock) (B Clock)) [" (if callback "(f (-> i32/T))" "") "] i32/T" limit "\n  "
+      (if callback (text/format "(+ (f) " body ")") body) ")\n"
+      "(fn root [] i32/T\n  (let alias invoke\n    (+ " (use first-host "local") "\n      " (use (! first-host) "tick") ")))"))
+    (arrow (lambda [(obligation text/T)]
+      (text/format "(-> " (if callback "(-> i32/T :effects [(row 0)]) " "") "i32/T"
+        (bound obligation (if callback "(row 0)" "")) ")")))
+    (special (lambda [(host bool/T)] (arrow (if host "read" ""))))]
+    (new Case {text source expected wrong denied (array/literal _ "read")
+      replay (if wrong (text/replace source limit "") source) sameAsPrevious wrong
+      diagnostics (if wrong (array/literal _ (text/format "cannot verify" limit ": invoke -> "
+        (if (= style 3) "fetch -> " "") "trait method now on " receiver " in Clock")) (array/literal _))
+      runs (array/literal _ (run (if repeat 2 1) (if callback 1 0)))
+      queries (if wrong (array/literal _)
+        (array/literal _ (array/literal _ "8 6" (arrow (permission receiver)))
+          (array/literal _ "12 10" (special first-host)) (array/literal _ "13 9" (special (! first-host)))))})))
+
+; Compares a projected static method with the same method on an independent type parameter.
+(fn method-rows [] (array/T Case) (array/init 128 method-row))
+
 ; Checks two independent substitutions through a helper that also ticks on every call.
 (fn substitutions [] (array/T Case)
   (let/* [

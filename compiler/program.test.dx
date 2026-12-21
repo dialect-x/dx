@@ -4867,6 +4867,99 @@
         ((Err {message "cannot verify :effects []: unsafe -> wrap -> read -> env.read"}) true)
         (_ false)))))
 
+(test "a method effect follows imported static calls through a generic alias"
+  (let/* [
+    (dep (text/format
+      "(trait Clock (now [] i32/T :static))\n"
+      "(fn (fetch (C Clock)) [] i32/T (method/static Clock now C))"))
+    (code (text/format
+      "(import dep)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 21)\n"
+      "(impl dep/Clock i32/T (now local))\n"
+      "(impl dep/Clock bool/T (now read))\n"
+      "(fn (sample (A dep/Clock)) [] i32/T :effects [(call (method/ref dep/Clock now A))]\n"
+      "  (let ask dep/fetch (+ ((ask A)) (apply (method/ref dep/Clock now A)))))\n"
+      "(fn offline [] i32/T :effects [] ((sample i32/T)))\n"
+      "(fn online [] i32/T :effects [read] ((sample bool/T)))"))]
+    (and
+      (result/is-ok (check code dep))
+      (match (check (text/replace code ":effects [read]" ":effects []") dep)
+        ((Err problem) (text/= (signature/format-error problem)
+          "app.dx:9:21: cannot verify :effects []: online -> sample -> read -> env.read"))
+        (_ false)))))
+
+(test "a method effect diagnostic names an imported trait from the caller's scope"
+  (let/* [
+    (dep (text/format
+      "(trait Clock (now [] i32/T :static)) "
+      "(fn (fetch (X Clock)) [] i32/T (method/static Clock now X))"))
+    (code (text/format
+      "(import dep :as d) "
+      "(fn (sample (A d/Clock) (B d/Clock)) [] i32/T "
+      "  :effects [(call (method/ref d/Clock now A))] ((d/fetch B)))"))]
+    (match (check code dep)
+      ((Err {message message})
+        (text/= message (text/format "cannot verify :effects [(call (method/ref d/Clock now A))]: "
+          "sample -> d/fetch -> trait method now on B in d/Clock")))
+      (_ false))))
+
+(test "a method effect needs the same receiver binder, declaring trait and method"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(trait Clock (now [] i32/T :static) (other [] i32/T :static))\n"
+      "(trait Log (now [] i32/T :static))\n"
+      "(fn (sample (A Clock Log) (B Clock)) [] i32/T :effects [(call (method/ref Clock now A))]\n"
+      "  (method/static Clock now A))"))
+    (replace (lambda [(call text/T)] (text/replace code "(method/static Clock now A)" call)))
+    (reject (lambda [(call text/T) (reason text/T)]
+      (match (check (replace call) "")
+        ((Err problem) (text/= (signature/format-error problem) (text/format
+          "app.dx:4:47: cannot verify :effects [(call (method/ref Clock now A))]: sample -> " reason)))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (reject "(method/static Clock now B)" "trait method now on B in Clock")
+      (reject "(method/static Clock other A)" "trait method other on A in Clock")
+      (reject "(method/static Log now A)" "trait method now on A in Log")
+      (reject "(read)" "read -> env.read"))))
+
+(test "a method effect only accepts a nullary static method of a bounded type parameter"
+  (let/* [
+    (input (text/format
+      "(trait Clock (now [] i32/T :static) (after [i32/T] i32/T :static) (reset [Self] i32/T) "
+      "  ((make A) [] A :static)) "
+      "(trait Timer :extends Clock (stop [] i32/T :static)) "
+      "(fn (sample (A Timer)) [] i32/T :effects [BOUND] (method/static Clock now A))"))
+    (check-bound (lambda [(grant text/T)] (check (text/replace input "BOUND" grant) "")))
+    (reject (lambda [(grant text/T) (reason text/T)]
+      (match (check-bound grant) ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and
+      (result/is-ok (check-bound "(call (method/ref Timer now A))"))
+      (reject "(call (method/ref Clock now A)) (call (method/ref Timer now A))" "duplicate method effect")
+      (reject "(call (method/ref Clock now i32/T))" "requires a bounded type parameter")
+      (reject "(call (method/ref Clock after A))" "method after expects 1 argument, got 0")
+      (reject "(call (method/ref Clock reset A))" "use method to call 'reset'")
+      (reject "(call (method/ref Clock make A))" "requires a non-generic method")
+      (reject "(call (method/ref Clock missing A))" "unknown method 'missing'")
+      (reject "(call (method/ref Clock now))" "expected (method/ref Trait method TypeParameter)"))))
+
+(test "an immediate method effect cannot escape into a restricted callback"
+  (let/* [
+    (head (text/format
+      "(trait Clock (now [] i32/T :static)) "
+      "(fn run [(f (-> i32/T :effects []))] i32/T (f)) "
+      "(fn (sample (A Clock)) [] "))
+    (end " :effects [(call (method/ref Clock now A))] (lambda [] (method/static Clock now A)))")
+    (reject (lambda [(code text/T) (reason text/T)]
+      (match (check (text/format head code) "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and
+      (reject (text/format "(-> i32/T :effects [])" end) "returned callback must be host-independent")
+      (reject (text/format "(-> i32/T :effects [(call (method/ref Clock now A))])" end) "named function bound")
+      (reject "i32/T :effects [(call (method/ref Clock now A))] (run (method/ref Clock now A)))"
+        "callback argument 'f' must be host-independent"))))
+
 (test "host effects follow concrete trait implementations through their callback slots"
   (let helpers (text/format
     "(trait Edit (edit [Self (-> text/T text/T)] text/T)) "
@@ -5767,6 +5860,22 @@
     (match (effect/reports index items (get input entry) (array/literal _ root) program/check-definition)
       ((Ok (:array answer)) answer)
       (_ (trap)))))
+
+(test "a method effect report identifies the outer binder and keeps the shortest method path"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) "
+    "(trait Clock (now [] i32/T :static)) "
+    "(impl Clock i32/T (now read)) "
+    "(fn (fetch (X Clock)) [] i32/T (method/static Clock now X)) "
+    "(fn (sample (A Clock)) [] i32/T :effects [(call (method/ref Clock now A))] "
+    "  (+ ((fetch A)) (method/static Clock now A))) "
+    "(fn (proxy (B Clock)) [] i32/T :effects [(call (method/ref Clock now B))] ((sample B))) "
+    "(fn root [] i32/T ((proxy i32/T)))")
+    (and
+      (text/= (report-effects code "proxy")
+        "(effects\n  (method/ref \"Clock\" \"now\" \"B\" (path \"proxy\" \"sample\")))")
+      (text/= (report-effects code "root")
+        "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"proxy\" \"sample\" \"read\")))"))))
 
 (test "an incomplete display row stops resolving queued bodies while a report still follows them"
   (let/* [

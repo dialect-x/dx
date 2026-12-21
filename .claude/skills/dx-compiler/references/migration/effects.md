@@ -9,6 +9,11 @@ When changing an effect annotation on a widely imported generic function, time s
 Use both `compiler/layout.dx` and `tools/source-map.dx` to catch unrelated rechecks.
 A generic standard root can disable isolated edits in [`pipeline/permits-isolation`](../../../../../compiler/pipeline.dx) even when the changed function has no direct callers.
 
+For [static method effects](../../../../../docs/spec/row-polymorphism.md#static-method-effects), substitute the caller’s type before comparing the receiver binder.
+A query inside another generic helper should show the caller’s binder even when both declarations use the same trait.
+Never reuse a proof keyed only by fixed imports across different projected permissions.
+Run `node verify/effect.mjs --model genericRows --model methodRows --mutate` to compare open and specialized calls.
+
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.

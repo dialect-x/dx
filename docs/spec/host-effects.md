@@ -47,7 +47,8 @@ A throw or rethrow produces no normal value.
 The checker can infer rows for higher-order helpers and substitute closed rows at eligible calls.
 General row unification and quantification in the type checker remain planned.
 
-Named functions can already declare a dependence on a callback’s effects with `(call f)`.
+Named functions can declare a dependence on a callback’s effects with `(call f)`.
+They can also name a [static method effect](row-polymorphism.md#static-method-effects) without taking a callback argument.
 Function types can carry concrete upper bounds on host access.
 Required callbacks and callbacks inside consecutive standard options support empty and named effect bounds without knowing their callers.
 Named functions can promise a checked closure or native callback result.

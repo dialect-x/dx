@@ -252,6 +252,7 @@
         ({head (Builtin) name (:or "->" "FnRef") permissions null} true)
         (_ false))))
     (factory (or (signature/bounded result) (callback result)))
+    (methods (effect/method-rows item))
     ; A pair needs separate case rows even when both permissions are fixed.
     ; An unrelated record must not decide whether the enclosing call shows a row.
     (row-input (lambda [(input signature/Type)] bool/T
@@ -262,14 +263,14 @@
       (or (demand/callback-array input)
         (and (record/is-record (signature/underlying input))
           (! (function/row-data (signature/for-body (signature/context (get q index) item (get q owner))) input)))))))
-    (_ (if (or factory (array/any inputs row-input)
+    (_ (if (or methods factory (array/any inputs row-input)
       (and projected
         (let ctx (signature/for-body (signature/context (symbol/without-cursors (get q index)) item (get q owner)))
           (array/any inputs (lambda [input] (projected-input ctx input (vector/create))))))) ()
       (return (arrow q inputs result))))
     (rows (match (display-rows q item types)
       ((Ok rows) rows)
-      (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None)))))
+      (_ (new effect/Rows (variant _ None) (variant _ None) (variant _ None) (array/literal _)))))
     (supported (lambda [(row signature/Effects)] bool/T
       (array/all (get row slots) (lambda [slot]
         (and (< slot (array/length inputs)) (apply row-input (array/get inputs slot)))))))
@@ -292,7 +293,7 @@
       (_ (match inferred ((Some row) (with-row result row)) (_ result)))))
     (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
-      (and (or (array/any inputs row-input)
+      (and (or methods (array/any inputs row-input)
         (match cases ((Some _) true) (_ false))
         (> (array/length slots) 0) (> (array/length (get row slots)) 0)
         (> (array/length (get row calls)) 0)
@@ -315,6 +316,7 @@
           (labels ((set/create text/T)))
           (_ (array/for-each (get row imports) (lambda [decl]
             (do (set/insert labels (symbol/spelling (get q index) (get q owner) decl)) ()))))
+          (_ (array/for-each (get rows methods) (lambda [label] (do (set/insert labels label) ()))))
           (paths (signature/projection-labels (set/values labels) (get row calls)))
           (effects (signature/effect-labels paths (get row slots) (get row projections)))]
           (text/format "(-> " (text/join (array/map marked (lambda [input] (text/format (render q input) " "))) "")

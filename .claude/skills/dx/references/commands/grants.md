@@ -146,10 +146,13 @@ The children of `effects` are sorted by their printed form.
   For example, `./dx effects std/iter.dx fold` reports `(callback "items" "pull" (path "fold" "next"))` and `(callback "step" (path "fold"))`.
   A query from outside `std/iter` cannot see the opaque iterator’s fields and reports the indirect call through `next` as unresolved.
   Query a caller to follow a concrete argument.
+- A `method/ref` row identifies the trait, static method and type parameter of a [method effect](../language/queries.md#static-method-effects).
+  For example, `(method/ref "d/T" "value" "A" (path "fresh" "d/value"))` records an open default implementation.
+  Query a concrete caller to see the selected implementation’s imports.
 - An `unresolved` row gives the reason and path where analysis stopped.
   Querying `cli/println` directly leaves the generic `display` method unresolved, while `main` supplies a concrete type.
 
-A report can contain all three kinds of findings.
+A report can combine these findings.
 Only an empty report establishes host independence under the checker’s rules.
 Use `dx inspect FILE.wasm` for runtime requirements after compilation.
 
