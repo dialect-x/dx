@@ -6851,6 +6851,39 @@
         ((Err {message "cannot verify :effects []: unknown -> run -> indirect call"}) true)
         (_ false)))))
 
+(test "returning nested immutable fields evaluates each initializer and delays the captured read"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(struct Task [(run (-> i32/T))]) (struct Wrapper [(task Task)]) (struct Outer [(inner Wrapper)]) "
+      "(fn make [(n i32/T)] Outer (new Outer (new Wrapper (do (tick) (new Task (lambda [] (read n))))))) "))
+    (discard (text/format head "(fn root [] i32/T :effects [tick] (let x (make 1) 0))"))
+    (invoke (text/format head "(fn root [] i32/T :effects [read tick] "
+      "(let x (make 1) (let alias (get (get x inner) task) (apply (get alias run)))))"))]
+    (and
+      (result/is-ok (check discard ""))
+      (result/is-ok (check invoke ""))
+      (text/= (report-effects discard "root")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"make\" \"tick\")))")
+      (match (check (text/replace discard "[tick]" "[]") "")
+        ((Err {message "cannot verify :effects []: root -> make -> tick -> env.tick"}) true)
+        (_ false))
+      (match (check (text/replace invoke "[read tick]" "[tick]") "")
+        ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
+        (_ false)))))
+
+(test "an immutable child in one branch cannot hide a mutable callback source in the other"
+  (array/all (array/literal text/T "(get x next) (new Task (lambda [] 1))" "(new Task (lambda [] 1)) (get x next)")
+    (lambda [branches]
+      (match (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+        "(struct Task [(run (-> i32/T))]) (struct Source [(mut next Task)]) (struct Outer [(inner Task)]) "
+        "(fn make [(flag bool/T) (x Source)] Outer (new Outer (if flag " branches "))) "
+        "(fn root [(flag bool/T)] i32/T :effects [] (let x (new Source (new Task local)) "
+        "  (do (set x next (new Task read)) (apply (get (get (make flag x) inner) run)))))") "")
+        ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+        (_ false)))))
+
 (test "host effects resolve nested record fields and aliases separately in guards and bodies"
   (let helpers (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "

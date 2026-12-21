@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Separate initialization from invocation through nested immutable records.
-Check each evaluated constructor and preserve all possible targets when a branch can choose a different callback.
+Reuse code prepared by the first test run after a saved listing when compiling later edits.
+Keep the listing free of build-time evaluation and recheck every changed input before consuming saved work.
 
 ## Bootstrap details
 
-A local method reference can return a [callback stored in an immutable field](docs/spec/row-polymorphism.md#static-method-effects).
-The checker follows captured data through the method alias and treats a mutable field conservatively.
+The [effect checker](docs/spec/effect-inference.md#records-returned-from-operands) can distinguish setup from invocation through nested immutable records.
+Each evaluated initializer still needs its own permissions, including both operands of an eager selection.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

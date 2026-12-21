@@ -79,6 +79,10 @@ When a factory returns a record, the checker can follow a callback in an immutab
 Setup runs when the factory is called.
 The callback body runs only when the field is invoked.
 
+A factory can also store the callback inside another freshly constructed record.
+The checker follows the nested constructors through immutable fields.
+Discarding the outer record still counts host calls in every evaluated initializer.
+
 ```dx
 (struct Cell [(n i32/T)])
 (struct Counter [(read (-> i32/T))])

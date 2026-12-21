@@ -2280,6 +2280,19 @@
       (proof-change gate "" provider (text/replace provider "(-> i32/T) idle" "(-> i32/T) read")
         "use -> provider/read -> env.read"))))
 
+(test "a nested immutable field rechecks the producer and the consumer after a same-size edit"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [] (apply (get (get (provider/make) inner) run)))")
+    (provider (text/format
+      "(import/fn fetch \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(struct Hooks [(run (-> i32/T))]) (struct Outer [(inner Hooks)]) "
+      "(fn make [] Outer :effects [] (new Outer (do (local) (new Hooks (lambda [] (local))))))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "[] (local)" "[] (fetch)")
+        "use -> provider/fetch -> env.read")
+      (proof-change (text/replace gate ":effects []" ":effects [provider/fetch]") "" provider
+        (text/replace provider "do (local)" "do (fetch)") "make -> fetch -> env.read"))))
+
 (test "an imported static method rechecks the captured argument and the returned callback separately"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")

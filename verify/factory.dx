@@ -231,3 +231,40 @@
 ; Copies callbacks through fresh record fields before discarding or calling the result.
 (fn projected-fields [] (array/T Case)
   (array/init 240 (lambda [i] (record-choice (+ 390 i)))))
+
+; The operand can call the host while constructing the record or defer it to its stored callback.
+(fn/private nested-field [(i i32/T)] Case
+  (let/* [
+    (use (i32/% i 3))
+    (choice (i32// i 3))
+    (first (bit choice 0))
+    (setup (bit choice 1))
+    (eager (bit choice 2))
+    (deep (! (bit choice 3)))
+    (local (stored "local" true))
+    (host (if setup (text/format "(do (read) " local ")") (stored "f" true)))
+    (yes (if first host local))
+    (no (if first local host))
+    (picked (if eager (text/format "(select " yes " " no " flag)") (text/format "(if flag " yes " " no ")")))
+    (child (if deep (text/format "(new Wrapper " picked ")") picked))
+    (call (if deep "(apply (get (get (get x inner) hooks) run))" "(apply (get (get x inner) run))"))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 42)\n"
+      "(struct Hooks [(run (-> i32/T))])\n"
+      (if deep "(struct Wrapper [(hooks Hooks)])\n(struct Outer [(inner Wrapper)])" "(struct Outer [(inner Hooks)])")
+      "\n(fn make [(flag bool/T) (f (-> i32/T))] Outer (new Outer " child "))\n"
+      "(fn invoke [(x Outer)] i32/T " call ")\n"
+      "(fn root [(flag bool/T)] i32/T :effects [] (let x (make flag read) "
+      (match use (0 "0") (1 "(invoke x)") (_ call)) "))"))
+    (run (lambda [(flag bool/T)] Run
+      (let/* [
+        (selected (bool/= first flag))
+        (invoked (and (! setup) selected (!= use 0)))
+        (called (or invoked (and setup (or eager selected))))]
+        (new Run (if called 1 0) (if (= use 0) 0 (if invoked 7 42)) false (if flag 1 0)))))
+    (reports ((map/create text/T text/T)))
+    (_ (map/put reports "make" (if setup "(effects\n  (import/fn \"env\" \"read\" (path \"make\" \"read\")))" "(effects)")))]
+    (with (outcomes source setup (= use 1) run) {reports (variant _ Some reports)})))
+
+; Distinguishes eager setup from reading a callback through one or two immutable containers.
+(fn nested-fields [] (array/T Case)
+  (array/init 48 nested-field))

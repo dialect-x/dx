@@ -4750,7 +4750,8 @@
             (let next (array/fold items rest (lambda [stack item]
               (match item
                 ({value {op (Lambda _ _)}} stack)
-                ({field {mutable false checked false} value child} :when (callable (get child type))
+                ({field {mutable false checked false} value child}
+                  :when (or (callable (get child type)) (record/is-record (signature/underlying (get child type))))
                   (list/prepend child stack))
                 (_ stack))))
               (stored-sites next (demand/store out tail))))

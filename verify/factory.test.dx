@@ -100,6 +100,26 @@
 (test "copying callback fields before or after a choice preserves only the selected call"
   (record-shapes (factory/projected-fields) 8))
 
+(test "discarded nested callbacks have no invocation path but select evaluates both operands"
+  (let items (factory/nested-fields)
+    (and
+      (= (array/length items) 48)
+      (= (array/length (array/filter items (lambda [item] (get item expected)))) 40)
+      (match (array/get items 0)
+        ({expected false reports (Some reports) runs (:array {calls 0 result 0} {calls 0 result 0})}
+          (text/= (map/get-or reports "make" "") "(effects)"))
+        (_ false))
+      (match (array/get items 1)
+        ({input 0 path (Some (:array "root" "invoke" "read"))
+          runs (:array {calls 1 result 7} {calls 0 result 42})} true)
+        (_ false))
+      (match (array/get items 6)
+        ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 0} {calls 0 result 0})} true)
+        (_ false))
+      (match (array/get items 18)
+        ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 0} {calls 1 result 0})} true)
+        (_ false)))))
+
 (test "a callback exit witness selects a flag that reaches the denied import"
   (let items (factory/callback-exits)
     (and (= (array/length items) 192)

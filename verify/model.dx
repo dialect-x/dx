@@ -467,6 +467,7 @@
       (register "captured-guard" "captured-guards" 288 run
         (change "(same-indices (get entry indices) indices)" "true"))
       (register "factory" "record-operands" 210 run omit-explicit-returns)
+      (register "factory" "nested-fields" 48 run forget-stored-field)
       (register "factory" "projected-fields" 240 run
         (change "(demand/delivered (get scope stored) value) stack)"
           "(and (demand/delivered (get scope stored) value) (match stack ((non-null (Read _ _ _)) false) (_ true))) stack)"))

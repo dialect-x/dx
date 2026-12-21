@@ -119,7 +119,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Callbacks returned in payloads](producers.md#callbacks-returned-in-payloads) | `payloadResults`, `optionalResults` |
 | [Invoking returned callbacks](producers.md#invoking-returned-callbacks) | `returns` |
 | [Captured boolean guards](producers.md#captured-boolean-guards) | `capturedGuards` |
-| [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `projectedFields`, `recordExits`, `recordOperands`, `wrappers` |
+| [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `nestedFields`, `projectedFields`, `recordExits`, `recordOperands`, `wrappers` |
 | [Deferred helpers](returned-callbacks.md#deferred-helpers) | `deferredHelpers` |
 | [Callback positions](returned-callbacks.md#deferred-helpers) | `forwardingSlots` |
 | [Captured results and enum parameters](returned-callbacks.md#captured-results-and-enum-parameters) | `capturedResults`, `capturedEnums`, `enumParameters` |
