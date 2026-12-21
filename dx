@@ -1101,17 +1101,27 @@ runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
 fi
+# A loose entry keeps its own import root even inside a wider workspace.
+# Keep the original spelling for output paths and any host diagnostics.
+proof_entry=$entry
+proof_layout() {
+  local root entry=$entry
+  if [[ $mode != check && $entry == "$PWD"/../* ]]; then
+    relative_query "${entry#"$PWD"/}" || return 1
+    proof_entry=$entry
+  elif [[ -z $workspace ]]; then
+    return 0
+  fi
+  if [[ -n $workspace ]]; then
+    [[ $stdio == 0 ]] && stream_arguments "$workspace" "$entry" &&
+      workspace_root "$workspace" && [[ ${entry#"${root%/}/"} != "$entry" ]] || return 1
+  fi
+  (cd -P -- "${entry%/*}" && [ "$PWD" = "${entry%/*}" ] && [[ ! -e dx.lib && ! -L dx.lib ]]) 2>/dev/null
+}
 format=wasm
 if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
-      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
-  if [[ -z $workspace ]]; then
-    format=$mode
-  # A loose entry keeps its own import root even inside a wider workspace.
-  elif [[ $mode == check && $stdio == 0 ]] && stream_arguments "$workspace" "$entry" &&
-       workspace_root "$workspace" && [[ ${entry#"${root%/}/"} != "$entry" ]] &&
-       (cd -P -- "${entry%/*}" && [ "$PWD" = "${entry%/*}" ] && [[ ! -e dx.lib && ! -L dx.lib ]]) 2>/dev/null; then
-    format=check
-  fi
+      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
+  format=$mode
 fi
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
@@ -1379,15 +1389,15 @@ set_host_flags() {
 run_module=$work/command.wasm
 runner+=("$output")
 compiler_format=$format
-if [[ $mode == build && $OSTYPE == linux* && $format == wasm && -z $workspace && $entry != - &&
-      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null; then
+if [[ $mode == build && $OSTYPE == linux* && $format == wasm && $entry != - &&
+      ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
   compiler_format=run
   if (( ${#module_flags[@]} )); then compiler_format=module; fi
 elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
   compiler_format=trace
 fi
 reuse_wasm() {
-  local mode=$compiler_format
+  local mode=$compiler_format entry=$proof_entry
   check_destination && reuse_file
 }
 # Plain builds can reuse the same validated command as a run.

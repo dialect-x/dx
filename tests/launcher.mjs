@@ -1408,11 +1408,28 @@ function checkWarmBuild() {
       assert.deepEqual(readFileSync(output), bytes)
     }
     assert.equal(invoke(['run', 'main.dx']), '42\n')
+    // A wider workspace or a leading parent still selects the same loose entry.
+    const parent = '../app/main.dx'
+    const scoped = ['--workspace', '..']
+    const run = ['run', ...scoped, parent]
+    const build = ['build', ...scoped, 'main.dx', '-o', output]
+    const libraryBuild = ['build', ...scoped, '--module', parent, '-o', output]
+    assert.equal(invoke(['run', parent]), '42\n')
+    assert.equal(invoke(run), '42\n')
+    assert.equal(invoke(build), '')
+    assert.deepEqual(readFileSync(output), program)
+    assert.equal(invoke(libraryBuild), '')
+    assert.deepEqual(readFileSync(output), library)
+    for (const mode of ['run', 'build']) {
+      assert.equal(invoke([mode, '--workspace', checkout, parent], {status: 91}), 'node fallback\n')
+    }
     const input = join(app, 'answer.dx')
     const saved = readFileSync(input)
     writeFileSync(input, saved.toString().replace('42', '43'))
     utimesSync(input, 1, 1)
-    for (const args of [command, module]) assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+    for (const args of [command, module, run, build, libraryBuild]) {
+      assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+    }
     writeFileSync(input, saved)
     utimesSync(input, 1, 1)
     // Damaged module bytes cannot replace the destination or affect the command.

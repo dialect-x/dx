@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse verified builds for loose files reached through explicit workspaces or parent directories on Linux.
-Keep diagnostic paths and access checks consistent after a change to the source or an import.
+Let the default Linux compiler build a new loose command or module without starting Node.
+Keep existing host records, build-time evaluation and custom host checks working.
 
 ## Bootstrap details
 
-[Compiled path patterns](docs/spec/paths.md) match ranges of a path directly.
-A wildcard retries from the last star and a fixed suffix is checked once from the end.
+On Linux [the launcher](docs/spec/launcher.md) can reuse loose builds inside a workspace and from a project subdirectory.
+It checks the requested workspace before reusing the compiled command or module.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

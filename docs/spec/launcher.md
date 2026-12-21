@@ -96,8 +96,9 @@ The launcher checks each local directory for links before verifying the bytes of
 The launcher skips direct reuse for linked paths, more complex names and local imports under the reserved `std/` and `compiler/` prefixes.
 The launcher can also refresh either data file checked directly or built with `--module`.
 
-For `dx check --workspace DIR FILE`, a loose file keeps its own directory as its import root.
-After verifying that directory is inside the requested workspace, the launcher can reuse the same proof as `dx check FILE`.
+For `dx check`, `dx run` and Wasm builds with `--workspace DIR`, a loose file keeps its own directory as its import root.
+After verifying that directory is inside the workspace, the launcher can reuse the same proof as a command without `--workspace`.
+It can resolve leading `../` components from a physical working directory for proof lookup while keeping the requested build output path.
 Library manifests still use the workspace layout selected by the host.
 
 On Linux the [launcher](../../dx) can send up to 64 regular files to one dX command without a directory grant.
