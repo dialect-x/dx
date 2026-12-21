@@ -58,6 +58,12 @@ Two namespaces can each have a private function with the same name.
 Conflicting local import labels and duplicate function names within one namespace are errors.
 See [namespace resolution](../../../../../compiler/module.dx) and [private names](../../../../../compiler/symbol.dx).
 
+The [name checker](../../../../../compiler/name.dx) checks a public function in an imported file by its qualified name.
+For example, an importer can call `(answer/get)` even though `get` names a built-in form.
+The same function can fail when you check `answer.dx` as a standalone entry.
+Choose a name such as `value` if the file also serves as an entry.
+Private helpers use their local names, so use `unit-kind` instead of the module declaration `tag` when classifying code units.
+
 Bundled standard-library names take precedence.
 Unreachable sources are skipped.
 Imported files accept declarations and imports.

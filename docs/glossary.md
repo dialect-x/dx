@@ -331,6 +331,11 @@ The [Wasm reader](../std/wasm.dx) produces the source and the [recovery tests](.
 
 A [recursion group](../.claude/skills/dx/references/types/recursion.md#explicit-wasmgc-recursion-groups) declares WasmGC types together so they can refer to one another.
 
+### Reserved name
+
+The [name checker](../compiler/name.dx) reserves spellings used by module declarations, built-in forms and operations.
+When a [namespace](../.claude/skills/dx/references/language/namespaces.md) is imported, its public function names are checked with their prefix.
+
 ### Result
 
 [`result/T`](../std/result.dx) represents success with `Ok` or failure with `Err`, each carrying its own payload type.
