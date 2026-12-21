@@ -1,12 +1,13 @@
 (import std/array)
 (import std/line-index)
+(import std/option)
 (import std/result)
 
 ; Replaces the whole document or a half-open range of zero-based UTF-16 positions.
 (enum T (Replace text/T) (Edit line-index/Position line-index/Position text/T))
 
 ; Copy retained units into the new document without validating unrelated host text.
-; The line index has already ruled out a split inside a surrogate pair or CRLF.
+; Both offsets are editor boundaries in the original input.
 (fn/private splice [(input text/T) (start i32/T) (end i32/T) (value text/T)] text/T
   (let/* [
     (tail (- (text/code-unit-length input) end))
@@ -23,21 +24,52 @@
       (u16-array/copy out (+ start size) source end tail)
       (ref/cast text/T out))))
 
-(fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T)] (result/T text/T i32/T)
+(fn/private before [(a line-index/Position) (b line-index/Position)] bool/T
+  (or (< (get a line) (get b line))
+    (and (= (get a line) (get b line)) (< (get a column) (get b column)))))
+
+; Stop at the target column without crossing a line break or splitting a pair.
+(fn/private seek-column [(s text/T) (at i32/T) (stop i32/T)] (option/T i32/T)
+  (if (= at stop)
+    (if (line-index/is-editor-boundary s at) (variant _ Some at) (variant _ None))
+    (match (text/code-unit-at s at)
+      ((:or 10 13) (variant _ None))
+      (_ (seek-column s (+ at 1) stop)))))
+
+; Skip complete lines, treating a CR and a following LF as one break.
+(fn/private seek [(s text/T) (at i32/T) (lines i32/T) (units i32/T)] (option/T i32/T)
+  (if (= lines 0)
+    (if (> units (- (text/code-unit-length s) at)) (variant _ None) (seek-column s at (+ at units)))
+    (if (= at (text/code-unit-length s)) (variant _ None)
+      (let next (+ at 1)
+        (match (text/code-unit-at s at)
+          (10 (seek s next (- lines 1) units))
+          (13 (let crlf (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 10))
+            (seek s (if crlf (+ next 1) next) (- lines 1) units)))
+          (_ (seek s next lines units)))))))
+
+(fn/private advance [(s text/T) (at i32/T) (from line-index/Position) (to line-index/Position)] (option/T i32/T)
+  (if (or (< (get to column) 0) (before to from)) (variant _ None)
+    (let lines (- (get to line) (get from line))
+      (seek s at lines (if (= lines 0) (- (get to column) (get from column)) (get to column))))))
+
+; The prefix before the previous edit is unchanged.
+; A splice can join CRLF or a surrogate pair across its start, invalidating that offset.
+(fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T)]
+  (result/T text/T i32/T)
   (if (= i (array/length changes)) (variant _ Ok input)
-    (let next (match (array/get changes i)
-      ((Replace value) value)
+    (match (array/get changes i)
+      ((Replace value) (apply-from value changes (+ i 1) (new line-index/Position 0 0) 0))
       ((Edit start end value)
         (let/* [
-          (index (line-index/create input))
-          (a (try/result (result/of-option (line-index/maybe-utf16-offset index start) i)))
-          (b (try/result (result/of-option (line-index/maybe-utf16-offset index end) i)))
-          (_ (if (> a b) (raise i) ()))]
-          (splice input a b value))))
-      (apply-from next changes (+ i 1)))))
+          (resume (and (! (before start prior)) (line-index/is-editor-boundary input at)))
+          (offset (if resume (advance input at prior start) (advance input 0 (new line-index/Position 0 0) start)))
+          (a (try/result (result/of-option offset i)))
+          (b (try/result (result/of-option (advance input a start end) i)))]
+          (apply-from (splice input a b value) changes (+ i 1) start a))))))
 
 ; Applies changes in order with each range measured against the preceding result.
 ; Preserves unpaired units outside the edited range and rejects splitting an existing pair.
 ; @returns The final text or the zero-based index of the first invalid change.
 (fn try-apply [(input text/T) (changes (array/T T))] (result/T text/T i32/T)
-  (apply-from input changes 0))
+  (apply-from input changes 0 (new line-index/Position 0 0) 0))

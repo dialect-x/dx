@@ -12,6 +12,18 @@
     ((Ok value) (text/= value "x🙂!y\n"))
     (_ false)))
 
+(test "a new CRLF moves the start of the edited line"
+  (let join (edit 1 0 1 0 "\n")
+    (and
+      (match (text-change/try-apply "a\rb" (array/literal _ join
+        (edit 1 0 1 1 "c") (edit 1 1 1 1 "🙂") (edit 0 0 0 1 "x")))
+        ((Ok "x\r\nc🙂") true)
+        (_ false))
+      (match (text-change/try-apply "a\rb" (array/literal _ join
+        (edit 2 0 2 0 "bad") (variant text-change/T Replace "")))
+        ((Err 1) true)
+        (_ false)))))
+
 (test "replacement resets all coordinates including a trailing empty line"
   (match (text-change/try-apply "" (array/literal text-change/T
     (variant text-change/T Replace "a\rb\n") (edit 2 0 2 0 "c") (edit 0 1 1 0 "")))
@@ -36,10 +48,27 @@
         ((Err 1) true)
         (_ false)))))
 
+(test "a column cannot spill across a line break to another valid boundary"
+  (array/all (array/literal text/T "x\ry" "x\ny" "x\r\ny")
+    (lambda [input]
+      (let/* [
+        (past (- (text/code-unit-length input) 1))
+        (over (edit 0 0 0 past ""))
+        (across (edit 0 1 1 0 ""))
+        (after (edit 0 1 0 2 "!"))]
+        (and
+          (match (text-change/try-apply input (array/literal _ over))
+            ((Err 0) true)
+            (_ false))
+          (match (text-change/try-apply input (array/literal _ across after))
+            ((Ok "x!") true)
+            (_ false)))))))
+
 (test "an invalid intermediate range fails even before a full replacement"
   (array/all (array/literal text-change/T
     (edit 0 1 0 2 "") (edit 0 0 0 1 "") (edit 0 3 1 0 "") (edit 1 0 0 2 "")
-    (edit -1 0 1 0 "") (edit 0 -1 1 0 "") (edit 0 0 2 0 "") (edit 1 0 1 2147483647 ""))
+    (edit -1 0 1 0 "") (edit 0 -1 1 0 "") (edit 0 0 2 0 "") (edit 1 0 1 2147483647 "")
+    (edit 0 2 0 -2147483648 "") (edit 2147483647 0 2147483647 0 ""))
     (lambda [change]
       (match (text-change/try-apply "" (array/literal text-change/T
         (variant text-change/T Replace "🙂\r\n") change (variant text-change/T Replace "")))

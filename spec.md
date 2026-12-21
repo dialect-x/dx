@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve editor ranges without building a complete line index for each change.
-Preserve ordered edits, UTF-16 and CRLF boundaries and the first invalid change even when a later step replaces the whole file.
+Run installed library searches and structured standard library help in dX.
+Keep the existing output order, error messages and fallback for unavailable or unusual inputs.
 
 ## Bootstrap details
 
-The [test runner](.claude/skills/dx/references/commands/tests.md) keeps whole surrogate pairs in failed text comparisons.
-A lone UTF-16 unit no longer shifts the reported difference or extends the quoted excerpt.
+The [editor](std/text-change.dx) resolves each change in order and can resume at the preceding edit instead of rebuilding a complete line index.
+[Editor boundaries](.claude/skills/dx/references/standard-library/source.md#source-positions) keep CRLF and surrogate pairs intact.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

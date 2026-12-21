@@ -16,6 +16,7 @@
         (inside (or (and (>= previous 55296) (<= previous 56319) (>= next 56320) (<= next 57343))
           (and (= next 10) (= previous 13))))]
         (and
+          (if inside (! (line-index/is-editor-boundary s at)) (line-index/is-editor-boundary s at))
           (= column (line-index/column-at s at))
           (text/= (text/format "test:" line ":" column) (reader/location "test" s at))
           (match (line-index/maybe-offset index line column)
@@ -24,6 +25,15 @@
 
 (test "indexed locations agree with the reader at every UTF-16 boundary"
   (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
+
+(test "editor boundaries reject split pairs and out-of-range offsets but accept isolated units"
+  (let/* [
+    (s (ref/cast text/T (u16-array/literal 56320 13 10 55296 56320 55296)))
+    (valid (lambda [(at i32/T)] (line-index/is-editor-boundary s at)))]
+    (and
+      (valid 0) (valid 1) (! (valid 2)) (valid 3) (! (valid 4)) (valid 5) (valid 6)
+      (! (valid -2147483648)) (! (valid -1)) (! (valid 7)) (! (valid 2147483647))
+      (line-index/is-editor-boundary "" 0))))
 
 (test "unpaired host units occupy individual columns and admit editor positions"
   (let/* [

@@ -16,6 +16,14 @@
     (i32/less-unsigned (- (text/code-unit-at s at) 56320) 1024)
     (i32/less-unsigned (- (text/code-unit-at s (- at 1)) 55296) 1024)))
 
+; Checks whether a UTF-16 offset is a valid editor boundary, including either end of the text.
+; An unpaired surrogate occupies one unit and CRLF is a single line break.
+(fn is-editor-boundary [(source text/T) (at i32/T)] bool/T
+  (or (= at 0) (= at (text/code-unit-length source))
+    (and (i32/less-unsigned at (text/code-unit-length source))
+      (! (paired-low source at))
+      (! (and (= (text/code-unit-at source at) 10) (= (text/code-unit-at source (- at 1)) 13))))))
+
 (fn/private column-before [(s text/T) (end i32/T) (column i32/T)] i32/T
   (if (= end 0) column
     (let at (- end 1)
@@ -115,8 +123,7 @@
     (end (line-end index (+ line 1)))
     (_ (if (> column (- end start)) (return (variant _ None)) ()))
     (at (+ start column))]
-    (if (and (< at end) (paired-low (get index input) at))
-      (variant _ None) (variant _ Some at))))
+    (if (is-editor-boundary (get index input) at) (variant _ Some at) (variant _ None))))
 
 ; Converts a one-based line and Unicode scalar column to a UTF-16 offset.
 ; Accepts the position just after the last character on a line and rejects larger columns.

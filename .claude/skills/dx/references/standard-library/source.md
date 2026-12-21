@@ -123,6 +123,7 @@ For repeated queries on one text, build an index with `line-index/create` from [
 Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
 Use `line-index/maybe-offset` for the reverse operation.
 Use `line-index/utf16-position` for source maps, where lines and columns start at zero and columns count UTF-16 code units.
+Use `(line-index/is-editor-boundary source offset)` to check a UTF-16 offset directly without an index.
 Use `line-index/maybe-utf16-offset` for editor positions at character boundaries within a line.
 It rejects positions inside CRLF or a surrogate pair and columns past the end of the line.
 In foreign text each unpaired surrogate occupies one column.
@@ -130,6 +131,8 @@ In foreign text each unpaired surrogate occupies one column.
 Pass an array of [text changes](../../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
 Each `Edit` replaces a half-open range between two zero-based `line-index/Position` values in the current text.
 A `Replace` changes the entire document.
+For nearby edits in order the scanner resumes at the previous edit’s start if it is still a valid boundary.
+Moving backwards or joining a surrogate pair or CRLF across that start causes a fresh scan.
 Edits preserve isolated surrogate units outside the changed range.
 When an edit joins two units into a pair, a subsequent edit must leave the pair intact or replace both units together.
 The first invalid edit returns its zero-based array index without publishing partial text.
