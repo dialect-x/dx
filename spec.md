@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a returned helper parameter through `let` and `do` setup and immutable copies.
-Retain eager setup effects and reject any proof that an early return or a different binding can bypass.
+Reuse local read analysis for unchanged checked dependencies when rebuilding a test after an edit.
+Compare emitted modules and diagnostics across successful edits, repairs, source collisions and changes of folding mode.
 
 ## Bootstrap details
 
-The [CSV reader](std/csv.dx) keeps a single validated field slice without allocating a builder for every field.
-It joins fragments only across chunks or escaped quotes and reports the first invalid unit after a closing quote.
+The [effect checker](docs/spec/helper-positions.md#rows-on-returned-helpers) follows returned parameters through immutable copies and setup in `let` and `do`.
+It still checks setup effects and keeps a fallback in the proof if an early return can select another helper.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

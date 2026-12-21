@@ -3037,16 +3037,29 @@
 (fn/private direct-only [(view View) (slot i32/T)] bool/T
   (match (input-use view slot) ((DirectCalls) true) (_ false)))
 
-; A return during setup could bypass the final lambda.
-; Read each parameter by binder identity, including reads from nested closures.
-(fn/private result-inputs [(expr body/Expr)] (-> i32/T bool/T)
-  (let tail (body/result-tail expr)
-    (match (get tail op)
-      ((Lambda params value) :when (or (ref/same tail expr) (no-early-exit expr))
-        (demand/unread-parameters params value))
-      (_ (lambda [_] false)))))
+; Visit immutable bindings from last to first, following only the one supplying the result.
+; Other initializers and sequence prefixes still run in their original order.
+(fn/private helper-tail [(expr body/Expr) (pending (list/T body/Binding))] body/Expr
+  (match (get expr op)
+    ((Let entries result)
+      (helper-tail result (array/fold entries pending (lambda [rest entry] (list/prepend entry rest)))))
+    ((Do steps) :when (> (array/length steps) 0)
+      (helper-tail (array/get steps (- (array/length steps) 1)) pending))
+    ((Local token)
+      (match pending
+        ((Link entry rest)
+          (helper-tail (if (ref/same token (get entry token)) (get entry value) expr) rest))
+        (_ expr)))
+    (_ expr)))
 
-; Match a bare parameter by binder identity and use its slot in the caller's evaluation order.
+; A return during setup could bypass the final parameter or lambda.
+(fn/private helper-result [(input (option/T body/Expr))] (option/T body/Expr)
+  (match input
+    ((Some (:as {op (:or (Let _ _) (Do _))} expr)) :when (no-early-exit expr)
+      (variant _ Some (helper-tail expr (list/empty))))
+    (_ input)))
+
+; Match a returned parameter by binder identity and use its slot in the caller's evaluation order.
 (fn/private returned-argument [(checked body/Function) (token reader/Form) (args (array/T body/Argument))]
   (option/T body/Argument)
   (let params (get (get checked signature) parameters)
@@ -3067,7 +3080,7 @@
         (actual (array/map types (lambda [type] (specialize bindings type))))]
         (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
-            (match (get (get view checked) body)
+            (match (helper-result (get (get view checked) body))
               ; A returned checked parameter can omit the row in the result type.
               ((Some (:as {op (Local token)} result))
                 (if (and relay (demand/outside-row result slot)) (variant _ Decided true)
@@ -3075,11 +3088,11 @@
                     ((Some arg) :when follow (variant _ Follow (get arg value)))
                     (_ (variant _ Decided false)))))
               ; A captured dependency can consume a callback outside the local rows.
-              ((Some expr) :when mixed
+              ((Some {op (Lambda params value)}) :when mixed
                 (variant _ Decided
                   (match (get view unread-result)
                     ((non-null check) (apply check slot))
-                    (_ (let check (result-inputs expr)
+                    (_ (let check (demand/unread-parameters params value)
                       (do (set view unread-result (ref/nullable check)) (check slot)))))))
               (_ (variant _ Decided false))))
           (_ (variant _ Decided false)))))

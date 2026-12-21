@@ -204,6 +204,7 @@ Passing the fallback to a captured callback keeps the fallback’s effects in th
 
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.
-This also works when a local name refers to the factory or a wrapper returns the helper parameter directly with an ordinary arrow type.
-For example, `(fn pass [(h Pick)] Pick h)` can preserve the proof even if `Pick` omits the effect bound.
-The arguments of `pass` and any other wrapper still run before the helper is called.
+This also works when a local name refers to the factory or a wrapper returns the helper with an ordinary arrow type.
+For example, `(fn pass [(h Pick)] Pick (let saved h (do (tick) saved)))` preserves the proof even if `Pick` omits the effect bound.
+The checker follows immutable copies of `h` through `let` and `do` when no earlier return can bypass the final value.
+Calling `pass` still needs permission for `tick` and for any effects of evaluating its arguments.

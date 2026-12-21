@@ -10819,6 +10819,34 @@
       (denied "(let build use (build invoke))" "root -> read -> env.read")
       (denied "(pick a (do (tick) b))" "root -> tick -> env.tick"))))
 
+(test "a wrapper can copy a returned helper through setup that cannot bypass its final value"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "  (lambda [x y] (+ (seed) (x)))) "
+      "(fn (pick A) [(left A) (right A)] A BODY) "
+      "(fn root [] i32/T :effects [GRANTS] "
+      "  (let h (pick :right (make read) :left (make local)) (h local (lambda [] (read)))))"))
+    (run (lambda [(body text/T) (grants text/T)]
+      (check (text/replace (text/replace code "BODY" body) "GRANTS" grants) "")))
+    (denied (lambda [(body text/T) (grants text/T) (reason text/T)]
+      (match (run body grants)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (save "(let/* [(saved left) (_ (tick)) (left right)] (do (tick) saved))")]
+    (and
+      (result/is-ok (run save "tick"))
+      (result/is-ok (run "(let _ (lambda [] (return 3)) (do (tick) left))" "tick"))
+      (result/is-ok (run "(let copy (do (tick) left) (let next copy next))" "tick"))
+      (result/is-ok (run "(let result (let saved left (do (tick) saved)) result)" "tick"))
+      (denied save "" "root -> pick -> tick -> env.tick")
+      (denied "(let left right (do (tick) left))" "tick" "root -> read -> env.read")
+      (denied "(do (if (> (tick) 0) (return right) ()) left)" "tick" "root -> read -> env.read")
+      (denied "(let saved left (let _ (if (> (tick) 0) (return right) ()) saved))"
+        "tick" "root -> read -> env.read"))))
+
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [
     (code (text/format

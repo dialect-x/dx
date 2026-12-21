@@ -132,9 +132,13 @@ For a named producer returning a lambda directly, defer an ordinary inline callb
 The lambda can follow setup in `let` or `do` if no earlier return can bypass it.
 Check each target of an immutable alias or choice and count reads inside nested closures.
 Resolve a producer called through a chain of immutable bindings to the named function.
-If a wrapper's checked body returns a parameter directly, follow the argument supplied for that parameter.
+When a wrapper returns a parameter, follow the argument supplied for that parameter.
+Trace the final value back through `let` bindings and the last expression of a `do`.
+Match immutable copies by binder identity, including copies made inside an initializer.
+A return that could bypass this result prevents the proof.
+A return inside a nested lambda exits only that lambda.
 For a plain arrow without an effect bound, the supplied helper must establish the proof for the requested input.
-Match the binding by identity and its argument by slot so named arguments may appear in any order.
+Match each parameter to its argument by slot so named arguments may appear in any order.
 Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.
 

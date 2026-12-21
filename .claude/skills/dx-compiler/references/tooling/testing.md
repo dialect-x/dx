@@ -2,6 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
+When a dX test imports compiler modules, `DX_COMPILER` selects the command building the test.
+The test itself exercises the imported sources in that checkout.
+To compare checker revisions, run the same standalone input through both commands or load both [in-memory adapters](../../../../../docs/guide/embedding.md) and compare their replies.
+
 When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/heap.md#compiler-heap-sizing) with the same command and input before changing the checker.
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
