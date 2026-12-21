@@ -602,17 +602,38 @@
   (or (! (ref/is-null (get arg contract)))
     (and (or helper (signature/callable output)) (function/closure-input (get (get arg value) type)))))
 
-; Checks whether an ordinary closure parameter lies outside the helper's declared row.
 ; The helper must satisfy its bound for arbitrary arguments in this position.
+(fn/private omitted [(args (array/T signature/Type)) (slots (array/T i32/T)) (slot i32/T)] bool/T
+  (match (array/maybe-get args slot)
+    ((Some input)
+      (and (function/closure-input input) (! (signature/bounded input))
+        (! (array/any slots (lambda [index] (= index slot))))))
+    (_ false)))
+
+; Checks whether an ordinary closure parameter lies outside the helper's declared local row.
 (fn outside-row [(target body/Expr) (slot i32/T)] bool/T
   (match (get target type)
     ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array)}) :args}
-      (match (array/maybe-get args slot)
-        ((Some input)
-          (and (function/closure-input input) (! (signature/bounded input))
-            (! (array/any slots (lambda [index] (= index slot))))))
-        (_ false)))
+      (omitted args slots slot))
     (_ false)))
+
+; Checks whether a returned helper needs a separate proof for an omitted input.
+; A captured callback could receive the omitted argument itself.
+(fn outside-mixed-row [(target body/Expr) (slot i32/T)] bool/T
+  (match (get target type)
+    ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array _ :rest)}) :args}
+      (omitted args slots slot))
+    (_ false)))
+
+(fn/private unread-parameter [(bindings T) (params (array/T declaration/Parameter)) (slot i32/T)] bool/T
+  (match (array/maybe-get params slot)
+    ((Some {token token projection (None)}) (! (reads bindings token)))
+    (_ false)))
+
+; Indexes a directly returned lambda once, including aliases and nested captures.
+(fn unread-parameters [(params (array/T declaration/Parameter)) (value body/Expr)] (-> i32/T bool/T)
+  (let bindings (input-facts (helper-facts value))
+    (lambda [slot] (unread-parameter bindings params slot))))
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
 (fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
@@ -625,10 +646,7 @@
           (lambda [expr]
             (match (get expr op)
               ((:or (Function _ _) (Call _ _)) (apply named expr slot))
-              ((Lambda params _)
-                (match (array/maybe-get params slot)
-                  ((Some {token token projection (None)}) (! (reads bindings token)))
-                  (_ false)))
+              ((Lambda params _) (unread-parameter bindings params slot))
               (_ false)))
           (list/prepend target (list/empty))))))]
     (lambda [target slot]

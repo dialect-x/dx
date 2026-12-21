@@ -10784,6 +10784,61 @@
         ((Err {message message}) (text/contains message "root -> invoke -> indirect call"))
         (_ false)))))
 
+(test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) (fn invoke [(job Job)] i32/T (job)) "
+      "(fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "  (lambda [x y] (+ (seed) (x)))) "
+      "(fn pass [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
+      "  (lambda [x y] (let run (lambda [] (owner y)) (run)))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (make local) BODY))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (denied (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(let saved CB (let copy h (copy local saved)))"))
+      (result/is-ok (run "(let g (if flag h (make local)) (g local CB))"))
+      (denied "(h local (do (tick) CB))" "root -> tick -> env.tick")
+      (denied "(h CB local)" "root -> read -> env.read")
+      (denied "(apply (make read) local CB)" "root -> read -> env.read")
+      (denied "(let saved CB (do (h local saved) (saved)))" "root -> read -> env.read")
+      (denied "(let g (if flag h (pass invoke)) (g local CB))" "root -> read -> env.read"))))
+
+(test "setup before a mixed row lambda runs even when the fallback is unread"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [tick] "
+      "  (let n (tick) (lambda [x y] (do (seed) (+ n (x)))))) "
+      "(fn root [] i32/T :effects [tick] (let h (make local) (h local (lambda [] (read)))))"))]
+    (and
+      (result/is-ok (check code ""))
+      (match (check (text/replace code "[tick] (let h" "[] (let h") "")
+        ((Err {message message}) (text/contains message "root -> make -> tick -> env.tick"))
+        (_ false)))))
+
+(test "a captured nullary callback can receive an omitted argument through mutable state"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(global (mut cell) (Nullable Job) (ref/null Job)) "
+      "(fn stored [] i32/T (match (global/get cell) (null 3) ((non-null f) (f)))) "
+      "(fn make [(seed Job) (flag bool/T)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] BODY) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (make stored flag) (h local (lambda [] (read)))))"))
+    (store "(lambda [x y] (do (global/set cell (ref/nullable y)) (seed)))")
+    (denied (lambda [(body text/T)]
+      (match (check (text/replace code "BODY" body) "")
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (denied store)
+      (denied (text/format "(do (if flag (return " store ") ()) (lambda [x y] (x)))")))))
+
 (test "a returned helper selects producer fields and local result cases independently"
   (let/* [
     (code (text/format

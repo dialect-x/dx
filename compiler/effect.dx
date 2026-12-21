@@ -43,6 +43,7 @@
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse)) (mut shared (Nullable (-> i32/T InputUse)))
+  (mut unread-result (Nullable (-> i32/T bool/T)))
   (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
   (mut stored demand/Returned) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards Forwarding)])
@@ -3036,15 +3037,36 @@
 (fn/private direct-only [(view View) (slot i32/T)] bool/T
   (match (input-use view slot) ((DirectCalls) true) (_ false)))
 
+; A return during setup could bypass the final lambda.
+; Read each parameter by binder identity, including reads from nested closures.
+(fn/private result-inputs [(expr body/Expr)] (-> i32/T bool/T)
+  (let tail (body/result-tail expr)
+    (match (get tail op)
+      ((Lambda params value) :when (or (ref/same tail expr) (no-early-exit expr))
+        (demand/unread-parameters params value))
+      (_ (lambda [_] false)))))
+
 ; A read outside a copy or a call to another ignored slot prevents the proof.
 (fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] bool/T
   (match (get target op)
-    ; A function returning its checked parameter can omit the row in the result type.
-    ; Only the returned parameter determines which arguments may be called.
-    ((Call {op (Function item types)} args) :when (array/any args demand/row-argument)
-      (let actual (array/map types (lambda [type] (specialize bindings type)))
+    ((Call {op (Function item types)} args)
+      (let/* [
+        (relay (array/any args demand/row-argument))
+        (mixed (demand/outside-mixed-row target slot))
+        (_ (if (or relay mixed) () (return false)))
+        (actual (array/map types (lambda [type] (specialize bindings type))))]
         (match (apply (get (get scope factory) lookup) item actual)
-          ((Some {checked {body (Some (:as {op (Local _)} result))}}) (demand/outside-row result slot))
+          ((Some view)
+            (match (get (get view checked) body)
+              ; A returned checked parameter can omit the row in the result type.
+              ((Some (:as {op (Local _)} result)) (and relay (demand/outside-row result slot)))
+              ; A captured dependency can consume a callback outside the local rows.
+              ((Some expr) :when mixed
+                (match (get view unread-result)
+                  ((non-null check) (apply check slot))
+                  (_ (let check (result-inputs expr)
+                    (do (set view unread-result (ref/nullable check)) (check slot))))))
+              (_ false)))
           (_ false))))
     ((Function item types)
       (let actual (array/map types (lambda [type] (specialize bindings type)))
@@ -4730,7 +4752,7 @@
               (cache (if (and unused (! composed)) (map/create) inputs))]
               (new View forwards types checked output split (dispatcher checked output) composed
                 relay (wraps-getter checked) (variant _ None) (list/empty) cache (ref/null (-> i32/T InputUse))
-                (variant _ None) (list/empty) (variant _ Empty) (direct-throw original)))))
+                (ref/null (-> i32/T bool/T)) (variant _ None) (list/empty) (variant _ Empty) (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)

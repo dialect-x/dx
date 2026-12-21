@@ -127,8 +127,11 @@ A case selection in one scope never authorizes the same case in the other.
 When both scopes use slot zero, `dx type` marks a local binder inside the returned arrow.
 On an arrow with both kinds of dependencies it displays `(call 0)` for the producer’s first parameter and `(row 0)` for the helper’s first input.
 Write the producer’s parameter name in source.
-An inline callback outside a listed row can still require its own host imports when the helper also depends on a producer input.
-That input could receive the callback itself.
+An input outside the local rows can still reach a captured callback through an argument or shared mutable state.
+For a named producer returning a lambda directly, defer an ordinary inline callback outside the local rows if the lambda never reads that parameter.
+The lambda can follow setup in `let` or `do` if no earlier return can bypass it.
+Check each target of an immutable alias or choice and count reads inside nested closures.
+Keep checking the argument’s setup effects and any independent uses of the same callback.
 
 The helper must be the direct result, possibly through a type alias.
 Use the ordinary helper rules for data and callback positions, including result case selection.

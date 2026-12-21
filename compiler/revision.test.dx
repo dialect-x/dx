@@ -2243,6 +2243,18 @@
       (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
 
+(test "editing only a returned lambda invalidates the proof of an unread mixed row input"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn ignore [(job (-> i32/T))] i32/T 3) "
+      "(fn root [] i32/T :effects [] (let h (provider/make ignore) (h local (lambda [] (read)))))"))
+    (before (text/format
+      "(type/alias Job (-> i32/T)) "
+      "(fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
+      "  (lambda [x y] (owner x)))"))]
+    (proof-change gate "" before (text/replace before "owner x" "owner y") "root -> read -> env.read")))
+
 (test "an inline callback outside a checked row is rechecked when an imported relay changes"
   (let/* [
     (gate (text/format

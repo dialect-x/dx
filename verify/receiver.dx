@@ -350,7 +350,8 @@
       "(fn/private (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))] "
       (policy-type "A" right binder row) " :effects [] (lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
       (if (= route 2) "(fn/private (erase A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) h)\n" "")))
-    (call (text/format "(g " (argument x) " " (argument y) ")"))
+    (job (lambda [(read bool/T)] (if (= route 3) (text/format "(lambda [] (" (argument read) "))") (argument read))))
+    (call (text/format "(g " (job x) " " (job y) ")"))
     (render (lambda [(limit text/T)]
       (text/format prefix "(fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g "
         (if (= route 2) "(erase h)" "h") " "
@@ -364,7 +365,7 @@
       (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 192 combined-helper))
+(fn combined-helpers [] (array/T Case) (array/init 256 combined-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

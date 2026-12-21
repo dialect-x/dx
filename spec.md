@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Accept unused fallback callbacks on [returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers) that also capture a callback.
-Preserve setup effects and check every possible callee for reads of the omitted argument.
+Verify the overflow checks and copy offsets emitted for [text formatting](docs/spec/optimizer.md).
+Use the actual Wasm instructions and include examples that fail when either calculation changes.
 
 ## Bootstrap details
 
-The [command runner](.claude/skills/dx-compiler/references/tooling/commands.md) starts suite discovery after the input checks warm the compiler.
-Discovery runs beside the session and batch checks in an independent workspace when workers are available.
+A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can capture a callback and still leave an inline fallback unused.
+The checker verifies that every known returned lambda leaves the argument unread, including inside nested closures.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

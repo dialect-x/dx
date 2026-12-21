@@ -248,15 +248,17 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 192)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 76)
+      (= (array/length cases) 256)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 100)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))
           (twice (text/contains source "(+ (g "))
           (right (text/contains source "(do (seed) (y))"))
-          (x (text/contains source "(g read "))
-          (y (or (text/contains source "(g local read)") (text/contains source "(g read read)")))
+          (plain (text/replace (text/replace source "(lambda [] (read))" "read") "(lambda [] (local))" "local"))
+          (x (text/contains plain "(g read "))
+          (y (or (text/contains plain "(g local read)") (text/contains plain "(g read read)")))
           (selected (if right y x))
           (calls (if (text/contains source "(keep read)") (if twice 2 1) 0))
           (first (if selected 1 0))

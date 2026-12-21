@@ -199,3 +199,5 @@ A helper can also accept a fallback that its contract leaves outside the row.
 With `choose` typed as `(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])`, the call `(choose local (lambda [] (read)))` needs only the effects of `local`.
 Passing `(do (read) (lambda [] 0))` as the fallback still needs permission for `read` because setup runs before the call.
 The same callback passed as the first argument contributes its effects even if the helper ignores it.
+When a returned helper also depends on a captured callback, the checker can still defer a fallback that its lambda never reads.
+Passing the fallback to a captured callback keeps the fallback’s effects in the check.
