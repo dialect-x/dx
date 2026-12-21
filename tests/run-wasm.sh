@@ -61,8 +61,39 @@ case $mode in
       node --disable-warning=ExperimentalWarning tests/focused.mjs "${selection[@]}" "$@"
       exit 0
     fi
-    node tools/indent-dx.mjs "${selection[@]}" --check
-    DX_COMPILER="$compiler" tools/check-docs.sh ;;
+    # Build both checks together in the fresh test workspace.
+    if ! wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728 \
+        --dir pkg::. --dir std::std "$compiler" --std-preopen --entry check-source.dx --library build \
+        >"$work/check.wasm" 2>"$work/build-error"; then
+      # Report a malformed dependency before a failure in the checker itself.
+      node tools/indent-dx.mjs "${selection[@]}" --check
+      DX_COMPILER="$compiler" tools/check-docs.sh >/dev/null
+      cat "$work/build-error" >&2
+      exit 1
+    fi
+    checker=(wasmtime run -W gc=y,function-references=y,tail-call=y --dir)
+    status=0
+    "${checker[@]}" . "$work/check.wasm" || status=$?
+    case $status in
+      0)
+        mkdir -p "$work/sample/.claude" "$work/sample/_build"
+        printf '(do\n1)\n' >"$work/sample/.claude/Bad_Name.dx"
+        printf ']' >"$work/sample/_build/skip.dx"
+        printf ']' >"$work/sample/last.dx"
+        "${checker[@]}" "$work/sample::." "$work/check.wasm" >"$work/issues" 2>&1 || status=$?
+        [[ $status == 1 ]]
+        cmp - "$work/issues" <<'EXPECTED'
+.claude/Bad_Name.dx must use lowercase words separated by hyphens
+.claude/Bad_Name.dx
+last.dx:1:1: unexpected ']'
+EXPECTED
+        ;;
+      2)
+        # Preserve platform I/O diagnostics for unreadable files and directories.
+        node tools/indent-dx.mjs "${selection[@]}" --check
+        DX_COMPILER="$compiler" tools/check-docs.sh ;;
+      *) exit "$status" ;;
+    esac ;;
 esac
 compile_fixture_module() {
   local name=$1 source=$2

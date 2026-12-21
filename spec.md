@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run the repository formatting and documentation checks together in dX at the start of a full Wasm test run.
-Preserve diagnostic order and check the cost with an empty test cache.
+Use a known captured flag to recognize an unused inline callback on a returned helper.
+Check both flag values in the same caller and keep setup effects and unknown choices conservative.
 
 ## Bootstrap details
 
-The effect checker can follow [known flags and captured enum cases](docs/spec/reachability.md) when a function returns a callback.
-Unknown choices keep all possible calls and computing a flag still contributes its own effects.
+The full [Wasm test runner](tests/run-wasm.sh) builds one [dX command](pkg/check-source.dx) for formatting and documentation checks.
+A source problem still reports formatting before documentation.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

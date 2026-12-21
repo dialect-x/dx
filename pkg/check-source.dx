@@ -1,0 +1,69 @@
+; @module
+; Checks source formatting before the repository's public documentation.
+
+(import check-docs)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/formatter)
+(import std/iter)
+(import std/reader)
+(import std/text)
+
+(fn/private descend [(name text/T)] bool/T
+  (match name
+    (".claude" true)
+    ((:or "_build" "node_modules") false)
+    (_ (! (text/starts-with name ".")))))
+
+; The checkout name check ignores uppercase letters before a line break in the basename.
+(fn/private bad-name [(name text/T) (at i32/T)] bool/T
+  (if (= at 0) false
+    (match (text/code-unit-at name (- at 1))
+      ((:or 10 13 8232 8233) false)
+      ((:or (:range 65 90) 95) true)
+      (_ (bad-name name (- at 1))))))
+
+(fn/private issue [(out text/Builder) (message text/T)] unit/T
+  (do (text/append out message) (text/append out "\n")))
+
+(fn/private file [(out text/Builder) (path text/T)] unit/T
+  (match (cli/read-file-text path :follow false)
+    ((Err (InvalidUtf8 _))
+      (issue out (text/format path ": The encoded data was not valid for encoding utf-8")))
+    ((Err _) (cli/exit 2))
+    ((Ok source)
+      (match (formatter/try-format-file path source)
+        ((Ok formatted) (if (text/= formatted source) () (issue out path)))
+        ((Err error)
+          (issue out (reader/diagnostic path source (get error offset) (get error message))))))))
+
+; Matches the byte order of UTF-8 directory entries even when a name contains a surrogate pair.
+(fn/private walk [(out text/Builder) (path text/T)] unit/T
+  (match (cli/read-directory path)
+    ((Err _) (cli/exit 2))
+    ((Ok entries)
+      (let sorted (array/sorted-by entries (lambda [entry] (array/of-iter (iter/of-text (get entry name)))))
+        (array/for-each sorted (lambda [entry]
+          (let/* [
+            (name (get entry name))
+            (child (if (text/= path ".") name (text/format path "/" name)))]
+            (match (get entry kind)
+              ((Directory) :when (descend name) (walk out child))
+              ((File) :when (text/ends-with name ".dx")
+                (do
+                  (if (bad-name name (text/code-unit-length name))
+                    (issue out (text/format child " must use lowercase words separated by hyphens")) ())
+                  (file out child)))
+              ((File) :when (text/ends-with name ".md") (file out child))
+              (_ ())))))))))
+
+; Checks repository formatting before documentation and exits with status 1 for source problems.
+; Keeps diagnostics private until the walk finishes so status 2 can request host I/O diagnostics.
+(fn main [] unit/T
+  (let/* [
+    (out (text/builder))
+    (_ (walk out "."))
+    (issues (text/of-builder out))]
+    (if (text/= issues "") (check-docs/main)
+      (do (cli/eprint issues) (cli/exit 1)))))

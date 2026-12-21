@@ -41,6 +41,10 @@ This command reads the source directly and stops at an unbalanced form.
 It does not resolve imports, infer omitted types, expand inline namespaces or run code.
 Use `./dx check FILE` for language diagnostics and `tools/check-docs.sh` to check the repository's summaries and tags.
 
+The full [Wasm test run](../tests/run-wasm.sh) uses [check-source.dx](check-source.dx) to check formatting before checking public documentation.
+It reports formatting problems in directory order without writing to the source files.
+Use `./dx fmt --check FILE` for a single file.
+
 ## Reading one Markdown section
 
 The [section command](section.dx) reads UTF-8 Markdown from standard input.
