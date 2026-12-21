@@ -559,7 +559,7 @@ inspection_message() {
   printf '\n'
 }
 inspect_source() {
-  local label entry dir compiler status heap root workspace=
+  local label entry dir compiler status heap root workspace= script=
   local -a query=("$mode") source=() forms parts=()
   [[ ${1-} == --compiler && -n ${2-} && -f $2 ]] || return 0
   compiler=$2
@@ -582,7 +582,9 @@ inspect_source() {
   fi
   [[ ${2-} != --sexp && ${2-} != --with-definition ]] || return 0
   label=${1-}
-  if [[ $compiler != /* || $label == ../* || -n $workspace ]]; then
+  # The compiler checks the interpreter marker when it reads an extensionless entry.
+  if [[ $label != -* && ${label##*/} != *.* ]]; then script=1; fi
+  if [[ $compiler != /* || $label == ../* || -n $workspace$script ]]; then
     [[ -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/type.mjs && ! -L $repo/tools/standalone.mjs ]] &&
       type -P wasmtime >/dev/null && stream_arguments "$compiler" "$workspace" "$@" || return 0
   fi
@@ -600,7 +602,7 @@ inspect_source() {
       *.dx) ;;
       # Preserve the host diagnostic if the runtime is unavailable for a data query.
       *.json|*.csv) type -P wasmtime >/dev/null || return 0 ;;
-      *) return 0 ;;
+      *) [[ -n $script ]] || return 0 ;;
     esac
     inspection_file "$workspace" || return 0
     if [[ -n $local_seed ]]; then

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the dX command for direct inspections and checked edits of extensionless scripts.
-Preserve diagnostics, file identity and workspace access in the checkout and installed launcher.
+Follow a choice among returned helper parameters when every candidate ignores the same fallback.
+Check branches, guards and eager arguments independently and reject any unresolved callback.
 
 ## Bootstrap details
 
-The [change feed](app/README.md#relay-file-changes-to-local-workers) names the full worker queues blocking a publication.
-The [broadcast query](std/broadcast.dx) uses a subscription handle and leaves the queues unchanged.
+The [launcher](docs/spec/launcher.md) can inspect and check edits to extensionless scripts directly in dX.
+The compiler validates the script marker and keeps imports distinct from the script.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

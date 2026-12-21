@@ -15,6 +15,8 @@ The [distribution checks](../../tests/launcher.mjs) exercise single-source comma
 A one-shot check or [source inspection](inspection.md) can use a path starting with `../` from a physical working directory.
 The launcher removes only leading parent components and keeps the supplied file name for position diagnostics.
 A relative compiler path can use the same shortcut for inspections.
+An extensionless script can use the same direct inspections and checked edits as a `.dx` file.
+The [compiler](../../compiler/source.dx) checks for a leading `#!` in the saved file or staged revision and keeps the script distinct from a sibling module with the same stem.
 A logical working directory, an interior parent component or a linked source keeps the ordinary host resolution rules.
 The [inspection checks](../../tests/local-compiler.mjs) cover links whose parents differ from their lexical paths.
 

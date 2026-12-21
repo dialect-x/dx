@@ -993,8 +993,15 @@ async function checkDirectTypes() {
   // The compiler can inspect a file reached through a parent directory without Node.
   const sibling = join(work, 'lookup λ.dx')
   const name = '../lookup λ.dx'
+  const script = join(work, 'lookup λ')
+  const main = '(fn main [] unit/T ())'
   writeFileSync(sibling, '(fn answer [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(script, main, {flag: 'wx'})
   try {
+    assert.equal(invoke(['type', script, '1', '5'], {selected: '', status: 1}),
+      'expected a relative path to a .dx, .json or .csv file or script: lookup λ\n')
+    writeFileSync(script, '#!/usr/bin/env dx\n' + main)
+    assert.equal(invoke(['type', script, '2', '5'], {selected: ''}), '(-> unit/T)\n')
     assert.equal(invoke(['definition', name, '1', '5'], {selected: ''}), sibling + ':1:5\n')
     assert.equal(invoke(['type', '--compiler', '../trusted compiler.wasm', '--workspace', '..', name, '1', '5'],
       {selected: 'invalid'}), '(-> i32/T)\n')
@@ -1004,6 +1011,7 @@ async function checkDirectTypes() {
     assert.equal(invoke(['type', name, '1', '5'], {status: 1}), sibling + ":1:18: unbound name 'a\0b'\n")
   } finally {
     rmSync(sibling)
+    rmSync(script)
   }
 
   const args = ['eval', '--type']
@@ -2348,6 +2356,22 @@ function checkTypedPatch() {
   assert.equal(apply(['--write']), rows)
   assert.equal(readFileSync(path, 'utf8'), edited)
   rmSync(path)
+
+  // Keep an extensionless script distinct from its same-named import during inspection and editing.
+  const script = 'checked-dep'
+  const file = join(app, script)
+  const header = '#!/usr/bin/env dx\r\n'
+  write(script, header + input)
+  chmodSync(file, 0o751)
+  assert.equal(invoke(['definition', script, '3', '22'], {selected: ''}), dep + ':1:5\n')
+  const change = ['select', '--check', '--write']
+  assert.equal(invoke([...change, invalid, script], {selected: '', status: 2}),
+    file + ':3:22: function result expects bool/T, got i32/T\n')
+  assert.equal(readFileSync(file, 'utf8'), header + input)
+  assert.equal(invoke([...change, query, script], {selected: ''}), script + ':3:5: answer => changed\n')
+  assert.equal(readFileSync(file, 'utf8'), header + edited)
+  assert.equal(lstatSync(file).mode & 0o777, 0o751)
+  rmSync(file)
   rmSync(dep)
 
   // Resolve a sibling library against the same root for navigation and checked writes.

@@ -370,7 +370,7 @@ select_edit() {
   done
   [[ $# == 2 && $1 != --* && $2 != -* ]] || return 0
   if [[ -n $action ]]; then
-    [[ $2 == *.dx && -d $repo/std && ! -L $repo/std ]] || return 0
+    [[ ( $2 == *.dx || ${2##*/} != *.* ) && -d $repo/std && ! -L $repo/std ]] || return 0
     if [[ -n $source ]]; then
       [[ -z $detail$write ]] || return 0
       action=source
