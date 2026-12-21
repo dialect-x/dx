@@ -11,9 +11,18 @@ The [worker tests](../../tests/bootstrap-worker.test.mjs) check that a failed ch
 Both `dx test --list -` and `dx test --list --stdin-file FILE.dx` can send stdin to the [dX compiler](../../compiler/lookup.dx) and print matching names and positions without starting Node.
 A named listing keeps the caller’s file spelling and resolves import paths and diagnostics from the entry’s directory.
 The [suite checker](../../compiler/suite.dx) checks every test before applying the same substring filter it uses for emission.
-Listing skips build-time execution and leaves the saved test cache untouched.
+Listing from stdin skips build-time execution and leaves the saved test cache untouched.
 A loose import needs the usual workspace grant.
 The [launcher tests](../../tests/launcher.mjs) cover malformed UTF-8, unreadable input and errors in excluded tests.
+
+On Linux a saved `./dx test --list [--filter TEXT] FILE.dx` can use the default dX command directly after an edit to a loose file.
+The [launcher](../../dx) considers this path when the entry is newer than the suite cache directory or the directory is absent.
+It leaves potential cache hits, documentation examples, libraries, explicit compilers and multi-file requests to the test runner.
+Timestamps alone cannot validate a cached result.
+The checker keeps the saved entry's namespace and checks its declarations even if there are no tests.
+The compiler returns the requested display names and a complete v4 listing for the same source snapshot.
+Before publishing, the launcher checks the source bytes again and skips publication if it sees that another writer has replaced the record.
+A failed check leaves the previous artifact available.
 
 The [test runner](../../tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
 Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up listing tests after editing a saved dX file.
-Use the dX compiler to check the entry and preserve the runner's cache records and diagnostics.
+Reject malformed UTF-16 in path patterns before matching.
+Make malformed paths fail to match consistently for component and recursive wildcards.
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md) can come from an explicit return in a condition, match guard or initializer.
-The checker follows each possible result and still counts the effects of setup.
+On Linux the [test launcher](docs/spec/tests.md) can list an edited dX file with the standalone compiler.
+It checks every test before filtering and preserves the runner's saved listing format.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

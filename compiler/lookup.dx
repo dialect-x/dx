@@ -201,14 +201,19 @@
 (fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
   (input-report (source-files graph files)))
 
-(fn/private input-report [(unique (array/T InputFile))] (result/T text/T text/T)
+(fn/private input-report [(unique (array/T InputFile)) (locate (option/T (-> text/T text/T)) :optional)]
+  (result/T text/T text/T)
   (let/* [
     (rows (try/result (array/try-map unique (lambda [(file InputFile)] (result/T text/T text/T)
       (let digest (match (get file content)
         ((None) "null")
         ((Some data) (json/quote (try/result (source/digest data)))))
-        (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
-    (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+        (variant _ Ok (match locate
+          ((Some resolve) (text/format (json/quote (resolve (get file path))) ":" digest))
+          ((None) (text/format "[" (json/quote (get file path)) "," digest "]")))))))))]
+    (variant _ Ok (match locate
+      ((Some _) (text/format "{" (text/join rows ",") "}"))
+      ((None) (text/format "[" (text/join rows ",") "]"))))))
 
 (fn/private test-module [(bytes byte-array/T) (files (array/T InputFile))] (result/T byte-array/T text/T)
   (let inputs (try/result (utf8/encode (try/result (input-report files)))
@@ -301,6 +306,9 @@
         (if (and (text/starts-with base "/") (! (text/starts-with answer ".")))
           (path/join base answer) (path/resolve base answer))))))
 
+; A saved test listing carries a checked entry and its complete dependency table.
+(struct/private Listing [(compiler text/T) (heap text/T) (locate (-> text/T text/T))])
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
@@ -310,7 +318,8 @@
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
   (raw-rename bool/T :default false)
-  (test-filter text/T :default "")]
+  (test-filter text/T :default "")
+  (saved (option/T Listing) :optional)]
   (result/T Output text/T)
   (let/* [
     (all (match query ((:or (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Session) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (FetchPlan) (CheckLock)) true) (_ false)))
@@ -385,6 +394,9 @@
       (_ ())))
     (files ((vector/create InputFile)))
     (overlay (match query
+      ; A saved snapshot keeps its owner and checks declarations even without any test forms.
+      ((TestList) :when (option/is-some saved)
+        (variant option/T Some (try/result (stream-source request))))
       ((CheckSource)
         (match (get request entry)
           ((None) (raise "check-source requires --entry"))
@@ -457,9 +469,17 @@
             (_ (array/map functions describe)))))))
       ((TestList)
         (let tests (try/result (suite/list input index) :map-error signature/format-error)
-          (variant _ Ok (variant _ Lines (match (get request test-label)
-            ((Some label) (suite/display tests label test-filter))
-            (_ (array/literal text/T
+          (variant _ Ok (match (get request test-label)
+            ((Some label)
+              (let lines (suite/display tests label test-filter)
+                (match saved
+                  ((None) (variant _ Lines lines))
+                  ((Some record)
+                    (let inputs (try/result (input-report (source-files original files) :locate (get record locate)))
+                      (variant _ WithProof
+                        (encoded (if (= 0 (array/length lines)) "" (text/format (text/join lines "\n") "\n")))
+                        (text/format "DXTEST4 " (base64/encode (suite/record tests (get record compiler) (get record heap) inputs)))))))))
+            (_ (variant _ Lines (array/literal text/T
               (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
       ((Tests)
         (let/* [
@@ -962,21 +982,36 @@
       (_ ()))
     reply))
 
+(fn/private no-tests [(filter text/T)] text/T
+  (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
     ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
       (batch entry owner query (array/literal text/T) :test-filter filter))
+    ; Keep displayed text on stdout so host warnings cannot enter the user's listing.
+    ; Exit 3 tells the launcher to forward the text as an error.
+    ((:array "--record" root standard label filter compiler heap)
+      :when (and (get entry separate) (option/is-some (get entry entry)) (! (get entry block))
+        (! (get entry library)) (match query ((TestList) true) (_ false)))
+      (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
+        :test-filter filter :saved (new Listing compiler heap (locations root standard false)))
+        (match reply
+          ((Err message)
+            (match (session-request/test-error label message)
+              ((Some error) (do (cli/println error) (cli/exit 3) reply))
+              (_ reply)))
+          ((Ok (WithProof bytes record)) :when (= 0 (byte-array/length bytes))
+            (do (cli/eprintln record) (cli/println (no-tests filter)) (cli/exit 3) reply))
+          (_ reply))))
     ; Only diagnostics use the resolved entry path.
     ; Successful listings keep the caller's spelling, including a leading ./ or a subdirectory.
     ((:array "--display" root standard label filter) :when (match query ((TestList) true) (_ false))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T) :test-filter filter)
         (do
           (match reply
-            ((Ok (Lines (:array)))
-              (do
-                (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
-                (cli/exit 3)))
+            ((Ok (Lines (:array))) (do (cli/eprintln (no-tests filter)) (cli/exit 3)))
             (_ ()))
           (show-diagnostic entry (locations root standard (option/is-none (get entry entry))) reply))))
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))

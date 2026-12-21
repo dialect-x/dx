@@ -58,6 +58,16 @@
       (array/all (array/literal _ "" "note: data.dx:1:2: bad" "a.dx:1:2: note\uFEFF" "a.dx:1:2: bad\r\n")
         (lambda [line] (match (inspect line) ((None) true) (_ false)))))))
 
+(test "saved listing failures keep the request label even when the compiler names its local file"
+  (let explain session-request/test-error
+    (and
+      (match (explain "a.dx" "a.dx:1:2: bad") ((Some "a.dx:1:2: bad") true) (_ false))
+      (match (explain "./a.dx" "a.dx:1:2: bad") ((Some "./a.dx: a.dx:1:2: bad") true) (_ false))
+      (match (explain "/my project/a.dx" "b.dx:1:2: bad")
+        ((Some "/my project/a.dx: b.dx:1:2: bad") true) (_ false))
+      (match (explain "./a.dx" "<stdin>: invalid UTF-8") ((Some "./a.dx: invalid UTF-8") true) (_ false))
+      (match (explain "a.dx" "a.dx:1:2: bad\uFEFF") ((None) true) (_ false)))))
+
 (test "one-shot inspections share decimal positions but keep each argument intact"
   (let check session-request/valid-inspection
     (and

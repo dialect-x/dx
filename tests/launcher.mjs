@@ -2,7 +2,7 @@ import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
 import {PassThrough, Readable} from 'node:stream'
-import {compileStandalone} from '../tools/standalone.mjs'
+import {compileStandalone, compilerHeaps, projectHeap} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
@@ -2830,6 +2830,50 @@ function checkTestListings() {
   }
 }
 
+// A saved miss publishes the runner's complete listing even for a single matching name.
+function checkSavedListings() {
+  if (compilerHeaps(process.availableMemory()).checker !== projectHeap) return
+  withScriptCache((blockNode, cache) => {
+    const tools = ['base64', 'grep', 'mkdir', 'mv']
+    const file = './.saved list.test.dx'
+    const path = join(app, file)
+    const list = ['test', '--list', '--filter', 'sum', file]
+    const source = '(test "sum" true)\n(test "hidden" true)'
+    const edit = text => {
+      writeFileSync(path, text)
+      const later = new Date(Date.now() + 60000)
+      utimesSync(path, later, later)
+    }
+    try {
+      for (const tool of tools) linkTool(tool)
+      write(file, source)
+      const expected = invoke(list)
+      const directory = join(cache, 'dx-tests-v4')
+      const record = join(directory, readdirSync(directory)[0])
+      const listing = readFileSync(record)
+      edit('(test "old" true)')
+      invoke(['test', file])
+      const complete = readFileSync(record)
+      blockNode()
+      // A newer timestamp alone must leave the saved module available for execution.
+      assert.equal(invoke(list, {selected: '', status: 91}), 'node fallback\n')
+      assert.deepEqual(readFileSync(record), complete)
+      edit(source)
+      assert.equal(invoke(list, {selected: ''}), expected)
+      assert.deepEqual(readFileSync(record), listing)
+      edit(source.replace('hidden" true', 'hidden" 0'))
+      assert.equal(invoke(list, {selected: '', status: 1}),
+        file + ': .saved list.test.dx:2:16: test expects bool/T, got i32/T\n')
+      edit('(fn value [] i32/T true)')
+      assert.match(invoke(list, {selected: '', status: 1}), /function result expects i32\/T, got bool\/T/)
+      assert.deepEqual(readFileSync(record), listing)
+    } finally {
+      rmSync(path, {force: true})
+      for (const tool of tools) rmSync(join(bin, tool), {force: true})
+    }
+  })
+}
+
 // A write-only descriptor must report a read error even if the backing file is readable.
 function checkTestDescriptor() {
   const path = join(work, 'write only')
@@ -2859,6 +2903,7 @@ async function checkDirect() {
   }
   symlinkSync(process.execPath, join(bin, 'node'))
   checkTestDescriptor()
+  checkSavedListings()
   if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
   checkChangedBatch()

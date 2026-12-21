@@ -13,6 +13,7 @@
 (import std/json)
 (import std/line-index)
 (import std/result)
+(import std/sha256)
 (import std/text)
 (import std/utf8)
 
@@ -43,15 +44,31 @@
     (do (try/result (checked index (try/result (program/check input index)) tests))
       (variant _ Ok tests))))
 
-; Lists export names and source locations in test declaration order.
-(fn listing [(tests (array/T test-case/T))] text/T
-  (let rows (array/map tests (lambda [test]
+; The compiler protocol names exports while the saved test cache names labels and table indices.
+(fn/private location-table [(tests (array/T test-case/T)) (saved bool/T)] text/T
+  (let rows (array/map-indexed tests (lambda [i test]
     (let/* [
       (body (get test body))
       (point (position test))]
-      (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end)
-        "," (get point line) "," (get point column) "]"))))
+      (if saved
+        (text/format "[" (json/quote (get test label)) "," i "," (get point line) "," (get point column)
+          "," (get body start) "," (get body end) "]")
+        (text/format "[" (json/quote (get test name)) "," (get body start) "," (get body end)
+          "," (get point line) "," (get point column) "]")))))
     (text/format "[" (text/join rows ",") "]")))
+
+; Lists export names and source locations in test declaration order.
+(fn listing [(tests (array/T test-case/T))] text/T (location-table tests false))
+
+; Encodes the complete location table of a saved listing for the test runner's v4 cache.
+(fn record [(tests (array/T test-case/T)) (compiler text/T) (heap text/T) (inputs text/T)] byte-array/T
+  (let/* [
+    (header (text/format "{\"compiler\":" (json/quote compiler) ",\"heap\":" (json/quote heap)
+      ",\"inputs\":" inputs ",\"tests\":" (location-table tests true) "}\n"))
+    (data (match (utf8/encode header) ((Ok bytes) bytes) (_ (trap))))]
+    (match (byte-array/concat (array/literal byte-array/T (sha256/digest data) data))
+      ((Some bytes) bytes)
+      (_ (trap)))))
 
 (fn/private matching [(tests (array/T test-case/T)) (filter text/T)] (array/T test-case/T)
   (if (text/= filter "") tests

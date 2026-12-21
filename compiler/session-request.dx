@@ -55,6 +55,14 @@
       (or (module/data-path name)
         (and (text/ends-with name ".dx") (! (text/contains name "\r")) (! (text/contains name "\n")))))))
 
+; Reports the caller's spelling for a saved test like the project runner does.
+; Leave trailing host whitespace to the runner's process diagnostic.
+(fn test-error [(label text/T) (message text/T)] (option/T text/T)
+  (let size (text/code-unit-length message)
+    (if (or (= size 0) (separator (text/code-unit-at message (- size 1)))) (variant _ None)
+      (variant _ Some (if (text/= message "<stdin>: invalid UTF-8") (text/format label ": invalid UTF-8")
+        (if (text/contains message label) message (text/format label ": " message)))))))
+
 ; Resolves a leading source position without touching quoted paths in the diagnostic.
 ; Leaves ambiguous labels and trailing host whitespace to the existing error renderer.
 (fn inspection-error [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] (option/T text/T)
