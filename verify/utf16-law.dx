@@ -1,0 +1,139 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+; A step either returns an unpaired index or consumes one scalar.
+(struct/private Masks [(first i32/T) (high i32/T) (low i32/T) (second i32/T) (trail i32/T)])
+
+(fn/private word [(n i32/T)] text/T
+  (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
+
+; Relates one emitted iteration to the scalar boundaries at an arbitrary valid prefix.
+(fn/private query [(m Masks)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort W () (_ BitVec 32))\n"
+    "(declare-const a (_ BitVec 16))\n(declare-const b (_ BitVec 16))\n"
+    "(declare-const i W)\n(declare-const n W)\n(declare-const pairs W)\n"
+    "(define-fun zero () W #x00000000)\n(define-fun one () W #x00000001)\n"
+    "(define-fun valid ((at W) (p W)) Bool (and (bvule at n) (bvule p (bvlshr at one))))\n"
+    "(assert (and (bvsge n zero) (valid i pairs)))\n"
+    "(define-fun after () W (bvadd i one))\n"
+    "(define-fun first () W (bvand ((_ zero_extend 16) a) " (word (get m first)) "))\n"
+    "(define-fun second () W (bvand ((_ zero_extend 16) b) " (word (get m second)) "))\n"
+    "(define-fun lead () Bool (= first " (word (get m high)) "))\n"
+    "(define-fun peek () Bool (and lead (distinct after n)))\n"
+    "(define-fun two () Bool (and peek (= second " (word (get m trail)) ")))\n"
+    "(define-fun error () Bool (ite lead (not two) (= first " (word (get m low)) ")))\n"
+    "(define-fun next () W (ite two (bvadd i #x00000002) after))\n"
+    "(define-fun total () W (ite two (bvadd pairs one) pairs))\n"
+    "(define-fun success () W (bvsub #xffffffff pairs))\n"
+    "(define-fun pair () Bool (and (bvult after n) (bvuge a #xd800) (bvule a #xdbff)"
+    " (bvuge b #xdc00) (bvule b #xdfff)))\n"
+    "(define-fun unpaired () Bool (and (bvuge a #xd800) (bvule a #xdfff) (not pair)))\n"
+    "(assert (ite (= i n)\n"
+    "  (or (bvsge success zero) (distinct (bvnot success) pairs))\n"
+    "  (or (bvuge i n) (and peek (bvuge after n))\n"
+    "      (xor error unpaired) (and error (bvslt i zero))\n"
+    "      (and (not error)\n"
+    "        (or (xor two pair) (bvule next i) (not (valid next total))\n"
+    "            (distinct (bvsub next total) (bvadd (bvsub i pairs) one)))))))\n"
+    "(check-sat)"))
+
+(type/alias/private Code (list/T wasm/Instruction))
+
+; Every called function takes the same packed array followed by zero or three counters.
+(fn/private body [(m fixture/Module) (index i32/T) (words i32/T)] (option/T (array/T wasm/Instruction))
+  (let/* [
+    (f (try/option (array/maybe-get (get m functions) index)))
+    (signature (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
+    (match signature
+      ({parameters (Link (Reference {nullable false heap (TypeIndex 0)}) rest)
+        results (Link (Numeric (I32)) (Empty))}
+        :when (and (= (list/length rest) words)
+          (list/all rest (lambda [ty] (match ty ((Numeric (I32)) true) (_ false))))
+          (i32/less-unsigned (get (get f body) length) 256))
+        (let code (try/option (option/of-result (wasm/body-instructions (get m source) (get f body))))
+          (variant _ Some (array/of-list code))))
+      (_ (variant _ None)))))
+
+; The paired case increments both counters and branches to the outer loop.
+(fn/private pair-step [(arm Code)] bool/T
+  (match (array/of-list arm)
+    ((:array (LocalGet 1) (I32Const 2) (I32Add)
+      (LocalGet 3) (I32Const 1) (I32Add) (LocalSet 3) (LocalSet 1) (Br 4)) true)
+    (_ false)))
+
+(fn/private trailing-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 0) (LocalGet 1) (I32Const 1) (I32Add) (ArrayGetU 0)
+      (I32Const mask) (I32And) (I32Const trail) (I32Eq)
+      (If _ (Value (Numeric (I32))) paired (Some (Link (LocalGet 1) (Empty)))))
+      :when (pair-step paired)
+      (variant _ Some (query (new Masks first high low mask trail))))
+    (_ (variant _ None))))
+
+; Only a high surrogate with a following unit may reach the second read.
+(fn/private leading-unit [(code Code) (first i32/T) (high i32/T) (low i32/T)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 1) (I32Const 1) (I32Add) (LocalGet 2) (I32Eq)
+      (If _ (Value (Numeric (I32))) (Link (LocalGet 1) (Empty)) (Some peek))
+      (Return))
+      (trailing-unit peek first high low))
+    (_ (variant _ None))))
+
+(fn/private step [(code Code)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU 0)
+      (I32Const mask) (I32And) (LocalTee 4) (I32Const high) (I32Eq)
+      (If _ (Empty) lead (None))
+      (LocalGet 4) (I32Const low) (I32Eq)
+      (If _ (Empty) (Link (LocalGet 1) (Link (Return) (Empty))) (None))
+      (LocalGet 1) (I32Const 1) (I32Add) (LocalSet 1) (Br 1))
+      (leading-unit lead mask high low))
+    (_ (variant _ None))))
+
+(fn/private scan [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index 3))
+    ((:array (Loop _ (Value (Numeric (I32))) loop-body) (End))
+      (match (array/of-list loop-body)
+        ((:array (LocalGet 1) (LocalGet 2) (I32Eq)
+          (If _ (Value (Numeric (I32))) finish (Some read)))
+          (match (array/of-list finish)
+            ((:array (I32Const -1) (LocalGet 3) (I32Sub)) (step read))
+            (_ (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; The predicate starts with an empty prefix and accepts only negative results.
+(fn/private predicate [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index 0))
+    ((:array (LocalGet 0) (RefCast {nullable false heap (TypeIndex 0)})
+      (I32Const 0) (LocalGet 0) (ArrayLen) (I32Const 0)
+      (Call _ target) (I32Const 0) (I32LtS) (End))
+      (scan m target))
+    (_ (variant _ None))))
+
+; Produces a counterexample query for the emitted UTF-16 predicate in a validated module.
+; Rejects unsupported layouts and instruction sequences.
+(fn counterexample [(source byte-array/T)] (option/T text/T)
+  (let m (try/option (fixture/read source))
+    (match (try/option (array/maybe-get (get (get m types) types) 0))
+      ({composite (Array {storage (I16)})}
+        (match (try/option (body m (get m entry) 0))
+          ((:array (LocalGet 0) (ReturnCall _ target) (End)) (predicate m target))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+; Prints the SMT query for a validated UTF-16 predicate module.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok source)
+      (match (counterexample source)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported UTF-16 predicate") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read UTF-16 predicate") (cli/exit 1)))))

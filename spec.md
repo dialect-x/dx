@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check that the emitted UTF-16 validity loop reads within the input and consumes one complete scalar per successful iteration.
-Compare the compiled decisions with the surrogate ranges and replay a counterexample from a changed module.
+Let the default Linux WAT build save a verified binary for later requests when only the host has a record.
+Keep explicit compiler selection, source diagnostics and one printer invocation per request.
 
 ## Bootstrap details
 
-Linux [WAT builds](docs/spec/launcher.md#loose-scripts) can print a verified command or module directly.
-The launcher stages the text privately so a printer failure leaves the destination intact.
+The [compiled UTF-16 check](verify/utf16-law.md) compares the validity loop with the surrogate ranges.
+It checks safe reads and progress and replays counterexamples in the original and changed modules.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

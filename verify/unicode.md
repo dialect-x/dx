@@ -6,6 +6,7 @@ Run `./dx test verify/utf16.test.dx` to check [UTF-16 validity, counts and error
 The test checks all 65,536 units alone, after a high surrogate and before a low surrogate.
 It also checks every sequence of up to five slots drawn from the six units at and around the surrogate boundaries.
 These finite checks cover 9,331 boundary sequences, including the empty input.
+The [compiled scan proof](utf16-law.md) checks a loop step for an arbitrary valid prefix.
 
 Run `tools/unicode.sh` to download the pinned [Unicode 17.0.0 data](https://www.unicode.org/Public/17.0.0/ucd/) and check the generated tables byte for byte.
 Pass a directory of local inputs to skip the download.

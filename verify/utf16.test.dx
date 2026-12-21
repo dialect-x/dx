@@ -6,6 +6,10 @@
 (import std/u16-array :as units)
 (import std/utf16)
 
+; Validates a packed input in the standalone proof module.
+(fn check [(value text/T)] bool/T
+  (utf16/is-well-formed value))
+
 ; The top six bits classify a high surrogate as 54 and a low surrogate as 55.
 (fn/private unit-kind [(data units/T) (i i32/T)] i32/T
   (if (i32/less-unsigned i (units/length data)) (i32/>>> (units/get data i) 10) -1))
@@ -24,7 +28,7 @@
 (fn/private agrees [(data units/T)] bool/T
   (let answer (expected data 0 0)
     (and
-      (bool/= (result/is-ok answer) (utf16/is-well-formed (ref/cast text/T data)))
+      (bool/= (result/is-ok answer) (check (ref/cast text/T data)))
       (equal/same answer (utf16/scalar-count data)))))
 
 (test "every UTF-16 code unit agrees with neighbor checks alone and on either side of a pair"
