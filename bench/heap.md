@@ -31,7 +31,10 @@ Test listings, execution and the reader use 32 MiB when the system reports less 
 The bootstrap heap starts at 512 MiB.
 On Linux it starts at 1.5 GiB when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 Any visible `memory.high` or `memory.max` limit or an unreadable controller keeps the smaller setting.
-Compiling or listing this checkout’s compiler suites uses the bootstrap heap, capped at 512 MiB when the runner has less than 1 GiB per requested worker.
+Compiling or listing this checkout’s saved compiler suites uses the bootstrap heap, capped at 512 MiB when the runner has less than 1 GiB per requested worker.
+The test runner uses the same bootstrap heap for `dx test --stdin-file compiler/NAME.test.dx` when at least 1 GiB is available per requested worker.
+Below that threshold the runner keeps the ordinary 32 MiB worker setting for unsaved tests.
+The direct Linux launcher for unsaved listings follows the inspection thresholds and keeps 128 MiB if memory is low or cgroup limits are present or unknown.
 Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
 On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
 This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.

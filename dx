@@ -440,8 +440,12 @@ fi
 large_inspection() {
   local LC_ALL=C prefix group file limit name value unit
   local proc=/proc cgroups=/sys/fs/cgroup
-  [[ $OSTYPE == linux* && -r $1 ]] || return 1
-  if [[ ! ${1%/*} -ef $repo/compiler ]]; then
+  [[ $OSTYPE == linux* ]] || return 1
+  if [[ ${2-} == --test-block ]]; then
+    # A source override names its suite without reading any saved file.
+    [[ $1 == *.test.dx && ${1%/*} -ef $repo/compiler ]] || return 1
+  elif [[ ! -r $1 ]]; then return 1
+  elif [[ ! ${1%/*} -ef $repo/compiler ]]; then
     IFS= read -r -n 32768 -d '' prefix < "$1" && (( ${#prefix} == 32768 )) || return 1
   fi
   IFS= read -r group < "$proc/self/cgroup" || return 1
@@ -532,7 +536,7 @@ inspection_file() {
   elif [[ $dir -ef $repo/std ]]; then
     source=(--entry "std/${entry##*/}")
   fi
-  if [[ ${2-} != --test-block ]] && large_inspection "$entry" 2>/dev/null; then
+  if large_inspection "$entry" "${2-}" 2>/dev/null; then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }

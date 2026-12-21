@@ -286,6 +286,16 @@ function checkExplicit() {
       assert.equal(result.status, 0, result.stderr)
       assert.match(result.stdout, /i32\/T/)
     }
+    // Select the bundled command so named listings reach the direct launcher.
+    const bootstrap = join(root, 'tools/bootstrap.mjs')
+    renameSync(bootstrap, bootstrap + '.off')
+    symlinkSync(resolve(seed), local)
+    function listing(mib, file = join(root, 'compiler/missing.test.dx')) {
+      const result = execFileSync(probe, ['test', '--list', '--stdin-file', file], {
+        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20)}, input: '(test "listed" true)', encoding: 'utf8',
+      })
+      assert.equal(result, file + ':1:16 listed\n')
+    }
     const available = 32 * 2 ** 30
     function heaps(bootstrap, checker, bytes = available) {
       assert.deepEqual(compilerHeaps(bytes, proc, groups), {
@@ -295,6 +305,7 @@ function checkExplicit() {
     }
     inspect(128)
     inspect(128, compilerFile)
+    listing(128)
     heaps(512, 64)
     mkdirSync(join(proc, 'self'), {recursive: true})
     mkdirSync(join(groups, 'parent', 'child'), {recursive: true})
@@ -304,14 +315,19 @@ function checkExplicit() {
     }
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048575 kB\n', {flag: 'wx'})
     inspect(128)
+    listing(128)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 1048576 kB\n')
     inspect(256)
     inspect(512, compilerFile)
+    listing(512)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554431 kB\n')
     inspect(512, compilerFile)
     heaps(512, 64, available - 1)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554432 kB\n')
     inspect(1536, compilerFile)
+    listing(1536)
+    listing(128, compilerFile)
+    listing(128, join(app, 'missing.test.dx'))
     inspect(256)
     heaps(1536, 128)
     writeFileSync(entry, full.slice(0, -1) + 'x')
@@ -325,7 +341,10 @@ function checkExplicit() {
     writeFileSync(join(groups, 'memory.high'), 'max\n', {flag: 'wx'})
     writeFileSync(join(groups, 'memory.max'), '536870912\n', {flag: 'wx'})
     inspect(128)
+    listing(128)
     heaps(512, 64)
+    rmSync(local)
+    renameSync(bootstrap + '.off', bootstrap)
   }
   check(2, /Missing lib\/dx\.wasm.*node tools\/seed\.mjs/)
   check(0, /^$/, {DX_COMPILER: resolve(seed), EXPECTED_HEAP: String(128 * 2 ** 20)})
@@ -772,6 +791,19 @@ function checkExplicit() {
     const serial = readFileSync(log, 'utf8').trim().split('\n')
     assert.equal(serial.length, 2)
     for (const call of serial) assert.match(call, / test-list$/)
+
+    // An unsaved suite in a linked compiler directory can use the bootstrap heap before the file exists.
+    const pending = relative(app, join(linked, 'pending.test.dx'))
+    const excess = available / 2 ** 30 + 1
+    for (const [file, jobs, mib] of [[pending, 1, bootstrapMiB], [pending, excess, 32], ['one.test.dx', 1, 128]]) {
+      const args = ['test', '--compiler', resolve(seed), '--jobs', String(jobs), '--stdin-file', file]
+      const options = {
+        cwd: app, input: '(test "unsaved" true)', encoding: 'utf8',
+        env: {...env, EXPECTED_HEAP: String(mib * 2 ** 20), NODE_OPTIONS: '--import=' + budget},
+      }
+      assert.match(execFileSync(dx, args, options), /unsaved\n1 passed/)
+      assert.equal(execFileSync(dx, [...args, '--list'], options), file + ':1:17 unsaved\n')
+    }
 
     // A cold documentation test builds the catalog and its example with the same engine configuration.
     copyForEdits(join(repo, 'pkg'), join(root, 'pkg'))

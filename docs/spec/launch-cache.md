@@ -37,7 +37,10 @@ Compiler test suites and bootstrap entries use the bootstrap heap.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
 On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
 The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of this threshold.
-Compiler test workers keep 512 MiB when the runner has less than 1 GiB per requested worker.
+For `--stdin-file FILE.test.dx` the test runner checks the resolved parent directory to identify a compiler suite, even before the file exists.
+It uses the bootstrap heap for these suites when at least 1 GiB is available per requested worker.
+Below 1 GiB per requested worker, saved compiler tests use 512 MiB and unsaved tests keep the ordinary 32 MiB setting.
+The direct Linux launcher keeps its 128 MiB listing heap if memory is below 1 GiB or it cannot confirm unlimited cgroups.
 See [compiler heap sizing](../../bench/heap.md#compiler-heap-sizing) for the benchmark settings.
 
 The [command, module and test caches](../../tools/artifact.mjs) store raw Wasm after a JSON metadata line.

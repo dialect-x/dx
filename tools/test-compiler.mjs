@@ -6,7 +6,7 @@ import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
 import {
   compileStandalone, compilerArgs, compilerFeatures, compilerFrames, compilerSuite, definitionPath, entryPath,
-  sourceDiagnostic, sourceLayout, standard, testHeap, withSourceLayout,
+  sourceDiagnostic, sourceLayout, standard, testHeap, withSourceLayout, workerHeap,
 } from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
 import {readFile} from './check-source.mjs'
@@ -80,10 +80,12 @@ function testRanges(rows, source) {
 /** Compiles one unsaved suite without reading or populating the saved suite cache. */
 export function compileTestSource(file, source, list, standalone, filter = '') {
   return withSourceLayout(file, standalone.workspace, layout => {
-    // A named entry uses the same source override as a documentation example.
+    // A named suite shares the documentation transport but can use its saved entry's heap.
+    // Keep the smaller worker heap under memory pressure.
     try {
+      const heap = standalone.lowMemory ? workerHeap : testHeap(entryPath(layout), false, standalone)
       const bytes = compileStandalone(standalone.compiler, file, list ? 'test-list' : 'tests', {
-        layout, source, block: !layout.stdin, heap: testHeap(file, true, standalone),
+        layout, source, block: !layout.stdin, heap,
         names: list ? [] : ['--', '--table', ...(filter ? ['--filter', filter] : [])],
       })
       const {module, rows} = decodeSuite(list, bytes)

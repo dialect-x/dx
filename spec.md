@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the time to run and list unsaved compiler tests through `--stdin-file`.
-Use the saved suite's heap when memory permits and preserve the smaller worker configuration under pressure.
+Reuse a resident compiler for repeated test listings after a saved edit.
+Keep full validation, matching diagnostics and the fallback for an explicit compiler without listing support.
 
 ## Bootstrap details
 
-The checker [separates local closure creation from invocation](docs/spec/helpers.md).
-An unused binding or a discarded method reference still checks the receiver, earlier setup and callback contracts.
+Unsaved tests in this checkout’s compiler directory use the [compiler heap](docs/spec/launch-cache.md) when memory permits.
+The test runner and the direct Linux listing command keep their smaller settings under memory pressure.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
