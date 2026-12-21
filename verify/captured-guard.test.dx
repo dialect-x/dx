@@ -1,0 +1,36 @@
+(import captured-guard)
+(import std/array)
+(import std/bool)
+
+(test "captured guard witnesses keep argument order and enter the selected branch"
+  (let cases (captured-guard/captured-guards)
+    (and (= (array/length cases) 288)
+      (= (array/length (array/filter cases (lambda [item] (! (get item expected))))) 36)
+      (array/all cases (lambda [item]
+        (let/* [
+          (runs (get item runs))
+          (witness (array/get runs (get item input)))]
+          (and
+            (bool/= (get item expected) (> (get witness calls) 0))
+            (bool/= (get item expected) (array/any runs (lambda [r] (> (get r calls) 0))))))))
+      (array/all (array/literal _ 0 96 192) (lambda [start]
+        (and
+          (match (array/get cases (+ start 1))
+            ({path (Some (:array "root" "read")) runs (:array {calls 1 result 72} {calls 1 result 72})} true)
+            (_ false))
+          (match (array/get cases (+ start 8))
+            ({input 1 runs (:array {calls 0 result 22} {calls 1 result 27})} true)
+            (_ false))))))))
+
+(test "setup and eager operands can read even when the callback returns a local value"
+  (let cases (captured-guard/captured-guards)
+    (and
+      (match (array/get cases 3)
+        ({expected true runs (:array {calls 1 result 22} {calls 1 result 22})} true)
+        (_ false))
+      (match (array/get cases 48)
+        ({expected true runs (:array {calls 2 result 22} {calls 2 result 22})} true)
+        (_ false))
+      (match (array/get cases 85)
+        ({expected false runs (:array {calls 0 result 22} {calls 0 result 22})} true)
+        (_ false)))))

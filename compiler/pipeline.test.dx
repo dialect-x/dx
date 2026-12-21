@@ -1280,6 +1280,40 @@
         ((Err error) (text/contains error "cannot verify :effects []: run -> visit -> visit -> read -> env.read"))
         (_ false)))))
 
+(test "a returned callback keeps captured factory flags separate on recursive visits"
+  (let/* [
+    (program (lambda [flag body bound]
+      (editor (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+        "(struct Iter [(pull (-> i32/T))]) "
+        "(fn make [(flag bool/T)] Iter (let x (write) (new Iter (lambda [] " body ")))) "
+        "(enum Phase (Start) (End)) "
+        "(fn visit [(x Phase) (input bool/T)] i32/T "
+        "  (match x ((Start) (visit (variant _ End) input)) "
+        "    ((End) (do (apply (get (make false) pull)) (apply (get (make " flag ") pull)))))) "
+        "(fn run [(input bool/T)] i32/T " bound " (visit (variant _ Start) input))"))))
+    (branch "(if flag (read) x)")
+    (denied (lambda [flag body]
+      (match (pipeline/check (program flag body ":effects [write]"))
+        ((Err message) (text/contains message "run -> visit -> visit -> read -> env.read"))
+        (_ false))))
+    (precise (program "false" branch ""))]
+    (and
+      (result/is-ok (pipeline/check (program "false" branch ":effects [write]")))
+      (result/is-ok (pipeline/check (program "(do (write) (! true))" branch ":effects [write]")))
+      (match (pipeline/effects precise (get (get precise graph) entry) (array/literal _ "run"))
+        ((Ok "(effects\n  (import/fn \"env\" \"write\" (path \"run\" \"visit\" \"visit\" \"make\" \"write\")))") true)
+        (_ false))
+      (match (pipeline/check (program "false" branch ":effects []"))
+        ((Err message) (text/contains message "run -> visit -> visit -> make -> write -> env.write"))
+        (_ false))
+      (denied "true" branch)
+      (denied "input" branch)
+      (denied "(do (read) false)" branch)
+      (denied "false" "(let flag true (if flag (read) x))")
+      (denied "false" "(if (do (read) flag) 0 x)")
+      (denied "false" "(select (read) x flag)"))))
+
 (test "a local cursor in the final constructor keeps callbacks returned by earlier exits"
   (let build (lambda [(early text/T) (late text/T)]
     (pipeline/check (editor (text/format

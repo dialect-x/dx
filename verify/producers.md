@@ -75,6 +75,17 @@ A final program exports both a producer and a consumer.
 Returning the import as a closure requires no host call and the consumer reports a dependency on its argument.
 Check that passing the closure inside dX and passing it back through the host each reach the same import exactly once.
 
+## Captured boolean guards
+
+Run `node verify/effect.mjs --model capturedGuards --mutate` for 288 pairs of calls to a [callback factory](captured-guard.dx).
+The factory returns an immutable field, an enum payload or a record through an early exit inside an arithmetic operand.
+Each argument can be true, false, a runtime input or a host read followed by false.
+The callback tests the flag directly, negates it, performs setup before the test, uses an eager `select`, copies the flag or shadows it.
+
+Execute both input values and check the number of reads and the value of each callback.
+The model expects 36 accepted programs and 252 rejected ones.
+Ignoring the argument values when reusing a factory result must allow a read for opposite flags.
+
 ## Early exits, factories and wrappers
 
 Run `node verify/effect.mjs --model callbackExits --mutate` for 192 callback producers with an unconditional exit.

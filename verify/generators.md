@@ -59,6 +59,9 @@ Another 192 programs distinguish callback exits from code that cannot run and 18
 The last 150 move the return into a computed operand and execute both input values.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 
+The [captured guard model](captured-guard.dx) reuses the factory predictions for two calls to one producer.
+The [generator tests](captured-guard.test.dx) check the order of results and the input that reaches each denied read.
+
 The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
 Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs` and `helperResults` for 190 programs that construct or return callbacks.

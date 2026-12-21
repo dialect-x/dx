@@ -764,12 +764,12 @@
 (fn/private inspect-steps [(returned (list/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))
-  (until-exit bool/T)] unit/T
+  (condition (-> body/Expr body/BooleanTail)) (until-exit bool/T)] unit/T
   (match steps
     ((Done) ())
     ((Define binding rest)
       (inspect-steps returned live (if defer-fields (initializer live binding rest) (need (get binding value) rest))
-        visit nested defer-fields delay fallback refine-match until-exit))
+        visit nested defer-fields delay fallback refine-match condition until-exit))
     ((Visit original ordinary rest)
       ; The mapper and the operand walk must agree on the callback carried by Err.
       (let expr (match (get original op)
@@ -831,13 +831,13 @@
                         (_ (field-step (and (> (array/length checked) 0) (array/get checked i)) value stack))))))))
               ; The test runs even when a sequence or short-circuit operand fixes its final value.
               ((If test yes no) :when defer-fields
-                (match (body/boolean-tail test)
+                (match (apply condition test)
                   ((:or (Immediate flag) (AfterSetup flag))
                     (need test (variant _ Visit (if flag yes no) ordinary rest)))
                   ((Dynamic) (value-steps live expr ordinary rest))))
               ; Both operands run but only the selected value can expose a closure to its caller.
               ((Primitive "select" (:array yes no test)) :when defer-fields
-                (match (body/boolean-tail test)
+                (match (apply condition test)
                   ((:or (Immediate flag) (AfterSetup flag))
                     (need test (if flag
                       (unselected no (variant _ Visit yes ordinary rest) visit)
@@ -859,7 +859,7 @@
                 (field-steps items rest :returned (delivered returned expr)))
               ((With base items) :when defer-fields (need base (field-steps items rest)))
               (_ (value-steps live expr ordinary rest)))
-            visit nested defer-fields delay fallback refine-match until-exit))))))
+            visit nested defer-fields delay fallback refine-match condition until-exit))))))
 
 (fn/private helper-facts [(expr body/Expr)] Facts
   (new Facts expr (new T (map/create) false false)
@@ -888,6 +888,7 @@
 ; Pass false for nested to stay within the current return destination.
 ; Set until-exit only when collecting reachable returns through a checked sequence.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
+; Supply condition to resolve immutable guards in the current invocation.
 ; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
 ; Only invocation analysis may skip unreachable match arms, loop bodies or short-circuit operands.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
@@ -897,6 +898,7 @@
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))
+  (condition (option/T (-> body/Expr body/BooleanTail)) :default (variant _ None))
   (until-exit bool/T :default false)] unit/T
   (let/* [
     (steps (need expr (variant _ Done)))
@@ -915,7 +917,8 @@
             (helper-uses (get info context) facts local steps (get info capture) defer (ignored-inputs facts (get info unread)))
             local)))
       (_ (new T (map/create) forwarders false))))]
-    (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match until-exit)))
+    (inspect-steps returned uses steps visit nested defer-fields defer fallback refine-match
+      (option/value-or condition body/boolean-tail) until-exit)))
 
 ; Finds reads through aliases and closures without recursing on expression depth.
 ; The emitter supplies the same total primitive classification it uses when dropping results.

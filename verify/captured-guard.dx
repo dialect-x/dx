@@ -1,0 +1,68 @@
+(import factory)
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Encodes the two executions of each pair of calls before the compiler is changed.
+(fn encode [(cases (array/T factory/Case))] json/T (factory/encode cases))
+
+(fn/private condition [(mode i32/T)] text/T
+  (match mode
+    (0 "(if flag (read) 2)")
+    (1 "(if (! flag) (read) 2)")
+    (2 "(if (do (read) flag) 2 3)")
+    (3 "(select (read) 2 flag)")
+    (4 "(let saved flag (if saved (read) 2))")
+    (5 "(let flag false (if flag (read) 2))")
+    (_ (trap))))
+
+(fn/private producer [(form i32/T) (mode i32/T)] text/T
+  (let/* [
+    (ctor (if (= form 1) "variant _ Hold" "new Box"))
+    (value (text/format "(" ctor " (lambda [] " (condition mode) "))"))]
+    (text/format
+      (if (= form 1) "(enum Box (Hold (-> i32/T)))" "(struct Box [(run (-> i32/T))])")
+      "\n(fn make [(flag bool/T)] Box "
+      (if (= form 2) (text/format "(let _ (+ 0 (if flag (return " value ") 1)) " value ")") value)
+      ")\n")))
+
+(fn/private consumer [(form i32/T) (arg i32/T)] text/T
+  (let/* [
+    (flag (match arg (0 "false") (1 "true") (2 "input") (3 "(do (read) false)") (_ (trap))))
+    (call (text/format "(make " flag ")"))]
+    (if (= form 1)
+      (text/format "(match " call " ((Hold f) (f)))")
+      (text/format "(apply (get " call " run))"))))
+
+(struct/private Outcome [(value i32/T) (calls i32/T)])
+
+(fn/private predict [(mode i32/T) (arg i32/T) (input bool/T)] Outcome
+  (let/* [
+    (flag (or (= arg 1) (and (= arg 2) input)))
+    (selected (match mode (1 (! flag)) (5 false) (_ flag)))
+    (calls (+ (if (= arg 3) 1 0) (if (or (= mode 2) (= mode 3) selected) 1 0)))]
+    (new Outcome (if (= mode 2) (if flag 2 3) (if selected 7 2)) calls)))
+
+(fn/private sample [(i i32/T)] factory/Case
+  (let/* [
+    (a (i32/% i 4))
+    (b (i32/% (i32// i 4) 4))
+    (mode (i32/% (i32// i 16) 6))
+    (form (i32// i 96))
+    (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      (producer form mode)
+      "(fn root [(input bool/T)] i32/T :effects [] (+ (* 10 " (consumer form a) ") " (consumer form b) "))"))
+    (run (lambda [input]
+      (let left (predict mode a input)
+        (let right (predict mode b input)
+          (new factory/Run (+ (get left calls) (get right calls))
+            (+ (* 10 (get left value)) (get right value)) false (if input 1 0))))))
+    (no (run false))
+    (yes (run true))
+    (called (or (> (get no calls) 0) (> (get yes calls) 0)))]
+    (new factory/Case source called
+      (if called (variant _ Some (array/literal _ "root" "read")) (variant _ None))
+      (variant _ None) (array/literal _ no yes) (if (> (get no calls) 0) 0 1))))
+
+; Varies both arguments, the captured guard and the form returning the callback.
+(fn captured-guards [] (array/T factory/Case) (array/init 288 sample))

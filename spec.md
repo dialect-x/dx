@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Retain known boolean arguments inside a callback returned in a record or enum.
-Keep both possibilities when the callback captures a dynamic flag.
+Follow an immutable callback projected from a new record directly into another returned record.
+Keep construction effects visible and charge the callback only when invoked.
 
 ## Bootstrap details
+
+A [stored callback](docs/spec/effect-inference.md) can use a known boolean argument from its factory when checking a guard.
+The checker still accounts for guard setup, runtime choices and both operands of `select`.
 
 The effect checker can track [records returned from operands](docs/spec/effect-inference.md#records-returned-from-operands).
 It checks setup at construction and follows each immutable callback when invoked.

@@ -13,6 +13,10 @@ An active call still guards against recursion by declaration.
 The [factory tests](../../compiler/program.test.dx) check that collisions keep named callbacks distinct.
 The [recursive record tests](../../compiler/pipeline.test.dx) check shortest paths through field reordering.
 
+A callback in a returned immutable record field or enum payload can retain a known boolean argument from its factory call.
+When that argument decides an `if` inside the callback, only the selected branch contributes host calls.
+The [invocation tests](../../compiler/pipeline.test.dx) keep guard setup and both operands of `select` visible even when the final value is known.
+
 The [effect checker](../../compiler/effect.dx) skips a direct call once its checked declaration proves that it only reads a parameter or constructs a record or case from simple values.
 [Pipeline tests](../../compiler/pipeline.test.dx) keep argument effects, stored callbacks and callback contracts visible.
 

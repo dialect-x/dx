@@ -32,7 +32,8 @@ Pass the rebuilt compiler explicitly when checking new effect assertions.
 Run `node verify/effect.mjs --model branches --mutate` and repeat with `--model arms` to catch lost targets on either control path.
 Guard active expansions by declaration so a recursive call that swaps arguments still stops.
 Reuse completed summaries only when concrete types, callback slots and known scalar arguments agree.
-Run `node verify/effect.mjs --model guardedErrors --mutate` to check repeated calls with opposite guard arguments.
+Run `node verify/effect.mjs --model guardedErrors --model capturedGuards --mutate` to check repeated calls with opposite guard arguments.
+Keep a captured flag in the identity of the factory result and test a dynamic argument after a known one.
 Keep the setup of a guard with a known final value because it can call the host or propagate an earlier error.
 Run `node verify/effect.mjs --model wrappers --mutate` to replay a host call hidden by ignoring the callback slots.
 Keep the ordinary call traversal for captures and initializer effects.

@@ -821,13 +821,19 @@
 
 ; Only return summaries can follow a countdown.
 ; Their recursion guard still requires a shrinking aggregate independently of the count.
-(fn/private summary-index [(scope Scope) (value body/Expr)] (option/T i32/T)
+(fn/private summary-index [(scope Scope) (value body/Expr) (indexed bool/T) (countdown bool/T)] (option/T i32/T)
   (match (get value op)
-    ((Primitive (:or "-" "i32/-") (:array count {op (Int 1)}))
+    ((Bool _) (known-index scope value))
+    ((Primitive (:or "-" "i32/-") (:array count {op (Int 1)})) :when countdown
       (match (known-index scope count)
         ((Some n) :when (> n 0) (variant _ Some (- n 1)))
         (_ (variant _ None))))
-    (_ (known-index scope value))))
+    ; Arguments still run at the call site even when their final value fixes a captured guard.
+    (_ :when (match (signature/underlying (get value type)) ({head (Builtin) name "bool/T"} true) (_ false))
+      (match (guard-tail (ref/nullable scope) value)
+        ((:or (Immediate flag) (AfterSetup flag)) (variant _ Some (if flag 1 0)))
+        (_ (variant _ None))))
+    (_ (if indexed (known-index scope value) (variant _ None)))))
 
 ; A forwarding helper passes the same literal arguments on to its captured callbacks.
 (fn/private invokes-capture [(target Target)] bool/T
@@ -836,20 +842,34 @@
     ((CheckedHelper calls _) (list/any calls invokes-capture))
     (_ false)))
 
+(fn/private collect-indices [(scope Scope) (args (array/T body/Argument)) (summary bool/T) (indexed bool/T)
+  (countdown bool/T) (i i32/T) (out Indices)] Indices
+  (if (= i (array/length args)) out
+    (let/* [
+      (arg (array/get args i))
+      (value (get arg value))
+      (next (match (if summary (summary-index scope value indexed countdown) (known-index scope value))
+        ((Some n) (list/prepend (new Index (get arg slot) n) out))
+        (_ out)))]
+      (collect-indices scope args summary indexed countdown (+ i 1) next))))
+
 ; A captured lambda can read a callback array even when every argument is scalar.
 ; The work queue only forwards existing literals so recursion cannot manufacture new index values.
+; A factory summary also remembers resolved flags for the closures it returns.
 (fn/private index-arguments [(scope Scope) (args (array/T body/Argument)) (known Callbacks)
-  (items Targets :default (variant _ Empty)) (countdown bool/T :default false)] Indices
-  (if (or countdown (list/any items invokes-capture)
-    (list/any known (lambda [arg]
-      (match (get arg value)
-        ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
-        (_ false)))))
-    (array/fold args ((list/empty Index)) (lambda [out arg]
-      (match (if countdown (summary-index scope (get arg value)) (known-index scope (get arg value)))
-        ((Some i) (list/prepend (new Index (get arg slot) i) out))
-        (_ out))))
-    (list/empty)))
+  (items Targets :default (variant _ Empty)) (summary bool/T :default false)] Indices
+  (let/* [
+    (_ (if (= (array/length args) 0) (return (list/empty)) ()))
+    (countdown (and summary (list/any known (lambda [arg]
+      (match (get arg value) ((Aggregate {content (Choices _)}) true) (_ false))))))
+    (indexed (or countdown (list/any items invokes-capture)
+      (list/any known (lambda [arg]
+        (match (get arg value)
+          ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
+          (_ false))))))]
+    (if (or indexed summary)
+      (collect-indices scope args summary indexed countdown 0 (list/empty))
+      (list/empty))))
 
 (fn/private same-indices [(a Indices) (b Indices)] bool/T
   (match a
@@ -1024,9 +1044,8 @@
       (factory (get scope factory))
       (types (get call types))
       (expr (factory-expression call))
-      (countdown (list/any args (lambda [arg]
-        (match (get arg value) ((Aggregate {content (Choices _)}) true) (_ false)))))
-      (indices (index-arguments scope (get call args) args :countdown countdown))
+      ; A returned lambda can close over a flag even when the factory receives no callback.
+      (indices (index-arguments scope (get call args) args :summary true))
       (bucket (pair/make key (callback-key args)))
       ; A named factory with only finite inputs can start a fresh capture on a recursive path.
       ; Share that result across visits so the same call cannot manufacture fresh environments.
@@ -3274,6 +3293,9 @@
     (delay (lambda [(target body/Expr) (arg body/Argument)] (and fresh (delay-mapper bindings scope target arg))))]
     (demand/inspect expr (lambda [node] (observe index search work bindings scope node delay))
       :refine-match (variant _ Some (lambda [node] (reachable-match bindings scope node)))
+      :condition (match (get scope outer)
+        ((Some _) (variant _ Some (lambda [test] (guard-tail (ref/nullable scope) test))))
+        (_ (variant _ None)))
       :nested nested :returned returned :defer-fields true :fallback fallback :forwarders (and helpers fresh) :delay (variant _ Some delay)
       :helpers (if helpers
         (variant _ Some (new demand/Helpers (get scope context)

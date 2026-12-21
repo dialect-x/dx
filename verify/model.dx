@@ -445,6 +445,8 @@
         (change "((non-null param) (vector/push pending (argument-proof"
           "((non-null param) :when (= (get arg slot) 0) (vector/push pending (argument-proof"))
       (register "contract" "contracts" 48 run skip-argument-proof)
+      (register "captured-guard" "captured-guards" 288 run
+        (change "(same-indices (get entry indices) indices)" "true"))
       (register "factory" "record-operands" 150 run omit-explicit-returns)
       (register "factory" "record-exits" 180 run
         (change "(variant body/Op If condition yes (continue-arm parent i no rest))"
