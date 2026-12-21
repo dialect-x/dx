@@ -173,3 +173,8 @@ The type query marks that input with its own `(row 0)`.
 A local binder such as `E` also takes precedence over an enclosing row of the same name.
 A returned arrow without local binders or numeric positions can still depend on the producer’s parameters.
 Keep those dependencies and [local rows](../../../../../docs/spec/helper-positions.md#rows-on-returned-helpers) in separate contracts.
+
+A helper can also accept a fallback that its contract leaves outside the row.
+With `choose` typed as `(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])`, the call `(choose local (lambda [] (read)))` needs only the effects of `local`.
+Passing `(do (read) (lambda [] 0))` as the fallback still needs permission for `read` because setup runs before the call.
+The same callback passed as the first argument contributes its effects even if the helper ignores it.

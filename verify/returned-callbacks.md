@@ -116,13 +116,14 @@ The mutation keeps only the first continuing match arm and misses a possible hos
 
 ## Rows on returned helpers
 
-Run `node verify/effect.mjs --model returnedHelpers --mutate` for 144 programs.
+Run `node verify/effect.mjs --model returnedHelpers --mutate` for 384 programs.
 The [model](receiver.dx) varies the callback position, the location of the host function, a captured repetition flag and the caller’s permissions.
-Compare an inline position, a named binder and a generic alias for each of 48 cases.
+Compare an inline position, a named binder and a generic alias for each of 128 cases.
 All three must emit identical Wasm and show the binder inside the returned arrow.
 Constructing the helper has an empty host row.
 
-Invoke the result directly, through a checked parameter or twice through local aliases with swapped callbacks.
+Pass the host function by name and as a lambda containing the same call.
+Invoke the result directly, through a checked parameter, through a plain arrow that omits the bound or twice through local aliases with swapped callbacks.
 The last route reaches the host exactly once for a single measurement and twice when the helper repeats it.
 The mutation skips the call through a row position.
 Its first witness reaches a forbidden read only on the second invocation.

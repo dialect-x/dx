@@ -67,6 +67,9 @@ Compare imported permissions by declaration identity even if the host field and 
 Keep `signature/Effects.slots` local to the checked helper and `calls` relative to its producer.
 A returned helper uses the same `proof-inputs` and `RowInput` targets as a checked parameter.
 Use `returnedHelpers` to check alias expansion and fresh substitution on the second call.
+Compare a named host function with an inline lambda containing the same call, including through a named relay.
+Use `demand/outside-row` for checked arrows, including the original parameter of a function that returns it directly under a plain arrow type.
+Distinguish callback positions from data and keep the argument’s setup and any other reads in the proof.
 Give both the producer and its result an input at position zero and compare the marked binders with `dx type`.
 Check an edit that changes only the granted position while the implementation ignores both inputs.
 The existing caller still needs a new proof.

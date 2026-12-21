@@ -288,7 +288,8 @@
   (let/* [
     (spelling (i32/% index 3))
     (i (i32// index 3))
-    (route (i32// i 16))
+    (route (i32/% (i32// i 16) 4))
+    (inline (bit i 6))
     (retry (bit i 3))
     (read-left (bit i 2))
     (right (bit i 1))
@@ -304,23 +305,28 @@
       "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
       "(fn/private keep [(retry bool/T)] " contract " :effects [] "
       "(lambda [x y] (if retry (+ " call " " call ") " call ")))\n"
-      "(fn/private use [(run (Policy i32/T)) (x (-> i32/T)) (y (-> i32/T))] i32/T (run x y))"))
-    (args (if read-left "read local" "local read"))
-    (swapped (if read-left "local read" "read local"))
-    (body (text/format " (let h (keep " (if retry "true" "false") ") (let g h "
+      "(fn/private use [(run (Policy i32/T)) (x (-> i32/T)) (y (-> i32/T))] i32/T (run x y))"
+      (if (= route 3) "\n(fn/private erase [(h (Policy i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] h)" "")))
+    (callback (if inline "(lambda [] (read))" "read"))
+    (left (text/format callback " local"))
+    (right-args (text/format "local " callback))
+    (args (if read-left left right-args))
+    (swapped (if read-left right-args left))
+    (body (text/format " (let h (keep " (if retry "true" "false") ") (let g " (if (= route 3) "(erase h)" "h") " "
       (match route
         (0 (text/format "(+ (h " args ") (g " swapped "))"))
-        (1 (text/format "(g " args ")"))
-        (_ (text/format "(use g " args ")"))) "))"))
+        (2 (text/format "(use g " args ")"))
+        (_ (text/format "(g " args ")"))) "))"))
     (repeats (if retry 2 1))
     (calls (if (or (= route 0) (if right (! read-left) read-left)) repeats 0))
     (type (text/format "(-> bool/T " (policy-type "i32/T" right slot slot) " :effects [])"))]
-    (application (if (= route 2) (variant _ Direct) (variant _ Returned)) prefix body (bit i 0)
+    ; An inline callback in a delegated position can report its read at the caller.
+    (application (if (and (= route 2) (! inline)) (variant _ Direct) (variant _ Returned)) prefix body (bit i 0)
       calls (* repeats (if (= route 0) 6 3)) (array/literal _ (query "4 14" type)) spelling
       :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks fresh callback rows on each invocation of a returned policy.
-(fn returned-helpers [] (array/T Case) (array/init 144 returned-helper))
+(fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

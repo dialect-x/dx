@@ -2231,6 +2231,16 @@
       "(fn make [] Policy :effects [] (lambda [a b] 42))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
+(test "an inline callback outside a checked row is rechecked when an imported relay changes"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (provider/use (lambda [x y] (x)) local (lambda [] (read))))"))
+    (before (text/format
+      "(type/alias Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn use [(run Policy) (a (-> i32/T)) (b (-> i32/T))] i32/T (run a b))"))]
+    (proof-change gate "" before (text/replace before "run a b" "run b a") "root -> read -> env.read")))
+
 (test "an imported permutation rechecks the actual callback index after a same-length edit"
   (let/* [
     (gate (text/format

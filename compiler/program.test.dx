@@ -10767,6 +10767,51 @@
         ((Err {message message}) (text/contains message "make -> tick -> env.tick"))
         (_ false)))))
 
+(test "inline callbacks outside a checked helper row keep setup and independent uses"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn first [(x (-> i32/T)) (y (-> i32/T))] i32/T (x)) "
+      "(fn second [(x (-> i32/T)) (y (-> i32/T))] i32/T (y)) "
+      "(fn make [] Policy :effects [] first) "
+      "(fn erase [(h Policy)] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] h) "
+      "(fn use [(run Policy) (x (-> i32/T)) (y (-> i32/T))] i32/T (let copy y (run x copy))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (make) BODY))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (accept (lambda [(body text/T)] (result/is-ok (run body))))
+    (reject (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false))))]
+    (and
+      (accept "(h local (if flag CB (lambda [] 3)))")
+      (accept "(let saved CB (use h local saved))")
+      (accept "(let g (erase h) (g local CB))")
+      (accept "(let g (erase h) (let saved CB (g local saved)))")
+      (accept "(let g (if flag (erase h) (erase h)) (g local (if flag CB local)))")
+      (reject "(h CB local)")
+      (reject "(h local (let n (read) (lambda [] n)))")
+      (reject "(use h local (do (read) CB))")
+      (reject "(h local (if (= (read) 0) CB local))")
+      (reject "(let g (erase h) (g CB local))")
+      (reject "(let g (erase h) (let saved CB (+ (g local saved) (g saved local))))")
+      (reject "(let g (if flag (erase h) second) (g local CB))")
+      (reject "(let saved CB (+ (h local saved) (saved)))")
+      (reject "(let saved CB (+ (use h local saved) (use h saved local)))"))))
+
+(test "inline callbacks outside a checked helper row still satisfy their own contract"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Run (-> (-> i32/T) (-> i32/T :effects []) i32/T :effects [(row 0)])) "
+      "(fn choose [(run Run)] i32/T :effects [read] (run local (lambda [] VALUE)))"))]
+    (and
+      (result/is-ok (check (text/replace code "VALUE" "3") ""))
+      (match (check (text/replace code "VALUE" "(read)") "")
+        ((Err {message message}) (text/contains message "env.read"))
+        (_ false)))))
+
 (test "returned helpers preserve case permissions and cannot acquire checked inputs"
   (let/* [
     (code (text/format

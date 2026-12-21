@@ -216,23 +216,26 @@
 (test "a returned helper binds each call separately even when only the second call reads"
   (let/* [
     (seen ((set/create text/T)))
-    (cases (receiver/returned-helpers))]
+    (cases (receiver/returned-helpers))
+    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
     (and
-      (= (array/length cases) 144)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (= (array/length cases) 384)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 120)
+      (= (count "(lambda [] (read))") 192)
+      (= (count "(erase h)") 96)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))
           (both (text/contains source "(+ (h "))
-          (named (text/contains source "(use g "))
+          (direct (and (text/contains source "(use g ") (! (text/contains source "(lambda [] (read))"))))
           (twice (text/contains source "(keep true)"))
           (first (text/contains source "(if retry (+ (x)"))
-          (reads (text/contains source (if first "g read local" "g local read")))
+          (reads (text/contains (text/replace source "(lambda [] (read))" "read") (if first "g read local" "g local read")))
           (n (if twice 2 1))]
           (and
             (set/insert seen source)
             (application item (if (or both reads) n 0) (* n (if both 10 (if reads 7 3)))
-              (if named "root -> use -> read" "root -> read"))
+              (if direct "root -> use -> read" "root -> read"))
             (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
             (match (get item queries)
               ((:array (:array "4 14" type))

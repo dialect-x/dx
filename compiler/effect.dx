@@ -2699,7 +2699,7 @@
           (_ ())))
       ((:or (Unknown) (FromFactory _ _) (FromInput _)) (unknown search work "indirect call"))))))
 
-(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T)
+(struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T) (mut skipped i32/T)
   (mut nested bool/T) (mut relays (list/T Relay))])
 
 ; Discount copies here as well as in the total so an inner copy cannot mask an outer call.
@@ -2763,11 +2763,11 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-; Count every read and account separately for direct calls, copies and named arguments.
+; Count each read, including copies and arguments outside a checked callback row.
 ; Unproved stores and captures must keep the eager walk.
 (fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
   (let/* [
-    (uses (new Uses 0 0 0 false (list/empty)))
+    (uses (new Uses 0 0 0 0 false (list/empty)))
     (copies ((map/create i32/T (list/T body/Binding))))
     (ours (lambda [(value body/Expr)]
       (match (get (original-input copies value) op)
@@ -2791,13 +2791,19 @@
                 ({contract null omitted false :slot :value} :when (ours value)
                   (set uses relays (list/prepend (new Relay node item types slot) (get uses relays))))
                 (_ ())))))
-          ((Call target _) :when (ours target) (set uses calls (+ 1 (get uses calls))))
+          ((Call target args)
+            (do
+              (if (ours target) (set uses calls (+ 1 (get uses calls))) ())
+              (if (ref/is-null (get (get target type) permissions)) ()
+                (array/for-each args (lambda [arg]
+                  (if (and (ours (get arg value)) (demand/outside-row target (get arg slot)))
+                    (set uses skipped (+ 1 (get uses skipped))) ()))))))
           (_ ()))))
       (match uses
         ({reads 0} (variant _ Unread))
-        ; Copying a callback to a local alias cannot invoke it.
+        ; Copies and inputs outside a checked row cannot invoke the callback.
         ; Keep captures separate because a returned closure can outlive this call.
-        ({nested false :reads :copies} :when (= reads copies) (variant _ Unread))
+        ({nested false :reads :copies :skipped} :when (= reads (+ copies skipped)) (variant _ Unread))
         ({nested false :reads :calls copies count} :when (= reads (+ calls count)) (variant _ DirectCalls))
         ({nested false :reads :calls copies count relays (:as (Link _ _) edges)}
           :when (= reads (+ calls (+ count (list/length edges))))
@@ -2960,6 +2966,13 @@
 ; A read outside a copy or a call to another ignored slot prevents the proof.
 (fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] bool/T
   (match (get target op)
+    ; A function returning its checked parameter can omit the row in the result type.
+    ; Only the returned parameter determines which arguments may be called.
+    ((Call {op (Function item types)} args) :when (array/any args demand/row-argument)
+      (let actual (array/map types (lambda [type] (specialize bindings type)))
+        (match (apply (get (get scope factory) lookup) item actual)
+          ((Some {checked {body (Some (:as {op (Local _)} result))}}) (demand/outside-row result slot))
+          (_ false))))
     ((Function item types)
       (let actual (array/map types (lambda [type] (specialize bindings type)))
         (match (apply (get (get scope factory) lookup) item actual)

@@ -556,7 +556,7 @@
               (if (reads seen token) (every-target facts seen accept rest)
                 (do (record seen token) (every-target facts seen accept (list/prepend value rest)))))
             (_ false)))
-        ((:or (Function _ _) (Lambda _ _))
+        ((:or (Function _ _) (Lambda _ _) (Call _ _))
           (and (apply accept expr) (every-target facts seen accept rest)))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           (every-target facts seen accept (list/prepend yes (list/prepend no rest))))
@@ -602,6 +602,18 @@
   (or (! (ref/is-null (get arg contract)))
     (and (or helper (signature/callable output)) (function/closure-input (get (get arg value) type)))))
 
+; Checks whether an ordinary closure parameter lies outside the helper's declared row.
+; The helper must satisfy its bound for arbitrary arguments in this position.
+(fn outside-row [(target body/Expr) (slot i32/T)] bool/T
+  (match (get target type)
+    ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array)}) :args}
+      (match (array/maybe-get args slot)
+        ((Some input)
+          (and (function/closure-input input) (! (signature/bounded input))
+            (! (array/any slots (lambda [index] (= index slot))))))
+        (_ false)))
+    (_ false)))
+
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
 (fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
   (-> body/Expr i32/T bool/T)
@@ -612,7 +624,7 @@
         (every-target bindings (new T (map/create) false false)
           (lambda [expr]
             (match (get expr op)
-              ((Function _ _) (apply named expr slot))
+              ((:or (Function _ _) (Call _ _)) (apply named expr slot))
               ((Lambda params _)
                 (match (array/maybe-get params slot)
                   ((Some {token token projection (None)}) (! (reads bindings token)))
@@ -669,11 +681,13 @@
             (let/* [
               (helper (or (function/row-helper ctx (signature/underlying (get target type)))
                 (indexed-helper ctx facts target)))
+              (receiver (or helper (and (get uses forwarders) (array/any args row-argument))))
               (stack (array/fold args rest (lambda [stack arg]
                 ; A checked row has a separate proof and an unread input cannot invoke its callback.
                 ; Keep condition evaluation and other escaping reads in the ordinary walk.
                 (if (and (get uses forwarders) (or (row-argument arg) (forward-argument target arg)
-                  (and (unread-candidate helper (get expr type) arg) (apply ignored target (get arg slot)))))
+                  (outside-row target (get arg slot))
+                  (and (unread-candidate receiver (get expr type) arg) (apply ignored target (get arg slot)))))
                   (forward-use uses (get arg value) stack capture)
                   (if (or (row-argument arg) (match (get (get arg value) op)
                     ((Local _) (apply delay target arg))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep an inline callback deferred when its position cannot contribute to a checked helper’s effect row.
-Check every argument’s setup work, every delegated slot and any other uses of the callback.
+Reduce time to the first failure when adjacent expensive tests share a suite.
+Keep discovery order, filtered table positions and property replay seeds stable across worker counts.
 
 ## Bootstrap details
 
-[Returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers) can bind callback rows for each invocation.
-[Type queries](.claude/skills/dx/references/language/generic-helpers.md#returning-a-helper) distinguish these local permissions from dependencies on the function that created the helper.
+An [inline callback](docs/spec/helper-positions.md) outside a helper’s declared row can keep its body deferred through a named intermediary or a directly returned parameter.
+The [verifier](verify/returned-callbacks.md#rows-on-returned-helpers) pairs named and inline callbacks and checks the host calls for each invocation.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

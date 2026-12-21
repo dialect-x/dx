@@ -65,7 +65,14 @@ For a checked argument or a direct call target, follow each possible helper thro
 Check each argument against the parameter contract and inspect each direct target with the supplied callbacks.
 Count condition, guard and arm setup effects in the caller.
 A direct invocation adds no named step to the diagnostic path.
-For a helper over supported data and callbacks over that data, a slot is unused only if every possible target leaves the corresponding parameter unread.
+A checked helper can receive an inline closure in a position outside its declared rows without taking on the closure’s host calls.
+The helper must already satisfy the bound for arbitrary callbacks in that position.
+An intermediary can copy a callback and pass it on under the same rule when every use leaves the callback outside the row.
+If a function returns its checked parameter directly, the checker can still use that parameter’s row when the result type omits it.
+For a choice between such functions’ results, check the position against every possible target before skipping an inline callback body.
+Any explicit contract on the callback still applies.
+
+For a helper over supported data and callbacks over that data, the checker can also prove a parameter unused by inspecting every possible target.
 The proof covers a direct closure or a closure wrapped in `ref/nullable`.
 Consecutive standard options may surround either form, including the implicit wrapper for a supplied optional argument.
 Check aggregate visibility in the lexical context of the call, including when a captured lambda runs in another function.
