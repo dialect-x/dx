@@ -35,8 +35,8 @@ Preserve file-only access for existing callers and compare replies after edits, 
 
 ## Bootstrap details
 
-The [resident evaluator](docs/spec/evaluator.md) reuses checked standard library bodies during emission while imports and their sources remain unchanged.
-A check that records call target predictions invalidates the snapshot so later evaluations regenerate the hints.
+An immutable field of a [structural record](docs/spec/record-types.md) can reference a standalone numeric array of either mutability.
+The [Wasm reader](docs/spec/sections.md) preserves the element type and keeps boolean and unit array identities distinct.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

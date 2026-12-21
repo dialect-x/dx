@@ -4714,7 +4714,7 @@
       (accept (text/format (layout "(FnRef i32/T)") "(struct Box [(ops (Nullable Ops))] :wasm/structural)"))
       (! (accept (text/format (layout "(FnRef i32/T)") reader)))
       (program-error (layout "(FnRef i32/T :effects [])")
-        "1:15: expected a number, abstract GC reference, supported packed array, structural record or anonymous FnRef without an effect bound")
+        "1:15: expected a number, abstract GC reference, supported numeric array, structural record or anonymous FnRef without an effect bound")
       (! (accept (text/format "(struct Data [(size i32/T)]) " (layout "Data"))))
       (! (accept (text/format "(fn/type Run (FnRef i32/T)) " (layout "Run"))))
       (! (accept "(array/type Slots (immutable-array/T (FnRef [])) :wasm/structural)"))
@@ -4724,24 +4724,37 @@
           (and (! (accept (layout ty)))
             (! (accept (text/format "(type/alias Run " ty ") " (layout "(Nullable (:wasm/exact Run))"))))))))))
 
-(test "structural records can read packed arrays without granting identity to enclosing types"
+(test "structural records can read numeric arrays without granting identity to enclosing types"
   (let/* [
     (layout (lambda [(field text/T)] (text/format "(struct Row [(data " field ")] :wasm/structural) ")))
     (accept (lambda [source] (result/is-ok (check source ""))))
     (nested (lambda [target] (result/is-ok (check (text/format
       "(import dep) (fn f [(value eq/T)] bool/T (ref/test " target " value))") (layout "immutable-byte-array/T")))))]
     (and
-      (array/all (array/literal text/T "byte-array/T" "immutable-byte-array/T" "immutable-u16-array/T")
+      (array/all (array/literal text/T "byte-array/T" "immutable-byte-array/T" "immutable-u16-array/T"
+        "(array/T i32/T)" "(array/T i64/T)" "(array/T f32/T)" "(array/T f64/T)" "(array/T v128/T)"
+        "(immutable-array/T i32/T)" "(immutable-array/T i64/T)" "(immutable-array/T f32/T)"
+        "(immutable-array/T f64/T)" "(immutable-array/T v128/T)")
         (lambda [ty]
           (and
             (accept (text/format (layout ty) "(import/fn send \"host\" \"send\" [Row] Row)"))
             (accept (text/format "(type/alias Words " ty ") " (layout "(Nullable (:wasm/exact Words))")))
             (! (accept (text/format "(struct Row [(mut data " ty ")] :wasm/structural)")))
             (! (accept (text/format "(array/type Rows (immutable-array/T " ty ") :wasm/structural)"))))))
-      (array/all (array/literal text/T "u16-array/T" "text/T" "(immutable-array/T i32/T)")
+      (array/all (array/literal text/T "u16-array/T" "text/T" "(array/T bool/T)" "(array/T unit/T)"
+        "(immutable-array/T bool/T)" "(immutable-array/T unit/T)" "(array/T (Nullable eq/T))"
+        "(immutable-array/T (FnRef []))" "(array/T (array/T i32/T))")
         (lambda [ty]
           (! (or (accept (layout ty))
             (accept (text/format "(type/alias Data " ty ") " (layout "(Nullable Data)")))))))
+      (program-error (text/format (layout "(array/T i32/T)")
+        "(fn reset [(r Row)] unit/T (set r data (array/literal i32/T)))")
+        "1:90: field 'data' of record 'Row' is immutable")
+      (program-error (text/format (layout "(immutable-array/T i32/T)")
+        "(fn write [(r Row)] unit/T (array/set (get r data) 0 42))")
+        "1:104: cannot modify an immutable array")
+      (! (accept (text/format "(type/alias Flag bool/T) " (layout "(array/T Flag)"))))
+      (! (accept (text/format "(array/type Numbers (immutable-array/T i32/T) :wasm/structural) " (layout "Numbers"))))
       (! (accept (text/format "(array/type Bytes immutable-byte-array/T) " (layout "Bytes"))))
       (! (result/is-ok (check (text/format "(import dep) (type/alias Shared dep/Words) " (layout "(Nullable Shared)"))
         "(array/type Words immutable-u16-array/T :wasm/structural)")))
@@ -4785,7 +4798,7 @@
 (test "structural layouts exclude unchecked representations and unrelated type groups"
   (let reject (lambda [(code text/T)] (! (result/is-ok (check code ""))))
     (and
-      (array/all (array/literal text/T "bool/T" "unit/T" "text/T" "(Nullable extern/T)" "funcref" "(array/T i32/T)")
+      (array/all (array/literal text/T "bool/T" "unit/T" "text/T" "(Nullable extern/T)" "funcref" "(array/T text/T)")
         (lambda [type] (reject (text/format "(struct R [(field " type ")] :wasm/structural)"))))
       (reject "(struct R [(mut x i32/T)] :wasm/structural)")
       (reject "(struct/opaque R [] :wasm/structural)")

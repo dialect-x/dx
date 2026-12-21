@@ -115,6 +115,8 @@ A field cannot refer to its own type or to a later type.
 Numeric arrays use packed bytes, packed 16-bit units or one of the four scalar numeric types.
 Preserve the array's own mutability because the original module controls every access.
 For example, a bitset can update its i32 words through an immutable field.
+The bitset's separate writable counter still requires private recovery.
+A record containing only the words can use a [structural field](recursive-data.md) even across imports.
 
 Arrays of references also qualify in two cases.
 Besides the byte arrays above, a standalone final array can hold non-null mutable slots of an earlier final record with no parent.

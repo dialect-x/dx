@@ -71,6 +71,27 @@
               (and (ref/same view bytes) (= (byte-array/get bytes 0) 42)))))
         (_ false)))))
 
+(type/alias/private Word i32/T)
+(struct/private Buffer [(items (array/T Word))] :wasm/structural)
+(struct/private View [(data (array/T i32/T))] :wasm/structural)
+(struct/private Snapshot [(data (immutable-array/T i32/T))] :wasm/structural)
+
+(test "a structural numeric array field preserves writes through aliases and excludes marked arrays"
+  (let/* [
+    (words (array/literal Word 1))
+    (buffer (eq/of-ref (new Buffer words)))
+    (view (get (ref/cast View buffer) data))
+    (frozen (eq/of-ref (new Snapshot (immutable-array/literal i32/T 1))))]
+    (do
+      (array/set view 0 42)
+      (and
+        (ref/same words view)
+        (= (array/get words 0) 42)
+        (! (ref/test Snapshot buffer))
+        (! (ref/test View frozen))
+        (! (ref/test (array/T bool/T) (eq/of-ref view)))
+        (! (ref/test (array/T unit/T) (eq/of-ref view)))))))
+
 (struct/private Packet [(data immutable-byte-array/T) (units (Nullable immutable-u16-array/T))] :wasm/structural)
 (struct/private HeaderBytes [(body immutable-byte-array/T) (words (Nullable immutable-u16-array/T))] :wasm/structural)
 

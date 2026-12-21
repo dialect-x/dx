@@ -3620,12 +3620,14 @@
       (map/put (get groups members) index (pair/make index shape))
       (variant _ Ok shape))))
 
+(fn/private numeric-storage [(slot SlotType)] bool/T
+  (match slot ((:or (Word) (Wide) (Float _) (Vector)) true) (_ false)))
+
 ; Anonymous callbacks in a structural record may exchange numbers and abstract GC references.
 (fn/private structural-data [(slot SlotType)] bool/T
   (match slot
-    ((:or (Word) (Wide) (Float _) (Vector)) true)
     ((Gc ref _) (internal-slot-type ref))
-    (_ false)))
+    (_ (numeric-storage slot))))
 
 (fn/private signature-fits [(shape CallSignature) (accept (-> SlotType bool/T))] bool/T
   (let/* [
@@ -3645,6 +3647,10 @@
           ; Mutable 16-bit arrays share their representation with text.
           ((Gc {heap (:or (TypeIndex index) (Exact index))} _) :when (! (get layout is-array))
             (match (map/get (get bindings aggregates) index)
+              ; A plain i32 array must remain distinct from the marked boolean and unit groups.
+              ((Some {abi-stable true storage "array" fields elements})
+                (and (singleton-group (get (get bindings interface) types) index)
+                  (numeric-storage (parameter-type elements 0))))
               ((Some {abi-stable true storage "byte-array"}) true)
               ((Some {abi-stable true storage "u16-array" :writable}) (= (set/size writable) 0))
               ((Some {is-array false :visibility}) (get visibility castable))

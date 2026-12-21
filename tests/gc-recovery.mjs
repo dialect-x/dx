@@ -2430,6 +2430,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
+  checkNumericArrayFields(compile, recover, recoverAll)
   checkOperationTables(compile, recover, recoverAll)
   checkAbstractFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
@@ -3535,13 +3536,67 @@ function checkPackedFields(compile, recover, recoverAll) {
   for (const [layout, field] of [
     ['(array (mut i8))', '(mut (ref 0))'], ['(array (mut i16))', '(ref null 0)'],
     ['(array i8)', '(mut (ref 0))'], ['(array i16)', '(mut (ref null 0))'],
-    ['(array i32)', '(ref 0)'], ['(sub (array i8))', '(ref 0)'], ['(struct (field (mut i32)))', '(ref 0)'],
+    ['(array i32)', '(mut (ref 0))'], ['(sub (array i8))', '(ref 0)'], ['(struct (field (mut i32)))', '(ref 0)'],
+    ['(array (mut i32))', '(mut (ref 0))'], ['(sub (array i32))', '(ref 0)'], ['(array eqref)', '(ref 0)'],
     ['(func (param externref))', '(ref 0)'], ['(sub (func))', '(ref 0)'],
   ]) {
     const raw = assemble(`(module (type ${layout}) (type (struct (field ${field})))
       (import "lib" "send" (func (param (ref 1)))) (export "send" (func 0)))`)
     assert.ok(WebAssembly.validate(raw))
     assert.equal(recover(raw, 'send'), 'signature')
+  }
+}
+
+function checkNumericArrayFields(compile, recover, recoverAll) {
+  const types = words => `${words} (type $box (struct (field (ref $words))))`
+  const words = '(type $words (array (mut i32)))'
+  const original = assemble(`(module ${types(words)}
+    (func (export "make") (param i32) (result (ref $box))
+      local.get 0 array.new_fixed $words 1 struct.new $box)
+    (func (export "read") (param eqref) (result i32)
+      local.get 0 ref.cast (ref $box) struct.get $box 0 i32.const 0 array.get $words)
+    (func (export "write") (param (ref $box) i32)
+      local.get 0 struct.get $box 0 i32.const 0 local.get 1 array.set $words))`)
+  const load = (bytes, lib) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {lib}).exports
+  const rebuilt = compile(recoverAll(original))
+  const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes => load(bytes))
+  const selected = load(compile(recover(original, 'read')))
+  const client = layout => assemble(`(module ${types(layout)}
+    (import "lib" "make" (func (param i32) (result (ref $box))))
+    (export "make" (func 0)))`)
+  const raw = client(words)
+  const clients = [raw, compile(recover(raw, 'make'))]
+  for (const provider of versions) {
+    for (const caller of clients) {
+      const box = load(caller, provider).make(42)
+      for (const use of versions) {
+        assert.equal(selected.read(box), 42)
+        use.write(box, -1)
+        assert.equal(provider.read(box), -1)
+        provider.write(box, 42)
+      }
+    }
+  }
+
+  // Boolean and unit arrays use distinct sibling signatures even though both store i32.
+  const marked = [`(rec ${words} (type (func)))`, `(rec ${words} (type (func (param i32))))`]
+  for (const layout of marked) assert.equal(recover(client(layout), 'make'), 'signature')
+  const arrays = load(compile(`(type/alias Flag bool/T)
+    (fn flags [] (array/T Flag) (array/literal Flag true))
+    (fn units [] (array/T unit/T) (array/literal unit/T ()))
+    (fn frozen [] (immutable-array/T i32/T) (immutable-array/literal i32/T 1))
+    (fn floats [] (array/T f32/T) (array/literal f32/T (f32/from-i32 1)))`))
+  for (const [name, layout] of [
+    ['flags', marked[0]], ['units', marked[1]], ['frozen', '(type $words (array i32))'],
+    ['floats', '(type $words (array (mut f32)))'],
+  ]) {
+    const other = load(assemble(`(module ${types(layout)}
+      (import "lib" "${name}" (func $values (result (ref $words))))
+      (func (export "make") (param i32) (result (ref $box)) call $values struct.new $box))`), arrays)
+    for (const caller of clients) assert.throws(() => load(caller, other), WebAssembly.LinkError)
+    const box = other.make(0)
+    for (const use of [selected, ...versions]) assert.throws(() => use.read(box), WebAssembly.RuntimeError)
+    for (const use of versions) assert.throws(() => use.write(box, 0), TypeError)
   }
 }
 
@@ -4173,13 +4228,14 @@ function checkPrivateNumericArrays(compile, recover, recoverAll) {
     }
   }
 
+  // A separate writable counter keeps this layout private even with a standalone numeric array.
   const module = (extra, words = 'array.new_fixed $words 0') => assemble(`(module
     (type $words (array (mut i32)))
     (rec (type $root (sub (struct)))
-      (type $node (sub final $root (struct (field (ref $words)))))
+      (type $node (sub final $root (struct (field (ref $words) (mut i32)))))
       (type (func (param f64 i64))))
     ${extra}
-    (func $make (result (ref $root)) ${words} struct.new $node)
+    (func $make (result (ref $root)) ${words} i32.const 0 struct.new $node)
     (func (export "size") (result i32)
       call $make ref.cast (ref $node) struct.get $node 0 array.len))`)
   assert.match(recover(module(''), 'size'), /\(namespace recovered-layout/)

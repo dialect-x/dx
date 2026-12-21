@@ -26,8 +26,9 @@ The [Wasm reader](../../std/wasm.dx) recognizes the case count in private enums 
 The [Wasm reader](../../std/wasm.dx) preserves private record identities with several compact markers in the same recursion group.
 [Recovery tests](../../tests/gc-recovery.mjs) distinguish changes to the first and last markers and round-trip a LEB128 reader.
 
-The [Wasm reader](../../std/wasm.dx) recovers private records with immutable fields that point to numeric arrays.
-[Tests](../../tests/gc-recovery.mjs) cover writes to the underlying arrays and reject reference imports and exports even when only one function is selected.
+The [Wasm reader](../../std/wasm.dx) recovers [structural records](record-types.md) with immutable fields pointing to standalone numeric arrays.
+[Tests](../../tests/gc-recovery.mjs) exchange the original arrays across modules and reject incompatible element types, mutability and boolean or unit markers.
+A separate writable counter keeps a bitset on the private recovery path.
 
 The [Wasm reader](../../std/wasm.dx) can recover a list link that refers to the earlier list root in its own recursion group.
 [Tests](../../tests/gc-recovery.mjs) distinguish lists with identical item storage and preserve a shared tail.

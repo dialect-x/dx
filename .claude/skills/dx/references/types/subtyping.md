@@ -27,8 +27,10 @@ Reading `value` yields `(Nullable any/T)` even if the box contains a byte array.
 Use `:is` to bind a concrete array type before indexing it.
 A structural child needs a structural parent.
 
-A record field can also hold another structural record or a standalone packed array of type `byte-array/T`, `immutable-byte-array/T` or `immutable-u16-array/T`.
-The field stays fixed, but `byte-array/T` allows writes to the original bytes.
+A record field can also hold another structural record or a standalone array of the numeric or vector types above.
+For example, `(struct Buffer [(words (array/T i32/T))] :wasm/structural)` lets callers update individual words while the field keeps its original array.
+Use `(immutable-array/T i32/T)` for read-only words.
+A field can also hold `byte-array/T`, `immutable-byte-array/T` or `immutable-u16-array/T`.
 Mutable 16-bit arrays are excluded because they share storage with `text/T`.
 An anonymous `FnRef` field can use the numeric and abstract GC types above in its arguments and results.
 For example, `(struct Ops [(run (Nullable (FnRef eq/T [i32/T i32/T])))] :wasm/structural)` holds an optional callback returning two numbers.

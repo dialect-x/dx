@@ -479,6 +479,12 @@
 (fn/private accepts-field-bound [(required declaration/Field) (offered declaration/Field)] bool/T
   (or (! (get required checked)) (signature/accepts-bound (get required type) (get offered type))))
 
+; Boolean and unit elements need distinct sibling signatures despite sharing i32 storage.
+(fn/private numeric-storage [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
+    (_ false)))
+
 ; Wasm field identity depends on position and storage rather than the source label.
 (fn/private check-prefix [(ctx signature/Context) (item symbol/Definition) (base signature/Type)
   (slots (array/T declaration/Field)) (data-only bool/T) (rest (list/T signature/Type))] (result/T unit/T signature/Error)
@@ -504,12 +510,11 @@
             (raise (signature/problem file (get actual token)
               "inherited field requires a compatible type, matching packed width and matching mutability")))))))
       (array/try-for-each slots (lambda [slot]
-        (match (signature/underlying (get slot type))
-          ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} (variant _ Ok ()))
-          (_ (let heap (field-heap (get slot type))
-            (if (field-reference heap) (variant _ Ok ())
-              (raise (signature/problem file (get slot token)
-                "records with a WasmGC parent require numeric, vector, GC data, function, continuation, external or exception fields")))))))))))
+        (let type (get slot type)
+          (if (or (numeric-storage (signature/underlying type)) (field-reference (field-heap type)))
+            (variant _ Ok ())
+            (raise (signature/problem file (get slot token)
+              "records with a WasmGC parent require numeric, vector, GC data, function, continuation, external or exception fields")))))))))
 
 ; Inspects a specialized record.
 ; Resolves its fields in declaration order under the supplied type arguments.
@@ -528,16 +533,15 @@
   (source source/Source) (use reader/Form) (data-only bool/T :default false)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false data-only (variant _ None) (try/result (ancestors ctx type))))
 
-; These storage types preserve every distinction visible in a raw Wasm signature.
 (fn/private structural-data [(type signature/Type)] bool/T
-  (match type
-    ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
-    (_ (abstract-data-heap type))))
+  (or (numeric-storage type) (abstract-data-heap type)))
 
 (fn/private structural-slot [(slot declaration/Field) (is-array bool/T)] bool/T
   (and (! (get slot mutable))
     (match (signature/ordinary-reference (field-heap (get slot type)))
       ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} (! is-array))
+      ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array element)}
+        (and (! is-array) (numeric-storage (signature/underlying element))))
       ((:as {head (Named _)} target)
         (and (! is-array) (is-record target) (signature/structural-layout target)))
       ; A structural cast cannot establish a native callback's effect bound.
@@ -557,7 +561,7 @@
             (raise (signature/problem (get item source) (get slot token)
               (if (signature/named-array type) "a structural array requires immutable numeric or abstract GC reference elements"
                 (if (get slot mutable) "a structural record requires immutable fields"
-                  "expected a number, abstract GC reference, supported packed array, structural record or anonymous FnRef without an effect bound"))))))))
+                  "expected a number, abstract GC reference, supported numeric array, structural record or anonymous FnRef without an effect bound"))))))))
         ())
       (match bases
         ((Link base rest)
