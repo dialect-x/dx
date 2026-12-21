@@ -15,6 +15,7 @@ Compare [caught payloads](exceptions.md#callbacks-in-caught-payloads), [helper c
 ## Contracts and row diagnostics
 
 The [dX contract models](contract.dx) predict diagnostics, replay sources, host calls and results for 160 parameterless programs across `contracts`, `aliases` and `higher`.
+The [localClosures model](callback-inputs.md#unused-local-closures) separates eager setup from invocation for discarded and called values.
 The [dX row models](row.dx) generate `lambdaRows`, `helperRows`, `openRows`, `rowChoices`, `slotRows` and `mixedForwardRows` with separate counts for `read` and `tick`.
 The same module generates `permissions` and `native` for 252 choices whose callback bound applies even when the helper ignores its argument.
 It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.

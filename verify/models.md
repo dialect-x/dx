@@ -47,6 +47,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 
 | Check | `--model` selectors |
 | --- | --- |
+| [Unused local closures](callback-inputs.md#unused-local-closures) | `localClosures` |
 | [Unused options and data](callback-inputs.md#unused-options-and-data) | `unusedOptions`, `unusedData` |
 | [Named inputs, captures and ignored arguments](callback-inputs.md#named-inputs-captures-and-ignored-arguments) | `namedInputs`, `captureCollisions`, `ignoredInputs`, `forwardedInputs` |
 | [Direct calls and helper choices](callback-inputs.md#direct-calls-and-helper-choices) | `directChoices`, `helperChoices` |

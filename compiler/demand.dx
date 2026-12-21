@@ -352,13 +352,6 @@
         (_ false)))
     (_ false)))
 
-; An entry with no escaping reads has at least one direct call or checked use.
-; An unused initializer still gets the usual conservative walk.
-(fn/private local-only [(uses T) (token reader/Form)] bool/T
-  (match (lookup uses token)
-    ((non-null {read false}) true)
-    (_ false)))
-
 (fn/private local-use [(uses T) (value body/Expr) (rest Steps) (forward bool/T :default false)] Steps
   (match (get value op)
     ((Local token)
@@ -426,7 +419,8 @@
     ((Do values)
       (let last (- (array/length values) 1)
         (iter/fold (iter/range 0 (array/length values)) rest (lambda [stack i]
-          (variant _ Visit (array/get values i) (or ordinary (!= i last)) stack)))))
+          (let item (array/get values i)
+            (variant _ Visit item (if (= i last) ordinary (! (body/ends-in-lambda item))) stack))))))
     ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (! ordinary)
       (need test (variant _ Visit yes ordinary (variant _ Visit no ordinary rest))))
     ((Match subject arms) :when (! ordinary)
@@ -638,7 +632,7 @@
                 (do (map/put cache key (list/prepend (new Proof token slot answer) prior)) answer))))))
         (_ (check target slot))))))
 
-; Visit every read, including nested closures, before deciding whether a binding escapes.
+; Include captures of closures that can run when deciding whether a binding escapes.
 ; Reverse binding order carries the classification through chains of local aliases.
 (fn/private helper-uses [(ctx signature/Context) (facts Facts) (uses T) (steps Steps) (capture (-> reader/Form body/Expr unit/T))
   (delay (-> body/Expr body/Argument bool/T)) (ignored (-> body/Expr i32/T bool/T))] unit/T
@@ -647,8 +641,12 @@
     ((Define binding rest)
       (let token (get binding token)
         (helper-uses ctx facts uses (match (lookup uses token)
-          ; An unread copy cannot expose its source to a new caller.
-          (null :when (match (get (get binding value) op) ((Local _) true) (_ false)) rest)
+          ; Creation can evaluate an initializer prefix without invoking its final lambda.
+          (null
+            (let value (get binding value)
+              (do
+                (if (body/ends-in-lambda value) (insert uses token (variant _ Some value) false) ())
+                (variant _ Visit value false rest))))
           ((non-null {read false forward true}) (forward-use uses (get binding value) rest capture))
           ((non-null {read false})
             (do
@@ -657,9 +655,13 @@
                 (_ ()))
               (local-use uses (get binding value) rest)))
           (_ (need (get binding value) rest))) capture delay ignored)))
-    ((Visit expr _ rest)
+    ((Visit expr needed rest)
       (helper-uses ctx facts uses
         (match (get expr op)
+          ; A discarded result can evaluate setup without exposing a reference or its captures.
+          ((:or (Local _) (Lambda _ _)) :when (! needed) rest)
+          ((:or (Let _ _) (Do _)) :when (! needed)
+            (children uses expr rest (ref/null (-> text/T bool/T)) false))
           ((Local token) (do (record uses token) rest))
           ((TryResult _ operand (Some (:as {op (Local _)} mapper))) :when (get uses forwarders)
             (need operand (local-use uses mapper rest)))
@@ -683,19 +685,15 @@
                 (need target stack))))
           (_ (children uses expr rest (ref/null (-> text/T bool/T))))) capture delay ignored))))
 
-; Only the final lambda is delayed.
-; Earlier expressions in a sequence still run when the binding is initialized.
+; Only delay the last lambda of a proved helper or a known unread initializer.
+; Keep the enclosing let or sequence so its setup still establishes the local scope.
 (fn/private initializer [(uses T) (binding body/Binding) (rest Steps)] Steps
   (let value (get binding value)
-    (if (! (local-only uses (get binding token))) (need value rest)
-      (match (helper-value value)
-        ((Some _)
-          (match (get value op)
-            ((Do steps)
-              (iter/fold (iter/range 1 (array/length steps)) rest (lambda [stack i]
-                (need (array/get steps (- i 1)) stack))))
-            (_ rest)))
-        (_ (need value rest))))))
+    (match (lookup uses (get binding token))
+      ((non-null {read false forward false target (Some saved)}) :when (ref/same value saved)
+        (variant _ Visit value false rest))
+      ((non-null {read false}) :when (option/is-some (helper-value value)) (variant _ Visit value false rest))
+      (_ (need value rest)))))
 
 ; Recognizes immutable arrays that can store closures or native function references.
 ; A generic factory can return a callback array after specialization.
@@ -746,7 +744,7 @@
 (fn/private deferred [(uses T) (expr body/Expr)] bool/T
   (and (get uses forwarders)
     (match (lookup uses (get expr form))
-      ((non-null {target (Some saved)}) (ref/same saved expr))
+      ((non-null {forward true target (Some saved)}) (ref/same saved expr))
       (_ false))))
 
 ; Keeps a sequence through the first operand that cannot complete normally.

@@ -2221,6 +2221,19 @@
       "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
+(test "unused closures recheck a new invocation or receiver effect and repair the cached proof"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [provider/read provider/tick] (provider/value))")
+    (provider (text/format
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(trait Read (get [Self] i32/T)) (fn live [(x i32/T)] i32/T (read x)) "
+      "(impl Read i32/T (get live)) "
+      "(fn value [] i32/T :effects [] (let f (method/bind Read get 1) (let g (lambda [] (f)) 0)))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "(f)) 0" "(f)) (g)") "value -> live -> read -> env.read")
+      (proof-change gate "" provider (text/replace provider "get 1" "get (tick)") "value -> tick -> env.tick"))))
+
 (test "a method effect rechecks both the projected receiver and the selected implementation"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [] ((provider/value i32/T bool/T)))")

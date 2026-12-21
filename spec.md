@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Distinguish an unused local closure or method reference from an invocation when checking host effects.
-Keep all effects of its initializer and verify callback contracts even when the binding is never read.
+Reduce the time to run and list unsaved compiler tests through `--stdin-file`.
+Use the saved suite's heap when memory permits and preserve the smaller worker configuration under pressure.
 
 ## Bootstrap details
 
-A [static method effect](docs/spec/row-polymorphism.md#static-method-effects) can name a method that takes data arguments.
-Evaluating the arguments still needs its own permissions, including through an alias of the method reference.
+The checker [separates local closure creation from invocation](docs/spec/helpers.md).
+An unused binding or a discarded method reference still checks the receiver, earlier setup and callback contracts.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

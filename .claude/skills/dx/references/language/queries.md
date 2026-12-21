@@ -66,6 +66,9 @@ Each call through a local alias of an imported helper specializes the row indepe
 For a factory, read the outer arrow for creation and the inner arrow for invocation.
 For example, `(-> (-> i32/T :effects [read]) :effects [open])` allows the factory to call `open` and the returned closure to call `read`.
 Discarding the closure skips its invocation.
+This also applies to an unused local binding or an earlier value in `do`.
+In `(let f (do (open) (lambda [] (read))) 0)`, the function needs permission for `open` alone.
+Replacing `0` with `(f)` also requires permission for `read`.
 An empty outer row says nothing about the effects of a returned callback whose own arrow is unannotated.
 
 For a generic helper that invokes a callback and calls a static trait method, query the helper name at the call site.

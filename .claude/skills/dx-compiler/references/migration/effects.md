@@ -19,6 +19,10 @@ When adding a callback producer, check `factory-tail`, `descend` and `collect-ta
 Test a direct use, a local binding and a helper that returns the same callback.
 The [static method model](../../../../../verify/helper-rows.md#callbacks-from-static-methods) checks setup and invocation against distinct imports.
 
+When discarding a closure, follow setup in both `demand/helper-uses` and `demand/initializer`.
+Counting a capture in the first walk can charge an unused callback even if the second walk skips the final lambda.
+Check a nested capture, a bound receiver and an invalid callback contract with the [local closure model](../../../../../verify/callback-inputs.md#unused-local-closures) and `./dx test --filter "unused closures" compiler/{program,revision}.test.dx`.
+
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.
 Follow the set only when called and compare it independently of branch order in each argument slot.

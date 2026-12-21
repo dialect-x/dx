@@ -4830,6 +4830,42 @@
       ((Err {message "cannot verify :effects []: run -> fetch -> host.fetch"}) true)
       (_ false))))
 
+(test "unused closures keep setup separate from invocation and capture"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn root [(x i32/T)] i32/T :effects ["))
+    (accept (lambda [(grant text/T) (body text/T)]
+      (result/is-ok (check (text/format prefix grant "] (let f (lambda [] (read x)) " body "))") ""))))]
+    (and
+      (accept "" "(let g (lambda [] (f)) x)")
+      (accept "" "(let g f (do g x))")
+      (accept "" "(do (let g (lambda [] (f)) (lambda [] (g))) x)")
+      (accept "tick" "(let g (do (tick) f) x)")
+      (accept "tick" "(let g (let y (tick) (lambda [] (+ (f) y))) x)")
+      (accept "tick" "(let f (lambda [] (tick)) (f))")
+      (accept "read" "(do (let f (lambda [] (tick)) (lambda [] (f))) (f))")
+      (! (accept "" "(do (lambda [] (f)) (f))"))
+      (! (accept "" "(let g (do (f) (lambda [] x)) x)"))
+      (! (accept "tick" "(let g (do (tick) (lambda [] (f))) (g))")))))
+
+(test "unused closures still check types and restricted callback arguments"
+  (let/* [
+    (source (lambda [(body text/T)]
+      (text/format "(import/fn read \"env\" \"read\" [i32/T] i32/T) "
+        "(fn accept [(f (-> i32/T :effects []))] i32/T 0) "
+        "(fn root [(x i32/T)] i32/T :effects [read] "
+        "  (let f (lambda [] (read x)) (let h (lambda [] " body ") x)))")))]
+    (and
+      (result/is-ok (check (source "(accept (lambda [] x))") ""))
+      (match (check (source "(accept f)") "")
+        ((Err {message "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false))
+      (match (check (source "(read false)") "")
+        ((Err {message "argument 1 of 'read' expects i32/T, got bool/T"}) true)
+        (_ false)))))
+
 (test "host effects check every root even when the first root is independent"
   (match (check
     (text/format "(import/fn read \"host\" \"fetch\" [] i32/T) "
@@ -11033,14 +11069,14 @@
       (reject "(dep/use (select h (do (read) h) flag))" setup)
       (reject "(dep/use (match flag (_ :when (do (read) flag) h) (_ h)))" setup)
       (reject "(let g (if flag h h) (+ (dep/use g) (g read)))" setup)
-      (match (check (text/replace code "BODY" "(do (dep/use (if flag h h)) h 0)") dep)
-        ((Err {message message}) (text/contains message "root -> indirect call"))
-        (_ false)))))
+      (accept "(do (dep/use (if flag h h)) h 0)")
+      (reject "(do (dep/use (if flag h h)) (h read))" setup))))
 
 (test "host effects specialize a chosen helper at each direct call and retain unrelated escapes"
   (let/* [
     (code (text/format "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
       "(fn use [(k (-> (-> i32/T) i32/T :effects [(row 0)]))] i32/T (k local)) "
+      "(struct Hold [(mut slot (-> (-> i32/T) i32/T))]) "
       "(fn root [(flag bool/T)] i32/T :effects [] (let h (lambda [(f (-> i32/T))] (f)) "
       "(+ (use h) BODY)))"))
     (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
@@ -11054,7 +11090,9 @@
       (reject "(let g (if flag h h) (g read))" "root -> read -> env.read")
       (reject "(let g (if flag h (lambda [(f (-> i32/T))] (read))) (g local))" "root -> read -> env.read")
       (reject "(let g (select h (do (read) h) flag) (g local))" "root -> read -> env.read")
-      (reject "(let g (if flag h h) (do h (g local)))" "root -> indirect call"))))
+      (result/is-ok (run "(let g (if flag h h) (do h (g local)))"))
+      (reject "(let g (if flag h h) (do (let box (new Hold h) (apply (get box slot) read)) (g local)))"
+        "root -> indirect call"))))
 
 (test "host effects skip a callback body only when every local helper ignores that slot"
   (let/* [
@@ -11079,7 +11117,7 @@
       (reject "(let g (lambda [(f (-> i32/T))] (do f 0)) (g CB))")
       (reject "(h (do (read) CB))")
       (reject "(let cb CB (do (h cb) (cb)))")
-      (reject "(let cb CB (do (h cb) cb 1))"))))
+      (accept "(let cb CB (do (h cb) cb 1))"))))
 
 (test "host effects distinguish unread aggregate transforms from evaluated or escaping callbacks"
   (let/* [

@@ -1,0 +1,37 @@
+(import local-closure)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+(test "local closure cases compare every grant for each distinct body"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (local-closure/local-closures))]
+    (and
+      (= (array/length cases) 128)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 56)
+      (= (array/length (array/filter cases (lambda [item] (! (get item sameAsPrevious))))) 32)
+      (array/all cases (lambda [item]
+        (and
+          (set/insert seen (get item text))
+          (bool/= (get item expected) (> (array/length (get item diagnostics)) 0))
+          (bool/= (get item expected) (> (array/length (get item denied)) 0))
+          (if (get item expected)
+            (! (text/contains (get item replay) ":effects"))
+            (text/= (get item text) (get item replay)))))))))
+
+(test "a bound receiver runs once and reaches the host only on invocation"
+  (let/* [
+    (cases (local-closure/local-closures))
+    (first (lambda [(i i32/T)] (array/get (get (array/get cases i) runs) 0)))
+    (idle (first 40))
+    (live (first 44))]
+    (and
+      (= (get idle ticks) 1)
+      (= (get idle calls) 0)
+      (= (get idle result) -3)
+      (= (get live ticks) 1)
+      (= (get live calls) 1)
+      (= (array/get (get live readInputs) 0) 11)
+      (= (get live result) 7))))

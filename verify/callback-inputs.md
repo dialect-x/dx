@@ -2,6 +2,14 @@
 
 [Verification](README.md) · [Effect models](models.md) · [Running the verifier](effects.md)
 
+## Unused local closures
+
+Run `node verify/effect.mjs --model localClosures --mutate` for 128 programs and 256 executions.
+The [generator](local-closure.dx) varies setup and invocation independently for direct closures, aliases, captures, bound methods and static references.
+Compare the inferred effects and the diagnostic paths for every subset of the two permissions.
+Replaying a rejected program without its bound must preserve the Wasm bytes, including any call that evaluates a receiver.
+The mutation skips the initializer of an unread binding and admits an executable call to `tick`.
+
 ## Unused options and data
 
 Run `node verify/effect.mjs --model unusedOptions --mutate` for 96 programs and 192 executions.

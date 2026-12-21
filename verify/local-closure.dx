@@ -1,0 +1,80 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts eager setup, the receiver or argument supplied to read and the final result.
+(struct Run [(input i32/T) (ticks i32/T) (calls i32/T) (readInputs (array/T i32/T)) (result i32/T)]
+  :derive [json/Encode])
+
+; Replays rejected bounds without an annotation and compares all grants for the same body.
+(struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
+  (unbounded text/T) (report text/T) (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+
+; Encodes the predictions independently of the compiler being checked.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(enum/private Style (Direct) (Static) (Bound) (Capture) (Sequence) (Nested) (Copy) (Discard))
+
+(fn/private program [(style Style) (setup bool/T) (invoke bool/T)] text/T
+  (let/* [
+    (wrap (lambda [(value text/T)] (if setup (text/format "(do (tick) " value ")") value)))
+    (input (if setup "(tick)" "x"))
+    (reference "(method/ref Map run i32/T)")
+    (use (lambda [(call text/T)] (if invoke call "x")))
+    (read "(lambda [] (read x))")
+    (alias (lambda [(value text/T)]
+      (text/format "(let f " read " (let g " (wrap value) " " (use "(g)") "))")))]
+    (match style
+      ((Direct) (text/format "(let f " (wrap read) " " (use "(f)") ")"))
+      ((Static) (text/format "(let f " (wrap reference) " (let g f " (use "(g x)") "))"))
+      ((Bound) (text/format "(let f (method/bind Read run " input ") " (use "(f)") ")"))
+      ((Capture) (alias "(lambda [] (f))"))
+      ((Sequence) (if invoke (text/format "(apply " (wrap reference) " x)")
+        (text/format "(do " (wrap reference) " x)")))
+      ((Nested) (text/format "(let f (let y " input " (lambda [] (read y))) " (use "(f)") ")"))
+      ((Copy) (alias "f"))
+      ((Discard) (text/format "(let f " read " (do " (wrap "(lambda [] (f))") " " (use "(f)") "))")))))
+
+(fn/private sample [(style Style) (setup bool/T) (invoke bool/T) (grant i32/T)] Case
+  (let/* [
+    (limit (match grant (0 "[read tick]") (1 "[read]") (2 "[tick]") (_ "[]")))
+    (missing-tick (and setup (!= (i32/& grant 1) 0)))
+    (missing-read (and invoke (!= (i32/& grant 2) 0)))
+    (rejected (or missing-tick missing-read))
+    (method (match style ((:or (Static) (Bound) (Sequence)) true) (_ false)))
+    (prefix (text/format "cannot verify :effects " limit ": root -> "))
+    (tick (text/format prefix "tick -> env.tick"))
+    (read (text/format prefix (if method "live -> " "") "read -> env.read"))
+    (body (program style setup invoke))
+    (render (lambda [(bound text/T)]
+      (text/format "(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+        "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+        "(trait Read (run [Self] i32/T))\n(trait Map (run [i32/T] i32/T :static))\n"
+        "(fn live [(x i32/T)] i32/T (read x))\n"
+        "(impl Read i32/T (run live))\n(impl Map i32/T (run live))\n"
+        "(fn root [(x i32/T)] i32/T" bound " " body ")")))
+    (source (render (text/format " :effects " limit)))
+    (run (lambda [(x i32/T)]
+      (let y (match style ((:or (Bound) (Nested)) :when setup 11) (_ x))
+        (if invoke (new Run x (if setup 1 0) 1 (array/literal _ y) 7)
+          (new Run x (if setup 1 0) 0 (array/literal _) x)))))]
+    (new Case {text source expected rejected
+      diagnostics (if (and missing-tick missing-read (! method)) (array/literal _ tick read)
+        (if rejected (array/literal _ (if missing-tick tick read)) (array/literal _)))
+      denied (if (and missing-tick missing-read) (array/literal _ "tick" "read")
+        (if rejected (array/literal _ (if missing-tick "tick" "read")) (array/literal _)))
+      unbounded (render "")
+      report (text/format "(effects"
+        (if invoke (text/format "\n  (import/fn \"env\" \"read\" (path \"root\""
+          (if method " \"live\"" "") " \"read\"))") "")
+        (if setup "\n  (import/fn \"env\" \"tick\" (path \"root\" \"tick\"))" "") ")")
+      replay (if rejected (render "") source)
+      runs (array/literal _ (run -3) (run 5)) sameAsPrevious (!= grant 0)})))
+
+; Varies invocation and setup independently under each subset of the two host permissions.
+(fn local-closures [] (array/T Case)
+  (array/init 128 (lambda [i]
+    (sample (match (i32// i 16)
+      (0 (variant _ Direct)) (1 (variant _ Static)) (2 (variant _ Bound)) (3 (variant _ Capture))
+      (4 (variant _ Sequence)) (5 (variant _ Nested)) (6 (variant _ Copy)) (_ (variant _ Discard)))
+      (!= (i32/& i 8) 0) (!= (i32/& i 4) 0) (i32/% i 4)))))

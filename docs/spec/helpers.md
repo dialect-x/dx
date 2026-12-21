@@ -2,6 +2,12 @@
 
 [Specification](../../spec.md) · [Higher-order effects](index.md#higher-order-effects) · [Glossary](../glossary.md)
 
+Creating a local closure or method reference does not invoke it.
+For example, `(let f (method/bind Read run (tick)) x)` evaluates `(tick)` once even though it never calls `f`.
+A discarded closure can capture another callback without invoking that callback.
+The checker still verifies the types and callback contracts inside both bodies.
+The [localClosures model](../../verify/callback-inputs.md#unused-local-closures) checks the effect report and executes each program under all four permission combinations.
+
 Written helper rows now support [native callbacks](../../.claude/skills/dx/references/language/shared-rows.md#native-callbacks-in-helper-rows) directly or in consecutive standard options.
 Written and inferred rows check each native result slot and type queries render zero slots as `[]`.
 The [directHelperRows and optionalHelperRows models](../../verify/helper-rows.md#direct-optional-and-result-helpers) compare closures with native references returning zero, one or two values.

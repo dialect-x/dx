@@ -145,6 +145,10 @@
     ((Do steps) :when (> (array/length steps) 0) (result-tail (array/get steps (- (array/length steps) 1))))
     (_ expr)))
 
+; Checks for a lambda created after evaluating a sequence or local bindings.
+(fn ends-in-lambda [(expr Expr)] bool/T
+  (match (get (result-tail expr) op) ((Lambda _ _) true) (_ false)))
+
 ; Distinguishes a constant boolean from a known final value that requires earlier evaluation.
 (enum BooleanTail (Immediate bool/T) (AfterSetup bool/T) (Dynamic))
 
@@ -6200,7 +6204,8 @@
   (result/T Expr signature/Error)
   (let/* [
     (value (get entry value))
-    (inner (bind scope (get entry token) (declared-type value)))]
+    (inner (bind scope (get entry token) (declared-type value)))
+    (_ (if (ends-in-lambda value) (set (get scope caller) helpers true) ()))]
     (if (signature/exits (get value type))
       (do (omit scope (try/result (binding-rest inner site i)))
         (finish-values stack (variant _ Ok (if (= i 0) value (wrap-bindings site value)))))
