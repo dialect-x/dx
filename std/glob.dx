@@ -138,4 +138,4 @@
   (let steps (get pattern steps)
     ; A wildcard may skip arbitrary units, so validate the whole path on success.
     (and (suffix steps path (array/length steps) 0 (+ (text/code-unit-length path) 1))
-      (result/is-ok (utf16/scalar-count (ref/cast u16-array/T path))))))
+      (utf16/is-well-formed path))))

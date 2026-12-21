@@ -241,8 +241,7 @@
 ; Checks whether a token without its leading colon can stand for a binding name.
 ; Returns false for empty or malformed UTF-16 input.
 (fn is-symbol [(token text/T)] bool/T
-  (and (> (text/code-unit-length token) 0)
-    (match (utf16/scalar-count (ref/cast u16-array/T token)) ((Ok _) (symbol-name token)) (_ false))))
+  (and (> (text/code-unit-length token) 0) (utf16/is-well-formed token) (symbol-name token)))
 
 (fn/private push [(items Pending) (item Form)] unit/T
   (let/* [

@@ -1,30 +1,41 @@
 (import std/result)
 (import std/u16-array :as units)
 
-; Validates a bounded field without looking outside it or allocating decoded text.
-(fn/private count [(data units/T) (at i32/T) (end i32/T) (total i32/T)] (result/T i32/T i32/T)
-  (if (= at end) (variant _ Ok total)
-    (match (units/get data at)
-      ((:range 55296 56319)
-        (if (= (+ at 1) end) (variant _ Err at)
-          (match (units/get data (+ at 1))
-            ((:range 56320 57343) (count data (+ at 2) end (+ total 1)))
-            (_ (variant _ Err at)))))
-      ((:range 56320 57343) (variant _ Err at))
-      (_ (count data (+ at 1) end (+ total 1))))))
+; Returns the first unpaired index or encodes success as -1 minus the number of pairs.
+; Only scalar-count needs the pair count, so other callers can check the sign.
+(fn/private scan [(data units/T) (at i32/T) (end i32/T) (pairs i32/T)] i32/T
+  (if (= at end) (- -1 pairs)
+    ; The 0xFC00 mask clears the ten payload bits, leaving 0xD800 or 0xDC00 for a surrogate.
+    (match (i32/& (units/get data at) 64512)
+      (55296
+        (if (= (+ at 1) end) at
+          (if (= (i32/& (units/get data (+ at 1)) 64512) 56320)
+            (scan data (+ at 2) end (+ pairs 1))
+            at)))
+      (56320 at)
+      (_ (scan data (+ at 1) end pairs)))))
+
+; Checks that every surrogate belongs to a UTF-16 pair.
+; Scans the original text without allocating.
+(fn is-well-formed [(value text/T)] bool/T
+  (< (scan (ref/cast units/T value) 0 (text/code-unit-length value) 0) 0))
 
 ; Counts Unicode scalars without copying the buffer.
 ; @returns the count or the index of the first unpaired surrogate.
 (fn scalar-count [(data units/T)] (result/T i32/T i32/T)
-  (count data 0 (units/length data) 0))
+  (let/* [
+    (length (units/length data))
+    (at (scan data 0 length 0))]
+    (if (>= at 0) (variant _ Err at)
+      (let pairs (- -1 at) (variant _ Ok (- length pairs))))))
 
 ; Copies text into a mutable buffer of UTF-16 code units.
 ; @returns the buffer or the index of the first unpaired surrogate in foreign text.
 (fn encode [(value text/T)] (result/T units/T i32/T)
   (let/* [
     (view (ref/cast units/T value))
-    (_ (try/result (scalar-count view)))]
-    (variant _ Ok (units/clone view))))
+    (at (scan view 0 (units/length view) 0))]
+    (if (>= at 0) (variant _ Err at) (variant _ Ok (units/clone view)))))
 
 ; Decodes a half-open range of UTF-16 slots into independent text.
 ; Reports an invalid bound or the first unpaired surrogate index in the original buffer.
@@ -33,7 +44,8 @@
   (if (i32/greater-unsigned start (units/length data)) (variant _ Err start)
     (if (or (< end start) (> end (units/length data))) (variant _ Err end)
       (let/* [
-        (_ (try/result (count data start end 0)))
+        (at (scan data start end 0))
+        (_ (if (>= at 0) (raise at) ()))
         (size (- end start))
         (copy (units/repeat 0 size))
         (_ (units/copy copy 0 data start size))]
@@ -97,18 +109,17 @@
         (_ (unpack d chunk start data skip))
         (last (if (= length 0) -1 (units/get data (- length 1))))
         (high (match last ((:range 55296 56319) last) (_ -1)))
-        (end (if (< high 0) length (- length 1)))]
-        (match (count data 0 end 0)
-          ((Err at)
-            (do
-              (advance d at)
-              (set d failed true)
-              (variant _ Err (new ChunkError (get d base) (prefix data at)))))
-          ((Ok _)
-            (do
-              (advance d end)
-              (set d high high)
-              (variant _ Ok (prefix data end)))))))))
+        (end (if (< high 0) length (- length 1)))
+        (at (scan data 0 end 0))]
+        (if (>= at 0)
+          (do
+            (advance d at)
+            (set d failed true)
+            (variant _ Err (new ChunkError (get d base) (prefix data at))))
+          (do
+            (advance d end)
+            (set d high high)
+            (variant _ Ok (prefix data end))))))))
 
 ; Checks for an incomplete sequence at the end of the byte stream.
 ; @returns the first byte offset of truncation or a previous failure.
@@ -143,7 +154,8 @@
   (let/* [
     (length (text/code-unit-length value))
     (limit (if (> length 1073741823) 1073741823 length))
-    (_ (try/result (count (ref/cast units/T value) 0 limit 0)))]
+    (at (scan (ref/cast units/T value) 0 limit 0))
+    (_ (if (>= at 0) (raise at) ()))]
     (if (< limit length) (variant _ Err limit)
       (variant _ Ok (pack value (byte-array/repeat 0 (* length 2))
         (match order ((Little) 0) ((Big) 1)) 0)))))

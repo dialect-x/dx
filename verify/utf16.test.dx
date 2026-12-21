@@ -1,0 +1,45 @@
+(import std/array)
+(import std/bool)
+(import std/equal)
+(import std/iter)
+(import std/result)
+(import std/u16-array :as units)
+(import std/utf16)
+
+; The top six bits classify a high surrogate as 54 and a low surrogate as 55.
+(fn/private unit-kind [(data units/T) (i i32/T)] i32/T
+  (if (i32/less-unsigned i (units/length data)) (i32/>>> (units/get data i) 10) -1))
+
+; Checks the neighbors of each unit and counts every unit except low surrogates.
+(fn/private expected [(data units/T) (i i32/T) (count i32/T)] (result/T i32/T i32/T)
+  (if (= i (units/length data)) (variant _ Ok count)
+    (let kind (unit-kind data i)
+      (if
+        (or
+          (and (= kind 54) (!= (unit-kind data (+ i 1)) 55))
+          (and (= kind 55) (!= (unit-kind data (- i 1)) 54)))
+        (variant _ Err i)
+        (expected data (+ i 1) (if (= kind 55) count (+ count 1)))))))
+
+(fn/private agrees [(data units/T)] bool/T
+  (let answer (expected data 0 0)
+    (and
+      (bool/= (result/is-ok answer) (utf16/is-well-formed (ref/cast text/T data)))
+      (equal/same answer (utf16/scalar-count data)))))
+
+(test "every UTF-16 code unit agrees with neighbor checks alone and on either side of a pair"
+  (iter/all (iter/range 0 65536) (lambda [unit]
+    (and
+      (agrees (units/literal unit))
+      (agrees (units/literal 55296 unit))
+      (agrees (units/literal unit 57343))))))
+
+(fn/private words [(data units/T) (i i32/T)] bool/T
+  (if (= i (units/length data)) (agrees data)
+    (array/all (array/literal _ 55295 55296 56319 56320 57343 57344) (lambda [unit]
+      (do
+        (units/set data i unit)
+        (words data (+ i 1)))))))
+
+(test "UTF-16 boundary combinations preserve scalar counts and the first unpaired offset"
+  (iter/all (iter/range 0 6) (lambda [size] (words (units/repeat 0 size) 0))))

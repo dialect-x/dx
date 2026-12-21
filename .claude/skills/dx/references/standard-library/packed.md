@@ -16,7 +16,7 @@ Text uses little-endian UTF-16 and a page holds up to 32,768 code units, includi
 For a complete text input, allocate `transfer/text-buffer` with its total length in UTF-16 code units.
 Call `transfer/read-text` for each page and then `transfer/seal-text` to share the packed storage as text without copying.
 Sealing preserves unpaired surrogates and makes later writes through the input handle trap.
-To require valid UTF-16, call `utf16/scalar-count` on `(ref/cast u16-array/T source)` after sealing so a pair can span two pages.
+Call `(utf16/is-well-formed source)` after sealing so a pair can span two pages.
 
 ## Packed 16-bit arrays
 
@@ -48,12 +48,27 @@ See the [packed array tests](../../../../../tests/standalone/u16-array.test.dx) 
 Import `std/utf16` to convert between text and mutable `u16-array/T` buffers.
 The [UTF-16 tests](../../../../../tests/standalone/utf16.test.dx) cover valid pairs, isolated surrogates and independent copies.
 
+Use `utf16/is-well-formed` when you only need to know whether text contains an unpaired surrogate.
+It scans without allocating and accepts empty text.
+
+```dx
+(import std/text)
+(import std/utf16)
+
+(test "a code unit slice can split a valid pair"
+  (and
+    (utf16/is-well-formed "a🙂")
+    (! (utf16/is-well-formed (text/slice-code-units "a🙂" 0 2)))
+    (! (utf16/is-well-formed (text/slice-code-units "a🙂" 2 3)))))
+```
+
 - `utf16/encode` returns a fresh buffer of code units.
 - `utf16/decode` returns a text snapshot of the whole buffer.
 - `utf16/decode-range` reads a half-open slot range.
 - `utf16/scalar-count` counts Unicode scalars without copying the buffer.
 
-Each operation returns a result with the first unpaired surrogate’s zero-based slot index on failure.
+These four operations return a result with the first unpaired surrogate’s zero-based slot index on failure.
+For an error offset in text, call `(utf16/scalar-count (ref/cast u16-array/T source))`.
 For a range, invalid bounds take precedence and the first invalid bound is returned.
 Indices refer to the original buffer, even when a pair straddles a range boundary.
 An empty range succeeds anywhere within the bounds.

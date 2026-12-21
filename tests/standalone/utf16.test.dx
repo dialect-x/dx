@@ -14,6 +14,17 @@
       (match (utf16/decode (units/literal)) ((Ok "") true) (_ false))
       (match (utf16/encode "") ((Ok (:u16)) true) (_ false)))))
 
+(test "UTF-16 text validity requires complete pairs across the entire input"
+  (let valid (lambda [(data units/T)] (utf16/is-well-formed (ref/cast text/T data)))
+    (and
+      (utf16/is-well-formed "")
+      (valid (units/literal 0 55295 55296 56320 56319 57343 57344 65279 65535))
+      (! (valid (units/literal 55296)))
+      (! (valid (units/literal 57343 65)))
+      (! (valid (units/literal 65 55296 55296 56320)))
+      (! (valid (units/literal 55296 57343 56320)))
+      (! (valid (units/literal 55296 57343 56319))))))
+
 (test "UTF-16 range errors use original slot indices and stay within the field"
   (let xs (units/literal 56320 65 55357 56832 66 55296)
     (and

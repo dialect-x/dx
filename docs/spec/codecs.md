@@ -56,6 +56,7 @@ Use `finish-encode` and `finish-decode` for the two stream directions.
 
 The [UTF-16 library](../../.claude/skills/dx/references/standard-library/packed.md#utf-16-code-units) validates packed code units before copying a buffer to text or text to a mutable buffer.
 It reports unpaired surrogates in original slot coordinates.
+`utf16/is-well-formed` checks text without allocating and returns false for any unpaired surrogate.
 The [byte stream decoder](../../.claude/skills/dx/references/standard-library/packed.md#utf-16-bytes-and-streams) accepts either byte order and reports absolute byte offsets across chunk boundaries.
 
 The [16-bit array library](../../.claude/skills/dx/references/standard-library/packed.md#packed-16-bit-arrays) supports checked reads, independent clones and checked slices in slot units.

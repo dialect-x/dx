@@ -426,6 +426,7 @@ A [trait view](../.claude/skills/dx/references/types/views.md) packages a receiv
 
 A [source offset](../std/text.dx) counts UTF-16 code units from zero.
 A character outside the basic multilingual plane occupies two units.
+Use [`utf16/is-well-formed`](../.claude/skills/dx/references/standard-library/packed.md#utf-16-code-units) to check whether a slice contains an unpaired surrogate.
 An [editor boundary](../verify/editor-boundary.md) is an in-range offset outside the interior of a surrogate pair or CRLF.
 The [prefix proof](../verify/text-prefix.md) checks that a length limit never splits a surrogate pair, even [across builder fragments](../verify/builder-prefix.md).
 

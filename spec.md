@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Validate UTF-16 text from external programs or slices without copying it.
-Share the scan with callers that need the offset of the first malformed code unit.
+Let Linux WAT builds reuse verified command and module binaries.
+Keep output bytes and names stable and preserve an existing file on a printer failure.
 
 ## Bootstrap details
 
-On Linux [the launcher](docs/spec/launcher.md#loose-scripts) can send a new loose command or module directly to the default dX compiler.
-It consults the host for an existing host record, build-time evaluation or a command with custom imports.
+[`utf16/is-well-formed`](.claude/skills/dx/references/standard-library/packed.md#utf-16-code-units) checks text without copying it or allocating a result.
+The shared scanner still reports the first unpaired code unit to callers that need its position.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

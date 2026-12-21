@@ -316,9 +316,7 @@
 ; Seals the packed buffer and validates all its pages together before returning the text.
 (fn pack [(input transfer/TextInput)] text/T
   (let source (transfer/seal-text input)
-    (match (utf16/scalar-count (ref/cast u16-array/T source))
-      ((Ok _) source)
-      (_ (trap)))))
+    (if (utf16/is-well-formed source) source (trap))))
 
 (export "length" transfer/unit-count) ; Counts UTF-16 code units in a reply.
 (export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
