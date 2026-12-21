@@ -2788,16 +2788,19 @@
 (test "generic calls share aliases and distinguish deeper arguments in the same bucket"
   (let bytes (output (editor (text/format
     "(struct (Box T) [(value T)]) (type/alias Counts (array/T i32/T))\n"
+    "(type/alias Toggles (array/T bool/T))\n"
     "(fn (id T) [(x T)] T x)\n"
     "(fn ints [(x (Box (array/T i32/T)))] (Box (array/T i32/T)) (id x))\n"
     "(fn counts [(x (Box Counts))] (Box Counts) (id x))\n"
-    "(fn flags [(x (Box (array/T bool/T)))] (Box (array/T bool/T)) (id x))")) false)
+    "(fn flags [(x (Box (array/T bool/T)))] (Box (array/T bool/T)) (id x))\n"
+    "(fn toggles [(x (Box Toggles))] (Box Toggles) (id x))")) false)
     (match (wasm/defined-functions bytes)
-      ((Ok (:array ints counts flags _ _))
+      ((Ok (:array ints counts flags toggles _ _))
         (and
-          (match (instructions bytes ints) ((:array (LocalGet 0) (ReturnCall _ 3) :rest) true) (_ false))
-          (match (instructions bytes counts) ((:array (LocalGet 0) (ReturnCall _ 3) :rest) true) (_ false))
-          (match (instructions bytes flags) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))))
+          (match (instructions bytes ints) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))
+          (match (instructions bytes counts) ((:array (LocalGet 0) (ReturnCall _ 4) :rest) true) (_ false))
+          (match (instructions bytes flags) ((:array (LocalGet 0) (ReturnCall _ 5) :rest) true) (_ false))
+          (match (instructions bytes toggles) ((:array (LocalGet 0) (ReturnCall _ 5) :rest) true) (_ false))))
       (_ false))))
 
 (test "nullable recursive layouts share scalar aliases but keep nominal and generic identities"

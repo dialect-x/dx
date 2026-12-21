@@ -200,37 +200,37 @@
 (fn/private offset [(target symbol/Definition)] i32/T
   (get (get target token) start))
 
+; Search the bucket in discovery order and append only after checking every collision.
+(fn/private reuse-or-append [(queue (vector/T Work)) (candidates (vector/T i32/T)) (item Work) (i i32/T)] i32/T
+  (if (= i (vector/length candidates))
+    (let slot (vector/length queue)
+      (do (vector/push queue item) (vector/push candidates slot) slot))
+    (let/* [
+      (slot (vector/get candidates i))
+      (entry (vector/get queue slot))]
+      (if (can-reuse item entry)
+        (do
+          ; A new literal may independently load the same immutable adapter.
+          ; A forwarded parameter can change later and must share the original proof.
+          (match entry
+            ((User _ (Some known))
+              (match item
+                ((User _ (Some next)) :when (and (= (get known slot) (get next slot))
+                  (if (get next literal)
+                    (= (get (get known code) index) (get (get next code) index))
+                    (ref/same (get known code) (get next code)))) ())
+                (_ (set (get known code) index -1))))
+            (_ ()))
+          slot)
+        (reuse-or-append queue candidates item (+ i 1))))))
+
 ; A direct call can reuse an earlier normalized entry for the same specialization.
 (fn/private enqueue [(plan Plan) (item Work)] i32/T
-  (let/* [
-    (queue (get plan queue))
-    (key (match item
-      ((:or (User origin _) (Entry origin) (Unpack origin _))
-        (specialization/key (get origin target) (get origin types)))
-      (_ -1)))
-    (candidates (bucket (get plan candidates) key))
-    (known (vector/find candidates (lambda [i]
-      (match (vector/maybe-get queue i)
-        ((Some entry) :when (can-reuse item entry)
-          (do
-            ; A new literal may independently load the same immutable adapter.
-            ; A forwarded parameter can change later and must share the original proof.
-            (match entry
-              ((User _ (Some known))
-                (match item
-                  ((User _ (Some next)) :when (and (= (get known slot) (get next slot))
-                    (if (get next literal)
-                      (= (get (get known code) index) (get (get next code) index))
-                      (ref/same (get known code) (get next code)))) ())
-                  (_ (set (get known code) index -1))))
-              (_ ()))
-            true))
-        ((Some _) false)
-        (_ (trap))))))]
-    (match known
-      ((Some i) i)
-      (_ (let i (vector/length queue)
-        (do (vector/push queue item) (vector/push candidates i) i))))))
+  (let key (match item
+    ((:or (User origin _) (Entry origin) (Unpack origin _))
+      (specialization/key (get origin target) (get origin types)))
+    (_ -1))
+    (reuse-or-append (get plan queue) (bucket (get plan candidates) key) item 0)))
 
 ; Report a transfer only when the selected opcode leaves no continuation.
 (fn/private call-op [(state State) (tail bool/T)] bool/T

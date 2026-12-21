@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of rebuilding a focused test suite in the self-hosted compiler.
-Measure repeated edits and preserve specialization choices and emitted bytes.
+Allow a function to return a nullable helper with callback rows local to each invocation.
+Check row substitution, captured effects, null branches and rejection of unsupported storage forms.
 
 ## Bootstrap details
 
-The [selector](docs/spec/selector.md) finds a single atom during source validation.
-Repeated queries still use literal filters and reuse the document index.
+The compiler [scans specialization buckets](compiler/emit.dx) and [writes payload bytes](compiler/binary.dx) without allocating per-call closures.
+The [emission tests](compiler/pipeline.test.dx) exercise reuse after a collision.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

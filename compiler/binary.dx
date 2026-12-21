@@ -1037,9 +1037,14 @@
       (_ ()))
       (advance start n))))
 
+(fn/private copy-words [(out byte-array/T) (at i32/T) (words (array/T i32/T)) (i i32/T)] i32/T
+  (if (= i (array/length words)) at
+    (do (byte-array/set out at (array/get words i))
+      (copy-words out (+ at 1) words (+ i 1)))))
+
 (fn/private payload-words [(target (Nullable byte-array/T)) (at i32/T) (words (array/T i32/T))] i32/T
   (match target
-    ((non-null out) (array/fold words at (lambda [pos b] (do (byte-array/set out pos b) (+ pos 1)))))
+    ((non-null out) (copy-words out at words 0))
     (_ (advance at (array/length words)))))
 
 (fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T
