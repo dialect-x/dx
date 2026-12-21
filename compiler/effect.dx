@@ -2914,19 +2914,36 @@
           (lambda [arg] (function/row-data ctx arg))))))
     (_ false)))
 
+; Only the result may introduce a lambda or return early in this proof.
+; A callback read during setup could make a supposedly unused parameter observable.
+(fn/private data-setup [(ctx signature/Context) (expr body/Expr)] bool/T
+  (and (function/row-data ctx (get expr type))
+    (or (match (get expr op) ((:or (Local _) (Bool _)) true) (_ false))
+      (let valid (array/literal bool/T true)
+        (do
+          (demand/inspect expr (lambda [node]
+            (match (get node op)
+              ((:or (Return _) (TryResult _ _ _) (TryOption _ _ _) (Lambda _ _)) (array/set valid 0 false))
+              ((Local _) :when (signature/callable (get node type)) (array/set valid 0 false))
+              (_ ()))) :nested false)
+          (array/get valid 0))))))
+
 ; Inspect the original result so a rewrite that moves a captured condition cannot hide setup.
-; Only direct Boolean parameters may choose between returned lambdas in this proof.
-; Both operands of a select must construct closures without running any setup.
+; Every checked choice still evaluates its test when constructing the callback.
 (fn/private composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
   (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
   (match (get expr op)
     ((Return value) (composed-result sig value forwards unused first))
-    ((:or (If {op (Local flag)} yes no) (Primitive "select" (:array yes no {op (Local flag)})))
+    ((Let entries value)
+      (and (array/all entries (lambda [entry] (data-setup (get sig body-context) (get entry value))))
+        (composed-result sig value forwards unused first)))
+    ((Do steps) :when (> (array/length steps) 0)
+      (let end (- (array/length steps) 1)
+        (and (iter/all (iter/range 0 end) (lambda [i] (data-setup (get sig body-context) (array/get steps i))))
+          (composed-result sig (array/get steps end) forwards unused first))))
+    ((:or (If test yes no) (Primitive "select" (:array yes no test)))
       (and
-        (array/any (get sig parameters) (lambda [param]
-          (match param
-            ({token token type {head (Builtin) name "bool/T"} projection (None)} (ref/same token flag))
-            (_ false))))
+        (data-setup (get sig body-context) test)
         (composed-result sig yes forwards unused first)
         (composed-result sig no forwards unused false)))
     ((Lambda _ body)
@@ -2954,7 +2971,7 @@
 ; A helper can permute data if invocation checks the actual arguments in its body.
 (fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
-    ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Primitive "select" _) (Return _))} expr))
+    ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Primitive "select" _) (Return _) (Do _) (Let _ _))} expr))
       (let sig (get checked signature)
         (match (signature/underlying (get sig result))
           ({head (Builtin) name "->" permissions null} (composed-result sig expr forwards unused true))
@@ -3082,19 +3099,21 @@
         ((Some {token input projection (None)}) (and (! (get arg omitted)) (ref/same input token)))
         (_ false))))))
 
-; A bare parameter cannot exit the producer while choosing its result.
 ; Inspect the chosen branch separately because its lambda can share parameter tokens with the other branch.
 (fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] body/Expr
   (match (get expr op)
-    ((:or (If {op (Local token)} yes no) (Primitive "select" (:array yes no {op (Local token)})))
-      ; A return from either eager operand can bypass the flag.
-      :when (match (get expr op) ((If _ _ _) true) (_ (no-early-exit expr)))
-      (match (resolve token)
-        ((Some arg)
-          (match (completed-condition scope (get arg value))
-            ((Some flag) (selected-helper scope (if flag yes no) resolve))
-            (_ expr)))
-        (_ expr)))
+    ((:or (If test yes no) (Primitive "select" (:array yes no test)))
+      (let guard (body/result-tail test)
+        (match (get guard op)
+          ; Only an argument at this call can specialize the proof of an unread slot.
+          ; A return from the test or either eager operand can bypass the choice.
+          ((Local token) :when (match (get expr op)
+            ((If _ _ _) (or (ref/same test guard) (no-early-exit test)))
+            (_ (no-early-exit expr)))
+            (match (option/and-then (resolve token) (lambda [arg] (completed-condition scope (get arg value))))
+              ((Some flag) (selected-helper scope (if flag yes no) resolve))
+              (_ expr)))
+          (_ expr))))
     (_ expr)))
 
 ; A return inside setup, a condition or a guard can bypass the ordinary result.
@@ -3116,8 +3135,15 @@
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
       ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) :when follow
-        (let resolve (lambda [(token reader/Form)] (returned-argument (get view checked) token args))
-          (demand/returned-inputs (selected-helper scope expr resolve) slot resolve)))
+        (let/* [
+          (resolve (lambda [(token reader/Form)] (returned-argument (get view checked) token args)))
+          (choice (selected-helper scope tail resolve))
+          ; A returned alias still needs its enclosing bindings.
+          (result (if (ref/same tail expr) choice
+            (match (get (body/result-tail choice) op)
+              ((Lambda _ _) :when (no-early-exit expr) choice)
+              (_ expr))))]
+          (demand/returned-inputs result slot resolve)))
       (_ (variant _ Decided false)))))
 
 ; A read outside a copy or a call to another ignored slot prevents the proof.
@@ -5047,6 +5073,14 @@
       (match (factory-body view) ((Some _) true) (_ false))) (get view stored))
     (_ (variant _ Empty))))
 
+; A tree of direct closures and local tests has no setup to inspect.
+(fn/private direct-closures [(expr body/Expr)] bool/T
+  (match (get expr op)
+    ((Lambda _ _) true)
+    ((:or (If {op (Local _)} yes no) (Primitive "select" (:array yes no {op (Local _)})))
+      (and (direct-closures yes) (direct-closures no)))
+    (_ false)))
+
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)
   (resolve Resolver)]
@@ -5064,19 +5098,23 @@
       (_
         (let/* [
           (types (get (get work origin) types))
-          (view (try/result (checked-body index cache item resolve types)))
-          (checked (get view checked))
+          (entry (try/result (body-entry index cache item resolve)))
+          (view (body-view entry types index cache resolve))
+          ; Run the original setup even when a returned lambda simplifies to a forwarded target.
+          (checked (if (get view composed) (get entry original) (get view checked)))
           (sig (get checked signature))
           (bindings (substitutions sig types))]
           (match (get checked body)
-            (_ :when (or (get view dispatch) (get view composed)) (variant _ Ok ()))
+            ((Some expr) :when (and (or (get view dispatch) (get view composed)) (direct-closures expr)) (variant _ Ok ()))
             ((None) (variant _ Ok (unknown search work "host import")))
             ((Some expr)
               (variant _ Ok (inspect-body index search work bindings (get sig body-context) expr (get sig parameters)
                 :eager (get view getter)
                 :returned (returned-values view expr (get work origin))
                 :helpers (if (or (get sig helpers) (get sig contracts)) (variant _ Some view) (variant _ None))
-                :fallback (fallback-view view) :producer (and (signature/bounded (get sig result)) (! (reentered (get work origin) item))))))))))))
+                :fallback (fallback-view view)
+                :producer (or (get view composed)
+                  (and (signature/bounded (get sig result)) (! (reentered (get work origin) item)))))))))))))
 
 ; Standard library bodies are normally checked on demand.
 (fn/private walk [(index symbol/T) (cache Bodies) (seen Visits) (root symbol/Definition)

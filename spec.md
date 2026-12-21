@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Distinguish eager setup from the delayed body of a returned callback when checking host effect bounds.
-Test unused callbacks, selected branches and aliases against actual host calls and fresh compiler replies.
+Track callback targets through sequences and local bindings in exception payloads.
+Check every earlier step for a competing throw and compare both catch forms with executed Wasm.
 
 ## Bootstrap details
 
-The [reader](docs/spec/reader.md) tracks repeated edits of one group without retaining previous syntax trees.
-The [revision planner](compiler/revision.dx) uses `reader/reparsed-root` to compare only that group when the snapshots account for every other root.
+The [effect checker](docs/spec/reachability.md) checks setup when a producer constructs a callback, even if the caller never invokes it.
+The [returned helper models](verify/returned-callbacks.md#rows-on-returned-helpers) count those host calls separately from calls made by the selected lambda.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

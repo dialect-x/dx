@@ -176,6 +176,12 @@ The checker must keep the selected target at each invocation and charge a captur
 The mutation always follows the second operand during target collection.
 Its witness invokes the first closure with two local arguments and calls the host through its capture.
 
+Run `node verify/effect.mjs --model setupHelpers --mutate` for 512 programs that run setup before choosing a helper.
+A `do` runs before `if` or a `let/*` computes a value captured by both operands of `select`.
+Each caller constructs two helpers with opposite flags and invokes one or both.
+Check the producer’s own report and distinguish two reads during construction from any reads during invocation.
+The mutation skips the entire producer and allows a forbidden read before either helper runs.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.

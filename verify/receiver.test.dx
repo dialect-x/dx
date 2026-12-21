@@ -2,6 +2,7 @@
 (import writer)
 (import std/array)
 (import std/bool)
+(import std/iter)
 (import std/json)
 (import std/set)
 (import std/text)
@@ -341,6 +342,30 @@
     (and
       (opposite-flags cases "(if flag (lambda [x y]" 2)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return (lambda")))) 256))))
+
+(test "setup runs for both helpers even when the caller uses only one"
+  (let/* [
+    (cases (receiver/setup-helpers))
+    (plain (receiver/eager-helpers))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 512)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 224)
+      (iter/all (iter/range 0 512) (lambda [i]
+        (let/* [
+          (item (array/get cases i))
+          (base (array/get plain (i32/% i 256)))
+          (source (get item text))
+          (setup (text/contains source "i32/T) :effects [read]"))
+          (bias (if (text/contains source "(bias ") (if setup 8 4) 0))
+          (used (if (text/contains source "(+ (a ") 2 1))
+          (path (if (and setup (= (get base calls) 0)) "root -> keep -> read" "root -> read"))]
+          (and
+            (set/insert seen source)
+            (application item (+ (get base calls) (if setup 2 0)) (+ (get base result) (* used bias)) path)
+            (match (get item reports)
+              ((Some {keep report}) (bool/= setup (text/contains report "\"read\"")))
+              (_ false)))))))))
 
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [

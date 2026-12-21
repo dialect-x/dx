@@ -4,7 +4,7 @@
 (import std/option)
 (import std/text)
 
-; Predicts the empty effect report of a producer that only returns a callback.
+; Predicts the effects of constructing a callback before any invocation.
 (struct Reports [(keep text/T)] :derive [json/Encode])
 
 ; Predicts a receiver check, the repaired effect path, type queries and one execution.
@@ -19,7 +19,7 @@
 (fn encode [(cases (array/T Case))] json/T (json/of cases))
 
 (enum/private Row (First) (Second) (Both))
-(enum/private Route (Direct) (Named) (Returned) (Pass) (Relay))
+(enum/private Route (Direct) (Named) (Returned) (Pass) (Relay) (Prepared))
 
 (fn/private bit [(i i32/T) (place i32/T)] bool/T
   (!= (i32/& i (i32/<< 1 place)) 0))
@@ -90,6 +90,7 @@
     (path (if (= calls 0) (variant (option/T (array/T text/T)) None)
       (variant _ Some (match route
         ((Returned) (array/literal _ "root" "read"))
+        ((Prepared) (array/literal _ "root" "keep" "read"))
         ((Direct) (array/literal _ "root" "use" "read"))
         ((Named) (array/literal _ "root" "use" "invoke" "read"))
         ((Pass) (array/literal _ "root" "pass" "use" "read"))
@@ -454,7 +455,7 @@
 ; Compares named and inline callbacks passed to a returned helper without a row.
 (fn plain-helpers [] (array/T Case) (array/init 128 plain-helper))
 
-(enum/private Choice (Captured) (Conditional) (Eager))
+(enum/private Choice (Captured) (Conditional) (Eager) (Setup))
 
 ; Moving the choice outside the lambda must preserve the selected targets at each call.
 (fn/private captured-helper [(index i32/T) (choice Choice)] Case
@@ -467,6 +468,8 @@
     (again (bit index 5))
     (named (bit index 6))
     (inline (bit index 7))
+    (setup (match choice ((Setup) (bit index 8)) (_ false)))
+    (step (if setup "(read)" "(local)"))
     (make (lambda [(first bool/T)]
       (let test (if first "true" "false")
         (if named (text/format "(keep :seed " (argument seed) " :flag (do (local) " test "))")
@@ -476,8 +479,11 @@
       (text/format
         "(import/fn read \"env\" \"read\" [] i32/T)\n"
         "(fn local [] i32/T 3)\n"
-        "(fn/private keep [(flag bool/T) (seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
+        "(fn/private keep [(flag bool/T) (seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T)" (bound setup) " "
         (match choice
+          ((Setup) :when named (text/format "(do " step " (if flag (lambda [x y] (do (seed) (x))) (lambda [x y] (y)))))\n"))
+          ((Setup) (text/format "(let/* [(v " step ") (bias (+ v 1))] "
+            "(select (lambda [x y] (do (seed) (+ bias (x)))) (lambda [x y] (+ bias (y))) flag)))\n"))
           ((Captured) "(lambda [x y] (if flag (do (seed) (x)) (y))))\n")
           ((Eager) "(select (lambda [x y] (do (seed) (x))) (lambda [x y] (y)) flag))\n")
           ((Conditional) :when (bit index 8) (text/format
@@ -488,10 +494,13 @@
         (if again (text/format "(+ (a" args " (b" args ")") (text/format "(a" args)) "))")))
     (hits (if again (reads x y) (if (if flag x y) 1 0)))
     (calls (+ hits (if (and seed (or flag again)) 1 0)))
-    (type "(-> bool/T (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")]
-    (predict (variant _ Returned) (render (bound allow)) (render "")
-      calls (+ (if again 6 3) (* hits 4)) allow
-      (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports "(effects)")))))
+    (bias (match choice ((Setup) :when (! named) (if setup 8 4)) (_ 0)))
+    (type (text/format "(-> bool/T (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T)" (bound setup) ")"))
+    (report (if setup "(effects\n  (import/fn \"env\" \"read\" (path \"keep\" \"read\")))" "(effects)"))]
+    ; Both factories run even when the caller invokes only the first helper.
+    (predict (if (and setup (= calls 0)) (variant _ Prepared) (variant _ Returned)) (render (bound allow)) (render "")
+      (+ calls (if setup 2 0)) (+ (* (if again 2 1) (+ 3 bias)) (* hits 4)) allow
+      (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports report)))))
 
 ; Compares the effects of invoking one or both helpers selected by opposite captured flags.
 (fn captured-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Captured)))))
@@ -501,6 +510,9 @@
 
 ; Compares both invocations when select evaluates two lambdas before choosing the helper.
 (fn eager-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i (variant _ Eager)))))
+
+; Counts setup before an if or select separately from the chosen callback invocations.
+(fn setup-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i (variant _ Setup)))))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

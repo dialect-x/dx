@@ -2475,6 +2475,17 @@
     (proof-change gate "" before (text/replace before "(x)) (lambda [] (y)" "(y)) (lambda [] (x)")
       "root -> read -> env.read")))
 
+(test "an imported producer rechecks setup when its returned lambdas are unchanged"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
+    (before (text/format
+      "(import/fn start \"env\" \"start\" [] i32/T) (fn local [] i32/T 1) (type/alias Job (-> i32/T)) "
+      "(fn make [(flag bool/T)] (-> Job Job i32/T) "
+      "  (let n (local) (select (lambda [x y] (+ n (x))) (lambda [x y] (+ n (y))) flag)))"))]
+    (proof-change gate "" before (text/replace before "(local)" "(start)") "root -> provider/make -> provider/start -> env.start")))
+
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [
     (gate (text/format

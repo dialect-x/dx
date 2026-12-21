@@ -18,12 +18,15 @@ A producer may instead choose between plain lambdas with `if` or `select` on a d
 Both operands of `select` run before the condition.
 An early return in either operand can bypass the choice, so a known flag alone cannot rule out that return.
 When the lambdas return data and every capture is safe to defer, constructing the helper incurs no calls from their bodies.
+A producer can compute data before the choice, in a condition or in an operand.
+Check these expressions in the original producer even when the caller discards its result.
+The capture proof requires this setup to contain no early return, propagation, nested lambda or read of a callable local.
 A captured input is unused only if every possible lambda leaves it unread.
 At invocation check the selected lambda with the arguments supplied at that call.
 A match on a captured enum can similarly narrow the calls to those in reachable cases.
 The call still accounts for the effects of computing that flag.
 If its value is unknown, join both alternatives and retain unresolved calls alongside known imports.
-The [capturedHelpers, chosenHelpers and eagerHelpers models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare the three forms using opposite flags in one caller.
+The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare opposite flags in one caller and count setup separately from invocation.
 
 The [effect checker](../../compiler/effect.dx) excludes impossible nested cases even when an earlier pattern or guard is undecided.
 For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.

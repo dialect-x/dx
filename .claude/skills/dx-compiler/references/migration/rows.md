@@ -76,7 +76,10 @@ Use `capturedHelpers` to check opposite flags with identical callback inputs.
 Use `chosenHelpers` for the equivalent choice between lambdas and mutate the branch selected when a callable result returns to its caller.
 For `eagerHelpers`, mutate the choice in `collect-targets` and test a return from either operand of `select`.
 Evaluate both operands before the flag even when only one of the two lambdas can run.
-The construction proof skips the whole producer, so inspect its original body and reject any unproved setup or capture.
+Use `setupHelpers` to check setup in the original producer separately from its normalized invocation targets.
+Only skip nested lambdas when the setup cannot introduce a closure, read a callable local or return early.
+Keep enclosing bindings for a returned alias and run `combinedHelpers` to catch a lost binding.
+Check the mixed-row revision test after changing which conditions can specialize an unread input.
 Branches lifted from one lambda can share parameter tokens even when they read different slots.
 Keep the unread parameter check for a selected branch local to the call so the other flag cannot reuse its result.
 For an unresolved alternative, pass a dynamic flag as well as both literals so that selecting the known branch cannot mask a missing target.

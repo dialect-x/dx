@@ -131,6 +131,8 @@ An input outside the local rows can still reach a captured callback through an a
 A named producer can return a lambda directly or choose between lambdas with `if`, `select` or `match`.
 Defer an ordinary inline callback outside the local rows only if every possible returned lambda leaves that parameter unread.
 When an `if` tests a direct parameter whose argument has a known Boolean value, inspect only the selected branch.
+A `do` or `let` can precede the choice or supply the test when setup cannot return another helper first.
+Keep the enclosing bindings when a selected branch returns a local alias.
 With `select`, narrow the result to the selected operand only when neither operand can return early.
 Include setup in both operands even when the result is known.
 Make this choice separately at each call, including when the condition comes from a captured parameter of a returned lambda.

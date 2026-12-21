@@ -282,6 +282,9 @@ When both operands are lambdas, creating them leaves their bodies for the eventu
 ```
 
 Moving the print into the expression that constructs the second operand would require permission even with a true flag.
+The checker can also follow the chosen callback through setup in `do`, `let` or `let/*`.
+For example, replacing `first` in the `select` with `(do (cli/println "choosing") first)` requires permission for that print even when the caller discards the result.
+When the caller passes a known flag to `choose`, invoking its result still uses only the chosen callback.
 
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.

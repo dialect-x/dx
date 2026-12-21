@@ -281,6 +281,9 @@
       (register "receiver" "eager-helpers" 256 rows
         (change "(return (collect-targets bindings scope (if flag yes no) pending))"
           "(return (collect-targets bindings scope no pending))"))
+      (register "receiver" "setup-helpers" 512 rows
+        (change "(and (or (get view dispatch) (get view composed)) (direct-closures expr))"
+          "(or (get view dispatch) (get view composed))"))
       (register "receiver" "plain-helpers" 128 rows
         (change "(capture search work item expr types outer actual :indices indices)" "()"))
       (register "receiver" "combined-helpers" 1280 rows

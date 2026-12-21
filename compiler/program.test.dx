@@ -11071,6 +11071,70 @@
       (early "(select (lambda [x y] (x)) (if stop (return (lambda [x y] (y))) (lambda [x y] (x))) flag)")
       (early "(select (if stop (return (lambda [x y] (y))) (lambda [x y] (x))) (lambda [x y] (x)) flag)"))))
 
+(test "setup on either eager operand runs even when its callback stays unused"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T) (x Job) (y Job)] Job BODY) "
+      "(fn root [(signal bool/T)] i32/T :effects [GRANT] (let h (make FLAG local (lambda [] (read))) RESULT))"))
+    (run (lambda [(body text/T) (flag text/T) (grant text/T) (result text/T)]
+      (let code (text/replace (text/replace source "BODY" body) "RESULT" result)
+        (check (text/replace (text/replace code "GRANT" grant) "FLAG" flag) ""))))
+    (denied (lambda [(body text/T) (flag text/T) (grant text/T) (result text/T) (reason text/T)]
+      (match (run body flag grant result)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (read "root -> read -> env.read")
+    (tick "root -> make -> tick -> env.tick")]
+    (array/all (array/literal text/T
+      "(do (tick) (if flag (lambda [] (x)) (lambda [] (y))))"
+      "(let/* [(v (tick)) (n (+ v 1))] (select (lambda [] (+ n (x))) (lambda [] (+ n (y))) flag))"
+      "(select (do (tick) (lambda [] (x))) (lambda [] (y)) flag)"
+      "(select (lambda [] (x)) (do (tick) (lambda [] (y))) flag)"
+      "(if (do (tick) (! flag)) (lambda [] (y)) (lambda [] (x)))"
+      "(select (lambda [] (x)) (lambda [] (y)) (let _ (tick) flag))")
+      (lambda [body]
+        (and
+          (result/is-ok (run body "true" "tick" "(h)"))
+          (result/is-ok (run body "false" "tick" "0"))
+          (denied body "true" "" "(h)" tick)
+          (denied body "false" "" "0" tick)
+          (denied body "false" "tick" "(h)" read)
+          (denied body "signal" "tick" "(h)" read))))))
+
+(test "a helper chosen after setup can omit an inline argument unless the setup returns first"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T) (stop bool/T)] (-> Job Job i32/T) BODY) "
+      "(fn root [(signal bool/T)] i32/T :effects [tick] (apply (make true signal) local (lambda [] (read))))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
+    (denied (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))
+    (pick "(if flag (lambda [x y] (x)) (lambda [x y] (y)))")
+    (stop "(if stop (return (lambda [x y] (y))) (tick))")]
+    (and
+      (result/is-ok (run (text/format "(do (tick) " pick ")")))
+      (result/is-ok (run "(select (lambda [x y] (x)) (lambda [x y] (y)) (do (tick) flag))"))
+      (denied (text/format "(do " stop " " pick ")"))
+      (denied (text/format "(let n " stop " " pick ")"))
+      (denied (text/replace pick "if flag" (text/format "if (do " stop " flag)"))))))
+
+(test "reading a callback during setup prevents an unused input proof"
+  (let code (text/format
+    "(import/fn read \"env\" \"read\" [] i32/T) (type/alias Job (-> i32/T)) "
+    "(fn make [(unused Job)] Job (do STEP (lambda [] 3))) "
+    "(fn root [] i32/T :effects [] (let _ (make (lambda [] (read))) 0))")
+    (array/all (array/literal text/T "(unused)" "(let saved unused (saved))" "(apply (lambda [] (read)))")
+      (lambda [step]
+        (match (check (text/replace code "STEP" step) "")
+          ((Err {message message}) (text/contains message "read -> env.read"))
+          (_ false))))))
+
 (test "a nested choice of returned lambdas accounts for every live capture"
   (let/* [
     (code (text/format
