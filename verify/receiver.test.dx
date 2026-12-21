@@ -333,6 +333,9 @@
 (test "returned closures keep separate callback targets for opposite flags in the same caller"
   (opposite-flags (receiver/captured-helpers) "(lambda [x y] (if flag" 1))
 
+(test "selecting a helper eagerly still invokes only the chosen closure"
+  (opposite-flags (receiver/eager-helpers) "(select (lambda [x y]" 1))
+
 (test "choosing between two returned lambdas keeps the same effects as a captured flag"
   (let cases (receiver/chosen-helpers)
     (and

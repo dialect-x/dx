@@ -14,14 +14,16 @@ A [guard model](../../verify/pattern.dx) compares 256 programs with their execut
 
 When a function chooses which callback to return, the checker can use a known Boolean argument to follow the selected branch.
 The same rule applies when a returned lambda branches on a captured flag.
-A producer may instead choose between plain lambdas with `if` on a direct Boolean parameter, including nested choices and explicit returns.
+A producer may instead choose between plain lambdas with `if` or `select` on a direct Boolean parameter, including nested choices and explicit returns.
+Both operands of `select` run before the condition.
+An early return in either operand can bypass the choice, so a known flag alone cannot rule out that return.
 When the lambdas return data and every capture is safe to defer, constructing the helper incurs no calls from their bodies.
 A captured input is unused only if every possible lambda leaves it unread.
 At invocation check the selected lambda with the arguments supplied at that call.
 A match on a captured enum can similarly narrow the calls to those in reachable cases.
 The call still accounts for the effects of computing that flag.
 If its value is unknown, join both alternatives and retain unresolved calls alongside known imports.
-The [capturedHelpers and chosenHelpers models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare the two forms using opposite flags in one caller.
+The [capturedHelpers, chosenHelpers and eagerHelpers models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare the three forms using opposite flags in one caller.
 
 The [effect checker](../../compiler/effect.dx) excludes impossible nested cases even when an earlier pattern or guard is undecided.
 For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.

@@ -278,6 +278,9 @@
       (register "receiver" "chosen-helpers" 512 rows
         (change "(match (completed-condition scope test)\n        ((Some take) (descend bindings scope (if take yes no) stack))"
           "(match (completed-condition scope test)\n        ((Some take) (descend bindings scope no stack))"))
+      (register "receiver" "eager-helpers" 256 rows
+        (change "(return (collect-targets bindings scope (if flag yes no) pending))"
+          "(return (collect-targets bindings scope no pending))"))
       (register "receiver" "plain-helpers" 128 rows
         (change "(capture search work item expr types outer actual :indices indices)" "()"))
       (register "receiver" "combined-helpers" 1280 rows

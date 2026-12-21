@@ -262,8 +262,26 @@ For example, this version of `prefer` makes the same choice at construction time
     (= (choose (lambda [] 1) (lambda [] 42)) 42)))
 ```
 
-The two versions have the same effect checks when the flag is a direct Boolean parameter.
+Both versions have the same effect checks when the flag is a direct Boolean parameter.
 An unknown flag keeps both callback targets.
+
+With `select`, both operands and the flag run before the choice.
+When both operands are lambdas, creating them leaves their bodies for the eventual call.
+
+```dx
+(import std/cli)
+
+(fn/private choose [(first bool/T) (hit (-> i32/T)) (miss (-> i32/T))] (-> i32/T) :effects []
+  (select (lambda [] (hit)) (lambda [] (miss)) first))
+
+(fn/private fetch [] i32/T :effects []
+  (apply (choose true (lambda [] 42) (lambda [] (do (cli/println "miss") 0)))))
+
+(test "an eager choice calls only the selected closure"
+  (= (fetch) 42))
+```
+
+Moving the print into the expression that constructs the second operand would require permission even with a true flag.
 
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.

@@ -2916,11 +2916,12 @@
 
 ; Inspect the original result so a rewrite that moves a captured condition cannot hide setup.
 ; Only direct Boolean parameters may choose between returned lambdas in this proof.
+; Both operands of a select must construct closures without running any setup.
 (fn/private composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
   (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
   (match (get expr op)
     ((Return value) (composed-result sig value forwards unused first))
-    ((If {op (Local flag)} yes no)
+    ((:or (If {op (Local flag)} yes no) (Primitive "select" (:array yes no {op (Local flag)})))
       (and
         (array/any (get sig parameters) (lambda [param]
           (match param
@@ -2953,7 +2954,7 @@
 ; A helper can permute data if invocation checks the actual arguments in its body.
 (fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
-    ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Return _))} expr))
+    ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Primitive "select" _) (Return _))} expr))
       (let sig (get checked signature)
         (match (signature/underlying (get sig result))
           ({head (Builtin) name "->" permissions null} (composed-result sig expr forwards unused true))
@@ -3085,7 +3086,9 @@
 ; Inspect the chosen branch separately because its lambda can share parameter tokens with the other branch.
 (fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] body/Expr
   (match (get expr op)
-    ((If {op (Local token)} yes no)
+    ((:or (If {op (Local token)} yes no) (Primitive "select" (:array yes no {op (Local token)})))
+      ; A return from either eager operand can bypass the flag.
+      :when (match (get expr op) ((If _ _ _) true) (_ (no-early-exit expr)))
       (match (resolve token)
         ((Some arg)
           (match (completed-condition scope (get arg value))

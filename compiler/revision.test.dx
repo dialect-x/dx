@@ -2449,6 +2449,17 @@
     (proof-change gate "" provider (text/replace provider "(x)) (lambda [x y] (y)" "(y)) (lambda [x y] (x)")
       "root -> read -> env.read")))
 
+(test "an eager callback choice rechecks the caller when the selected capture changes"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (apply (provider/make true (lambda [] 0) (lambda [] (read)))))"))
+    (before (text/format
+      "(type/alias Job (-> i32/T)) (fn make [(flag bool/T) (x Job) (y Job)] Job :effects [] "
+      "  (select (lambda [] (x)) (lambda [] (y)) flag))"))]
+    (proof-change gate "" before (text/replace before "(x)) (lambda [] (y)" "(y)) (lambda [] (x)")
+      "root -> read -> env.read")))
+
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [
     (gate (text/format

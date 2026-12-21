@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track the effects of inline callbacks captured by lambdas that a producer chooses with `select`.
-Account for evaluation of both operands and the condition at construction while checking calls through the chosen closure at invocation.
+Compile sibling modules and commands in a single dX process during module tests and distribution.
+Compare every binary and diagnostic with independent builds and verify that failures and edits stay local to each request.
 
 ## Bootstrap details
 
-The [hexadecimal decoder proof](verify/hex-law.md) checks the emitted digit tests, safe indexing and unsigned 64-bit updates against 68-bit arithmetic.
-The executable checks distinguish malformed input from overflow and replay counterexamples on changed Wasm.
+The [effect checker](docs/spec/reachability.md) now follows both captures and invocation arguments when a Boolean parameter selects a closure with `select`.
+Setup in both operands and the condition still counts at construction and an early return can bypass the choice.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

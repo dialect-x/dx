@@ -74,6 +74,8 @@ Use `plainHelpers` for returned lambdas without a written row and mutate the inv
 When a captured condition moves outside a lambda in the effect view, check captures in the original lambda and inspect the branch targets at invocation.
 Use `capturedHelpers` to check opposite flags with identical callback inputs.
 Use `chosenHelpers` for the equivalent choice between lambdas and mutate the branch selected when a callable result returns to its caller.
+For `eagerHelpers`, mutate the choice in `collect-targets` and test a return from either operand of `select`.
+Evaluate both operands before the flag even when only one of the two lambdas can run.
 The construction proof skips the whole producer, so inspect its original body and reject any unproved setup or capture.
 Branches lifted from one lambda can share parameter tokens even when they read different slots.
 Keep the unread parameter check for a selected branch local to the call so the other flag cannot reuse its result.

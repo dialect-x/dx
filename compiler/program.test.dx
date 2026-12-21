@@ -11014,6 +11014,63 @@
         ((Err {message message}) (text/contains message "direct -> read -> env.read"))
         (_ false)))))
 
+(test "select defers inline captures and checks the chosen helper at each invocation"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 7) "
+      "(fn make [(flag bool/T) (a Job) (b Job)] Job :effects [] "
+      "  (select (lambda [] (a)) (lambda [] (b)) flag)) "
+      "(fn pick [(flag bool/T)] (-> Job Job i32/T) :effects [] "
+      "  (select (lambda [x y] (x)) (lambda [x y] (y)) flag)) "
+      "(fn root [(signal bool/T)] i32/T :effects [GRANT] BODY)"))
+    (run (lambda [(expr text/T) (allow text/T)]
+      (check (text/replace (text/replace code "GRANT" allow) "BODY" expr) "")))
+    (denied (lambda [(expr text/T) (reason text/T)]
+      (match (run expr "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (read "root -> read -> env.read")
+    (tick "root -> tick -> env.tick")
+    (actual "(apply (make :b (lambda [] (read)) :flag true :a local))")
+    (setup (text/replace actual ":flag true" ":flag (do (tick) true)"))]
+    (and
+      (result/is-ok (run actual ""))
+      (denied (text/replace actual "true" "false") read)
+      (denied (text/replace actual "true" "signal") read)
+      (denied setup tick)
+      (result/is-ok (run setup "tick"))
+      (result/is-ok (run (text/format "(let/* [(a (pick true)) (b (pick false))] "
+        "(+ (a local (lambda [] (read))) (b (lambda [] (read)) local)))") ""))
+      (denied "(apply (pick signal) local (lambda [] (read)))" read)
+      (denied "(apply (pick true) local (do (tick) (lambda [] (read))))" tick))))
+
+(test "an eager operand can run setup or return a different helper before the choice"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T) (stop bool/T)] (-> Job Job i32/T) BODY) "
+      "(fn root [(signal bool/T)] i32/T :effects [read] (apply (make true signal) local (lambda [] (read))))"))
+    (run (lambda [(body text/T) (grant text/T)]
+      (check (text/replace (text/replace code "BODY" body) "[read]" grant) "")))
+    (setup (lambda [(body text/T)]
+      (match (run body "[read]")
+        ((Err {message message}) (text/contains message "root -> make -> tick -> env.tick"))
+        (_ false))))
+    (early (lambda [(body text/T)]
+      (and
+        (result/is-ok (run body "[read]"))
+        (match (run body "[]")
+          ((Err {message message}) (text/contains message "root -> read -> env.read"))
+          (_ false)))))]
+    (and
+      (setup "(select (do (tick) (lambda [x y] (x))) (lambda [x y] (y)) flag)")
+      (setup "(select (lambda [x y] (x)) (do (tick) (lambda [x y] (y))) flag)")
+      (setup "(select (lambda [x y] (x)) (lambda [x y] (y)) (do (tick) flag))")
+      (early "(select (lambda [x y] (x)) (if stop (return (lambda [x y] (y))) (lambda [x y] (x))) flag)")
+      (early "(select (if stop (return (lambda [x y] (y))) (lambda [x y] (x))) (lambda [x y] (x)) flag)"))))
+
 (test "a nested choice of returned lambdas accounts for every live capture"
   (let/* [
     (code (text/format

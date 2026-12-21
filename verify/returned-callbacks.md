@@ -171,6 +171,11 @@ That arm contains a host call behind a contradictory condition.
 The mutation always chooses the second branch when returning a callable value.
 Its witness calls the first lambda and reads from the host through the captured callback.
 
+Run `node verify/effect.mjs --model eagerHelpers --mutate` for 256 programs that evaluate both lambdas with `select`.
+The checker must keep the selected target at each invocation and charge a captured callback only when that target calls it.
+The mutation always follows the second operand during target collection.
+Its witness invokes the first closure with two local arguments and calls the host through its capture.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.

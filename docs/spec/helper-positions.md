@@ -130,7 +130,9 @@ Write the producer’s parameter name in source.
 An input outside the local rows can still reach a captured callback through an argument or shared mutable state.
 A named producer can return a lambda directly or choose between lambdas with `if`, `select` or `match`.
 Defer an ordinary inline callback outside the local rows only if every possible returned lambda leaves that parameter unread.
-When the producer chooses its result with an `if` on a direct parameter whose argument has a known Boolean value, inspect only the selected branch.
+When an `if` tests a direct parameter whose argument has a known Boolean value, inspect only the selected branch.
+With `select`, narrow the result to the selected operand only when neither operand can return early.
+Include setup in both operands even when the result is known.
 Make this choice separately at each call, including when the condition comes from a captured parameter of a returned lambda.
 Count reads inside nested closures and follow immutable aliases by binder identity.
 For `let` and `do`, check the lambdas delivered by early returns as well as the final value.
