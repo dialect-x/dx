@@ -800,9 +800,11 @@
     ((Some allowed) allowed)
     (_ (let/* [
       (owner (symbol/entry (get prior index)))
-      (allowed (array/all (get prior functions) (lambda [item]
-        (or (! (text/= owner (get (get (get item signature) definition) owner)))
-          (match (get item body) ((None) true) (_ (instance/independent item)))))))]
+      (allowed (or
+        (array/all (get prior functions) (lambda [item]
+          (or (! (text/= owner (get (get (get item signature) definition) owner)))
+            (match (get item body) ((None) true) (_ (instance/independent item))))))
+        (instance/inspectable (get prior functions) owner)))]
       (do (set prior independent-entry (variant _ Some allowed)) allowed)))))
 
 ; Other callers can revisit a declared signature, but only this function checks its written body.

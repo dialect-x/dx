@@ -66,7 +66,11 @@ Allow a pending revision check only for the identical graph and symbol index.
 If it fails, preserve the request’s own validation rules.
 Test invalid exports in both the entry and a dependency because position queries can succeed even when whole-program checks fail.
 Record a verified entry against the full symbol index only when no other unit or specialization can contribute reports for that source.
-Use the complete pass for cycles through the entry, inline siblings, local specialization or WasmGC recursion groups.
+An unchanged monomorphic caller can reference a project generic directly with closed arguments if no checked generic dispatches a method or reaches another checked specialization.
+Match checked targets by owner and name because standard declarations can share both their spelling and their offset with other definitions.
+Keep the stricter specialization proof for the edited bodies themselves.
+After introducing a generic helper in the command, time the first type query following an edit to an imported file as well as the isolated check.
+Use the complete pass for cycles through the entry, inline siblings, unresolved specialization paths or WasmGC recursion groups.
 Never use an entry recording as a whole-program result, an emission input or a later revision baseline.
 After a verified edit, cursors inside one written free function body with a fixed result can use a recording of that declaration alone.
 Keep the full entry for inferred results and signature cursors because other callers can revisit them.

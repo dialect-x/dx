@@ -10,7 +10,9 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/result)
+(import std/set)
 (import std/text)
 (import std/vector)
 
@@ -138,17 +140,42 @@
       ((Some expr) (match (demand/references expr) ((Empty) true) (_ false)))
       (_ false))))
 
-; Recognizes a monomorphic body that contributes no local specialization edges.
-; Requires every checked generic standard function to have no outgoing specialization edges.
-(fn independent [(item body/Function)] bool/T
+(fn/private monomorphic [(item body/Function) (inspect bool/T)] bool/T
   (match item
     ({signature {variables (:array) generic-targets targets} body (Some expr)}
       ; A saturated mask can also come from many standard references or preliminary inference.
       (or (!= targets -1) (list/all (demand/references expr) (lambda [edge]
         (match (get edge op)
-          ((:or (Function target _) (Native target _)) (text/starts-with (get target owner) "std/"))
+          ((:or (Function target args) (Native target args))
+            (or (text/starts-with (get target owner) "std/") (and inspect (array/all args closed))))
           (_ false))))))
     (_ false)))
+
+; Recognizes a monomorphic body that contributes no local specialization edges.
+; Requires every checked generic standard function to have no outgoing specialization edges.
+(fn independent [(item body/Function)] bool/T (monomorphic item false))
+
+; Allows an entry to record direct calls with concrete type arguments after an isolated check.
+; No generic body may dispatch a method or reach another checked specialization.
+(fn inspectable [(items (array/T body/Function)) (owner text/T)] bool/T
+  (let targets ((set/create (pair/T text/T text/T)))
+    (do
+      (array/for-each items (lambda [item]
+        (match (get item signature)
+          ({variables (:array _ :rest) definition target}
+            (do (set/insert targets (symbol/result-key target)) ()))
+          (_ ()))))
+      (array/all items (lambda [item]
+        (match item
+          ({signature {variables vars definition target} body (Some expr)}
+            (if (text/= (get target owner) owner) (monomorphic item true)
+              (or (= (array/length vars) 0)
+                (list/all (demand/references expr) (lambda [edge]
+                  (match (get edge op)
+                    ((:or (Function called _) (Native called _))
+                      (! (set/contains targets (symbol/result-key called))))
+                    (_ false)))))))
+          (_ true)))))))
 
 ; Checks local specializations without emitting code or instantiating unused standard library bodies.
 ; Dispatch, expansion and growth checks always use the current graph.

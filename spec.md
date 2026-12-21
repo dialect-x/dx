@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the work needed for the first editor query after changing a function body.
-Keep saved files and overlays consistent when generics, method resolution or effects require broader checks.
+Keep generic substitution stack-safe through deeply nested arguments and associated types.
+Preserve diagnostic locations and allow evaluation sessions to recover after a rejected request.
 
 ## Bootstrap details
 
-The [binary writer](compiler/binary.dx) measures the type section and expands nominal markers directly into the finished module.
-It fixes the group count and private marker numbers before running any call-target hints.
+The [editor](compiler/position.dx) can inspect the entry after a verified body edit that uses a direct imported generic call.
+It falls back to the full check for further checked specializations or method dispatch.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

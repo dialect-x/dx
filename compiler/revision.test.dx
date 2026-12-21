@@ -1564,9 +1564,58 @@
       (cases "" "(dep/value)" "" false)
       (cases "" "(dep/value)" "(import app) (fn again [] i32/T (app/run)) " true)
       (cases "(namespace local (fn value [] i32/T 3)) " "(dep/value)" "" true)
-      (cases "" "(dep/id (dep/value))" "" true)
-      (cases "" "(let alias dep/id (alias (dep/value)))" "" true)
+      (cases "" "(dep/id (dep/value))" "" false)
+      (cases "" "(let alias dep/id (alias (dep/value)))" "" false)
+      (cases "" "(let (f (FnRef i32/T i32/T)) (ref/func dep/id) (apply f (dep/value)))" "" false)
+      (cases "(fn/private (local A) [(x A)] A x) " "(local (dep/value))" "" true)
+      (cases "" "(dep/outer (dep/value))" "(fn (outer A) [(x A)] A (id x)) " true)
+      (cases "" "(dep/outer (dep/value))" "(fn (outer A) [(x A)] A (let f (lambda [] (id x)) x)) " true)
       (cases "(struct A [] :wasm/descriptor D) (struct D []) (wasm/rec [A D]) " "(dep/value)" "" true))))
+
+(test "imported generics keep entry queries local only when checked specializations end at the callee"
+  (let/* [
+    (run (lambda [(bound text/T) (body text/T) (full bool/T)]
+      (let/* [
+        (open (lambda [(history pipeline/History) (value text/T)]
+          (let graph (match (source/load "app.dx" (lambda [path]
+            (match path
+              ("app.dx" (variant _ Ok "(import dep :as d) (fn run [] i32/T (d/use (d/value)))"))
+              ("dep.dx" (variant _ Ok (text/format
+                "(import std/s) (import std/r) (import keep) (fn value [] i32/T " value ") "
+                "(fn (use (A keep/Size)) [(x A)] i32/T " body ")")))
+              ("keep.dx" (variant _ Ok (text/format "(trait Size (size [Self] i32/T)) "
+                "(fn scalar [(x i32/T)] i32/T x) (impl Size i32/T (size scalar))")))
+              ; Both standard declarations have the same name and offset.
+              ("std/s.dx" (variant _ Ok (text/format "(fn (id A) [(x A)] A " bound "x)")))
+              ("std/r.dx" (variant _ Ok "(fn (id A) [(x A)] A :effects [] x)"))
+              (_ (variant _ Err path)))) true)
+            ((Ok input) input)
+            (_ (trap)))
+            (match (pipeline/prepare-edit history graph "check" "") ((Ok prepared) prepared) (_ (trap))))))
+        (history (pipeline/history))
+        (initial (pipeline/verify (open history "1")))
+        (failed (pipeline/verify (open history "false")))
+        (next (open history "333"))
+        (fresh (open (pipeline/history) "333"))
+        (query "(atom d/use)")
+        (isolated (and (result/is-ok (pipeline/verify next)) (! (complete next))))
+        (actual (pipeline/selector-details next query))]
+        (and
+          (result/is-ok initial)
+          (! (result/is-ok failed))
+          isolated
+          (result/is-ok actual)
+          (equal/same actual (pipeline/selector-details fresh query))
+          (equal/same (complete next) full)
+          (equal/same (pipeline/references next (variant _ Selector query))
+            (pipeline/references fresh (variant _ Selector query)))
+          (equal/same (pipeline/calls next true) (pipeline/calls fresh true))
+          (let built (build/prepared next true)
+            (and (result/is-ok built) (equal/same built (build/prepared fresh true))))))))]
+    (and
+      (run "" "(let y (s/id x) 1)" false)
+      (run ":effects [] " "(let y (s/id x) 1)" true)
+      (run "" "(method keep/Size size x)" true))))
 
 (test "a changed callback behind two import aliases invalidates every kind of downstream effect proof"
   (let/* [
