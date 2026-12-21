@@ -6028,6 +6028,31 @@
       (compare "(method/static Source make bool/T)")
       (compare "((fetch bool/T))"))))
 
+(test "a method alias carries a closure over a data argument in a fresh immutable field"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Input [(n i32/T)]) "
+      "(struct Box [(act (-> i32/T))]) "
+      "(trait Source (make [Input] Box :static)) "
+      "(fn live [(x Input)] Box (new Box (lambda [] (+ (get x n) (read))))) "
+      "(impl Source bool/T (make live)) "
+      "(fn (fetch (A Source)) [] Box :effects [(call (method/ref Source make A))] "
+      "  (let make (method/ref Source make A) (make (new Input 7)))) "))
+    (use "(fn root [] i32/T :effects [read] (apply (get ((fetch bool/T)) act)))")]
+    (and
+      (result/is-ok (check (text/format head use) ""))
+      (result/is-ok (check (text/format
+        (text/replace (text/replace head "(fn (fetch (A Source))"
+          "(trait Leaf :extends Source) (impl Leaf bool/T) (fn (fetch (A Leaf))")
+          "(method/ref Source make" "(method/ref Leaf make") use) ""))
+      (match (check (text/format (text/replace head "(act (->" "(mut act (->") use) "")
+        ((Err {message "cannot verify :effects [read]: root -> indirect call"}) true)
+        (_ false))
+      (match (check (text/format head (text/replace use "[read]" "[]")) "")
+        ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "a recursive static method result stays unresolved"
   (match (check (text/format
     "(trait Source (make [] (-> i32/T) :static)) "

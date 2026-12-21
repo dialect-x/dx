@@ -148,11 +148,13 @@ Use direct dispatch, a method reference, a local binding or a generic helper.
 Two more variants delay the method call inside a lambda.
 Switch the order of the two specializations and return either a named function or a closure.
 
-Run `node verify/effect.mjs --model methodCaptures --mutate` for 64 programs that call `tick` to obtain a data argument.
+Run `node verify/effect.mjs --model methodCaptures --mutate` for 96 programs that call `tick` to obtain a data argument.
 Pass it directly, through an alias of a method reference, through a generic helper or inside a delayed call.
 The selected implementation captures the argument and the host implementation also ticks during setup.
 Discarding its immediate result must preserve both ticks without calling `read`.
 Invoking it adds the read to the captured value.
+The last 32 cases call a local method reference that returns a callback in an immutable field.
+The callback can capture a scalar or a record containing that scalar.
 
 Compare all four grants for a caller that discards or invokes the result.
 Count the setup tick even when the immediate result is discarded.

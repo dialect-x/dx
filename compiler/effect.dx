@@ -2237,6 +2237,20 @@
       ((Some target) target)
       (_ (stable-result tokens (known-value bindings scope body)))))))
 
+; Keeps parameter slots only when the caller may need to substitute a callback.
+(fn/private result-parameters [(bindings inference/T) (ctx signature/Context) (params (array/T declaration/Parameter))
+  (body body/Expr)] (array/T reader/Form)
+  (match (get body op)
+    ; The method can capture an argument in an immutable field without receiving a callback.
+    ((Method _ _ _ (:array) _ _) :when (and (record/is-record (signature/underlying (get body type)))
+      (array/all params (lambda [param] (function/row-data ctx (get param type)))))
+      (array/literal reader/Form))
+    (_ :when (and (signature/callable (get body type)) (array/all params (lambda [param]
+      (or (signature/row-value (specialize bindings (get param type)))
+        (match (parameter-uses body (get param token)) ((Unread) true) (_ false))))))
+      (array/literal reader/Form))
+    (_ (array/map params (lambda [param] (get param token))))))
+
 ; Eager inspection accounts for the body’s own calls.
 ; Keep only its returned callbacks so repeated captures compare by value.
 (fn/private eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
@@ -2258,13 +2272,7 @@
               (_ (match (symbolic-input input type)
                 ((Some value) (bind inner token value))
                 (_ ()))))))))]
-        ; Built-in data has no symbolic callback slot and unused arguments cannot contribute a target.
-        (let tokens (if (and (signature/callable (get body type)) (array/all params (lambda [param]
-          (or (signature/row-value (specialize bindings (get param type)))
-            (match (parameter-uses body (get param token)) ((Unread) true) (_ false))))))
-          (array/literal reader/Form)
-          (array/map params (lambda [param] (get param token))))
-          (lambda-result bindings inner tokens body))))
+        (lambda-result bindings inner (result-parameters bindings (get scope context) params body) body)))
     ((Lambda _ body)
       (match (constant-boolean body)
         ((Some value) (variant _ Predicate value))

@@ -675,6 +675,31 @@
     (via (if (or delayed (and read (! (bit i 0)))) "" "fetch -> "))]
     (method-grants program annotation i execution via)))
 
+; A method reference captures either a scalar or a record in an immutable callback field.
+(fn/private method-field [(i i32/T)] Case
+  (let/* [
+    (used (bit i 2))
+    (live (bit i 3))
+    (packed (bit i 4))
+    (input (if packed "Input" "i32/T"))
+    (argument (if packed "(new Input (tick))" "(tick)"))
+    (x (if packed "(get x n)" "x"))
+    (annotation " :effects [(call (method/ref Source make A)) tick]")
+    (program (text/format (prelude)
+      "(struct Input [(n i32/T)])\n(struct Task [(run (-> i32/T))])\n"
+      "(trait Source (make [" input "] Task :static))\n"
+      "(fn live [(x " input ")] Task (do (tick) (new Task (lambda [] (+ " x " (read))))))\n"
+      "(fn pure [(x " input ")] Task (new Task (lambda [] " x ")))\n"
+      "(impl Source i32/T (make live))\n(impl Source bool/T (make pure))\n"
+      "(fn (fetch (A Source)) [] Task" annotation
+      " (let f (method/ref Source make A) (f " argument ")))\n"
+      "(fn root [] i32/T\n  (let task ((fetch " (if live "i32/T" "bool/T") ")) "
+      (if used "(apply (get task run))" "0") "))"))
+    (read (and used live))
+    (execution (new Run 0 (if read 1 0) (if live 2 1) (if used (if live 18 11) 0)))
+    (via (if (and read (! (bit i 0))) "" "fetch -> "))]
+    (method-grants program annotation i execution via)))
+
 (fn/private method-result [(i i32/T)] Case
   (let/* [
     (used (bit i 2))
@@ -713,7 +738,9 @@
 (fn method-results [] (array/T Case) (array/init 192 method-result))
 
 ; Separates a captured method argument from effects of selecting and invoking the callback.
-(fn method-captures [] (array/T Case) (array/init 64 method-input-result))
+(fn method-captures [] (array/T Case)
+  (array/init 96 (lambda [i]
+    (if (< i 64) (method-input-result i) (method-field (- i 64))))))
 
 ; Checks two independent substitutions through a helper that also ticks on every call.
 (fn substitutions [] (array/T Case)

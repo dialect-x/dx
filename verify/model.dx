@@ -280,7 +280,7 @@
       (register "row" "method-results" 192 rows
         (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
           "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))
-      (register "row" "method-captures" 64 rows
+      (register "row" "method-captures" 96 rows
         (change "(named-result bindings scope item types (method-arguments args) (list/empty) stack)"
           "(resume-value bindings scope stack (variant _ Some (variant _ Direct (single (variant _ Closure)))))"))
       (register "row" "row-choices" 192 rows (change "(join out part)" "()"))

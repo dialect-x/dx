@@ -161,6 +161,8 @@ When a static method with no method type parameters returns a callback, check ev
 Its parameters must satisfy the same data requirements as the method grant.
 Follow the returned callback separately if its implementation is known and the caller invokes it.
 This also applies to a callback stored in an immutable field of a fresh record.
+The checker follows such a field through a local alias of the method reference, even when the method takes a record argument.
+A mutable field can change between construction and invocation, so the original target alone cannot justify a call through it.
 An open or recursive producer with no known target cannot prove a promised callback bound.
 The [methodResults verifier](../../verify/helper-rows.md#callbacks-from-static-methods) distinguishes immediate calls from calls delayed by a lambda.
 The [methodCaptures verifier](../../verify/helper-rows.md#callbacks-from-static-methods) also checks callbacks that capture a method argument.

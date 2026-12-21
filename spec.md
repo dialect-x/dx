@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a returned callback stored in an immutable field through an alias of the static method.
-Keep the invocation requirement when the callback captures a data argument.
+Separate initialization from invocation through nested immutable records.
+Check each evaluated constructor and preserve all possible targets when a branch can choose a different callback.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/row-polymorphism.md#static-method-effects) follows callbacks returned by static methods with data parameters.
-Argument evaluation, method setup and a later callback invocation contribute their own effects.
+A local method reference can return a [callback stored in an immutable field](docs/spec/row-polymorphism.md#static-method-effects).
+The checker follows captured data through the method alias and treats a mutable field conservatively.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
