@@ -23,7 +23,7 @@
   (Closure (array/T signature/Type))
   (Array signature/Type)
   (Fields (array/T declaration/Field) (option/T signature/Type))
-  (Cases (array/T declaration/Case)))
+  (Cases (array/T declaration/Case) bool/T))
 (struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T) (prior (Nullable Node))])
 
@@ -135,7 +135,11 @@
         (source (get type source))
         (site (get type token))]
         (if (variant/is-enum type)
-          (variant _ Ok (variant _ Cases (try/result (variant/cases ctx type source site))))
+          ; A tag-only enum can be projected many times after the initial layout.
+          (let/* [
+            (cases (try/result (variant/cases ctx type source site)))
+            (payload (array/any cases (lambda [part] (> (array/length (get part payload)) 0))))]
+            (variant _ Ok (variant _ Cases cases payload)))
           (variant _ Ok (variant _ Fields
             (try/result (record/layout-fields ctx owner type source site))
             (try/result (record/parent ctx type)))))))
@@ -158,9 +162,6 @@
     (if (or (= (array/length args) 0) (! (ref/is-null (get type native-id)))) base
       (text/format "(" base " " (text/join (array/map args (lambda [arg] (name state arg))) " ") ")"))))
 
-(fn/private has-payload [(cases (array/T declaration/Case))] bool/T
-  (array/any cases (lambda [item] (> (array/length (get item payload)) 0))))
-
 (struct/private NamedNode [(node Node) (name text/T)])
 
 ; The ABI orders by UTF-16 length first and then by code units.
@@ -174,8 +175,8 @@
   (do (set node index index)
     (match (get node shape)
       ((Closure _) (do (set node index (+ index 1)) (+ index 2)))
-      ((Cases cases) :when (has-payload cases) (+ (+ index 1) (array/length cases)))
-      ((Cases _) :when (> (array/length (get node marker)) 0) (+ index 2))
+      ((Cases cases true) (+ (+ index 1) (array/length cases)))
+      ((Cases _ _) :when (> (array/length (get node marker)) 0) (+ index 2))
       (_ (+ index 1)))))
 
 ; Nullability changes the reference encoding but shares the underlying heap definition.
@@ -223,7 +224,7 @@
       (new binary/Field (assigned state (get field type)) (get field mutable) (get field width))))
       (signature/open-layout (get node type))
       (linked-index state parent)))
-    ((Cases cases) (variant binary/Shape Cases (array/map cases (lambda [item]
+    ((Cases cases _) (variant binary/Shape Cases (array/map cases (lambda [item]
       (array/map (get item payload) (lambda [part] (assigned state part))))))))
     (match (group-member state (get node type))
       ((Some group) (new binary/Member shape (get node marker)
@@ -314,7 +315,7 @@
     ((Fields fields parent)
       (let parts (list/map (list/of-array fields) (lambda [field] (get field type)))
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
-    ((Cases cases) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
+    ((Cases cases _) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
 (fn/private enter [(state T) (input signature/Type) (path (list/T signature/Specialization))]
   (result/T Frame signature/Error)
@@ -457,7 +458,7 @@
 (fn enum-layout [(state T) (type signature/Type)] (result/T binary/Enum signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
-      ((Cases cases) (variant _ Ok (new binary/Enum (get node index) (has-payload cases))))
+      ((Cases _ payload) (variant _ Ok (new binary/Enum (get node index) payload)))
       (_ (trap)))))
 
 ; Inspects a specialized enum during method generation.
@@ -465,5 +466,5 @@
 (fn enum-cases [(state T) (type signature/Type)] (result/T (array/T declaration/Case) signature/Error)
   (let node (try/result (resolve state type))
     (match (get node shape)
-      ((Cases cases) (variant _ Ok cases))
+      ((Cases cases _) (variant _ Ok cases))
       (_ (trap)))))

@@ -43,19 +43,27 @@
     ("immutable-recursive-array/Required" 30)
     (_ -1)))
 
-(fn/private component [(out (vector/T i32/T)) (value text/T)] unit/T
+(fn/private unicode-suffix [(out (vector/T i32/T)) (value text/T)] unit/T
   (match (utf8/encode value)
     ((Ok bytes) (iter/for-each (iter/of-byte-array bytes) (lambda [b] (vector/push out b))))
     (_ (trap))))
+
+; An ASCII prefix ends on a scalar boundary, so the strict encoder can take over at the first other unit.
+(fn/private component [(out (vector/T i32/T)) (value text/T) (i i32/T)] unit/T
+  (if (= i (text/code-unit-length value)) ()
+    (let code (text/code-unit-at value i)
+      (if (< code 128)
+        (do (vector/push out code) (component out value (+ i 1)))
+        (unicode-suffix out (text/slice-code-units value i (text/code-unit-length value)))))))
 
 ; A 253 separator restores the standard owner prefix and 255 keeps the complete owner.
 ; Neither separator nor the 254 terminator can occur in a UTF-8 component.
 (fn/private qualified [(out (vector/T i32/T)) (owner text/T) (name text/T)] unit/T
   (let standard (text/starts-with owner "std/")
     (do
-      (component out (if standard (text/slice-code-units owner 4 (text/code-unit-length owner)) owner))
+      (component out owner (if standard 4 0))
       (vector/push out (if standard 253 255))
-      (component out name))))
+      (component out name 0))))
 
 ; Only a named application or function signature has a pending argument list.
 ; A top-level name has no terminator.

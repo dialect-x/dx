@@ -2311,6 +2311,21 @@
         (_ false))))
     (and (check "((Pair _ _) 2)") (check "((Pair _ y) y)"))))
 
+(test "enum constructors preserve the final payload after tag-only cases"
+  (let/* [
+    (bytes (output (editor (text/format
+      "(enum Row (First) (Middle) (Last i32/T)) "
+      "(fn f [] Row (variant _ First)) (fn g [] Row (variant _ Last 2)) "
+      "(enum Tag (A) (B) (C)) "
+      "(fn a [] Tag (variant _ A)) (fn c [] Tag (variant _ C))")) false))
+    (index (lambda [(item wasm/DefinedFunction)]
+      (array/fold (instructions bytes item) -1 (lambda [prior op]
+        (match op ((StructNew i) i) (_ prior))))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array first last a c))
+        (and (= 1 (index first)) (= 3 (index last)) (= 4 (index a)) (= 4 (index c))))
+      (_ false))))
+
 (fn/private branch-payload-casts [(total i32/T) (op wasm/Instruction)] i32/T
   (match op
     ((Block _ body) (list/fold body total branch-payload-casts))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse enum payload information when laying out Wasm types and avoid encoding ASCII type names twice.
-Check that recursive types, Unicode names and standard library imports keep their exact identities.
+Write the Base64 field of a compiler session reply directly into its final byte buffer.
+Keep existing JSON bytes, cached replies, diagnostics and padding exact and check destination bounds before writing.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/effect-inference.md#records-returned-from-operands) keeps stored callbacks separate from setup through match arms and consecutive local copies.
-Match subjects, guards and every evaluated initializer still need their own permissions.
+The [Wasm type layout](compiler/layout.dx) records whether an enum carries data when it specializes the cases.
+[Nominal identities](compiler/identity.dx) copy ASCII directly and use strict UTF-8 for the remaining name.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -39,6 +39,17 @@
       (match (bytes 5) ((:array 206 188 253 66 255 42 206 188 255 75 254) true) (_ false))
       (match (bytes 6) ((:array 206 188 253 66 255 42 206 188 253 75 254) true) (_ false)))))
 
+(test "marker components resume UTF-8 encoding after an ASCII prefix"
+  (let/* [
+    (sig (check "(struct T🙂z [])" (text/format
+      "(import std/pkgμ :as s) (import pkgμ :as u) "
+      "(fn f [(x s/T🙂z) (y u/T🙂z)] unit/T ())")))
+    (owner (get (get sig definition) owner))
+    (bytes (lambda [(i i32/T)] (identity/marker owner (get (array/get (get sig parameters) i) type))))]
+    (and
+      (match (bytes 0) ((:array 112 107 103 206 188 253 84 240 159 153 130 122) true) (_ false))
+      (match (bytes 1) ((:array 112 107 103 206 188 255 84 240 159 153 130 122) true) (_ false)))))
+
 (fn/private nest [(shell signature/Type) (inner signature/Type) (last signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) inner
     (nest shell (with shell {args (array/literal _ inner last)}) last (- depth 1))))
