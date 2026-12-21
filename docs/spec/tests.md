@@ -37,6 +37,8 @@ Replacing a test declaration rechecks its file and all importers while allowing 
 An unsupported edit falls back to a fresh check.
 The compiler rechecks every test before applying the filter.
 A `test-list` request returns all names, ranges and input digests without emitting Wasm or running build-time computations.
+After a listing, the first successful build of the same revision can retain additional standard library functions checked during code generation.
+Failed builds and later edits leave the baseline intact.
 Execution emits a complete suite so later unfiltered runs and listings can reuse the same artifact.
 
 For a partial selection from a suite importing WASI, the [test compiler](../../tools/test-compiler.mjs) requests a second table with only the selected roots.

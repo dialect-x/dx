@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse code prepared by the first test run after a saved listing when compiling later edits.
-Keep the listing free of build-time evaluation and recheck every changed input before consuming saved work.
+Share the dX formatter across source files and Markdown examples in the same command.
+Keep errors tied to their original files and preserve the installed command’s direct path for small batches.
 
 ## Bootstrap details
 
-An explicit workspace follows directory links before resolving parent components, including for tests and locked package checks.
-Unsaved test listings preserve the first line on Bash 3.2 and later, including when the source starts with a multibyte character.
+After listing a saved suite, the [test session](docs/spec/tests.md) can retain standard library functions checked while building that same revision.
+A failed build or an edit leaves the original listing’s checked dependencies intact.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

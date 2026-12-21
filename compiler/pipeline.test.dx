@@ -1,4 +1,5 @@
 (import adapter)
+(import body)
 (import line-map)
 (import build)
 (import emit)
@@ -208,6 +209,49 @@
       (match (suite/prepared-list (editor (code "42")) (lambda [_] (trap)))
         ((Err _) true)
         (_ false)))))
+
+(test "a successful run can retain standard bodies first reached after listing"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (prepare (lambda [(number text/T)]
+      (let files (source/load-entry "suite.dx" (lambda [path]
+        (match path
+          ("suite.dx" (variant _ Ok (text/format
+            "(import std/demo) (test \"focus\" true) (test \"other\" (= (demo/value) " number "))")))
+          ("std/demo.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+          (_ (variant _ Err path)))) true (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+        (match files
+          ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
+          (_ (trap))))))
+    ; Two failed attempts may observe the same prior body but cannot publish a newly checked one.
+    (reused (lambda [(prepared pipeline/Prepared)]
+      (let/* [
+        (seen ((vector/create body/Function)))
+        (attempt (lambda [] (pipeline/with-build prepared true (lambda [_ index _ _ dependencies]
+          (let/* [
+            (cache (match dependencies ((Some saved) saved) (_ (trap))))
+            (target (match (symbol/lookup index "std/demo" (variant _ Function) "value")
+              ((Ok item) item) (_ (trap))))
+            (checked (match (program/dependency cache index target) ((Ok item) item) (_ (trap))))
+            (_ (vector/push seen checked))]
+            (variant _ Err "failed emission"))))))]
+        (and
+          (! (result/is-ok (attempt)))
+          (! (result/is-ok (attempt)))
+          (ref/same (vector/get seen 0) (vector/get seen 1))))))
+    (first (prepare "42"))]
+    (and
+      (result/is-ok (suite/prepared-list first (lambda [_] (variant _ Ok (byte-array/create 0)))))
+      (! (reused first))
+      (let changed (prepare "41")
+        (and
+          (result/is-ok (suite/prepared changed (variant _ None)))
+          (! (reused changed))
+          (! (reused first))))
+      (result/is-ok (suite/prepared first (variant _ None)))
+      (reused first)
+      (reused (prepare "43")))))
 
 (test "a saved suite can alternate complete and filtered tables after checking hidden tests"
   (let/* [

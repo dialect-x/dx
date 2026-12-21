@@ -40,7 +40,7 @@
 ; Owns the selector document, validation and successful build for one graph and symbol index.
 (struct/opaque Snapshot [(input source/Program) (index symbol/T)
   (mut document (option/T selector/Document)) (mut validation (option/T (result/T position/Checked text/T)))
-  (mut saved (option/T Built)) (mut deferred bool/T)])
+  (mut saved (option/T Built)) (mut deferred bool/T) (mut list-only bool/T)])
 
 ; Pairs an expanded source graph with its resolved symbols.
 ; The display function maps successful definition answers without changing cached source paths.
@@ -66,7 +66,7 @@
   (let index (try/result (symbol/collect input trait/resolve-item previous) :map-error (lambda [error] (explain label name error)))
     (variant _ Ok (new Prepared input index
       (if editor (variant _ Some (position/cache input index)) (variant _ None))
-      relative (new Snapshot input index (variant _ None) (variant _ None) (variant _ None) false)))))
+      relative (new Snapshot input index (variant _ None) (variant _ None) (variant _ None) false false)))))
 
 ; Resolves the program after expanding packed traits when present.
 (fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
@@ -196,9 +196,11 @@
 ; Checks a prepared build and retains a reusable baseline only after successful lowering.
 ; The lowering step can still record predictions while checking reachable standard bodies.
 ; @param source-limit Caps the UTF-16 units of source retained for the next build.
+; @param listing Leaves standard bodies needed only for emission unchecked.
 (fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
-    (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)] (result/T byte-array/T text/T)
+    (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)
+  (listing bool/T :default false)] (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
     (units (get input units))
@@ -207,6 +209,8 @@
     (prior (get state saved))
     (owned (current prepared))
     (cached (and owned (>= (array/length units) 2) (fits-build-cache units 0 source-limit)))
+    ; Only a listing on this exact snapshot can be replaced by its first successful emission.
+    (promote (and cached (get state list-only) (! listing)))
     (inspected (match (get prepared positions)
       ((Some cache)
         ; Only a module or cached command can consume a recording deferred by an exact redo.
@@ -224,18 +228,19 @@
     (dependencies (if cached
       (variant (option/T graph/Dependencies) Some
         (graph/dependency-cache (option/map prior (lambda [old] (get old dependencies)))
-          :baseline-index (option/map prior (lambda [old] (get old index)))))
+          :baseline-index (option/map prior (lambda [old] (get old index))) :extend promote))
       (variant _ None)))
     (items (try/result (graph/check input index (option/map entry (lambda [item] (get item main)))
       previous dependencies) :map-error signature/format-error))
     ; Release the checked graph during lowering unless this pass can become a new baseline.
     (cache (match dependencies
-      ((Some cache) :when (match prior ((None) true) (_ false)) cache)
+      ((Some cache) :when (or promote (match prior ((None) true) (_ false))) cache)
       (_ (return (apply lower input index items entry dependencies)))))
     (bytes (try/result (apply lower input index items entry dependencies)))]
     (do
       (if (symbol/has-predictions index) ()
-        (set state saved (variant _ Some (new Built index (get items functions) cache))))
+        (do (set state saved (variant _ Some (new Built index (get items functions) cache)))
+          (set state list-only listing)))
       (variant _ Ok bytes))))
 
 ; Pairs the command target with its checked exports and reserved start wrapper.
@@ -407,7 +412,8 @@
     (plan (try/option (revision/plan (get old graph) expanded)))
     (input (get plan input))
     (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))
-    (snapshot (new Snapshot input index (variant _ None) (variant _ None) built false))
+    ; A revision may read the original baseline but cannot extend its dependency table.
+    (snapshot (new Snapshot input index (variant _ None) (variant _ None) built false false))
     ; Only a check or a query that can use an entry recording needs this proof.
     (positions (match pass
       ((Some prior) :when (and plain (match (get (get old graph) resolver) ((None) true) (_ false)))

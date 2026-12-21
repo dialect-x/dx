@@ -136,11 +136,14 @@
 ; A new body holds its revision's symbol index, so never publish it into the baseline.
 ; Only the editor retains generic references for the next specialization check.
 ; @param baseline-index Identifies validated units after a successful revision plan.
+; @param extend Copies entries for the first emission of a previously listed snapshot.
 (fn dependency-cache [(baseline (option/T Dependencies) :default (variant _ None)) (editor bool/T :default false)
-  (baseline-index (option/T symbol/T) :default (variant _ None))] Dependencies
+  (baseline-index (option/T symbol/T) :default (variant _ None)) (extend bool/T :default false)] Dependencies
   (let reuse (if editor (variant (option/T instance/Cache) Some (instance/cache (roots baseline))) (variant _ None))
     (match baseline
-      ((Some prior) (new Dependencies (get prior items) false reuse baseline-index))
+      ; A failed emission must leave the original body table unchanged.
+      ((Some prior) (new Dependencies (if extend (map/clone (get prior items)) (get prior items))
+        extend reuse baseline-index))
       ((None) (new Dependencies (map/create) true reuse (variant _ None))))))
 
 ; Checks a reachable definition or reuses its validated standard body.

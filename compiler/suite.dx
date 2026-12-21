@@ -85,7 +85,7 @@
     (pipeline/with-build snapshot true (lambda [_ index items _ _]
       (do
         (try/result (checked index items tests) :map-error signature/format-error)
-        (report tests))) :source-limit (source-limit))))
+        (report tests))) :source-limit (source-limit) :listing true)))
 
 ; Rechecks every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
