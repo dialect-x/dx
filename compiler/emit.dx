@@ -2290,7 +2290,7 @@
       (_ (trap))))
     (captures (array/of-vector (get inner captures)))
     (env (binary/environment heap base (array/map captures (lambda [item] (get item type)))))
-    (code ((vector/create i32/T)))
+    (code (vector/with-capacity 64 0))
     (index (vector/length (get plan queue)))
     (out (get state out))]
     (do (match (get expr op)
@@ -4044,7 +4044,7 @@
   (bindings inference/T) (slots (vector/T Binding)) (parameters i32/T)
   (recursion (option/T Recursion) :optional)] State
   (new State origin (variant _ None) (vector/create) -1 false file plan bindings slots parameters (variant _ None)
-    (vector/create) (vector/create) (list/empty) (variant _ None) false (vector/create) recursion 0))
+    (vector/create) (vector/with-capacity 64 0) (list/empty) (variant _ None) false (vector/create) recursion 0))
 
 (fn/private native-body [(state State)] bool/T
   (match (get state native-output) ((Some _) true) (_ false)))

@@ -14,6 +14,7 @@ export function checkIterators(compile) {
 (import std/pair)
 (import std/vector)
 (fn vector [] (vector/T i32/T) (vector/create))
+(fn reserved-vector [(n i32/T)] (vector/T i32/T) (vector/with-capacity n 42))
 (fn vector-get [(xs (vector/T i32/T)) (i i32/T)] i32/T (vector/get xs i))
 (fn append-range [(xs (vector/T i32/T)) (start i32/T) (end i32/T)] i32/T
   (do
@@ -173,6 +174,11 @@ export function checkIterators(compile) {
   }
   checkQueueModel(api)
   checkSelections(api)
+  assert.throws(() => api['reserved-vector'](-1), WebAssembly.RuntimeError)
+  const reserved = api['reserved-vector'](8)
+  assert.throws(() => api['vector-get'](reserved, 0), WebAssembly.RuntimeError)
+  assert.equal(api['append-range'](reserved, 1, 3), 23)
+  assert.throws(() => api['vector-get'](reserved, 2), WebAssembly.RuntimeError)
   const vector = api.vector()
   assert.equal(api['append-range'](vector, 1, 3), 23)
   for (const [start, end] of [[-1, 2], [2, 1], [0, 4], [4, 4], [-2147483648, 0], [1, 2147483647]]) {

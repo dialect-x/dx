@@ -1,3 +1,4 @@
+(import std/array)
 (import std/iter :as cursor)
 (import std/vector :as v)
 (import std/equal)
@@ -50,6 +51,35 @@
   (do (visit) (order/compare (get a n) (get b n))))
 (impl equal/Eq Item (equal same))
 (impl order/Ord Item (compare compare))
+
+(test "reserved slots are invisible to snapshots, reads and appends"
+  (let/* [
+    (fill (array/literal i32/T 7))
+    (item (array/literal i32/T 11))
+    (xs (v/with-capacity 3 fill))
+    (copy (v/with-capacity 0 fill))
+    (empty (cursor/of-vector xs))]
+    (and
+      (= (v/length xs) 0)
+      (option/is-none (v/maybe-get xs 0))
+      (= (array/length (array/of-vector xs)) 0)
+      (do
+        (v/push xs item)
+        (v/append copy xs)
+        (v/append xs xs)
+        (let snapshot (array/of-vector xs)
+          (do
+            (v/append xs xs)
+            (array/set item 0 12)
+            (and
+              (option/is-none (cursor/next empty))
+              (= (v/length copy) 1)
+              (ref/same (v/get copy 0) item)
+              (= (array/length snapshot) 2)
+              (array/all snapshot (lambda [value] (ref/same value item)))
+              (= (v/length xs) 4)
+              (= (array/get (v/get xs 3) 0) 12)
+              (= (array/get fill 0) 7))))))))
 
 (test "a single item keeps its identity as the vector grows independently"
   (let/* [

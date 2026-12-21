@@ -14,6 +14,13 @@
 (fn (create Item) [] (T Item)
   (new T (array/literal Item) 0))
 
+; Reserves space for `capacity` elements in a new empty vector.
+; Unused slots hold `fill` and can keep a reference alive until overwritten.
+; Traps for a negative capacity.
+(fn (with-capacity Item) [(capacity i32/T) (fill Item)] (T Item)
+  (if (< capacity 0) (trap)
+    (new T (array/repeat fill capacity) 0)))
+
 ; Creates a fresh vector containing just `item`.
 (fn (single Item) [(item Item)] (T Item)
   (new T (array/literal Item item) 1))

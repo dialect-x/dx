@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated array growth while emitting and encoding function bodies.
-Check that unused capacity stays invisible to vector callers and that existing clients keep the same emitted bytes.
+Reduce copying when writing callback bodies.
+Compare captured and capture-free callbacks with and without source maps and check the effect on self-compilation.
 
 ## Bootstrap details
 
-The default Linux [WAT launcher](docs/spec/launcher.md#loose-scripts) can verify a prior host build once and reuse its Wasm on later requests.
-Each request still prints to a private file before publishing the text.
+[`vector/with-capacity`](.claude/skills/dx/references/standard-library/sequences.md) reserves space for an empty vector with an explicit fill value.
+The compiler uses it to reduce allocations while emitting instructions and encoding function bodies.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

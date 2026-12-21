@@ -13,6 +13,11 @@ Use `(let [keys values] (list/unzip entries) body)` to bind the lists.
 
 Import `std/vector` for an opaque growable `(vector/T Item)`.
 Start with `(vector/create)` for an empty vector or `(vector/single item)` for a fresh vector with one element.
+Use `(vector/with-capacity capacity fill)` when you can estimate the number of appends.
+The vector starts empty and can accept `capacity` elements before growing.
+A negative capacity traps.
+Unused slots hold `fill` and can keep a reference alive until overwritten.
+Reads, cursors and snapshots see only appended elements.
 Append in place with `(vector/push xs item)`.
 Use `(vector/append xs ys)` to append the elements of `ys` in order.
 Appending `xs` to itself duplicates its original elements once.

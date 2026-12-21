@@ -452,7 +452,7 @@
       (new Enum base (has-payload cases)))))
 
 (fn/private function-type [(params (array/T Value)) (results (array/T Value))] (array/T i32/T)
-  (let out ((vector/create i32/T))
+  (let out (vector/with-capacity 16 0)
     (do (vector/push out 96)
       (unsigned out (array/length params))
       (array/for-each params (lambda [param] (value out param)))
@@ -802,8 +802,13 @@
 (fn/private function-body [(out (vector/T byte-array/T)) (item Function) (hosts (array/T i32/T))
   (mapping (option/T line-map/T)) (ordinal i32/T) (hints Hints)] unit/T
   (let/* [
-    (body ((vector/create i32/T)))
-    (groups ((vector/create i32/T)))]
+    ; Allow for LEB expansion on short streams without scaling the extra space on large bodies.
+    (size (array/length (get item instructions)))
+    (capacity (if (< size 65536) (+ (+ size (i32/>>> size 2)) 8) size))
+    (body (vector/with-capacity capacity 0))
+    ; A run of equal types needs only one group.
+    (locals (array/length (get item locals)))
+    (groups (vector/with-capacity (if (< locals 64) (* 4 locals) 256) 0))]
     (do
       (unsigned body (local-groups groups (get item locals) 0 1 0))
       (vector/append body groups)
