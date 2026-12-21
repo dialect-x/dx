@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a choice among returned helper parameters when every candidate ignores the same fallback.
-Check branches, guards and eager arguments independently and reject any unresolved callback.
+Refresh saved checks for extensionless scripts directly in dX when a script or dependency changes.
+Preserve diagnostics, grants and fallback behavior for older compilers.
 
 ## Bootstrap details
 
-The [launcher](docs/spec/launcher.md) can inspect and check edits to extensionless scripts directly in dX.
-The compiler validates the script marker and keeps imports distinct from the script.
+The checker [follows returned helpers](docs/spec/helper-positions.md) through `if`, `select` and `match` when every alternative ignores the same callback.
+It still checks conditions, guards and argument setup.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

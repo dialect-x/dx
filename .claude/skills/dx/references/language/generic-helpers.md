@@ -208,3 +208,8 @@ This also works when a local name refers to the factory or a wrapper returns the
 For example, `(fn pass [(h Pick)] Pick (let saved h (do (tick) saved)))` preserves the proof even if `Pick` omits the effect bound.
 The checker follows immutable copies of `h` through `let` and `do` when no earlier return can bypass the final value.
 Calling `pass` still needs permission for `tick` and for any effects of evaluating its arguments.
+
+A wrapper can choose a helper with `if`, `select` or `match`.
+For example, `(fn (pick A) [(flag bool/T) (left A) (right A)] A (if flag left right))` lets you defer the fallback when both helpers ignore it.
+If either helper might use the fallback, its effects count.
+The checker also checks the condition, any guards and the setup of both arguments.

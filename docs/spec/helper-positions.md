@@ -138,6 +138,10 @@ Match immutable copies by binder identity, including copies made inside an initi
 A return that could bypass this result prevents the proof.
 A return inside a nested lambda exits only that lambda.
 For a plain arrow without an effect bound, the supplied helper must establish the proof for the requested input.
+For `if`, `select` and nonempty `match` expressions, follow every possible result back to a parameter.
+Check each distinct parameter once, even when multiple branches return copies of it.
+Every supplied helper must ignore the same input.
+Check conditions and guards for effects and for exits that can bypass these results.
 Match each parameter to its argument by slot so named arguments may appear in any order.
 Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.

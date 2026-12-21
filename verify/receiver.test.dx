@@ -248,9 +248,11 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 640)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 252)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 448)
+      (= (array/length cases) 832)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 324)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 640)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose true")))) 96)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose false")))) 96)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(maker build)")))) 64)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(erase h)")))) 128)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(carry h)")))) 64)
@@ -267,6 +269,7 @@
           (y (or (text/contains plain "(g local read)") (text/contains plain "(g read read)")))
           (selected (if right y x))
           (setup (text/contains source "(use h)"))
+          (bonus (if (text/contains source "(choose false") 10 0))
           (captured (or (text/contains source "(let h (keep read)") (text/contains source "(maker read)")))
           (calls (+ (if setup 1 0) (if captured (if twice 2 1) 0)))
           (first (if selected 1 0))
@@ -274,7 +277,7 @@
           (and
             (set/insert seen source)
             (application item (+ calls (+ first second))
-              (+ (if twice 6 3) (* 4 (+ first second)))
+              (+ bonus (+ (if twice 6 3) (* 4 (+ first second))))
               (if (and setup (! captured) (! selected)) "root -> use -> read" "root -> read"))
             (match (get item queries)
               ((:array (:array "3 15" type))

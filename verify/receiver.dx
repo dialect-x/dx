@@ -328,6 +328,18 @@
 ; Checks fresh callback rows on each invocation of a returned policy.
 (fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
 
+; The second helper uses the same callbacks and adds ten so the result identifies the branch.
+(fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
+  (text/format
+    "(fn/private bump [(seed (-> i32/T" (if (text/= binder "") "" " :effects [(row E)]") "))] "
+    (policy-type "i32/T" right binder row) " :effects [] "
+    "(lambda [x y] (do (seed) (+ 10 " (if right "(y)" "(x)") "))))\n"
+    "(fn/private (choose A) [(flag bool/T) (first A) (last A)] A "
+    (match route
+      (10 "(let saved first (if flag saved (let first last first)))")
+      (11 "(let result (select first last flag) result)")
+      (_ "(match flag (true :when (> (local) 0) first) (_ last))")) ")\n"))
+
 ; The captured callback runs before the selected input on each invocation.
 ; Only the input callback supplies the result of the generic helper.
 (fn/private combined-helper [(index i32/T)] Case
@@ -357,6 +369,7 @@
         (8 (text/format "(fn/private (prepare A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) "
           "(let _ (local) (do (local) h)))\n"))
         (9 "(fn/private (use A) [(h A)] A (do (read) h))\n")
+        ((:or 10 11 12) (helper-choice route right binder row))
         (_ ""))))
     (job (lambda [(read bool/T)] (if (>= route 3) (text/format "(lambda [] (" (argument read) "))") (argument read))))
     (call (text/format "(g " (job x) " " (job y) ")"))
@@ -371,22 +384,24 @@
           (7 "(pick :right (keep read) :left h)")
           (8 "(prepare h)")
           (9 "(use h)")
+          ((:or 10 11 12) (text/format "(choose " (if x "true" "false") " :last (bump " (argument seed) ") :first h)"))
           (_ "h")) " "
         (if again (text/format "(+ " call " (h " (argument y) " " (argument x) "))") call) ")))")))
     (count (if again 2 1))
     (hits (if again (reads x y) (if (if right y x) 1 0)))
     (setup (= route 9))
+    (bonus (if (and (>= route 10) (! x)) 10 0))
     (calls (+ (if setup 1 0) (+ hits (if seed count 0))))
     (type (text/format "(-> (-> A :effects [(row 0)]) "
       (policy-type "A" right slot (text/format "(call 0) " slot)) " :effects [])"))]
     ; A direct read by either callback has a shorter path than the same read during setup.
     (predict (if (and setup (! seed) (= hits 0)) (variant _ Direct) (variant _ Returned))
       (render (bound allow)) (render "")
-      calls (+ (* count 3) (* hits 4)) allow
+      calls (+ bonus (+ (* count 3) (* hits 4))) allow
       (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 640 combined-helper))
+(fn combined-helpers [] (array/T Case) (array/init 832 combined-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

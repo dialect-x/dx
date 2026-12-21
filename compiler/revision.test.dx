@@ -2376,10 +2376,12 @@
       "(fn root [] i32/T :effects [] (let h (provider/pick (make local) (make read)) "
       "  (h local (lambda [] (read)))))"))
     (before "(fn (pick A) [(a A) (b A)] A a)")
-    (saved "(fn (pick A) [(a A) (b A)] A (let result (let copy a (do 0 copy)) result))")]
+    (saved "(fn (pick A) [(a A) (b A)] A (let result (let copy a (do 0 copy)) result))")
+    (choice "(fn one [] i32/T 1) (fn (pick A) [(a A) (b A)] A (if (> (one) 0) a a))")]
     (and
       (proof-change gate "" before (text/replace before "A a)" "A b)") "root -> read -> env.read")
-      (proof-change gate "" saved (text/replace saved "copy a" "copy b") "root -> read -> env.read"))))
+      (proof-change gate "" saved (text/replace saved "copy a" "copy b") "root -> read -> env.read")
+      (proof-change gate "" choice (text/replace choice "a a)" "a b)") "root -> read -> env.read"))))
 
 (test "editing only a returned lambda invalidates the proof of an unread mixed row input"
   (let/* [

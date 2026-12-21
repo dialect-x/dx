@@ -2,6 +2,7 @@
 (import body)
 (import call-site)
 (import default)
+(import demand)
 (import effect)
 (import function)
 (import program)
@@ -10846,6 +10847,62 @@
       (denied "(do (if (> (tick) 0) (return right) ()) left)" "tick" "root -> read -> env.read")
       (denied "(let saved left (let _ (if (> (tick) 0) (return right) ()) saved))"
         "tick" "root -> read -> env.read"))))
+
+(test "a returned choice visits one parameter once across branches and copies"
+  (let code (text/format
+    "(type/alias Job (-> i32/T)) "
+    "(fn pick [(flag bool/T) (h Job)] Job (let copy h (if flag h (select copy h flag)))) "
+    "(fn root [(h Job)] Job (pick true h))")
+    (match (check code "")
+      ((Ok (:array {body (Some expr)} {body (Some {op (Call _ (:array _ arg))})}))
+        (match (demand/returned-inputs expr (lambda [_] (variant _ Some arg)))
+          ((Alternatives (:array value)) (ref/same value (get arg value)))
+          (_ false)))
+      (_ false))))
+
+(test "each branch of a returned helper choice must ignore the fallback"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (type/alias Pick (-> Job Job i32/T)) "
+      "(fn local [] i32/T 3) (fn invoke [(f Job)] i32/T (f)) "
+      "(fn make [(seed Job)] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "  (lambda [x y] (+ (seed) (x)))) "
+      "(fn use [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
+      "  (lambda [x y] (owner y))) "
+      "(fn HEADER BODY) "
+      "(fn root [(flag bool/T) (other Pick)] i32/T :effects [] "
+      "  (let h (choose flag :last LAST :first (make local)) (h local (lambda [] (read)))))"))
+    (headers (array/literal text/T
+      "(choose A) [(flag bool/T) (first A) (last A)] A"
+      "choose [(flag bool/T) (first Pick) (last Pick)] Pick"))]
+    (array/all headers (lambda [header]
+      (let/* [
+        (base (text/replace code "HEADER" header))
+        (run (lambda [(body text/T) (last text/T)]
+          (check (text/replace (text/replace base "BODY" body) "LAST" last) "")))
+        (denied (lambda [(body text/T) (last text/T) (reason text/T)]
+          (match (run body last)
+            ((Err {message message}) (text/contains message reason))
+            (_ false))))
+        (guard "(match flag (true :when (> (tick) 0) first) (_ last))")
+        (branch "(let saved first (if flag saved (let first last first)))")
+        (select "(let copy (select last first flag) copy)")
+        (arms "(match flag (true :when (> (local) 0) first) (_ last))")
+        (read "root -> read -> env.read")]
+        (and
+          (result/is-ok (run branch "(make local)"))
+          (result/is-ok (run select "(make local)"))
+          (result/is-ok (run arms "(make local)"))
+          (denied branch "(use invoke)" read)
+          (denied select "(use invoke)" read)
+          (denied arms "(make read)" read)
+          (denied branch "other" read)
+          (denied guard "(make local)" "root -> choose -> tick -> env.tick")
+          (denied "(if flag first first)" "(do (tick) (make local))" "root -> tick -> env.tick")
+          (denied "(if (do (if flag (return last) ()) flag) first first)" "(use invoke)" read)
+          (denied "(match flag (true :when (do (if flag (return last) ()) flag) first) (_ first))"
+            "(use invoke)" read)))))))
 
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [

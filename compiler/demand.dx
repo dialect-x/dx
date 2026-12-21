@@ -544,25 +544,29 @@
           (set facts ready true)))
       bindings)))
 
-; Resolves an input locally or continues the same proof at a returned argument.
-(enum InputCheck (Decided bool/T) (Follow body/Expr))
+; Resolves an input locally or continues the same proof at every possible returned argument.
+(enum InputCheck (Decided bool/T) (Follow body/Expr) (Alternatives (array/T body/Expr)))
 
-; Check every possible callee and visit each shared alias once.
+; Check every possible callee and visit each binder once, including a repeated parameter.
 ; Conditions, guards and setup expressions remain in the ordinary walk.
 (fn/private every-target [(facts T) (seen T) (accept (-> body/Expr InputCheck)) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
       (match (get expr op)
+        ((Local token) :when (reads seen token) (every-target facts seen accept rest))
         ((Local token)
-          (match (lookup facts token)
-            ((non-null {target (Some value)})
-              (if (reads seen token) (every-target facts seen accept rest)
-                (do (record seen token) (every-target facts seen accept (list/prepend value rest)))))
-            (_ false)))
+          (do (record seen token)
+            (match (lookup facts token)
+              ((non-null {target (Some value)}) (every-target facts seen accept (list/prepend value rest)))
+              (_ (match (apply accept expr)
+                ((Decided true) (every-target facts seen accept rest))
+                (_ false))))))
         ((:or (Function _ _) (Lambda _ _) (Call _ _))
           (match (apply accept expr)
             ((Decided answer) (and answer (every-target facts seen accept rest)))
+            ((Alternatives values)
+              (every-target facts seen accept (array/fold values rest (lambda [stack value] (list/prepend value stack)))))
             ((Follow value) (every-target facts seen accept (list/prepend value rest)))))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           (every-target facts seen accept (list/prepend yes (list/prepend no rest))))
@@ -572,6 +576,24 @@
         ((Do values) :when (> (array/length values) 0)
           (every-target facts seen accept (list/prepend (array/get values (- (array/length values) 1)) rest)))
         (_ false)))))
+
+; Finds all parameters a wrapper can return and resumes the proof on their actual arguments.
+; Only immutable copies, sequences and choices can preserve a parameter here.
+(fn returned-inputs [(body body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
+  (let/* [
+    (values ((vector/create body/Expr)))
+    (accept (lambda [(expr body/Expr)]
+      (variant InputCheck Decided
+        (match (get expr op)
+          ((Local token)
+            (match (resolve token)
+              ((Some arg) (do (vector/push values (get arg value)) true))
+              (_ false)))
+          (_ false)))))]
+    (if (and (every-target (input-facts (helper-facts body)) (new T (map/create) false false)
+      accept (list/prepend body (list/empty))) (> (vector/length values) 0))
+      (variant _ Alternatives (array/of-vector values))
+      (variant _ Decided false))))
 
 ; Only defer scalar helpers when every alternative uses a parameter to select a callback.
 (fn/private indexed-target [(ctx signature/Context) (facts Facts) (target body/Expr)] bool/T
