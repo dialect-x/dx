@@ -362,6 +362,42 @@
             (match (map/get slots 2) ((Some 0) true) (_ false)))))
       (_ false))))
 
+; The checked report distinguishes the shadowing alias from its subject.
+(test "if/let forwards a parameter through whole aliases and stops at projections or mixed alternatives"
+  (let/* [
+    (source (text/format
+      "(enum Tree (Leaf) (Twig) (Branch Tree))\n"
+      "(fn keep [(x Tree)] Tree\n"
+      "  (if/let (:as (:or (Leaf) (Twig)) x) x x x))\n"
+      "(fn guarded [(x Tree)] Tree\n"
+      "  (if/let (:as (:as (Leaf) inner) alias) x :when true inner x))\n"
+      "(fn part [(x Tree)] Tree\n"
+      "  (if/let (Branch (:as _ x)) x x x))\n"
+      "(fn mixed [(x Tree)] Tree\n"
+      "  (if/let (:or (:as (Leaf) x) (Branch x)) x x x))\n"
+      "(fn root [(x Tree)] Tree (keep (guarded (part (mixed x)))))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"if-let.dx\" \"sha256:b0f23f379147347b8bff9d5cac9bc7d7270c13553eeb865f15492e812c7edde4\")"
+      " (decl 0 0 40 110 44 48) (decl 1 0 111 202 115 122) (decl 2 0 203 264 207 211)"
+      " (decl 3 0 265 340 269 274) (call 0 366 399 (direct 0) (arg 0 372 398))"
+      " (call 1 372 398 (direct 1) (arg 0 381 397)) (call 2 381 397 (direct 2) (arg 0 387 396))"
+      " (call 3 387 396 (direct 3) (arg 0 394 395))"
+      " (bindings 1 (file \"if-let.dx\" \"sha256:b0f23f379147347b8bff9d5cac9bc7d7270c13553eeb865f15492e812c7edde4\")"
+      " (bind 0 \"x\" 51 52) (bind 1 \"x\" 100 101) (read 0 103 104) (read 0 107 108) (read 1 105 106)"
+      " (bind 2 \"x\" 125 126) (bind 3 \"alias\" 173 178) (bind 4 \"inner\" 166 171) (read 2 180 181)"
+      " (read 2 199 200) (read 4 193 198) (bind 5 \"x\" 214 215) (bind 6 \"x\" 253 254) (read 5 257 258)"
+      " (read 5 261 262) (read 6 259 260) (bind 7 \"x\" 277 278) (bind 8 \"x\" 318 319) (read 7 333 334)"
+      " (read 7 337 338) (read 8 335 336) (bind 9 \"x\" 352 353) (read 9 394 395)))"))
+    (sources ((map/create text/T text/T)))
+    (_ (map/put sources "if-let.dx" source))]
+    (match (call/try-parse sources report)
+      ((Ok facts)
+        (let slots (call/returned-slots (call/index facts))
+          (and (= (map/size slots) 2)
+            (match (map/get slots 0) ((Some 0) true) (_ false))
+            (match (map/get slots 1) ((Some 0) true) (_ false)))))
+      (_ false))))
+
 ; Captured with dx calls --bindings so the slots and read identities come from one checked program.
 (test "propagation and raise stop forwarding only in their own function"
   (let/* [

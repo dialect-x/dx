@@ -96,7 +96,7 @@ In `(wait :delay (+ 1 (now)) :id 0)`, the addition supplies the value and there 
 To follow immutable aliases, pass `dx calls --bindings FILE` output to the same reader.
 It checks the nested binding report against the entry path and digest and reuses the entry’s parsed forms.
 Each simple `let` or `let/*` local exposes its initializer through `initial`, including a name with an explicit type.
-In a `match` arm each `:as` wrapper around the whole pattern exposes the subject through the same field.
+In a `match` arm or an `if/let`, each `:as` wrapper around the whole pattern exposes the subject through the same field.
 Only a checked read of that binding can lead to its initializer or subject.
 The `steps` list records intermediate reads, conditional arms, sequence tails and binding bodies in producer-to-consumer order.
 For a direct nested call the list is empty.
@@ -114,7 +114,9 @@ In `(match (load) ((:as (Some item) box) box) (_ (other)))`, the read of `box` l
 The path from `(load)` contains a `Read` step followed by the enclosing `Arm` step.
 An alias around `:or` names the whole subject across alternatives.
 Bindings inside `:or` stay unknown because the checked token comes from the first alternative and another alternative can bind a field instead.
-Other pattern variables, including those in `if/let`, stay unknown even when they shadow a local with a known initializer.
+In `(if/let (:as 1 x) (load) :when (positive x) x fallback)`, both reads of `x` lead to `(load)`.
+The returned value uses the read in the successful branch.
+Other pattern variables stay unknown even when they shadow a local with a known initializer.
 Breadth-first traversal visits each distinct form once per argument and retains one shortest path per producer.
 On equal-length paths the first arm wins.
 Flow paths share immutable list tails.
@@ -150,6 +152,7 @@ If every alternative exits without a result, there is no summary.
 Hints and guards never eliminate an arm.
 In `(match x ((:as _ x) x))` the inner `x` has a distinct binding that leads back to the parameter.
 In `(match 0 ((:as _ x) x))` the same spelling leads to the constant and proves no slot.
+In `(if/let (:as 0 x) x x x)` both branches forward the parameter, even though only the successful branch sees the new `x`.
 The summary visits a shared initializer once even when several branches read it.
 Every explicit `return` in the helper must also lead to the same parameter.
 For example, `(if flag (return x) x)` forwards `x`.

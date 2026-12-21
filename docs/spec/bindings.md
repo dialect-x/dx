@@ -3,7 +3,8 @@
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
 The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
-With `--bindings`, a checked read of an outer `:as` on a `match` pattern leads to the subject.
+With `--bindings`, a checked read of an outer `:as` on either pattern leads to the subject.
+For `if/let`, the new binding is visible in the guard and the successful branch.
 The [tests](../../pkg/flow-lint.test.dx) distinguish those reads from calls used only for selection and check nested arm spans, pattern shadowing and the exact traversal budget.
 [Return summaries](../../pkg/analysis/call.test.dx) keep projections and bindings inside alternatives unknown.
 

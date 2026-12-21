@@ -346,6 +346,33 @@
     (_ (map/put files "arms.dx" source))]
     (match (call/try-parse files snapshot) ((Ok facts) facts) (_ (trap)))))
 
+; The guard and the argument read the same alias at different offsets.
+(test "if/let traces the supplied value through its own checked read"
+  (let/* [
+    (source (text/format
+      "; @returns-unit ms\n"
+      "(fn now [] i32/T 1000)\n"
+      "; @param-unit delay s\n"
+      "(fn wait [(delay i32/T)] i32/T delay)\n"
+      "(fn demo [] i32/T\n"
+      "  (if/let (:as 1000 x) (now) :when (> x 0)\n"
+      "    (wait x)\n"
+      "    0))\n"))
+    (report (text/format
+      "(calls 1 (file 0 \"units.dx\" \"sha256:3ab639c87621f65c8ad66c5eb166e196fc6168be8809a9719d55f7efc3784e22\")"
+      " (decl 0 0 19 41 23 26) (decl 1 0 64 101 68 72) (call 0 143 148 (direct 0))"
+      " (call 1 167 175 (direct 1) (arg 0 173 174))"
+      " (bindings 1 (file \"units.dx\" \"sha256:3ab639c87621f65c8ad66c5eb166e196fc6168be8809a9719d55f7efc3784e22\")"
+      " (bind 0 \"delay\" 75 80) (read 0 95 100) (bind 1 \"x\" 140 141) (read 1 173 174) (read 1 158 159)))"))]
+    (and
+      (match (analyze "units.dx" source report)
+        ((Ok {checked 1 unknown 0 warnings (:array
+          {flow {producer {id 0} steps (Link (Read {id 1 span {start 173 end 174}}) (Empty))}})}) true)
+        (_ false))
+      (match (analyze "units.dx" source (text/replace report " (read 1 173 174)" ""))
+        ((Ok {checked 0 unknown 1 warnings (:array)}) true)
+        (_ false)))))
+
 (test "match forwards its subject only through a checked alias and excludes guard calls"
   (match (units (arms) 13)
     ((Ok {checked 6 unknown 1 exhausted 0 warnings (:array

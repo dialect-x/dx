@@ -83,6 +83,9 @@
     (do
       (array/for-each (map/entries-unsorted tokens) (lambda [[_ form]]
         (match (get form value)
+          ((:or (Group 40 (:array {value (Symbol "if/let")} pattern subject _ _))
+            (Group 40 (:array {value (Symbol "if/let")} pattern subject {value (Keyword "when")} _ _ _)))
+            (aliases values pattern subject))
           ((Group 40 (:as (:array {value (Symbol "match")} subject _ :rest) parts))
             (iter/for-each (iter/range 2 (array/length parts)) (lambda [i]
               (match (get (array/get parts i) value)

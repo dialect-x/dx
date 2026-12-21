@@ -35,6 +35,9 @@ Compare `dx eval --type --stdio` responses, diagnostics and latency for piped ex
 
 ## Bootstrap details
 
+The [flow checker](docs/spec/bindings.md) follows a checked `:as` alias around an entire `if/let` pattern.
+It keeps projections and bindings inside alternatives unresolved.
+
 [Host effect rows](docs/spec/row-polymorphism.md) accept records with writable fields when each field has a supported data type.
 Calling a callback still requires its own permission, including after a write through another reference.
 
