@@ -108,6 +108,13 @@
       (_ false)))
     (_ false)))
 
+; A changed test cannot affect bindings in its dependencies.
+; Its file and all importers still require an ordinary check.
+(fn/private test-form [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "test")} :rest)) true)
+    (_ false)))
+
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.
 ; Namespace members have their own gaps and may contain eligible function bodies.
@@ -122,7 +129,7 @@
           ((Group 40 (:as (:array {value (Symbol "namespace")} :rest) right))
             (same-forms left old right next changes))
           (_ false)))
-      (_ :when (and (type-alias a) (type-alias b))
+      (_ :when (or (and (test-form a) (test-form b)) (and (type-alias a) (type-alias b)))
         (do (set changes ordinary true) true))
       (_ :when (same-record a old b next)
         (do (set changes ordinary true) (set changes records true) true))

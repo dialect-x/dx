@@ -62,15 +62,32 @@ if (session && (list || stdin || paths.length !== 1 || !paths[0].endsWith('.dx')
 
 if (session) {
   options.lastSuite = {}
-  const {protocolLines} = await import('./standalone-session.mjs')
-  for await (const line of protocolLines(process.stdin)) {
-    const reply = {status: 0, stdout: '', stderr: ''}
-    if (line === 'test' || line === 'list') reply.status = await test(line === 'list', reply)
-    else {
-      reply.status = 2
-      reply.stderr = 'expected test or list\n'
+  const {protocolLines, standaloneSession} = await import('./standalone-session.mjs')
+  let worker, previous
+  options.compileSuite = async ({compiler, workspace, digest}, {entry, heap}) => {
+    // A compiler can be replaced in place while a test session is open.
+    const identity = JSON.stringify([compiler, digest, entry, heap])
+    if (identity !== previous) {
+      worker?.close()
+      worker = standaloneSession(compiler, entry, workspace, {heap})
+      previous = identity
     }
-    if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
+    const reply = await worker.request('tests')
+    if (!reply.ok) throw new Error(reply.diagnostic)
+    return Buffer.from(reply.wasm, 'base64')
+  }
+  try {
+    for await (const line of protocolLines(process.stdin)) {
+      const reply = {status: 0, stdout: '', stderr: ''}
+      if (line === 'test' || line === 'list') reply.status = await test(line === 'list', reply)
+      else {
+        reply.status = 2
+        reply.stderr = 'expected test or list\n'
+      }
+      if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
+    }
+  } finally {
+    worker?.close()
   }
 } else {
   process.exitCode = await test(list)

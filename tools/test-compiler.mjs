@@ -119,8 +119,12 @@ function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
-function compile({compiler}, group) {
+function compile(standalone, group) {
+  const {compiler, compileSuite, lowMemory} = standalone
   const {layout, list, block, heap} = group[0]
+  if (compileSuite && !lowMemory && !list && !block && group.length === 1 && !group[0].selection) {
+    return compileSuite(standalone, group[0])
+  }
   const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
   if (group[0].selection) names.unshift('--filter', group[0].selection)
   if (!list) names.unshift('--table')

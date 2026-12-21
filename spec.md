@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse unchanged dependencies when a [test session](docs/spec/tests.md) compiles a changed test.
-Keep complete test modules, match fresh diagnostics and invalidate reused results after a dependency or compiler replacement.
+Run common [structural queries](.claude/skills/dx/references/commands/select.md) across a mixture of files and directories with the dX reader.
+Preserve argument order, repeated paths and exact fallback positions when a directory scan stops.
 
 ## Bootstrap details
+
+A [saved test session](docs/spec/tests.md) can reuse checked dependencies after an edit.
+It still checks every test and keeps a complete module for later runs.
 
 The [Wasm emitter](compiler/emit.dx) writes literal bit constructions, word extractions and reinterpretations as typed constants.
 [Dynamic operands](tests/standalone/literal.test.dx) still run once in source order.

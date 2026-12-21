@@ -10,7 +10,7 @@ import {once} from 'node:events'
 import {createHash} from 'node:crypto'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
+import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
 
@@ -199,6 +199,23 @@ async function checkSession() {
     write(file, source.replace('true', 'missing'))
     await check(1, 'list')
     await check(1)
+    write(file, source.replace('true', '(let unused (+ 1 true) true)'))
+    await check(1)
+    write(file, source.replace('true', '(= (compile (i32/div 1 0)) 0)'))
+    await check(1)
+    await check(0, 'list')
+    // Changing a dependency must update a staged value even with a backdated edit.
+    write(file, source.replace('(math/two)', '(i32/reinterpret-f32 (compile (f32/from-bits (math/two))))'))
+    await check(0)
+    const saved = join(env.DX_CACHE_DIR, 'dx-tests-v4', basename(cache(file)))
+    const complete = readArtifact(saved)
+    assert.deepEqual(complete.metadata.tests.map(([name]) => name), ['focus λ', 'hidden'])
+    assert.deepEqual(complete, readArtifact(cache(file)))
+    edit(2, 3)
+    await check(1)
+    edit(3, 2)
+    await check(0)
+    assert.deepEqual(readArtifact(saved), complete)
     write(file, source)
     await check(0)
     child.stdin.write('other\r\n')

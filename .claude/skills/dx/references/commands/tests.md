@@ -175,7 +175,9 @@ An unknown request returns status 2.
 Close stdin to end the session.
 
 The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.
+After a save the [compiler](../../../../../docs/spec/tests.md) can reuse checked dependencies in the same session.
 The runner still validates every input and creates fresh test instances.
+Close unused sessions to release their compiler heaps.
 A suite with WASI imports runs in a separate process with closed stdin so its output stays inside the reply.
 
 ## Testing source examples

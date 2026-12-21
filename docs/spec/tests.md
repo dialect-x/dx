@@ -16,6 +16,16 @@ The [runner](../../tools/test.mjs) checks the compiler, workspace and source inp
 A session can reuse the last verified record and its decoded Wasm module when the complete cache file is byte-identical.
 After a successful cache write the next request can reuse the compiled module while reading the test names and ranges from disk.
 It retains no test results or guest instances.
+
+On an execution miss the [session](../../tools/standalone-session.mjs) can keep one compiler alive for later edits.
+Changing the compiler image, heap or granted directories starts another worker.
+A list miss and a run under the low-memory fallback use a single invocation.
+
+The [compiler](../../compiler/suite.dx) can keep one checked baseline for suites with at most 4,194,304 UTF-16 source units.
+Replacing a test declaration rechecks its file and all importers while allowing reuse in independent dependencies.
+An unsupported edit falls back to a fresh check.
+The compiler rechecks every test and emits a complete suite before filtering so a later unfiltered run can reuse the same module.
+
 The [test compiler](../../tools/test-compiler.mjs) routes suites importing WASI to an ordinary child process before inspecting host support or instantiating any tests.
 The child has closed stdin and its two output streams are captured in the reply.
 The [session checks](../../tests/dx-test.mjs) cover backdated edits to a local library, hidden test errors, repairs and a guest reading while another request is pending.

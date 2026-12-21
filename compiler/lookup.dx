@@ -193,14 +193,21 @@
     (array/filter (array/of-vector files) (lambda [file] (set/insert seen (get file path))))))
 
 (fn/private source-inputs [(graph source/Program) (files (vector/T InputFile))] (result/T text/T text/T)
+  (input-report (source-files graph files)))
+
+(fn/private input-report [(unique (array/T InputFile))] (result/T text/T text/T)
   (let/* [
-    (unique (source-files graph files))
     (rows (try/result (array/try-map unique (lambda [(file InputFile)] (result/T text/T text/T)
       (let digest (match (get file content)
         ((None) "null")
         ((Some data) (json/quote (try/result (source/digest data)))))
         (variant _ Ok (text/format "[" (json/quote (get file path)) "," digest "]")))))))]
     (variant _ Ok (text/format "[" (text/join rows ",") "]"))))
+
+(fn/private test-module [(bytes byte-array/T) (files (array/T InputFile))] (result/T byte-array/T text/T)
+  (let inputs (try/result (utf8/encode (try/result (input-report files)))
+    :map-error (lambda [_] "invalid test input metadata"))
+    (variant _ Ok (binary/with-custom bytes "dx.inputs" inputs))))
 
 (fn/private component-imports [(core build/Component)] text/T
   (let rows (array/map (get core hosts) (lambda [host]
@@ -449,9 +456,8 @@
       ((Tests)
         (let/* [
           (bytes (try/result (suite/build input index (get request table) test-filter) :map-error signature/format-error))
-          (inputs (try/result (utf8/encode (try/result (source-inputs original files)))
-            :map-error (lambda [_] "invalid test input metadata")))]
-          (variant _ Ok (variant _ Module (binary/with-custom bytes "dx.inputs" inputs)))))
+          (module (try/result (test-module bytes (source-files original files))))]
+          (variant _ Ok (variant _ Module module))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (build/plain input index)))))
       ((Mapped)
         (let/* [
@@ -498,8 +504,8 @@
     (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
     (new Watched 3 path saved)))
 
-(struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared) (paths (array/T text/T))
-  (mut answers (map/T text/T byte-array/T))])
+(struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
+  (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (same-request bool/T) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
@@ -573,10 +579,7 @@
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
-    (present (array/filter (source-files original files) (lambda [file]
-      (match (get file content) ((Some _) true) (_ false)))))
-    (paths (array/map present (lambda [file] (get file path))))
-    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared paths (map/create)))]
+    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create)))]
     (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
 (struct/private PreviewReads [(mut covered bool/T)])
@@ -590,14 +593,14 @@
 
 ; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
 (fn/private inspect [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
-  (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T text/T) (result/T text/T text/T)))
+  (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T InputFile) (result/T text/T text/T)))
   (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
   (let/* [
     (state (try/result (snapshot cache kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
       ((Some answer) (return (variant _ Ok answer)))
       (_ ())))
-    (answer (encoded (try/result (apply run (get state prepared) (get state paths)))))]
+    (answer (encoded (try/result (apply run (get state prepared) (get state files)))))]
     (do
       (match reads
         ((Some {covered false}) (return (variant _ Ok answer)))
@@ -614,7 +617,8 @@
     (lambda [prepared files]
       (let/* [
         (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
-        (paths (array/map files json/quote))]
+        (present (array/filter files (lambda [file] (match (get file content) ((Some _) true) (_ false)))))
+        (paths (array/map present (lambda [file] (json/quote (get file path)))))]
         (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
           "\",\"sources\":[" (text/join paths ",") "]}"))))))
 
@@ -778,6 +782,12 @@
             (lambda [prepared _]
               (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
+      ((:array "tests")
+        (let/* [
+          (state (try/result (snapshot cache (variant _ Tests) "")))
+          (data (try/result (suite/prepared (get state prepared) (compile-host/evaluator (get (get cache input) host)))))
+          (bytes (try/result (test-module data (get state files))))]
+          (variant _ Ok (encoded (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes) "\"}")))))
       ((:array "build") (build-reply cache false))
       ((:array "module") (build-reply cache true))
       ((:array "check")

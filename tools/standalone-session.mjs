@@ -106,12 +106,13 @@ export function displaySessionReply(line, reply, layout) {
   if ((line === 'build' || line === 'module') && reply.ok) {
     reply.sources = reply.sources.map(file => definitionPath(file, layout))
   }
-  if (reply.diagnostic) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+  // A test group uses the compiler's relative names on both fresh and resident errors.
+  if (reply.diagnostic && line !== 'tests') reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
   return reply
 }
 
 /** Keeps a compiler alive while the entry and its WASI directory grants stay the same. */
-export function standaloneSession(compiler, entry, workspace, {checker = false, builder = false} = {}) {
+export function standaloneSession(compiler, entry, workspace, {checker = false, builder = false, heap} = {}) {
   let worker
   let ready = Promise.resolve()
   function close() {
@@ -147,12 +148,12 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
       if (worker?.key !== key) {
         close()
         const names = checker ? ['check', layout.root, dirname(standard)] : []
-        const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder, scalar: 'session'}
+        const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder, heap, scalar: 'session'}
         const args = compilerArgs(compiler, layout, 'session', names, options)
         worker = {key, ...compilerSession(args)}
       }
       let value = await worker.exchange(line)
-      if (!checker && (line === 'build' || line === 'module') && value.startsWith('DXSCALAR1 ')) {
+      if (!checker && (line === 'build' || line === 'module' || line === 'tests') && value.startsWith('DXSCALAR1 ')) {
         const answers = []
         do {
           const {answer} = answerScalar(value, answers)

@@ -16,6 +16,10 @@ On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a sep
 For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
 Alternate edited listings and execution with the previous suite records in place.
+For [saved test sessions](../../../../../docs/spec/tests.md), compare each edited reply and the complete cached module with a fresh run.
+Include a type error in a standard function reachable only from an excluded test.
+Compiling only selected roots can hide that error during lazy body checking.
+Run another unfiltered process and check that the module stays reusable.
 A matching compiler digest and initial heap can skip the startup probe even when an input changed.
 When checking startup probes, count independent compiler groups per heap.
 Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.

@@ -195,9 +195,10 @@
 
 ; Checks a prepared build and retains a reusable baseline only after successful lowering.
 ; The lowering step can still record predictions while checking reachable standard bodies.
+; @param source-limit Caps the UTF-16 units of source retained for the next build.
 (fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
-    (result/T byte-array/T text/T)))] (result/T byte-array/T text/T)
+    (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)] (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
     (units (get input units))
@@ -205,7 +206,7 @@
     (state (get prepared snapshot))
     (prior (get state saved))
     (owned (current prepared))
-    (cached (and owned (>= (array/length units) 2) (fits-build-cache units 0 1048576)))
+    (cached (and owned (>= (array/length units) 2) (fits-build-cache units 0 source-limit)))
     (inspected (match (get prepared positions)
       ((Some cache)
         ; Only a module or cached command can consume a recording deferred by an exact redo.

@@ -1,4 +1,7 @@
 (import emit)
+(import pipeline)
+(import compile-request)
+(import std/option)
 (import binary)
 (import program)
 (import signature)
@@ -30,15 +33,14 @@
             (+ at 16)))))
       data)))
 
-(fn/private checked [(input source/Program) (index symbol/T) (tests (array/T test-case/T))]
+(fn/private checked [(index symbol/T) (items program/Checked) (tests (array/T test-case/T))]
   (result/T program/Checked signature/Error)
-  (let items (try/result (program/check input index))
-    (program/with-tests index items (try/result (test-case/bodies tests index)))))
+  (program/with-tests index items (try/result (test-case/bodies tests index))))
 
 ; Checks the module and each entry-file test without lowering any Wasm instructions.
 (fn list [(input source/Program) (index symbol/T)] (result/T (array/T test-case/T) signature/Error)
   (let tests (try/result (test-case/declarations input))
-    (do (try/result (checked input index tests))
+    (do (try/result (checked index (try/result (program/check input index)) tests))
       (variant _ Ok tests))))
 
 ; Lists export names and source locations in test declaration order.
@@ -59,13 +61,33 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (all (try/result (test-case/declarations input)))
-    (items (try/result (checked input index all)))
+    (items (try/result (program/check input index)))]
+    (assemble input index items all table filter (variant _ None))))
+
+; Rechecks every test and emits a complete runner table after a saved file changes.
+(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator))]
+  (result/T byte-array/T text/T)
+  ; A single suite can import most of the compiler.
+  ; Keep one larger baseline so edits can reuse those checked dependencies.
+  (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
+    (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
+      (let/* [
+        (_ (symbol/set-evaluator index evaluator))
+        (result (assemble input index items all true "" dependencies))
+        (_ (symbol/set-evaluator index (variant _ None)))]
+        (result/map-error result signature/format-error))) :source-limit 4194304)))
+
+(fn/private assemble [(input source/Program) (index symbol/T) (base program/Checked)
+  (all (array/T test-case/T)) (table bool/T) (filter text/T) (dependencies (option/T program/Dependencies))]
+  (result/T byte-array/T signature/Error)
+  (let/* [
+    (items (try/result (checked index base all)))
     (tests (if (text/= filter "") all
       (array/filter all (lambda [test] (text/contains (get test label) filter)))))
     (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-      (variant _ Suite compact))))]
+      (variant _ Suite compact) :dependencies dependencies)))]
     (variant _ Ok (if table
       (match (utf8/encode (listing tests))
         ((Ok data) (binary/with-custom bytes "dx.test-list" data))
