@@ -875,7 +875,7 @@
             (do (vector/push body 35) (unsigned body (+ index i)))))
           (finish-body out body))))))
 
-; Only text literals need a data segment and a startup assignment.
+; Each literal keeps its own global while all literals share a passive segment.
 (struct/private Segment [(slot i32/T) (text text/T)])
 
 (fn/private segments [(slots (array/T Global))] (array/T Segment)
@@ -914,36 +914,59 @@
           (vector/push fields 11))))
       (section out 6 fields))))
 
+; Source offsets count bytes even when the target array stores 16-bit units.
+(fn/private after-literal [(at i32/T) (literal Segment)] i32/T
+  (advance at (* 2 (text/code-unit-length (get literal text)))))
+
+; The private helper takes a byte offset and the allocated array and returns the next byte offset.
+(fn/private fill-text [(code (vector/T byte-array/T)) (text-index i32/T) (data-index i32/T)] unit/T
+  (let body ((vector/create i32/T))
+    (do
+      ; Copy array.len packed units from the pool into the array at index zero.
+      (array/for-each (array/literal i32/T 0 32 1 65 0 32 0 32 1 251 15 251 18) (lambda [b] (vector/push body b)))
+      (unsigned body text-index)
+      (unsigned body data-index)
+      ; Advance by two bytes per code unit.
+      (array/for-each (array/literal i32/T 32 0 32 1 251 15 65 1 116 106) (lambda [b] (vector/push body b)))
+      (finish-body code body))))
+
 (fn/private initializer [(code (vector/T byte-array/T)) (literals (array/T Segment))
-  (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (first i32/T)] unit/T
+  (text-index i32/T) (startup Startup) (hosts (array/T i32/T)) (data-index i32/T) (helper i32/T)] unit/T
   (let body ((vector/create i32/T))
     (do (vector/push body 0)
-      (array/fold literals first (lambda [index literal]
-        (do
-          ; Fill the allocated array before user startup so every alias sees its contents.
-          (vector/push body 35)
-          (unsigned body (get literal slot))
-          (vector/push body 65)
-          (signed body 0)
-          (vector/push body 65)
-          (signed body 0)
-          (vector/push body 65)
-          (signed body (text/code-unit-length (get literal text)))
-          (vector/push body 251)
-          (vector/push body 18)
-          (unsigned body text-index)
-          (unsigned body index)
-          (vector/push body 252)
-          (vector/push body 9)
-          (unsigned body index)
-          (+ index 1))))
+      ; Fill each allocated array before user startup so every alias sees its contents.
+      (if (>= helper 0)
+        (do (vector/push body 65) (signed body 0)
+          (array/for-each literals (lambda [literal]
+            (do (vector/push body 35) (unsigned body (get literal slot))
+              (vector/push body 16) (unsigned body helper))))
+          (vector/push body 26))
+        (do (array/fold literals 0 (lambda [offset literal]
+          (do
+            (vector/push body 35)
+            (unsigned body (get literal slot))
+            (vector/push body 65)
+            (signed body 0)
+            (vector/push body 65)
+            (signed body offset)
+            (vector/push body 65)
+            (signed body (text/code-unit-length (get literal text)))
+            (vector/push body 251)
+            (vector/push body 18)
+            (unsigned body text-index)
+            (unsigned body data-index)
+            (after-literal offset literal))))
+          ()))
+      (if (> (array/length literals) 0)
+        (do (vector/push body 252) (vector/push body 9) (unsigned body data-index))
+        ())
       (match startup
         ((Absent) ())
         ((Unit index) (do (vector/push body 16) (unsigned body (+ (array/length hosts) index)) (vector/push body 26)))
         ((Native slot) (do (vector/push body 16) (unsigned body (absolute-slot hosts slot)))))
       (finish-body code body))))
 
-; Encodes a user data segment before the compiler’s pooled text segments.
+; Encodes a user data segment before the compiler’s text pool.
 (enum Data (Active i32/T (array/T i32/T) byte-array/T) (Passive byte-array/T))
 
 ; Reject an overflowing sum or a wrapped UTF-16 byte count before allocating the module.
@@ -966,8 +989,8 @@
       (_ ()))
       (advance start n))))
 
-(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] unit/T
-  (if (= i (text/code-unit-length s)) ()
+(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T
+  (if (= i (text/code-unit-length s)) at
     (let unit (text/code-unit-at s i)
       (do
         (byte-array/set out at unit)
@@ -976,7 +999,7 @@
 
 ; With a null target, measure just the segment headers and lengths without visiting the bytes.
 (fn/private data-payload [(target (Nullable byte-array/T)) (start i32/T) (count i32/T)
-  (items (array/T Data)) (literals (array/T Segment))] i32/T
+  (items (array/T Data)) (literals (array/T Segment)) (size i32/T)] i32/T
   (let/* [
     (first (payload-field target start count))
     (pool (array/fold items first (lambda [at item]
@@ -991,15 +1014,11 @@
                 (do (byte-array/set out pos b) (+ pos 1)))))
               (_ (advance begin (array/length offset)))))]
             (payload-bytes target (payload-field target end 11) bytes)))))))]
-    (array/fold literals pool (lambda [at literal]
-      (let/* [
-        (s (get literal text))
-        (n (* 2 (text/code-unit-length s)))
-        (pos (payload-field target (payload-field target at 1) n))]
-        (do (match target
-          ((non-null out) (append-text out pos s))
-          (_ ()))
-          (advance pos n)))))))
+    (if (= (array/length literals) 0) pool
+      (let pos (payload-field target (payload-field target pool 1) size)
+        (match target
+          ((non-null out) (array/fold literals pos (lambda [at literal] (append-text out at (get literal text)))))
+          (_ (advance pos size)))))))
 
 (fn/private index-section [(out (vector/T i32/T)) (id i32/T) (index i32/T)] unit/T
   (let payload ((vector/create i32/T))
@@ -1035,7 +1054,8 @@
 
 ; The function name map uses absolute indices in the same order as imports and code.
 (fn/private debug-section [(out (vector/T i32/T)) (module-name (option/T text/T))
-  (functions (option/T (array/T text/T))) (heap Heap) (hosts (array/T i32/T)) (bodies i32/T) (initialize bool/T) (command bool/T)] unit/T
+  (functions (option/T (array/T text/T))) (heap Heap) (hosts (array/T i32/T)) (bodies i32/T)
+  (initialize bool/T) (command bool/T) (shared bool/T)] unit/T
   (let custom ((vector/create i32/T))
     (do (label custom "name")
       (match module-name
@@ -1057,9 +1077,10 @@
             (first (+ base bodies))
             (init (+ first (vector/length readers)))
             (wrapper (+ init (if initialize 1 0)))
+            (helper (+ wrapper (if command 1 0)))
             (add (lambda [(index i32/T) (name text/T)] (do (unsigned payload index) (label payload name))))]
             (do
-              (unsigned payload (+ wrapper (if command 1 0)))
+              (unsigned payload (+ helper (if shared 1 0)))
               (iter/for-each (iter/range 0 base) (lambda [i]
                 (let item (array/get imports (array/get ordered i))
                   (apply add i (text/format (get item owner) "/" (get item name))))))
@@ -1068,6 +1089,7 @@
                 (do (apply add i (text/format "snapshot/" (get item name))) (+ i 1))))
               (if initialize (apply add init "initialize") ())
               (if command (apply add wrapper "_start") ())
+              (if shared (apply add helper "fill-text") ())
               (section custom 1 payload)))))
       (section out 0 custom))))
 
@@ -1204,7 +1226,8 @@
     (_ (unsigned prefix code-size))
     (code-start (vector/length prefix))
     (code-end (advance code-start code-size))
-    (data-size (if (= count 0) 0 (data-payload (ref/null byte-array/T) 0 count items literals)))
+    (literal-size (array/fold literals 0 after-literal))
+    (data-size (if (= count 0) 0 (data-payload (ref/null byte-array/T) 0 count items literals literal-size)))
     (suffix-start (if (= count 0) code-end
       (advance (advance code-end (+ 1 (leb128/size-u32 data-size))) data-size)))
     (out (byte-array/create (advance suffix-start (vector/length suffix))))]
@@ -1215,7 +1238,7 @@
         (let/* [
           (_ (byte-array/set out code-end 11))
           (data-start (payload-field (ref/nullable out) (+ code-end 1) data-size))]
-          (if (= suffix-start (data-payload (ref/nullable out) data-start count items literals)) () (trap))))
+          (if (= suffix-start (data-payload (ref/nullable out) data-start count items literals literal-size)) () (trap))))
       (vector/pack-into suffix out suffix-start)
       out)))
 
@@ -1271,7 +1294,7 @@
     (count (+ first-reader (vector/length snapshots)))
     (literals (segments slots))
     (has-text (> (array/length literals) 0))
-    (data-count (advance (array/length data) (array/length literals)))
+    (data-count (advance (array/length data) (if has-text 1 0)))
     (initialize (or has-text (match startup ((Unit _) true) (_ false))))
     (text-index (if has-text (text-type heap) -1))
     (last (- (array/length names) 1))
@@ -1279,7 +1302,10 @@
       (if (= (array/length indices-by-name) 0) (+ base i)
         (absolute-slot hosts (array/get indices-by-name i)))))
     (wrapper (if initialize (+ count 1) count))
-    (total (if command (+ wrapper 1) wrapper))]
+    (helper (if command (+ wrapper 1) wrapper))
+    ; Eight initializations cover the cost of the private helper body and its signature.
+    (shared (>= (array/length literals) 8))
+    (total (if shared (+ helper 1) helper))]
     (do
       (if (or (and command (< last 0))
         (if (= (array/length indices-by-name) 0) (> (array/length names) first-reader)
@@ -1310,8 +1336,12 @@
                 (function-type (get item parameters) (get item results)))))))))
       (vector/fold snapshots () (lambda [_ item]
         (unsigned functions (type-index indices entries (reader-type item)))))
-      (iter/for-each (iter/range count total) (lambda [_]
+      (iter/for-each (iter/range count helper) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
+      (if shared
+        (unsigned functions (type-index indices entries
+          (function-type (array/literal _ (variant _ I32) (variant _ Ref text-index)) (array/literal _ (variant _ I32)))))
+        ())
       (unsigned types (- (vector/length entries) (get heap grouped)))
       ; A command exports its scalar wrapper in place of the final function.
       (let numbers (if (and (> (get heap grouped) 0) (= (array/length externals) 0)
@@ -1363,7 +1393,9 @@
       (if (> data-count 0) (index-section out 12 data-count) ())
       (iter/for-each (iter/range 0 first-reader) (lambda [i] (function-body code (array/get items i) hosts mapping i hints)))
       (vector/fold snapshots () (lambda [_ item] (snapshot-reader code item hosts hints)))
-      (if initialize (initializer code literals text-index startup hosts (array/length data)) ())
+      (if initialize
+        (initializer code literals text-index startup hosts (array/length data) (if shared (+ base helper) -1))
+        ())
       ; WASI calls a nullary function with no result.
       ; Drop the dX unit value without changing the signature of internal calls to main.
       (if command
@@ -1371,11 +1403,12 @@
           (do (vector/push body 0) (vector/push body 16) (unsigned body (apply slot last))
             (vector/push body 26)
             (finish-body code body))) ())
+      (if shared (fill-text code text-index (array/length data)) ())
       (hint-section out "metadata.code.branch_hint" (get hints branches))
       (hint-section out "metadata.code.instr_freq" (get hints frequencies))
       (hint-section out "metadata.code.call_targets" (get hints targets))
       (priority-section out heap base)
       (match module-name
         ((None) :when (match function-names ((None) true) (_ false)) ())
-        (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command)))
+        (_ (debug-section suffix module-name function-names heap hosts first-reader initialize command shared)))
       (assemble out code suffix data-count data literals))))

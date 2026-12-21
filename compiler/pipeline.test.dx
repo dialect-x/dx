@@ -275,16 +275,18 @@
           ((Ok bytes) (! (has-global bytes)))
           (_ false)))))))
 
-; These fixtures use small single-byte data counts.
-(fn/private data-count [(bytes byte-array/T)] i32/T
+; Only eager literals need a start function in these fixtures.
+(fn/private one-pool [(bytes byte-array/T) (eager bool/T)] bool/T
   (match (wasm/sections bytes)
     ((Ok sections)
-      (match (list/find sections (lambda [s] (= (get s id) 12)))
-        ((Some {payload-offset at length 1}) (byte-array/get bytes at))
-        (_ -1)))
-    (_ -1)))
+      (let start (list/any sections (lambda [s] (= (get s id) 8)))
+        (and (if eager start (! start))
+          (match (list/find sections (lambda [s] (= (get s id) 12)))
+            ((Some {payload-offset at length 1}) (= (byte-array/get bytes at) 1))
+            (_ false)))))
+    (_ false)))
 
-(fn/private text-pool [(count i32/T) (copies i32/T) (segments i32/T)] bool/T
+(fn/private text-pool [(count i32/T) (copies i32/T) (eager bool/T)] bool/T
   (let/* [
     (values (array/init count (lambda [i] (text/format "\"label" i "\""))))
     (items (text/join (array/repeat (text/join values " ") copies) " "))
@@ -293,14 +295,14 @@
     (graph (get prepared graph))
     (index (get prepared index))]
     (and
-      (match (build/plain graph index) ((Ok bytes) (= (data-count bytes) count)) (_ false))
-      (match (suite/build graph index) ((Ok bytes) (= (data-count bytes) segments)) (_ false)))))
+      (match (build/plain graph index) ((Ok bytes) (one-pool bytes true)) (_ false))
+      (match (suite/build graph index) ((Ok bytes) (one-pool bytes eager)) (_ false)))))
 
-(test "only large test pools combine single-use text literals into one data segment"
-  (and (text-pool 31 1 31) (text-pool 32 1 1)))
+(test "only large test pools defer single-use text literals until the first load"
+  (and (text-pool 31 1 true) (text-pool 32 1 false)))
 
 (test "test pools count distinct text literals even with repeated reads"
-  (and (text-pool 31 2 31) (text-pool 32 2 1)))
+  (and (text-pool 31 2 true) (text-pool 32 2 false)))
 
 (test "whole checks and cursor moves share one successful editor pass"
   (let/* [

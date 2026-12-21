@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share a single [passive data segment](docs/spec/runtime.md) across text literals initialized at startup.
-Keep distinct array identities, user data indices, startup order and lazy test literals intact.
+Verify the byte offsets and lengths used to initialize packed text from the shared segment.
+Cover empty strings, surrogate pairs and the switch from inline copies to a shared function.
 
 ## Bootstrap details
 
-An [exact forwarding helper](docs/spec/forwarding.md) can move a captured callback to any parameter position.
-The effect checker verifies that each data argument keeps its place and counts the callback’s effects at invocation.
+The [binary writer](docs/spec/runtime.md) packs startup text literals into one passive data segment.
+The initializer fills distinct arrays and drops the segment before user startup.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

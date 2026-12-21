@@ -30,13 +30,15 @@ It evaluates arguments in order, measures the output and fills one packed array 
 The emitter checks the sign bits of all partial lengths together before allocation, so a later wraparound cannot hide an overflow.
 The reader’s `location` and `diagnostic` functions exercise this path with Unicode source positions.
 Ordinary modules and commands share equal literals through one immutable global holding a non-null array allocated by `array.new_default`.
-The module initializer fills each array with `array.init_data` from a passive little-endian data segment before calling the user start function.
+The module initializer fills each array with `array.init_data` from one shared passive segment of little-endian UTF-16 bytes.
+It drops the segment once after the last copy and before calling the user start function.
 A mutable global initialized from a literal holds its own reference to the shared array.
 
 The test runner creates a fresh instance for each case.
-When a suite has at least 32 distinct literals with a single load and no global initializer, the emitter packs those literals into one passive data segment.
+When a suite has at least 32 distinct literals with a single load and no global initializer, the emitter packs those literals into a separate passive data segment.
 The first load of each value uses `array.new_data` and subsequent executions of the same load reuse the cached reference in that instance.
-The [pipeline checks](../../compiler/pipeline.test.dx) compare data segment counts at the threshold and the [text suite](../../tests/text.test.dx) checks reference identity alongside active data and a dropped passive segment.
+The [pipeline tests](../../compiler/pipeline.test.dx) check that a suite with only eligible literals loses its start function at the threshold while retaining one data segment.
+The [text tests](../../tests/text.test.dx) check reference identity and mutation alongside active data and a dropped passive segment.
 The writer omits unused helpers, literal storage and GC types.
 
 Mutable WasmGC arrays support integer, boolean, unit, double and reference elements with either nullability.

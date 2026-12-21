@@ -334,6 +334,17 @@
       (ref/same (array/get second 43) (array/get first 44))
       (= (text/code-unit-length (array/get first 45)) 0))))
 
+(test "mutating a literal through a packed reference changes only aliases of that literal"
+  (let/* [
+    (data (ref/cast units/T (global/get greeting)))
+    (first (units/get data 0))
+    (_ (units/set data 0 955))
+    (items (labels))
+    (changed (and (= (text/code-unit-at (array/get items 41) 0) 955)
+      (= (text/code-unit-at (array/get items 42) 0) 105)))
+    (_ (units/set data 0 first))]
+    changed))
+
 (test "overwriting a global leaves the original shared text available to later loads"
   (let original (global/get initial)
     (do

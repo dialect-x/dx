@@ -43,7 +43,9 @@ These include assembling a 64-bit value from two words, extracting either word a
 The [literal tests](../../tests/standalone/literal.test.dx) check signaling NaN payloads and verify that dynamic operands still run once in source order.
 
 The [emitter](../../compiler/emit.dx) writes the UTF-16 code units of shared test literals into their final pool offsets.
-The [binary writer](../../compiler/binary.dx) writes ordinary literals directly into passive data segments.
+The [binary writer](../../compiler/binary.dx) writes ordinary literals directly into one passive data segment.
+At eight or more literal globals the initializer calls a private helper for each array.
+The helper returns the next byte offset by advancing twice the number of 16-bit units in the array.
 [Raw byte checks](../../compiler/binary.test.dx) and [command tests](../../tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
 
 The [binary writer](../../compiler/binary.dx) shortens nominal type markers when the types stay private.
