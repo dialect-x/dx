@@ -95,14 +95,15 @@ For `dx check --workspace DIR FILE`, a loose file keeps its own directory as its
 After verifying that directory is inside the requested workspace, the launcher can reuse the same proof as `dx check FILE`.
 Library manifests still use the workspace layout selected by the host.
 
-On Linux the [launcher](../../dx) can send two to sixteen regular files to one dX selector or four to sixteen files to one search command without a directory grant.
-Both commands and formatting checks share a [bounded input reader](../../tools/source-batch.dx) for files up to 64 KiB each and 512 KiB in total.
-Formatting writes use a [smaller limit](formatting.md) of 256 KiB for the batch.
-They validate the byte boundaries before publishing any output.
+On Linux the [launcher](../../dx) can send up to 64 regular files to one dX command without a directory grant.
+Selection can batch two or more files while search and formatting checks can batch four or more.
+The [input reader](../../tools/source-batch.dx) accepts up to 512 KiB in total and validates the byte boundaries before publishing any output.
+Lists over 16 paths or with a file over 64 KiB use the bundled command or reuse a verified checkout command when available.
+[Formatting writes](formatting.md) keep their limits of 16 files, 64 KiB per file and 256 KiB in total.
 Each query uses the captured files in argument order and keeps repeated paths.
 
-A mixed list of two to sixteen files and directories can also share one dX search or selection command on Linux.
-The same byte limits apply to the explicit files.
+A mixed list of 2 to 64 files and directories can also share one dX search or selection command on Linux.
+Only the explicit files count towards the byte limit.
 The [reader](../../tools/repository.dx) consumes a directory descriptor only for a directory argument and traverses it in place.
 It verifies all stream boundaries before reporting the first match.
 A retry after a directory error skips the completed arguments, preserving earlier matches even if the current directory has produced none.

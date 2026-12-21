@@ -25,7 +25,7 @@ The installed command bundles the same dX formatter.
 Short checks pass the requested files on standard input without granting access to their directories.
 With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular `.dx` and `.md` files without Node.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
-On Linux the launcher can send several small files to one formatter.
+On Linux the [launcher](../../../../../docs/spec/launcher.md) can send 4 to 64 files totaling up to 512 KiB to one formatter for checks.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
 On Linux, `./dx fmt FILE.dx` and `./dx fmt GUIDE.md` can also use this formatter to update a regular file.
 With Bash 4.4 or newer, two to sixteen regular files can share one formatter for writes when each is at most 64 KiB and the list totals at most 256 KiB.

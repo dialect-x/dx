@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep larger read-only file batches in dX for search, selection and formatting checks.
-Preserve output order, diagnostics and the total byte budget when choosing a path for multiple files.
+Track the effects of a nullary static trait method selected by a generic type parameter.
+Check the method and its receiver at the declaration and report concrete host imports after specialization.
 
 ## Bootstrap details
 
-The [test launcher](docs/spec/tests.md) lists unsaved suites directly in dX, including named files with library dependencies.
-Listings preserve the caller’s file spelling and check the full input before filtering.
+On Linux the [launcher](docs/spec/launcher.md) can send up to 64 paths and 512 KiB of files to one dX search, selector or formatting check.
+Larger batches use a bundled or verified command, leaving formatting writes unchanged.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

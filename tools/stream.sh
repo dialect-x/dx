@@ -24,17 +24,18 @@ run_directories() {
   fi
   return "$status"
 }
-# Send up to sixteen 64 KiB files in one stream without granting their directories.
+# Bound each captured file and the whole stream without granting their directories.
 read_stream_inputs() {
-  local limit=$1 roles=$2 path size sizes total=0 status=0 i=0 LC_ALL=C
-  shift 2
+  local limit=$1 maximum=$2 roles=$3 path size sizes total=0 status=0 i=0 LC_ALL=C
+  shift 3
   local -a lengths
   [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
     builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
   for i in "${!lengths[@]}"; do
     [[ ${roles:i:1} != d ]] || continue
     size=${lengths[i]}
-    [[ $size =~ ^(0|[1-9][0-9]{0,4})$ && $size -le 65536 ]] || return 1
+    [[ $size =~ ^(0|[1-9][0-9]{0,5})$ && $size -le $maximum ]] || return 1
+    if (( size > 65536 )); then large=1; fi
     total=$((total + size))
   done
   (( total <= limit )) || return 1
@@ -67,7 +68,7 @@ read_stream_inputs() {
 stream_files() {
   local path status work= run_module limit=5 initial=1 kinds= skip after=
   local -a tool options host files=() sources=() grants=()
-  local batch=
+  local batch= large= maximum=65536
   if [[ $mode == fmt ]]; then
     tool=(preview)
     options=(check)
@@ -76,11 +77,18 @@ stream_files() {
     limit=16
   else
     tool=("$mode" --cached)
-    if [[ $OSTYPE == linux* ]]; then limit=16; fi
     options=("$1" "$2")
     shift 2
     local prefix=$((${#request[@]} - $#))
     host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
+  fi
+  if [[ $OSTYPE == linux* ]]; then
+    limit=16
+    # Skip the extra reads on a cold checkout.
+    if [[ ! -f $repo/tools/bootstrap.mjs || -f ${DX_CACHE_DIR:-$repo/_build}/dx-run-v1/${tool[0]}.dx.key ]]; then
+      limit=64
+      maximum=524288
+    fi
   fi
   (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
   for path in "$@"; do
@@ -96,9 +104,13 @@ stream_files() {
   [[ $kinds == *f* ]] || return 0
   # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
   if [[ $kinds == *d* || $mode == select || $# -ge 4 ]]; then
-    if read_stream_inputs 524288 "$kinds" "$@"; then
+    if read_stream_inputs 524288 "$maximum" "$kinds" "$@"; then
       batch=1
-      if [[ $mode != fmt ]]; then tool=("$mode"); fi
+      # A wider batch can reuse a bundled or verified command without building it on a cold checkout.
+      if [[ -z $large && $# -le 16 ]]; then tool=("${tool[0]}")
+      elif [[ $mode == fmt && $# -gt 5 ]]; then tool+=(--cached)
+      fi
+    elif (( $# > 16 )); then return 0
     elif [[ $mode != fmt ]]; then
       if (( $# > 5 )); then return 0; fi
     elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
@@ -195,7 +207,7 @@ format_files() (
   for path in "$@"; do
     [[ ( $path == *.dx || $path == *.[mM][dD] ) && -f $path && ! -L $path && -r $path ]] || exit 4
   done
-  read_stream_inputs 262144 "" "$@" && stream_work && prepare_stream_tool preview || exit 4
+  read_stream_inputs 262144 65536 "" "$@" && stream_work && prepare_stream_tool preview || exit 4
   { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
     "${plain_compiler[@]}" "$run_module" stages "${files[@]}" >"$work/result" 2>"$work/report" || status=$?
   if [[ $status == 3 && -s $work/report ]]; then cat "$work/report" >&2; exit 1; fi

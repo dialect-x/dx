@@ -6,8 +6,8 @@ Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--sou
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
-On Linux, pass two to sixteen small regular files together to reuse one selector without granting access to their directories.
-The [launcher](../../../../../docs/spec/launcher.md) can batch up to 64 KiB per file and 512 KiB in total.
+On Linux, pass 2 to 64 regular files together to reuse one selector without granting access to their directories.
+The [launcher](../../../../../docs/spec/launcher.md) can batch up to 512 KiB in total.
 It reads the batch before printing matches, keeps repeated paths and decodes only selected sources.
 `--source` still requires one input.
 The launcher can also [search directories](search.md#directory-and-data-queries) directly for files, source forms and patch previews.

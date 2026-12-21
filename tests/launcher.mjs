@@ -1870,6 +1870,17 @@ async function checkSourcePreviews() {
     write('-bom.dx', fixed)
     const error = ': The encoded data was not valid for encoding utf-8\n'
     write('empty.dx', '')
+    if (process.platform === 'linux') {
+      // Reach both read-only limits with repeated empty files and an input larger than 64 KiB.
+      const suffix = '\n(fn wide [] i32/T 2)\n'
+      const padding = 524288 - Buffer.byteLength(unformatted + unformatted + suffix) - 1
+      write('wide.dx', ';' + 'x'.repeat(padding) + suffix)
+      const paths = [name, ...Array(61).fill('empty.dx'), 'wide.dx', './' + name]
+      assert.equal(invoke(['search', '-l', 'i32/T', ...paths], auto), name + '\nwide.dx\n./' + name + '\n')
+      assert.equal(invoke(['select', '--forms', '(nth (form fn) 1)', ...paths], auto), 'f\nwide\nf\n')
+      assert.equal(invoke(['fmt', '--check', ...paths], invalid), name + '\n./' + name + '\n')
+      rmSync(join(app, 'wide.dx'))
+    }
     const files = [name, 'first.dx', 'last.dx', '-bom.dx', 'empty.dx', './' + name, 'empty.dx', 'first.dx', '-bom.dx']
     assert.equal(invoke(['fmt', '--check', ...files], invalid),
       name + '\nfirst.dx' + error + 'last.dx' + error + './' + name + '\nfirst.dx' + error)
