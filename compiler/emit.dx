@@ -230,30 +230,36 @@
       (_ (let i (vector/length queue)
         (do (vector/push queue item) (vector/push candidates i) i))))))
 
-(fn/private call-op [(state State) (tail bool/T)] unit/T
-  (vector/push (get state out) (if (and tail (! (native-body state))) 18 16)))
+; Report a transfer only when the selected opcode leaves no continuation.
+(fn/private call-op [(state State) (tail bool/T)] bool/T
+  (let jump (and tail (! (native-body state)))
+    (do (vector/push (get state out) (if jump 18 16)) jump)))
+
+(fn/private queued-call [(state State) (item Work) (tail bool/T)] bool/T
+  (let jump (call-op state tail)
+    (do (binary/function-index (get state out) (enqueue (get state plan) item)) jump)))
 
 (fn/private call [(state State) (item Work) (tail bool/T)] unit/T
-  (let out (get state out)
-    (do (call-op state tail)
-      (binary/function-index out (enqueue (get state plan) item)))))
+  (do (queued-call state item tail) ()))
 
 ; Resolve the host slot after the operands so an early exit cannot retain an unused import.
 ; Ordinary calls to multi-result imports still need the adapter that constructs the result pair.
-(fn/private named-call [(state State) (work Work) (tail bool/T)] (result/T unit/T signature/Error)
+(fn/private named-call [(state State) (work Work) (tail bool/T)] (result/T bool/T signature/Error)
   (do
     (match work
       ((User {target (:as {form {value (Group 40 (:array {value (Symbol "import/fn")} :rest))}} target)} _)
         (match (try/result (direct-host (get state plan) target false :allow-empty true))
           ((Some binding)
             ; A procedure supplies no Wasm result, so produce the dX unit after a normal call.
-            (let unit (= (array/length (get binding slots)) 0)
-              (do (call-op state (and tail (! unit)))
-                (binary/host-index (get state out) (get binding index))
-                (return (variant _ Ok (if unit (binary/unit (get state out)) ()))))))
+            (let/* [
+              (unit (= (array/length (get binding slots)) 0))
+              (jump (call-op state (and tail (! unit))))]
+              (do (binary/host-index (get state out) (get binding index))
+                (if unit (binary/unit (get state out)) ())
+                (return (variant _ Ok jump)))))
           (_ ())))
       (_ ()))
-    (variant _ Ok (call state work tail))))
+    (variant _ Ok (queued-call state work tail))))
 
 ; Nonnegative entries are global indices.
 ; A negative entry reserves a delayed load that a global initializer can promote to a direct read.
@@ -1057,6 +1063,19 @@
                 (variant _ Ok (vector/push out (if wide 88 77))))))))
       ((Or choices) (alternatives state index choices)))))
 
+; A falling-through arm needs a branch to the result block.
+; Keep multi-value joins intact unless the arm itself exits.
+(fn/private arm-result [(state State) (value body/Expr) (tail bool/T) (results Results) (depth i32/T)]
+  (result/T unit/T signature/Error)
+  (let out (get state out)
+    (if (signature/exits (get value type)) (expression state value tail)
+      (do
+        (if (> (array/length (get results slots)) 1)
+          (try/result (emit-results state value results :tail tail))
+          (if (try/result (strict state value tail)) (return (variant _ Ok ())) ()))
+        (vector/push out 12)
+        (variant _ Ok (binary/unsigned out depth))))))
+
 ; Branch to the outer result block after a successful arm.
 ; A failed guard resumes at the next arm, never the next alternative.
 (fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
@@ -1074,9 +1093,7 @@
             (vector/push out 13)
             (vector/push out 0)))
         ((None) ()))
-      (try/result (emit-results inner (get item body) results :tail tail))
-      (vector/push out 12)
-      (vector/push out 1)
+      (try/result (arm-result inner (get item body) tail results 1))
       (variant _ Ok (vector/push out 11)))))
 
 (fn/private native-result-count [(parts (array/T signature/Type))] i32/T
@@ -1465,9 +1482,7 @@
               (arm (array/get arms i))]
               (do
                 (if tagged (try/result (bind-case scope index (get arm pattern))) ())
-                (try/result (emit-results scope (get arm body) results :tail tail))
-                (vector/push out 12)
-                (variant _ Ok (binary/unsigned out depth)))))))))))
+                (arm-result scope (get arm body) tail results depth))))))))))
 
 (struct/private TextLabel [(value text/T) (arm i32/T)])
 
@@ -1978,7 +1993,8 @@
   (let out (get state out)
     (match (get mapper op)
       ((Function target types)
-        (named-call state (try/result (instance state (get mapper form) target types)) false))
+        (do (try/result (named-call state (try/result (instance state (get mapper form) target types)) false))
+          (variant _ Ok ())))
       ((Lambda (:array param) body)
         (let/* [
           (index (try/result (store state (get param type))))
@@ -2958,7 +2974,7 @@
         (mark state out form)
         (instruction-hints state form)
         (match (get site target)
-          ((Named work) (try/result (named-call state work tail)))
+          ((Named work) (do (try/result (named-call state work tail)) ()))
           ((Lifted index)
             (do (vector/push out (if (and tail (! (native-body state))) 18 16))
               (binary/function-index out index)))
@@ -3089,7 +3105,7 @@
         (vector/push out 12)
         (binary/unsigned out (get state nesting))
         (restore state)
-        (variant _ Ok false)))
+        (variant _ Ok true)))
     (let/* [
       (arg (array/get args i))
       (value (get arg value))
@@ -3128,6 +3144,8 @@
       (do (match emitted
         ((Ok false)
           (match (get expr op)
+            ; These transfers already leave the current Wasm block unreachable.
+            ((:or (Return _) (Leave _ _) (Break _) (Continue _) (Throw _ _) (Rethrow _)) ())
             ((Trap)
               (do (mark state (get state out) (get expr form))
                 (vector/push (get state out) 0)
@@ -3676,8 +3694,8 @@
             (if (try/result (call-arguments state (get signature args) args callback)) (return (variant _ Ok true)) ())
             (mark state out (get expr form))
             (instruction-hints state (get expr form))
-            (try/result (named-call state work tail))
-            (variant _ Ok (restore state)))))
+            (let stopped (try/result (named-call state work tail))
+              (do (restore state) (return (variant _ Ok stopped)))))))
       ; An erased host reference and its typed version share the native adapter.
       ((Native target _) :when (function/imports-values target)
         (let slot (try/result (export-slot (get state plan) target true))

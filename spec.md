@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Omit redundant branches and unreachable instructions after transfers that already exit a [match arm](compiler/emit.dx).
-Preserve fallthrough, multi-value joins, traps and source locations.
+Reduce repeated work when checking deeply nested [callback aliases](compiler/signature.dx).
+Keep parameter substitutions separate and preserve declaration links, diagnostics and the behavior of editor queries.
 
 ## Bootstrap details
+
+The [match emitter](docs/spec/control-emission.md) omits redundant branches after unconditional transfers.
+Arms that can finish normally still branch to the shared result.
 
 Installed [library listings](docs/spec/launcher.md) use [dX](pkg/help.dx) to sort current module names without directory grants.
 Library searches and structured listings of the entire library still use the host reader.

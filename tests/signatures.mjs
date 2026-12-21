@@ -2295,6 +2295,20 @@ function checkJumpTables() {
   integers(`(${min} 1) (0 2) (${max} 3) (_ 4)`, [min, -1, 0, max], [1, 4, 2, 3], false)
   integers('(0 1) (255 2) (_ 3)', [0, 1, 255], [1, 3, 2], false)
   integers('(0 :when false 1) (0 2) (1 3) (_ 4)', [0, 1, 2], [2, 3, 4], false)
+  // A direct return, a tail call and a loop restart already leave the arm.
+  const transfers = listing(compareEmission(`
+(fn/private add [(x i32/T)] i32/T (+ x 1))
+(fn f [(n i32/T)] i32/T
+  (match n (0 (return 42)) (1 (add n)) (2 (f (- n 2))) (_ (trap))))`, [[0], [1], [2]],
+    {results: [42, 2, 42], traps: [[3]]}))
+  assert.match(transfers, /\bbr_table\b/)
+  assert.match(transfers, /\breturn_call\b/)
+  assert.doesNotMatch(transfers, /\breturn\s+unreachable\b|\b(?:return_call|br)\b[^\n]*\n\s*br\b/)
+  // Validation resumes after the result block even when both arms return an i64.
+  compareEmission(`
+(fn f [(x i32/T)] i64/T
+  (do (match x (2 (return (i64/literal "5"))) (_ (return (i64/literal "6")))) (i64/literal "12345")))`,
+    [[2], [0]], {results: [5n, 6n]})
   // The labels already enclose the match, even above the limit for distinct arm bodies.
   const exits = Array.from({length: 257}, (_, i) => `(${i} (leave :${i % 2 ? 'outer' : 'inner'} ()))`).join(' ')
   const indices = [min, -1, ...Array.from({length: 258}, (_, i) => i), max]

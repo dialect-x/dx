@@ -57,6 +57,20 @@
       (= (dispatch-exit trace 3) 15)
       (= (get trace digits) 11111))))
 
+(fn/private dispatch-join [(trace Trace) (index i32/T)] i32/T
+  (match (mark trace index)
+    (1 (return (mark trace 2)))
+    (2 (dispatch-join trace 1))
+    (3 (if (= (mark trace 4) 0) (return 0) 42))
+    (_ (trap))))
+
+(test "a nested conditional can fall through beside returning and restarting arms"
+  (let trace (new Trace 0)
+    (and (= (dispatch-join trace 1) 2)
+      (= (dispatch-join trace 2) 2)
+      (= (dispatch-join trace 3) 42)
+      (= (get trace digits) 1221234))))
+
 (test "select evaluates both candidates before its condition"
   (let trace (new Trace 0)
     (and (= (select (mark trace 1) (mark trace 2) (= (mark trace 3) 3)) 1)

@@ -2356,8 +2356,20 @@
       ((Ok (:as (:array _ _) functions))
         (array/all functions (lambda [item]
           (match (instructions bytes item)
-            ((:array (I32Const 5) (Return) (Unreachable) (End)) true)
+            ((:array (I32Const 5) (Return) (End)) true)
             (_ false)))))
+      (_ false))))
+
+(test "a match with two returns still closes the enclosing result path"
+  (let bytes (output (editor (text/format
+    "(fn nested [(x i32/T)] i64/T (do "
+    "(match x (2 (return (i64/literal \"5\"))) (_ (return (i64/literal \"6\")))) "
+    "(i64/literal \"12345\")))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array f))
+        (match (instructions bytes f)
+          ((:array (Block _ _) (Unreachable) (End)) true)
+          (_ false)))
       (_ false))))
 
 (test "ordered, defaulted and reordered calls skip operands after a failing try/option"

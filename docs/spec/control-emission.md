@@ -14,6 +14,13 @@ The [Wasm interface tests](../../tests/wasm-sections.mjs) check that the loop fr
 [Consecutive integer matches](../../.claude/skills/dx/references/types/constructors.md#match-dispatch) can branch straight to surrounding blocks with a shared constant.
 The [emission checks](../../tests/signatures.mjs) exercise every index of a 257-entry table, negative selectors and values above the last index.
 
+A [match arm](../../tests/standalone/block.test.dx) that returns, throws or branches to a loop already leaves the current Wasm block.
+The emitter can omit the final branch to the shared result when the arm ends in such a transfer or a tail call.
+An arm that can fall through still needs the branch, including when a conditional returns on only one path.
+An ordinary call to an imported procedure still supplies a dX unit value after the call.
+Wasm validation resumes at the end of a nested block.
+When all arms return and the block result differs from the function result, the [outer path](../../compiler/pipeline.test.dx) still needs `unreachable`.
+
 The [match emitter](../../compiler/emit.dx) uses UTF-16 lengths to skip impossible literal alternatives before testing full text equality.
 Guards and bindings keep their original order and terminate each group.
 
