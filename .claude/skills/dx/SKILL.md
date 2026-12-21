@@ -34,6 +34,7 @@ For compiler implementation work, switch to [dx-compiler](../dx-compiler/SKILL.m
 ## Check a change
 
 Use `./dx search TERM PATH` for examples and `./dx select '(form fn NAME)' FILE` for definitions.
+For several queries over the same paths, keep a [search session](references/commands/search.md#search-sessions) or [selector session](references/commands/selectors.md#selector-sessions) open.
 Run `./dx check FILE` and `./dx test --filter TEXT FILE` as you edit.
 For repeated edits, keep a [checker session](references/workflow.md#editing-an-existing-module) open.
 Run the [affected command or Wasm group](../../../AGENTS.md) when changing observable behavior.

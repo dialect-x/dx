@@ -74,6 +74,13 @@ The [search command](../../tools/search.dx) reads one regular file or stdin dire
 It checks for NUL bytes before printing any matches and preserves split UTF-8 sequences while writing long rows.
 Installed tools use a bundled command and Linux checkouts verify the compiler, tool and library inputs before reusing a cached build.
 The same command walks the requested directories in order or the current tree followed by `.claude/skills` for a default repository search.
+
+A [literal search session](../../.claude/skills/dx/references/commands/search.md#search-sessions) keeps the requested directory descriptors open and reads each term from stdin.
+With `--stdio DIR -- PATH ...`, only `DIR` is a preopen and the command resolves its relative paths on each request.
+The dX matcher reuses the same scratch offset after memory growth and buffers matches for just the current reply.
+A session uses Wasmtime’s default initial GC heap and can grow it for large replies.
+The [search tests](../../tests/search.mjs) cover edits, read failures, repeated paths and recovery.
+
 A directory list shares one pattern and reads successive regular files into the same linear memory.
 A [bounded file list](launcher.md) shares one pattern across files and resets the line number and partial match at each boundary.
 A list of up to five paths containing regular files can also run the same verified command once per path.

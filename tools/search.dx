@@ -4,6 +4,8 @@
 (import std/cli)
 (import std/directory)
 (import std/iter)
+(import std/json)
+(import std/option)
 (import std/path)
 (import std/result)
 (import std/text)
@@ -319,11 +321,14 @@
             (write-rows out start end)
             (write out (bytes "\n"))))))))
 
-(fn/private scan-input [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (end i32/T)] bool/T
+(fn/private scan-input [(p Pattern) (list bool/T) (fold bool/T) (label text/T) (end i32/T)
+  (capture (option/T Hit) :optional)] bool/T
   (let start (get p start)
     (and (bool/! (binary start end))
-      (let width (if list 0 (prefix label end))
-        (!= 0 (run p (- end start) list width (writer label list) (if fold folded-lines lines)))))))
+      (let/* [
+        (width (if (or list (option/is-some capture)) 0 (prefix label end)))
+        (emit (match capture ((Some sink) sink) ((None) (writer label list))))]
+        (!= 0 (run p (- end start) list width emit (if fold folded-lines lines)))))))
 
 ; Read directly into the same matcher buffer as stdin.
 ; Open with FD_READ only and leave the final symlink lookup flag clear.
@@ -381,23 +386,121 @@
         (repository/batch kinds files scan (tree p list fold false))
         (variant _ None)))))
 
+(fn/private widen [(raw byte-array/T) (out units/T) (i i32/T)] text/T
+  (if (= i (byte-array/length raw)) (ref/cast text/T out)
+    (do (units/set out i (byte-array/get raw i)) (widen raw out (+ i 1)))))
+
+(fn/private command-pattern [(start i32/T) (fold bool/T) (term text/T)] Pattern
+  (prepared start (if fold (unicode/fold-case term)
+    (let raw (bytes term) (widen raw (units/repeat 0 (byte-array/length raw)) 0)))))
+
+(fn/private read-error [(cause cli/ByteReadError) (name text/T)] text/T
+  (match cause
+    ((InputLimit) (text/format "Search input too large: " name))
+    ((Io _) (text/format "Cannot read " name))))
+
+; A root keeps its original relative path for file labels and its own directory grant.
+(struct/private Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
+(struct/private Query [(pattern Pattern) (list bool/T) (fold bool/T) (rows text/Builder)])
+
+(fn/private label [(root Root) (path text/T)] text/T
+  (if (text/= (get root base) ".") path (path/join (get root base) path)))
+
+; Delay publication until all files succeed so an error has no partial matches.
+(fn/private collector [(query Query) (path text/T)] Hit
+  (lambda [line start end]
+    (let/* [
+      (rows (get query rows))
+      (content (if (get query list) path
+        (text/format path ":" line ":" (utf8/decode-lossy (load start (byte-array/repeat 0 (- end start)) 0)))))]
+      (do
+        (if (= (text/builder-length rows) 0) () (text/append rows ","))
+        (text/append rows (json/quote content))))))
+
+(fn/private collect-file [(query Query) (root Root) (path text/T)] (result/T unit/T text/T)
+  (let/* [
+    (p (get query pattern))
+    (name (label root path))]
+    (match (read-path (get root fd) path (get p start))
+      ; A regular .claude file leaves no implicit skills directory.
+      ((Err (Io 54)) :when (and (get root optional) (text/= path (get root path))) (variant _ Ok ()))
+      ((Err cause) (variant _ Err (read-error cause name)))
+      ((Ok end)
+        (let _ (scan-input p (get query list) (get query fold) name end :capture (collector query name))
+          (variant _ Ok ()))))))
+
+(fn/private collect-root [(query Query) (root Root)] (result/T unit/T text/T)
+  (let/* [
+    (name (repository/directory-label (get root path)))
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (cli/read-directory-at (get root fd) path)))]
+    (iter/try-for-each (repository/files name read)
+      (lambda [step]
+        (match step
+          ((Ok {:path}) (collect-file query root path))
+          ((Err {:path :cause})
+            (match cause
+              ; WASI NOTDIR at the root can mean the caller selected a regular file.
+              ((Io 54) :when (text/= path name) (collect-file query root (get root path)))
+              ; The implicit skills tree need not exist.
+              ((Io 44) :when (and (get root optional) (text/= path name)) (variant _ Ok ()))
+              (_ (variant _ Err (text/format "Cannot read " (label root path)))))))))))
+
+(fn/private diagnostic [(message text/T)] unit/T
+  (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
+
+(fn/private answer [(query Query) (roots (array/T Root))] unit/T
+  (match (array/try-for-each roots (lambda [root] (collect-root query root)))
+    ((Err message) (diagnostic message))
+    ((Ok _)
+      (do
+        (cli/print "{\"ok\":true,\"matches\":[")
+        (cli/print (text/of-builder (get query rows)))
+        (cli/print "]}\n")))))
+
+(fn/private invalid-path [(path text/T)] bool/T
+  (or (text/= path "") (text/= path "-") (text/starts-with path "/")))
+
+(fn/private session-roots [(args (array/T text/T))] (array/T Root)
+  (match args
+    ((:array) (array/literal Root (new Root 3 "." "." false) (new Root 3 "." ".claude/skills" true)))
+    ((:array base "--" :rest paths)
+      (if (or (= (array/length paths) 0) (array/any paths invalid-path))
+        (do
+          (cli/eprintln "Expected relative paths after DIR -- in a search session.")
+          (cli/exit 2)
+          (array/literal Root))
+        (let prefix (repository/directory-label base)
+          (array/map paths (lambda [path] (new Root 3 prefix path false))))))
+    (_ (array/map-indexed args (lambda [i path]
+      (new Root (+ 3 i) (repository/directory-label path) "." false))))))
+
+; Keep the scan offset fixed for the lifetime of a session, including after memory grows.
+(fn/private session [(flags text/T) (roots (array/T Root))] unit/T
+  (let/* [
+    (start (* 65536 (memory/size cli/scratch)))
+    (fold (text/contains flags "i"))
+    (list (text/contains flags "l"))
+    (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
+    (iter/for-each requests (lambda [request]
+      (match request
+        ((Err code) (do (cli/eprintln (text/format "stdin error " code)) (cli/exit 2)))
+        ((Ok "") (diagnostic "Expected a nonempty search term"))
+        ((Ok term)
+          (answer (new Query (command-pattern start fold term) list fold (text/builder)) roots)))))))
+
 (fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))
     (list (text/contains flags "l"))
-    (word (if fold (unicode/fold-case term)
-      (let raw (bytes term)
-        (do (copy raw 0 0 (byte-array/length raw)) (unpack 0 (units/repeat 0 (byte-array/length raw)) false 0)))))
-    (p (prepared start word))
+    (p (command-pattern start fold term))
     (found (if (= (array/length roots) 0)
       (match (input-end 0 start)
         ((Ok end) (scan-input p list fold label end))
         ((Err cause)
           (do
-            (cli/eprintln (text/format (match cause
-              ((InputLimit) "Search input too large: ")
-              ((Io _) "Cannot read ")) label))
+            (cli/eprintln (read-error cause label))
             (cli/exit 2)
             false)))
       (match label
@@ -405,9 +508,10 @@
         (_ (files p list fold label roots)))))]
     (if found () (cli/exit 1))))
 
-; Searches an input stream, a file batch or granted directories in argument order.
+; Searches streams, file batches or granted directories and answers repeated queries.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "session" flags :rest args) (session flags (session-roots args)))
     ((:array flags term label :rest roots) :when (bool/! (text/= term ""))
       (search flags term label roots))
     (_ (cli/exit 2))))

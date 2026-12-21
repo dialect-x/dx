@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse one dX search process for a stream of literal queries over the same paths.
-Compare each reply with a fresh invocation after edits and measure the time to the first result and subsequent results.
+Skip unlikely literal matches and count line endings together in the dX SIMD scanner.
+Compare line numbers, byte ranges and output with a scalar scan across page boundaries and measure repeated compiler searches.
 
 ## Bootstrap details
 
-[Exception handlers](docs/spec/host-effects.md) can follow callbacks through local bindings and sequences inside a throw operand.
-The [payload checks](verify/exceptions.md#throws-in-expressions-and-branches) include discarded steps and unused initializers that could throw the same tag first.
+[Literal search sessions](.claude/skills/dx/references/commands/search.md#search-sessions) run in dX with one JSON reply per term.
+Use `./dx search --stdio DIR -- FILE` to read the latest contents of a file on each request.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

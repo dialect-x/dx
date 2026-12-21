@@ -11,6 +11,8 @@ command_forms() {
     'dx recover [--compiler FILE.wasm] [--wat] [--custom-descriptors] (FILE.wasm | FILE.wat | -) [EXPORT ...]'
     'dx locate [--compiler FILE.wasm] OFFSET... < FILE.map'
     'dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]'
+    'dx search [--compiler FILE.wasm] [-i] [-l] --stdio [DIR ...]'
+    'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
     'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
@@ -185,7 +187,10 @@ Each --provider FILE, --feature NAME and --grant NAME adds one item to this comp
 describe fetch 'Fetch dependencies and check the lockfile.'
 describe fmt 'Format or check dX files and Markdown examples.' \
 'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.'
-describe search 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).'
+describe search 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).' \
+'Use --stdio to send one literal term per line and read one JSON reply per request.
+Use --stdio DIR -- PATH ... to search relative paths within a directory grant.
+Use -- before a literal flag such as --stdio.'
 describe select 'Query or edit source forms.' \
 'Use (exact FORM) to match a whole expression by its delimiters and written tokens.
 Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).

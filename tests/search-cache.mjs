@@ -35,6 +35,9 @@ function checkToolKey() {
   writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 91\n', {flag: 'wx', mode: 0o755})
   env.PATH = bin + ':' + env.PATH
   assert.equal(search(), expected)
+  const session = ['search', '--stdio', 'tree', '--', 'file']
+  assert.equal(execFileSync(entry, session, {...options, env, input: 'needle\nmissing\n'}),
+    '{"ok":true,"matches":["tree/file:1:needle"]}\n{"ok":true,"matches":[]}\n')
   writeFileSync(hint, '0'.repeat(64) + saved.slice(64))
   assert.equal(search(), expected)
   // An uppercase key names a different cache file even with nocasematch enabled.

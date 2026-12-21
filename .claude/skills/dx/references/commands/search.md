@@ -145,6 +145,7 @@ An unknown namespace or a read or import error stops the report before it prints
 It prints each matching line once as path, one-based line number and text.
 It handles LF, CR and CRLF.
 Use `-l` for one path per matching file, `--` before a literal flag and `-` as a path to read stdin.
+For example, `./dx search -- --stdio dx` finds the literal `--stdio` in the launcher.
 Use `-i` or `--ignore-case` to match a substring of each line after Unicode full case folding.
 For example, `./dx search -i STRASSE` finds `Straße` and prints its original spelling.
 This mode replaces each maximal subpart of malformed UTF-8 with U+FFFD and leaves normalization unchanged.
@@ -183,3 +184,29 @@ The host caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh 
 The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
 Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
 A build with `--source-map` still regenerates the command and its positions.
+
+## Search sessions
+
+Use `./dx search [-i] [-l] --stdio [DIR ...]` for several queries over the same directories.
+With no directories the command visits the current tree and then its `.claude/skills` if present.
+Use `--stdio DIR -- PATH ...` to select files or subdirectories relative to one directory grant.
+For example, these queries search a single file and then list matching paths under two directories.
+
+```sh
+printf '%s\n' 'fn scalar-at' 'fn words' | ./dx search --stdio std -- text.dx
+printf '%s\n' 'fold-case' 'read-bytes' | ./dx search -i -l --stdio compiler std
+```
+
+Send one nonempty literal per line, preserving spaces and leading dashes.
+Read one JSON reply per term through LF.
+`{"ok":true,"matches":[...]}` contains the usual output rows as strings, or an empty array for no matches.
+With `-l` the strings are paths.
+An empty term or a read error returns `{"ok":false,"diagnostic":"..."}` without partial matches.
+The next query can continue.
+Close stdin to exit.
+
+The named directory grants must exist at launch and stay open for the session.
+The command looks up the paths after `--` again on each request, so edits, replacements and newly created files are visible.
+For example, `--stdio . -- src` also sees a replacement of `src` itself.
+Avoid symlinks and keep selected paths within their grant.
+Use a single search to read from stdin, stream very large results or search a file without granting its directory.

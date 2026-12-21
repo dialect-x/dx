@@ -6,16 +6,55 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
 import {search} from '../tools/search.mjs'
+import {protocolLines} from '../tools/standalone-session.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx search '))
 const flags = process.argv.slice(2)
-function check(args, status, output, input) {
+function check(args, status, output, input, diagnostic = /absent/) {
   const result = spawnSync(dx, ['search', ...flags, ...args], {cwd, input, encoding: 'utf8'})
   assert.equal(result.status, status, result.stderr)
   assert.equal(result.stdout, output)
-  if (status === 2) assert.match(result.stderr, args[0] ? /absent/ : /Usage: dx search/)
+  if (status === 2) assert.match(result.stderr, diagnostic)
   else assert.equal(result.stderr, '')
+}
+async function checkSession() {
+  const child = spawn(dx, ['search', ...flags, '--stdio', '.', '--', 'x.txt', 'live'], {cwd, timeout: 15000})
+  const closed = once(child, 'close')
+  const replies = protocolLines(child.stdout)
+  async function ask(input) {
+    child.stdin.write(input)
+    const line = await replies.next()
+    assert.ok(!line.done)
+    return JSON.parse(line.value)
+  }
+  const path = join(cwd, 'live')
+  try {
+    // An error drops partial matches from x.txt and keeps the protocol open.
+    const error = await ask('aaaab\r')
+    assert.equal(error.ok, false)
+    assert.match(error.diagnostic, /live/)
+    assert.ok(!('matches' in error))
+    writeFileSync(path, 'aaaab\r\n--stdio\n  🙂  ', {flag: 'wx'})
+    assert.deepEqual(await ask('\naaaab\n'), {ok: true, matches: ['x.txt:1:aaaab', 'live:1:aaaab']})
+    assert.deepEqual(await ask('--stdio\n'), {ok: true, matches: ['live:2:--stdio']})
+    assert.deepEqual(await ask('  🙂  \n'), {ok: true, matches: ['live:3:  🙂  ']})
+    assert.equal((await ask('\n')).ok, false)
+    writeFileSync(path, 'other\r\n--stdio\n  🙂  ')
+    assert.deepEqual(await ask('aaaab\n'), {ok: true, matches: ['x.txt:1:aaaab']})
+    assert.deepEqual(await ask('a'.repeat(65536) + '\n'), {ok: true, matches: []})
+    assert.deepEqual(await ask('other\n'), {ok: true, matches: ['live:1:other']})
+    rmSync(path)
+    mkdirSync(path)
+    writeFileSync(join(path, 'new'), 'other', {flag: 'wx'})
+    assert.deepEqual(await ask('other\n'), {ok: true, matches: ['live/new:1:other']})
+    child.stdin.end()
+    assert.ok((await replies.next()).done)
+    assert.deepEqual(await closed, [0, null])
+  } finally {
+    child.kill()
+    await closed
+  }
 }
 try {
   mkdirSync(join(cwd, '.local'))
@@ -84,9 +123,25 @@ try {
   check(['-i', 'match', '-'], 1, '', 'MATCH\n\x00')
   check(['-i', '-l', 'aaaab', '.'], 0, 'a b.dx\ntree/z\ntree/🙂 folder/β\nx.txt\n')
   check(['--', '-i', '-'], 0, '-:2:-i\n', '-I\n-i')
+  check(['--', '--stdio', '-'], 0, '-:1:--stdio\n', '--stdio')
+  check(['--stdio', 'absent'], 2, '')
+  check(['--stdio', 'x.txt'], 2, '', undefined, /DIR -- PATH/)
+  for (const args of [[], ['-'], [''], ['/x.txt']]) {
+    check(['--stdio', '.', '--', ...args], 2, '', undefined, /relative paths/)
+  }
+  const reply = matches => JSON.stringify({ok: true, matches}) + '\n'
+  check(['-i', '-l', '--stdio'], 0, reply(['a b.dx', 'tree/z', 'tree/🙂 folder/β', 'x.txt', '.claude/skills/help.md']) +
+    reply([]), 'AAAAB\r\nno results')
+  writeFileSync(join(cwd, '-'), 'Straße', {flag: 'wx'})
+  check(['-i', '--stdio', '.'], 0, reply(['-:1:Straße']) + reply([]), 'STRASSE\né\n')
+  check(['-l', '--stdio', './tree//', 'tree'], 0, reply(['tree/z', 'tree/🙂 folder/β', 'tree/z', 'tree/🙂 folder/β']), 'aaaab')
+  check(['--stdio', 'tree', '--', 'z', 'z'], 0, reply(['tree/z:1:aaaab', 'tree/z:1:aaaab']), 'aaaab')
+  check(['--stdio', 'tree', '--', '../x.txt'], 0,
+    JSON.stringify({ok: false, diagnostic: 'Cannot read tree/../x.txt'}) + '\n', 'aaaab')
+  await checkSession()
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')
-  check([''], 2, '')
+  check([''], 2, '', undefined, /Usage: dx search/)
 
   // Cross output pages and decimal widths on both sides of a row larger than a page.
   const name = '目录 🙂.txt'
@@ -97,6 +152,7 @@ try {
   const rows = path => lines.map((line, i) => `${path}:${i + 1}:${line}`)
   const output = rows('./' + name).join('\n') + '\n'
   check(['needle', './' + name], 0, output)
+  check(['--stdio', '.', '--', './' + name], 0, reply(rows('./' + name)) + reply([]), 'needle\nabsent')
   check(['-i', 'NEEDLE', './' + name, 'absent'], 2, output)
   const seen = []
   assert.equal(search([...flags, 'needle', file], row => seen.push(row)), lines.length)

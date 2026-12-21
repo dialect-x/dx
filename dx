@@ -357,16 +357,26 @@ if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
 if [[ $mode == search ]]; then
   # Resolve flags locally so a fallback can still receive the original arguments.
   search_stream() {
-    local fold= list=
+    local fold= list= compiler=
+    if [[ $1 == --compiler ]]; then
+      [[ -n ${2-} ]] || return 0
+      compiler=$2
+      shift 2
+    fi
     while [[ $# != 0 ]]; do
       case $1 in
         -i|--ignore-case) fold=i ;;
         -l) list=l ;;
+        --stdio)
+          shift
+          load_stream_tools || { echo 'Missing tools/stream.sh for dx search --stdio.' >&2; exit 2; }
+          search_session "$compiler" "$fold$list" "$@" ;;
         --) shift; break ;;
         *) break ;;
       esac
       shift
     done
+    [[ -z $compiler && ${DX_SEARCH_PROFILE-} != 1 ]] || return 0
     [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
     if (( $# > 2 )); then
       load_stream_tools || return 0
@@ -393,7 +403,7 @@ if [[ $mode == search ]]; then
     fi
   }
   after=
-  if [[ $1 != --compiler && ${DX_SEARCH_PROFILE-} != 1 ]]; then search_stream "$@"; fi
+  search_stream "$@"
   exec node "$repo/tools/search.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == select ]]; then

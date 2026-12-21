@@ -43,6 +43,7 @@ Preserve any replacement content separately.
 
 Prefer `./dx search TERM [PATH ...]` for literal searches across repository files, including scripts and documentation.
 Use `-l` to list matching paths.
+For repeated terms, use a [search session](.claude/skills/dx/references/commands/search.md#search-sessions) such as `printf '%s\n' 'type/alias' 'enum' | ./dx search -l --stdio std`.
 Use `./dx select --forms '(nth (form heading) 1)' FILE.md` to list titles or [query examples in one section](.claude/skills/dx/references/commands/markdown.md).
 Use another tool for regular expressions or when the dX compiler cannot build.
 
