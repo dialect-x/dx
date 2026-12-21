@@ -74,6 +74,8 @@ An embedding host can enable [build-time scalar evaluation](compile.md) by calli
 Use `compile-module`, `compile-selected` or `build-command` on the same workspace for every pass.
 A failed pass with an empty `evaluation-request` has an ordinary diagnostic.
 A nonempty response contains a JSON header for a pending computation.
+Its `kind` describes the exported value.
+For [floating-point results](compile.md#floating-point-values), the temporary module exports the bits as a signed integer of the same width.
 
 Copy the module from `evaluation-wasm`, evaluate it in isolation and pass the header's ID, a success flag and the result or diagnostic to `supply-evaluation`.
 A mismatched or repeated ID returns false and leaves the pending request in place.

@@ -60,6 +60,8 @@ The request includes an opaque `id`, a `snapshot` digest, the source `path`, one
 Return `{value: "42"}` for an integer or `{error: "evaluation cancelled"}` for a failure.
 Use canonical signed decimal strings for `i32` and `i64`, including values outside JavaScript’s safe integer range.
 For `bool`, supply `"0"` or `"1"`.
+A [floating-point computation](../spec/compile.md#floating-point-values) exports its exact bits as `i32` for `f32/T` or `i64` for `f64/T`.
+Return the signed integer directly so a conversion through a host float cannot change the bits.
 A custom host is responsible for isolation, resource limits and returning the result of the requested computation.
 
 Each build starts a new exchange.

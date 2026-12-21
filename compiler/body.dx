@@ -6534,6 +6534,8 @@
       ((Some (Int value)) (return (variant _ Ok (literal scope form "i32/T" (variant _ Int value)))))
       ((Some (Wide value)) (return (variant _ Ok (literal scope form "i64/T" (variant _ Int64 value)))))
       ((Some (Bool value)) (return (variant _ Ok (literal scope form "bool/T" (variant _ Bool value)))))
+      ((Some (Float32 bits)) (return (variant _ Ok (literal scope form "f32/T" (variant _ Float32 bits)))))
+      ((Some (Float64 bits)) (return (variant _ Ok (literal scope form "f64/T" (variant _ Float64 bits)))))
       (_ ())))
     (_ (match (get parent body)
       ((None) (raise (error scope head "compile requires a function body or global initializer")))
@@ -6556,17 +6558,17 @@
     (hint (match expected
       ((Some type)
         (match (signature/underlying type)
-          ((:as {head (Builtin) name (:or "i32/T" "i64/T" "bool/T")} scalar) (variant option/T Some scalar))
+          ((:as {head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T")} scalar) (variant option/T Some scalar))
           (_ (variant option/T None))))
       (_ (variant option/T None))))
     (value (try/result (infer nested input hint)))
     (type (get value type))
     (helper (new Function (with sig {result type}) (variant _ Some value) (get (get nested omitted) items)))]
     (match (signature/underlying type)
-      ({head (Builtin) name (:or "i32/T" "i64/T" "bool/T")}
+      ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "bool/T")}
         (do (set parent staged true)
           (variant _ Ok (new Expr form type (variant _ Compile helper)))))
-      (_ (raise (error scope input (text/format "compile expects i32/T, i64/T or bool/T, got "
+      (_ (raise (error scope input (text/format "compile expects i32/T, i64/T, f32/T, f64/T or bool/T, got "
         (signature/render-in (get scope index) (get scope owner) type))))))))
 
 (fn/private infer-call [(scope Scope) (form reader/Form) (items (array/T reader/Form)) (op text/T)

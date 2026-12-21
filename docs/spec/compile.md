@@ -25,7 +25,7 @@ The [snapshot tests](../../tests/compile-snapshot.mjs) compare the entire module
 
 ## Checking
 
-The result must be `i32/T`, `i64/T` or `bool/T`.
+The result must be `i32/T`, `i64/T`, `f32/T`, `f64/T` or `bool/T`.
 A computation can use records, arrays, closures, local mutation and recursive calls internally.
 It may call ordinary functions and use definitions from imports.
 It cannot capture a parameter, local value or type variable from outside the form.
@@ -80,6 +80,25 @@ Call a shared helper inside each computation or use an ordinary constant copy as
 
 A record field, array element or signed word passed to `f32/from-bits` or `f64/from-bits` can also use a build-time scalar.
 The compiler checks and evaluates the computation even if the global itself disappears from the output.
+
+## Floating-point values
+
+A computed float keeps its exact result bits, including the sign of zero.
+For example, this [global](globals.md) holds the square root of 1,764.
+
+```dx
+(global/private root f64/T (compile (f64/sqrt (f64/literal 1764))))
+
+(test "a computed floating-point initializer"
+  (f64/= (global/get root) (f64/literal 42)))
+```
+
+The temporary module reinterprets the result as an integer of the same width.
+The [evaluator](../guide/embedding.md#evaluate-build-time-values) returns those bits as a signed integer and the compiler emits a floating-point constant.
+The [bit tests](../../tests/compile.test.dx) include a signaling NaN constructed by `f64/from-bits`.
+An operation such as floating-point addition can change a NaN payload before the result is reinterpreted.
+The bundled evaluator canonicalizes arithmetic NaNs.
+A custom evaluator can produce a different NaN when Wasm permits a choice.
 
 ## Evaluation
 

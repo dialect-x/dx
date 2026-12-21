@@ -62,8 +62,10 @@
     (fails "(global n i32/T (compile true))" "global initializer expects i32/T, got bool/T")
     (fails "(fn n [] i32/T (compile))" "'compile' expects 1 argument")
     (fails "(fn n [] i32/T (compile 1 2))" "'compile' expects 1 argument")
-    (fails "(fn n [] text/T (compile \"hello\"))" "compile expects i32/T, i64/T or bool/T")
-    (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T or bool/T")
+    (fails "(fn n [] text/T (compile \"hello\"))" "compile expects i32/T, i64/T, f32/T, f64/T or bool/T")
+    (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T, f32/T, f64/T or bool/T")
+    (fails "(fn n [] f32/T (compile (f64/literal 1)))" "expects f32/T, got f64/T")
+    (fails "(global n i64/T (compile (f64/from-bits 0 1)))" "global initializer expects i64/T, got f64/T")
     (fails "(fn n [] i32/T (compile true))" "expects i32/T, got bool/T")))
 
 (test "compile supplies constant operands without permitting ordinary calls in a global"
@@ -239,6 +241,34 @@
           (symbol/set-evaluator (get input index) (variant _ None))
           (match (emit-module input)
             ((Err message) (text/contains message "compile requires a build-time evaluator"))
+            (_ false)))))))
+
+(test "compile uses integer replies for floats and substitutes typed literals only for that build"
+  (let/* [
+    (input (prepare (text/format
+      "(global/private x f32/T (compile (f32/from-bits 2139095041))) "
+      "(fn single [] f32/T (global/get x)) "
+      "(fn double [] f64/T (compile (f64/from-bits -2147483648 0)))")))
+    (expected (emit-module (prepare (text/format
+      "(global/private x f32/T (f32/from-bits 2139095041)) "
+      "(fn single [] f32/T (global/get x)) "
+      "(fn double [] f64/T (f64/literal -0))"))))
+    (calls ((vector/create text/T)))
+    (index (get input index))]
+    (do
+      (symbol/set-evaluator index (variant _ Some (lambda [request]
+        (let kind (get request kind)
+          (do
+            (vector/push calls kind)
+            (variant _ Ok (variant _ Ready (if (text/= kind "i32") "2139095041" "-9223372036854775808"))))))))
+      (and
+        (result/is-ok expected)
+        (equal/same (emit-module input) expected)
+        (equal/same (array/of-vector calls) (array/literal text/T "i32" "i64"))
+        (do
+          (symbol/set-evaluator index (variant _ Some (lambda [_] (variant _ Ok (variant _ Ready "1.5")))))
+          (match (emit-module input)
+            ((Err message) (text/contains message "invalid compile-time result"))
             (_ false)))))))
 
 (test "compile exchanges consume only the pending request and reject changed inputs"

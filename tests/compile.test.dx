@@ -1,0 +1,16 @@
+(global/private negative-zero f32/T (compile (f32/neg (f32/literal "0"))))
+(global/private payload f64/T (compile (f64/from-bits 2146435072 7)))
+
+(test "build-time floats keep signed zero and signaling NaN bits in global initializers"
+  (and
+    (= (i32/reinterpret-f32 (global/get negative-zero)) -2147483648)
+    (i64/= (i64/reinterpret-f64 (global/get payload)) (i64/from-bits 2146435072 7))))
+
+(type/alias/private Real f64/T)
+
+(fn/private root [(n Real)] Real (f64/sqrt n))
+
+(test "nested build-time computations feed floats back to typed operations"
+  (and
+    (f64/= (compile (root (compile (f64/literal 1764)))) (f64/literal 42))
+    (= (compile (i32/reinterpret-f32 (compile (f32/from-bits 1)))) 1)))

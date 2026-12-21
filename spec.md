@@ -33,6 +33,9 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 Reduce the startup cost of formatting several files in one invocation.
 Reuse the [dX formatter](tools/builtin/format.dx) and check diagnostics, unchanged inputs and file permissions before switching the launcher.
 
+Fold constant bit conversions into a single Wasm literal when the operands are known.
+Check exact signed zeros, NaN payloads and the code emitted for dynamic operands.
+
 ## Bootstrap details
 
 [Text equality and test diagnostics](compiler/text-op.dx) share a UTF-16 comparison loop.
@@ -43,6 +46,7 @@ It skips empty inputs and stops at the first differing code unit or the common l
 The remaining text is validated before the output is allocated and [invalid surrogates](tests/utf8-stream.test.dx) retain their original UTF-16 offsets.
 
 [Build-time expressions](docs/spec/compile.md) evaluate closed scalars in functions, tests and [global initializers](docs/spec/compile.md#global-initializers).
+[Floating-point results](docs/spec/compile.md#floating-point-values) pass through the evaluator as integer bits and become typed `f32` or `f64` constants.
 The [dependency check](compiler/staging.dx) follows even unused callbacks and the [effect checker](compiler/effect.dx) enforces written bounds.
 Independent requests in a declaration follow source order and can share a compiler pass.
 Each runs in an isolated Wasm instance during a build, and editor queries perform static checks only.

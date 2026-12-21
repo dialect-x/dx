@@ -44,7 +44,7 @@
     ",\"kind\":" (json/quote (get request kind)) "}"))
 
 ; Holds one value that the emitter can insert as a primitive literal.
-(enum Scalar (Int i32/T) (Wide i64/T) (Bool bool/T))
+(enum Scalar (Int i32/T) (Wide i64/T) (Bool bool/T) (Float32 i32/T) (Float64 i64/T))
 
 ; Accepts just the canonical decimal spelling for the exact scalar type.
 (fn decode [(kind text/T) (reply text/T)] (result/T Scalar text/T)
