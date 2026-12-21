@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up UTF-8 encoding for the ASCII prefixes common in source files.
-Measure short and mixed text, preserve exact error offsets and check the cost of focused test builds.
+Reduce the cost of [text equality and common prefixes](compiler/text-op.dx) in emitted Wasm.
+Check empty strings, unpaired surrogates, long shared prefixes and first mismatches in test diagnostics.
 
 ## Bootstrap details
+
+[UTF-8 encoding](std/utf8.dx) counts and copies complete groups of four ASCII code units at the start of a string.
+The remaining text is validated before the output is allocated and [invalid surrogates](tests/utf8-stream.test.dx) retain their original UTF-16 offsets.
 
 [Build-time expressions](docs/spec/compile.md) evaluate closed scalars in functions, tests and [global initializers](docs/spec/compile.md#global-initializers).
 The [dependency check](compiler/staging.dx) follows even unused callbacks and the [effect checker](compiler/effect.dx) enforces written bounds.

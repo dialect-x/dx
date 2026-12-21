@@ -9,6 +9,23 @@
 
 (fn/private unit-count [(scalar i32/T)] i32/T (if (< scalar 65536) 1 2))
 
+; Scans complete ASCII groups that can be copied directly at the same offset.
+(fn/private ascii-prefix [(s text/T) (at i32/T) (length i32/T)] i32/T
+  (if (and (>= (- length at) 4)
+    (< (i32/| (i32/| (text/code-unit-at s at) (text/code-unit-at s (+ at 1)))
+      (i32/| (text/code-unit-at s (+ at 2)) (text/code-unit-at s (+ at 3)))) 128))
+    (ascii-prefix s (+ at 4) length)
+    at))
+
+(fn/private write-prefix [(s text/T) (out byte-array/T) (at i32/T) (end i32/T)] unit/T
+  (if (= at end) ()
+    (do
+      (byte-array/set out at (text/code-unit-at s at))
+      (byte-array/set out (+ at 1) (text/code-unit-at s (+ at 1)))
+      (byte-array/set out (+ at 2) (text/code-unit-at s (+ at 2)))
+      (byte-array/set out (+ at 3) (text/code-unit-at s (+ at 3)))
+      (write-prefix s out (+ at 4) end))))
+
 ; Start with one byte per code unit and count only the extra bytes outside ASCII.
 (fn/private encoded-size [(s text/T) (at i32/T) (length i32/T) (total i64/T)] (result/T i64/T i32/T)
   (if (= at length) (variant _ Ok total)
@@ -51,15 +68,20 @@
 ; Reports the zero-based UTF-16 offset of the first unpaired surrogate.
 (fn encoded-length [(s text/T)] (result/T i64/T i32/T)
   (let length (text/code-unit-length s)
-    (encoded-size s 0 length (i64/from-i32 length))))
+    (encoded-size s (ascii-prefix s 0 length) length (i64/from-i32 length))))
 
 ; Converts text into UTF-8 bytes.
 ; Reports the UTF-16 offset of an invalid surrogate.
 ; Traps if the output length exceeds the signed i32 range.
 (fn encode [(s text/T)] (result/T byte-array/T i32/T)
-  (let n (try/result (encoded-length s))
-    (if (i64/> n (i64/from-i32 2147483647)) (trap)
-      (variant _ Ok (encode-into s 0 (text/code-unit-length s) (byte-array/repeat 0 (i64/low-bits n)) 0)))))
+  (let/* [
+    (length (text/code-unit-length s))
+    (start (ascii-prefix s 0 length))
+    (n (try/result (encoded-size s start length (i64/from-i32 length))))
+    (_ (if (i64/> n (i64/from-i32 2147483647)) (trap) ()))
+    (out (byte-array/repeat 0 (i64/low-bits n)))
+    (_ (write-prefix s out 0 start))]
+    (variant _ Ok (encode-into s start length out start))))
 
 (fn/private read-tail [(data byte-array/T) (at i32/T) (remaining i32/T) (value i32/T)] i32/T
   (if (= remaining 0) value
