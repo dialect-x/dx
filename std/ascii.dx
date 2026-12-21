@@ -59,13 +59,30 @@
 (fn uppercase [(source text/T)] text/T
   (convert source 97 (u16-array/repeat 0 (text/code-unit-length source)) 0))
 
-(fn/private same [(left text/T) (right text/T) (i i32/T)] bool/T
-  (if (= i (text/code-unit-length left)) true
-    (if (= (convert-unit (text/code-unit-at left i) 65) (convert-unit (text/code-unit-at right i) 65))
-      (same left right (+ i 1)) false)))
+(fn/private same [(source text/T) (at i32/T) (part text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length part)) true
+    (let/* [
+      (a (text/code-unit-at source at))
+      (b (text/code-unit-at part i))]
+      ; Unequal units must differ only in bit 5 and land in a through z when that bit is set.
+      (if (or (= a b)
+        (and (= (i32/^ a b) 32) (i32/less-unsigned (- (i32/| a 32) 97) 26)))
+        (same source (+ at 1) part (+ i 1)) false))))
 
 ; Compares text without allocating converted strings.
 ; Ignores ASCII letter case and compares every other character exactly.
 (fn equal-ignore-case [(left text/T) (right text/T)] bool/T
   (and (= (text/code-unit-length left) (text/code-unit-length right))
-    (same left right 0)))
+    (same left 0 right 0)))
+
+; Checks for a prefix while ignoring the case of ASCII letters.
+; An empty prefix matches every string.
+(fn starts-with-ignore-case [(source text/T) (prefix text/T)] bool/T
+  (and (>= (text/code-unit-length source) (text/code-unit-length prefix))
+    (same source 0 prefix 0)))
+
+; Checks for a suffix while ignoring the case of ASCII letters.
+; An empty suffix matches every string.
+(fn ends-with-ignore-case [(source text/T) (suffix text/T)] bool/T
+  (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
+    (and (>= start 0) (same source start suffix 0))))

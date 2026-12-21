@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Compare ASCII prefixes and suffixes directly without allocating converted strings.
-Use the suffix comparison for Markdown file labels and check non-ASCII characters, empty strings and unused imports.
+Keep the effects of a stored callback separate from record construction through local copies and match arms.
+Check the match subject, each guard and every evaluated initializer even when the result is discarded.
 
 ## Bootstrap details
 
-[Named formatting](docs/spec/formatting.md) uses one dX implementation for source files and Markdown examples.
-A mixed batch can reuse one Wasm module while keeping strict source diagnostics and checking every file before writing changes.
+The [ASCII comparisons](.claude/skills/dx/references/standard-library/unicode.md) now test prefixes and suffixes without converting whole strings.
+The formatter uses `ascii/ends-with-ignore-case` for Markdown labels.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

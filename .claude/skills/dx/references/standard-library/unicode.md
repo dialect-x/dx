@@ -122,7 +122,8 @@ Interior whitespace and non-ASCII spaces stay intact.
 Trimming and ASCII case conversion preserve unpaired UTF-16 units received from a host.
 
 Use `ascii/lowercase` and `ascii/uppercase` on text to convert only the English letters A through Z and a through z.
-Use `ascii/equal-ignore-case` for a direct comparison without constructing new strings.
+Use `ascii/equal-ignore-case`, `ascii/starts-with-ignore-case` and `ascii/ends-with-ignore-case` to compare code units without constructing new strings.
+An empty prefix or suffix matches every string, including the empty string.
 Non-ASCII characters remain distinct, including accented letters with different case.
 
 ```dx
@@ -137,6 +138,8 @@ Non-ASCII characters remain distinct, including accented letters with different 
 
 (test "ASCII protocol comparison preserves Unicode distinctions"
   (and (ascii/equal-ignore-case "Host" "hOST")
+    (ascii/starts-with-ignore-case "HTTPS://example.com" "https://")
+    (ascii/ends-with-ignore-case "Guide.Md" ".md")
     (! (ascii/equal-ignore-case "É" "é"))
     (text/= (ascii/lowercase "Résumé") "résumé")
     (text/= (ascii/uppercase "façade") "FAçADE")))

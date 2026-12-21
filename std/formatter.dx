@@ -301,6 +301,6 @@
 ; A case-insensitive `.md` suffix selects closed Markdown examples.
 ; Every other name selects strict dX source formatting.
 (fn try-format-file [(label text/T) (source text/T)] (result/T text/T Error)
-  (if (text/ends-with (ascii/lowercase label) ".md")
+  (if (ascii/ends-with-ignore-case label ".md")
     (variant _ Ok (format-examples source))
     (try-format source)))

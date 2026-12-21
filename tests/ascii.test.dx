@@ -32,6 +32,41 @@
     (! (ascii/equal-ignore-case "[" "{"))
     (! (ascii/equal-ignore-case "a_" "A?"))))
 
+(test "ASCII prefixes and suffixes match only at their own end"
+  (let source "AbC:🙂:xYz"
+    (and
+      (ascii/starts-with-ignore-case source "aBc:")
+      (ascii/ends-with-ignore-case source ":XyZ")
+      (! (ascii/starts-with-ignore-case source "XyZ"))
+      (! (ascii/ends-with-ignore-case source "aBc"))
+      (! (ascii/starts-with-ignore-case source "aBd"))
+      (! (ascii/ends-with-ignore-case source "zYz"))
+      (ascii/starts-with-ignore-case source "ABC:🙂:XYZ")
+      (ascii/ends-with-ignore-case source "ABC:🙂:XYZ"))))
+
+(test "empty ASCII prefix and suffix match even an empty source"
+  (and
+    (ascii/starts-with-ignore-case "" "")
+    (ascii/ends-with-ignore-case "" "")
+    (ascii/starts-with-ignore-case "a" "")
+    (ascii/ends-with-ignore-case "b" "")
+    (! (ascii/starts-with-ignore-case "" "x"))
+    (! (ascii/ends-with-ignore-case "" "x"))
+    (! (ascii/starts-with-ignore-case "a" "Ab"))
+    (! (ascii/ends-with-ignore-case "b" "Ab"))))
+
+(test "ASCII prefix and suffix matching preserve every nonletter code unit"
+  (let source (ref/cast text/T (units/literal 55296 65 0 55297 56321 90 56320))
+    (and
+      (ascii/starts-with-ignore-case source (ref/cast text/T (units/literal 55296 97 0 55297)))
+      (ascii/ends-with-ignore-case source (ref/cast text/T (units/literal 56321 122 56320)))
+      (! (ascii/ends-with-ignore-case source (ref/cast text/T (units/literal 56320 122 56320))))
+      (! (ascii/starts-with-ignore-case "Key" "k"))
+      (! (ascii/ends-with-ignore-case "café" "FÉ"))
+      (! (ascii/starts-with-ignore-case "@a" "`"))
+      (! (ascii/ends-with-ignore-case "a[" "{"))
+      (text/= source (ref/cast text/T (units/literal 55296 65 0 55297 56321 90 56320))))))
+
 (test "ASCII whitespace excludes adjacent controls and values outside ASCII"
   (and (! (ascii/is-whitespace 8)) (! (ascii/is-whitespace 14))
     (! (ascii/is-whitespace 31)) (! (ascii/is-whitespace 33))
