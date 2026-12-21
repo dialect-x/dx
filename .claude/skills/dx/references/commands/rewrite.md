@@ -79,11 +79,41 @@ Whitespace before the first child or after the last stays outside the capture.
 If one call has no arguments, `(:use 1 .. -1)` has no first endpoint and the whole patch fails.
 A reversed range also fails.
 Use separate placeholders to [reorder children](#reorder-or-repeat-arguments).
-Keep the range inside a group because each replacement must form one expression.
+Keep the range inside a group in a `rewrite`, which replaces the match with one expression.
+
+## Insert sibling forms
+
+Use `(splice SELECTOR [FORM ...])` to replace a match with one or more forms at the same level.
+Write `(:use)` where the original match should go and include any spaces, comments or line breaks inside the brackets.
+Only the outer brackets disappear.
+A template may also contain just literal forms.
+
+```sh
+printf '%s\n' '(fn answer [] i32/T 42)' |
+  ./dx select --check --source '(splice (form fn answer) [(:use)
+(test "answer" (= (answer) 42))] :expect 1)' -
+```
+
+This keeps the declaration byte for byte and adds a test on the next line.
+Use `:expect 1` to catch a missing or repeated declaration.
+Insert before the match by moving `(:use)` to the end of the template.
+Comments outside the match stay at their original side of the replacement.
+
+A child range can become a sequence of arguments in the surrounding call.
+
+```sh
+printf '%s\n' '(send (args x   y))' |
+  ./dx select --source '(splice (form args) [(:use 1 .. -1)])' -
+# (send x   y)
+```
+
+An empty template, a missing child or a token merge at any boundary rejects the entire patch.
+Use `remove` to delete the match.
+Use the [patch API](patch-api.md) for the same operations on unsaved text.
 
 ## Combine edits
 
-Mix `rewrite`, `replace` and `remove` in one [simultaneous patch](patch.md).
+Mix `rewrite`, `splice`, `replace` and `remove` in one [simultaneous patch](patch.md).
 Plain `replace` treats `(:use)` literally.
 In a rewrite, comments and strings containing the characters `(:use)` have no special meaning.
 Use `--check --source` with one file to type-check and print the complete revision.
@@ -106,4 +136,4 @@ Use `--check --source` with one file to type-check and print the complete revisi
 ```
 
 The [selector library](../../../../../std/selector.dx) returns the expanded text on each edit.
-An editor can request the same preview for an unsaved buffer through [`dx/patch`](patch.md).
+An editor can request the same preview for an unsaved buffer through [`dx/patch`](patch-api.md#preview-an-unsaved-buffer).

@@ -159,7 +159,7 @@ describe check 'Check types and diagnostics.' "$source_note" \
 'With --stdio FILE, send check for the saved file or check-source followed by a JSON string for one unsaved revision.
 Append a checker query after the JSON string to inspect the revision, for example type --with-definition --select (atom main).
 Use rename POSITION NAME for a checked preview in the source field without writing a file.
-Use patch followed by (replace QUERY FORM) or (remove QUERY) clauses to check simultaneous edits.
+Use patch followed by replace, rewrite, splice or remove clauses to check simultaneous edits.
 Add :expect N inside an edit clause to require exactly N matches.
 Each line receives one JSON reply.'
 describe eval 'Evaluate expressions interactively or from the command line.' \
@@ -189,7 +189,8 @@ describe search 'Find literal text in files with optional Unicode case folding (
 describe select 'Query or edit source forms.' \
 'Use (exact FORM) to match a whole expression by its delimiters and written tokens.
 Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).
-Require a match count per file with (replace QUERY FORM :expect N) or (remove QUERY :expect N).
+Use (rewrite QUERY FORM) to reuse (:use) in one form or (splice QUERY [FORM ...]) to insert siblings.
+Add :expect N inside an edit clause to require exactly N matches per file.
 Use --source to print the complete revised file or pass - to read source from stdin.
 Use --check to type-check the patch before printing it or applying it with --write.'
 describe fix 'Preview or apply delimiter repairs.' \

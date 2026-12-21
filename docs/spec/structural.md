@@ -11,7 +11,7 @@ A [rewrite range](../../.claude/skills/dx/references/commands/rewrite.md#keep-a-
 The [selector](../../std/selector.dx) resolves both paths against the same parent and checks the copied boundaries in the revised document.
 The [editing tests](../../tests/select.mjs) compare single-file and JSON-RPC results for variadic calls.
 
-Resident sessions accept `patch` with one or more `replace`, `rewrite` or `remove` clauses on disk or after `check-source JSON`.
+Resident sessions accept `patch` with one or more `replace`, `rewrite`, `splice` or `remove` clauses on disk or after `check-source JSON`.
 Each preview reuses the indexed entry for selection and checks all edits together with the original library resolver.
 A preview shares validated source text and parsed imports and uses a separate incremental checking pass.
 Only successful replies whose reads all belong to the original snapshot enter the session cache.
@@ -48,7 +48,10 @@ Editors can send an unsaved buffer to `dx/patch` and replay the returned edits i
 [Structural patches](../../.claude/skills/dx/references/commands/patch.md) apply several edits to one original document.
 A [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) can reuse the original match and children selected by signed index paths in any order.
 The selector library sorts all matches by source offset, rejects overlapping targets and reparses the combined result once.
-Each capture and the replacement must survive as distinct written forms unless the template returns a capture alone.
+A rewrite must produce a single form.
+A [splice](../../.claude/skills/dx/references/commands/rewrite.md#insert-sibling-forms) inserts the contents of a nonempty bracketed template, including its original separators and comments.
+The [patch API](../../.claude/skills/dx/references/commands/patch-api.md) checks the boundaries of each capture and both edges of the replacement.
+A splice can lift a captured range of children into the enclosing group.
 `dx select` and its resident session preview the same edits in source order.
 
 [`selector/path`](../../.claude/skills/dx/references/commands/selectors.md) and `(path N)` return written forms from the root through the innermost form covering offset N.

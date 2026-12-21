@@ -913,8 +913,8 @@
 ; Both paths are compiled once and evaluated against the original match.
 (struct/private Capture [(before text/T) (indices (array/T i32/T)) (through (option/T (array/T i32/T)))])
 
-; Keeps the written text around each child or range placeholder in a rewrite.
-(struct/opaque Template [(captures (array/T Capture)) (after text/T)])
+; Keeps the written text around placeholders in a single form or a sequence of siblings.
+(struct/opaque Template [(captures (array/T Capture)) (after text/T) (siblings bool/T)])
 
 ; Removes a match, supplies a literal form or fills a template from the match.
 (enum Replacement (Remove) (Literal text/T) (Rewrite Template))
@@ -958,10 +958,18 @@
 (fn/private replacement [(source text/T) (op text/T) (form reader/Form)] (result/T Replacement text/T)
   (if (text/= op "replace") (variant _ Ok (variant Replacement Literal (spelling source form)))
     (let/* [
+      (siblings (text/= op "splice"))
+      ; A bracketed group has a synthetic head before its written children.
+      (_ (if siblings
+        (match (get form value)
+          ((Group 91 (:array _ _ :rest)) ())
+          (_ (raise "Expected a nonempty [FORM ...] in a splice")))
+        ()))
       (raw (spelling source form))
       (doc (try/result (parse "<rewrite>" raw)))
+      (inset (if siblings 1 0))
       (captures ((vector/create Capture)))
-      (end (try/result (array/try-fold (get doc written) 0 (lambda [offset item]
+      (end (try/result (array/try-fold (get doc written) inset (lambda [offset item]
         (match (get item value)
           ((Group 40 (:array {value (Keyword "use")} :rest steps))
             (let part (try/result (capture raw offset (get item start) steps))
@@ -969,22 +977,22 @@
                 (vector/push captures part)
                 (variant _ Ok (get item end)))))
           (_ (variant _ Ok offset)))))))]
-      (if (= end 0) (raise "Expected at least one (:use INDEX ...) in a rewrite")
+      (if (and (! siblings) (= end 0)) (raise "Expected at least one (:use INDEX ...) in a rewrite")
         (variant _ Ok (variant Replacement Rewrite (new Template (array/of-vector captures)
-          (text/slice-code-units raw end (text/code-unit-length raw)))))))))
+          (text/slice-code-units raw end (- (text/code-unit-length raw) inset)) siblings)))))))
 
 (fn/private patch-clause [(source text/T) (expr reader/Form)] (result/T PatchClause text/T)
   (match (get expr value)
-    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite") op))} query value))
+    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite" "splice") op))} query value))
       (variant _ Ok (new PatchClause query (try/result (replacement source op value)) (variant _ None))))
-    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite") op))} query value {value (Keyword "expect")} n))
+    ((Group 40 (:array {value (Symbol (:as (:or "replace" "rewrite" "splice") op))} query value {value (Keyword "expect")} n))
       (variant _ Ok (new PatchClause query (try/result (replacement source op value))
         (try/result (expected-count source n)))))
     ((Group 40 (:array {value (Symbol "remove")} query))
       (variant _ Ok (new PatchClause query (variant _ Remove) (variant _ None))))
     ((Group 40 (:array {value (Symbol "remove")} query {value (Keyword "expect")} n))
       (variant _ Ok (new PatchClause query (variant _ Remove) (try/result (expected-count source n)))))
-    (_ (raise "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM) or (remove SELECTOR) with optional :expect N"))))
+    (_ (raise "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM), (splice SELECTOR [FORM ...]) or (remove SELECTOR) with optional :expect N"))))
 
 (fn/private compile-rule [(source text/T) (expr reader/Form) (max-selector i32/T)] (result/T Rule text/T)
   (let/* [
@@ -993,7 +1001,7 @@
     (if (> (- (get query end) (get query start)) max-selector) (raise "Selector too long")
       (variant _ Ok (new Rule (try/result (compile-query source query)) (get item replacement) (get item expect))))))
 
-; Compiles a nonempty patch of `replace`, `rewrite` and `remove` clauses for use with `try-replace-many`.
+; Compiles a nonempty patch of `replace`, `rewrite`, `splice` and `remove` clauses for use with `try-replace-many`.
 ; Requires structural selectors over one document and preserves each replacement’s internal spelling.
 ; @param max-rules Maximum number of edit clauses.
 ; @param max-selector Maximum UTF-16 length of each selector, excluding surrounding trivia.
@@ -1005,7 +1013,7 @@
         (let count (- (array/length items) 1)
           (if (> count max-rules) (raise "Too many selectors")
             (array/try-init count (lambda [i] (compile-rule source (array/get items (+ i 1)) max-selector))))))
-      (_ (raise "Expected (patch EDIT ...) with at least one replace, rewrite or remove clause")))))
+      (_ (raise "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")))))
 
 ; Distinguishes a file listing, a source query and a simultaneous patch.
 (enum Action (Files) (Select T) (Replace (array/T Rule)))
@@ -1105,7 +1113,7 @@
 ; Validate every scope before compiling any of the source patterns.
 (fn/private patch-request [(source text/T) (clauses (array/T reader/Form))] (result/T Request text/T)
   (if (= (array/length clauses) 0)
-    (raise "Expected (patch EDIT ...) with at least one replace, rewrite or remove clause")
+    (raise "Expected (patch EDIT ...) with at least one replace, rewrite, splice or remove clause")
     (let/* [
       (changes (try/result (array/try-map clauses (lambda [expr]
         (let item (try/result (patch-clause source expr))
@@ -1131,7 +1139,7 @@
             (variant _ Ok (new Request (try/result (file-name items)) (variant _ Files))))
           ((Group 40 (:as (:array {value (Symbol "patch")} :rest) items))
             (patch-request source (array/filter-indexed items (lambda [i _] (> i 0)))))
-          ((Group 40 (:array {value (Symbol (:or "replace" "rewrite" "remove"))} :rest))
+          ((Group 40 (:array {value (Symbol (:or "replace" "rewrite" "splice" "remove"))} :rest))
             (patch-request source (array/literal _ expr)))
           (_ (let/* [
             (item (try/result (target expr)))
@@ -1159,15 +1167,16 @@
       (_ first)))]
     (variant _ Some (new Fragment (get part before) first last))))
 
-(fn/private append-fragment [(out text/Builder) (source text/T) (part Fragment) (spans (vector/T Span)) (start i32/T)] unit/T
+(fn/private append-fragment [(out text/Builder) (source text/T) (part Fragment) (spans (vector/T Span))
+  (start i32/T) (siblings bool/T)] unit/T
   (let/* [
     ({:before :first :last} part)
     (_ (text/append out before))
     (at (+ start (text/builder-length out)))
     (_ (text/append out (text/slice-code-units source (get first start) (get last end))))
     (end (+ start (text/builder-length out)))]
-    ; A bare placeholder already has the span of the complete edit.
-    (if (= at start) ()
+    ; A bare placeholder in a single-form rewrite already has the span of the complete edit.
+    (if (and (= at start) (! siblings)) ()
       (if (= (get first start) (get last start))
         (vector/push spans (new Span at end))
         ; The text between siblings stays intact, so only the two outer boundaries can merge.
@@ -1179,7 +1188,7 @@
   (spans (vector/T Span)) (start i32/T) (room i32/T)] (result/T text/T text/T)
   (let/* [
     (source (get doc source))
-    ({:captures :after} value)
+    ({:captures :after :siblings} value)
     (budget (- room (text/code-unit-length after)))
     (_ (if (< budget 0) (raise "Replacement result too large") ()))
     (parts ((vector/create Fragment)))
@@ -1198,7 +1207,7 @@
                 (variant _ Ok (- left width)))))))))))]
     (let out (text/builder)
       (do
-        (vector/fold parts () (lambda [_ part] (append-fragment out source part spans start)))
+        (vector/fold parts () (lambda [_ part] (append-fragment out source part spans start siblings)))
         (text/append out after)
         (variant _ Ok (text/of-builder out))))))
 
@@ -1216,6 +1225,13 @@
         (_ (if (> gap (- limit (get pos after))) (raise "Replacement result too large") ()))
         (start (+ (get pos after) gap))
         (room (- limit start))
+        ; Siblings share the original gap but there is no single form around them.
+        ; Check both outer edges and every captured fragment inside them.
+        (siblings (and (> (array/length rules) 0)
+          (match (get (array/get rules (get edit rule)) replacement)
+            ((Rewrite {siblings true}) true)
+            (_ false))))
+        (_ (if siblings (vector/push spans (new Span start start)) ()))
         (value (if (= (array/length rules) 0) (get edit replacement)
           (match (get (array/get rules (get edit rule)) replacement)
             ((Rewrite template)
@@ -1228,7 +1244,7 @@
         (do
           (vector/push pieces (text/slice-code-units source (get pos before) (get form start)))
           (vector/push pieces value)
-          (vector/push spans (new Span start end))
+          (vector/push spans (new Span (if siblings end start) end))
           (variant _ Ok (new Cursor (get form end) end (+ (get pos index) 1)))))))))
     (end (text/code-unit-length source))]
     (if (> (- end (get cursor before)) (- limit (get cursor after)))
@@ -1237,7 +1253,7 @@
         (vector/push pieces (text/slice-code-units source (get cursor before) end))
         (variant _ Ok (text/join (array/of-vector pieces) ""))))))
 
-; A removal must not join two atoms or expose a new script header at the start of the file.
+; Removals and sibling boundaries must not join two atoms or expose a new script header.
 (fn/private separate [(source text/T) (at i32/T)] bool/T
   (if (= at 0) (! (text/starts-with source "#!"))
     (<= (reader/atom-end source (- at 1)) at)))
@@ -1272,7 +1288,7 @@
 ; Each rule sees only the original document.
 ; A failed count rejects the whole batch before edits are applied.
 ; Each literal must supply one form even when it matches nothing.
-; Every capture in a rewrite must exist at every match.
+; Every capture must exist at every match and a splice must preserve the boundaries of its siblings.
 ; @param limit Maximum UTF-16 length of the final document.
 ; @param max-matches Maximum number of original occurrences across all rules.
 ; @returns The edited source and original matches in source order or a diagnostic.

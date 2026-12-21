@@ -388,6 +388,11 @@ A [source span](../compiler/span.dx) identifies a range by its start and end off
 
 [Specialization](../compiler/instance.dx) selects concrete type arguments for a generic function so its body can be compiled for those types.
 
+### Splice
+
+A [splice](../.claude/skills/dx/references/commands/rewrite.md#insert-sibling-forms) replaces a structural match with a sequence of sibling forms.
+The [selector](../std/selector.dx) fills `(:use)` with the original source of each match.
+
 ## T to W
 
 ### Target

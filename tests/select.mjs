@@ -221,6 +221,8 @@ function compareRpcBatches(rpc) {
     '🙂 (g a) x (g b) skip (h C) (g d) (h E) x'],
     ['(patch (rewrite (form g) (h (:use 2) (:use 1) (:use 2))))', '(g a b) (g (c   d) 🙂)'],
     ['(patch (rewrite (form g) (h (:use 1 .. -1))))', '(g a) (g b ; 🙂\r\n c d)'],
+    ['(patch (splice (form g) [(:use 1 .. -1)]) (remove (atom mark)))', '((g a) mark (g b ; 🙂\r\n c))'],
+    ['(patch (splice (atom x) [ ; note\r\ny z]) (splice (form missing) [a b]))', 'x x'],
     ['(patch (rewrite (form g) [(:use 1)] :expect 2))', '(g "a\\u0062") (g (f ; b\r\n 🙂))'],
   ]
   const repeated = n => '(patch' + ' (replace (atom x) y)'.repeat(n) + ')'
@@ -246,6 +248,10 @@ function compareRpcBatches(rpc) {
     ['(patch (rewrite (atom x) (box (:use))))', 'x'.padEnd(65536)],
     ['(patch (rewrite (form g) (a(:use 1))))', '(g b)'],
     ['(patch (rewrite (form g) (no capture)))', ''],
+    ['(patch (splice (form g) []))', ''],
+    ['(patch (splice (form g) [a b]))', 'y(g)'],
+    ['(patch (splice (form g) [(:use 1)(:use 2)]))', '(g a b)'],
+    ['(patch (splice (atom x) [(:use) (:use)]))', 'x'.padEnd(65535)],
   ]
   const replies = messages(rpc, 'dx/patch', [...cases, ...invalid,
     [swap.padEnd(4096), 'x'.padEnd(65536)], [repeated(32), ''], [sized(1024), '']])
@@ -291,6 +297,20 @@ function checkTypedPatch() {
   const wrap = select('--source', '(rewrite (form dep/value) (+ 1 (:use)) :expect 1)')
   assert.equal(wrap.status, 0, wrap.stderr)
   assert.equal(wrap.stdout, original.replace('(dep/value)', '(+ 1 (dep/value))'))
+  const addTest = '(splice (form fn answer) [(test "value" (= (answer) 42))\r\n(:use)] :expect 1)'
+  const tested = original.replace('(fn answer', '(test "value" (= (answer) 42))\r\n(fn answer')
+  const testPreview = select('--source', addTest)
+  assert.equal(testPreview.status, 0, testPreview.stderr)
+  assert.equal(testPreview.stdout, tested)
+  assert.equal(readFileSync(file, 'utf8'), original)
+  const invalidSibling = select('--write', addTest.replace('(= (answer) 42)', '(missing)'))
+  assert.equal(invalidSibling.status, 2)
+  assert.match(invalidSibling.stderr, /missing/)
+  assert.equal(readFileSync(file, 'utf8'), original)
+  const inserted = select('--write', addTest)
+  assert.equal(inserted.status, 0, inserted.stderr)
+  assert.equal(readFileSync(file, 'utf8'), tested)
+  writeFileSync(file, original)
   const untyped = select('--write', '(rewrite (form dep/value) (= 42 (:use)))')
   assert.equal(untyped.status, 2)
   assert.match(untyped.stderr, /function result expects i32\/T, got bool\/T/)
@@ -578,6 +598,8 @@ async function checkSession() {
   const extra = join(dir, 'extra.sexp')
   try {
     writeFileSync(path, '(fn a [] i32/T (read 1))', {flag: 'wx'})
+    const siblings = await compare('(splice (form fn a) [(:use) (fn b [] i32/T (a))] :expect 1)')
+    assert.equal(siblings.matches[0].replacement, '(fn a [] i32/T (read 1)) (fn b [] i32/T (a))')
     const names = '(any (form fn b) (form fn c))'
     const header = '(replace ' + names + ' #!bad)'
     assert.deepEqual(await compare(header), {ok: false, diagnostic: 'Expected one replacement form'})

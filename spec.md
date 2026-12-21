@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Insert sibling forms around a structural match using a dX rewrite template.
-Preserve the original spelling and reject token merges, overlapping edits and invalid captures before writing.
+Let a function return a helper whose effect row refers to the callback supplied when the helper runs.
+Distinguish that row from captured inputs and verify each invocation independently.
 
 ## Bootstrap details
 
-When a [helper](docs/spec/forwarding.md) reorders the data arguments of a captured callback, the effect checker follows their positions at invocation.
-The [permutation checks](verify/returned-callbacks.md) cover table lookups, setup work and explicit host permissions.
+A [splice](.claude/skills/dx/references/commands/rewrite.md#insert-sibling-forms) inserts sibling forms around a match or lifts a range of children into its parent.
+The CLI and [editor API](.claude/skills/dx/references/commands/patch-api.md) check both boundaries and preserve the text inside the template.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

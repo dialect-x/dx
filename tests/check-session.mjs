@@ -206,6 +206,8 @@ async function checkOverlay() {
     [changeImport, 0],
     ['(replace (name (form fn f)) compute)', 0],
     ['(rewrite (form +) (* 2 (:use)))', 0],
+    ['(splice (form fn f) [(:use) (fn run [] i32/T (f 42))] :expect 1)', 0],
+    ['(splice (form fn f) [(:use) (fn run [] bool/T (f 42))])', 2],
     ['(rewrite (form +) (:use 1))', 0],
     ['(rewrite (form +) (- (:use 2) (:use 1)))', 0],
     ['(rewrite (form +) (- (:use 1 .. -1)))', 0],

@@ -1980,6 +1980,10 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['select', '--source', edit, '-'], stream), '(y   y)')
   assert.equal(invoke(['select', '--source', '(rewrite (form old) (new x (:use 1 .. -1)))', '-'],
     {...auto, input: '(old a) (old b ; preserve\r\n c)'}), '(new x a) (new x b ; preserve\r\n c)')
+  assert.equal(invoke(['select', '--source', '(splice (form old) [(:use 1 .. -1)])', '-'],
+    {...auto, input: '[(old a) (old b ; preserve\r\n c)]'}), '[a b ; preserve\r\n c]')
+  assert.match(invoke(['select', '(splice (form old) [x y])', '-'], {...error, input: '(old)z'}),
+    /merge with adjacent syntax/)
   const rewrite = '(rewrite (form old) (! (new (:use 1))) :expect 2)'
   assert.equal(invoke(['select', '--source', rewrite, '-'], {...auto, input: '(old x) (old (f   y))'}),
     '(! (new x)) (! (new (f   y)))')

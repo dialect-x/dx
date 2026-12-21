@@ -14,7 +14,7 @@ For a CSV view, [table queries](../../.claude/skills/dx/references/commands/sear
 A structural query such as `(form row)` also includes the header and accepts uneven records.
 
 The [dX selector](../../tools/select.dx) previews directory patches in sorted order and keeps matches from earlier files on a later error.
-An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace`, `rewrite` or `remove` checks the original match count for that clause in each selected document.
+An optional [`:expect N`](../../.claude/skills/dx/references/commands/patch.md) on `replace`, `rewrite`, `splice` or `remove` checks the original match count for that clause in each selected document.
 Any mismatch rejects the whole patch for that document before it can be written.
 The [launcher tests](../../tests/launcher.mjs) check previews without Node, read-only access and resuming after a filesystem error.
 

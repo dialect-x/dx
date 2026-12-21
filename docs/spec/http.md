@@ -43,8 +43,8 @@ For simultaneous changes, `dx/patch` accepts a patch expression and the original
 It returns a `replacements` array and source-ordered `[start, end, index]` triples in `edits`.
 Each index selects a replacement string for that original half-open UTF-16 range.
 The first slots follow rule order and retain literal replacements even for unmatched rules.
-Removals and unmatched rewrites use empty strings.
-A rewrite places its first rendered form in its rule’s slot and appends each additional result in source order.
+Removals, unmatched rewrites and unmatched splices use empty strings.
+A [rewrite or splice](../../.claude/skills/dx/references/commands/patch-api.md#preview-an-unsaved-buffer) places its first rendered replacement in its rule’s slot and appends each additional result in source order.
 The handler bounds rule count, selector length, expression size, total matches and edited length before returning a preview.
 [CLI comparisons](../../tests/select.mjs) apply the spans backwards and check the result against `dx select --write`.
 

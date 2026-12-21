@@ -853,6 +853,74 @@
   (let rules (try/result (selector/try-parse-patch (text/format "(patch " clauses ")")))
     (selector/try-replace-many rules (read source) :limit limit)))
 
+(test "a splice puts new siblings around each original match without visiting them"
+  (match (patch "(splice (form old) [(old 0)\r\n(:use) ; keep\n(f (:use 1))] :expect 2)"
+    "(old \"\\u0061\") ; 🙂\r\n(old (g   y))")
+    ((Ok {source "(old 0)\r\n(old \"\\u0061\") ; keep\n(f \"\\u0061\") ; 🙂\r\n(old 0)\r\n(old (g   y)) ; keep\n(f (g   y))"
+      edits (:array {rule 0 replacement "(old 0)\r\n(old \"\\u0061\") ; keep\n(f \"\\u0061\")"}
+        {rule 0 replacement "(old 0)\r\n(old (g   y)) ; keep\n(f (g   y))"})}) true)
+    (_ false)))
+
+(test "a splice can unpack a child range into its surrounding group"
+  (and
+    (match (patch "(splice (form args) [(:use 1 .. -1)]) (replace (atom f) g)"
+      "(f (args a ; and\r\n (b  c)) (args d))")
+      ((Ok {source "(g a ; and\r\n (b  c) d)"}) true) (_ false))
+    (match (patch "(splice (atom x) [ ; local\n[a] {:b} \"(:use)\" ] :expect 1)" "(f x)")
+      ((Ok {source "(f  ; local\n[a] {:b} \"(:use)\" )"}) true) (_ false))
+    (match (patch "(splice (atom x) [ (:use) (:use) ])" "[x]")
+      ((Ok {source "[ x x ]"}) true) (_ false))))
+
+(test "splices validate the bracketed sequence before searching the document"
+  (and
+    (array/all (array/literal text/T "[]" "[ ; no forms\n ]" "x" "(x y)" "{}" "[(:use z)]" "[(:use 0 ..)]")
+      (lambda [bad]
+        (match (patch (text/format "(splice (atom missing) " bad ")") "")
+          ((Err _) true) (_ false))))
+    (match (patch "(splice (form f) [(:use 2) (:use)])" "(f 1 2) (f 1)")
+      ((Err "sample.dx: missing child in rewrite at 8") true) (_ false))
+    (match (patch "(splice (atom x) [(:use) y] :expect 2)" "x")
+      ((Err "sample.dx: edit 1 expected 2 matches, found 1") true) (_ false))
+    (match (patch "(splice (form f) [(:use) b]) (remove (atom x))" "(f x)")
+      ((Err "Overlapping matches in sample.dx") true) (_ false))))
+
+(test "splices keep both outer edges and all inner captures separate"
+  (let reject (lambda [(template text/T) (input text/T)]
+    (match (patch (text/format "(splice (form f) [" template "])") input)
+      ((Err "Replacement would merge with adjacent syntax") true) (_ false)))
+    (and (reject "a b" "x(f)")
+      (reject "a b" "(f)x")
+      (reject "(:use 1)z" "(f x)")
+      (reject "(:use 1 .. -1)z" "(f x y)")
+      (reject "a(:use 1 .. -1)" "(f x y)")
+      (reject "(:use 1)(:use 2)" "(f x y)")
+      (reject "#!hidden\nx" "(f)")
+      (reject "(:use 1) x" "(f #!hidden)")
+      (reject "!hidden y" "#(f)")
+      (match (patch "(splice (form f) [(:use 1)(:use 2)])" "a(f (x) [y])z")
+        ((Ok {source "a(x)[y]z"}) true) (_ false)))))
+
+(test "a splice of adjacent children succeeds exactly when all four forms remain separate" [seed]
+  (let token (gen/choose (array/literal _ "x" "🙂" "#" "!cmd" ":label" "\"v\"" "(g)" "[a]" "{:key}"))
+    (match (gen/sample (gen/repeat token 4) seed)
+      ((:array left a b right)
+        (let/* [
+          (input (text/format left "(f " a " " b ")" right))
+          (expected (text/format left a b right))
+          (separate (match (reader/read-roots expected)
+            ((Ok (:array _ _ _ _)) true)
+            (_ false)))]
+          (match (patch "(splice (form f) [(:use 1)(:use 2)])" input)
+            ((Ok {source source}) (and separate (text/= source expected)))
+            ((Err _) (! separate)))))
+      (_ false))))
+
+(test "splices count the interior UTF-16 units and exclude the outer brackets"
+  (let clause "(splice (form f) [(:use 1) ;🙂\r\nx])"
+    (and
+      (match (patch clause "(f a)" :limit 8) ((Ok {source "a ;🙂\r\nx"}) true) (_ false))
+      (match (patch clause "(f a)" :limit 7) ((Err "Replacement result too large") true) (_ false)))))
+
 (test "a rewrite preserves the exact spelling of each captured child"
   (match (patch "(rewrite (form old) (! (new (:use 1))) :expect 2)"
     "(old (f ; keep\r\n   🙂)) (old \"\\u0061\")")

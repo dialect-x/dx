@@ -25,7 +25,8 @@
 - [Structural queries and selector sessions](commands/selectors.md)
 - [Finding headings and code in Markdown](commands/markdown.md)
 - [Applying patches and repairing missing closers](commands/patch.md)
-- [Wrapping matches and reusing children in a rewrite](commands/rewrite.md)
+- [Wrapping matches and inserting siblings](commands/rewrite.md)
+- [Structural edits in dX and JSON-RPC](commands/patch-api.md)
 - [Typed tables, data queries and literal search](commands/search.md)
 
 ## Test and package
