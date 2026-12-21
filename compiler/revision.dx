@@ -174,6 +174,22 @@
   (if (or (= i (array/length units)) (! (ref/same file (get (array/get units i) source)))) i
     (file-end units file (+ i 1))))
 
+; The reader can account for every other top-level form across edits of one group.
+(fn/private reparsed-root [(a source/Unit) (b source/Unit)] (option/T i32/T)
+  (let/* [
+    (before (try/option (get a snapshot)))
+    (after (try/option (get b snapshot)))]
+    (if (and (ref/same (get a roots) (get (reader/document before) roots))
+      (ref/same (get b roots) (get (reader/document after) roots)))
+      (reader/reparsed-root before after)
+      (variant _ None))))
+
+; Still check the written group, including its signature and any nested namespace.
+(fn/private same-file [(a source/Unit) (b source/Unit) (old text/T) (next text/T) (changes Changes)] bool/T
+  (match (reparsed-root a b)
+    ((Some index) (same-form (array/get (get a roots) index) old (array/get (get b roots) index) next changes))
+    (_ (same-forms (get a roots) old (get b roots) next changes))))
+
 (fn/private collect-edits [(left (array/T source/Unit)) (right (array/T source/Unit))
   (i i32/T) (roots (vector/T text/T)) (changes Changes)] bool/T
   (if (= i (array/length left)) true
@@ -185,7 +201,7 @@
       (end (file-end left old (+ i 1)))
       (_ (if (!= end (file-end right next (+ i 1))) (return false) ()))
       (_ (if (text/= (get old text) (get next text)) ()
-        (if (same-forms (get a roots) (get old text) (get b roots) (get next text) changes)
+        (if (same-file a b (get old text) (get next text) changes)
           (vector/push roots (get (get b body) owner))
           (return false))))]
       (collect-edits left right end roots changes))))
@@ -259,7 +275,7 @@
     (units (array/init size (lambda [i]
       (let unit (array/get right i)
         (if (set/contains changed (get (get unit body) owner))
-          (new source/Unit (get unit source) (get unit body) (get unit roots))
+          (new source/Unit (get unit source) (get unit body) (get unit roots) (get unit snapshot))
           (array/get left i))))))
     (edits (if (get changes ordinary)
       (variant (option/T (array/T Edit)) None)

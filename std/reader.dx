@@ -549,8 +549,12 @@
             (array/copy updated (+ count 1) (get items data) 0 (get items size)))))
       (variant _ Some (new Document updated out)))))
 
+; Each revision has a distinct identity without a link to an older syntax tree.
+; Only the reader writes this slot while building a snapshot.
+(struct/private Revision [(mut root i32/T)])
+
 ; A changed separator can extend an old atom, but it cannot extend a closed group.
-(fn/private reread [(source text/T) (previous text/T) (document Document)] (result/T Document Error)
+(fn/private reread [(source text/T) (previous text/T) (document Document) (revision Revision)] (result/T Document Error)
   (let/* [
     (roots (get document roots))
     (_ (if (= (array/length roots) 0) (return (read source)) ()))
@@ -562,7 +566,7 @@
       ({value (Group _ _) end stop} stop)
       (_ (return (read source)))))
     (_ (match (single-group source previous document at count)
-      ((Some doc) (return (variant _ Ok doc)))
+      ((Some doc) (do (set revision root count) (return (variant _ Ok doc))))
       (_ ())))
     (out ((vector/create Form)))
     (written (get document written))]
@@ -571,17 +575,40 @@
       (resume source at size roots count out))))
 
 ; Associates a full parse with the exact source it describes.
-(struct/opaque Snapshot [(source text/T) (document Document)])
+(struct/opaque Snapshot [(source text/T) (document Document) (revision Revision) (anchor Revision)])
 
 ; Reads a new source revision and shares unchanged forms with the previous snapshot when available.
 ; A failed read leaves the previous snapshot intact.
 ; @param share-symbols Allows equal symbols to share values on the first read without merging occurrences.
 (fn snapshot [(source text/T) (previous (option/T Snapshot) :default (variant _ None))
   (share-symbols bool/T :default false)] (result/T Snapshot Error)
-  (let doc (try/result (match previous
-    ((Some old) (reread source (get old source) (get old document)))
-    (_ (parse source (variant _ All) share-symbols))))
-    (variant _ Ok (new Snapshot source doc))))
+  (let/* [
+    (revision (new Revision -1))
+    (doc (try/result (match previous
+      ((Some old) (reread source (get old source) (get old document) revision))
+      (_ (parse source (variant _ All) share-symbols)))))
+    (index (get revision root))
+    ; Consecutive edits of one group share a common starting revision.
+    ; Switching groups or losing the suffix ends that run.
+    (anchor (match previous
+      ((Some old) :when (>= index 0)
+        (if (= index (get (get old revision) root)) (get old anchor) (get old revision)))
+      (_ revision)))]
+    (variant _ Ok (new Snapshot source doc revision anchor))))
+
+; Returns the zero-based index of a reparsed group when all other roots keep their exact spelling and order.
+; Later spans can shift and the reparsed group can be unchanged.
+; Accepts repeated edits or branches of the same group from one starting snapshot.
+; Returns None when a complete comparison may be necessary.
+(fn reparsed-root [(before Snapshot) (after Snapshot)] (option/T i32/T)
+  (let/* [
+    (index (get (get after revision) root))
+    (anchor (get after anchor))]
+    (if (and (>= index 0) (! (ref/same before after))
+      (or (ref/same anchor (get before revision))
+        (and (= index (get (get before revision) root)) (ref/same anchor (get before anchor)))))
+      (variant _ Some index)
+      (variant _ None))))
 
 ; Returns the complete document of a snapshot.
 ; Treat its arrays and nested forms as read-only because other revisions can share them.

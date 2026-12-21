@@ -51,6 +51,12 @@ The document contains the root forms and the written occurrences in closing orde
 Treat the arrays and all nested forms as read-only because multiple snapshots can share them.
 A failed read leaves the old snapshot usable.
 
+Use `reader/reparsed-root before after` to narrow a comparison to one top-level group.
+A `Some` result gives its zero-based index.
+All other roots have the same spelling and order, though positions can move and the group itself can be unchanged.
+This also works across consecutive edits to one group, including branches from the same snapshot.
+For `None`, compare the complete documents.
+
 ```dx
 (import std/reader)
 
@@ -63,9 +69,11 @@ A failed read leaves the old snapshot usable.
           (_ false))
         (match (reader/snapshot "(a)(d)(c)" :previous (variant _ Some old))
           ((Ok updated)
-            (match (get (reader/document updated) written)
-              ((:array _ _ {start 4 value (Symbol "d")} _ _ _) true)
-              (_ false)))
+            (and
+              (match (reader/reparsed-root old updated) ((Some 1) true) (_ false))
+              (match (get (reader/document updated) written)
+                ((:array _ _ {start 4 value (Symbol "d")} _ _ _) true)
+                (_ false))))
           (_ false))))
     (_ false)))
 ```

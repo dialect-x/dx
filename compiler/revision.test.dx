@@ -209,6 +209,21 @@
       (ref/same (array/get (get before units) 1) (array/get (get after units) 1))
       (rechecks-cycle before after))))
 
+(test "separate edit branches must still compare both changed functions"
+  (let/* [
+    (load (lambda [(cache source/Cache) (x text/T) (y text/T)]
+      (graph (text/format "(fn helper [] i32/T " x ") (fn other [] i32/T " y ")") :documents cache)))
+    (left (source/cache))
+    (base (load left "1" "2"))
+    (right (source/fork-cache left))
+    (a (load left "333" "2"))
+    (b (load right "1" "444"))
+    (c (load left "missing" "2"))]
+    (and
+      (match (revision/plan base c) ((Some {edits (Some (:array _))}) true) (_ false))
+      (match (revision/plan a b) ((Some {edits (Some (:array _ _))}) true) (_ false))
+      (match (revision/plan b c) ((Some {edits (Some (:array _ _))}) true) (_ false)))))
+
 (test "a changed test rechecks every importer and keeps an independent dependency"
   (let/* [
     (before (graph "(fn helper [] i32/T 1) (test \"value\" (= (helper) 1))"))

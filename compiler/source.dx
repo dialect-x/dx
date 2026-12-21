@@ -24,8 +24,8 @@
 (struct Source [(path text/T) (text text/T) (mut lines (option/T line-index/T)) (mut digest (option/T text/T))
   (rows (Nullable content/Rows)) (may-stage bool/T)])
 ; Inspects a loaded namespace.
-; Shares the reader's top-level forms with every namespace from the same file.
-(struct Unit [(source Source) (body module/T) (roots (array/T reader/Form))])
+; Shares the reader's top-level forms and optional snapshot with every namespace from the same file.
+(struct Unit [(source Source) (body module/T) (roots (array/T reader/Form)) (snapshot (option/T reader/Snapshot))])
 ; Passes a resolved import graph between compiler stages.
 ; Stores the entry namespace in `entry` and the filename on its unit’s source.
 ; Keeps the entry syntax alongside resolved units so editor queries see the original written forms.
@@ -80,7 +80,7 @@
   (read (-> text/T text/T Loader (result/T text/T text/T)))])
 
 (struct/private Registered [(unit Unit) (document reader/Document) (namespaces (array/T Unit))
-  (plain bool/T) (snapshot (option/T reader/Snapshot))])
+  (plain bool/T)])
 
 ; Retains parsed documents from one successfully loaded graph.
 ; Plain files with the same owner can also share immutable namespaces.
@@ -110,9 +110,9 @@
   (let/* [
     (file (try/result (module/collect owner (get doc roots) (option/map resolver (lambda [r] (get r target))))
       :map-error (lambda [e] (variant Error Module source e))))
-    (unit (lambda [(body module/T)] (new Unit source body (get doc roots))))]
+    (unit (lambda [(body module/T)] (new Unit source body (get doc roots) snapshot)))]
     (variant _ Ok (new Registered (unit (get file entry)) doc (array/map (get file namespaces) unit)
-      (match resolver ((Some _) false) (_ true)) snapshot))))
+      (match resolver ((Some _) false) (_ true))))))
 
 ; The first registration is the entry and needs every written occurrence.
 ; A cached dependency can become the entry on a later load.
@@ -140,7 +140,7 @@
               (collect resolver owner source (get settings document) (variant _ None))))))
       ((Some _)
         (let/* [
-          (prior (option/and-then saved (lambda [file] (get file snapshot))))
+          (prior (option/and-then saved (lambda [file] (get (get file unit) snapshot))))
           (fresh (try/result (reader/snapshot text :previous prior :share-symbols true) :map-error error))]
           (let doc (reader/document fresh)
             (collect resolver owner (if (text/starts-with owner "std/")
@@ -171,7 +171,7 @@
               (bool/= (module/csv-file owner) (module/csv-file previous)))))
         (match resolver
           ((None) :when (and plain (text/= owner previous)) (variant _ Ok old))
-          (_ (collect resolver owner file doc (get old snapshot)))))
+          (_ (collect resolver owner file doc (get (get old unit) snapshot)))))
       (_ (parse state input owner saved)))))
 
 (fn/private add [(state State) (item Unit)] unit/T

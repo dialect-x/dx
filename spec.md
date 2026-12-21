@@ -35,8 +35,8 @@ Test unused callbacks, selected branches and aliases against actual host calls a
 
 ## Bootstrap details
 
-The [reader](docs/spec/reader.md) can reuse a matching suffix when a group changes width.
-It shares leaf values and rebuilds occurrences in closing order so that spans and child identities agree with a fresh parse.
+The [reader](docs/spec/reader.md) tracks repeated edits of one group without retaining previous syntax trees.
+The [revision planner](compiler/revision.dx) uses `reader/reparsed-root` to compare only that group when the snapshots account for every other root.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

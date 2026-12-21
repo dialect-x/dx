@@ -12,6 +12,13 @@ At a different offset it reuses leaf values and rebuilds occurrences in closing 
 The [reader tests](../../tests/reader.test.dx) check shifted spans, field shorthand and edits where a token, comment or string crosses the boundary.
 The [source tests](../../compiler/source.test.dx) check that reused syntax still receives fresh declaration identities after a file changes.
 
+A snapshot records which group it reparsed and the identity of the revision where consecutive edits to that group began.
+This identity retains no earlier syntax tree.
+The [revision planner](../../compiler/revision.dx) can compare just that group when the checked baseline started the edits or changed the same group from the same starting revision.
+A different group, unrelated read or detached root array requires the usual comparison of all forms.
+The planner still checks every changed header, import and nested namespace.
+The [revision tests](../../compiler/revision.test.dx) compare edits on two branches of a source cache.
+
 The [source reader](../../std/reader.dx) reuses closed group frames during a parse.
 The [reader tests](../../tests/reader.test.dx) cover field labels, mismatched closers and source positions after indentation.
 

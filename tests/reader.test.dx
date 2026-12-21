@@ -628,6 +628,48 @@
         (_ false)))
     (_ false)))
 
+(fn/private snapshot-of [(input text/T) (previous (option/T reader/Snapshot) :optional)] reader/Snapshot
+  (match (reader/snapshot input :previous previous)
+    ((Ok next) next)
+    (_ (trap))))
+
+(test "a single reparsed root can cover repeated edits, branches and changed offsets"
+  (let/* [
+    (base (snapshot-of "(h)(x)(y)(z)"))
+    (a (snapshot-of "(h)(wider)(y)(z)" :previous base))
+    (b (snapshot-of "(h)(🙂)(y)(z)" :previous a))
+    (branch (snapshot-of "(h)[v](y)(z)" :previous base))
+    (other (snapshot-of "(h)(x)(new)(z)" :previous base))
+    (fresh (snapshot-of "(h)(x)(y)(z)"))
+    (foreign (snapshot-of "(h)(wider)(y)(z)" :previous fresh))]
+    (and
+      (match (reader/reparsed-root base a) ((Some 1) true) (_ false))
+      (match (reader/reparsed-root base b) ((Some 1) true) (_ false))
+      (match (reader/reparsed-root a b) ((Some 1) true) (_ false))
+      (match (reader/reparsed-root b branch) ((Some 1) true) (_ false))
+      (match (reader/reparsed-root base other) ((Some 2) true) (_ false))
+      (option/is-none (reader/reparsed-root a a))
+      (option/is-none (reader/reparsed-root fresh b))
+      (option/is-none (reader/reparsed-root foreign a))
+      (option/is-none (reader/reparsed-root b other)))))
+
+(test "switching groups or splitting a replacement ends a single root edit"
+  (let/* [
+    (base (snapshot-of "(h)(x)(y)(z)"))
+    (a (snapshot-of "(h)(one)(y)(z)" :previous base))
+    (b (snapshot-of "(h)(one)(two)(z)" :previous a))
+    (c (snapshot-of "(h)(three)(two)(z)" :previous b))
+    (both (snapshot-of "(h)(one)(two)(z)" :previous base))
+    (split (snapshot-of "(h)()()(y)(z)" :previous base))]
+    (and
+      (match (reader/reparsed-root a b) ((Some 2) true) (_ false))
+      (match (reader/reparsed-root b c) ((Some 1) true) (_ false))
+      (option/is-none (reader/reparsed-root base b))
+      (option/is-none (reader/reparsed-root base c))
+      (option/is-none (reader/reparsed-root a c))
+      (option/is-none (reader/reparsed-root base both))
+      (option/is-none (reader/reparsed-root base split)))))
+
 (test "a shifted suffix keeps field shorthand occurrences distinct"
   (match (reader/snapshot "(f)(x)(new T {:x key :k :y})")
     ((Ok old)

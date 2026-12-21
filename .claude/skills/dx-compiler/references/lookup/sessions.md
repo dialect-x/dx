@@ -48,6 +48,8 @@ An expanded namespace graph alone misses resolution inputs and can include synth
 Keep only the last successfully loaded graph’s documents in `source/Cache`.
 Reuse a complete document by path and exact text.
 On an edited file, `reader/snapshot` can preserve individual forms at unchanged offsets.
+The last successful parse can be newer than the checked baseline.
+For `reader/reparsed-root`, test repeated edits to one group and a fork where the branches change different groups.
 Resolve declarations against the new source even when a form is shared.
 Compare roots, written occurrences and the first error with `reader/read` after insertions, changes to separators or strings and edits that move a closing delimiter.
 When both paths use the changed scanner, compare those same outputs with the previous standard library on the same inputs.
