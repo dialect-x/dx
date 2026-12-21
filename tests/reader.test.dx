@@ -628,6 +628,67 @@
         (_ false)))
     (_ false)))
 
+(test "a shifted suffix keeps field shorthand occurrences distinct"
+  (match (reader/snapshot "(f)(x)(new T {:x key :k :y})")
+    ((Ok old)
+      (match (revision old "(f)(🙂)(new T {:x key :k :y})")
+        ({roots (:array _ _ root)
+          written (:array _ _ _ _ _ _ x key tag y fields call)}
+          (and
+            (ref/same root call)
+            (match (get root value)
+              ((Group 40 (:array _ _ child)) (ref/same fields child))
+              (_ false))
+            (match x ({start 15 end 17 value (Keyword "x")} true) (_ false))
+            (match y ({start 25 end 27 value (Keyword "y")} true) (_ false))
+            (match (get fields value)
+              ((Group 123 (:array {start 14 end 15 value (Keyword "fields")} label value k v
+                {start 25 end 27 value (Symbol "y")} {start 25 end 27 value (Symbol "y")}))
+                (and (! (ref/same label value))
+                  (match label ({start 15 end 17 value (Symbol "x")} true) (_ false))
+                  (match value ({start 15 end 17 value (Symbol "x")} true) (_ false))
+                  (ref/same key k) (ref/same tag v)))
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(test "a shifted suffix moves written children and reuses leaf values"
+  (match (reader/snapshot "(p)(xyz)\r\n[v {z}]")
+    ((Ok old)
+      (match (revision old "(p)(q)\r\n[v {z}]")
+        ({roots (:array _ _ root) written (:array _ _ _ _ v z map list)}
+          (and
+            (ref/same root list)
+            (match (get list value)
+              ((Group 91 (:array {start 8 end 9 value (Symbol "list")} item nested))
+                (and (ref/same v item) (ref/same map nested)))
+              (_ false))
+            (match (get map value)
+              ((Group 123 (:array {start 11 end 12 value (Symbol "map")} item)) (ref/same z item))
+              (_ false))
+            (match (get (reader/document old) written)
+              ((:array _ _ _ _ _ prior {value (Group 123 (:array _ child))} _)
+                (and (= (get prior start) 14) (= (get z start) 12)
+                  (ref/same prior child) (ref/same (get prior value) (get z value))))
+              (_ false))))
+        (_ false)))
+    (_ false)))
+
+(test "a shifted boundary rejects changed tails and split replacements"
+  (match (reader/snapshot "(p)(x) (a) (b)")
+    ((Ok old)
+      (and
+        (match (get (revision old "(p)(wide) (a) (z)") roots)
+          ((:array _ _ _ {value (Group 40 (:array {value (Symbol "z")}))}) true)
+          (_ false))
+        (match (reader/snapshot "(p)(wide) (a) (b]" :previous (variant _ Some old))
+          ((Err (UnexpectedClose 16 93)) true)
+          (_ false))
+        (match (get (revision old "(p)()() (a) (b)") roots)
+          ((:array _ _ _ {start 8} {start 12}) true)
+          (_ false))))
+    (_ false)))
+
 (test "an edit can split one group or consume the next without reusing a stale suffix"
   (match (reader/snapshot "(a)(xy)(b)")
     ((Ok old) (and

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse unchanged reader suffixes after an edit shifts later forms.
-Compare positions, diagnostics, names and emitted modules with fresh reads and measure repeated edits on compiler sources.
+Distinguish eager setup from the delayed body of a returned callback when checking host effect bounds.
+Test unused callbacks, selected branches and aliases against actual host calls and fresh compiler replies.
 
 ## Bootstrap details
 
-The [bit order verifier](verify/bit-order.md) traces each output bit of four compiled integer operations back to its input.
-The command suite checks all 32-bit and 64-bit inputs without a solver and replays changed modules in Wasmtime.
+The [reader](docs/spec/reader.md) can reuse a matching suffix when a group changes width.
+It shares leaf values and rebuilds occurrences in closing order so that spans and child identities agree with a fresh parse.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

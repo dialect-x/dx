@@ -2,13 +2,14 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
-The [reader](../../std/reader.dx) scans the edited text directly when checking whether a group closes at its previous boundary.
-[Reader tests](../../tests/reader.test.dx) compare fresh parses with edits where a token, comment or string crosses that boundary.
-
 The [source loader](../../compiler/source.dx) resumes a [reader snapshot](../../std/reader.dx) after a complete group in an unchanged prefix.
-A replacement group that still ends at the same offset can share a matching suffix.
-The reader checks that boundary directly in the edited text and retries from the last complete group if a token crosses it.
-The [reader tests](../../tests/reader.test.dx) check closing order, field shorthand and edits that cross a group boundary.
+When one group changes width, the reader checks the entire following text at its new offset.
+It reuses the suffix only if exactly one complete group ends at that boundary.
+The unchanged first root and root count preserve the context for field shorthand and pipeline stages.
+
+At the same offset the reader can reuse complete forms.
+At a different offset it reuses leaf values and rebuilds occurrences in closing order so each parent refers to the new children.
+The [reader tests](../../tests/reader.test.dx) check shifted spans, field shorthand and edits where a token, comment or string crosses the boundary.
 The [source tests](../../compiler/source.test.dx) check that reused syntax still receives fresh declaration identities after a file changes.
 
 The [source reader](../../std/reader.dx) reuses closed group frames during a parse.

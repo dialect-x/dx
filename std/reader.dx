@@ -446,10 +446,14 @@
   (if (and (< i limit) (= (text/code-unit-at a i) (text/code-unit-at b i)))
     (common-prefix a b (+ i 1) limit) i))
 
-(fn/private same-suffix [(a text/T) (b text/T) (start i32/T) (i i32/T)] bool/T
+; Compare two units per step so the shift costs one addition per pair.
+(fn/private same-suffix [(a text/T) (b text/T) (start i32/T) (i i32/T) (delta i32/T)] bool/T
   (or (< i start)
-    (and (= (text/code-unit-at a i) (text/code-unit-at b i))
-      (same-suffix a b start (- i 1)))))
+    (let j (+ i delta)
+      (and (= (text/code-unit-at a i) (text/code-unit-at b j))
+        (or (= i start)
+          (and (= (text/code-unit-at a (- i 1)) (text/code-unit-at b (- j 1)))
+            (same-suffix a b start (- i 2) delta)))))))
 
 ; Roots and written occurrences both follow closing order.
 (fn/private through [(items (array/T Form)) (end i32/T)] i32/T
@@ -460,23 +464,70 @@
   (scan source at (new Pending (array/clone roots) count (ref/null Frame) limit (ref/null Names))
     (new Frame (ref/null Frame) 0 0 0 false) out (variant _ All)))
 
-; Reuse the suffix only when exactly one complete group still closes at the old boundary.
+(fn/private shifted [(item Form) (delta i32/T)] Form
+  (new Form (+ (get item start) delta) (+ (get item end) delta) (get item value)))
+
+; Brackets and braces add a synthetic head.
+; Only a shorthand expands one written keyword into two siblings with the same start.
+(fn/private shifted-parts [(items Pending) (parts (array/T Form)) (i i32/T) (delta i32/T)] unit/T
+  (if (= i 0) (array/set parts 0 (shifted (array/get parts 0) delta))
+    (let/* [
+      (top (- (get items size) 1))
+      (_ (set items size top))
+      (before (array/get parts (- i 1)))
+      (item (array/get parts i))]
+      (if (= (get before start) (get item start))
+        (do
+          (array/set parts i (shifted item delta))
+          (array/set parts (- i 1) (shifted before delta))
+          (shifted-parts items parts (- i 2) delta))
+        (do
+          (array/set parts i (array/get (get items data) top))
+          (shifted-parts items parts (- i 1) delta))))))
+
+; Rebuild occurrences from closing order without walking nested groups recursively.
+; Completed children already have their new offsets and entries in the written array.
+(fn/private shift-suffix [(items Pending) (written (array/T Form)) (at i32/T)
+  (out (array/T Form)) (next i32/T) (delta i32/T)] unit/T
+  (if (= at (array/length written)) ()
+    (let/* [
+      (item (array/get written at))
+      (moved (match (get item value)
+        ((Group open parts)
+          (let fresh
+            (if (= open 40) (children items (- (get items size) (array/length parts)))
+              (let copy (array/clone parts)
+                (do (shifted-parts items copy (- (array/length copy) 1) delta) copy)))
+            (new Form (+ (get item start) delta) (+ (get item end) delta) (variant Value Group open fresh))))
+        (_ (shifted item delta))))]
+      (do
+        (array/set out next moved)
+        (push items moved)
+        (shift-suffix items written (+ at 1) out (+ next 1) delta)))))
+
+; Reuse the suffix only when exactly one complete group still closes at its new boundary.
 ; The same first root and count preserve field shorthand and pipeline context.
 (fn/private single-group [(source text/T) (previous text/T) (document Document) (at i32/T) (count i32/T)] (option/T Document)
   (let/* [
     (roots (get document roots))
-    (_ (if (or (!= (text/code-unit-length source) (text/code-unit-length previous))
-      (>= count (- (array/length roots) 1))) (return (variant _ None)) ()))
+    (_ (if (>= count (- (array/length roots) 1)) (return (variant _ None)) ()))
     (stop (match (array/get roots count)
       ({value (Group _ _) end boundary} boundary)
       (_ (return (variant _ None)))))
-    (_ (if (! (same-suffix previous source stop (- (text/code-unit-length source) 1))) (return (variant _ None)) ()))
-    ; A token can extend past the old boundary, so require the closing delimiter at the exact offset.
-    (partial (try/option (option/of-result (resume source at stop roots count (vector/create)))))
+    (size (text/code-unit-length previous))
+    (delta (- (text/code-unit-length source) size))
+    (limit (+ stop delta))
+    (_ (if (<= limit at) (return (variant _ None)) ()))
+    (_ (match (text/code-unit-at source (- limit 1))
+      ((:or 41 93 125) ())
+      (_ (return (variant _ None)))))
+    (_ (if (! (same-suffix previous source stop (- size 1) delta)) (return (variant _ None)) ()))
+    ; A token can extend past the boundary, so require the closing delimiter at the exact offset.
+    (partial (try/option (option/of-result (resume source at limit roots count (vector/create)))))
     (_ (if (!= (array/length (get partial roots)) (+ count 1)) (return (variant _ None)) ()))
     (item (array/get (get partial roots) count))
     (_ (match item
-      ({value (Group _ _) end boundary} :when (= boundary stop) ())
+      ({value (Group _ _) end boundary} :when (= boundary limit) ())
       (_ (return (variant _ None)))))
     (updated (array/clone roots))
     (written (get document written))
@@ -491,7 +542,11 @@
       (array/set updated count item)
       (array/copy out 0 written 0 first)
       (array/copy out first inserted 0 (array/length inserted))
-      (array/copy out next written last remaining)
+      (if (= delta 0) (array/copy out next written last remaining)
+        (let items (new Pending (array/literal Form) 0 (ref/null Frame) 0 (ref/null Names))
+          (do
+            (shift-suffix items written last out next delta)
+            (array/copy updated (+ count 1) (get items data) 0 (get items size)))))
       (variant _ Some (new Document updated out)))))
 
 ; A changed separator can extend an old atom, but it cannot extend a closed group.
