@@ -59,7 +59,9 @@ The [editor tests](../../tests/editor.mjs) compare results with fresh builds aft
 
 After a function body edit, the [resident checker](../../compiler/program.dx) reuses validated type declarations in modules whose entire import graph stayed unchanged.
 The [revision plan](../../compiler/revision.dx) still invalidates all affected importers.
-When a [resident check](../../compiler/pipeline.dx) only needs a success response, it can verify changes to monomorphic functions with written result types in isolation.
+A [resident check](../../compiler/pipeline.dx) can verify changes to monomorphic functions with written result types in isolation.
+If only one such body changed, the [editor](../../compiler/position.dx) can also retain a final type error inside its expression.
+When multiple bodies change, the [ordinary pass](../../compiler/program.dx) preserves diagnostic order across imports and cycles.
 Changes involving local specialization or dependent effect proofs still require the full check.
 The checker remembers whether the baseline’s effect proofs permit isolation and whether its entry functions are independent of local specialization.
 After an isolated success the [editor](../../compiler/position.dx) can record the entry against all current declarations when no other unit or specialization can add reports for that source.

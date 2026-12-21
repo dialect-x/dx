@@ -299,16 +299,13 @@
 ; Match the written forms by identity because offsets can move or coincide across namespaces.
 (type/alias/private Eligible (-> reader/Form (option/T symbol/Definition)))
 
-(fn/private valid-edit [(index symbol/T) (prior Eligible) (edit revision/Edit)] bool/T
+(fn/private valid-edit [(index symbol/T) (prior Eligible) (edit revision/Edit)] (result/T bool/T signature/Error)
   (let/* [
-    (old (match (apply prior (get edit before)) ((Some item) item) (_ (return false))))
-    ([owner name] (symbol/result-key old))
-    (target (match (symbol/lookup index owner (variant _ Function) name)
-      ((Ok item) :when (ref/same (get item form) (get edit after)) item)
-      (_ (return false))))]
-    (match (graph/check-definition index target)
-      ((Ok item) (and (! (effect/requires-proof item)) (instance/independent item)))
-      (_ false))))
+    (old (match (apply prior (get edit before)) ((Some item) item) (_ (return (variant _ Ok false)))))
+    ([owner name] (symbol/result-key old))]
+    (match (symbol/lookup index owner (variant _ Function) name)
+      ((Ok item) :when (ref/same (get item form) (get edit after)) (graph/verify-edit index item))
+      (_ (variant _ Ok false)))))
 
 ; The prior functions and tests keep the same proof obligations across every planned edit.
 ; A generic standard root with outgoing edges can add obligations for a new caller.
@@ -332,14 +329,16 @@
 ; An isolated check requires unchanged written headers and resolution.
 ; Exclude every proof that could observe another body and validate exports even after a position-only baseline.
 (fn/private valid-changes [(input source/Program) (symbols symbol/T) (prior Eligible)
-  (edits (array/T revision/Edit))] bool/T
-  (and
-    (valid-exports input symbols)
+  (edits (array/T revision/Edit))] (result/T bool/T text/T)
+  (if (! (valid-exports input symbols)) (variant _ Ok false)
     (let index (symbol/for-pass symbols)
-      (array/all edits (lambda [edit] (valid-edit index prior edit))))))
+      ; Only a single body can fail without competing edits changing diagnostic order.
+      (match edits
+        ((:array edit) (result/map-error (valid-edit index prior edit) signature/format-error))
+        (_ (variant _ Ok (array/all edits (lambda [edit] (result/value-or (valid-edit index prior edit) false)))))))))
 
 ; Checks an editor snapshot without returning bodies or retaining speculative state.
-; Errors and builds use their ordinary pass while a later inspection can record the entry separately.
+; Competing errors use the ordinary pass and a later inspection can record the entry separately.
 (fn verify [(prepared Prepared)] (result/T unit/T text/T)
   (match (get prepared positions)
     ((Some state) :when (and (match (get (get prepared snapshot) validation) ((None) true) (_ false))
@@ -377,8 +376,8 @@
             (array/find (get saved eligible) (lambda [item] (ref/same (get item form) form)))) changes))))
       ; An exact redo has no changed bodies and can defer recording until a build needs it.
       (_ :when (revision/unchanged (get saved input) input)
-        (lambda [] (and (valid-exports input index)
-          (do (set snapshot deferred true) true))))
+        (lambda [] (variant (result/T bool/T text/T) Ok (and (valid-exports input index)
+          (do (set snapshot deferred true) true)))))
       (_ (return (variant _ None)))))]
     (variant _ Some (variant _ Verify check (variant _ Some (get saved entry))))))
 
@@ -387,8 +386,9 @@
   (match edits
     ((Some changes)
       (variant _ Verify (lambda []
-        (and (permits-isolation prior)
-          (valid-changes input index (lambda [form] (eligible prior form)) changes))) (variant _ None)))
+        (if (permits-isolation prior)
+          (valid-changes input index (lambda [form] (eligible prior form)) changes)
+          (variant _ Ok false))) (variant _ None)))
     ((None) (match (follow-up cache input index snapshot)
       ((Some plan) plan)
       (_ (variant _ Remember (lambda [pass] (remember cache input pass))))))))

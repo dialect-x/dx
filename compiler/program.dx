@@ -125,6 +125,20 @@
 (fn/private resolve-body [(index symbol/T) (item symbol/Definition)] (result/T body/Function signature/Error)
   (body/checked index (try/result (body-signature index item))))
 
+; Checks one function body against an unchanged written header before following callback proofs.
+; A false result requires a full pass and only a final error within this body can be reported in isolation.
+(fn verify-edit [(index symbol/T) (item symbol/Definition)] (result/T bool/T signature/Error)
+  (match (body-signature index item)
+    ((Ok (:as {body (Some form)} sig))
+      (match (body/checked index sig)
+        ((Ok checked) (variant _ Ok (and (! (effect/requires-proof checked)) (instance/independent checked))))
+        ((Err (:as {demand (Invalid) token token} problem))
+          :when (and (ref/same (get problem source) (get item source))
+            (<= (get form start) (get token start)) (<= (get token end) (get form end)))
+          (raise problem))
+        (_ (variant _ Ok false))))
+    (_ (variant _ Ok false))))
+
 ; Retains checked dependencies for effects, emission and optional editor specialization roots.
 (struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
   (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T))])

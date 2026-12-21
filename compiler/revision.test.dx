@@ -6,6 +6,7 @@
 (import position)
 (import program)
 (import revision)
+(import signature)
 (import source)
 (import symbol)
 (import trait)
@@ -1860,6 +1861,54 @@
       (result/is-ok (pipeline/calls repaired true))
       (ref/same pass (saved repaired)))))
 
+(test "an isolated check defers incomplete inference, other declarations and new proof obligations"
+  (let defers (lambda [(entry text/T)]
+    (let/* [
+      (input (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok entry))
+          ; The missing type overlaps the caller's expression in a different file.
+          ("bad.dx" (variant _ Ok "; declared elsewhere.\n(fn other [] Missing 1)"))
+          (_ (variant _ Err path)))))
+        ((Ok graph) graph)
+        (_ (trap))))
+      (index (match (symbol/collect input trait/resolve-item) ((Ok index) index) (_ (trap))))
+      (item (match (symbol/lookup index "app" (variant _ Function) "run") ((Ok item) item) (_ (trap))))]
+      (match (program/verify-edit index item) ((Ok false) true) (_ false))))
+    (and
+      (defers "(fn run [] i32/T (let item (variant _ None) 1))")
+      (defers "(fn other [] Missing 1) (fn run [] i32/T (other))")
+      (defers "(fn run [] i32/T (other)) (fn other [] Missing 1)")
+      (defers "(import bad) (fn run [] i32/T (do 1 2 3 (bad/other)))")
+      (defers "(fn use [(f (-> i32/T :effects []))] i32/T (f)) (fn run [] i32/T (use (lambda [] 42)))")
+      (defers "(fn (same A) [(x A)] A x) (fn run [] i32/T (same 42))"))))
+
+(test "a checked body error is recorded once and keeps its fresh dependency diagnostic"
+  (let/* [
+    (history (pipeline/history))
+    (before (editor history "1"))
+    (_ (pipeline/verify before))
+    (broken (editor history "false"))
+    (input (get broken graph))
+    (index (get broken index))
+    (item (match (symbol/lookup index "worker" (variant _ Function) "helper") ((Ok item) item) (_ (trap))))
+    (message (match (program/verify-edit (symbol/for-pass index) item)
+      ((Err issue) (signature/format-error issue))
+      (_ (trap))))
+    (cache (position/cache input index (variant _ Some (saved before))
+      :revision (variant _ Verify (lambda [] (variant _ Err message)) (variant _ None))))
+    (expected (pipeline/verify (editor (pipeline/history) "false")))
+    (check (lambda [] (match (pipeline/verify broken) ((Err issue) issue) (_ (trap)))))
+    (first (check))]
+    (and
+      (! (position/verified input index cache))
+      (match (position/record cache) ((Err issue) (ref/same message issue)) (_ false))
+      (text/starts-with message "worker.dx:")
+      (match expected ((Err issue) (and (text/= issue first) (text/= message first))) (_ false))
+      (ref/same first (check))
+      (equal/same (pipeline/query broken 1 36 true) (variant _ Err message))
+      (result/is-ok (pipeline/verify (editor history "2"))))))
+
 (test "dependency diagnostics follow the cycle before reporting the edited importer"
   (let/* [
     (history (pipeline/history))
@@ -1871,9 +1920,11 @@
         (input (graph (text/format "(fn/private helper [] i32/T " body ")") :read "missing" :doc "; 💡.\r\n"))
         (broken (match (pipeline/prepare-edit history input "check" "") ((Ok prepared) prepared) (_ (trap))))
         (fresh (match (pipeline/prepare input "check" "") ((Ok prepared) prepared) (_ (trap))))
-        (expected (pipeline/query fresh 1 36 false))]
+        (expected (pipeline/query fresh 1 36 false))
+        (verified (pipeline/verify broken))]
         (match (pipeline/check broken)
           ((Err message) (and (text/starts-with message path)
+            (match verified ((Err issue) (text/= message issue)) (_ false))
             (match (pipeline/check fresh) ((Err issue) (text/= issue message)) (_ false))
             (equal/same expected (variant _ Err message))
             (equal/same expected (pipeline/query broken 1 36 false))

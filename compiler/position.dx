@@ -680,8 +680,9 @@
   (mut local-functions (Nullable (array/T body/Function)))])
 
 ; Verifies body edits against known headers or summarizes a complete check after a header change.
+; A verification returns a conclusive answer or Ok false to request ordinary checking.
 ; The optional entry decision belongs to the same headers as the verification.
-(enum Revision (Verify (-> bool/T) (option/T bool/T)) (Remember (-> Checked unit/T)))
+(enum Revision (Verify (-> (result/T bool/T text/T)) (option/T bool/T)) (Remember (-> Checked unit/T)))
 
 ; Keep entry reports outside the complete pass used for builds and subsequent edits.
 (enum/private Inspection (Ordinary) (Built (array/T body/Function)) (Pending Revision)
@@ -783,12 +784,17 @@
 (fn current [(input source/Program) (index symbol/T) (state Cache)] bool/T
   (and (ref/same input (get state input)) (ref/same index (get state index))))
 
-; A failed proof leaves the caller's ordinary validation and diagnostic rules in force.
+; Remember a single body error exactly as the ordinary declaration pass would.
 (fn/private prove [(state Cache)] bool/T
   (match (get state inspection)
     ((Pending (Verify run entry))
-      (let ok (apply run)
-        (do (set state inspection (if ok (variant _ Verified entry) (variant _ Ordinary))) ok)))
+      (do
+        (set state inspection (variant _ Ordinary))
+        (match (apply run)
+          ((Ok true) (do (set state inspection (variant _ Verified entry)) true))
+          ((Err message) :when (match (get state recording) ((Unseen) true) (_ false))
+            (do (set state recording (variant _ Rejected message)) false))
+          (_ false))))
     ((:or (Ordinary) (Built _) (Pending (Remember _))) false)
     ((:or (Verified _) (Entry _ _)) true)))
 

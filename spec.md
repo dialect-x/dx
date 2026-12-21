@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Report an isolated body error directly when an editor changes one function.
-Compare the diagnostic, location and subsequent repairs against fresh checks and measure time to the first error.
+Run search and structural queries on leading parent directories through the dX walkers.
+Keep directory grants narrow and preserve labels, repeated roots and link behavior.
 
 ## Bootstrap details
 
-An [identity wrapper](docs/spec/helper-positions.md#rows-on-returned-helpers) preserves the proof that a returned helper ignores a fallback.
-The checker matches the returned parameter by binding and follows the argument supplied at its declared position.
+The [resident checker](docs/spec/revisions.md) can report a final error in one edited function body without rechecking its callers.
+Multiple edited bodies and unresolved inference still use the ordinary pass.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
