@@ -221,7 +221,7 @@
   (let project (projected (option/value-or (get request file) ""))
     (lambda [directory label progress]
       (let/* [
-        (root (path/normalize label))
+        (root (repository/directory-label label))
         (steps (repository/files "." (lambda [path] (cli/read-directory-at directory path))))]
         (iter/for-each steps (lambda [step]
           (visit mode root request groups project directory progress step)))))))

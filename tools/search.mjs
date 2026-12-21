@@ -1,6 +1,5 @@
 import {localCompiler} from './local-compiler.mjs'
 import {existsSync, lstatSync, readdirSync, readFileSync} from 'node:fs'
-import {normalize} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {takeCompiler, toolModule} from './standalone.mjs'
 
@@ -34,17 +33,17 @@ export function search(args, print, resume) {
   const module = toolModule(compiler, fileURLToPath(new URL('./search.dx', import.meta.url)),
     [prepare, match, 'path-text', 'path-size', 'write-path', 'walk', 'add-entry'])
   const loaded = performance.now()
-  let root, current, count = 0
+  let current, count = 0
   const api = new WebAssembly.Instance(module, {search: {
     list(path, items) {
       const dir = fromPath(path)
-      for (const entry of readdirSync(dir === root ? dir : normalize(dir), {withFileTypes: true})) {
+      for (const entry of readdirSync(dir, {withFileTypes: true})) {
         if (entry.isDirectory() || entry.isFile()) {
           api['add-entry'](items, toPath(entry.name), entry.isDirectory())
         }
       }
     },
-    visit(path) { scan(normalize(fromPath(path))) },
+    visit(path) { scan(fromPath(path)) },
     hit(line, start, end) {
       if (list) return print(current)
       const text = Buffer.from(api.memory.buffer, start, end - start).toString()
@@ -87,7 +86,7 @@ export function search(args, print, resume) {
     copy(bytes, needle.length)
     count += scanLines(pattern, bytes.length, list, width)
   }
-  for (root of paths) {
+  for (const root of paths) {
     if (resume) {
       const skills = implicit && resume.path.startsWith('.claude/skills/')
       if (skills && root === '.') continue

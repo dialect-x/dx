@@ -1,10 +1,21 @@
 (import source-batch)
+(import std/array)
 (import std/cli)
 (import std/directory)
 (import std/iter)
 (import std/json)
 (import std/option)
 (import std/text)
+
+; Keeps each parent step because a preceding component may be a symbolic link.
+; Only the display label changes, leaving the original directory grant intact.
+(fn directory-label [(path text/T)] text/T
+  (let/* [
+    (parts (array/filter (text/split path "/")
+      (lambda [part] (! (or (text/= part "") (text/= part "."))))))
+    (relative (text/join parts "/"))]
+    (if (text/starts-with path "/") (text/format "/" relative)
+      (if (text/= relative "") "." relative))))
 
 (fn/private visible [(item directory/Visit)] bool/T
   (let name (get item name)

@@ -238,7 +238,7 @@
 ; Discovers files under a search root.
 ; Visits each eligible path through the host and traps on traversal errors.
 (fn walk [(root text/T)] unit/T
-  (iter/for-each (repository/files root read)
+  (iter/for-each (repository/files (repository/directory-label root) read)
     (lambda [step]
       (match step
         ((Ok item) (visit (get item path)))
@@ -358,7 +358,7 @@
   (-> i32/T text/T repository/Progress unit/T)
   (lambda [directory label progress]
     (let/* [
-      (root (path/normalize label))
+      (root (repository/directory-label label))
       (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
         (cli/read-directory-at directory path)))
       (entries (repository/files "." read))

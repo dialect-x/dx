@@ -1,11 +1,7 @@
 # The launcher loads these helpers on demand.
 # Pass the root verbatim and exclude ambiguous preopens and links at the root.
-# A parent following a name could cross a link erased by label normalization.
 stream_directory() {
-  local rest=$1
-  [[ $1 != - && $1 != *::* && -d $1 && ! -L $1 && -r $1 && -x $1 ]] || return 1
-  while [[ $rest == ../* || $rest == ./* ]]; do rest=${rest#*/}; done
-  [[ $rest == .. || /$rest/ != */../* ]]
+  [[ $1 != - && $1 != *::* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
 }
 # Reserve stderr for a diagnostic or a resume position while publishing rows directly.
 run_directories() {

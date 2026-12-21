@@ -3,7 +3,7 @@ import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader, writePreview} from './reader.mjs'
 import {once} from 'node:events'
 import {protocolLines} from './standalone-session.mjs'
-import {basename, join} from 'node:path'
+import {basename} from 'node:path'
 import {
   closeSync, fchmodSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs'
@@ -45,6 +45,12 @@ export function replaceFile(path, before, after) {
 
 // Directory searches enter source files by default.
 // Only run an adapter for a directly requested file or an explicit filename filter.
+// Mirror repository/directory-label when the host enumerates a directory.
+function directoryPrefix(path) {
+  const parts = path.split('/').filter(part => part && part !== '.')
+  return (path.startsWith('/') ? '/' : '') + (parts.length ? parts.join('/') + '/' : '')
+}
+
 /**
  * Enumerates structural query candidates in sorted directory order.
  * Skips hidden entries, build output and installed Node dependencies.
@@ -54,17 +60,18 @@ export function* files(paths, file, metadata, after) {
   function* visit(path, directory, nested, boundary) {
     if (directory) {
       const entries = readdirSync(path, {withFileTypes: true})
+      const prefix = nested ? path + '/' : directoryPrefix(path)
       entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
       for (const entry of entries) {
         if (entry.name.startsWith('.') || entry.name === '_build' || entry.name === 'node_modules') continue
         // Skip the already published prefix, even if a previous entry disappeared.
         if (boundary && entry.name <= boundary[0]) {
           if (entry.name === boundary[0] && entry.isDirectory() && boundary.length > 1) {
-            yield* visit(join(path, entry.name), true, true, boundary.slice(1))
+            yield* visit(prefix + entry.name, true, true, boundary.slice(1))
           }
           continue
         }
-        if (entry.isDirectory() || entry.isFile()) yield* visit(join(path, entry.name), entry.isDirectory(), true)
+        if (entry.isDirectory() || entry.isFile()) yield* visit(prefix + entry.name, entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
         (!nested || metadata || basename(path) === 'dx.lib' || /\.(dx|sexp)$/.test(path) || (file && viewKind(file)))) {

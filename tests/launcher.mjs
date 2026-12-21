@@ -2468,6 +2468,29 @@ exec "$COPY" "$@"`, {flag: 'wx', mode: 0o755})
   }
 }
 
+// A link changes which parent the following step names.
+function checkDirectoryParents() {
+  const root = join(app, 'via')
+  mkdirSync(root)
+  try {
+    for (const name of ['real', 'real/nested', 'real/src', 'src']) mkdirSync(join(root, name))
+    symlinkSync('real/nested', join(root, 'link'))
+    write('via/real/src/item.dx', '(item real)')
+    write('via/src/item.dx', '(item other)')
+    const path = './via/link//.././src/'
+    const label = 'via/link/../src/item.dx'
+    for (const selected of ['', compiler]) {
+      const search = invoke(['search', 'item', path], {selected})
+      assert.equal(search, label + ':1:(item real)\n')
+      assert.equal(readFileSync(app + '/' + label, 'utf8'), '(item real)')
+      assert.equal(invoke(['select', '--spans', '(atom real)', path], {selected}),
+        '(span "' + label + '" 6 10)\n')
+    }
+  } finally {
+    rmSync(root, {recursive: true, force: true})
+  }
+}
+
 // A root entry named "-" has always selected stdin after path normalization.
 function checkSearchResume() {
   const first = '!earlier'
@@ -2707,6 +2730,7 @@ async function checkDirect() {
   if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
   checkChangedBatch()
+  checkDirectoryParents()
   checkSearchResume()
   checkDirectoryResume()
   if (focus === '--previews') {

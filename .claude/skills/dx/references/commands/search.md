@@ -168,7 +168,8 @@ Lists of up to five regular files and directories can also use the same dX comma
 For example, `./dx search -l search spec.md docs` streams `spec.md` without a directory grant and then opens only `docs`.
 A directory list shares one matcher and grants each root separately in argument order.
 A path such as `../std` grants only that directory.
-The host handles paths such as `link/../std` because the parent of a link target can differ from the parent of the link.
+Search and structural queries remove repeated slashes and `.` from directory labels and keep every `..` component.
+For example, `link/../std` can resolve to a sibling of the link target, so its matches keep the full `link/../std/` prefix.
 Repeated directories repeat their matches.
 A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.

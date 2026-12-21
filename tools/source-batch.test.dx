@@ -5,6 +5,15 @@
 (import std/result)
 (import std/text)
 
+(test "directory labels retain parent steps across links"
+  (and
+    (text/= (repository/directory-label ".//.") ".")
+    (text/= (repository/directory-label "//./") "/")
+    (text/= (repository/directory-label "./.././std//") "../std")
+    (text/= (repository/directory-label "a/../b/..") "a/../b/..")
+    (text/= (repository/directory-label "/link//.././src/") "/link/../src")
+    (text/= (repository/directory-label "🙂/../..././.kept") "🙂/../.../.kept")))
+
 (test "mixed inputs advance the preopen only for directories and keep earlier matches"
   (let/* [
     (seen (text/builder))

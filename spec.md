@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep search and structural queries inside the requested directory when a link is followed by a parent component.
-Compare the files read and the paths printed by the dX and host walkers.
+Reduce the code that a standalone command needs for argument parsing and help.
+Compare diagnostics, suggestions and stripped Wasm on small programs and the full example suite.
 
 ## Bootstrap details
 
-The dX [search and select walkers](.claude/skills/dx/references/commands/search.md) accept leading parent directories.
-Each directory keeps its own grant and results retain path order and repeated roots.
+The [directory walkers](.claude/skills/dx/references/commands/search.md) keep parent components in displayed paths.
+Search and structural queries reopen the same file even when a directory link changes the meaning of `..`.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
