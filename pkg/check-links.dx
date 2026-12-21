@@ -14,14 +14,15 @@
 (import std/result)
 (import std/set)
 (import std/text)
+(import std/vector)
 
 (struct/private State [
   (files (set/T text/T))
   (directories (set/T text/T))
   (pages (map/T text/T link/Page))
-  (mut links i32/T)
-  (mut fragments i32/T)
   (mut failed bool/T)])
+
+(struct/private Counts [(mut files i32/T) (mut links i32/T) (mut fragments i32/T)])
 
 (fn/private fail [(state State) (message text/T)] unit/T
   (do (set state failed true) (cli/eprintln message)))
@@ -60,7 +61,7 @@
       ((:array name) (text/format "missing heading in " file " (did you mean #" name "?)"))
       (_ (text/format "missing heading in " file)))))
 
-(fn/private check [(state State) (item link/T)] (result/T unit/T text/T)
+(fn/private check [(state State) (item link/T) (counts Counts)] (result/T unit/T text/T)
   (let/* [
     (target (get item path))
     (fragment (get item fragment))
@@ -70,34 +71,35 @@
         (raise "missing file or directory"))
       (let file (if directory (path/resolve target "README.md") target)
         (do
-          (set state fragments (+ 1 (get state fragments)))
+          (set counts fragments (+ 1 (get counts fragments)))
           (if (text/ends-with file ".md")
             (let doc (try/result (page state file))
               (if (set/contains (get doc headings) fragment) (variant _ Ok ()) (raise (missing-heading file doc fragment))))
             (if (link/has-line (try/result (read state file)) fragment) (variant _ Ok ()) (raise "invalid source line"))))))))
 
-(fn/private inspect [(state State) (file text/T)] unit/T
-  (match (page state file)
-    ((Err message) (fail state message))
-    ((Ok doc)
-      (array/for-each (get doc links) (lambda [item]
-        (do
-          (set state links (+ 1 (get state links)))
-          (match (check state item)
-            ((Err message) (fail state (text/format file ":" (get item line) ": " (get item destination) ": " message)))
-            (_ ()))))))))
-
-(fn/private select-pages [(state State) (paths (array/T text/T))] (array/T text/T)
+(fn/private inspect [(state State) (file text/T) (counts Counts)] unit/T
   (do
-    (array/for-each paths (lambda [name]
-      (if (or (set/contains (get state directories) name)
-        (and (text/ends-with name ".md") (set/contains (get state files) name))) ()
-        (fail state (text/format name ": expected a Markdown file or directory")))))
-    (array/filter (set/values (get state files)) (lambda [file]
-      (and (text/ends-with file ".md")
-        (or (= (array/length paths) 0)
-          (array/any paths (lambda [name]
-            (or (text/= name ".") (text/= name file) (text/starts-with file (text/format name "/")))))))))))
+    (set counts files (+ 1 (get counts files)))
+    (match (page state file)
+      ((Err message) (fail state message))
+      ((Ok doc)
+        (do
+          (set counts links (+ (array/length (get doc links)) (get counts links)))
+          (array/for-each (get doc links) (lambda [item]
+            (match (check state item counts)
+              ((Err message) (fail state (text/format file ":" (get item line) ": " (get item destination) ": " message)))
+              (_ ())))))))))
+
+(fn/private validate-paths [(state State) (paths (array/T text/T))] unit/T
+  (array/for-each paths (lambda [name]
+    (if (or (set/contains (get state directories) name)
+      (and (text/ends-with name ".md") (set/contains (get state files) name))) ()
+      (fail state (text/format name ": expected a Markdown file or directory"))))))
+
+(fn/private selected [(file text/T) (paths (array/T text/T))] bool/T
+  (or (= (array/length paths) 0)
+    (array/any paths (lambda [name]
+      (or (text/= name ".") (text/= name file) (text/starts-with file (text/format name "/")))))))
 
 (fn/private count [(n i32/T) (noun text/T)] text/T
   (text/format n " " noun (if (= n 1) "" "s")))
@@ -127,29 +129,50 @@
                   (fail state (text/format name ": " (count n "link") " from " index " (maximum " max ")")))
                 (_ ()))))))))))
 
-(fn/private run [(start (option/T text/T)) (limit (option/T i32/T)) (paths (array/T text/T))] unit/T
+(fn/private report [(state State) (counts Counts)] unit/T
+  (if (get state failed) (cli/exit 1)
+    (cli/println (text/format (count (get counts links) "local link") ", " (count (get counts fragments) "fragment")
+      " in " (count (get counts files) "Markdown file")))))
+
+(fn/private check-depth [(start (option/T text/T)) (limit (option/T i32/T))] unit/T
+  (if (and (option/is-none start) (option/is-some limit))
+    (do (cli/eprintln "--depth requires --from") (cli/exit 1)) ()))
+
+(fn/private run [(all-first bool/T) (start (option/T text/T)) (limit (option/T i32/T)) (paths (array/T text/T))] unit/T
   (let/* [
-    (state (new State (set/create) (set/create) (map/create) 0 0 false))
-    (_ (match start
-      ((None) (match limit
-        ((Some _) (do (cli/eprintln "--depth requires --from") (cli/exit 1)))
-        (_ ())))
-      (_ ())))
+    (state (new State (set/create) (set/create) (map/create) false))
+    (_ (if all-first () (check-depth start limit)))
     (_ (inventory state))
-    (files (select-pages state (array/map paths path/normalize)))]
+    (names (array/map paths path/normalize))
+    (_ (if all-first () (validate-paths state names)))
+    (files ((vector/create text/T)))
+    (inside (new Counts 0 0 0))
+    (outside (new Counts 0 0 0))
+    ; Keep the inventory order for diagnostics even when selected and unselected pages alternate.
+    (_ (array/for-each (set/values (get state files)) (lambda [file]
+      (if (! (text/ends-with file ".md")) ()
+        (if (selected file names)
+          (do (vector/push files file) (inspect state file inside))
+          (if all-first (inspect state file outside) ()))))))
+    ; The full check must succeed before any selection diagnostics or route checks.
+    (_ (if all-first
+      (do
+        (report state (new Counts (+ (get inside files) (get outside files))
+          (+ (get inside links) (get outside links)) (+ (get inside fragments) (get outside fragments))))
+        (check-depth start limit)
+        (validate-paths state names)) ()))]
     (do
-      (array/for-each files (lambda [file] (inspect state file)))
       (match start
-        ((Some index) (routes state index limit files))
+        ((Some index) (routes state index limit (array/of-vector files)))
         (_ ()))
-      (if (get state failed) (cli/exit 1)
-        (cli/println (text/format (count (get state links) "local link") ", " (count (get state fragments) "fragment")
-          " in " (count (array/length files) "Markdown file")))))))
+      (report state inside))))
 
 ; Checks local links and optionally the distance from an index to each selected page.
+; With `--all-first`, reports the whole inventory before applying the requested selection.
 (fn main [] unit/T
   (cli/parse-as "check-links" "Check local Markdown links and fragments."
-    (command/combine3
+    (command/combine4
+      (command/flag "all-first" :help "Check all local links first and report both totals on success.")
       (command/option "from" :label "INDEX" :help "Require a path from this index to every selected page.")
       (command/integer "depth" :min 0 :help "Limit the number of links from the index supplied with --from.")
       (command/rest "path" "Markdown file or directory under the granted root.")

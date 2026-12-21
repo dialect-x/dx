@@ -9,7 +9,10 @@ Use the reader’s lexical boundaries and report every diagnostic against the or
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
-Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse one Wasm reader across the checkout.
+Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout.
+It runs [the dX source checker](../../../../../pkg/check-source.dx) with the checkout compiler and stops on formatting errors.
+A bundled catalog, an explicit `DX_COMPILER`, a checker build failure or a file access failure selects the separate checks.
+Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` for formatting alone with a specific compiler.
 When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.

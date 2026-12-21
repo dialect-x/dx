@@ -35,9 +35,8 @@ Skip a callback in an unreachable match arm without losing setup effects or call
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can use a type alias for the whole optional, nullable or result wrapper.
-The alias binds local callback rows in its defining scope.
-An arrow that captures a producer parameter stays on the producer.
+Run `tools/check-docs.sh --source` for formatting and public declaration checks across the checkout.
+The [link checker](pkg/README.md) accepts `--all-first` to check all links before checking routes through the same pages.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

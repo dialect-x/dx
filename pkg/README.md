@@ -88,6 +88,12 @@ It skips symlinks, build directories and hidden directories except `.claude` and
 With paths it checks outgoing links from just those files and directories.
 Targets outside the selection can still supply headings.
 
+Add `--all-first` to check every page’s links before checking the selection.
+For example, `tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench` reports totals for the whole checkout and then for the selected pages.
+The two checks share one inventory and reuse the parsed Markdown pages.
+If any link is broken, the command reports the link errors in file order and stops before checking routes.
+A route failure keeps the first summary.
+
 Use `--from INDEX` to require a route from the index to every selected page.
 Add `--depth N` to limit the shortest route to N links.
 The index itself has depth zero.

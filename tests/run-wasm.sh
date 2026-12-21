@@ -76,15 +76,20 @@ case $mode in
     "${checker[@]}" . "$work/check.wasm" || status=$?
     case $status in
       0)
-        mkdir -p "$work/sample/.claude" "$work/sample/_build"
+        mkdir -p "$work/sample/.claude" "$work/sample/_build" "$work/sample/node_modules"
         printf '(do\n1)\n' >"$work/sample/.claude/Bad_Name.dx"
+        printf '\377' >"$work/sample/.claude/invalid.dx"
+        printf '~~~dx\n(do\n1)\n~~~\n' >"$work/sample/.claude/skill.md"
         printf ']' >"$work/sample/_build/skip.dx"
+        printf ']' >"$work/sample/node_modules/skip.dx"
         printf ']' >"$work/sample/last.dx"
         "${checker[@]}" "$work/sample::." "$work/check.wasm" >"$work/issues" 2>&1 || status=$?
         [[ $status == 1 ]]
         cmp - "$work/issues" <<'EXPECTED'
 .claude/Bad_Name.dx must use lowercase words separated by hyphens
 .claude/Bad_Name.dx
+.claude/invalid.dx: The encoded data was not valid for encoding utf-8
+.claude/skill.md
 last.dx:1:1: unexpected ']'
 EXPECTED
         ;;

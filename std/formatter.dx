@@ -139,12 +139,15 @@
         (set state margin width)))))
 
 ; Only a declaration head can change spelling.
+; Nested forms need a copy only for a possible `let/*` token.
 (fn/private head [(state State) (frame Frame) (at i32/T) (end i32/T) (root bool/T)] unit/T
-  (match (text/slice (get state source) at end)
-    ("let/*" (set frame role (variant _ Sequential)))
-    ("trait/private&object" :when root (replace state at end "trait/object&private"))
-    ("trait/view&private" :when root (replace state at end "trait/private&view"))
-    (_ ())))
+  (if (or root (= (- end at) (text/code-unit-length "let/*")))
+    (match (text/slice (get state source) at end)
+      ("let/*" (set frame role (variant _ Sequential)))
+      ("trait/private&object" :when root (replace state at end "trait/object&private"))
+      ("trait/view&private" :when root (replace state at end "trait/private&view"))
+      (_ ()))
+    ()))
 
 ; Track direct children so nested forms cannot split an enclosing binding.
 (fn/private child [(state State) (at i32/T) (end i32/T) (c i32/T)] Role

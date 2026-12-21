@@ -25,7 +25,8 @@ Start the first binding on the line after `(let/* [`.
 Put each binding and the body on their own lines.
 Put each continued child form one level deeper than its parent’s line.
 Use `./dx fmt --check FILE...` to check related dX and Markdown files together and `./dx fmt FILE...` to format them.
-Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check it.
+Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout in one command.
+Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check only formatting.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
 Replace the previous milestone summary when work advances and keep detailed rules and checks under the [specification index](docs/spec/index.md).
@@ -34,7 +35,7 @@ Update the relevant topic and bootstrap summary alongside language changes.
 Start at the [documentation index](docs/index.md) for a task or the [glossary](docs/glossary.md) for a term.
 When a guide grows into a separate topic, link the new page from its subject index and update links to any moved headings.
 Use `tools/check-docs.sh --links FILE.md` for outgoing links and `tools/check-docs.sh --links` in a complete checkout to find broken incoming links.
-Run `tools/check-docs.sh --links --from docs/index.md --depth 2 .claude/skills docs verify bench` after adding or moving a topic.
+After adding or moving a topic, run `tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench` to check all links and the routes to those pages in one pass.
 Use [dx](.claude/skills/dx/SKILL.md) for writing and using dX and [dx-compiler](.claude/skills/dx-compiler/SKILL.md) for compiler development and self-hosting.
 Follow the links relevant to the task.
 

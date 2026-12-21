@@ -26,7 +26,8 @@
   (and
     (formats "(let/* [(a (f 1)) (b 2)](g a b))" "(let/* [\n  (a (f 1))\n  (b 2)]\n  (g a b))")
     (formats "(let/* ; comment\r[(v 1)] v)" "(let/* ; comment\r  [\r    (v 1)]\r  v)")
-    (formats "(f [(x 1) (y 2)] y)" "(f [(x 1) (y 2)] y)")))
+    (formats "(f [(x 1) (y 2)] y)" "(f [(x 1) (y 2)] y)")
+    (formats "(f (let/a [(x 1)] x) (let/*a [(y 2)] y))" "(f (let/a [(x 1)] x) (let/*a [(y 2)] y))")))
 
 (test "only complete top-level trait modifiers are ordered"
   (and

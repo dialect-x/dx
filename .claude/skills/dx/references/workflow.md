@@ -63,7 +63,7 @@ From the checkout root, run `(cd app/label && ../../dx check --workspace ../.. -
 - For repeated structural lookups and patch previews, send one S-expression per line to [`dx select --stdio`](commands/selectors.md#selector-sessions).
 - For repeated command edits, use [`dx build --stdio`](commands/check.md#build-sessions) and close stdin when finished.
   Compare fresh and resident builds with `node bench/build-session.mjs 7` before attributing a delay to code generation.
-- Format related files together with `./dx fmt FILE...` or check the whole checkout with `node tools/indent-dx.mjs --check`.
+- Format related files together with `./dx fmt FILE...` or check formatting and public documentation across the checkout with `tools/check-docs.sh --source`.
   Write named boolean tests in `*.test.dx` and run `./dx test --filter TEXT FILE`.
   For [repeated tests](commands/tests.md#test-sessions), send `test` or `list` to `./dx test --stdio --filter TEXT FILE` after each edit.
   Pipe a quick test into `./dx test -` or [test an unsaved revision](commands/tests.md) with `./dx test --workspace . --stdin-file PATH.test.dx`.
