@@ -159,15 +159,25 @@ export function testRunner() {
     const tasks = []
     // Share workers across ready suites and split a large suite at test boundaries.
     let count = Math.max(2, Math.ceil(batch.length / 8))
-    for (const {request, report} of batch) {
-      const {labels} = request
-      const parts = labels.length < 128 ? 1 : Math.max(2, Math.ceil(labels.length / 192))
+    for (const item of batch) {
+      const {labels} = item.request
+      item.replies = labels.map(() => Promise.withResolvers())
+      if (labels.length < 128) {
+        tasks.push(item)
+        continue
+      }
+      // Spread adjacent expensive tests across tasks.
+      // Use at most one task per worker for this suite so its first labels can start together.
+      const parts = Math.min(limit, Math.max(2, Math.ceil(labels.length / 192)))
       count = Math.max(count, parts)
-      const size = Math.ceil(labels.length / parts)
-      for (let at = 0; at < labels.length; at += size) {
-        const group = labels.slice(at, at + size)
-        const replies = group.map(() => Promise.withResolvers())
-        tasks.push({request: {...request, labels: group}, report, replies})
+      for (let part = 0; part < parts; part++) {
+        const group = []
+        const replies = []
+        for (let i = part; i < labels.length; i += parts) {
+          group.push(labels[i])
+          replies.push(item.replies[i])
+        }
+        tasks.push({request: {...item.request, labels: group}, replies})
       }
     }
     count = Math.min(count, limit)
@@ -194,7 +204,7 @@ export function testRunner() {
     }
     const active = Promise.all(pool.slice(0, count).map(work))
     // A worker failure must also wake the host while it waits for an earlier result.
-    for (const {request, report, replies} of tasks) {
+    for (const {request, report, replies} of batch) {
       for (const {promise} of replies) {
         const result = await Promise.race([promise, active])
         report(result.retry !== undefined ? await checkTest(request, result.retry, false, result.start) : result)

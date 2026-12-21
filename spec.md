@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce time to the first failure when adjacent expensive tests share a suite.
-Keep discovery order, filtered table positions and property replay seeds stable across worker counts.
+Avoid walking the same helper body once per callback when a function relays many arguments.
+Compare wide and ordinary calls, including repeated and reordered arguments, and retain the same host permissions.
 
 ## Bootstrap details
 
-An [inline callback](docs/spec/helper-positions.md) outside a helper’s declared row can keep its body deferred through a named intermediary or a directly returned parameter.
-The [verifier](verify/returned-callbacks.md#rows-on-returned-helpers) pairs named and inline callbacks and checks the host calls for each invocation.
+The [test runner](docs/spec/tests.md) distributes adjacent tests across available workers in a large suite.
+It reports results in discovery order and preserves the original seed and test position on stack retries.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

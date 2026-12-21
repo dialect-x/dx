@@ -809,6 +809,14 @@ ${many.join('\n')}`)
   const grouped = run(1, '--jobs', '3', ...cases)
   assert.equal(grouped.stdout, sequential.stdout)
   assert.equal(grouped.stderr, sequential.stderr)
+  // Keep the recursion failure at its original table slot in an uneven filtered split.
+  const filtered = ['--filter', 're', '--cases', '3', '--seed', '2147483647', 'a.test.dx']
+  const serial = run(1, '--jobs', '1', ...filtered)
+  const parallel = run(1, '--jobs', '2', ...filtered)
+  assert.match(serial.stdout, /386 passed, 1 failed/)
+  assert.match(serial.stderr, /FAIL recursion.*case 2 of 3/s)
+  assert.equal(parallel.stdout, serial.stdout)
+  assert.equal(parallel.stderr, serial.stderr)
   // A filter must keep the declaration's table slot even if every preceding test was skipped.
   const wrapped = run(1, '--filter', 'wrap', '--cases', '1', '--seed', '-2147483648', 'a.test.dx')
   assert.match(wrapped.stderr, /FAIL wrap .*\n  .*\n  expected: 2147483647\n    actual: -2147483648/)

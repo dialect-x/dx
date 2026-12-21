@@ -50,6 +50,8 @@ The child has closed stdin and its two output streams are captured in the reply.
 The [session checks](../../tests/dx-test.mjs) cover backdated edits to a local library, hidden test errors, repairs and a guest reading while another request is pending.
 
 The [test runner](../../tools/test-runtime.mjs) shares workers across ready suites that have no Wasm imports.
+Within a large suite it assigns selected tests to tasks in round-robin order so adjacent expensive tests can run in parallel.
+Results still follow discovery order.
 The [command tests](../../tests/dx-test.mjs) compare ordered results across a missing host import, repeated test names and a property with a wrapping seed.
 
 The [test compiler](../../compiler/suite.dx) can emit only the selected test roots while checking every test body.
