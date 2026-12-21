@@ -33,11 +33,14 @@
     (if (!= (i32/& n 1) 0) (variant _ None)
       (collect bytes args (array/repeat (new File "" bytes 0 0) (i32// n 2)) 0 0))))
 
+; Exits with status 4 to retry the original paths when the batch is incomplete or invalid.
+(fn (require Item) [(value (option/T Item))] Item
+  (match value
+    ((Some item) item)
+    (_ (do (cli/exit 4) (trap)))))
+
 ; Reads a bounded stream or exits with status 4 to retry the original file list.
 (fn read [(args (array/T text/T))] (array/T File)
-  (match (cli/read-stdin-bytes 524288)
-    ((Ok bytes)
-      (match (split bytes args)
-        ((Some files) files)
-        (_ (do (cli/exit 4) (trap)))))
-    (_ (do (cli/exit 4) (trap)))))
+  (require (match (cli/read-stdin-bytes 524288)
+    ((Ok bytes) (split bytes args))
+    (_ (variant _ None)))))

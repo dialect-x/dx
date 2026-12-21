@@ -43,7 +43,8 @@ It supports filename filters, JSON output and `--source`.
 The [launcher](../../dx) verifies the compiler, tool and imported sources on Linux and uses the bundled selector in an installation.
 The same command can [search directories](../../.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](../../tools/select.mjs) after the last published file.
-The full command handles explicit compiler selection, mixed inputs, longer file lists and explicit workspaces.
+A [mixed list](launcher.md) can share one dX process across regular files and directories.
+The full command handles explicit compiler selection, lists containing stdin, larger inputs and explicit workspaces.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
 
@@ -70,7 +71,8 @@ A directory list shares one pattern and reads successive regular files into the 
 A [bounded file list](launcher.md) shares one pattern across files and resets the line number and partial match at each boundary.
 A list of up to five paths containing regular files can also run the same verified command once per path.
 It streams each explicit file without any grants and grants each directory separately in argument order.
-After a failed read, the [launcher](../../dx) uses the [last published root and file](../../tools/repository.dx) to resume with the native diagnostic.
+After a failed directory read, the [launcher](../../dx) uses the [argument index and last published path](../../tools/repository.dx) to resume with the native diagnostic.
+The index counts both files and directories, including repeated arguments.
 The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer lists outside these limits, lists containing stdin, explicit compilers and profiled searches.
 
 [Resident queries](../../tools/select.mjs) retain the validated text of skipped files up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).

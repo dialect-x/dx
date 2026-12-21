@@ -81,7 +81,13 @@ Formatting writes use a [smaller limit](formatting.md) of 256 KiB for the batch.
 They validate the byte boundaries before publishing any output.
 Each query uses the captured files in argument order and keeps repeated paths.
 
-For two to five regular files the launcher can also run the dX search or selection command once per file.
+A mixed list of two to sixteen files and directories can also share one dX search or selection command on Linux.
+The same byte limits apply to the explicit files.
+The [reader](../../tools/repository.dx) consumes a directory descriptor only for a directory argument and traverses it in place.
+It verifies all stream boundaries before reporting the first match.
+A retry after a directory error skips the completed arguments, preserving earlier matches even if the current directory has produced none.
+
+For two to five paths the launcher can also run the dX search or selection command once per path.
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
 The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error after an earlier match.
 

@@ -1,7 +1,9 @@
+(import source-batch)
 (import std/cli)
 (import std/directory)
 (import std/iter)
 (import std/json)
+(import std/option)
 (import std/text)
 
 (fn/private visible [(item directory/Visit)] bool/T
@@ -27,28 +29,62 @@
                 (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))
 
-; Remembers the last published file across all directory grants.
-(struct/opaque Progress [(mut directory i32/T) (mut path text/T)])
+; Tracks the current argument independently from its directory descriptor.
+(struct/opaque Progress [(root i32/T) (prior bool/T) (mut path text/T)])
+
+(fn/private directory [(i i32/T) (fd i32/T) (label text/T) (prior bool/T)
+  (walk (-> i32/T text/T Progress unit/T))] bool/T
+  (let progress (new Progress i prior "")
+    (do (apply walk fd label progress)
+      (or prior (! (text/= (get progress path) ""))))))
 
 (fn/private next [(labels (array/T text/T)) (walk (-> i32/T text/T Progress unit/T))
-  (progress Progress) (i i32/T)] bool/T
-  (if (= i (array/length labels)) (! (text/= (get progress path) ""))
-    (do (walk (+ i 3) (array/get labels i) progress)
-      (next labels walk progress (+ i 1)))))
+  (i i32/T) (prior bool/T)] bool/T
+  (if (= i (array/length labels)) prior
+    (next labels walk (+ i 1) (directory i (+ i 3) (array/get labels i) prior walk))))
 
 ; Traverses the launcher's directory grants in argument order.
 ; Each label names a separate preopen starting at descriptor 3.
 (fn directories [(labels (array/T text/T)) (walk (-> i32/T text/T Progress unit/T))] bool/T
-  (next labels walk (new Progress 3 "") 0))
+  (next labels walk 0 false))
+
+; The ASCII tags are `f` (102) for a file and `d` (100) for a directory.
+; A directory takes no bytes in the stream and consumes exactly one preopen.
+(fn/private valid [(kinds text/T) (items (array/T source-batch/File)) (i i32/T)] bool/T
+  (if (= i (array/length items)) true
+    (and
+      (match (text/code-unit-at kinds i)
+        (102 true)
+        (100 (let file (array/get items i) (= (get file start) (get file end))))
+        (_ false))
+      (valid kinds items (+ i 1)))))
+
+(fn/private visit [(kinds text/T) (items (array/T source-batch/File))
+  (scan (-> source-batch/File bool/T)) (walk (-> i32/T text/T Progress unit/T))
+  (i i32/T) (fd i32/T) (prior bool/T)] bool/T
+  (if (= i (array/length items)) prior
+    (let item (array/get items i)
+      (if (= (text/code-unit-at kinds i) 100)
+        (visit kinds items scan walk (+ i 1) (+ fd 1) (directory i fd (get item label) prior walk))
+        (visit kinds items scan walk (+ i 1) fd (or (apply scan item) prior))))))
+
+; Visits streamed files (`f`) and granted directories (`d`) in the original argument order.
+; Returns `None` before the first callback on invalid tags or directory spans.
+(fn batch [(kinds text/T) (items (array/T source-batch/File))
+  (scan (-> source-batch/File bool/T)) (walk (-> i32/T text/T Progress unit/T))] (option/T bool/T)
+  (if (and (= (text/code-unit-length kinds) (array/length items)) (valid kinds items 0))
+    (variant _ Some (visit kinds items scan walk 0 3 false))
+    (variant _ None)))
 
 ; Records the complete output for one file before visiting the next.
-(fn published [(progress Progress) (directory i32/T) (path text/T)] unit/T
-  (do (set progress directory directory) (set progress path path)))
+(fn published [(progress Progress) (path text/T)] unit/T
+  (set progress path path))
 
-; Asks the host to resume after the last published file.
-; Status 3 carries its zero-based root index and quoted relative path when present.
+; Resumes at the current argument and reports its last published path.
+; A quoted empty path preserves matches from earlier arguments.
 (fn resume [(progress Progress)] unit/T
   (do
-    (if (text/= (get progress path) "") ()
-      (cli/eprintln (text/format (- (get progress directory) 3) " " (json/quote (get progress path)))))
+    (if (or (get progress prior) (! (text/= (get progress path) "")))
+      (cli/eprintln (text/format (get progress root) " " (json/quote (get progress path))))
+      (cli/eprintln (text/format (get progress root))))
     (cli/exit 3)))

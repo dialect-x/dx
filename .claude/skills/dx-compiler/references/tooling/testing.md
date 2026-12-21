@@ -33,6 +33,9 @@ Compare each Wasmtime batch with a fresh WASI instance per expected frame, inclu
 Pass a raw documentation block as `{block}` to [fixtureCommand](../../../../../tests/fixture.mjs) and keep the changing-import comparison on independent Wasmtime runs.
 When a dX test needs private definitions in a module, include that file explicitly in the relevant command or bootstrap suite and verify its test name.
 [Directory discovery](../../../dx/references/commands/tests.md) only visits `*.test.dx` files.
+When extracting pure logic from a command, keep host calls such as `cli/exit` in the caller.
+Check stderr on a focused run because a reachable WASI import can trigger a host warning even when every test passes.
+The [discovery check](../../../../../tests/self-host-suite.mjs) expects empty stderr.
 
 For binary codec changes, compare the emitted bytes with an independent reference such as a published vector or DataView.
 A round trip can hide matching reader and writer mistakes.

@@ -7,7 +7,7 @@ stream_directory() {
 run_directories() {
   local count=$1 status message
   shift
-  if { message=$("${plain_compiler[@]}" "$@" </dev/null 2>&1 >&3 3>&-); } 3>&1; then
+  if { message=$("${plain_compiler[@]}" "$@" 2>&1 >&3 3>&-); } 3>&1; then
     return 0
   else status=$?
   fi
@@ -15,7 +15,9 @@ run_directories() {
     skip=0
     if [[ -n $message ]]; then
       skip=${message%% *}
-      after=${message#* }
+      # A position without a quoted path means that no earlier argument matched.
+      after=${message#"$skip"}
+      after=${after# }
       [[ $skip =~ ^(0|[1-9][0-9]*)$ ]] && (( skip < count )) || exit 2
     fi
   elif [[ -n $message ]]; then printf '%s\n' "$message" >&2
@@ -24,18 +26,28 @@ run_directories() {
 }
 # Send up to sixteen 64 KiB files in one stream without granting their directories.
 read_stream_inputs() {
-  local limit=$1 path size sizes total=0 status=0 i=0 LC_ALL=C
-  shift
+  local limit=$1 roles=$2 path size sizes total=0 status=0 i=0 LC_ALL=C
+  shift 2
   local -a lengths
   [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
     builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || return 1
-  for size in "${lengths[@]}"; do
+  for i in "${!lengths[@]}"; do
+    [[ ${roles:i:1} != d ]] || continue
+    size=${lengths[i]}
     [[ $size =~ ^(0|[1-9][0-9]{0,4})$ && $size -le 65536 ]] || return 1
     total=$((total + size))
   done
   (( total <= limit )) || return 1
   total=0
+  i=0
   for path in "$@"; do
+    # Directory labels reserve their argument position without taking any stream bytes.
+    if [[ ${roles:i:1} == d ]]; then
+      stream_directory "$path" || return 1
+      files+=("$path" "$total")
+      i=$((i + 1))
+      continue
+    fi
     size=${lengths[i]}
     [[ -f $path && ! -L $path ]] || return 1
     # Only EOF at the expected byte count is complete.
@@ -54,7 +66,7 @@ read_stream_inputs() {
 # Longer lists share the session host's startup across all inputs.
 stream_files() {
   local path status work= run_module limit=5 initial=1 kinds= skip after=
-  local -a tool options host files=() sources=()
+  local -a tool options host files=() sources=() grants=()
   local batch=
   if [[ $mode == fmt ]]; then
     tool=(preview)
@@ -75,14 +87,16 @@ stream_files() {
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
       [[ $mode != fmt || $path == *.dx || $path == *.[mM][dD] ]] || return 0
       kinds+=f
-    elif [[ $mode == search && $# -le 5 ]] && stream_directory "$path"; then
+    elif [[ $mode != fmt ]] && stream_directory "$path"; then
       kinds+=d
+      grants+=("--dir=$path::${#grants[@]}")
     else return 0
     fi
   done
+  [[ $kinds == *f* ]] || return 0
   # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
-  if [[ $kinds != *d* && ( $mode == select || $# -ge 4 ) ]]; then
-    if read_stream_inputs 524288 "$@"; then
+  if [[ $kinds == *d* || $mode == select || $# -ge 4 ]]; then
+    if read_stream_inputs 524288 "$kinds" "$@"; then
       batch=1
       if [[ $mode != fmt ]]; then tool=("$mode"); fi
     elif [[ $mode != fmt ]]; then
@@ -91,13 +105,22 @@ stream_files() {
       return 0
     fi
   fi
-  # A list of directories already shares one matcher and process.
-  [[ $kinds == *f* ]] || return 0
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
-    if [[ -n $batch ]]; then
+    if [[ -n $batch && $kinds == *d* ]]; then
+      status=0
+      run_directories "$#" "${grants[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" \
+        < <(LC_ALL=C; builtin printf '%s' "${sources[@]}") || status=$?
+      if [[ $status == 3 ]]; then
+        host[1]=$after
+        status=0
+        node "${host[@]}" "${@:skip+1}" || status=$?
+        exit "$status"
+      fi
+      if [[ $status != 4 ]]; then exit "$status"; fi
+    elif [[ -n $batch ]]; then
       # Expand the source array as bytes without changing the reader's locale.
       local -a command=(checks)
-      if [[ $mode != fmt ]]; then command=("${options[@]}" files); fi
+      if [[ $mode != fmt ]]; then command=("${options[@]}" "$kinds"); fi
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
         "${plain_compiler[@]}" "$run_module" "${command[@]}" "${files[@]}" || status=$?
@@ -108,7 +131,7 @@ stream_files() {
     while (( $# )); do
       status=0
       if [[ $kinds == d* ]] && stream_directory "$1"; then
-        run_directories 1 "--dir=$1::0" "$run_module" "${options[@]}" directory "$1" || status=$?
+        run_directories 1 "--dir=$1::0" "$run_module" "${options[@]}" directory "$1" </dev/null || status=$?
         if [[ $status == 3 ]]; then host[1]=$after; resume=1; fi
       elif [[ $kinds == f* && -f $1 && ! -L $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
         "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
@@ -146,7 +169,7 @@ stream_directories() {
     grants+=("--dir=$path::${#grants[@]}")
   done
   if type -P wasmtime >/dev/null && prepare_stream_tool "$mode"; then
-    if run_directories "$#" "${grants[@]}" "$run_module" "$flags" "$query" "$kind" "$@"; then
+    if run_directories "$#" "${grants[@]}" "$run_module" "$flags" "$query" "$kind" "$@" </dev/null; then
       exit 0
     else status=$?
     fi
@@ -172,7 +195,7 @@ format_files() (
   for path in "$@"; do
     [[ ( $path == *.dx || $path == *.[mM][dD] ) && -f $path && ! -L $path && -r $path ]] || exit 4
   done
-  read_stream_inputs 262144 "$@" && stream_work && prepare_stream_tool preview || exit 4
+  read_stream_inputs 262144 "" "$@" && stream_work && prepare_stream_tool preview || exit 4
   { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
     "${plain_compiler[@]}" "$run_module" stages "${files[@]}" >"$work/result" 2>"$work/report" || status=$?
   if [[ $status == 3 && -s $work/report ]]; then cat "$work/report" >&2; exit 1; fi

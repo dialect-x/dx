@@ -1,7 +1,35 @@
+(import repository)
 (import source-batch :as batch)
 (import std/array)
 (import std/option)
 (import std/result)
+(import std/text)
+
+(test "mixed inputs advance the preopen only for directories and keep earlier matches"
+  (let/* [
+    (seen (text/builder))
+    (labels (array/literal _ "a" "1" "root" "1" "b" "1" "root" "1" "a" "2"))]
+    (match (batch/split (byte-array/literal 49 50) labels)
+      ((Some items)
+        (and
+          (option/value-or (repository/batch "fdfdf" items
+            (lambda [file]
+              (do
+                (text/append seen (get file label))
+                (= (get file start) 0)))
+            (lambda [fd label _] (text/append seen (text/format fd label)))) false)
+          (text/= (text/of-builder seen) "a3rootb4roota")))
+      (_ false))))
+
+(test "invalid mixed inputs reject the whole list before any callback"
+  (match (batch/split (byte-array/literal 97 98) (array/literal _ "first" "1" "second" "2"))
+    ((Some items)
+      (array/all (array/literal _ "f" "ffx" "fx" "fd")
+        (lambda [kinds]
+          (option/is-none (repository/batch kinds items
+            (lambda [_] bool/T (trap))
+            (lambda [_ _ _] unit/T (trap)))))))
+    (_ false)))
 
 (test "source batches preserve empty and repeated paths in byte order"
   (let bytes (byte-array/literal 97 240 159 141 139)

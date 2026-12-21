@@ -2005,10 +2005,22 @@ function checkDirectoryListings() {
       '(f b)\n(f a)\n(f b)\n(f c)\n(f a)\n')
     assert.equal(invoke(['select', '--spans', '(atom a)', './' + first, third], auto), '(span "./tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', second, third], {...auto, status: 1}), '')
+    // Explicit files retain their spelling on either side of a directory grant.
+    const mixed = ['tree/b', './' + first, scope, third, 'tree/b']
+    const nested = '(f b)\n(f c)\n'
+    assert.equal(invoke(['select', '--forms', '(form f)', ...mixed], auto),
+      nested + '(f a)\n' + expected + '(f c)\n' + nested)
+    assert.equal(invoke(['select', '--spans', '(atom a)', ...mixed], auto),
+      '(span "./tree/a.dx" 4 5)\n(span "tree/a.dx" 4 5)\n')
+    assert.equal(invoke(['select', '(atom absent)', ...mixed], {...auto, status: 1}), '')
     const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
     assert.equal(invoke(['select', '--json', '(file)', scope], auto),
       names.map(path => JSON.stringify({path}) + '\n').join(''))
     if (process.platform === 'linux') {
+      // A long mixed batch still needs only the explicitly listed directories.
+      const repeated = [first, 'tree/b', second, third]
+      assert.equal(invoke(['select', '--forms', '(form f)', ...Array(4).fill(repeated).flat()], auto),
+        ('(f a)\n' + nested + nested).repeat(4))
       // Only selected files need to decode, including repeated names around malformed inputs.
       const files = [...names, first]
       assert.equal(invoke(['select', '--forms', '(inside (file "a.dx") (form f))', ...files], auto),
@@ -2096,6 +2108,9 @@ function checkDirectorySearch() {
       names.map(name => name + ':2:Straße\n').join(''))
     assert.equal(invoke(['search', 'absent'], {...auto, status: 1}), '')
     if (process.platform === 'linux') {
+      const ordered = [skill, 'lookup', names[0], 'lookup/a']
+      assert.equal(invoke([...query, ...Array(4).fill(ordered).flat()], auto),
+        (skill + '\n' + visible + names[0] + '\n' + nested).repeat(4))
       // Search each file independently even when a UTF-8 sequence straddles a batch boundary.
       write('lookup/start', Buffer.from([0xf0, 0x90]))
       write('lookup/end', Buffer.from([0x90, 0x80]))
@@ -2404,6 +2419,20 @@ function checkDirectoryResume() {
     assert.equal(actual.status, 2)
     assert.equal(actual.stdout, expected.stdout)
     assert.equal(actual.stderr, expected.stderr)
+    // The fallback index counts every argument, including a file between two directories.
+    // With no local match yet the cursor must retain the earlier result without replaying it.
+    const quoted = 'resume/a/quoted "\t\\\n.dx'
+    for (const paths of [['resume/a', quoted, 'resume', quoted], [quoted, 'resume/z', quoted]]) {
+      for (const args of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
+        const attempt = (...flags) => spawnSync(dx, [args[0], ...flags, ...args.slice(1), ...paths],
+          {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
+        const replay = attempt()
+        const control = attempt('--compiler', compiler)
+        assert.equal(replay.status, 2)
+        assert.equal(replay.stdout, control.stdout)
+        assert.equal(replay.stderr, control.stderr)
+      }
+    }
     // A cursor in the second root must skip the first even when its paths repeat.
     for (const [tool, ...options] of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
       const attempt = (...flags) => spawnSync(dx, [tool, ...flags, ...options, 'resume/a', 'resume', 'resume/a'],

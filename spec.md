@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run common [structural queries](.claude/skills/dx/references/commands/select.md) across a mixture of files and directories with the dX reader.
-Preserve argument order, repeated paths and exact fallback positions when a directory scan stops.
+Preserve [callback permissions](docs/spec/helper-positions.md) through a nullable reference in either arm of a standard result.
+Exercise both cases, independent bounds and returned callbacks.
 
 ## Bootstrap details
+
+On Linux [search and selection](docs/spec/launcher.md) can share one dX command across a mixed list of files and directories.
+The [reader](tools/repository.dx) keeps directory grants separate from file contents and resumes after the last published match.
 
 [Test modules](docs/spec/emission.md) keep their WASI provider's exported memory even when the only call is `cli/exit`.
 Filtering out the last call also removes that memory when it has no other users.

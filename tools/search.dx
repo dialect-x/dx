@@ -352,31 +352,34 @@
         (if (text/= label "-") (repository/resume progress)
           (match (read-path directory path (get p start))
             ((Err _) (repository/resume progress))
-            ((Ok end) (if (scan-input p list fold label end) (repository/published progress directory path) ()))))))))
+            ((Ok end) (if (scan-input p list fold label end) (repository/published progress path) ()))))))))
 
-(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (labels (array/T text/T)) (skills bool/T)] bool/T
-  (repository/directories labels (lambda [directory label progress]
+(fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (skills bool/T)]
+  (-> i32/T text/T repository/Progress unit/T)
+  (lambda [directory label progress]
     (let/* [
       (root (path/normalize label))
       (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
         (cli/read-directory-at directory path)))
       (entries (repository/files "." read))
       (all (if skills (iter/chain entries (repository/files ".claude/skills" read)) entries))]
-      (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step)))))))
+      (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step))))))
 
 ; Keep the original bytes for literal matches and restart each file at line one.
 ; Validate the complete batch before printing anything that a retry could repeat.
-(fn/private files [(p Pattern) (list bool/T) (fold bool/T) (args (array/T text/T))] bool/T
+(fn/private files [(p Pattern) (list bool/T) (fold bool/T) (kinds text/T) (args (array/T text/T))] bool/T
   (let/* [
     (files (source-batch/read args))
     (start (get p start))
-    (end (lambda [(file source-batch/File)] (+ start (- (get file end) (get file start)))))]
-    (if (array/all files (lambda [file] (reserve (end file))))
-      (array/fold files false (lambda [prior file]
-        (do
-          (copy (get file bytes) start (get file start) (get file end))
-          (or (scan-input p list fold (get file label) (end file)) prior))))
-      (do (cli/exit 4) false))))
+    (end (lambda [(file source-batch/File)] (+ start (- (get file end) (get file start)))))
+    (scan (lambda [(file source-batch/File)]
+      (do
+        (copy (get file bytes) start (get file start) (get file end))
+        (scan-input p list fold (get file label) (end file)))))]
+    (source-batch/require
+      (if (array/all files (lambda [file] (reserve (end file))))
+        (repository/batch kinds files scan (tree p list fold false))
+        (variant _ None)))))
 
 (fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [
@@ -397,8 +400,9 @@
               ((Io _) "Cannot read ")) label))
             (cli/exit 2)
             false)))
-      (if (text/= label "files") (files p list fold roots)
-        (tree p list fold roots (text/= label "skills")))))]
+      (match label
+        ((:or "directory" "skills") (repository/directories roots (tree p list fold (text/= label "skills"))))
+        (_ (files p list fold label roots)))))]
     (if found () (cli/exit 1))))
 
 ; Searches an input stream, a file batch or granted directories in argument order.

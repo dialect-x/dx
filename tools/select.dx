@@ -206,27 +206,25 @@
     ((Ok {:path :name})
       (let label (if (text/= root ".") path (path/join root path))
         (match (get request action)
-          ((Files) (do (list-file mode label) (repository/published progress directory path)))
+          ((Files) (do (list-file mode label) (repository/published progress path)))
           ((Replace _) :when project (read-only name))
           (_ :when (or project (source-name name))
             (match (cli/read-file-text-at directory path :follow false)
               ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
               ((Err _) (repository/resume progress))
               ((Ok source) (if (scan mode label source (get request action) groups)
-                (repository/published progress directory path) ()))))
+                (repository/published progress path) ()))))
           (_ ()))))))
 
-(fn/private walk [(mode text/T) (labels (array/T text/T)) (request selector/Request)] unit/T
-  (let/* [
-    (project (projected (option/value-or (get request file) "")))
-    (groups (selector/required-token-groups (get request action)))
-    (found (repository/directories labels (lambda [directory label progress]
+(fn/private walk [(mode text/T) (request selector/Request) (groups (array/T (array/T text/T)))]
+  (-> i32/T text/T repository/Progress unit/T)
+  (let project (projected (option/value-or (get request file) ""))
+    (lambda [directory label progress]
       (let/* [
         (root (path/normalize label))
         (steps (repository/files "." (lambda [path] (cli/read-directory-at directory path))))]
         (iter/for-each steps (lambda [step]
-          (visit mode root request groups project directory progress step)))))))]
-    (if found () (cli/exit 1))))
+          (visit mode root request groups project directory progress step)))))))
 
 ; Resolve the mode and basename before reading a source stream.
 (fn/private run [(mode text/T) (label text/T) (request selector/Request) (roots (array/T text/T))] unit/T
@@ -235,15 +233,16 @@
       (fail "--spans requires a read-only query over source forms"))
     ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
-    (_ :when (and (!= (array/length roots) 0) (bool/! (text/= label "files")))
-      (walk mode roots request))
     (_
       (let/* [
         (groups (selector/required-token-groups (get request action)))
-        (found (if (= (array/length roots) 0)
-          (select-file mode label request groups (variant _ None))
-          (array/fold (source-batch/read roots) false (lambda [prior file]
-            (or (select-file mode (get file label) request groups (variant _ Some file)) prior)))))]
+        (found (match label
+          (_ :when (= (array/length roots) 0) (select-file mode label request groups (variant _ None)))
+          ("directory" (repository/directories roots (walk mode request groups)))
+          (_ (source-batch/require
+            (repository/batch label (source-batch/read roots)
+              (lambda [file] (select-file mode (get file label) request groups (variant _ Some file)))
+              (walk mode request groups))))))]
         ; Distinguish a staged miss from a failed stream that the host can retry.
         (if found () (cli/exit (if (staged mode) 5 1)))))))
 
