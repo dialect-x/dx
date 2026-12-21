@@ -492,21 +492,63 @@
               (raise (arity-error ctx token name 0 count)))
             (named ctx token name args contract))))))))
 
+; Keep only the resolved constructor and its spelling.
+; Each use supplies fresh arguments and records its own source reference.
+(struct/private KnownHead [(owner text/T) (written text/T) (resolved text/T) (arity i32/T) (head Head)
+  (display-owner text/T) (display text/T)])
+
+; Retains a bounded set of resolved type names for one symbol table.
+(struct/opaque Heads [(slots (array/T (Nullable KnownHead)))])
+
+; Creates an empty type name table for newly collected declarations.
+(fn heads [] Heads (new Heads (array/new-default (Nullable KnownHead) 512)))
+
 (fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
   (contract (Nullable Contract))]
   (result/T Type Error)
   (let/* [
+    (index (get ctx index))
+    (owner (owner ctx))
+    (slots (get (symbol/type-heads index) slots))
+    ; Namespace length spreads common spellings across slots without hashing long paths.
+    (slot (i32/& (i32/^ (hash/of written) (* 31 (text/code-unit-length owner))) (- (array/length slots) 1)))
+    (_ (match (array/get slots slot)
+      ((non-null known)
+        :when (and (= (array/length args) (get known arity))
+          (text/= written (get known written))
+          (text/= owner (get known owner))
+          (or (= (map/size (get ctx variables)) 0)
+            (! (map/contains (get ctx variables) (get known resolved))))
+          (match (get known head)
+            ((Named item)
+              (and (text/= (get ctx display-owner) (get known display-owner))
+                (! (and (get item private) (get ctx public-interface)))))
+            (_ true)))
+        (do
+          (match (get known head)
+            ((Named item) (symbol/refer index (source ctx) token (get item source) (get item token)))
+            (_ ()))
+          (return (variant _ Ok (make (source ctx) token (get known display) (get known head) args)))))
+      (_ ())))
     (resolved (if (text/ends-with written "/T")
-      (symbol/scalar (get ctx index) (owner ctx) written)
+      (symbol/scalar index owner written)
       (ref/nullable written)))
     (name (match resolved ((non-null value) value) (null written)))
     (head (match resolved
       (null (try/result (named ctx token written args contract)))
       (_ (try/result (resolve ctx token name args contract)))))
     (display (match head
-      ((Named item) (symbol/spelling (get ctx index) (get ctx display-owner) item))
+      ((Named item) (symbol/spelling index (get ctx display-owner) item))
       (_ name)))]
-    (variant _ Ok (make (get (get ctx item) source) token display head args))))
+    (do
+      ; Aliases and nullable arguments require fresh validation even with the same arity.
+      (if (match head
+        ((Named _) true)
+        ((Builtin) (or (= (array/length args) 0) (text/= name "array/T") (text/= name "immutable-array/T")))
+        (_ false))
+        (array/set slots slot (ref/nullable
+          (new KnownHead owner written name (array/length args) head (get ctx display-owner) display))) ())
+      (variant _ Ok (make (source ctx) token display head args)))))
 
 ; Checks a written type without holes.
 ; Resolves names and arguments in the current scope.

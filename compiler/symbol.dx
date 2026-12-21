@@ -59,7 +59,7 @@
   (aliases (map/T ResolutionKey signature/Type)) (members (map/T ResolutionKey CheckedMembers))
   (callees (map/T (pair/T text/T text/T) declaration/Function))
   (results (map/T (pair/T text/T text/T) signature/Type))
-  (ordinary (map/T text/T text/T))
+  (ordinary (map/T text/T text/T)) (type-heads signature/Heads)
   (targets (map/T (pair/T text/T i32/T) (array/T Prediction)))])
 
 ; Identifies one closed expression within its namespace.
@@ -93,6 +93,9 @@
 ; Retrieves checked predictions for one invocation in the same checking pass.
 (fn predictions [(index T) (owner text/T) (form reader/Form)] (array/T Prediction)
   (option/value-or (map/get (get index targets) (pair/make owner (get form start))) (array/literal _)))
+
+; Shares type heads across passes over the same declarations and imports.
+(fn type-heads [(index T)] signature/Heads (get index type-heads))
 
 ; Shares declarations while isolating inferred results for one checking pass.
 ; All cursors must address one source and request the same kind of answer.
@@ -541,7 +544,8 @@
 (fn collect [(program source/Program) (resolve-item signature/Resolver)
   (previous (option/T T) :default (variant _ None))] (result/T T Error)
   (let index (new T (get program entry) (variant _ None) (variant _ None) (map/create) (map/create) resolve-item (array/literal reader/Form)
-    (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create) (map/create))
+    (variant _ None) (array/literal Cursor) (variant _ None) false (map/create) (map/create) (map/create) (map/create) (map/create)
+    (signature/heads) (map/create))
     (do
       (try/result (array/try-for-each (get program units) (lambda [unit]
         (let owner (get (get unit body) owner)

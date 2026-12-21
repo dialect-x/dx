@@ -69,6 +69,12 @@ Use the nullable result of `symbol/cursors-at` to skip rendering when no cursor 
 A recording starts with no cursors and a focused lookup has one cursor without a direct report counter.
 Exercise both paths with `./dx test --filter 'definition reports distinguish' compiler/symbol.test.dx`.
 Use `symbol/for-pass` for unrelated checks that need fresh inference state.
+
+Share resolved type constructors only within the symbol table that resolved their names.
+Check the current namespace, spelling, arity, shadowing and visibility before reuse.
+Build each occurrence with the current arguments and token and report its definition again.
+Use `./dx test --filter "repeated type names" compiler/signature.test.dx` for collisions, display names and replacement declarations.
+
 Only reuse fields or cases of declarations without type arguments after checking visibility.
 Keep the display namespace and storage mode in the key.
 A recording may share a closed declaration that produced only nonlocal definition reports within its own source span.

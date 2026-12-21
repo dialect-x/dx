@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated type name lookups while checking and compiling a program.
-Preserve shadowing, private names, type arguments and reference locations through edits.
+Avoid copying a whole document for every successive edit inside a new insertion.
+Check the first invalid range and preserve UTF-16 boundaries when a splice joins a surrogate pair or CRLF.
 
 ## Bootstrap details
 
-The Linux [launcher](docs/spec/launcher.md#loose-scripts) can rebuild an edited extensionless script directly after a prior run or plain Wasm build.
-A newly required host still checks grants and the launcher verifies command and module bytes separately.
+The [signature checker](compiler/signature.dx) reuses resolved type constructors within one symbol table.
+Each use retains its own arguments, source and definition report.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

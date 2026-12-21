@@ -7,14 +7,16 @@
 (import symbol)
 (import trait)
 (import std/array)
+(import std/option)
 (import std/result)
 (import std/text)
 
-(fn/private check [(input text/T)] (result/T declaration/Function signature/Error)
+(fn/private check [(input text/T) (previous (option/T symbol/T) :optional)]
+  (result/T declaration/Function signature/Error)
   (match (source/single (source/create "input.dx" input))
     ((Err _) (trap))
     ((Ok program)
-      (match (symbol/collect program trait/resolve-item)
+      (match (symbol/collect program trait/resolve-item previous)
         ((Err _) (trap))
         ((Ok index)
           (match (symbol/lookup index "" (variant _ Function) "f")
@@ -56,6 +58,78 @@
       (ref/same first last))
     (_ false)))
 
+(test "repeated type names retain every occurrence and survive a hash collision"
+  (let/* [
+    (file (source/create "input.dx" "(struct Aa []) (struct BB []) (fn f [(x Aa) (y Aa) (z BB)] Aa x)"))
+    (graph (match (source/single file) ((Ok tree) tree) (_ (trap))))
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) (symbol/recording table file)) (_ (trap))))
+    (item (match (symbol/lookup index "" (variant _ Function) "f") ((Ok target) target) (_ (trap))))]
+    (match (function/check index item)
+      ((Ok {parameters (:array {type first} {type next} {type other}) result last})
+        (and
+          (= (symbol/report-count index) 4)
+          (ref/same (get first head) (get next head))
+          (< (get (get first token) start) (get (get next token) start))
+          (! (signature/same first other))
+          (signature/same first last)))
+      (_ false))))
+
+(test "repeated type names cannot survive a changed declaration"
+  (match (check "(struct Aa []) (fn f [] Aa (trap))")
+    ((Ok {body-context ctx})
+      (match (check "(struct BB []) (fn f [] Aa (trap))" :previous (signature/index ctx))
+        ((Err {message "unknown type 'Aa'"}) true)
+        (_ false)))
+    (_ false)))
+
+(test "repeated type names still check visibility, shadowing and arity"
+  (match (check (text/format
+    "(struct/private Hidden []) (fn/private f [] Hidden (trap)) "
+    "(fn/private (id Hidden) [(x Hidden)] Hidden x) "
+    "(fn reveal [] Hidden (trap)) (fn/private extra [] (Hidden i32/T) (trap))"))
+    ((Ok {body-context ctx})
+      (let/* [
+        (index (signature/index ctx))
+        (read (lambda [name]
+          (match (symbol/lookup index "" (variant _ Function) name)
+            ((Ok item) (function/check index item))
+            (_ (trap)))))]
+        (and
+          (match (apply read "id")
+            ((Ok {variables (:array token) result {head (Substitution {head (Variable binder _)})}})
+              (ref/same token binder))
+            (_ false))
+          (match (apply read "reveal")
+            ((Err {message "private type in public signature: Hidden"}) true)
+            (_ false))
+          (match (apply read "extra")
+            ((Err {message "type 'Hidden' expects 0 type arguments, got 1"}) true)
+            (_ false)))))
+    (_ false)))
+
+(test "repeated type names use the declaring and display namespaces independently"
+  (match (check (text/format
+    "(namespace a/b :as l (struct Item []) (fn read [] Item (trap))) "
+    "(namespace c/d :as r (struct Item []) (fn read [] Item (trap))) (fn f [] unit/T ())"))
+    ((Ok {body-context ctx})
+      (let/* [
+        (index (signature/index ctx))
+        (read (lambda [name display]
+          (let item (match (symbol/lookup index "" (variant _ Function) name) ((Ok target) target) (_ (trap)))
+            (match (function/check-in index item display)
+              ((Ok sig) (get sig result))
+              (_ (trap))))))
+        (right (apply read "r/read" ""))
+        (left (apply read "l/read" ""))
+        (local (apply read "l/read" "a/b"))]
+        (and
+          (text/= (get left name) "l/Item")
+          (text/= (get local name) "Item")
+          (text/= (get right name) "r/Item")
+          (signature/same left local)
+          (! (signature/same left right)))))
+    (_ false)))
+
 (test "member arity errors use the display namespace and the declared head"
   (match (check (text/format
     "(namespace data/model :as m (struct (Pair A B) [(left A) (right B)])) "
@@ -84,6 +158,9 @@
   (and
     (match (check "(fn (f A) [(x (A bool/T))] unit/T ())")
       ((Err {token {value (Symbol "A")} message "type 'A' expects 0 type arguments, got 1"}) true)
+      (_ false))
+    (match (check "(fn f [(x (Nullable text/T))] (Nullable i32/T) (trap))")
+      ((Err {message "expected a GC reference, got i32/T"}) true)
       (_ false))
     (match (check "(fn f [(x (Nullable i32/T bool/T))] unit/T ())")
       ((Err {token {value (Symbol "Nullable")} message "type 'Nullable' expects 1 type argument, got 2"}) true)
