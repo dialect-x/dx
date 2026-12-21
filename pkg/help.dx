@@ -1,5 +1,5 @@
 ; @module
-; Shows documentation for one module sent by the launcher.
+; Shows documentation or the list of installed modules.
 
 (import catalog)
 (import std/array)
@@ -10,9 +10,15 @@
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-; Reads only the named module on stdin and includes any built-in examples from the bundle.
+; Lists module names or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "names" :rest modules)
+      (do
+        (array/sort modules)
+        (cli/println "Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n")
+        (array/for-each modules (lambda [name]
+          (if (text/ends-with name ".test") () (cli/println (text/format "std/" name)))))))
     ((:array format kind path symbol :rest examples)
       (let/* [
         (local (text/= kind "file"))

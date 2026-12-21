@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the [dX catalog](pkg/catalog.dx) for installed library searches and full listings.
-Read the current documentation in module order without granting write access or emitting partial output on fallback.
+Omit redundant branches and unreachable instructions after transfers that already exit a [match arm](compiler/emit.dx).
+Preserve fallthrough, multi-value joins, traps and source locations.
 
 ## Bootstrap details
+
+Installed [library listings](docs/spec/launcher.md) use [dX](pkg/help.dx) to sort current module names without directory grants.
+Library searches and structured listings of the entire library still use the host reader.
 
 Installed [module and file help](docs/spec/launcher.md) can run the [dX catalog](pkg/help.dx) without Node.
 The launcher sends one source on stdin without granting directory access.

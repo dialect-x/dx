@@ -35,7 +35,8 @@ After changing public declaration syntax, compare `dx help --sexp std` in a chec
 The launcher test compares the full output, including source signatures, documentation and built-ins.
 The installed [help command](../../../../../pkg/help.dx) uses the same catalog reader for a single module on stdin.
 The distributor expands the examples once so both installed readers can use them in declaration order.
-Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to check installed module and file help before Node joins the path.
+For the plain `std` index, sort names after stripping `.dx` and leave out test suites.
+Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to check installed listings, module and file help before Node joins the path.
 
 Write built-in help as [example modules](../../../../../tools/builtin) with one direct qualified call per public function.
 The reader derives each signature from the typed parameters, result and call.

@@ -44,6 +44,17 @@ module_help() {
   local -a examples=()
   shopt -u nocasematch
   if [[ $1 == --sexp ]]; then format=sexp; shift; fi
+  if [[ $# == 1 && $1 == std && $format == plain && $- != *f* ]]; then
+    local GLOBIGNORE=
+    shopt -u failglob nocaseglob
+    shopt -s dotglob nullglob
+    local -a files=("$repo"/std/*.dx)
+    [[ -n ${files[0]-} && ${#files[@]} -le 512 ]] || return 0
+    files=("${files[@]##*/}")
+    stream_arguments "${files[@]}" || return 0
+    # Sort after dropping the suffix so byte precedes byte-array.
+    exec "${plain_compiler[@]}" "$repo/lib/help.wasm" names "${files[@]%.dx}" </dev/null
+  fi
   case ${1-} in
     --file)
       [[ ( $# == 2 || ( $# == 3 && -n $3 ) ) && -n $2 ]] || return 0

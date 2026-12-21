@@ -1665,6 +1665,23 @@ function checkModuleHelp() {
   const file = 'array.dx'
   const input = '; 🦊 Keeps the value.\r\n(fn keep [] i32/T 42)\n'
   const options = {selected: join(work, 'missing.wasm'), input}
+  const library = join(checkout, 'std')
+  const names = readdirSync(library).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
+    .map(name => name.slice(0, -3))
+  const list = modules => 'Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n\n' +
+    modules.sort().map(name => 'std/' + name + '\n').join('')
+  const added = []
+  try {
+    for (const source of ['sample-entry.dx', 'sample.dx', 'sample.test.dx']) {
+      const path = join(library, source)
+      writeFileSync(path, '', {flag: 'wx'})
+      added.push(path)
+    }
+    assert.equal(invoke(['help', 'std'], options), list([...names, 'sample', 'sample-entry']))
+  } finally {
+    for (const path of added) rmSync(path)
+  }
+  assert.equal(invoke(['help', 'std'], options), list(names))
   write(file, input)
   try {
     assert.equal(invoke(['help', '--file', file, 'keep'], options), '(fn keep [] i32/T)\n\n🦊 Keeps the value.\n')
