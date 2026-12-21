@@ -262,6 +262,47 @@
     ((Ok sig) (text/= (function/render sig) "(-> (-> m/T T) (-> m/T T))"))
     (_ false)))
 
+(test "repeated unary aliases preserve each occurrence and every declaration reference"
+  (let/* [
+    (file (source/create "input.dx" (text/format
+      "(struct Fixed []) (struct (Pair X Y) [(left X) (right Y)]) "
+      "(type/alias (Box A) (Pair A Fixed)) (type/alias (Wrap A) (Box A)) "
+      "(fn f [] (Wrap (Wrap bool/T)) (trap))")))
+    (graph (match (source/single file) ((Ok tree) tree) (_ (trap))))
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) (symbol/recording table file)) (_ (trap))))
+    (item (match (symbol/lookup index "" (variant _ Function) "f") ((Ok target) target) (_ (trap))))
+    (result (match (get (get item form) value) ((Group _ (:array _ _ _ type _)) type) (_ (trap))))
+    (outer (match (signature/annotation (signature/context index item "") result) ((Ok type) type) (_ (trap))))
+    (inner (array/get (get outer args) 0))
+    (left (get (signature/underlying outer) args))
+    (right (get (signature/underlying inner) args))]
+    (and
+      (= (symbol/report-count index) 8)
+      (< (get (get outer token) start) (get (get inner token) start))
+      (match (get (array/get left 0) head) ((Substitution arg) (ref/same arg inner)) (_ false))
+      (text/= (get (signature/underlying (array/get right 0)) name) "bool/T")
+      (signature/same (array/get left 1) (array/get right 1))
+      (! (ref/same (array/get left 1) (array/get right 1))))))
+
+(test "repeated unary aliases resolve fixed names where defined and arguments where written"
+  (match (check (text/format
+    "(namespace p/q :as m (struct T []) (type/alias (F A) (FnRef T A))) "
+    "(fn (f T) [(x (array/T (m/F (m/F T))))] unit/T ())"))
+    ((Ok sig) (text/= (function/render sig) "(-> (array/T (FnRef m/T (FnRef m/T T))) unit/T)"))
+    (_ false)))
+
+(test "repeated unary aliases recheck nullable and exact targets and reject cycles"
+  (and
+    (match (check "(struct Item []) (type/alias (F A) (Nullable A)) (fn f [(x (array/T (F (F Item))))] unit/T ())")
+      ((Err {message "expected a GC reference, got (Nullable Item)"}) true)
+      (_ false))
+    (match (check "(struct Item []) (type/alias (F A) (:wasm/exact A)) (fn f [(x (array/T (F (F Item))))] unit/T ())")
+      ((Err {message ":wasm/exact type requires a non-null record, array or FnRef"}) true)
+      (_ false))
+    (match (check "(type/alias (F T) (F (F T))) (fn f [(x (array/T (F (F bool/T))))] unit/T ())")
+      ((Err {message "cyclic type alias: F -> F"}) true)
+      (_ false))))
+
 (test "private functions can use local private types"
   (match (check "(enum/private E (A)) (fn/private f [(e E)] E e)")
     ((Ok sig) (text/= (function/render sig) "(-> E E)"))

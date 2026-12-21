@@ -59,6 +59,11 @@ The printed arrow omits the bounds.
 It does not check the function body.
 Run `./dx check FILE` for full validation.
 
+For a repeated alias such as `(F (F T))`, [signature resolution](../../../../../compiler/signature.dx) can reuse the inner declaration and bind the outer argument afresh.
+Check both written references and the fixed names in the alias body when changing this path.
+Use `./dx test --filter 'repeated unary aliases' compiler/signature.test.dx` for declaration order, visibility, cycle errors and reference restrictions.
+Compare [partial annotations](../../../dx/references/types/partial.md) through the editor as well as a regular build.
+
 A single-result `import/fn` has a signature with positional parameters.
 Asking for its body is an error.
 Emitting a function that calls it includes the host import and adapts boolean and unit results.

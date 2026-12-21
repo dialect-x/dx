@@ -520,6 +520,38 @@
 ; Collects fresh type slots under the enclosing parameter name.
 (struct Holes [(parameter text/T) (slots (vector/T Type))])
 
+; Repeating a unary alias can reuse the inner application’s resolution.
+; Nullable and exact references check the substituted argument at each application.
+; Keep contracts and native signatures on the ordinary checking path.
+(fn/private repeatable [(type Type)] bool/T
+  (match type
+    ({permissions (non-null _)} false)
+    ({native-id (non-null _)} false)
+    ({head (Substitution _)} true)
+    ({head (Alias _ body) args (:array arg)} (and (repeatable arg) (repeatable body)))
+    ({head (Builtin) name (:or "Nullable" ":wasm/exact")} false)
+    ({head (:or (Builtin) (Named _)) :args} (array/all args repeatable))
+    (_ false)))
+
+; Rebuild the spelling and expansion with fresh occurrences in source order.
+; A nested application binds its own rewritten argument before rebuilding its body.
+(fn/private rebind [(index symbol/T) (type Type) (bound Type)] Type
+  (let/* [
+    (args (match (get type args)
+      ((:array) (array/literal Type))
+      ((:array arg) (array/literal Type (rebind index arg bound)))
+      ((:as _ items) (array/map items (lambda [arg] (rebind index arg bound))))))
+    (head (get type head))]
+    (do
+      (match head
+        ((:or (Alias item _) (Named item))
+          (symbol/refer index (get type source) (get type token) (get item source) (get item token)))
+        (_ ()))
+      (with type {:args head (match head
+        ((Alias item body) (variant _ Alias item (rebind index body (array/get args 0))))
+        ((Substitution _) (substitution bound))
+        (_ head))}))))
+
 ; Resolves a type expression with optional holes.
 ; Expands aliases and records permitted inference slots.
 ; @param contract Checks outer alias bodies at a callback boundary when supplied.
@@ -598,7 +630,19 @@
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
       (let args (try/result (array/try-init (- (array/length items) 1)
         (lambda [i] (type-form ctx (array/get items (+ i 1)) holes (ref/null Contract)))))
-        (make-type ctx token name args contract)))
+        (match args
+          ; In F (F T) both written names resolve in the same scope.
+          ((:array (:as {head (Alias item body) token inner name label args (:array _)} argument))
+            :when (and (ref/is-null contract) (text/= name label)
+              (match (get (array/get items 1) value)
+                ((Group 40 (:array first _)) (ref/same first inner))
+                (_ false))
+              (! (restricted-input (underlying argument))) (repeatable body))
+            (let index (get ctx index)
+              (do
+                (symbol/refer index (source ctx) token (get item source) (get item token))
+                (variant _ Ok (with argument {:token :args head (variant _ Alias item (rebind index body argument))})))))
+          (_ (make-type ctx token name args contract)))))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
 ; Locates a directly declared associated type in a trait.

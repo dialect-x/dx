@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated work when checking deeply nested [callback aliases](compiler/signature.dx).
-Keep parameter substitutions separate and preserve declaration links, diagnostics and the behavior of editor queries.
+Keep a [filtered test session](docs/spec/tests.md) in the current process when only unselected tests need WASI.
+Preserve full source validation, isolated guest streams and cache reuse across filters.
 
 ## Bootstrap details
+
+Repeated [unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) can share declaration lookup.
+Each application keeps its own argument, source position and declaration references.
 
 The [match emitter](docs/spec/control-emission.md) omits redundant branches after unconditional transfers.
 Arms that can finish normally still branch to the shared result.
