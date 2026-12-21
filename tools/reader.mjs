@@ -26,6 +26,7 @@ export function standaloneReader(compiler) {
   let hits, file
   const api = new WebAssembly.Instance(module, {
     reader: {
+      argument(args, index) { return load(args[index]) },
       contains(source, word) {
         return source.includes(decoded.getOrInsertComputed(word, decode))
       },
@@ -50,6 +51,12 @@ export function standaloneReader(compiler) {
   const {inputText: load, readText: decode} = transfer(api)
   function check(message) {
     if (api.units(message)) throw new Error(decode(message))
+  }
+  function request(plan) {
+    check(api['query-error'](plan))
+    const [name, groups, metadata, patch] = api['query-info'](plan)
+    const skipped = (text, roots = null) => !api['may-match'](groups, text, roots, plan)
+    return {plan, file: name === null ? undefined : decode(name), metadata, patch, skipped}
   }
   function edit(operation, label, source) {
     const result = operation(load(source), load(label))
@@ -89,11 +96,15 @@ export function standaloneReader(compiler) {
       return {roots, source: decode(api['document-source'](roots)) + '\n'}
     },
     compileRequest(source) {
-      const plan = api.query(load(source))
-      check(api['query-error'](plan))
-      const [name, groups, metadata, patch] = api['query-info'](plan)
-      const skipped = (text, roots = null) => !api['may-match'](groups, text, roots, plan)
-      return {plan, file: name === null ? undefined : decode(name), metadata, patch, skipped}
+      return request(api.query(load(source)))
+    },
+    command(args) {
+      const [plan, mode, first, workspace, write, check] = api.command(args, args.length)
+      return {request: request(plan), mode: decode(mode), paths: args.slice(first),
+        workspace: workspace < 0 ? undefined : args[workspace], write, check}
+    },
+    sessionPaths(paths) {
+      check(api['session-paths'](paths, paths.length))
     },
     validate(doc) {
       check(api.validate(doc))

@@ -77,8 +77,6 @@ export function* files(paths, file, metadata, after) {
   }
 }
 
-const usage = 'Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
-
 function viewKind(path) {
   if (path.endsWith('.json')) return 'JSON'
   if (path.endsWith('.csv')) return 'CSV'
@@ -163,23 +161,7 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
  * @param after Resumes a directory query after the given relative path components.
  */
 export function run(args, session, print, after) {
-  let json = false, forms = false, spans = false, revised = false, write = false, check = false, workspace
-  while (args[0]?.startsWith('--')) {
-    const flag = args.shift()
-    if (flag === '--json') json = true
-    else if (flag === '--forms') forms = true
-    else if (flag === '--spans') spans = true
-    else if (flag === '--source') revised = true
-    else if (flag === '--write') write = true
-    else if (flag === '--check') check = true
-    else if (flag === '--workspace' && !workspace && args[0] && !args[0].startsWith('--')) workspace = args.shift()
-    else throw new Error(usage)
-  }
-  const [query, ...paths] = args
-  if (!paths.length || ((write || check || revised) && paths.length !== 1) || (workspace && !check)) throw new Error(usage)
-  if (revised && (forms || spans || json || write)) throw new Error(usage)
-  if (spans && (forms || json || write)) throw new Error(usage)
-  if (forms && json) throw new Error('--forms requires a read-only query without --json')
+  const {request, mode, paths, workspace, write, check} = session.command(args)
   // A supplied callback receives one match at a time, including multiline forms.
   const batch = !print
   let output
@@ -192,23 +174,17 @@ export function run(args, session, print, after) {
     output = output === undefined ? text : output + '\n' + text
     if (output.length >= 32768) flush()
   }
-  print ??= revised ? writePreview : line
-  const emit = json ? hit => print(JSON.stringify(hit)) : print
-  const options = {json, forms, spans, batch, revised, write, check, workspace, after}
-  return execute(session, session.compileRequest(query), paths, options, emit, flush)
+  print ??= mode === 'source' ? writePreview : line
+  const emit = mode === 'details' ? hit => print(JSON.stringify(hit)) : print
+  return execute(session, request, paths, {mode, batch, write, check, workspace, after}, emit, flush)
 }
 
-function execute(session, request, paths, {json, forms, spans, batch, revised, write, check, workspace, cached, after}, emit, flush) {
+function execute(session, request, paths, {mode = 'details', batch, write, check, workspace, cached, after}, emit, flush) {
   const {patch, file, metadata, skipped} = request
-  const mode = revised ? 'source' : forms ? 'forms' : json || cached ? 'details' : 'preview'
-  if (spans && (metadata || patch)) throw new Error('--spans requires a read-only query over source forms')
-  if (forms && patch) throw new Error('--forms requires a read-only query')
-  if (check && !patch) throw new Error('--check requires a patch')
-  if (revised && !patch) throw new Error('--source requires a patch')
+  const revised = mode === 'source'
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
     throw new Error('Expected one regular file or -')
   }
-  if (write && !patch) throw new Error('--write requires a patch')
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   for (const path of files(paths, file, metadata, after)) {
@@ -220,7 +196,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
 
   function scan(path) {
     if (metadata) {
-      emit(forms ? JSON.stringify(path) : json || cached ? {path} : path)
+      emit(mode === 'forms' ? JSON.stringify(path) : mode === 'details' ? {path} : path)
       return 1
     }
     const adapted = viewKind(path)
@@ -228,10 +204,10 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
     const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), skipped)
     if (!input) return 0
     const {source} = input
-    if (spans) return session.spans(request, input, batch, emit)
+    if (mode === 'spans') return session.spans(request, input, batch, emit)
     const {count, nodes, updated, render} = session.matches(request, input, write || check || revised, mode, batch)
     if (!count) return 0
-    if (forms) {
+    if (mode === 'forms') {
       for (const [start, end] of nodes) emit(source.slice(start, end))
       return count
     }
@@ -255,7 +231,7 @@ function execute(session, request, paths, {json, forms, spans, batch, revised, w
 }
 
 async function serve(session, paths) {
-  if (!paths.length || paths.some(path => path === '-' || path.startsWith('--'))) throw new Error(usage)
+  session.sessionPaths(paths)
   const select = selectionSession(session, paths)
   for await (const query of protocolLines(process.stdin)) {
     let reply

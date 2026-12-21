@@ -44,7 +44,7 @@ try {
     const reader = toolModule(seed, resolve('compiler/span.dx'))
     const batches = []
     const api = new WebAssembly.Instance(reader, {reader: {
-      ranges(count) { batches.push(count) }, hit() {}, contains() { assert.fail() },
+      ranges(count) { batches.push(count) }, hit() {}, contains() { assert.fail() }, argument() { assert.fail() },
     }}).exports
     const input = api['text-buffer'](1)
     const name = api['text-buffer'](1)
@@ -96,8 +96,10 @@ try {
     assert.throws(() => compiler[method]('\udc00', 'x\ud800'),
       {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
   }
-  assert.throws(() => compiler.compileRequest('(replace (atom a) "x\udc00")'),
-    {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
+  const invalid = '(replace (atom a) "x\udc00")'
+  for (const read of [() => compiler.compileRequest(invalid), () => compiler.command(['--json', invalid, 'a.dx'])]) {
+    assert.throws(read, {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
+  }
   assert.throws(() => compiler.dataDocument('input.json', '"🙂\udfff"'),
     {name: 'Error', message: 'input.json: unpaired UTF-16 surrogate at offset 3'})
   assert.throws(() => compiler.dataDocument('\ud800', 'null'),

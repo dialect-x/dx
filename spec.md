@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move the remaining selector option checks into dX so host-assisted queries and directly streamed requests follow the same rules.
-Compare checked edits, saved sessions, diagnostics and installed startup cost.
+Let a returned helper combine effects from captured producer inputs and fresh callbacks supplied at invocation.
+Keep both scopes distinct when checking aliases, specialization and repeated calls.
 
 ## Bootstrap details
 
-[Typed parsers](.claude/skills/dx/references/commands/supplied-arguments.md#detect-explicit-inputs) can skip a group’s decoder until the caller supplies an argument.
-The [section reader](pkg/section.dx) distinguishes absent search filters from an explicit empty filter without looking up raw option names.
+The [live selector reader](docs/spec/selector.md) parses flags and checks query modes in dX before the host opens a file.
+The host retains path handling and streams text over the existing transfer page.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

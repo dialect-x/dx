@@ -1,6 +1,7 @@
 (import std/reader)
 (import std/formatter)
 (import std/array)
+(import std/iter)
 (import std/json)
 (import std/line-index)
 (import std/option)
@@ -29,20 +30,19 @@
 
 ; The formatter and selectors slice original text, including comments and quoted spellings.
 ; Check each complete field separately before any operation can retain it.
-(fn/private checked [(input transfer/TextInput) (label text/T) (project bool/T :default false)] (result/T text/T text/T)
-  (let source (transfer/seal-text input)
-    (match (utf16/scalar-count (ref/cast u16-array/T source))
-      ((Ok _) (variant _ Ok source))
-      ((Err at)
-        (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
-          (reader/diagnostic label source at "unpaired UTF-16 surrogate")))))))
+(fn/private checked [(source text/T) (label text/T) (project bool/T :default false)] (result/T text/T text/T)
+  (match (utf16/scalar-count (ref/cast u16-array/T source))
+    ((Ok _) (variant _ Ok source))
+    ((Err at)
+      (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
+        (reader/diagnostic label source at "unpaired UTF-16 surrogate"))))))
 
 (struct/private File [(label text/T) (source text/T)])
 
 (fn/private file [(data transfer/TextInput) (name transfer/TextInput) (project bool/T :default false)] (result/T File text/T)
   (let/* [
-    (label (try/result (checked name "<label>")))
-    (source (try/result (checked data label project)))]
+    (label (try/result (checked (transfer/seal-text name) "<label>")))
+    (source (try/result (checked (transfer/seal-text data) label project)))]
     (variant _ Ok (new File label source))))
 
 ; Each range occupies eight bytes of the shared 64 KiB page.
@@ -71,9 +71,100 @@
           (variant _ Ok (ref/nullable ""))))
       ((Err error) (raise (reader/format-error label source error))))))
 
+(struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
+  (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
+  (workspace i32/T :default -1)])
+
+; Holds a checked selector command with zero-based argument indices.
+; The workspace index is -1 when the command uses the default import roots.
+(struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (write bool/T) (check bool/T)])
+
+(fn/private usage [] text/T
+  "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...")
+
+(fn/private parse-query [(expression text/T)] (result/T selector/Request text/T)
+  (selector/try-parse-request (try/result (checked expression "<selector>"))))
+
+; Resolve flag conflicts before parsing the query and check its operation before opening any input.
+(fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T)] (result/T Command text/T)
+  (let/* [
+    ({:json :forms :spans :source :write :check :workspace} flags)
+    (_ (if (or
+      (and (or write check source) (! (= (- count first) 1)))
+      (and (>= workspace 0) (! check))
+      (and source (or forms spans json write))
+      (and spans (or forms json write))) (raise (usage)) ()))
+    (_ (if (and forms json) (raise "--forms requires a read-only query without --json") ()))
+    (mode (match flags
+      ({source true} "source")
+      ({forms true} "forms")
+      ({spans true} "spans")
+      ({json true} "details")
+      (_ "preview")))
+    (request (try/result (parse-query expression)))]
+    (match (get request action)
+      ((:or (Files) (Replace _)) :when spans (raise "--spans requires a read-only query over source forms"))
+      ((Replace _) :when forms (raise "--forms requires a read-only query"))
+      ((:or (Files) (Select _)) :when check (raise "--check requires a patch"))
+      ((:or (Files) (Select _)) :when source (raise "--source requires a patch"))
+      ((:or (Files) (Select _)) :when write (raise "--write requires a patch"))
+      (_ (variant _ Ok (new Command request mode first workspace write check))))))
+
+(type/alias/private Argument (-> i32/T text/T))
+
+(fn/private options [(count i32/T) (arg Argument) (i i32/T) (flags Flags)] (result/T Command text/T)
+  (let next (+ i 1)
+    (if (>= next count) (raise (usage))
+      (let value (apply arg i)
+        (match value
+          ("--forms" (options count arg next (with flags {forms true})))
+          ("--json" (options count arg next (with flags {json true})))
+          ("--spans" (options count arg next (with flags {spans true})))
+          ("--source" (options count arg next (with flags {source true})))
+          ("--write" (options count arg next (with flags {write true})))
+          ("--check" (options count arg next (with flags {check true})))
+          ("--workspace" :when (< (get flags workspace) 0)
+            (let path (apply arg next)
+              (if (or (text/= path "") (text/starts-with path "--")) (raise (usage))
+                (options count arg (+ next 1) (with flags {workspace next})))))
+          (_ :when (text/starts-with value "--") (raise (usage)))
+          (_ (prepare flags value next count)))))))
+
+; Parses only the option prefix and query, leaving path strings with the host.
+(fn try-command [(count i32/T) (arg (-> i32/T text/T))] (result/T Command text/T)
+  (options count arg 0 (new Flags {})))
+
+; Reads an argument on demand through the existing text transfer page.
+(import/fn argument "reader" "argument" [extern/T i32/T] transfer/TextInput)
+
+(type/alias/private Dispatch (pair/T (result/T selector/Request text/T)
+  (pair/T text/T (pair/T i32/T (pair/T i32/T (pair/T bool/T bool/T))))))
+
+(fn/private dispatch [(plan (result/T selector/Request text/T)) (mode text/T :default "")
+  (first i32/T :default 0) (workspace i32/T :default -1)
+  (write bool/T :default false) (check bool/T :default false)] Dispatch
+  (pair/make plan (pair/make mode (pair/make first (pair/make workspace (pair/make write check))))))
+
+(fn/private command [(args extern/T) (count i32/T)] Dispatch
+  (match (try-command count (lambda [i] (transfer/seal-text (argument args i))))
+    ((Ok {:request :mode :first :workspace :write :check})
+      (dispatch (variant _ Ok request) mode first workspace write check))
+    ((Err error) (dispatch (variant _ Err error)))))
+
+; Returns the request, output mode, first path, workspace index and edit flags.
+(export/values "command" command)
+
+; Validates the input paths for a resident selector before reading any requests.
+(fn session-paths [(args extern/T) (count i32/T)] text/T
+  (if (or (= count 0)
+    (iter/any (iter/range 0 count) (lambda [i]
+      (let path (transfer/seal-text (argument args i))
+        (or (text/= path "-") (text/starts-with path "--"))))))
+    (usage) ""))
+
 ; Compiles a listing, source selector or patch for reuse across files.
 (fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
-  (selector/try-parse-request (try/result (checked data "<selector>"))))
+  (parse-query (transfer/seal-text data)))
 
 ; An input checked for a missing token can enter the session cache without a syntax tree.
 (enum/private Tree (Single) (Checked) (Parsed selector/Document))

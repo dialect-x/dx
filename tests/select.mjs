@@ -574,8 +574,10 @@ function checkCache(limits) {
 }
 
 async function checkSession() {
-  for (const args of [[], ['-'], ['--write', '.']]) {
-    assert.equal(command('select', '--stdio', ...args).status, 2)
+  for (const args of [[], ['-'], ['--write', '.'], ['absent.dx', '--forms']]) {
+    const invalid = command('select', '--stdio', ...args)
+    assert.equal(invalid.status, 2)
+    assert.match(invalid.stderr, /^Usage: dx select /)
   }
   const child = spawn(dx, ['select', ...flags, '--stdio', '.'], {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(child, 'close')
@@ -736,6 +738,11 @@ try {
   compareSpans('(path 0)', '(path 6)', '(path 7)', '(path 10)', '(path 19)', '(child (form f) (path 6))',
     '(inside (form f) (path 6))', '(child (path 6) (atom x))', '(enclosing (form) (path 6))')
   assert.deepEqual(query('(path 6)').map(m => m.text), ['(f [🙂 x])', '[🙂 x]', '🙂'])
+  // A query argument can split a surrogate pair across transfer pages.
+  const longQuery = ';'.padEnd(32767, '.') + '🙂\n(atom x)'
+  const repeated = command('select', '--json', '--json', longQuery, path)
+  assert.equal(repeated.status, 0, repeated.stderr)
+  assert.deepEqual(JSON.parse(repeated.stdout), query('(atom x)')[0])
   const spanOutput = command('select', '--spans', '(path 6)', 'code.dx')
   assert.equal(spanOutput.status, 0, spanOutput.stderr)
   assert.equal(spanOutput.stdout, '(span "code.dx" 1 11)\n(span "code.dx" 4 10)\n(span "code.dx" 5 7)\n')

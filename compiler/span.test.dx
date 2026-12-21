@@ -1,0 +1,43 @@
+(import span)
+(import std/array)
+(import std/result)
+(import std/text)
+
+; The callback traps if the parser asks for a path after the query.
+(fn/private command [(prefix (array/T text/T)) (paths i32/T :default 1)] (result/T span/Command text/T)
+  (span/try-command (+ (array/length prefix) paths) (lambda [i] (array/get prefix i))))
+
+(test "selector options preserve path indices without loading file names"
+  (and
+    (match (command (array/literal _ "--forms" "--forms" "(atom x)") 3)
+      ((Ok {request {action (Select _)} mode "forms" first 3 workspace -1 write false check false}) true)
+      (_ false))
+    (match (command (array/literal _ "--write" "--workspace" "a λ" "--json" "--check" "(remove (atom x))"))
+      ((Ok {request {action (Replace _)} mode "details" first 6 workspace 2 write true check true}) true)
+      (_ false))))
+
+(test "selector flag errors take precedence over a malformed query"
+  (let usage (lambda [(args (array/T text/T)) (paths i32/T)]
+    (match (command args paths)
+      ((Err message) (text/starts-with message "Usage: dx select "))
+      (_ false)))
+    (and
+      (usage (array/literal _ "--check" "(") 2)
+      (usage (array/literal _ "--workspace" "app" "(") 1)
+      (usage (array/literal _ "--workspace" "a" "--check" "--workspace" "b" "(") 1)
+      (usage (array/literal _ "--spans" "--json" "--forms" "(") 1)
+      (match (command (array/literal _ "--forms" "--json" "("))
+        ((Err "--forms requires a read-only query without --json") true)
+        (_ false)))))
+
+(test "selector modes distinguish file listings and patches before opening inputs"
+  (and
+    (match (command (array/literal _ "--spans" "(file)"))
+      ((Err "--spans requires a read-only query over source forms") true)
+      (_ false))
+    (match (command (array/literal _ "--source" "--check" "(atom x)"))
+      ((Err "--check requires a patch") true)
+      (_ false))
+    (match (command (array/literal _ "--write" "(file)"))
+      ((Err "--write requires a patch") true)
+      (_ false))))

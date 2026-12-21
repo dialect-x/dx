@@ -49,6 +49,9 @@ The same command can [search directories](../../.claude/skills/dx/references/com
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](../../tools/select.mjs) after the last published file.
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
 The full command handles explicit compiler selection, lists containing stdin, larger inputs and explicit workspaces.
+Its [dX reader](../../compiler/span.dx) checks the flags before parsing the query and validates the operation before opening any source file.
+It reads the option prefix and query through the UTF-16 transfer page and returns the argument positions of the workspace and first path.
+The host keeps the file names and handles filesystem access.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
 
