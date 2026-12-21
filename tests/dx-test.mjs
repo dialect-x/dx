@@ -515,8 +515,9 @@ function changingImport(compiler, module) {
 }
 function checkSuites() {
   mkdirSync(join(cwd, 'nested'))
-  for (const dir of ['.local', 'node_modules', '_build']) {
-    mkdirSync(join(cwd, dir))
+  // Include a nested hidden suite even when the input tests run in another workspace.
+  for (const dir of ['.input/app', '.local', 'node_modules', '_build']) {
+    mkdirSync(join(cwd, dir), {recursive: true})
     write(dir + '/skip.test.dx', '(')
   }
   write('ordinary_test.dx', '(test "explicit only" true)')
@@ -1008,18 +1009,21 @@ async function checkBatches() {
   }
 }
 try {
-  if (workerData?.batches) await checkBatches()
+  if (workerData?.suites) checkSuites()
   else {
     assert.match(run(1).stderr, /No tests found/)
     assert.match(run(2, '--filter').stderr, /Usage: dx test/)
     checkInput()
-    await checkSession()
     if (bootstrapJobs() === 1) {
+      await checkSession()
       checkSuites()
       await checkBatches()
     } else {
-      // Start after the first compiler queries and keep batch files out of suite discovery.
-      await runWorkerCheck(import.meta.url, {batches: true}, checkSuites)
+      // Warm the engine before discovery and keep batch files out of its workspace.
+      await runWorkerCheck(import.meta.url, {suites: true}, async () => {
+        await checkSession()
+        await checkBatches()
+      })
     }
   }
 } finally {

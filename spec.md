@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten the command checks that exercise test discovery, saved suites and interactive test sessions.
-Keep the serial path and compare discovery order, failures and peak memory on the same host.
+Accept unused fallback callbacks on [returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers) that also capture a callback.
+Preserve setup effects and check every possible callee for reads of the omitted argument.
 
 ## Bootstrap details
 
-Linux checkout [source queries](.claude/skills/dx/references/commands.md) use one Node process when `sha256sum` is unavailable.
-Explicit compiler selection still reaches the ordinary dX query handler.
+The [command runner](.claude/skills/dx-compiler/references/tooling/commands.md) starts suite discovery after the input checks warm the compiler.
+Discovery runs beside the session and batch checks in an independent workspace when workers are available.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

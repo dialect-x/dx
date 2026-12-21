@@ -130,9 +130,12 @@ Run `node tests/bootstrap.mjs dx.wasm --candidate --native` with the optional sh
 The command runner and clean bootstrap default to at most 16 workers, bounded by available CPUs and one GiB of available memory per worker.
 Use `--timings` to report each group’s output and duration as soon as it finishes, followed by the total wall time.
 Group durations overlap in parallel runs.
+Check completion order to see which group delayed the finish, since durations exclude time spent waiting for a worker.
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
+The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on input tests before starting suite discovery alongside session and batch tests.
+Keep batch files outside the discovery workspace.
 When a worker fails, wait for its exit and the other check to finish before removing either copy.
 Use `node --test tests/bootstrap-worker.test.mjs` to check failure order and cleanup.
 Without `--timings`, results print in the order requested.
