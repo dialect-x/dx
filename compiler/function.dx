@@ -678,6 +678,8 @@
   (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result") (options bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (get site value)
+    ((Group 40 (:array {value (Symbol "Nullable")} _)) :when options
+      (checked-alias ctx site holes parameters))
     ((Group 40 (:array (:as {value (Symbol kind)} head) child))
       :when (and options (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
       (let inner (try/result (callback-payload ctx child holes parameters :options true))

@@ -1171,10 +1171,12 @@
       (option-leaf item))
     (_ type)))
 
-; Reads one result arm's callback bound through standard options or returns null when absent.
+; Reads a result arm's callback bound beneath standard options and a possible nullable reference.
 ; A nested result has its own case identities and cannot supply a single permission list.
 (fn payload-permissions [(type Type)] (Nullable Effects)
-  (get (option-leaf type) permissions))
+  (match (option-leaf type)
+    ({head (Builtin) name "Nullable" args (:array item)} (get item permissions))
+    ((:as _ leaf) (get leaf permissions))))
 
 ; Returns a representative bound for a checked boundary or null when unbounded.
 ; For two fixed result callbacks, check the permissions on each payload separately.

@@ -36,6 +36,32 @@ The positional spelling for the fallback is `(row 1)`.
 A fixed callback in `Ok` or `Err` cannot supply a row.
 If it permits a host import, a helper that invokes it must allow that import even on a call that supplies the opposite case.
 
+## A nullable result payload
+
+Use a nullable callback inside a standard result when a cache lookup can succeed without finding an entry.
+Here `Ok null` delegates to the fallback while `Err` propagates the failure.
+The parameter type supplies the expected result type for each `(variant _ ...)` and checks the cached callback even if it is never invoked.
+
+```dx
+(import std/result)
+
+(type/alias Lookup (result/T (Nullable (-> i32/T :effects [])) text/T))
+
+(fn/private value [(entry Lookup) (fetch (-> i32/T :effects [(row E)]))] (result/T i32/T text/T)
+  :effects [(row E)]
+  (match entry
+    ((Ok (non-null hit)) (variant _ Ok (hit)))
+    ((Ok null) (variant _ Ok (fetch)))
+    ((Err reason) (variant _ Err reason))))
+
+(test "only a successful cache miss invokes the fallback"
+  (let unexpected (lambda [] i32/T (trap))
+    (and
+      (match (value (variant _ Ok (ref/nullable (lambda [] 42))) unexpected) ((Ok 42) true) (_ false))
+      (match (value (variant _ Ok (ref/null _)) (lambda [] 7)) ((Ok 7) true) (_ false))
+      (match (value (variant _ Err "offline") unexpected) ((Err "offline") true) (_ false)))))
+```
+
 ## A nullable reference beside a named row
 
 When the only distinction is a hit or a miss, a nullable function reference can represent the cached value.

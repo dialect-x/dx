@@ -22,6 +22,8 @@ At the call site, a present null can select a different fallback from an absent 
 The [fixed input](../../.claude/skills/dx/references/language/fixed-inputs.md#a-fixed-result-beside-a-named-row) can also be a standard result with fixed callbacks in one or both cases.
 For a single fixed callback the other case must contain supported data.
 Consecutive standard options can wrap the result or its fixed callbacks.
+A [nullable callback in a result](../../.claude/skills/dx/references/language/fixed-inputs.md#a-nullable-result-payload) can distinguish a successful lookup that found no callback from a failed lookup.
+A null has no target, while a present callback must satisfy the permission on its own case.
 An alias preserves each payload's own bound.
 Check each reachable callback against the permission on its case and include its imports in the helper’s proof when the helper can invoke it.
 An absent callback cannot weaken the contract that the helper must satisfy for other calls.

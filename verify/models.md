@@ -58,7 +58,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Forwarding through relays](forwarding.md#forwarding-through-relays) | `relayRows`, `forwardRows`, `mixedForwardRows` |
 | [Aliases and mixed rows](forwarding.md#aliases-and-mixed-rows) | `aliasRows`, `mixedRows` |
 | [Direct, optional and result helpers](helper-rows.md#direct-optional-and-result-helpers) | `directHelperRows`, `optionalHelperRows`, `resultHelperRows` |
-| [Fixed bounds and case dependencies](helper-rows.md#fixed-bounds-and-case-dependencies) | `fixedHelperRows`, `mixedHelperRows`, `caseHelperRows` |
+| [Fixed bounds and case dependencies](helper-rows.md#fixed-bounds-and-case-dependencies) | `fixedHelperRows`, `nullableResultHelpers`, `mixedHelperRows`, `caseHelperRows` |
 | [Recursive arrays and nullable data](helper-rows.md#recursive-arrays-and-nullable-data) | `recursiveArrayRows`, `declaredArrayRows`, `nullableDataRows` |
 | [Aggregates and array transforms](helper-rows.md#aggregates-and-array-transforms) | `aggregateRows`, `arrayRows` |
 | [Numeric and packed transforms](helper-rows.md#numeric-and-packed-transforms) | `numericRows`, `packedRows` |

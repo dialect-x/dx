@@ -289,6 +289,8 @@
       (register "result-delegation" "fixed-helper-rows" 1152 rows
         (change "(new Callback slot (permitted-value ctx type fixed (list/empty)))"
           "(new Callback slot (variant _ Direct (single (variant _ Closure))))"))
+      (register "result-delegation" "nullable-result-helpers" 384 rows
+        (change "(permitted-targets grant)" "(variant _ Direct (single (variant _ Closure)))"))
       (register "row" "mixed-helper-rows" 768 rows skip-result-input)
       (register "row" "case-helper-rows" 768 rows skip-result-input)
       (register "callback-helper" "result-helper-rows" 768 rows

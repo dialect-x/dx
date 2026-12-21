@@ -75,9 +75,10 @@
     (1 "(return (make f g flag))")
     (_ (wrap depth "variant _ Some" (wrap depth "try/option" "(make f g flag)")))))
 
-(fn/private arm [(depth i32/T) (tag text/T) (name text/T) (invoke bool/T)] text/T
-  (text/format "(" (wrap depth "Some" (text/format "(" tag " " name ")"))
-    (if invoke (text/format " (apply " name "))") " 0)")))
+(fn/private arm [(depth i32/T) (tag text/T) (name text/T) (invoke bool/T) (nullable bool/T :default false)] text/T
+  (let pattern (if nullable (text/format "(non-null " name ")") name)
+    (text/format "(" (wrap depth "Some" (text/format "(" tag " " pattern ")"))
+      (if invoke (text/format " (apply " name "))") " 0)"))))
 
 ; Each producer is called through pass and directly, with two grants per case and one discarded result.
 (fn/private independent [(depth i32/T) (index i32/T)] Case
@@ -307,7 +308,7 @@
 
 ; A fixed tick can be missing on the helper or the root, while a local callback needs neither grant.
 ; A result or nullable input contributes no fixed call on the first use and a tick on the second.
-(fn/private fixed-helper [(index i32/T) (tag text/T)] Case
+(fn/private fixed-helper [(index i32/T) (tag text/T) (nullable bool/T :default false)] Case
   (let/* [
     (conditional (! (text/= tag "")))
     (width (if conditional 8 24))
@@ -325,12 +326,13 @@
     (grant (if tick "tick" ""))
     (slot (if swap "(row 1)" "(row 0)"))
     (pair (lambda [(a text/T) (b text/T)] (if swap (text/format b " " a) (text/format a " " b))))
-    (payload (lambda [(callback text/T)]
-      (wrap depth "option/T" (match tag
-        ("Ok" (text/format "(result/T " callback " i32/T)"))
-        ("Err" (text/format "(result/T i32/T " callback ")"))
-        ("non-null" (text/format "(Nullable " callback ")"))
-        (_ callback)))))
+    (payload (lambda [(type text/T)]
+      (let callback (if nullable (text/format "(Nullable " type ")") type)
+        (wrap depth "option/T" (match tag
+          ("Ok" (text/format "(result/T " callback " i32/T)"))
+          ("Err" (text/format "(result/T i32/T " callback ")"))
+          ("non-null" (text/format "(Nullable " callback ")"))
+          (_ callback))))))
     (closed (payload (arrow fixed grant :explicit true)))
     (helper (lambda [(bind bool/T) (allowed text/T) (input text/T)]
       (text/format "(-> " (pair (arrow open (if bind "(row E)" "")) input)
@@ -341,11 +343,13 @@
     (target (reference fixed (if tick "tick" "local")))
     (arg (match tag
       ("" target)
-      ("non-null" (text/format "(if flag (ref/nullable " target ") (ref/null _))"))
+      (_ :when (or nullable (text/= tag "non-null"))
+        (let value (text/format "(if flag (ref/nullable " target ") (ref/null _))")
+          (if nullable (text/format "(variant _ " tag " " value ")") value)))
       (_ (text/format "(if flag (variant _ " tag " " target ") (variant _ "
         (if (text/= tag "Ok") "Err" "Ok") " 4))"))))
     (args (pair "f" (wrap depth "variant _ Some" arg)))
-    (call (if conditional (text/format "(match b " (arm depth tag "g" true) " (_ 0))")
+    (call (if conditional (text/format "(match b " (arm depth tag "g" true :nullable nullable) " (_ 0))")
       (if (= depth 0) "(apply b)" (text/format "(match b (" (wrap depth "Some" "g") " (apply g)) (_ 0))"))))
     (render (lambda [(k text/T) (limit text/T)]
       (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(import/fn tick \"env\" \"tick\" [] i32/T)"
@@ -383,3 +387,8 @@
     (array/init 1152 (lambda [i]
       (if (< i 576) (fixed-helper i "")
         (fixed-helper (i32/% i 192) (array/get tags (i32// (- i 576) 192))))))))
+
+; Compares null and present callbacks within a single result arm across both helper spellings.
+(fn nullable-result-helpers [] (array/T Case)
+  (array/init 384 (lambda [i]
+    (fixed-helper (i32/% i 192) (if (< i 192) "Ok" "Err") :nullable true))))

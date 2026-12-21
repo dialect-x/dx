@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve [callback permissions](docs/spec/helper-positions.md) through a nullable reference in either arm of a standard result.
-Exercise both cases, independent bounds and returned callbacks.
+Show a single installed module or source file with `dx help` using the [dX catalog](pkg/catalog.dx).
+Keep the examples and diagnostics identical, preserve offline checkout help and avoid granting access to source directories.
 
 ## Bootstrap details
+
+A [nullable callback inside a result](.claude/skills/dx/references/language/fixed-inputs.md#a-nullable-result-payload) keeps the permissions of its own arm.
+The [verifier](verify/helper-rows.md#fixed-bounds-and-case-dependencies) exercises both cases with closures and native references.
 
 On Linux [search and selection](docs/spec/launcher.md) can share one dX command across a mixed list of files and directories.
 The [reader](tools/repository.dx) keeps directory grants separate from file contents and resumes after the last published match.

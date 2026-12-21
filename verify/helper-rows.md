@@ -37,6 +37,13 @@ In 240 programs the fixed permission is missing on the helper argument itself.
 The diagnostic names `k` and the delegated input position even if the surrounding root has no explicit bound.
 Treating the fixed input as host-independent must let a helper execute an unauthorized import.
 
+Run `node verify/effect.mjs --model nullableResultHelpers --mutate` for 384 programs and 768 executions.
+Each pair of named and positional contracts places a nullable callback inside the same arm of a standard result.
+The first call passes a null reference and the second passes a callback that invokes `tick`.
+Vary the arm, both callback types, argument order and zero to two surrounding options.
+The mutation keeps the result arm but drops the callback's host permission.
+Its witness must execute a forbidden call through the present value.
+
 Run `node verify/effect.mjs --model mixedHelperRows --mutate` for 768 programs and 1,536 executions.
 Pass the mixed result directly and beneath one or two standard options.
 Compare the inferred types and emitted Wasm of equivalent named and positional helper contracts.

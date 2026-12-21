@@ -8475,6 +8475,9 @@
       (! (accepts "(r/T Hook (FnRef i32/T))"))
       (! (accepts "(r/T (-> i32/T) Hook)"))
       (accepts "(r/T Hook Hook)")
+      (accepts "(r/T (Nullable Hook) i32/T)")
+      (! (accepts "(r/T (Nullable Hook) (Nullable (-> i32/T)))"))
+      (! (accepts "(r/T (Nullable (o/T Hook)) i32/T)"))
       (! (accepts "(Box Hook i32/T)")))))
 
 (test "fixed result permissions survive helper aliases and reject unknown callbacks"
@@ -10444,6 +10447,51 @@
       (reject (text/replace code "FnRef i32/T" "FnRef i32/T :effects []") dep "a function requiring a bounded callback")
       (reject skip (text/format "(import/fn other \"env\" \"tick\" [] i32/T) "
         (text/replace dep "ref/func tick" "ref/func other")) "use -> other -> env.tick"))))
+
+(test "a nullable result callback keeps its contract beside an independent row"
+  (let/* [
+    (dep (text/format
+      "(import std/result :as r) (import std/option :as o) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Pure (Nullable (FnRef i32/T :effects []))) "
+      "(type/alias Choice (r/T (Nullable (-> i32/T :effects [tick])) (o/T Pure))) "
+      "(type/alias H (-> Choice (-> i32/T :effects [(row E)]) i32/T :effects [tick (row E)])) "
+      "(fn local [] i32/T 42) (fn use [(k H) (f (-> i32/T))] i32/T :effects [tick (call f)] "
+      "(k (variant _ Ok (ref/nullable tick)) f))"))
+    (code (text/format
+      "(import std/result :as r) (import std/option :as o) (import dep :as p) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn both [(x (r/T (Nullable (-> i32/T)) (o/T (Nullable (FnRef i32/T))))) (f (-> i32/T))] i32/T "
+      "(+ (match x ((Ok (non-null g)) (g)) ((Err (Some (non-null h))) (apply h)) (_ 0)) (f))) "
+      "(fn root [] i32/T :effects [p/tick read] (p/use both read))"))
+    (empty (text/replace dep "(ref/nullable tick)" "(ref/null _)"))
+    (other (text/replace dep "Ok (ref/nullable tick)" "Err (variant _ Some (ref/func local))"))
+    (reject (lambda [source library reason]
+      (match (check source library) ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check code empty))
+      (result/is-ok (check code other))
+      (reject code (text/replace other "ref/func local" "ref/func tick") "callback argument 'k' must be host-independent")
+      (reject code (text/replace empty "tick (row E)" "(row E)") "root -> both -> p/tick -> env.tick")
+      (reject code (text/replace dep "tick (row E)" "tick (row 0)") "a fixed callback cannot supply a callback row")
+      (reject (text/replace code "[p/tick read]" "[p/tick]") dep "root -> p/use -> both -> read -> env.read"))))
+
+(test "a returned nullable result callback distinguishes setup from invocation"
+  (let/* [
+    (code (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn make [(f (-> i32/T))] (o/T (r/T i32/T (o/T (Nullable (-> i32/T :effects [(call f)]))))) "
+      ":effects [] (variant _ Some (variant _ Err (variant _ Some (ref/nullable f))))) "
+      "(fn run [] i32/T :effects [read] (match (make read) ((Some (Err (Some (non-null g)))) (g)) (_ 0)))"))
+    (bad (lambda [from to reason]
+      (match (check (text/replace code from to) "") ((Err {message message}) (text/contains message reason)) (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (result/is-ok (check (text/replace code "(ref/nullable f)" "(ref/null _)") ""))
+      (bad "[read]" "[]" "run -> read -> env.read")
+      (bad "(ref/nullable f)" "(ref/nullable tick)" "returned callback exceeds its permitted effects")
+      (bad "(ref/nullable f)" "(do (tick) (ref/nullable f))" "cannot verify :effects []: make -> tick -> env.tick")
+      (bad "(ref/nullable f)" "(ref/nullable (array/get (array/literal (-> i32/T) read) 0))" "make -> indirect call"))))
 
 (test "an imported result keeps both fixed callback bounds beside a named row"
   (let/* [

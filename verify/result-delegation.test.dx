@@ -286,6 +286,8 @@
         ((:array {input 0 calls 0 ticks 0 result 42} {input 1 calls 1 ticks 1 result 60})
           (and conditional tick
             (bool/= nullable (and (text/contains both "(non-null g)") (text/contains use "(ref/null _)")))
+            (bool/= (text/contains both "(Ok (non-null g))") (text/contains use "(variant _ Ok (if flag"))
+            (bool/= (text/contains both "(Err (non-null g))") (text/contains use "(variant _ Err (if flag"))
             (bool/= (text/contains both "(Ok g)") (text/contains use "(variant _ Err 4)"))
             (bool/= (text/contains both "(Err g)") (text/contains use "(variant _ Ok 4)"))))
         (_ false))
@@ -301,6 +303,24 @@
         ((:array) (! denied))
         (_ false)))))
 
+(fn/private fixed-pairs [(cases (array/T model/Case))] bool/T
+  (and
+    (array/all cases fixed)
+    (iter/all (iter/range 0 (i32// (array/length cases) 2)) (lambda [i]
+      (let/* [
+        (named (array/get cases (* 2 i)))
+        (positional (array/get cases (+ (* 2 i) 1)))]
+        (and
+          (! (get named sameAsPrevious))
+          (get positional sameAsPrevious)
+          (text/contains (get named text) "(row E)")
+          (! (text/contains (get positional text) "(row E)"))
+          (match (get named queries)
+            ((:array (:array "6 13" type)) (match (get positional queries)
+              ((:array (:array "6 13" other)) (text/= type other))
+              (_ false)))
+            (_ false))))))))
+
 (test "the fixed callback can fail on the helper before either root permission is checked"
   (let/* [
     (cases (model/fixed-helper-rows))
@@ -312,18 +332,14 @@
       (= (count "(Err g)") 192)
       (= (count "(non-null g)") 192)
       (= (count "(type/alias Task ") 288)
-      (array/all cases fixed)
-      (iter/all (iter/range 0 (i32// (array/length cases) 2)) (lambda [i]
-        (let/* [
-          (named (array/get cases (* 2 i)))
-          (positional (array/get cases (+ (* 2 i) 1)))]
-          (and
-            (! (get named sameAsPrevious))
-            (get positional sameAsPrevious)
-            (text/contains (get named text) "(row E)")
-            (! (text/contains (get positional text) "(row E)"))
-            (match (get named queries)
-              ((:array (:array "6 13" type)) (match (get positional queries)
-                ((:array (:array "6 13" other)) (text/= type other))
-                (_ false)))
-              (_ false)))))))))
+      (fixed-pairs cases))))
+
+(test "a nullable callback in either result arm needs its own helper permission"
+  (let cases (model/nullable-result-helpers)
+    (and
+      (distinct cases 384 288)
+      (fixed-pairs cases)
+      (array/all (array/literal _ "(Ok (non-null g))" "(Err (non-null g))" "(type/alias Task ")
+        (lambda [pattern]
+          (= (array/length (array/filter cases (lambda [item]
+            (text/contains (get item text) pattern)))) 192))))))
