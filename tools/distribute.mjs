@@ -1,4 +1,5 @@
 import {builtins} from './builtin-help.mjs'
+import {buildSiblings} from './build-siblings.mjs'
 import {compileStandalone} from './standalone.mjs'
 import {constants, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {basename, join} from 'node:path'
@@ -51,14 +52,7 @@ try {
       writeFileSync(join(destination, 'tools/operation', name + '-' + index + '.dx'), source, {flag: 'wx'})
     }
   }
-  const preview = compileStandalone(compiler, join(root, 'tools/preview.dx'), 'build')
-  writeFileSync(join(destination, 'lib/preview.wasm'), preview, {flag: 'wx'})
-  const select = compileStandalone(compiler, join(root, 'tools/select.dx'), 'build')
-  writeFileSync(join(destination, 'lib/select.wasm'), select, {flag: 'wx'})
-  const search = compileStandalone(compiler, join(root, 'tools/search.dx'), 'build')
-  writeFileSync(join(destination, 'lib/search.wasm'), search, {flag: 'wx'})
-  const trace = compileStandalone(compiler, join(root, 'tools/trace.dx'), 'build')
-  writeFileSync(join(destination, 'lib/trace.wasm'), trace, {flag: 'wx'})
+  buildSiblings(compiler, join(root, 'tools'), 'build', ['preview', 'select', 'search', 'trace'], join(destination, 'lib'))
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})
   throw error

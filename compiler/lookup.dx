@@ -1039,6 +1039,8 @@
 
 (fn/private run [(input Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (let entry (match query
+    ; Raw binary frames cannot share stdout with compile-time evaluation requests.
+    ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
     ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))
       (with input {host (compile-host/open false)}))
     ((Session) :when (= (array/length names) 0) (with input {host (compile-host/open true)}))
@@ -1126,8 +1128,8 @@
       (match (get entry entry)
         ((Some first) (stream-modules entry first))
         ((None) (do (cli/eprintln "module-inputs --stream requires --entry") (cli/exit 1)))))
-    ((:or (Tests) (TestList) (ModuleInputs)) :when (and (match names ((:array "--batch" _ :rest) true) (_ false))
-      (or (! (get entry block)) (match query ((ModuleInputs) false) (_ true)))
+    ((:or (Tests) (TestList) (Build) (Plain) (ModuleInputs)) :when (and (session-request/is-batch names)
+      (or (! (get entry block)) (match query ((:or (Tests) (TestList)) true) (_ false)))
       (match (get entry entry) ((Some _) true) (_ false))
       (match owner ((None) true) (_ false)))
       (match (test-blocks entry (array/length names))

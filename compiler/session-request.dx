@@ -114,6 +114,10 @@
       (variant _ Ok file)
       (raise "expected entry FILE for a sibling .dx module"))))
 
+; Detects a framed request with at least one path after the initial entry.
+(fn is-batch [(names (array/T text/T))] bool/T
+  (match names ((:array "--batch" _ :rest) true) (_ false)))
+
 ; Selects an exact entry name declared when a batch session started.
 ; Other lines still go through the ordinary request validator.
 (fn batch-entry [(files (array/T text/T)) (line text/T)] (option/T text/T)

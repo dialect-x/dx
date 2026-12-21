@@ -95,45 +95,28 @@ EXPECTED
       *) exit "$status" ;;
     esac ;;
 esac
-compile_fixture_module() {
-  local name=$1 source=$2
-  printf '%s' "$source" > "$work/$name.dx"
-  wasmtime run -W gc=y,function-references=y,tail-call=y \
-    --dir "$work::." --dir "$PWD/std::std" "$compiler" --std-preopen --entry "$name.dx" module > "$work/$name.wasm"
-  wasm-tools validate --features all "$work/$name.wasm"
+# Stage the sibling sources for one framed compiler request.
+fixtures=()
+fixture_source() {
+  printf '%s' "$2" > "$work/$1.dx"
+  fixtures+=("$1")
 }
 
 # A library may expose only data and may reserve its full public interface explicitly.
-compile_fixture_module data-only '
+fixture_source data-only '
 (memory heap 1)
 (global value i32/T 42)
 (export "heap" (memory heap))
 (export "answer" (global value))'
-compile_fixture_module explicit '
+fixture_source explicit '
 (module/exports explicit)
 (fn hidden [] i32/T 17)
 (fn/private answer [] i32/T 42)
 (export "one" answer)
 (export "two" answer)'
-node - "$work" <<'JS'
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-function load(name) {
-  const bytes = fs.readFileSync(process.argv[2] + '/' + name + '.wasm')
-  return new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-}
-const data = load('data-only')
-assert.deepEqual(Object.keys(data).sort(), ['answer', 'heap'])
-assert.equal(data.answer.value, 42)
-assert.equal(data.heap.buffer.byteLength, 65536)
-const api = load('explicit')
-assert.deepEqual(Object.keys(api).sort(), ['one', 'two'])
-assert.equal(api.one, api.two)
-assert.equal(api.one(), 42)
-JS
 
 # Wasmtime executes stack switching, which the Node suite cannot instantiate.
-compile_fixture_module cont '
+fixture_source cont '
 (fn/private identity [(x i32/T)] i32/T x)
 (struct Trace [(mut value i32/T)])
 (fn/private mark [(trace Trace) (digit i32/T)] i32/T
@@ -167,8 +150,7 @@ compile_fixture_module cont '
 (fn twice [] i32/T
   (let k (cont/new (ref/func identity))
     (do (cont/resume k 1) (cont/resume k 2))))'
-resume=(wasmtime run -W stack-switching=y --invoke)
-compile_fixture_module void '
+fixture_source void '
 (global (mut count) i32/T 0)
 (fn/private work [(x i32/T)] unit/T (global/set count x))
 (global worker (FnRef i32/T []) (ref/values work))
@@ -183,20 +165,7 @@ compile_fixture_module void '
 (fn handler [] i32/T
   (do (cont/resume (cont/new (ref/values wait))
     (:on pause [rest] (cont/resume rest))) (global/get count)))'
-for entry in start-job direct indirect handler; do
-  [[ $("${resume[@]}" "$entry" "$work/void.wasm") == 42 ]]
-done
-[[ $("${resume[@]}" echo "$work/cont.wasm" 42) == 42 ]]
-[[ $("${resume[@]}" through-global "$work/cont.wasm") == 42 ]]
-[[ $("${resume[@]}" order "$work/cont.wasm") == 12 ]]
-[[ $("${resume[@]}" bound "$work/cont.wasm") == 123234 ]]
-for export_name in twice bind-consumes; do
-  if "${resume[@]}" "$export_name" "$work/cont.wasm" 2> "$work/cont-trap"; then
-    exit 1
-  fi
-  grep -q 'continuation already consumed' "$work/cont-trap"
-done
-compile_fixture_module suspend '
+fixture_source suspend '
 (tag pause [])
 (tag values [i32/T i64/T])
 (global (mut visits) i32/T 0)
@@ -220,14 +189,9 @@ compile_fixture_module suspend '
 (fn nested [] i32/T
   (cont/resume (cont/new (ref/func forward))
     (:on values [a b rest] (+ (+ a (i64/low-bits b)) (cont/resume rest)))))'
-wasm-tools validate --features all "$work/suspend.wasm"
-[[ $("${resume[@]}" run "$work/suspend.wasm" 1) == 111 ]]
-[[ $("${resume[@]}" run "$work/suspend.wasm" 0) == 11 ]]
-[[ $("${resume[@]}" abandon "$work/suspend.wasm") == 1 ]]
-[[ $("${resume[@]}" nested "$work/suspend.wasm") == 42 ]]
 # The peer gets the outgoing stack as its final parameter.
 # Returning from the peer directly and resuming that stack take different paths.
-compile_fixture_module switch '
+fixture_source switch '
 (import std/pair)
 (tag handoff [] i32/T)
 (tag unused [])
@@ -261,15 +225,9 @@ compile_fixture_module switch '
     (if (and flag ok (= b n)) (+ (i64/low-bits a) n) 0)))
 (fn escaping [] i32/T
   (cont/resume (cont/new (ref/func keep)) (:on handoff :switch)))'
-wasm-tools validate --features all "$work/switch.wasm"
-[[ $("${resume[@]}" transfer "$work/switch.wasm" 0) == 40 ]]
-[[ $("${resume[@]}" transfer "$work/switch.wasm" 1) == 42 ]]
-[[ $("${resume[@]}" no-reply "$work/switch.wasm") == 9 ]]
-[[ $("${resume[@]}" multiple "$work/switch.wasm") == 42 ]]
-[[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
 # Check definite initialization of a non-null reply.
 # Wasmtime 48.0.11 panics even on a minimal handwritten switch returning a typed function.
-compile_fixture_module switch-ref '
+fixture_source switch-ref '
 (import std/pair)
 (tag move [] i32/T)
 (fn/private twice [(n i32/T)] i32/T (+ n n))
@@ -280,8 +238,7 @@ compile_fixture_module switch-ref '
     (apply f n)))
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func receive)) (:on move :switch)))'
-wasm-tools validate --features all "$work/switch-ref.wasm"
-compile_fixture_module replies '
+fixture_source replies '
 (import std/pair)
 (tag ask [i32/T] [i64/T i32/T])
 (fn work [] i32/T
@@ -290,30 +247,27 @@ compile_fixture_module replies '
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on ask [n rest] (cont/resume rest (i64/from-i32 (+ n 4)) 2))))'
-[[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
 # Both instances use the same tag.
 # The payload, reply and final return are checked at their respective boundaries.
-compile_fixture_module worker '
+fixture_source worker '
 (tag ask [i32/T] i64/T)
 (export "ask" (tag ask))
 (fn work [] i32/T
   (+ 1 (i64/low-bits (cont/suspend ask 40))))'
-compile_fixture_module client '
+fixture_source client '
 (import/tag request "worker" "ask" [i32/T] i64/T)
 (import/fn work "worker" "work" [] i32/T)
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func work))
     (:on request [n rest] (cont/resume rest (i64/from-i32 (+ n 1))))))'
-[[ $(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm") == 42 ]]
 # A record holding its own continuation forms one recursive Wasm type group.
-compile_fixture_module cont-recursive '
+fixture_source cont-recursive '
 (struct Frame [(k (Nullable (cont/T Frame i32/T)))])
 (fn/private step [(frame Frame)] i32/T 42)
 (fn run [] i32/T
   (cont/resume (cont/new (ref/func step))
     (new Frame (ref/null (cont/T Frame i32/T)))))'
-wasm-tools validate --features all "$work/cont-recursive.wasm"
-compile_fixture_module test '
+fixture_source test '
 (import std/list)
 (import std/array)
 (import std/option)
@@ -472,11 +426,27 @@ compile_fixture_module test '
 (fn choose [(flag bool/T) (a i32/T) (b i32/T)] i32/T (if flag a b))
 (fn difference [(a i32/T) (b i32/T)] i32/T (- a b))
 '
-node - "$work/test.wasm" <<'JS'
-const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const moduleBytes = fs.readFileSync(process.argv[2])
-const instance = new WebAssembly.Instance(new WebAssembly.Module(moduleBytes))
+
+node --input-type=module - "$work" "$compiler" "${fixtures[@]}" <<'JS'
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {buildSiblings} from './tools/build-siblings.mjs'
+
+const [work, compiler, ...sources] = process.argv.slice(2)
+buildSiblings(compiler, work, 'module', sources, work)
+function load(name) {
+  const bytes = readFileSync(work + '/' + name + '.wasm')
+  return new WebAssembly.Instance(new WebAssembly.Module(bytes))
+}
+const data = load('data-only').exports
+assert.deepEqual(Object.keys(data).sort(), ['answer', 'heap'])
+assert.equal(data.answer.value, 42)
+assert.equal(data.heap.buffer.byteLength, 65536)
+const api = load('explicit').exports
+assert.deepEqual(Object.keys(api).sort(), ['one', 'two'])
+assert.equal(api.one, api.two)
+assert.equal(api.one(), 42)
+const instance = load('test')
 const {emptyText, sampleText, escapedSmile, literalSmile, textLength, unitAt} = instance.exports
 const {negativeZero, subnormal, maxFinite, overflowFloat, roundedInteger, assembleFloat, floatArray} = instance.exports
 const {quotient, remainder, widen} = instance.exports
@@ -627,6 +597,34 @@ assert.equal(choose(0, 13, 4), 4)
 assert.equal(difference(7, 2), 5)
 assert.equal(difference(-2147483648, 1), 2147483647)
 JS
+for fixture in "${fixtures[@]}"; do
+  wasm-tools validate --features all "$work/$fixture.wasm"
+done
+resume=(wasmtime run -W stack-switching=y --invoke)
+for entry in start-job direct indirect handler; do
+  [[ $("${resume[@]}" "$entry" "$work/void.wasm") == 42 ]]
+done
+[[ $("${resume[@]}" echo "$work/cont.wasm" 42) == 42 ]]
+[[ $("${resume[@]}" through-global "$work/cont.wasm") == 42 ]]
+[[ $("${resume[@]}" order "$work/cont.wasm") == 12 ]]
+[[ $("${resume[@]}" bound "$work/cont.wasm") == 123234 ]]
+for export_name in twice bind-consumes; do
+  if "${resume[@]}" "$export_name" "$work/cont.wasm" 2> "$work/cont-trap"; then
+    exit 1
+  fi
+  grep -q 'continuation already consumed' "$work/cont-trap"
+done
+[[ $("${resume[@]}" run "$work/suspend.wasm" 1) == 111 ]]
+[[ $("${resume[@]}" run "$work/suspend.wasm" 0) == 11 ]]
+[[ $("${resume[@]}" abandon "$work/suspend.wasm") == 1 ]]
+[[ $("${resume[@]}" nested "$work/suspend.wasm") == 42 ]]
+[[ $("${resume[@]}" transfer "$work/switch.wasm" 0) == 40 ]]
+[[ $("${resume[@]}" transfer "$work/switch.wasm" 1) == 42 ]]
+[[ $("${resume[@]}" no-reply "$work/switch.wasm") == 9 ]]
+[[ $("${resume[@]}" multiple "$work/switch.wasm") == 42 ]]
+[[ $("${resume[@]}" escaping "$work/switch.wasm") == 42 ]]
+[[ $(wasmtime run -W stack-switching=y --invoke run "$work/replies.wasm") == 42 ]]
+[[ $(wasmtime run -W stack-switching=y --preload "worker=$work/worker.wasm" --invoke run "$work/client.wasm") == 42 ]]
 if [[ $mode == modules ]]; then
   echo 'Wasm module fixtures passed'
   exit 0

@@ -58,6 +58,7 @@ Follow `suite/build` for test exports, `binary/with-custom` for source ranges an
 Use `--entry a.test.dx tests -- --batch b.test.dx c.test.dx` to compile sibling suites within one set of directory grants.
 Use `test-list` instead of `tests` to batch listings.
 Use `--entry first.dx module-inputs -- --batch second.dx third.dx` to compile tool modules under the same grants.
+Use [`module` or `build`](output.md) with those arguments for raw binaries.
 Only `tests` and `test-list` accept `--test-block`.
 For a batch with `--test-block`, send one JSON array of padded source strings on stdin, including the first entry.
 Different blocks in the same file repeat its path in the arguments.

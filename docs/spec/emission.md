@@ -66,6 +66,8 @@ When the native signature needs no conversion, re-exports and function reference
 A boolean boundary needs normalization and an ordinary dX unit result needs a value even when the native function returns none.
 A provider can export a suspension tag to a separately compiled client without a command wrapper.
 Run `tests/run-wasm.sh --modules` to check module exports and imports.
+The [module fixtures](../../tests/run-wasm.sh) and [packaged commands](../../tools/distribute.mjs) use [one compiler process](../../.claude/skills/dx-compiler/references/lookup/output.md) per set of sibling entries with the same directory grants.
+Each build checks a fresh graph and returns its own binary or diagnostic.
 Run `tests/run-wasm.sh --abi --compiler FILE.wasm` to check independently compiled records, enums, arrays and callbacks.
 
 The standalone compiler writes the entry file's `module/name` into the Wasm name section.

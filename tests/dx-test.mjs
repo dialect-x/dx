@@ -453,9 +453,9 @@ function compareBatch(compiler, module, files, blocks, queries = ['tests', 'test
 async function moduleBatch(compiler, module) {
   const files = ['first.dx', 'broken λ.dx', 'third model.dx']
   const paths = files.map(file => join(cwd, file))
-  const value = n => `(fn value [] i32/T ${n})`
+  const value = n => `(fn value [] i32/T ${n}) (fn main [] unit/T (if (= (value) 0) () (trap)))`
   for (const [i, file] of paths.entries()) writeFileSync(file, value(i === 1 ? 'false' : i), {flag: 'wx'})
-  compareBatch(compiler, module, files, undefined, ['module-inputs'])
+  compareBatch(compiler, module, files, undefined, ['module-inputs', 'module', 'build'])
   // A failed request must leave the next sibling available.
   const sequence = [files[0], '../outside.dx', 'absent.dx', files[1], files[2]]
   const replies = compileStandalone(compiler, paths[0], 'module-inputs', {
@@ -474,6 +474,9 @@ async function moduleBatch(compiler, module) {
     return values
   })
   await assert.rejects(read, /broken λ.dx/)
+  // A compile request must stay inside its diagnostic frame and leave both neighboring binaries intact.
+  write(files[1], value('(compile (+ 1 2))'))
+  compareBatch(compiler, module, files, undefined, ['module', 'build'])
   write(files[1], value(1))
   assert.deepEqual(await read(), [0, 1, 2])
   assert.deepEqual(await read(), [0, 1, 2])

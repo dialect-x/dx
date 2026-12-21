@@ -123,6 +123,14 @@
       (lambda [line] (match (session-request/try-module-entry "first.dx" line) ((Err _) true) (_ false))))
     (match (session-request/try-module-entry "std/first.dx" "entry second.dx") ((Err _) true) (_ false))))
 
+(test "a framed batch requires at least one more entry"
+  (and
+    (! (session-request/is-batch (array/literal _)))
+    (! (session-request/is-batch (array/literal _ "--batch")))
+    (! (session-request/is-batch (array/literal _ "first.dx" "--batch" "last.dx")))
+    (session-request/is-batch (array/literal _ "--batch" "next file.dx"))
+    (session-request/is-batch (array/literal _ "--batch" "first.dx" "last.dx"))))
+
 (test "only declared batch entries can replace the current session"
   (let files (array/literal _ "main.dx" "two words.dx")
     (and

@@ -19,10 +19,15 @@ Compare against fresh sessions with `node tests/check-session.mjs --compiler FIL
 For a direct invocation from the checkout, run it with Wasmtime and grant the source directory with `--dir .`.
 Use `--std --entry tools/find-files.dx build` to produce an executable command or `--std --entry compiler/lookup.dx emit main` to export the ordinary dX function.
 Redirect stdout to a new Wasm file and check the exit status before using it.
-The `build` query accepts no names or `--from`.
+A single `build` accepts no names or `--from`.
 It checks that `main` is public, takes no arguments and returns unit.
 The resulting `_start` lets Wasmtime pass arguments through WASI and keeps binary stdout free of a printed unit result.
 Use `node tests/bootstrap.mjs lib/dx.wasm` to exercise the command and the in-memory compiler together.
+
+For several raw binaries under the same directory grants, use `--entry first.dx module -- --batch second.dx third.dx` or replace `module` with `build` for commands.
+Read the [signed frames](tests.md) in order and check each for a diagnostic before writing the outputs.
+These two batch modes have no compile-time evaluator because scalar requests and frames would share stdout.
+Use single builds for sources that require `compile`.
 
 The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
 Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.

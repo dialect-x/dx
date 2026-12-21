@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Compile sibling modules and commands in a single dX process during module tests and distribution.
-Compare every binary and diagnostic with independent builds and verify that failures and edits stay local to each request.
+Add byte swapping and bit reversal for both integer widths and use them where they improve real callers.
+Compare the DEFLATE writer with independent encoders and decoders and measure the cost of each operation in a standalone build.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/reachability.md) now follows both captures and invocation arguments when a Boolean parameter selects a closure with `select`.
-Setup in both operands and the condition still counts at construction and an early return can bypass the choice.
+The [module tests and packaged tools](docs/spec/emission.md) build sibling entries with one compiler process per group.
+Each entry checks a fresh graph and returns a framed binary or diagnostic without invoking a compile-time evaluator.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
