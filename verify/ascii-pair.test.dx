@@ -1,0 +1,19 @@
+(import std/ascii)
+(import std/bool)
+(import std/iter)
+(import std/u16-array :as units)
+
+; Compares one packed UTF-16 unit per input using the public library function.
+(fn check [(a i32/T) (b i32/T)] bool/T
+  (ascii/equal-ignore-case (ref/cast text/T (units/literal a)) (ref/cast text/T (units/literal b))))
+
+(fn/private lower [(unit i32/T)] i32/T
+  (if (and (>= unit 65) (<= unit 90)) (+ unit 32) unit))
+
+(fn/private agrees [(a i32/T) (b i32/T)] bool/T
+  (bool/= (check a b) (= (lower a) (lower b))))
+
+(test "ASCII comparison agrees with lowercasing across every UTF-16 unit and single-bit change"
+  (iter/all (iter/range 0 65536) (lambda [a]
+    (and (agrees a a)
+      (iter/all (iter/range 0 16) (lambda [bit] (agrees a (i32/^ a (i32/<< 1 bit)))))))))

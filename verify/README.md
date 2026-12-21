@@ -21,6 +21,7 @@ Use [generators and predictions](generators.md) to trace a case to its source an
 
 - Verify [eager text initialization](text-pool.md) in emitted Wasm and prove the writer’s UTF-16 byte arithmetic.
 - Verify [array prepending](array-law.md) against the instructions in compiled clients.
+- Prove [ASCII comparison](ascii-law.md) for every pair of UTF-16 units in a compiled client.
 - Check the [list constructor laws](laws.md#list-constructor-laws), [option laws](laws.md#option-laws) and [result laws](laws.md#result-laws) against the library definitions.
 - Prove that [text prefixes](text-prefix.md) and [builder prefixes](builder-prefix.md) use safe indices and preserve as much text as the UTF-16 budget permits.
 - Compare the [source argument for path normalization](paths.md#source-argument) with the [executable checks](paths.md#executable-checks).

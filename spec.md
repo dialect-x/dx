@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check the emitted case-insensitive ASCII comparison against lowercase equality for every pair of UTF-16 code units.
-Generate examples first, then replay solver counterexamples against deliberate changes to the letter range.
+Speed up named structural queries by parsing only the relevant groups in sparse files.
+Keep complete syntax validation, exact UTF-16 positions and source order, including for nested matches.
 
 ## Bootstrap details
 
-The [compiler session](compiler/lookup.dx) writes each [Base64 field](docs/spec/codecs.md) directly into its final reply.
-The [encoding guide](.claude/skills/dx/references/standard-library/encoding.md) shows how to reserve space and fill part of a byte array.
+The [ASCII proof](verify/ascii-law.md) checks the emitted comparison for every pair of single UTF-16 units.
+The dX test covers each single-bit change and a solver checks the full domain with counterexamples replayed on two altered clients.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

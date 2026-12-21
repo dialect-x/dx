@@ -8,6 +8,8 @@ The [mutation tests](../../tests/commands/list-law.sh) type-check every edited m
 The [result proof](../../verify/result-law.dx) checks which payload reaches a callback and whether its reply is returned directly or wrapped.
 The [runtime examples](../../verify/result-law.test.dx) exercise both reply constructors with distinct reference values.
 
+The [ASCII comparison proof](../../verify/ascii-law.md) checks the emitted one-unit comparison against lowercasing ASCII letters for every UTF-16 pair.
+
 The [array proof](../../verify/array-law.md) checks the Wasm emitted for `array/prepend`.
 It tracks a fresh allocation and a bulk copy to prove that the first slot holds the supplied item and all remaining slots preserve the input order.
 
