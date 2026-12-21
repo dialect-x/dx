@@ -130,18 +130,57 @@
       (if (and (= (memory/load-byte cli/scratch at) 13) (< (+ at 1) end) (= (memory/load-byte cli/scratch (+ at 1)) 10))
         (+ at 2) (+ at 1)))))
 
-; Keep literal scanning independent of Unicode folding and UTF-8 decoding.
+; The first two bytes and the last byte must all agree before a match can start.
+; Leave a CR in lane fifteen for `finish` to consume with a possible LF in the next block.
+(fn/private skip-blocks [(p Pattern) (end i32/T) (out Output) (at i32/T) (start i32/T) (line i32/T)
+  (head v128/T) (second v128/T) (last v128/T) (offset i32/T)] unit/T
+  (if (< (- (- end at) offset) 16)
+    (lines p end out at start line 0)
+    (let/* [
+      (bytes (memory/load-v128 cli/scratch at))
+      (first (v128/and (i8x16/= bytes head) (i8x16/= (memory/load-v128 cli/scratch (+ at 1)) second)))
+      (possible (v128/and first (i8x16/= (memory/load-v128 cli/scratch (+ at offset)) last)))
+      (cr (i8x16/bitmask (i8x16/= bytes (i8x16/splat 13))))
+      (lf (i8x16/bitmask (i8x16/= bytes (i8x16/splat 10))))
+      (breaks (i32/| cr lf))
+      (pending (i32/| (i8x16/bitmask possible) (i32/& cr 32768)))]
+      (if (= pending 0)
+        (if (= breaks 0) (skip-blocks p end out (+ at 16) start line head second last offset)
+          ; Drop the LF of every CRLF pair when counting breaks, but advance past both bytes.
+          (let/* [
+            (joined (i32/& (i32/<< cr 1) lf))
+            (count (i32/count-ones (i32/^ breaks joined)))
+            (next (+ at (- 32 (i32/count-leading-zeros breaks))))]
+            (skip-blocks p end out (+ at 16) next (+ line count) head second last offset)))
+        (let/* [
+          (lane (i32/count-trailing-zeros (i32/| pending breaks)))
+          (pos (+ at lane))]
+          (if (= (i32/& breaks (i32/<< 1 lane)) 0)
+            (lines p end out (+ pos 1) start line 1)
+            (let next (finish end out start line pos false)
+              (lines p end out next next (+ line 1) 0))))))))
+
+; Leave partial prefixes to the scalar matcher and keep all three SIMD loads within the input.
 (fn/private lines [(p Pattern) (end i32/T) (out Output) (from i32/T) (start i32/T) (line i32/T) (matched i32/T)] unit/T
   (let/* [
-    (found (= matched (text/code-unit-length (get p word))))
-    (at (if (or found (!= matched 0)) from
-      (candidate from end (text/code-unit-at (get p word) 0) false)))
-    (byte (if (= at end) -1 (memory/load-byte cli/scratch at)))
-    (boundary (or (= byte -1) (= byte 10) (= byte 13)))]
-    (if (or found boundary)
-      (let next (finish end out start line (if boundary at (line-end at end)) found)
-        (if (< next 0) () (lines p end out next next (+ line 1) 0)))
-      (lines p end out (+ at 1) start line (advance p matched byte)))))
+    (word (get p word))
+    (size (text/code-unit-length word))
+    (offset (- size 1))]
+    (if (and (= matched 0) (> offset 0) (>= (- (- end from) offset) 16))
+      (skip-blocks p end out from start line
+        (i8x16/splat (text/code-unit-at word 0))
+        (i8x16/splat (text/code-unit-at word 1))
+        (i8x16/splat (text/code-unit-at word offset)) offset)
+      (let/* [
+        (found (= matched size))
+        (at (if (or found (!= matched 0)) from
+          (candidate from end (text/code-unit-at word 0) false)))
+        (byte (if (= at end) -1 (memory/load-byte cli/scratch at)))
+        (boundary (or (= byte -1) (= byte 10) (= byte 13)))]
+        (if (or found boundary)
+          (let next (finish end out start line (if boundary at (line-end at end)) found)
+            (if (< next 0) () (lines p end out next next (+ line 1) 0)))
+          (lines p end out (+ at 1) start line (advance p matched byte)))))))
 
 (fn/private run [(p Pattern) (size i32/T) (first bool/T) (width i32/T) (emit Hit)
   (scan-lines (-> Pattern i32/T Output i32/T i32/T i32/T i32/T unit/T))] i32/T
@@ -154,13 +193,23 @@
       (flush out)
       (get out count))))
 
+; Reports each matching line once to a dX callback during an exact search.
+; With zero width the callback receives the one-based line number and a half-open byte range.
+; The range covers the entire line without its terminator and uses absolute offsets in `cli/scratch`.
+; A nonzero prefix width enables batched rows with line number zero as in `scan`.
+; @param first stops after the first matching line when true.
+; @returns the number of matching lines reported.
+(fn scan-with [(p Pattern) (size i32/T) (first bool/T) (emit (-> i32/T i32/T i32/T unit/T))
+  (width i32/T :default 0)] i32/T
+  (run p size first width emit lines))
+
 ; Finds lines containing a prepared pattern.
 ; Reports each matching line once and optionally stops after the first match.
 ; For batched output, place the UTF-8 path and colon after the file and reserve one page after them.
 ; @param width the prefix byte length, or zero for individual hits.
 ; @returns the number of matching lines reported.
 (fn scan [(p Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
-  (run p size first width hit lines))
+  (scan-with p size first hit width))
 
 ; Names travel as UTF-16 code units through the space after the pattern.
 ; Finish copying a path before the host reuses this space for a file.
@@ -328,7 +377,8 @@
       (let/* [
         (width (if (or list (option/is-some capture)) 0 (prefix label end)))
         (emit (match capture ((Some sink) sink) ((None) (writer label list))))]
-        (!= 0 (run p (- end start) list width emit (if fold folded-lines lines)))))))
+        (!= 0 (if fold (run p (- end start) list width emit folded-lines)
+          (scan-with p (- end start) list emit width)))))))
 
 ; Read directly into the same matcher buffer as stdin.
 ; Open with FD_READ only and leave the final symlink lookup flag clear.

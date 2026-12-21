@@ -1,0 +1,55 @@
+(import search)
+(import std/array)
+(import std/cli)
+(import std/iter)
+
+; The scalar scan counts a CR immediately and skips the next byte only if it is LF.
+(fn/private check [(pattern search/Pattern) (code i32/T) (at i32/T) (left i32/T)
+  (line i32/T) (start i32/T) (cr bool/T)] bool/T
+  (if (= left 0)
+    (let/* [
+      (correct (array/literal bool/T false))
+      (hits (search/scan-with pattern 80 false (lambda [row from end]
+        (array/set correct 0 (and (= row line) (= from start) (= end 82))))))]
+      (and (= hits 1) (array/get correct 0)))
+    (let/* [
+      (byte (match (i32/% code 3) (0 120) (1 13) (_ 10)))
+      (next (+ at 1))
+      (after (if (= byte 120) start next))
+      (count (if (or (= byte 13) (and (= byte 10) (! cr))) 1 0))]
+      (do
+        (memory/store-byte cli/scratch at byte)
+        (check pattern (i32// code 3) next (- left 1) (+ line count) after (= byte 13))))))
+
+(test "the final lookahead can end at the page boundary without skipping an overlapping match"
+  (let/* [
+    ; The term is aaab and the last four bytes are its only complete match.
+    ; Earlier aa pairs include a false start whose final byte also agrees.
+    (_ (memory/fill cli/scratch 0 97 65536))
+    (_ (memory/store-byte cli/scratch 3 98))
+    ; The CR restarts the scan with exactly sixteen possible starts left.
+    (_ (memory/store-byte cli/scratch 65516 13))
+    (_ (memory/store-byte cli/scratch 65519 120))
+    (_ (memory/store-byte cli/scratch 65520 98))
+    (_ (memory/store-byte cli/scratch 65535 98))
+    (p (search/pattern 4))
+    (valid (array/literal bool/T false))
+    (hit (lambda [(line i32/T) (start i32/T) (end i32/T)]
+      (array/set valid 0 (and (= line 2) (= start 65517) (= end 65536)))))]
+    (and
+      (= (search/scan-with p 65531 false hit) 0)
+      (= (search/scan-with p 65532 true hit) 1)
+      (array/get valid 0))))
+
+(test "literal scans count every eight-byte mixture of CR LF and text across vector boundaries"
+  (do
+    ; The first two bytes hold the term xy and the final line contains its only occurrence.
+    (memory/fill cli/scratch 0 120 82)
+    (memory/store-byte cli/scratch 1 121)
+    (memory/store-byte cli/scratch 62 121)
+    (let pattern (search/pattern 2)
+      (array/all (array/literal i32/T 8 12 15 16) (lambda [offset]
+        (do
+          (memory/fill cli/scratch 2 120 32)
+          (iter/all (iter/range 0 6561) (lambda [code]
+            (check pattern code (+ 2 offset) 8 1 2 false)))))))))

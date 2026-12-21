@@ -141,7 +141,13 @@ The reader still checks skipped files and preserves the context needed by shorth
 Repeated queries reuse their original documents and token indexes.
 
 The [dX search scanner](../../tools/search.dx) skips 16 bytes at a time with standard Wasm SIMD when no partial match is in progress.
-A candidate byte, line ending or non-ASCII folded input returns control to the scalar matcher.
+For an exact term of at least two bytes, it compares the first two bytes and the final byte at sixteen possible starts.
+All three vectors must fit inside the input.
+If there is no candidate, the scanner counts line endings in the block and resumes after the last break.
+A CR at the end of a block stays with the ordinary line reader so an LF in the next block cannot count twice.
+The [line tests](../../tools/search.test.dx) compare these counts and byte ranges with a scalar scan.
+A partial match uses the prefix table, including overlapping matches.
+Case-insensitive searches return to the scalar matcher for a possible start, a line ending or a non-ASCII byte.
 The [search tests](../../tests/search.mjs) cross every vector lane and stop at the last byte of a memory page.
 
 [Literal text search](../../std/text.dx) scans a one-unit needle without allocating a prefix table.

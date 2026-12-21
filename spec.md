@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Skip unlikely literal matches and count line endings together in the dX SIMD scanner.
-Compare line numbers, byte ranges and output with a scalar scan across page boundaries and measure repeated compiler searches.
+Support immutable abstract WasmGC data references in structural records.
+Check both nullabilities, declared parents and field access across recovered and independently compiled modules.
 
 ## Bootstrap details
 
-[Literal search sessions](.claude/skills/dx/references/commands/search.md#search-sessions) run in dX with one JSON reply per term.
-Use `./dx search --stdio DIR -- FILE` to read the latest contents of a file on each request.
+The [literal scanner](docs/spec/selector.md) filters sixteen possible starts and counts line endings in the same pass.
+The [dX scan tests](tools/search.test.dx) compare byte ranges and line numbers at vector and page boundaries.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
