@@ -264,7 +264,9 @@ async function checkSession() {
   assert.equal((await replies.next()).done, true)
   // A filter occupies one compiler request even with quotes, spaces and line breaks.
   const label = 'two "λ" \\ \nlist'
-  write(file, '(import std/cli)\n(test ' + JSON.stringify(label) + ' true)\n(test "other" (do (cli/exit 7) false))')
+  // Both tables must complete the nested build-time requests before running the selected test.
+  write(file, '(import std/cli)\n(test ' + JSON.stringify(label) + ' (= (compile (+ (compile 40) 2)) 42))\n' +
+    '(test "other" (do (cli/exit 7) false))')
   const escaped = runInput(0, 'test\n', '--workspace', '.input', '--stdio', '--filter', label, file)
   assert.equal(escaped.stderr, '')
   assert.deepEqual(JSON.parse(escaped.stdout), {

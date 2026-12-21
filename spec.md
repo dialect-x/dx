@@ -35,6 +35,9 @@ Keep the existing evaluator limits and check literal pooling, exact UTF-16 code 
 
 ## Bootstrap details
 
+[Filtered test sessions](docs/spec/tests.md) finish nested build-time requests for both the complete and selected tables.
+Failures keep the same relative paths as the full suite.
+
 The Linux [launcher](docs/spec/launcher.md) can reuse a tool's cached entry key for search, selection and preview.
 It still verifies the private command and every input and can recover from a stale key without Node.
 

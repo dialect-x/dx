@@ -83,6 +83,13 @@ try {
     writeFileSync(entry, failing)
     assert.match((await session.build(true)).diagnostic, /compile-time expression trapped/)
     assert.equal((await session.check()).ok, true)
+    writeFileSync(entry, failing + '(test "call 42" (= (answer) 42))\n(test "other" true)\n')
+    const [full, selected, live] = await Promise.all([
+      session.request('tests'), session.request('tests --filter "call 42"'), session.check(),
+    ])
+    assert.match(full.diagnostic, /^value "α"\.dx:1:\d+: compile-time expression trapped/)
+    assert.deepEqual(selected, full)
+    assert.equal(live.ok, true)
     writeFileSync(entry, forms)
     assert.equal(module(Buffer.from((await session.build(true)).wasm, 'base64')).answer(), 6765)
   } finally {

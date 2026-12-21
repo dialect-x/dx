@@ -101,13 +101,17 @@ export async function withToolModules(compiler, heap, run) {
   }
 }
 
+function testRequest(line) {
+  return line === 'tests' || line.startsWith('tests --filter ')
+}
+
 /** Resolves diagnostic and build paths using the original directory grants. */
 export function displaySessionReply(line, reply, layout) {
   if ((line === 'build' || line === 'module') && reply.ok) {
     reply.sources = reply.sources.map(file => definitionPath(file, layout))
   }
   // A test group uses the compiler's relative names on both fresh and resident errors.
-  if (reply.diagnostic && line !== 'tests') reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+  if (reply.diagnostic && !testRequest(line)) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
   return reply
 }
 
@@ -153,7 +157,7 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
         worker = {key, ...compilerSession(args)}
       }
       let value = await worker.exchange(line)
-      if (!checker && (line === 'build' || line === 'module' || line === 'tests') && value.startsWith('DXSCALAR1 ')) {
+      if (!checker && (line === 'build' || line === 'module' || testRequest(line)) && value.startsWith('DXSCALAR1 ')) {
         const answers = []
         do {
           const {answer} = answerScalar(value, answers)
