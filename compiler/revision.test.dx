@@ -2349,6 +2349,7 @@
       ("gate.dx" (variant _ Ok gate))
       ("extension.dx" (variant _ Ok extension))
       ("provider.dx" (variant _ Ok provider))
+      ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
       ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T))"))
       (_ (variant _ Err path)))) :standard true)
     ((Ok graph) graph)
@@ -2509,6 +2510,18 @@
     (and
       (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
+
+(test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] "
+      "  (match (provider/make) ((Some (non-null h)) (h local read)) (_ 0)))"))
+    (before (text/format
+      "(import std/option) (type/alias Run (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn make [] (option/T (Nullable Run)) :effects [] "
+      "  (variant _ Some (ref/nullable (lambda [a b] 3))))"))]
+    (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
 (test "editing either scope of a combined helper row rechecks the imported result"
   (let/* [

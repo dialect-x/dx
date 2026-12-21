@@ -372,6 +372,74 @@
 ; Checks invocation rows after requiring or matching a nullable helper and the effects of a null fallback.
 (fn nullable-helpers [] (array/T Case) (array/init 384 nullable-helper))
 
+; Each route has eight combinations of the permission, delegated slot and host argument.
+; A captured callback adds a second choice of host and uses the two inline spellings.
+(fn/private optional-helper [(index i32/T)] Case
+  (let/* [
+    (route (i32// index 56))
+    (variant-id (i32/% index 56))
+    (captured (>= variant-id 24))
+    (n (if captured (- variant-id 24) variant-id))
+    (width (if captured 2 3))
+    (spelling (i32/% n width))
+    (i (i32// n width))
+    (right (bit i 1))
+    (read-left (bit i 2))
+    (seed-read (bit i 3))
+    (nested (>= route 3))
+    (nullable (>= route 5))
+    (twice (or (= route 0) (= route 6)))
+    (missing (or (= route 2) (= route 4) (= route 5)))
+    (slot (if right "(row 1)" "(row 0)"))
+    (wrap (lambda [(arrow text/T)]
+      (text/format "(o/T " (if nested "(o/T " "") (if nullable "(Nullable " "") arrow
+        (if nullable ")" "") (if nested ")" "") ")")))
+    (contract (if captured
+      (policy-type "i32/T" right (if (= spelling 0) "" "(row E)")
+        (text/format "(call seed) " (if (= spelling 0) slot "(row E)")))
+      (policy spelling right slot)))
+    (selected (if right "(y)" "(x)"))
+    (task (text/format "(lambda [x y] " (if captured (text/format "(+ (seed) " selected ")") selected) ")"))
+    (some (lambda [(s text/T)] (text/format "(variant _ Some " s ")")))
+    (value (if nullable (text/format "(ref/nullable " task ")") task))
+    (present (some (if nested (some value) value)))
+    (absent (match route
+      (4 (some "(variant _ None)"))
+      (5 (some (some "(ref/null _)")))
+      (_ "(variant _ None)")))
+    (prefix (text/format
+      "(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn/private keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] " (wrap contract) " :effects [] "
+      "(do (if flag (return " present ") ()) " absent "))"))
+    (left (argument read-left))
+    (other (argument (! read-left)))
+    (call (text/format "(h " left " " other ")"))
+    (run (if twice (text/format "(let g h (+ " call " (g " other " " left ")))") call))
+    (pattern (match route
+      (2 "(None)")
+      (4 "(Some (None))")
+      (5 "(Some (Some null))")
+      (6 "(Some (Some (non-null h)))")
+      (_ (if nested "(Some (Some h))" "(Some h)"))))
+    (body (text/format " (match (keep " (if missing "false" "true")
+      (if captured (text/format " " (argument seed-read)) "") ") (" pattern " "
+      (if missing (text/format "(" left ")") run) ") (_ 0))"))
+    (uses (if twice 2 1))
+    (reads (or twice (if right (! read-left) read-left)))
+    (calls (if missing (if read-left 1 0)
+      (+ (if reads 1 0) (if seed-read uses 0))))
+    (result (if missing 3 (* uses (if captured 6 3))))
+    (type (text/format "(-> bool/T " (if captured "(-> i32/T :effects [(row 1)]) " "")
+      (wrap (policy-type "i32/T" right slot (text/format (if captured "(call 1) " "") slot))) " :effects [])"))]
+    (application (variant _ Returned) prefix body (bit i 0) calls result
+      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks local and captured rows through consecutive options, including a final nullable helper.
+(fn optional-helpers [] (array/T Case) (array/init 392 optional-helper))
+
 ; The second helper uses the same callbacks and adds ten so the result identifies the branch.
 (fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
   (text/format

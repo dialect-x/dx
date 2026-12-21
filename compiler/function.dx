@@ -554,6 +554,13 @@
         ([leaf layers] (option-layers ctx child (list/prepend written (list/empty))))
         (payload (try/result (contract-type index ctx leaf :parameters parameters)))]
         (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
+    ; Only a returned arrow can bind local rows beneath these wrappers.
+    ; Names without a local binder still refer to the enclosing function.
+    ((Group 40 parts) :when (and (option/is-some parameters) (local-rows ctx written :returned true))
+      (let helper (try/result (helper-contract ctx written parts :parameters parameters))
+        (if (signature/receiver helper)
+          (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))
+          (variant _ Ok helper))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
 ; Only standard options preserve the row positions of a wrapped callback or result.
@@ -706,7 +713,7 @@
 
 ; A nullable reference or result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
-; A nullable helper result can also bind its own positions after narrowing.
+; A returned helper can also bind its own positions after narrowing.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
   (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result")
   (options bool/T :default false) (allow-rows bool/T :default false)]
@@ -733,7 +740,7 @@
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
   (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
-  (mixed bool/T :default false) (receiver bool/T :default false) (direct-result bool/T :default false)]
+  (mixed bool/T :default false) (receiver bool/T :default false) (helper-result bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
@@ -753,17 +760,18 @@
         ([leaf layers] (option-layers ctx child (list/prepend written (list/empty))))
         (payload (if (> (signature/callback-bound leaf) 0)
           (try/result (callback-type (signature/index ctx) ctx leaf))
-          ; Only a return supplies the enclosing inputs to the result cases.
-          (try/result (checked-alias ctx leaf holes parameters :mixed mixed))))
-        ; Every standard option inherits the permissions of this same payload.
+          ; An option preserves a helper result but a result case still needs a fixed permission.
+          (try/result (checked-alias ctx leaf holes parameters :mixed mixed :helper-result helper-result))))
+        ; Only a returned helper may bind rows at the eventual call.
         (_ (match (signature/permissions payload)
           ((non-null {slots (:array) :calls})
             :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
+          ((non-null _) :when helper-result ())
           ((non-null _) (raise (signature/error ctx leaf "expected a fixed callback contract inside a standard option")))
           (_ ())))]
         (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
-      (let payload (try/result (callback-payload ctx child holes parameters "Nullable" :allow-rows direct-result))
+      (let payload (try/result (callback-payload ctx child holes parameters "Nullable" :allow-rows helper-result))
         (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
     (_ (outer-alias ctx written holes receiver))))
 
@@ -1137,26 +1145,11 @@
   (result/T signature/Constructor signature/Error)
   (let/* [
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
-    (type (try/result (checked-alias ctx written holes (variant _ Some inputs) :direct-result true)))
+    (type (try/result (checked-alias ctx written holes (variant _ Some inputs) :helper-result true)))
     (variables (match holes
       ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]
     (variant _ Ok (new signature/Constructor type variables))))
-
-; A direct or nullable helper result can quantify its own callback inputs.
-; Names without local binders still resolve against the enclosing function.
-(fn/private result-contract [(index symbol/T) (ctx signature/Context) (written reader/Form)
-  (inputs (array/T declaration/Parameter))] (result/T signature/Type signature/Error)
-  (match (get written value)
-    ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child)) :when (> (signature/callback-bound child) 0)
-      (let helper (try/result (result-contract index ctx child inputs))
-        (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type helper))))
-    ((Group 40 parts) :when (local-rows ctx written :returned true)
-      (let helper (try/result (helper-contract ctx written parts :parameters (variant _ Some inputs)))
-        (if (signature/receiver helper)
-          (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))
-          (variant _ Ok helper))))
-    (_ (contract-type index ctx written :parameters (variant _ Some inputs)))))
 
 ; Inspects an imported function.
 ; Resolves its declaration in the defining scope and displays types in the requested scope.
@@ -1212,7 +1205,7 @@
                 (_ (variant _ Ok true)))))))
           (plan (match resolve
             (_ :when (signature/written-bound result)
-              (new signature/Constructor (try/result (result-contract index ctx result inputs)) (array/literal reader/Form)))
+              (new signature/Constructor (try/result (contract-type index ctx result :parameters (variant _ Some inputs))) (array/literal reader/Form)))
             (_ (try/result (result-alias ctx result inputs (and (get item private)
               (match resolve ((Some _) true) (_ false))))))))
           (sig (new declaration/Function (array/of-vector bounds) item vars inputs (get plan type) (variant _ Some body)

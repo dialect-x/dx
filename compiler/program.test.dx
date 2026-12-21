@@ -11621,7 +11621,7 @@
       (fixed "(struct Box [(job (Nullable Run))])")
       (fixed "(enum Work (Task (Nullable Run)))")
       (fixed "(fn use [(job (Nullable Run))] i32/T 0)")
-      (fixed "(fn use [] (option/T (Nullable Run)) (variant _ None))")
+      (fixed "(struct WorkItem [(job (option/T (Nullable Run)))])")
       (fixed "(fn use [] (result/T (Nullable Run) i32/T) (variant _ Err 1))")
       (reject "(fn bad [] (Nullable (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])) (ref/null _))"
         "a receiver with checked inputs requires a checked parameter")
@@ -11631,6 +11631,51 @@
         "(fn erase [] (Nullable (-> (-> i32/T) i32/T)) (make)) "
         "(fn root [] i32/T :effects [] (apply (ref/require-non-null (erase)) read))")
         "root -> read -> env.read"))))
+
+(test "optional helper results preserve invocation permissions through propagation and imports"
+  (let/* [
+    (factory (text/format
+      "(import std/option :as o) (type/alias (Run A) (-> (-> A) (-> A) A :effects [(row 0)])) "
+      "(fn make [(present bool/T)] (o/T (Run i32/T)) :effects [] "
+      "  (if present (variant _ Some (lambda [a b] (a))) (variant _ None)))"))
+    (caller (text/format
+      "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn relay [(flag bool/T)] (option/T (dep/Run i32/T)) :effects [] "
+      "  (let task (try/option (dep/make flag)) (variant _ Some task))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (relay flag) ((Some h) (+ (h local read) (h local local))) ((None) 0)))"))
+    (bad (lambda [code owner message]
+      (match (check code owner)
+        ((Err error) (text/contains (get error message) message))
+        (_ false))))]
+    (and
+      (result/is-ok (check caller factory))
+      (bad caller (text/replace factory "(a)" "(b)") "make -> indirect call")
+      (bad (text/replace caller "(h local local)" "(h read local)") factory "run -> read -> env.read")
+      (bad (text/replace caller "((None) 0)" "((None) (read))") factory "run -> read -> env.read")
+      (bad (text/replace caller "(dep/Run i32/T)" "(-> (-> i32/T) (-> i32/T) i32/T :effects [])")
+        factory "returned callback must be host-independent"))))
+
+(test "optional helper results do not authorize checked receivers or storage"
+  (let/* [
+    (prefix (text/format
+      "(import std/option) (import std/result) "
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "))
+    (bad (lambda [extra reason]
+      (match (check (text/format prefix extra) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))
+    (fixed (lambda [extra] (bad extra "expected a fixed callback contract inside a standard option")))]
+    (and
+      (fixed "(fn store [(job (option/T Run))] i32/T 0)")
+      (fixed "(struct Box [(task (option/T Run))])")
+      (fixed "(enum Command (RunJob (option/T (option/T Run))))")
+      (bad "(fn bad [] (result/T (option/T Run) i32/T) (variant _ Err 0))"
+        "expected a direct callback contract in a standard result")
+      (bad "(fn bad [] (option/T (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])) (variant _ None))"
+        "a receiver with checked inputs requires a checked parameter")
+      (bad "(enum (Other T) (Empty) (Value T)) (fn bad [] (Other Run) (variant _ Empty))"
+        "a callback contract alias requires a checked parameter"))))
 
 (test "returned helpers preserve case permissions and cannot acquire checked inputs"
   (let/* [

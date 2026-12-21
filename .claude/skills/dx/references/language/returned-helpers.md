@@ -46,7 +46,40 @@ The `null` branch has its own effects.
 ```
 
 If the reference is known to be present, `ref/require-non-null` keeps the same contract and traps on null.
-A helper with callback positions cannot serve as a fixed permission in a field, an option or a result case.
+A helper with callback positions cannot serve as a fixed permission in a field or a result case.
+
+## An optional helper
+
+Use a standard option for a lookup that may fail.
+Unwrap the result with a match or `try/option`.
+In this example `sampler` chooses how to take a measurement.
+The selected helper uses the effects of `measure` when `collect` invokes it.
+
+```dx
+(import std/option)
+
+(type/alias/private Sample (-> (-> i32/T) i32/T :effects [(row 0)]))
+
+(fn/private sampler [(mode text/T)] (option/T Sample) :effects []
+  (match mode
+    ("once" (variant _ Some (lambda [measure] (measure))))
+    ("twice" (variant _ Some (lambda [measure] (+ (measure) (measure)))))
+    (_ (variant _ None))))
+
+(fn/private collect [(mode text/T) (measure (-> i32/T))] (option/T i32/T) :effects [(call measure)]
+  (let sample (try/option (sampler mode))
+    (variant _ Some (sample measure))))
+
+(test "an unknown sampling mode returns None without calling the measurement"
+  (and
+    (match (collect "twice" (lambda [] 21)) ((Some 42) true) (_ false))
+    (match (collect "unknown" (lambda [] (trap))) ((None) true) (_ false))))
+```
+
+An alias can name the arrow.
+Write each option on the function result, as in `(option/T (option/T Sample))`.
+A final `Nullable` inside the options is also allowed.
+For `(option/T (Nullable Sample))`, match `(None)`, `(Some null)` and `(Some (non-null sample))` separately.
 
 ## Captured callbacks
 

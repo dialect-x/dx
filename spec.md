@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support helper results wrapped in a standard option.
-Check empty cases, repeated invocations and captured inputs while keeping storage permissions fixed.
+Shorten the edit and test cycle for compiler effect changes.
+Compare focused and complete runs while preserving discovered cases, diagnostics and test ordering within each suite.
 
 ## Bootstrap details
 
-A [nullable helper](.claude/skills/dx/references/language/returned-helpers.md#a-nullable-helper) can bind callback rows on each invocation after narrowing.
-Its producer’s captured effects remain separate from the new inputs.
+A [returned helper](.claude/skills/dx/references/language/returned-helpers.md) can bind fresh callback rows through consecutive standard options and a nullable reference.
+The checker keeps captured and invocation effects separate after matching or propagating the option.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

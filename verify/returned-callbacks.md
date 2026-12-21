@@ -136,6 +136,14 @@ In 192 programs the caller invokes the same helper twice with swapped inputs.
 In 96 others it evaluates only the null fallback.
 The mutation misses a read from the second call.
 
+Run `node verify/effect.mjs --model optionalHelpers --mutate` for 392 programs that return a helper beneath one or two standard options.
+The [model](receiver.dx) compares a row position with a named binder and a generic alias.
+In 224 programs the producer also captures a callback, so compare the two inline spellings.
+Check a single invocation and two calls through aliases with swapped inputs.
+The 168 fallback programs distinguish `None`, `Some None` and `Some null`.
+A fallback can call the host without invoking the captured callback.
+The mutation omits the second invocation’s host read from the checker’s prediction.
+
 Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,280 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.

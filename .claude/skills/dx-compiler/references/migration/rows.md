@@ -68,6 +68,8 @@ Keep `signature/Effects.slots` local to the checked helper and `calls` relative 
 A returned helper uses the same `proof-inputs` and `RowInput` targets as a checked parameter.
 Use `returnedHelpers` to check alias expansion and fresh substitution on the second call.
 Run `nullableHelpers` to check the same rows after narrowing a nullable result and to exercise effects on the null path.
+Use `optionalHelpers` for consecutive standard options and a nullable payload.
+Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
 For returned choices, check both `demand/returned-inputs` and `effect/joins-returns`.
 The first proves which input stays unread and the second lets the target walk account for every exit.
 Use `combinedHelpers` to exercise returns in conditions and guards, including a generic wrapper with no fallthrough.

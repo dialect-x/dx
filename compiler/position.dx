@@ -245,10 +245,8 @@
 ; A returned helper can use the same slot number as its producer.
 ; Mark its binders inside the returned arrow to distinguish the two scopes.
 (fn/private helper-result [(type signature/Type)] signature/Type
-  (match type
-    ({head (Builtin) name "Nullable" args (:array inner)}
-      (with type {args (array/literal signature/Type (helper-result inner))}))
-    ({head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})}
+  (match (default/row-leaf type)
+    ((:as {head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})} arrow)
       (let marked (array/clone args)
         (do
           (array/for-each slots (lambda [slot]
@@ -256,7 +254,7 @@
               (array/set marked slot (if (function/distinct-rows input)
                 (mark-cases input (new effect/CaseRows (slot-bound slot "Ok") (slot-bound slot "Err")))
                 (with-row input (slot-bound slot)))))))
-          (with type {args marked}))))
+          (default/with-row-leaf type (with arrow {args marked})))))
     (_ type)))
 
 ; A row variable belongs to one argument position in this arrow.

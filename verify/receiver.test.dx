@@ -157,6 +157,7 @@
       (bool/= (get item sameAsPrevious)
         (or (text/contains source "(row E)") (text/contains source ")] (Policy i32/T) ")
           (text/contains source ")] (Nullable (Policy i32/T)) ")
+          (text/contains source "(o/T (Policy i32/T))") (text/contains source "(o/T (Nullable (Policy i32/T)))")
           (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
       (text/= (get item unbounded) repaired)
       (text/= (get item replay) (if expected repaired source))
@@ -273,6 +274,45 @@
               ((:array (:array "4 14" type))
                 (text/contains type (if right "(Nullable (-> (-> i32/T) (-> i32/T :effects [(row 1)])"
                   "(Nullable (-> (-> i32/T :effects [(row 0)])")))
+              (_ false)))))))))
+
+(test "optional helper rows count only invoked captures and reachable callback slots"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (receiver/optional-helpers))
+    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (and
+      (= (array/length cases) 392)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 134)
+      (= (count "(keep false") 168)
+      (= (count "(Some (None))") 56)
+      (= (count "(Some (Some null))") 56)
+      (= (count "(non-null h)") 56)
+      (= (count "(seed (-> i32/T))") 224)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (absent (text/contains source "(keep false"))
+          (right (text/contains source "(y)"))
+          (caller (text/contains source "(seed (-> i32/T))"))
+          (repeated (text/contains source "(let g h "))
+          (times (if repeated 2 1))
+          (host (text/contains source "(keep true read)"))
+          (reads (if absent (text/contains source " (read)) (_ 0)")
+            (or repeated (text/contains source (if right "(h local read)" "(h read local)")))))
+          (calls (+ (if host times 0) (if reads 1 0)))
+          (result (+ (* times (if (and caller (! absent)) 6 3)) (* calls 4)))]
+          (and
+            (set/insert seen source)
+            (application item calls result "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "5 14" type))
+                (and
+                  (bool/= caller (text/contains type "(call 1)"))
+                  (bool/= (text/contains source "(Nullable ") (text/contains type "(o/T (o/T (Nullable "))
+                  (text/contains type (if right "(-> (-> i32/T) (-> i32/T :effects [(row 1)])"
+                    "(-> (-> i32/T :effects [(row 0)])"))))
               (_ false)))))))))
 
 ; Recover the call counts from the printed source independently of the generator's bit positions.

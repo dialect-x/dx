@@ -159,10 +159,13 @@ Keep checking setup effects in every argument and any independent uses of the sa
 
 A function can return the helper directly or as a [nullable reference](../../.claude/skills/dx/references/language/returned-helpers.md#a-nullable-helper).
 The arrow can be an alias in either form.
-Write the nullable wrapper directly on the result.
+Consecutive [standard options](../../.claude/skills/dx/references/language/returned-helpers.md#an-optional-helper) can surround either result.
+Write each wrapper directly on the result.
+Match `Some` or use `try/option` to extract the helper.
+An empty option contributes no invocation, but still check the effects of evaluating the producer and any fallback.
 When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
 Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
-A positional row cannot be stored as a fixed callback permission or introduced beneath a result wrapper.
+A positional row cannot be stored as a fixed callback permission or introduced inside a `std/result` case.
 The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare written and inferred effects and check repeated invocations with swapped arguments.

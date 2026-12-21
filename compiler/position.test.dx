@@ -1555,6 +1555,16 @@
       (text/= (query 3 5) "(-> (r/T (-> i32/T :effects [read]) i32/T) i32/T)")
       (text/= (query 4 5) "(-> (r/T i32/T (FnRef i32/T :effects [])) i32/T)"))))
 
+(test "optional helper results display distinct captured and invocation rows beneath each wrapper"
+  (let query (wrapper-query (text/format
+    "(import std/option :as o)\n"
+    "(fn keep [(seed (-> i32/T))] "
+    "(o/T (o/T (Nullable (-> (-> i32/T) i32/T :effects [(call seed) (row 0)])))) "
+    ":effects [] (variant _ None))"))
+    (text/= (query 2 5) (text/format
+      "(-> (-> i32/T :effects [(row 0)]) (o/T (o/T (Nullable "
+      "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(call 0) (row 0)])))) :effects [])"))))
+
 (test "queries preserve separate case permissions in an optional result alias"
   (let/* [
     (type "(o/T (o/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects []))))")
