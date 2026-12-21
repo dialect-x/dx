@@ -2244,6 +2244,15 @@
       (do (set code index index) (set code base base)))
     (_ ())))
 
+; Copy both streams directly into the final instruction array once their lengths are known.
+(fn/private callback-code [(prefix (vector/T i32/T)) (body (vector/T i32/T))] (array/T i32/T)
+  (let/* [
+    (start (vector/length prefix))
+    (out (array/new-default i32/T (+ start (vector/length body))))]
+    (do (vector/copy-into prefix out 0)
+      (vector/copy-into body out start)
+      out)))
+
 ; The environment type is known only after lowering all nested callbacks.
 ; Prepend loads for the captured locals before the instructions that use them.
 (fn/private closure [(state State) (expr body/Expr)] (result/T unit/T signature/Error)
@@ -2276,7 +2285,7 @@
       (if (= i 0) (variant _ Ok (variant _ Ref base)) (layout state (array/get parts (- i 1))))))))
     (result (try/result (layout state (array/get parts (- count 1)))))
     (inner (new State (get state origin) (variant _ Some state) (vector/create) -1 false (get state source) plan
-      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/create) (list/empty)
+      (get state bindings) (vector/create) count (get state live) (vector/create) (vector/with-capacity 64 0) (list/empty)
       (variant _ None) false (vector/create) (variant _ None) 0))
     (_ (match (get expr op)
       ((Lambda inputs body)
@@ -2290,21 +2299,23 @@
       (_ (trap))))
     (captures (array/of-vector (get inner captures)))
     (env (binary/environment heap base (array/map captures (lambda [item] (get item type)))))
-    (code (vector/with-capacity 64 0))
+    ; Allow a marker and about 16 words per capture.
+    ; Longer indices and large environments can grow the prefix as usual.
+    (n (array/length captures))
+    (prefix (vector/with-capacity (if (< n 16) (+ 1 (* n 16)) 256) 0))
     (index (vector/length (get plan queue)))
     (out (get state out))]
     (do (match (get expr op)
-      ((Lambda _ body) (mark state code (get body form)))
+      ((Lambda _ body) (mark state prefix (get body form)))
       (_ ()))
       (array/fold captures 1 (lambda [i item]
-        (do (load code 0)
-          (vector/push code 251) (vector/push code 22) (binary/signed code env)
-          (gc code 2 env) (binary/unsigned code i)
-          (binary/local-set code (get item local))
+        (do (load prefix 0)
+          (vector/push prefix 251) (vector/push prefix 22) (binary/signed prefix env)
+          (gc prefix 2 env) (binary/unsigned prefix i)
+          (binary/local-set prefix (get item local))
           (+ i 1))))
-      (vector/append code (get inner out))
       (vector/push (get plan queue) (variant _ Callback
-        (binary/single-result params result (array/of-vector (get inner locals)) (array/of-vector code))
+        (binary/single-result params result (array/of-vector (get inner locals)) (callback-code prefix (get inner out)))
         (match (get plan mapping)
           ((None) "")
           ((Some _)

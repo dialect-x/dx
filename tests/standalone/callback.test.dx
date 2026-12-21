@@ -30,6 +30,17 @@
     (other (as (-> i32/T i32/T) increment))]
     (and (! (ref/same first again)) (= (first 41) 41) (= (again 42) 42) (= (other 41) 42))))
 
+(test "nested callbacks keep their own captures when the outer callback is reused"
+  (let/* [
+    (twice (lambda [(x i32/T)] (* x 2)))
+    (bias 3)
+    (make (lambda [(x i32/T)]
+      (let base (twice x)
+        (lambda [(y i32/T)] (+ base (twice (+ bias y)))))))
+    (first (make 15))
+    (second (make 16))]
+    (and (= (first 3) 42) (= (second 2) 42) (= (first 1) 38))))
+
 (test "nested calls infer a shared input from the innermost argument"
   (let (step (-> _ i32/T)) (lambda [x] (+ x 1))
     (= (step (step 40)) 42)))

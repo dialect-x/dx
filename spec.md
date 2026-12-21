@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce copying when writing callback bodies.
-Compare captured and capture-free callbacks with and without source maps and check the effect on self-compilation.
+Check unused callback parameters on returned helpers whose arrow has no written effect bound.
+Compare inline and named callbacks and keep checking argument setup, captured calls and early returns.
 
 ## Bootstrap details
 
-[`vector/with-capacity`](.claude/skills/dx/references/standard-library/sequences.md) reserves space for an empty vector with an explicit fill value.
-The compiler uses it to reduce allocations while emitting instructions and encoding function bodies.
+The compiler copies a callback’s capture loads and body directly into one final instruction array.
+[Callback tests](tests/standalone/callback.test.dx) cover nested closures that share an outer function.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
