@@ -115,7 +115,9 @@ Check record and callback projections in `compiler/position.test.dx` alongside t
 Reuse display rows only inside the completed editor pass that supplied their bodies.
 Check the exact declaration and caller namespace before reuse because opaque fields can hide projected callbacks.
 Bypass the cache for type arguments because specializations can expose different callback contracts.
-Use `wrapper-query` to compare each standalone answer with the same query in a shared pass.
+In `compiler/position.test.dx`, use `wrapper-query` for examples that import `std/result` or `std/option`.
+It loads the wrapper declarations and compares each fresh answer with the cached query.
+Use `at` for self-contained sources.
 
 For primitive calls, inspect the checked operation and test the cursor against the written head before rendering an arrow from the checked operands and result.
 This preserves pipeline argument order, aliases and namespace shadowing.

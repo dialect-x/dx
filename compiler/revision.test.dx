@@ -2231,6 +2231,18 @@
       "(fn make [] Policy :effects [] (lambda [a b] 42))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
+(test "editing either scope of a combined helper row rechecks the imported result"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (let h (provider/make local read) (h local read)))"))
+    (before (text/format
+      "(type/alias Job (-> i32/T)) "
+      "(fn make [(x Job) (y Job)] (-> Job Job i32/T :effects [(call x) (row 0)]) :effects [] (lambda [a b] 3))"))]
+    (and
+      (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
+      (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
+
 (test "an inline callback outside a checked row is rechecked when an imported relay changes"
   (let/* [
     (gate (text/format

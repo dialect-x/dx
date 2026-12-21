@@ -328,6 +328,44 @@
 ; Checks fresh callback rows on each invocation of a returned policy.
 (fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
 
+; The captured callback runs before the selected input on each invocation.
+; Only the input callback supplies the result of the generic helper.
+(fn/private combined-helper [(index i32/T)] Case
+  (let/* [
+    (named (bit index 0))
+    (i (i32// index 2))
+    (allow (bit i 0))
+    (right (bit i 1))
+    (seed (bit i 2))
+    (x (bit i 3))
+    (y (bit i 4))
+    (route (i32// i 32))
+    (again (= route 1))
+    (slot (if right "(row 1)" "(row 0)"))
+    (binder (if named "(row E)" ""))
+    (row (text/format "(call seed) " (if named binder slot)))
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn/private (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))] "
+      (policy-type "A" right binder row) " :effects [] (lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
+      (if (= route 2) "(fn/private (erase A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) h)\n" "")))
+    (call (text/format "(g " (argument x) " " (argument y) ")"))
+    (render (lambda [(limit text/T)]
+      (text/format prefix "(fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g "
+        (if (= route 2) "(erase h)" "h") " "
+        (if again (text/format "(+ " call " (h " (argument y) " " (argument x) "))") call) ")))")))
+    (count (if again 2 1))
+    (hits (if again (reads x y) (if (if right y x) 1 0)))
+    (calls (+ hits (if seed count 0)))
+    (type (text/format "(-> (-> A :effects [(row 0)]) "
+      (policy-type "A" right slot (text/format "(call 0) " slot)) " :effects [])"))]
+    (predict (variant _ Returned) (render (bound allow)) (render "") calls (+ (* count 3) (* hits 4)) allow
+      (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks independent producer and invocation dependencies through a generic returned arrow.
+(fn combined-helpers [] (array/T Case) (array/init 192 combined-helper))
+
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
 

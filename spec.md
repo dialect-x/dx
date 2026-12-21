@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a returned helper combine effects from captured producer inputs and fresh callbacks supplied at invocation.
-Keep both scopes distinct when checking aliases, specialization and repeated calls.
+Share repeated text formatting code in small programs and the compiler.
+Preserve argument order and UTF-16 validation, then compare code size, runtime and single-call overhead.
 
 ## Bootstrap details
 
-The [live selector reader](docs/spec/selector.md) parses flags and checks query modes in dX before the host opens a file.
-The host retains path handling and streams text over the existing transfer page.
+A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can combine a captured callback with a fresh input.
+In `:effects [(call save) (row 0)]`, each invocation includes the producer’s `save` and the helper’s first argument.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

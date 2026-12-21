@@ -6,6 +6,23 @@
 
 (fn/private increment [(x i32/T)] i32/T (+ x 1))
 
+(fn/private (observe A) [(save (-> A unit/T))] (-> (-> A) A :effects [(call save) (row 0)]) :effects []
+  (lambda [task]
+    (let value (task)
+      (do (save value) value))))
+
+(test "a returned observer saves each result after the task and evaluates setup once"
+  (let/* [
+    (events (array/literal i32/T 0))
+    (record (lambda [(digit i32/T)]
+      (array/set events 0 (+ (* 10 (array/get events 0)) digit))))
+    (run (observe (do (record 1) record)))
+    (first (run (lambda [] (do (record 2) 3))))
+    (copy run)
+    (second (copy (lambda [] (do (record 4) 5))))
+    (decision (observe (lambda [(value bool/T)] (if value (record 6) ()))))]
+    (and (= first 3) (= second 5) (decision (lambda [] true)) (= (array/get events 0) 123456))))
+
 (test "sharing adapter code keeps closure identity and distinct targets"
   (let/* [
     (first (make))

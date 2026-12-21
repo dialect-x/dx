@@ -172,7 +172,28 @@ The zero counts from the first input of the returned helper.
 The type query marks that input with its own `(row 0)`.
 A local binder such as `E` also takes precedence over an enclosing row of the same name.
 A returned arrow without local binders or numeric positions can still depend on the producer’s parameters.
-Keep those dependencies and [local rows](../../../../../docs/spec/helper-positions.md#rows-on-returned-helpers) in separate contracts.
+To combine the two, name the producer’s parameter explicitly with `(call save)`.
+Each invocation then includes the effects of both the saved callback and the new task.
+
+```dx
+(fn/private (observe A) [(save (-> A unit/T))]
+  (-> (-> A) A :effects [(call save) (row 0)]) :effects []
+  (lambda [task]
+    (let value (task)
+      (do (save value) value))))
+
+(test "an observer saves the result of each task"
+  (let/* [
+    (latest (array/literal i32/T 0))
+    (run (observe (lambda [(value i32/T)] (array/set latest 0 value))))]
+    (and (= (run (lambda [] 3)) 3)
+      (= (array/get latest 0) 3)
+      (= (run (lambda [] 7)) 7)
+      (= (array/get latest 0) 7))))
+```
+
+The [type query](../../../../../docs/spec/helper-positions.md#rows-on-returned-helpers) shows `(call 0) (row 0)` on the returned arrow.
+The first zero counts from the parameters of `observe` and the second from the inputs of `run`.
 
 A helper can also accept a fallback that its contract leaves outside the row.
 With `choose` typed as `(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])`, the call `(choose local (lambda [] (read)))` needs only the effects of `local`.

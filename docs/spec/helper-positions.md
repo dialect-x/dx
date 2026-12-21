@@ -114,12 +114,24 @@ Calling a copy of the same helper instantiates the row again.
 
 A numeric row position or a named row binder on an input of the returned arrow introduces a local scope.
 Names then resolve only against that arrow’s inputs and can shadow a producer’s row names.
-Reject a mix of local rows and `(call parameter)` dependencies.
+Use `(call parameter)` to add a producer dependency alongside local rows.
 Without local binders or numeric positions, `(row E)` on a returned arrow still refers to the producer’s inputs.
+
+For example, `(-> (-> A) A :effects [(call save) (row 0)])` allows a returned helper to invoke both a captured `save` and its own first argument.
+Resolve the captured input when the producer is called and the local argument afresh at each invocation.
+The helper’s fixed imports and both dependencies contribute to each call, even if its implementation ignores one.
+Constructing the helper still accounts for setup alone.
+Producer dependencies can also select [immutable fields and result cases](row-polymorphism.md#row-polymorphism-and-proof-obligations).
+A case selection in one scope never authorizes the same case in the other.
+
 When both scopes use slot zero, `dx type` marks a local binder inside the returned arrow.
+On an arrow with both kinds of dependencies it displays `(call 0)` for the producer’s first parameter and `(row 0)` for the helper’s first input.
+Write the producer’s parameter name in source.
+An inline callback outside a listed row can still require its own host imports when the helper also depends on a producer input.
+That input could receive the callback itself.
 
 The helper must be the direct result, possibly through a type alias.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
 A positional row cannot be stored as a fixed callback permission or introduced beneath a result wrapper.
-The [returnedHelpers verifier](../../verify/returned-callbacks.md#rows-on-returned-helpers) compares equivalent contracts and checks repeated invocations with swapped arguments.
+The [returnedHelpers and combinedHelpers verifiers](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare equivalent contracts and check repeated invocations with swapped arguments.

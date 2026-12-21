@@ -10737,10 +10737,73 @@
       (bad plain "(row E)" "seed" "app -> read -> env.read")
       (bad named "(row E)" "seed" "policy -> indirect call")
       (bad named "(row E)" "read" "policy -> read -> env.read")
-      (bad plain "(row 0) (call seed)" "task" "cannot combine local rows with producer dependencies")
+      (bad plain "(row 0) (call seed)" "task" "app -> read -> env.read")
+      (bad named "(call seed)" "task" "policy -> indirect call")
+      (bad named "(row E) (call task)" "task" "unknown callback parameter task")
+      (bad plain "(call seed) (row 0) (call seed)" "task" "duplicate callback effect seed")
       (bad plain "(row 0) (row E)" "task" "unknown callback row E")
       (bad named "(row E) (row 0)" "task" "duplicate callback row position 0")
       (bad plain "(row 1)" "task" "outside the helper inputs"))))
+
+(test "a generic returned helper combines setup, a captured producer input and a fresh local row"
+  (let/* [
+    (dep (text/format
+      "(import/fn prepare \"env\" \"prepare\" [] i32/T) (import/fn log \"env\" \"log\" [] i32/T) "
+      "(fn (before A) [(seed (-> A :effects [(row E)]))] "
+      "  (-> (-> A :effects [(row E)]) A :effects [log (call seed) (row E)]) :effects [prepare] "
+      "  (do (prepare) (lambda [work] (do (seed) (log) (work)))))"))
+    (run (lambda [(allowed text/T) (body text/T)]
+      (check (text/format
+        "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [] i32/T :effects [" allowed "] "
+        "  (let h (dep/before read) (let g h " body ")))") dep)))
+    (bad (lambda [(allowed text/T) (body text/T) (reason text/T)]
+      (match (run allowed body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (both "(+ (h local) (g tick))")]
+    (and
+      (result/is-ok (run "dep/prepare" "0"))
+      (bad "" "0" "root -> dep/before -> dep/prepare -> env.prepare")
+      (result/is-ok (run "dep/prepare dep/log read tick" both))
+      (bad "dep/prepare read tick" both "root -> dep/log -> env.log")
+      (bad "dep/prepare dep/log tick" both "root -> read -> env.read")
+      (bad "dep/prepare dep/log read" both "root -> tick -> env.tick"))))
+
+(test "a captured helper can consume an input outside the local row of a returned arrow"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Job (-> i32/T)) (fn invoke [(f Job)] i32/T (f)) (fn ignore [(f Job)] i32/T 3) "
+      "(fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
+      "  (lambda [x y] (owner y))) "
+      "(fn root [] i32/T :effects [] (let h (make ignore) (h local read)))"))]
+    (and
+      (result/is-ok (check code ""))
+      (match (check (text/replace code "make ignore" "make invoke") "")
+        ((Err {message message}) (text/contains message "root -> invoke -> indirect call"))
+        (_ false)))))
+
+(test "a returned helper selects producer fields and local result cases independently"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (type/alias Pair (result/T Job Job)) (struct Box [(task Pair)]) "
+      "(fn make [(p Box)] (-> Pair i32/T :effects [(call (get p task) Ok) (row 0 Err)]) :effects [] "
+      "  (lambda [job] (+ (match (get p task) ((Ok f) (f)) (_ 0)) (match job ((Err f) (f)) (_ 0))))) "
+      "(fn root [] i32/T :effects [] "
+      "  (let h (make (new Box (variant Pair Err read))) (h (variant Pair Ok read))))"))
+    (bad (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (bad "Pair Err read" "Pair Ok read" "root -> read -> env.read")
+      (bad "Pair Ok read" "Pair Err read" "root -> read -> env.read")
+      (bad "(row 0 Err)" "(row 0 Ok)" "make -> indirect call")
+      (bad "task) Ok)" "task) Err)" "make -> indirect call")
+      (bad "(task Pair)" "(mut task Pair)" "mutable callback field task"))))
 
 (test "a returned helper separates setup, fixed imports and each invocation through aliases"
   (let/* [

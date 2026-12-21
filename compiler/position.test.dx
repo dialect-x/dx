@@ -2383,6 +2383,24 @@
       (at code 1 5 (text/format prefix "(-> i32/T :effects [(row 0)])" suffix) false)
       (at code 2 5 (text/format prefix "(-> i32/T)" suffix) false))))
 
+(test "a producer call and a returned helper row can share both name and slot"
+  (let code (text/format
+    "(fn before [(seed (-> i32/T :effects [(row E)]))] "
+    "(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E) (call seed)]) :effects [] "
+    "(lambda [work] (do (seed) (work))))")
+    (at code 1 5 (text/format
+      "(-> (-> i32/T :effects [(row 0)]) "
+      "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(call 0) (row 0)]) :effects [])") false)))
+
+(test "a captured field and a local result case retain distinct paths in a returned type"
+  (let query (wrapper-query (text/format
+    "(import std/result) (type/alias Job (-> i32/T)) (type/alias Pair (result/T Job Job)) (struct Box [(task Pair)])\n"
+    "(fn make [(offset i32/T) (p Box)] (-> Pair i32/T :effects [(call (get p task) Ok) (row 0 Err)]) :effects [] "
+    "(lambda [job] (+ offset (+ (match (get p task) ((Ok f) (f)) (_ 0)) (match job ((Err f) (f)) (_ 0))))))"))
+    (text/= (query 2 5) (text/format
+      "(-> i32/T Box (-> (result/T (-> i32/T :effects [(row 0 Ok)]) (-> i32/T :effects [(row 0 Err)])) "
+      "i32/T :effects [(call (get 1 task) Ok) (row 0 Err)]) :effects [])"))))
+
 (test "returned callbacks merge repeated imports by declaration across helper calls"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

@@ -419,15 +419,19 @@
           input)))
     (_ (variant _ Whole (ref/nullable scope) (variant _ None)))))
 
+; Keep local callback positions open until this helper is invoked.
+(fn/private helper-inputs [(bound signature/Effects)] Targets
+  (array/fold-right (get bound slots) ((list/empty Target)) (lambda [slot rest]
+    (list/prepend (variant Target RowInput slot (signature/row-case bound slot)) rest))))
+
 ; A declared bound supplies a conservative set of targets even when the body has multiple exits.
 (fn/private permitted-targets [(bound signature/Effects)] Known
   (match bound
     ({calls (:array _ :rest)} (variant _ Direct (single (variant _ Unknown))))
     ({imports (:array) slots (:array)} (variant _ Direct (single (variant _ Closure))))
-    ({:imports :slots}
-      (let inputs (list/of-array (array/map slots (lambda [slot] (variant Target RowInput slot (signature/row-case bound slot)))))
-        (variant _ Direct (array/fold imports inputs (lambda [items item]
-          (list/prepend (variant Target Named item (array/literal signature/Type)) items))))))))
+    ({:imports}
+      (variant _ Direct (array/fold imports (helper-inputs bound) (lambda [items item]
+        (list/prepend (variant Target Named item (array/literal signature/Type)) items)))))))
 
 ; Associates a checked callback bound with its result case or an empty tag for a direct or optional callback.
 (struct Contract [(tag text/T) (permissions signature/Effects)])
@@ -766,7 +770,7 @@
 (fn/private result-targets [(bound signature/Effects) (args Callbacks)] Known
   (let fixed (list/of-array (array/map (get bound imports) (lambda [item]
     (variant Target Named item (array/literal signature/Type)))))
-    (variant _ Direct (array/fold (get bound calls) fixed (lambda [items dep]
+    (variant _ Direct (array/fold (get bound calls) (list/append fixed (helper-inputs bound)) (lambda [items dep]
       (match (read-input
         (option/map (list/find args (lambda [arg] (= (get arg slot) (get (get dep binding) slot)))) (lambda [arg] (get arg value)))
         (get dep steps))

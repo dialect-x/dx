@@ -141,6 +141,7 @@ The checker rejects contract aliases inside arbitrary generic containers.
 In a helper parameter or direct result, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
 A helper with local row binders resolves its row names only against its own inputs.
 Those names can shadow an enclosing function’s rows and never escape the helper.
+A direct [returned helper](helper-positions.md#rows-on-returned-helpers) can combine those local rows with explicit `(call parameter)` dependencies from its producer.
 A shared name expands to all matching positions before the checker validates duplicates and callback types.
 
 ## Static method effects

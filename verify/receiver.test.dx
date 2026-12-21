@@ -243,6 +243,33 @@
                   "bool/T (-> (-> i32/T) (-> i32/T :effects [(row 1)])")))
               (_ false)))))))))
 
+(test "a generic returned helper keeps captured reads separate from each selected input"
+  (let/* [
+    (cases (receiver/combined-helpers))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 192)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 76)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (twice (text/contains source "(+ (g "))
+          (right (text/contains source "(do (seed) (y))"))
+          (x (text/contains source "(g read "))
+          (y (or (text/contains source "(g local read)") (text/contains source "(g read read)")))
+          (selected (if right y x))
+          (calls (if (text/contains source "(keep read)") (if twice 2 1) 0))
+          (first (if selected 1 0))
+          (second (if (and twice (if right x y)) 1 0))]
+          (and
+            (set/insert seen source)
+            (application item (+ calls (+ first second))
+              (+ (if twice 6 3) (* 4 (+ first second))) "root -> read")
+            (match (get item queries)
+              ((:array (:array "3 15" type))
+                (text/contains type (if right "(call 0) (row 1)" "(call 0) (row 0)")))
+              (_ false)))))))))
+
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [
     (seen ((set/create text/T)))

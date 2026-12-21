@@ -1503,11 +1503,14 @@
       (if (< i count) (array/get names i) (row-label (array/get slots (- i count)) projections)))) " ")))
 
 ; Appends projected callback paths to the fixed imports in an effect row.
-(fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency))] (array/T text/T)
+; Marks captured inputs as calls when the same arrow also introduces local rows.
+(fn projection-labels [(names (array/T text/T)) (paths (array/T Dependency)) (captured bool/T :default false)] (array/T text/T)
   (if (= (array/length paths) 0) names
-    (array/of-list (list/append (list/of-array names) (list/of-array (array/map paths projection-row))))))
+    (let kind (if captured "call" "row")
+      (array/of-list (list/append (list/of-array names)
+        (list/of-array (array/map paths (lambda [dep] (projection-row dep kind)))))))))
 
-(fn/private projection-row [(dep Dependency)] text/T
+(fn/private projection-row [(dep Dependency) (kind text/T)] text/T
   (let/* [
     (binding (get dep binding))
     (tag (get binding tag))
@@ -1515,7 +1518,7 @@
       (match step
         ((Field field _) (text/format "(get " parent " " (get field name) ")"))
         ((Index i) (text/format "(immutable-array/get " parent " " i ")"))))))]
-    (text/format "(row " path (if (text/= tag "") "" (text/format " " tag)) ")")))
+    (text/format "(" kind " " path (if (text/= tag "") "" (text/format " " tag)) ")")))
 
 (fn/private suffix [(type Type) (index (Nullable symbol/T)) (owner text/T)] text/T
   (match (get type permissions)
@@ -1525,9 +1528,13 @@
         (match index
           ((non-null scope) (symbol/spelling scope owner item))
           (null (match (get (get item token) value) ((Symbol name) name) (_ (trap)))))))
-        (if (= (array/length calls) 0)
-          (text/format " :effects [" (effect-labels names slots projections) "])")
-          (let/* [
+        (match calls
+          ((:array) (text/format " :effects [" (effect-labels names slots projections) "])"))
+          ; Inferred field paths carry a parameter token instead of a written call.
+          ((:array {entry {value (Group 40 (:array {value (Symbol "call")} :rest))}} :rest)
+            :when (> (array/length slots) 0)
+            (text/format " :effects [" (effect-labels (projection-labels names calls :captured true) slots projections) "])"))
+          (_ (let/* [
             (direct (lambda [(dep Dependency)] bool/T (match (get dep steps) ((Empty) true) (_ false))))
             (fields (array/filter calls (lambda [dep] (! (direct dep)))))
             (labels (projection-labels names fields))
@@ -1538,7 +1545,7 @@
             ; Inferred rows keep direct inputs in slots and only projection paths in calls.
             (text/format " :effects [" (if (= (array/length bindings) 0)
               (effect-labels labels slots projections)
-              (effect-labels labels rows bindings)) "])")))))))
+              (effect-labels labels rows bindings)) "])"))))))))
 
 ; A continuation built from a declared callback has its own heap type.
 (fn/private native-name [(type Type) (name text/T)] text/T

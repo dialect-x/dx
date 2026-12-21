@@ -527,15 +527,15 @@
                 (type (match resolved
                   ((Some value) value)
                   (_ (try/result (signature/annotation ctx plain)))))
-                ; Input rows index the helper’s own arguments while result rows refer to the enclosing parameters.
+                ; A returned helper binds rows locally and keeps explicit calls in the producer’s scope.
                 (projections ((vector/create signature/RowBinding)))
                 (slots (match parameters
-                  ((None) (try/result (row-slots ctx type direct (array/filter entries row-entry) projections)))
-                  (_ (array/literal i32/T))))
+                  ((Some _) :when (! direct) (array/literal i32/T))
+                  (_ (try/result (row-slots ctx type direct (array/filter entries row-entry) projections)))))
                 (dependency (lambda [(entry reader/Form)] bool/T
                   (or (row-entry entry) (match parameters ((Some _) (call-entry entry)) (_ false)))))
                 (calls (match parameters
-                  ((Some params) (try/result (result-calls index ctx params (array/filter entries dependency))))
+                  ((Some params) (try/result (result-calls index ctx params (array/filter entries (if direct call-entry dependency)))))
                   (_ (array/literal signature/Dependency))))
                 (fixed (array/filter entries (lambda [entry] (! (apply dependency entry)))))
                 (allowed (try/result (permissions index ctx fixed)))]
@@ -620,7 +620,7 @@
 ; Canonicalize names before checking the ordinary numeric helper contract.
 ; Only input arrows bind names and each spelling can cover several positions.
 (fn/private helper-contract [(ctx signature/Context) (written reader/Form) (parts (array/T reader/Form))
-  (returned bool/T :default false)]
+  (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))]
   (result/T signature/Type signature/Error)
   (let/* [
     (end (signature/callback-bound written))
@@ -645,8 +645,6 @@
     (out ((vector/create reader/Form)))
     (_ (try/result (array/try-for-each entries (lambda [(entry reader/Form)] (result/T unit/T signature/Error)
       (match (get entry value)
-        (_ :when (and returned (call-entry entry))
-          (raise (signature/error ctx entry "a returned helper cannot combine local rows with producer dependencies")))
         ((Group 40 (:array (:as {value (Symbol "row")} head) (:as {value (Symbol name)} site)))
           (let start (vector/length out)
             (do
@@ -666,6 +664,7 @@
     (do
       (array/set plain (+ end 1) (with bound {value (variant _ Group 91 (array/of-vector out))}))
       (callback-type (signature/index ctx) ctx (with written {value (variant _ Group 40 plain)}) true
+        :parameters parameters
         :resolved (variant _ Some (signature/make (signature/source ctx) written "->" (variant _ Builtin) args))))))
 
 ; Checks callback contracts in parameter annotations and in the defining scope of an alias.
@@ -1146,7 +1145,7 @@
   (inputs (array/T declaration/Parameter))] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 parts) :when (local-rows ctx written :returned true)
-      (let helper (try/result (helper-contract ctx written parts :returned true))
+      (let helper (try/result (helper-contract ctx written parts :parameters (variant _ Some inputs)))
         (if (signature/receiver helper)
           (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))
           (variant _ Ok helper))))
