@@ -633,6 +633,15 @@ function checkSuites() {
   const bad = run(1, 'a.test.dx', 'nested', '--filter', 'after')
   assert.match(bad.stderr, /a\.test\.dx:1:13: .*expects bool\/T, got i32\/T/)
   assert.match(bad.stdout, /1 passed, 0 failed, 1 file error/)
+  // A live exit import needs the WASI memory even when the suite never accesses it directly.
+  write('a.test.dx', `(import std/cli)
+(test "before" true)
+(test "exit" (do (cli/exit 7) true))
+(test "after" true)`)
+  const exiting = run(1, 'a.test.dx')
+  assert.match(exiting.stdout, /ok a\.test\.dx · before\nok a\.test\.dx · after\n2 passed, 1 failed/)
+  assert.match(exiting.stderr, /FAIL exit \(exit 7\)/)
+  assert.match(run(0, '--filter', 'after', 'a.test.dx').stdout, /1 passed, 0 failed/)
   // Keep imported suites on the host even when a large selection could use several workers.
   const fillers = Array.from({length: 256}, (_, i) => `(test "filler ${i}" true)`)
   write('a.test.dx', `(import std/cli)

@@ -35,6 +35,9 @@ Preserve argument order, repeated paths and exact fallback positions when a dire
 
 ## Bootstrap details
 
+[Test modules](docs/spec/emission.md) keep their WASI provider's exported memory even when the only call is `cli/exit`.
+Filtering out the last call also removes that memory when it has no other users.
+
 A [saved test session](docs/spec/tests.md) can reuse checked dependencies after an edit.
 It still checks every test and keeps a complete module for later runs.
 

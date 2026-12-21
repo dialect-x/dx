@@ -47,8 +47,9 @@ Use explicit exports to expose functions from dependencies under stable host nam
 [Linking tests](../../tests/link.mjs) check imported functions against separately compiled providers.
 Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
-When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands retain that export.
-Wasmtime needs it even when the only call is `cli/exit`.
+When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands and [test suites](../../compiler/pipeline.test.dx) retain that export.
+Wasmtime and the test host require it even when the only call is `cli/exit`.
+A filtered suite that drops the last such call can also drop the memory if nothing else needs it.
 The compiler can remove [discarded local values](../../tests/discard.mjs), including chains of aliases, callback literals and arrays of callbacks.
 The standalone compiler follows references to the original declaration through shadowing and nested closures.
 It can omit a discarded scalar operation or literal array while still evaluating operands in order.

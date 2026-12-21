@@ -176,6 +176,30 @@
         (_ false))
       (match (emit-source "42" "pure") ((Err _) true) (_ false)))))
 
+(test "a test suite keeps its WASI memory only while the exit call is live"
+  (let check (lambda [(table bool/T) (filter text/T) (live bool/T)] bool/T
+    (let prepared (editor (text/format
+      "(memory scratch 1) (export \"memory\" (memory scratch))"
+      "(import/fn exit \"wasi_snapshot_preview1\" \"proc_exit\" [i32/T] unit/T)"
+      "(test \"pure\" true) (test \"step\" (do (exit 7) false))"))
+      (match (suite/build (get prepared graph) (get prepared index) :table table :filter filter)
+        ((Ok bytes)
+          (and
+            (match (wasm/imports bytes)
+              ((Ok (Link {name "proc_exit"} (Empty))) live)
+              ((Ok (Empty)) (! live))
+              (_ false))
+            (match (wasm/sections bytes)
+              ((Ok parts) (equal/same live (array/any (array/of-list parts) (lambda [part] (= (get part id) 5)))))
+              (_ false))
+            (match (wasm/exports bytes)
+              ((Ok names)
+                (equal/same live (array/any (array/of-list names) (lambda [item]
+                  (match item ({name "memory" kind (Memory)} true) (_ false))))))
+              (_ false))))
+        (_ false))))
+    (and (check true "" true) (check false "step" true) (check true "pure" false))))
+
 (test "only comparisons that decide a conjunction add failure readers"
   (let prepared (editor (text/format
     "(test \"checks\" (let n 7 (and (= n 7)"

@@ -92,7 +92,8 @@ Check the handler with `dx effects` and run its `*.test.dx` file.
 Synchronize network tests on the listener’s ready callback instead of a fixed delay.
 For reset and deadline tests, wait for an acknowledgement from the handler before disconnecting or holding the handler past its deadline.
 Verify the next request and port reuse in the same instance.
-Include an exit-only command when changing host reachability because Wasmtime requires an exported memory even for `proc_exit`.
+When changing host reachability, include a command and a [test suite](../../../../../tests/dx-test.mjs) whose only WASI import is `proc_exit`.
+Both hosts require an exported memory and another call such as `cli/args` can mask its loss.
 Check command import elimination with `command=true` or inspect the built command.
 Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
 Use `tests/run-wasm.sh scoped-file` for open, short write, close, rename and cleanup failures.

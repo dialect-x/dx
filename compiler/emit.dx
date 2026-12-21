@@ -57,7 +57,7 @@
 ; Retain the function index even when closures load their code pointer from a global.
 (struct/private Adapter [(index i32/T) (slot i32/T)])
 
-(struct/private Plan [(command bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
+(struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
@@ -3814,7 +3814,7 @@
     (match (get (get target form) value)
       ((Group 40 (:as (:array _ _ {value (Text owner)} {value (Text name)} _ _ :rest) items))
         (let/* [
-          (_ (if (and (get plan command) (text/= owner "wasi_snapshot_preview1"))
+          (_ (if (and (or (get plan command) (get plan suite)) (text/= owner "wasi_snapshot_preview1"))
             (try/result (memory/retain-wasi (get plan memories) (get plan symbols) target)) ()))
           (lower (lambda [(type signature/Type)] (result/T binary/Value signature/Error)
             (storage/value (get plan types) (signature/underlying type))))
@@ -4591,13 +4591,14 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (command (match mode ((Command _) true) (_ false)))
+    (suite (match mode ((Suite _) true) (_ false)))
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan command (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
+    (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
-      (match mode ((Suite _) (variant _ Some (vector/create))) (_ (variant _ None)))
+      (if suite (variant _ Some (vector/create)) (variant _ None))
       (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
