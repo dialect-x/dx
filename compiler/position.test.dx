@@ -2368,6 +2368,21 @@
       (at code 3 5 "(-> (-> i32/T :effects [read]) :effects [])" false)
       (at code 4 27 "(-> (-> i32/T :effects [read]) :effects [])" false))))
 
+(test "a returned helper marks its own row binder when a producer uses the same slot number"
+  (let/* [
+    (code (text/format
+      "(fn own [(input (-> i32/T :effects [(row E)]))] "
+      "(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]) :effects [(row E)] "
+      "(let _ (input) (lambda [work] (work))))\n"
+      "(fn outer [(input (-> i32/T :effects [(row E)]))] "
+      "(-> (-> i32/T) i32/T :effects [(row E)]) :effects [(row E)] "
+      "(let _ (input) (lambda [work] (input))))"))
+    (prefix "(-> (-> i32/T :effects [(row 0)]) (-> ")
+    (suffix " i32/T :effects [(row 0)]) :effects [(row 0)])")]
+    (and
+      (at code 1 5 (text/format prefix "(-> i32/T :effects [(row 0)])" suffix) false)
+      (at code 2 5 (text/format prefix "(-> i32/T)" suffix) false))))
+
 (test "returned callbacks merge repeated imports by declaration across helper calls"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T)\n"

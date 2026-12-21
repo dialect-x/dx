@@ -154,7 +154,8 @@
       (= (get item result) result)
       (bool/= (get item expected) expected)
       (bool/= (get item sameAsPrevious)
-        (or (text/contains source "(row E)") (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
+        (or (text/contains source "(row E)") (text/contains source ")] (Policy i32/T) ")
+          (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
       (text/= (get item unbounded) repaired)
       (text/= (get item replay) (if expected repaired source))
       (match (get item path)
@@ -211,6 +212,33 @@
           (and
             (set/insert seen source)
             (application item (if used calls 0) (if used result 0) "root -> read"))))))))
+
+(test "a returned helper binds each call separately even when only the second call reads"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (receiver/returned-helpers))]
+    (and
+      (= (array/length cases) 144)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (both (text/contains source "(+ (h "))
+          (named (text/contains source "(use g "))
+          (twice (text/contains source "(keep true)"))
+          (first (text/contains source "(if retry (+ (x)"))
+          (reads (text/contains source (if first "g read local" "g local read")))
+          (n (if twice 2 1))]
+          (and
+            (set/insert seen source)
+            (application item (if (or both reads) n 0) (* n (if both 10 (if reads 7 3)))
+              (if named "root -> use -> read" "root -> read"))
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "4 14" type))
+                (text/contains type (if first "bool/T (-> (-> i32/T :effects [(row 0)])"
+                  "bool/T (-> (-> i32/T) (-> i32/T :effects [(row 1)])")))
+              (_ false)))))))))
 
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [

@@ -55,7 +55,7 @@ An import in the alias always refers to the declaration visible where the alias 
 Another namespace can forward the contract with `(type/alias (T A) (api/Helper A))`.
 Use `dx type` on the alias name to inspect the expanded arrow and `dx definition` to find the declaration.
 
-Use helper contracts with callback positions directly on checked parameters.
+Use helper contracts with callback positions on checked parameters or direct results.
 A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
 An alias for a [result or standard option](callback-bounds.md) can declare fixed permissions.
 Write a dependency on an enclosing parameter directly in the function’s return type.
@@ -147,3 +147,29 @@ The checker accepts `root` because that callback is `local`.
 Changing `(x)` to `(y)` violates the alias contract.
 The original `use` still accepts helpers that invoke either callback.
 Each alias can remove permissions from the previous bound but cannot add a callback position or host import.
+
+## Returning a helper
+
+Use a helper as the direct result when the caller will supply a fresh callback at each use.
+For example, a sampler can choose whether to add two measurements together.
+Building the sampler needs no host access.
+Each call inherits the host effects of the measurement passed to that call.
+
+```dx
+(type/alias Sampler (-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))
+
+(fn sampler [(twice bool/T)] Sampler :effects []
+  (lambda [measure]
+    (if twice (+ (measure) (measure)) (measure))))
+
+(test "a sampler accepts a different measurement on each call"
+  (let sample (sampler true)
+    (= (+ (sample (lambda [] 3)) (sample (lambda [] 7))) 20)))
+```
+
+Writing `(-> (-> i32/T) i32/T :effects [(row 0)])` directly as the result gives the same contract.
+The zero counts from the first input of the returned helper.
+The type query marks that input with its own `(row 0)`.
+A local binder such as `E` also takes precedence over an enclosing row of the same name.
+A returned arrow without local binders or numeric positions can still depend on the producer’s parameters.
+Keep those dependencies and [local rows](../../../../../docs/spec/helper-positions.md#rows-on-returned-helpers) in separate contracts.

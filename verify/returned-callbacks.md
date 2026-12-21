@@ -114,6 +114,19 @@ Compare inferred construction and invocation rows with host calls for both value
 Discarding the callback preserves setup, including both operands of a strict `select`.
 The mutation keeps only the first continuing match arm and misses a possible host call.
 
+## Rows on returned helpers
+
+Run `node verify/effect.mjs --model returnedHelpers --mutate` for 144 programs.
+The [model](receiver.dx) varies the callback position, the location of the host function, a captured repetition flag and the caller’s permissions.
+Compare an inline position, a named binder and a generic alias for each of 48 cases.
+All three must emit identical Wasm and show the binder inside the returned arrow.
+Constructing the helper has an empty host row.
+
+Invoke the result directly, through a checked parameter or twice through local aliases with swapped callbacks.
+The last route reaches the host exactly once for a single measurement and twice when the helper repeats it.
+The mutation skips the call through a row position.
+Its first witness reaches a forbidden read only on the second invocation.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.

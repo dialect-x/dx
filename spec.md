@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a function return a helper whose effect row refers to the callback supplied when the helper runs.
-Distinguish that row from captured inputs and verify each invocation independently.
+Keep an inline callback deferred when its position cannot contribute to a checked helper’s effect row.
+Check every argument’s setup work, every delegated slot and any other uses of the callback.
 
 ## Bootstrap details
 
-A [splice](.claude/skills/dx/references/commands/rewrite.md#insert-sibling-forms) inserts sibling forms around a match or lifts a range of children into its parent.
-The CLI and [editor API](.claude/skills/dx/references/commands/patch-api.md) check both boundaries and preserve the text inside the template.
+[Returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers) can bind callback rows for each invocation.
+[Type queries](.claude/skills/dx/references/language/generic-helpers.md#returning-a-helper) distinguish these local permissions from dependencies on the function that created the helper.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

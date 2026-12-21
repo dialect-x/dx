@@ -2221,6 +2221,16 @@
       "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
+(test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (let h (provider/make) (h local read)))"))
+    (before (text/format
+      "(type/alias Policy (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn make [] Policy :effects [] (lambda [a b] 42))"))]
+    (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
+
 (test "an imported permutation rechecks the actual callback index after a same-length edit"
   (let/* [
     (gate (text/format

@@ -242,6 +242,21 @@
             (map/put (get cache entries) key (new SavedRows item owner rows))
             (variant _ Ok rows))))))))
 
+; A returned helper can use the same slot number as its producer.
+; Mark its binders inside the returned arrow to distinguish the two scopes.
+(fn/private helper-result [(type signature/Type)] signature/Type
+  (match type
+    ({head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})}
+      (let marked (array/clone args)
+        (do
+          (array/for-each slots (lambda [slot]
+            (let input (array/get args slot)
+              (array/set marked slot (if (function/distinct-rows input)
+                (mark-cases input (new effect/CaseRows (slot-bound slot "Ok") (slot-bound slot "Err")))
+                (with-row input (slot-bound slot)))))))
+          (with type {args marked}))))
+    (_ type)))
+
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.
 (fn/private helper [(q Query) (item symbol/Definition) (inputs (array/T signature/Type)) (result signature/Type)
@@ -290,7 +305,7 @@
           (set/values written))))))
     (output (match cases
       ((Some pair) (mark-cases result pair))
-      (_ (match inferred ((Some row) (with-row result row)) (_ result)))))
+      (_ (match inferred ((Some row) (with-row result row)) (_ (helper-result result))))))
     (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
       (and (or methods (array/any inputs row-input)

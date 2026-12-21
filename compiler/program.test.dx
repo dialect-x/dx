@@ -10713,9 +10713,82 @@
       (bad "(fn use [(k Helper)] i32/T 0)" "expects 1 type argument")
       (bad "(enum Event (Run (Helper i32/T)))" "requires a checked parameter")
       (bad "(struct Box [(k (Helper i32/T))])" "requires a checked parameter")
-      (bad "(fn bad [] (Helper i32/T) (trap))" "requires a checked parameter")
+      (result/is-ok (check (text/format decl "(fn good [] (Helper i32/T) (lambda [f] (f)))") ""))
       (bad "(fn bad [(a (array/T (Helper i32/T)))] i32/T 0)" "requires a checked parameter")
       (bad "(type/alias Loop Other) (type/alias Other Loop)" "cyclic type alias"))))
+
+(test "a returned helper binds its own callbacks while unbound names still refer to the producer"
+  (let/* [
+    (run (lambda [(input text/T) (row text/T) (body text/T)]
+      (check (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 1) "
+        "(fn policy [(seed (-> i32/T :effects [(row E)]))] (-> " input " i32/T :effects [" row "]) :effects [] "
+        "  (lambda [task] (" body "))) "
+        "(fn app [] i32/T :effects [] (let h (policy read) (h local)))") "")))
+    (plain "(-> i32/T)")
+    (named "(-> i32/T :effects [(row E)])")
+    (bad (lambda [(input text/T) (row text/T) (body text/T) (reason text/T)]
+      (match (run input row body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run plain "(row 0)" "task"))
+      (result/is-ok (run named "(row E)" "task"))
+      (bad plain "(row E)" "seed" "app -> read -> env.read")
+      (bad named "(row E)" "seed" "policy -> indirect call")
+      (bad named "(row E)" "read" "policy -> read -> env.read")
+      (bad plain "(row 0) (call seed)" "task" "cannot combine local rows with producer dependencies")
+      (bad plain "(row 0) (row E)" "task" "unknown callback row E")
+      (bad named "(row E) (row 0)" "task" "duplicate callback row position 0")
+      (bad plain "(row 1)" "task" "outside the helper inputs"))))
+
+(test "a returned helper separates setup, fixed imports and each invocation through aliases"
+  (let/* [
+    (dep (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias (Policy A) (-> (-> A :effects [(row E)]) A :effects [tick (row E)])) "
+      "(type/alias Run (Policy i32/T)) "
+      "(fn make [] Run :effects [read] (let n (read) (lambda [f] (+ n (+ (f) (tick))))))"))
+    (app (lambda [(allow text/T) (body text/T)] (text/format
+      "(import dep) (fn local [] i32/T 1) "
+      "(fn use [(k dep/Run)] i32/T :effects [dep/tick] (k local)) "
+      "(fn app [] i32/T :effects [" allow "] (let/* [(make dep/make) (run (make)) (copy run)] " body "))")))
+    (bad (lambda [(allow text/T) (body text/T) (reason text/T)]
+      (match (check (app allow body) dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (app "dep/read" "0") dep))
+      (result/is-ok (check (app "dep/read dep/tick" "(+ (run local) (use copy))") dep))
+      (bad "dep/tick" "0" "app -> dep/make -> dep/read -> env.read")
+      (bad "dep/read" "(copy local)" "app -> dep/tick -> env.tick")
+      (bad "dep/read" "(use copy)" "app -> use -> dep/tick -> env.tick")
+      (match (check (app "dep/read dep/tick" "0") (text/replace dep "[tick (row E)]" "[(row E)]"))
+        ((Err {message message}) (text/contains message "make -> tick -> env.tick"))
+        (_ false)))))
+
+(test "returned helpers preserve case permissions and cannot acquire checked inputs"
+  (let/* [
+    (code (text/format
+      "(import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn make [] (-> (result/T (-> i32/T) (-> i32/T)) i32/T :effects [(row 0 Ok)]) :effects [] "
+      "  (lambda [payload] (match payload ((Ok f) (f)) ((Err _) 0)))) "
+      "(fn root [] i32/T :effects [] (let h (make) (h (variant _ Err read))))"))
+    (bad (lambda [(source text/T) (reason text/T)]
+      (match (check source "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (bad (text/replace code "_ Err read" "_ Ok read") "root -> read -> env.read")
+      (bad (text/replace code "row 0 Ok" "row 0 Err") "make -> indirect call")
+      (bad "(fn make [] (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)]) (lambda [f g] (g)))"
+        "a receiver with checked inputs requires a checked parameter")
+      (bad (text/format
+        "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+        "(fn make [] Run (lambda [f] (f))) "
+        "(fn strict [(run (-> (-> i32/T) i32/T :effects []))] i32/T 0) "
+        "(fn root [] i32/T (strict (make)))") "callback argument 'run' must be host-independent"))))
 
 (test "host effects keep fixed imports separate from a native option row"
   (let/* [

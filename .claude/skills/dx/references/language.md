@@ -32,7 +32,7 @@
 - [Passing a callback through a result](language/result-arguments.md)
 - [Separate permissions for result cases](language/result-cases.md)
 - [Combining callback permissions and sharing rows](language/shared-rows.md)
-- [Generic helper contracts](language/generic-helpers.md)
+- [Generic helper contracts](language/generic-helpers.md) and [returning a helper](language/generic-helpers.md#returning-a-helper)
 
 ## Following effects through values
 

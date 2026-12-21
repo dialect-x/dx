@@ -55,7 +55,7 @@ Reject adding a restriction to a previously unrestricted receiver input because 
 
 Each further step into a function input reverses the permission comparison.
 Check each branch producing a forwarder because its ordinary function type can hide a missing receiver restriction.
-The bound applies to direct input arrows and does not authorize returning or storing a restricted function.
+Checking a forwarder’s inputs gives no permission to store or return a receiver with checked inputs.
 
 The inner row shown by type queries remains implicit in source.
 A lambda supplied at this boundary is checked using a fresh binding for its callback.
@@ -94,3 +94,25 @@ Unify rows across higher-order calls and preserve the relationship through local
 Count a repeated host import once and keep unresolved rows distinct from the empty row.
 Check inferred requirements against explicit `:effects` upper bounds.
 Retain a path to any offending import and compare emitted Wasm and host traces with the original checker.
+
+## Rows on returned helpers
+
+A function can return a [helper](../../.claude/skills/dx/references/language/generic-helpers.md#returning-a-helper) whose host bound depends on callbacks supplied later.
+For example, `(-> (-> i32/T) i32/T :effects [(row 0)])` binds its first callback input on each invocation.
+The function that constructs this helper accounts for its own setup effects separately.
+Check every returned value with arbitrary callbacks in the helper’s granted positions.
+The helper must cover any other host access with fixed imports.
+At each use, combine those imports with the actual callbacks in the listed slots, even if the body ignores one.
+Calling a copy of the same helper instantiates the row again.
+
+A numeric row position or a named row binder on an input of the returned arrow introduces a local scope.
+Names then resolve only against that arrow’s inputs and can shadow a producer’s row names.
+Reject a mix of local rows and `(call parameter)` dependencies.
+Without local binders or numeric positions, `(row E)` on a returned arrow still refers to the producer’s inputs.
+When both scopes use slot zero, `dx type` marks a local binder inside the returned arrow.
+
+The helper must be the direct result, possibly through a type alias.
+Use the ordinary helper rules for data and callback positions, including result case selection.
+A receiver requiring checked inputs cannot be returned.
+A positional row cannot be stored as a fixed callback permission or introduced beneath a result wrapper.
+The [returnedHelpers verifier](../../verify/returned-callbacks.md#rows-on-returned-helpers) compares equivalent contracts and checks repeated invocations with swapped arguments.

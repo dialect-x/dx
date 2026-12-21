@@ -275,6 +275,53 @@
 ; Checks delayed projection and comparison calls through direct and stored orderings.
 (fn comparator-rows [] (array/T Case) (array/init 128 comparator))
 
+; Only the selected callback binds a row in this arrow.
+(fn/private policy-type [(item text/T) (right bool/T) (binder text/T) (row text/T)] text/T
+  (let/* [
+    (plain (text/format "(-> " item ")"))
+    (marked (if (text/= binder "") plain (text/format "(-> " item " :effects [" binder "])")))]
+    (text/format "(-> " (if right plain marked) " " (if right marked plain) " " item " :effects [" row "])")))
+
+; The first route reuses the returned helper with its callbacks swapped.
+; Whichever slot the helper invokes, exactly one of the two calls can read.
+(fn/private returned-helper [(index i32/T)] Case
+  (let/* [
+    (spelling (i32/% index 3))
+    (i (i32// index 3))
+    (route (i32// i 16))
+    (retry (bit i 3))
+    (read-left (bit i 2))
+    (right (bit i 1))
+    (slot (if right "(row 1)" "(row 0)"))
+    (contract (match spelling
+      (0 (policy-type "i32/T" right "" slot))
+      (1 (policy-type "i32/T" right "(row E)" "(row E)"))
+      (_ "(Policy i32/T)")))
+    (call (if right "(y)" "(x)"))
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn/private keep [(retry bool/T)] " contract " :effects [] "
+      "(lambda [x y] (if retry (+ " call " " call ") " call ")))\n"
+      "(fn/private use [(run (Policy i32/T)) (x (-> i32/T)) (y (-> i32/T))] i32/T (run x y))"))
+    (args (if read-left "read local" "local read"))
+    (swapped (if read-left "local read" "read local"))
+    (body (text/format " (let h (keep " (if retry "true" "false") ") (let g h "
+      (match route
+        (0 (text/format "(+ (h " args ") (g " swapped "))"))
+        (1 (text/format "(g " args ")"))
+        (_ (text/format "(use g " args ")"))) "))"))
+    (repeats (if retry 2 1))
+    (calls (if (or (= route 0) (if right (! read-left) read-left)) repeats 0))
+    (type (text/format "(-> bool/T " (policy-type "i32/T" right slot slot) " :effects [])"))]
+    (application (if (= route 2) (variant _ Direct) (variant _ Returned)) prefix body (bit i 0)
+      calls (* repeats (if (= route 0) 6 3)) (array/literal _ (query "4 14" type)) spelling
+      :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks fresh callback rows on each invocation of a returned policy.
+(fn returned-helpers [] (array/T Case) (array/init 144 returned-helper))
+
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
 

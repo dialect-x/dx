@@ -272,6 +272,7 @@
       (register "callback-result" "helper-results" 70 rows
         (change "(invoke search work calls actual indices)" "()"))
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
+      (register "receiver" "returned-helpers" 144 rows skip-invocation)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
       (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
       (register "local-closure" "local-closures" 128 rows

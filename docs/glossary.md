@@ -62,6 +62,7 @@ In dX it can be a closure or a [native function reference](#fnref).
 
 A [callback row](../.claude/skills/dx/references/language/helper-bounds.md#named-rows) describes which callback arguments can contribute host effects to a call.
 For example, `(call f)` delegates the effects of invoking the parameter `f`.
+A [returned helper](spec/helper-positions.md#rows-on-returned-helpers) binds its own callback positions at each invocation.
 The [signature](../compiler/signature.dx) records the dependencies and [`effect/infer-rows`](../compiler/effect.dx) infers them for checked functions.
 
 ### Case

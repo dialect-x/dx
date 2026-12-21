@@ -59,10 +59,17 @@ Pair named callbacks with equivalent inline lambdas and a setup call to check th
 Resolve actual field and payload guarantees with `function/storage-type`.
 Unwrap checked aliases without stripping a generic substitution that separates a caller’s bound from a declaration.
 Run the storage models in [the verification guide](../../../../../verify/storage.md) and check alias-only programs against both casts and host imports.
-A result alias must preserve its fixed permissions through private hole inference and reject positional helper rows.
+A result alias must preserve its fixed permissions through private hole inference.
 Run `nullableBounds`, `nullDefaults`, `optionalBounds`, `producers`, `nativeProducers` and `optionalProducers` to compare alias forms with inline bounds.
 Check typed local bindings with and without alias contracts so plain arrows keep their original escape diagnostics.
 Compare imported permissions by declaration identity even if the host field and import spelling match.
+
+Keep `signature/Effects.slots` local to the checked helper and `calls` relative to its producer.
+A returned helper uses the same `proof-inputs` and `RowInput` targets as a checked parameter.
+Use `returnedHelpers` to check alias expansion and fresh substitution on the second call.
+Give both the producer and its result an input at position zero and compare the marked binders with `dx type`.
+Check an edit that changes only the granted position while the implementation ignores both inputs.
+The existing caller still needs a new proof.
 
 For a helper parameter with nested row binders, `function.dx` resolves each name against that helper’s input arrows in `helper-contract`.
 Keep the normalized token on the checked helper so a shadowed name cannot become an enclosing function’s permission.

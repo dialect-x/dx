@@ -80,7 +80,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 
 - [Host bounds and design goals](host-effects.md)
 - [Row polymorphism and proof obligations](row-polymorphism.md)
-- [Callback positions and variance](helper-positions.md)
+- [Callback positions and variance](helper-positions.md) and [rows on returned helpers](helper-positions.md#rows-on-returned-helpers)
 - [Parameter and result permissions](bounds.md)
 - [Field and payload permissions](field-bounds.md)
 - [Checking named contracts](contracts.md)

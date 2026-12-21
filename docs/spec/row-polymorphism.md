@@ -135,10 +135,10 @@ A nullable `FnRef` can likewise restrict the imports a native function may call.
 The checker follows an alias of the callback or its nullable wrapper and checks every supplied value even for an unused argument.
 A nullable callback result can also depend on the enclosing function’s inputs through `(call f)`.
 Each position accepts consecutive standard options around a fixed contract.
-A helper row that depends on input positions still requires a checked parameter.
+A helper row that depends on its own inputs can appear on a checked parameter or a [direct helper result](helper-positions.md#rows-on-returned-helpers).
 The checker rejects contract aliases inside arbitrary generic containers.
 
-In a helper parameter, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
+In a helper parameter or direct result, `(-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)])` binds `E` to the helper’s first input.
 A helper with local row binders resolves its row names only against its own inputs.
 Those names can shadow an enclosing function’s rows and never escape the helper.
 A shared name expands to all matching positions before the checker validates duplicates and callback types.
