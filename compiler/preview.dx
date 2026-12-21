@@ -52,10 +52,12 @@
 (struct Plan [(type text/T) (shape Shape) (strings bool/T) (wrapped bool/T) (names (array/T text/T)) (source text/T)])
 
 (struct/private Active [(instance signature/Specialization) (id i32/T)])
+(struct/private Hidden [(type signature/Type) (active (list/T Active))])
 
 (struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
   (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
-  (mut active (list/T Active)) (modules (vector/T text/T)) (types signature/TypeStack)])
+  (mut active (list/T Active)) (modules (vector/T text/T)) (types signature/TypeStack)
+  (mut hidden (option/T (list/T Hidden)))])
 
 (fn/private add [(state State) (name text/T) (body text/T)] unit/T
   (do
@@ -154,10 +156,7 @@
 
 ; A hidden type still occurs in the accessor signature but needs no display shape.
 (fn/private use-hidden [(state State) (type signature/Type)] unit/T
-  (let layer (signature/underlying type)
-    (do
-      (use-owner state layer)
-      (array/for-each (get layer args) (lambda [arg] (use-hidden state arg))))))
+  (do (signature/any-part type (lambda [part] (do (use-owner state part) false))) ()))
 
 ; Hash collections and bitsets provide a bounded snapshot independently of their total size.
 (fn/private snapshot [(state State) (id i32/T) (prefix text/T) (arg text/T)
@@ -181,7 +180,7 @@
     (id (group state))
     (name (get layer name))
     (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
-    (arg (text/format "[(a " (signature/render-type layer) ")"))
+    (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type layer) ")") ""))
     (_ (if (<= depth (limit))
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix (if (text/= kind "bitset") "count" "size") " a)")) ()))
     (source (match kind
@@ -203,8 +202,34 @@
               (variant _ Ok child)))))))))]
     (variant _ Ok (variant _ Indexed kind id fields))))
 
-; Validate both branches even when the budget prevents reading a nested payload.
+; Hidden children still need validation, including both alternatives of an enum.
+; Resume them in declaration order with their own active path before numbering a visible sibling.
+(fn/private validate-hidden [(state State) (pending (list/T Hidden))] (result/T Shape text/T)
+  (match pending
+    ((Empty) (variant _ Ok (variant _ Cut)))
+    ((Link {type type active active} rest)
+      (do
+        (set state active active)
+        (set state hidden (variant _ Some (list/empty)))
+        (try/result (inspect state type (+ (limit) 1)))
+        (match (get state hidden)
+          ((Some children)
+            (validate-hidden state (list/fold children rest (lambda [stack child] (list/prepend child stack)))))
+          (_ (trap)))))))
+
+; The slot budget bounds recursion only while an accessor can still be emitted.
 (fn/private visit [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
+  (if (<= depth (limit)) (inspect state type depth)
+    (let child (new Hidden type (get state active))
+      (match (get state hidden)
+        ((Some children)
+          (do (set state hidden (variant _ Some (list/prepend child children)))
+            (variant _ Ok (variant _ Cut))))
+        ((None)
+          (let result (validate-hidden state (list/prepend child (list/empty)))
+            (do (set state active (get child active)) (set state hidden (variant _ None)) result)))))))
+
+(fn/private inspect [(state State) (type signature/Type) (depth i32/T)] (result/T Shape text/T)
   (let/* [
     (layer (signature/underlying type))
     (_ (use-owner state layer))
@@ -236,7 +261,7 @@
         (let/* [
           (id (group state))
           (child (try/result (visit state item next)))
-          (type (signature/render-type layer))
+          (type (if visible (signature/render-type layer) ""))
           (arg (text/format "[(a " type ")] "))]
           (do
             ; At the limit only the tag distinguishes an empty list from an omitted suffix.
@@ -310,7 +335,7 @@
     (unsupported "cannot display evaluation result")
     (slots (try/result (record/fields ctx (signature/entry ctx) type (signature/source ctx) (get type token))
       :map-error (lambda [_] unsupported)))
-    (arg (text/format "[(a " (signature/render-type type) ")] "))
+    (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type type) ")] ") ""))
     (fields (try/result (array/try-map slots (lambda [(slot declaration/Field)] (result/T Member text/T)
       (let/* [
         (index (get slot index))
@@ -336,7 +361,7 @@
     (ctx (get state ctx))
     (cases (try/result (variant/cases ctx type (signature/source ctx) (get type token))
       :map-error (lambda [_] "cannot display evaluation result")))
-    (arg (text/format "[(a " (signature/render-type type) ")] "))
+    (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type type) ")] ") ""))
     (_ (if (<= depth (limit))
       (let arms (array/map cases (lambda [ctor]
         (text/format "(" (pattern ctor -1) " " (get ctor index) ")")))
@@ -370,7 +395,8 @@
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
 (fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)] (result/T Plan text/T)
   (let/* [
-    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create) (signature/type-stack)))
+    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)
+      (signature/type-stack) (variant _ None)))
     (name (signature/render-type type))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
     (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))

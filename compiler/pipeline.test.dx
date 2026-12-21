@@ -3239,6 +3239,37 @@
       ((Err message) (text/starts-with message "cannot display evaluation result"))
       (_ false))))
 
+(test "hidden preview branches validate a deeply nested unsupported field"
+  (let/* [
+    (library (text/format "(struct (Box A) [(value A)]) "
+      (callback-aliases 11 "(Box A)") " (fn unsupported [] (L11 (-> i32/T)) (trap))"))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") (lambda [_] (variant _ Ok library)) (evaluation/cache))))]
+    (match (evaluation/evaluate "(demo/unsupported)" :imports imports)
+      ((Err message) (text/starts-with message "cannot display evaluation result of type"))
+      (_ false))))
+
+(test "hidden preview branches keep the active ancestor and number later visible siblings in order"
+  (let/* [
+    (deep (lambda [(inner text/T)] (text/format (text/join (array/repeat "(array/T " 20) "") inner
+      (text/join (array/repeat ")" 20) ""))))
+    (library (text/format
+      "(struct Node [(child " (deep "Node") ") (later (array/T bool/T))]) "
+      "(fn node [] Node (trap)) "
+      "(struct/opaque Secret []) (enum Choice (Clear) (Hidden Secret)) "
+      "(fn denied [] " (deep "Choice") " (trap))"))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") (lambda [_] (variant _ Ok library)) (evaluation/cache))))
+    (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
+    (and
+      (match (run "(demo/denied)")
+        ((Err message) (text/starts-with message "cannot display evaluation result of type"))
+        (_ false))
+      (match (run "(demo/node)")
+        ((Ok (Compiled _ (Record 0 (:array {shape (Sequence "array" 1 _)}
+          {shape (Sequence "array" 21 (Leaf "bool/T"))})) _)) true)
+        (_ false)))))
+
 (test "pair previews distinguish nominal records and check both field types"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

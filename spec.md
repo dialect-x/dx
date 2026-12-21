@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Plan evaluation previews of deeply nested arrays and pairs without exhausting the call stack.
-Keep the same display limits, result types and recovery after an invalid expression.
+Check generic field dependencies without growing the Wasm call stack for each nested type.
+Keep valid declarations and expanding field cycles distinguishable at the same source locations.
 
 ## Bootstrap details
 
-The [layout checker](compiler/layout.dx) counts nested constructors to skip impossible matches along a generic path.
-It still checks exact types for equality and argument identity for recursive growth.
+The [evaluation preview](compiler/preview.dx) validates hidden branches on an explicit work list.
+Visible accessors keep their original order and recursive references keep their enclosing shape.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
