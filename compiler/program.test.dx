@@ -13844,6 +13844,36 @@
       (reject "(dep/invoke :task (variant _ Err (read)))" "root -> read -> env.read")
       (reject "(dep/recover :task (variant _ Some (variant _ Ok (read))))" "root -> read -> env.read"))))
 
+(test "deep option annotations keep fixed, optional and named callback bounds distinct"
+  (let/* [
+    (depth 8192)
+    (head "(import std/option :as o) (import std/result :as r) ")
+    (left (text/join (array/repeat "(o/T " depth) ""))
+    (right (text/join (array/repeat ")" depth) ""))
+    (fixed "(-> i32/T :effects [])")
+    (named "(-> i32/T :effects [(row E)])")
+    (accept (lambda [(payload text/T) (tail text/T)]
+      (result/is-ok (check (text/format head "(fn use [(x " left payload right tail) ""))))]
+    (and
+      (accept "i32/T" ")] unit/T ())")
+      (accept fixed " :optional)] unit/T ())")
+      (accept (text/format "(Nullable " fixed ")") ")] unit/T ())")
+      (accept named ")] i32/T :effects [(row E)] 1)")
+      (accept (text/format "(r/T i32/T " named ")") ")] i32/T :effects [(row E)] 1)")
+      (result/is-ok (check (text/format head "(fn use [(x (r/T i32/T " left fixed right "))] unit/T ())") ""))
+      (result/is-ok (check (text/format head "(fn use [] " left "i32/T" right " (trap))") "")))))
+
+(test "deep option annotations reject a bad inner effect at the written token"
+  (let/* [
+    (depth 8192)
+    (head (text/format "(import std/option :as o) (fn use [(x " (text/join (array/repeat "(o/T " depth) "")
+      "(-> i32/T :effects ["))
+    (right (text/join (array/repeat ")" depth) ""))]
+    (match (check (text/format head "unbound])" right ")] unit/T ())") "")
+      ((Err {token {start offset} message "unknown host function unbound"})
+        (= offset (text/code-unit-length head)))
+      (_ false))))
+
 (test "nested option grants distinguish a named row from its sibling and detect duplicate permissions"
   (let/* [
     (dep (text/format

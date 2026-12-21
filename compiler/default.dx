@@ -5,6 +5,7 @@
 (import symbol)
 (import variant)
 (import std/array)
+(import std/list)
 (import std/result)
 (import std/text)
 
@@ -35,9 +36,12 @@
 
 ; Rebuilds the wrappers around the callback carrying its row annotation.
 (fn with-row-leaf [(type signature/Type) (leaf signature/Type)] signature/Type
+  (replace-leaf type leaf (list/empty)))
+
+(fn/private replace-leaf [(type signature/Type) (leaf signature/Type) (outer (list/T signature/Type))] signature/Type
   (match (row-payload type)
-    ((non-null inner) (with (signature/underlying type) {args (array/literal _ (with-row-leaf inner leaf))}))
-    (_ leaf)))
+    ((non-null inner) (replace-leaf inner leaf (list/prepend (signature/underlying type) outer)))
+    (_ (list/fold outer leaf (lambda [child wrapper] (with wrapper {args (array/literal _ child)}))))))
 
 ; Validates a default at its declaration.
 ; Checks the marker and any literal or case against the declared type.

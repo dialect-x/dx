@@ -3,6 +3,8 @@
 [Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
 
 For an optional callback row, keep the named token on the payload and resolve the wrapper by standard option identity.
+Check fixed bounds, named rows and result cases separately with `./dx test --filter 'deep option annotations' compiler/program.test.dx`.
+Inspect the innermost contract once and restore wrappers from the inside out so each reference keeps its source location.
 When a contract walk visits a lambda before invocation, recompute its pattern bindings in the invocation scope.
 Check the current scope for an existing pattern binding since an outer walk can have the same token with an unknown value.
 Use `optionalHelperRows` to compare inline and named helpers with and without a payload.

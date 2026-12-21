@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check consecutive standard options around callback contracts without consuming the host stack.
-Keep callback permissions and the source locations of the innermost types intact.
+Keep generic layout expansion checks efficient for deeply nested finite types.
+Continue to reject growing recursive instantiations with their original diagnostics.
 
 ## Bootstrap details
 
-The [annotation reader](compiler/signature.dx) checks nested constructors, callback inputs and associated type receivers with explicit frames.
-A [resident session](compiler/revision.test.dx) can inspect, build and repair a parameter with 8,192 nested array types.
+The [callback checker](compiler/function.dx) preserves named rows and fixed bounds through consecutive standard options.
+It checks the innermost callback once and restores the enclosing source forms in order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

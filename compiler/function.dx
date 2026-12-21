@@ -548,11 +548,13 @@
 (fn contract-type [(index symbol/T) (ctx signature/Context) (written reader/Form) (direct bool/T :default false)
   (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))] (result/T signature/Type signature/Error)
   (match (get written value)
-    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+    ((Group 40 (:array {value (Symbol kind)} child))
       :when (or (and (text/= kind "Nullable") (> (signature/callback-bound child) 0))
         (symbol/imports index (signature/owner ctx) kind "std/option" "T"))
-      (signature/callback-wrapper ctx head kind
-        (array/literal signature/Type (try/result (contract-type index ctx child :parameters parameters)))))
+      (let/* [
+        ([leaf layers] (option-layers ctx child (list/prepend written (list/empty))))
+        (payload (try/result (contract-type index ctx leaf :parameters parameters)))]
+        (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
     (_ (callback-type index ctx written direct :parameters parameters))))
 
 ; Only standard options preserve the row positions of a wrapped callback or result.
@@ -674,6 +676,27 @@
       ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
       (_ answer))))
 
+; Keep each original form to resolve its head at the right location on the way out.
+(fn/private option-layers [(ctx signature/Context) (site reader/Form) (outer (list/T reader/Form))]
+  (pair/T reader/Form (list/T reader/Form))
+  (match (get site value)
+    ((Group 40 (:array {value (Symbol kind)} child))
+      :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
+      (option-layers ctx child (list/prepend site outer)))
+    (_ (pair/make site outer))))
+
+; Only named rows need a second source form with the inner effect clause removed.
+(fn/private restore-layers [(ctx signature/Context) (layers (list/T reader/Form)) (type signature/Type)
+  (plain reader/Form) (rewrite bool/T)] (result/T (pair/T reader/Form signature/Type) signature/Error)
+  (match layers
+    ((Empty) (variant _ Ok (pair/make plain type)))
+    ((Link (:as {value (Group 40 (:array (:as {value (Symbol kind)} head) _))} site) rest)
+      (let/* [
+        (wrapper (try/result (signature/callback-wrapper ctx head kind (array/literal _ type))))
+        (form (if rewrite (with site {value (variant _ Group 40 (array/literal _ head plain))}) site))]
+        (restore-layers ctx rest wrapper form rewrite)))
+    (_ (trap))))
+
 ; A nullable reference or result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
@@ -682,10 +705,12 @@
   (match (get site value)
     ((Group 40 (:array {value (Symbol "Nullable")} _)) :when options
       (checked-alias ctx site holes parameters))
-    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+    ((Group 40 (:array {value (Symbol kind)} child))
       :when (and options (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T"))
-      (let inner (try/result (callback-payload ctx child holes parameters :options true))
-        (signature/callback-wrapper ctx head kind (array/literal signature/Type inner))))
+      (let/* [
+        ([leaf layers] (option-layers ctx child (list/prepend site (list/empty))))
+        (inner (try/result (callback-payload ctx leaf holes parameters :options true)))]
+        (variant _ Ok (get (try/result (restore-layers ctx layers inner leaf false)) second))))
     (_ (let type (if (> (signature/callback-bound site) 0)
       (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
       (try/result (outer-alias ctx site holes)))
@@ -711,19 +736,21 @@
             (and (signature/bounded err) (! (signature/bounded ok)) (! (row-data ctx ok)))))
           (raise (signature/error ctx written "the opposite result case must carry data or a bounded callback"))
           (variant _ Ok type))))
-    ((Group 40 (:array (:as {value (Symbol kind)} head) child))
+    ((Group 40 (:array {value (Symbol kind)} child))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/option" "T")
-      (let payload (if (> (signature/callback-bound child) 0)
-        (try/result (callback-type (signature/index ctx) ctx child))
-        ; Only a return supplies the enclosing inputs to the result cases.
-        (try/result (checked-alias ctx child holes parameters :mixed mixed)))
-        (do
-          (match (signature/permissions payload)
-            ((non-null {slots (:array) :calls})
-              :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
-            ((non-null _) (raise (signature/error ctx child "expected a fixed callback contract inside a standard option")))
-            (_ ()))
-          (signature/callback-wrapper ctx head kind (array/literal signature/Type payload)))))
+      (let/* [
+        ([leaf layers] (option-layers ctx child (list/prepend written (list/empty))))
+        (payload (if (> (signature/callback-bound leaf) 0)
+          (try/result (callback-type (signature/index ctx) ctx leaf))
+          ; Only a return supplies the enclosing inputs to the result cases.
+          (try/result (checked-alias ctx leaf holes parameters :mixed mixed))))
+        ; Every standard option inherits the permissions of this same payload.
+        (_ (match (signature/permissions payload)
+          ((non-null {slots (:array) :calls})
+            :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
+          ((non-null _) (raise (signature/error ctx leaf "expected a fixed callback contract inside a standard option")))
+          (_ ())))]
+        (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
       (let payload (try/result (callback-payload ctx child holes parameters "Nullable"))
         (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
@@ -856,17 +883,16 @@
     (_ 0)))
 
 ; Resolve only the standard wrappers traversed by helper-input and retain the plain form.
-(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
-  (result/T (pair/T reader/Form signature/Type) signature/Error)
+(fn/private unbound-wrapper [(ctx signature/Context) (input reader/Form) (arrow reader/Form)
+  (outer (list/T reader/Form) :default (variant _ Empty))] (result/T (pair/T reader/Form signature/Type) signature/Error)
   (if (ref/same input arrow)
     (let plain (unbound-arrow arrow)
-      (variant _ Ok (pair/make plain (try/result (signature/annotation ctx plain)))))
+      (restore-layers ctx outer (try/result (signature/annotation ctx plain)) plain true))
     (match (get input value)
-      ((Group 40 (:array (:as {value (Symbol kind)} head) child))
-        (let [plain payload] (try/result (unbound-wrapper ctx child arrow))
-          (let type (try/result (signature/callback-wrapper ctx head kind (array/literal _ payload)))
-            (variant _ Ok (pair/make (with input {value (variant _ Group 40 (array/literal _ head plain))}) type)))))
-      (_ (unbound-result ctx input arrow)))))
+      ((Group 40 (:array {value (Symbol _)} child))
+        (unbound-wrapper ctx child arrow (list/prepend input outer)))
+      (_ (let [plain payload] (try/result (unbound-result ctx input arrow))
+        (restore-layers ctx outer payload plain true))))))
 
 (fn/private unbound-result [(ctx signature/Context) (input reader/Form) (arrow reader/Form)]
   (result/T (pair/T reader/Form signature/Type) signature/Error)
