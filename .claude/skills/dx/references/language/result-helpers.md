@@ -12,12 +12,14 @@ The caller supplies both callbacks when it invokes the selected helper.
 (type/alias/private Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]))
 (type/alias/private Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))
 
-(fn/private lookup [(present bool/T)] (result/T Hit Miss) :effects []
+(type/alias/private Lookup (result/T Hit Miss))
+
+(fn/private lookup [(present bool/T)] Lookup :effects []
   (if present
     (variant _ Ok (lambda [cached fetch] (cached)))
     (variant _ Err (lambda [cached fetch] (fetch)))))
 
-(fn/private open [(present bool/T)] (result/T Hit Miss) :effects []
+(fn/private open [(present bool/T)] Lookup :effects []
   (let hit (try/result (lookup present))
     (variant _ Ok hit)))
 
@@ -36,6 +38,7 @@ The caller supplies both callbacks when it invokes the selected helper.
     (_ false)))
 ```
 
+Both producers use the same result type, `Lookup`.
 The `try/result` in `open` forwards the error helper without invoking it.
 Each branch of the match has the permission of its own arrow.
 Swapping the two callback calls in `lookup` would fail the check at the producer.
@@ -46,10 +49,11 @@ Count callback positions from zero inside each arrow.
 The two helpers can have different numbers of inputs.
 A named row such as `E` can mean a different input on each side.
 Use [an explicit capture](returned-helpers.md#captured-callbacks) such as `(call seed)` to name a parameter of the producer.
+Write an arrow that captures a parameter directly on the producer because the alias has no access to that parameter.
 A capture on one arrow grants no permission to the other.
 
 The other case can carry data or another bounded callback.
-Write the result wrapper on the function and give the individual arrows aliases if useful.
+You can write the result directly as `(result/T Hit Miss)` or name the entire result with an alias.
 An option can wrap the result or a helper in one of its cases.
 For example, in `(result/T Hit (option/T (Nullable Miss)))` match `(Err (Some (non-null miss)))` before calling `miss`.
 

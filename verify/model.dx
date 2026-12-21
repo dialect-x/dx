@@ -277,6 +277,7 @@
       (register "receiver" "optional-helpers" 392 rows skip-invocation)
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
+      (register "receiver" "wrapped-aliases" 192 rows skip-invocation)
       (register "receiver" "captured-helpers" 256 rows
         (change "(same-indices (get entry indices) indices)" "true"))
       (register "receiver" "chosen-helpers" 512 rows

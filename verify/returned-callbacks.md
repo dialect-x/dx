@@ -151,6 +151,13 @@ Check direct matches, a relay through `try/result`, nested optional and nullable
 The mutation uses the success contract for both cases.
 Its first witness invokes a forbidden read through the second input of the error helper.
 
+Run `node verify/effect.mjs --model wrappedAliases --mutate` for 64 groups of three programs.
+Compare a written return type with a chain of closed aliases and an application of a generic alias.
+The [generator](receiver.dx) wraps the helper in a nullable reference, an option, a result or an optional result with different payloads.
+Check the expanded type, the effects of construction and the calls made by the selected helper or fallback.
+Each group must produce identical Wasm.
+The mutation drops an invocation and misses the read through the second input of a nullable helper.
+
 Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,280 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.

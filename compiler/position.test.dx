@@ -1578,6 +1578,13 @@
     (text/= (query 3 5) (text/format
       "(-> (-> i32/T :effects [(row 0)]) (o/T (r/T (Nullable " first ") (o/T " second "))) :effects [])"))))
 
+(test "a whole wrapper alias displays the local row of a returned helper"
+  (let query (wrapper-query (text/format
+    "(import std/option :as o)\n"
+    "(type/alias Job (o/T (Nullable (-> (-> i32/T :effects [(row E)]) i32/T :effects [(row E)]))))\n"
+    "(fn keep [] Job :effects [] (variant _ None))"))
+    (text/= (query 3 5) "(-> (o/T (Nullable (-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)]))) :effects [])")))
+
 (test "queries preserve separate case permissions in an optional result alias"
   (let/* [
     (type "(o/T (o/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects []))))")

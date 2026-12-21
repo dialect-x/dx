@@ -2540,6 +2540,19 @@
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")
       (proof-change gate "" before (text/replace before "row 1" "row 0") "root -> read -> env.read"))))
 
+(test "swapping the helper aliases in a returned result rechecks the imported caller"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (match (provider/make) ((Ok f) (f local read)) (_ 0)))"))
+    (before (text/format
+      "(import std/result) "
+      "(type/alias Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(type/alias Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(type/alias Lookup (result/T Hit Miss)) "
+      "(fn make [] Lookup :effects [] (variant _ Ok (lambda [a b] 3)))"))]
+    (proof-change gate "" before (text/replace before "Hit Miss" "Miss Hit") "root -> read -> env.read")))
+
 (test "editing either scope of a combined helper row rechecks the imported result"
   (let/* [
     (gate (text/format

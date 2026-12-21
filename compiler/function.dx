@@ -674,14 +674,29 @@
         :parameters parameters
         :resolved (variant _ Some (signature/make (signature/source ctx) written "->" (variant _ Builtin) args))))))
 
-; Checks callback contracts in parameter annotations and in the defining scope of an alias.
-(fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+(fn/private input-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (signature/parameter-type ctx written (ref/func parameter-boundary)))
+
+; Preserve checked inputs on a bare arrow while resolving wrapped helpers as a result.
+; A type alias can bind local rows but has no producer parameters to capture.
+(fn/private returned-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+  (match (get written value)
+    ((Group 40 (:array {value (Symbol (:or "->" "FnRef"))} :rest)) (input-contract ctx written))
+    (_ (let empty (variant option/T Some (array/literal declaration/Parameter))
+      (if (signature/written-bound written)
+        (contract-type (signature/index ctx) ctx written :parameters empty)
+        (checked-alias ctx written :parameters empty :receiver true))))))
+
+; Resolves a declaration or producer result with local helper rows.
+; Parameters and storage retain the fixed contract rules on each wrapper.
+(fn alias-contract [(returned bool/T :default true)] (Nullable signature/Contract)
+  (ref/nullable (new signature/Contract
+    (if returned (ref/func returned-contract) (ref/func input-contract)) returned)))
 
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))
-  (receiver bool/T :default false)] (result/T signature/Type signature/Error)
-  (let answer (signature/type-form ctx written holes (ref/nullable (ref/func alias-contract)))
+  (receiver bool/T :default false) (returned bool/T :default false)] (result/T signature/Type signature/Error)
+  (let answer (signature/type-form ctx written holes (alias-contract returned))
     ; A substitution carries the caller’s type but cannot declare a contract on a generic slot.
     (match (get (try/result answer) head)
       ((Alias _ value) :when (signature/receiver value)
@@ -729,7 +744,7 @@
         (variant _ Ok (get (try/result (restore-layers ctx layers inner leaf false)) second))))
     (_ (let type (if (> (signature/callback-bound site) 0)
       (try/result (contract-type (signature/index ctx) ctx site :parameters parameters))
-      (try/result (outer-alias ctx site holes)))
+      (try/result (outer-alias ctx site holes :returned (option/is-some parameters))))
       (match (if options (signature/payload-permissions type) (get type permissions))
         (null :when (! (signature/bounded type)) (variant _ Ok type))
         ((non-null {slots (:array)}) (variant _ Ok type))
@@ -772,7 +787,7 @@
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
       (let payload (try/result (callback-payload ctx child holes parameters "Nullable"))
         (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
-    (_ (outer-alias ctx written holes receiver))))
+    (_ (outer-alias ctx written holes receiver :returned (option/is-some parameters)))))
 
 ; Resolves a field or payload contract at the declaration that checks all writes.
 ; A helper row binds fresh inputs on each call and cannot be stored as a fixed permission.
@@ -842,7 +857,7 @@
     (params (get sig parameters))
     ; A named receiver keeps the permissions resolved in its declaration namespace.
     ; Plain arrows keep the ordinary value-binding checks and their source locations.
-    (types (match (alias-contract ctx written)
+    (types (match (input-contract ctx written)
       ((Ok (:as {head (Builtin) name "->" permissions null :args} type))
         :when (or (signature/receiver type) (array/any params (lambda [param] (signature/receiver (get param type))))) args)
       (_ (return (variant _ Ok (variant _ None))))))
@@ -982,9 +997,9 @@
                   (_ ()))
                 (variant _ Ok (default/with-row-leaf type (with leaf {args args}))))))))
       ((Some name) :when (! (local-rows ctx written))
-        (let type (try/result (alias-contract ctx (unbound-arrow written)))
+        (let type (try/result (input-contract ctx (unbound-arrow written)))
           (named-input ctx written name label (and explicit required) type)))
-      (_ (alias-contract ctx written)))))
+      (_ (input-contract ctx written)))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.

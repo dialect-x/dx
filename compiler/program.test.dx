@@ -11749,6 +11749,62 @@
       (bad (text/replace caller "(dep/make flag)" "(dep/make flag) :map-error (lambda [_] (lambda [x y z] (x)))")
         provider "relay -> indirect call"))))
 
+(test "an imported result alias binds each returned helper row independently"
+  (let/* [
+    (provider (text/format
+      "(import std/result :as r) "
+      "(type/alias (Hit A) (-> (-> A) (-> A) A :effects [(row 0)])) "
+      "(type/alias (Miss A) (-> (-> A) (-> A :effects [(row E)]) A :effects [(row E)])) "
+      "(type/alias (Lookup A) (r/T (Hit A) (Miss A))) "
+      "(fn make [(flag bool/T)] (Lookup i32/T) :effects [] "
+      "  (if flag (variant _ Ok (lambda [a b] (a))) (variant _ Err (lambda [a b] (b)))))"))
+    (caller (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Selected (api/Lookup i32/T)) "
+      "(fn relay [(flag bool/T)] Selected :effects [] "
+      "  (let hit (try/result (api/make flag)) (variant _ Ok hit))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (relay flag) ((Ok f) (f local read)) ((Err g) (g read local))))"))
+    (reject (lambda [code owner reason]
+      (match (check code owner)
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check caller provider))
+      (reject caller (text/replace provider "(a)" "(b)") "make -> indirect call")
+      (reject (text/replace caller "(g read local)" "(g local read)") provider "run -> read -> env.read")
+      (reject (text/format caller "(fn store [(x Selected)] i32/T 0)") provider "expected a direct callback contract in a standard result"))))
+
+(test "an alias for a wrapped helper cannot grant a fixed permission"
+  (let/* [
+    (source (text/format
+      "(import std/option :as o) (import std/result :as r) "
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(type/alias Maybe (o/T (Nullable Run))) "
+      "(type/alias Fixed (-> i32/T :effects [])) "
+      "(type/alias Reply (r/T Fixed Maybe)) (type/alias Saved Reply) "
+      "(fn make [] Saved :effects [] (variant _ Err (variant _ None))) "))
+    (reject (lambda [extra reason]
+      (match (check (text/format source extra) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))
+    (restricted (lambda [extra] (reject extra "expected a direct callback contract in Nullable")))
+    (unused (text/format
+      "(type/alias Empty (o/T (-> (-> i32/T :effects [(row E)]) i32/T :effects []))) "
+      "(type/alias Job Empty) (fn offer [] Job (variant _ None)) "))]
+    (and
+      (result/is-ok (check source ""))
+      (restricted "(fn use [(task Maybe)] i32/T 0)")
+      (restricted "(fn use [(receiver (-> Saved i32/T))] i32/T 0)")
+      (restricted "(struct Box [(task Saved)])")
+      (restricted "(enum Work (Task (o/T Reply)))")
+      ; An unused local binder still needs the result context even when its resolved slots are empty.
+      (result/is-ok (check (text/format source unused) ""))
+      (reject (text/format unused "(struct Other [(job Job)])") "unsupported type annotation")
+      (reject "(table slots (Nullable Saved) 1)" "a callback contract alias requires a checked parameter")
+      (reject "(type/alias Bad (o/T (-> i32/T :effects [(call seed)]))) (fn bad [(seed (-> i32/T))] Bad (variant _ None))"
+        "unknown callback parameter seed"))))
+
 (test "a result helper separates its case row from a capture and a row on its argument"
   (let/* [
     (source (text/format

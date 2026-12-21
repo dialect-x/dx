@@ -505,6 +505,70 @@
 ; Checks result case permissions independently of the capture and invocation in the other case.
 (fn result-helpers [] (array/T Case) (array/init 512 result-helper))
 
+; Compare the written wrapper, a closed forwarding alias and a generic alias.
+; Each result case chooses a different input at invocation.
+(fn/private wrapped-alias [(index i32/T)] Case
+  (let/* [
+    (spelling (i32/% index 3))
+    (i (i32// index 3))
+    (route (i32// i 16))
+    (right (bit i 1))
+    (read-left (bit i 2))
+    (first (bit i 3))
+    (payload (lambda [(pick-right bool/T) (item text/T) (display bool/T)]
+      (let slot (if pick-right "(row 1)" "(row 0)")
+        (policy-type item pick-right (if display slot "") slot))))
+    (wrapper (lambda [(item text/T) (display bool/T)]
+      (let/* [
+        (hit (payload right item display))
+        (miss (payload (! right) item display))]
+        (match route
+          (0 (text/format "(Nullable " hit ")"))
+          (1 (text/format "(o/T " hit ")"))
+          (2 (text/format "(r/T " hit " " miss ")"))
+          (_ (text/format "(o/T (r/T (Nullable " hit ") (o/T " miss ")))"))))))
+    (name (match spelling
+      (0 (wrapper "i32/T" false))
+      (1 "Forward")
+      (_ "(Plan i32/T)")))
+    (alias (match spelling
+      (0 "")
+      (1 (text/format " (type/alias Plan " (wrapper "i32/T" false) ") (type/alias Forward Plan)"))
+      (_ (text/format " (type/alias (Plan A) " (wrapper "A" false) ")"))))
+    (hit (if right "(lambda [x y] (y))" "(lambda [x y] (x))"))
+    (miss (if right "(lambda [x y] (x))" "(lambda [x y] (y))"))
+    (yes (match route
+      (0 (text/format "(ref/nullable " hit ")"))
+      (1 (text/format "(variant _ Some " hit ")"))
+      (2 (text/format "(variant _ Ok " hit ")"))
+      (_ (text/format "(variant _ Some (variant _ Ok (ref/nullable " hit ")))"))))
+    (no (match route
+      (0 "(ref/null _)")
+      (1 "(variant _ None)")
+      (2 (text/format "(variant _ Err " miss ")"))
+      (_ (text/format "(variant _ Some (variant _ Err (variant _ Some " miss ")))"))))
+    (prefix (text/format "(import std/option :as o)\n(import std/result :as r)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 3)" alias "\n"
+      "(fn/private keep [(flag bool/T)] " name " :effects [] (if flag " yes " " no "))"))
+    (pattern (match route
+      (0 "(non-null h)")
+      (1 "(Some h)")
+      (2 (if first "(Ok h)" "(Err h)"))
+      (_ (if first "(Some (Ok (non-null h)))" "(Some (Err (Some h)))"))))
+    (missing (and (! first) (< route 2)))
+    (body (if missing
+      (text/format " (match (keep false) (" (if (= route 0) "null" "(None)") " (" (argument read-left) ")) (_ 0))")
+      (text/format " (match (keep " (if first "true" "false") ") (" pattern
+        " (h " (argument read-left) " " (argument (! read-left)) ")) (_ 0))")))
+    (uses-right (if first right (! right)))
+    (reads (if (and (! missing) uses-right) (! read-left) read-left))
+    (type (text/format "(-> bool/T " (wrapper "i32/T" true) " :effects [])"))]
+    (application (variant _ Returned) prefix body (bit i 0) (if reads 1 0) 3
+      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks that naming a whole helper wrapper preserves its invocation rows and representation.
+(fn wrapped-aliases [] (array/T Case) (array/init 192 wrapped-alias))
+
 ; The second helper uses the same callbacks and adds ten so the result identifies the branch.
 (fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
   (text/format

@@ -26,14 +26,17 @@ The type query marks that input with its own `(row 0)`.
 ## A nullable helper
 
 Return `(Nullable Run)` when a lookup may find no helper.
-Put the position on the arrow or its alias and keep `Nullable` on the function result.
+Put the position on the helper’s arrow.
+You can name the entire nullable result with an alias.
 After a `non-null` match, each call binds the row to the callback supplied at that call.
 The `null` branch has its own effects.
 
 ```dx
 (type/alias/private Run (-> (-> i32/T) i32/T :effects [(row 0)]))
 
-(fn/private lookup [(enabled bool/T)] (Nullable Run) :effects []
+(type/alias/private Lookup (Nullable Run))
+
+(fn/private lookup [(enabled bool/T)] Lookup :effects []
   (if enabled (ref/nullable (lambda [task] (task))) (ref/null _)))
 
 (fn/private total [(enabled bool/T)] i32/T :effects []
@@ -61,7 +64,9 @@ The selected helper uses the effects of `measure` when `collect` invokes it.
 
 (type/alias/private Sample (-> (-> i32/T) i32/T :effects [(row 0)]))
 
-(fn/private sampler [(mode text/T)] (option/T Sample) :effects []
+(type/alias/private Selection (option/T Sample))
+
+(fn/private sampler [(mode text/T)] Selection :effects []
   (match mode
     ("once" (variant _ Some (lambda [measure] (measure))))
     ("twice" (variant _ Some (lambda [measure] (+ (measure) (measure)))))
@@ -77,8 +82,8 @@ The selected helper uses the effects of `measure` when `collect` invokes it.
     (match (collect "unknown" (lambda [] (trap))) ((None) true) (_ false))))
 ```
 
-An alias can name the arrow.
-Write each option on the function result, as in `(option/T (option/T Sample))`.
+An alias can name the arrow or the entire option type.
+For two layers, `(option/T Selection)` is equivalent to `(option/T (option/T Sample))`.
 A final `Nullable` inside the options is also allowed.
 For `(option/T (Nullable Sample))`, match `(None)`, `(Some null)` and `(Some (non-null sample))` separately.
 

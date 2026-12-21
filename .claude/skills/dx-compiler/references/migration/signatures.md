@@ -14,9 +14,10 @@ Use explicit coordinates when testing the location calculation itself.
 For [dX signature checks](../lookup/declarations.md#checking-a-written-signature), run `./dx test compiler/signature.test.dx` and `tests/commands.sh signature-queries`.
 Exercise an alias that names a type local to the alias’s module and takes a caller type argument with the same spelling.
 Resolve the alias body in the defining scope and display its expansion in the function’s scope.
-Use `(ref/func function/alias-contract)` only where the caller can enforce a callback bound.
-The alias cache separates checked and ordinary contexts by the presence of that resolver.
-Resolve the same alias as a checked parameter and then inside an ordinary type argument to test both cache entries.
+Use `(function/alias-contract)` for declarations and results and `(function/alias-contract false)` for checked inputs and storage.
+Ordinary annotations and type arguments use no resolver.
+Keep all three contexts distinct in the cache of closed aliases.
+Check a forwarding alias first as a result, then as a field, a parameter and an ordinary type argument.
 Exercise deeply nested syntax with `./dx test --filter 'deep annotations' compiler/signature.test.dx compiler/revision.test.dx`.
 Compare a successful edit, an invalid leaf and a repair in the same session.
 Preserve the distinction between callback inputs and ordinary results in the [annotation reader](../../../../../compiler/signature.dx).

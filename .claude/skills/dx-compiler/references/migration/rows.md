@@ -22,6 +22,11 @@ Use `callback-input` in `function.dx` for both named and individual result depen
 Run the `optionalRows` model to compare immediate calls, returned closures and discarded results.
 
 For callback contract aliases, follow `function/alias-contract` and `checked-alias` through the outer alias chain and consecutive standard options.
+Resolve a wrapped result alias with an empty list of producer parameters so its helper rows stay local.
+Check a field or parameter against the alias body even if a producer already resolved the same alias.
+An empty list of resolved slots can still hide a local binder that a field cannot declare.
+Use [wrappedAliases](../../../../../verify/returned-callbacks.md#rows-on-returned-helpers) to compare the expanded wrapper with a closed alias chain and a generic alias.
+A local binder can leave the resolved slot list empty when the helper never calls that input.
 Use `signature/written-bound` for direct callback clauses beneath standard options and a possible `Nullable`.
 For `Nullable` inspect only the direct callback’s permissions so an arbitrary nullable container cannot supply a bound.
 Resolve fixed standard result cases at checked boundaries.

@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow a producer to name a whole optional, nullable or result wrapper of helpers with a type alias.
-Check the same callback rows as the expanded spelling and keep the restrictions on storage and parameters.
+Keep a known standard option case when a function returns a helper.
+Skip a callback in an unreachable match arm without losing setup effects or calls on an unknown case.
 
 ## Bootstrap details
 
-The [text format proof](verify/text-format.md#checking-the-joined-text) now covers the emitted UTF-16 loop.
-It checks each read, validates surrogate pairs spanning two fragments and proves progress on each accepted step.
+A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can use a type alias for the whole optional, nullable or result wrapper.
+The alias binds local callback rows in its defining scope.
+An arrow that captures a producer parameter stays on the producer.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

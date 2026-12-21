@@ -158,9 +158,11 @@ Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.
 
 A function can return the helper directly or as a [nullable reference](../../.claude/skills/dx/references/language/returned-helpers.md#a-nullable-helper).
-The arrow can be an alias in either form.
+An alias can name the arrow or the complete result.
 Consecutive [standard options](../../.claude/skills/dx/references/language/returned-helpers.md#an-optional-helper) can surround either result.
-Write each wrapper directly on the result.
+Resolve helper rows and fixed imports in the defining scope of each alias.
+An alias has no producer parameters to capture.
+Write an arrow that mentions `(call seed)` directly on the producer.
 Match `Some` or use `try/option` to extract the helper.
 An empty option contributes no invocation, but still check the effects of evaluating the producer and any fallback.
 When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
@@ -168,6 +170,7 @@ Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
 A positional row cannot serve as a fixed permission in storage.
+Check each alias use in its own context, even when a previous result used the same alias.
 
 Each [returned result case](../../.claude/skills/dx/references/language/result-helpers.md) can carry its own helper beneath consecutive options and a nullable reference.
 Check the local positions against the inputs of that case’s arrow.

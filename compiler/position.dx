@@ -590,7 +590,7 @@
         (item (match (symbol/lookup (get q index) (get q owner) (variant _ Type) name)
           ((Ok item) item) (_ (return (variant _ Ok ())))))
         (ctx (signature/for-body (signature/context (get q index) item (get q owner))))
-        (type (get (try/result (signature/constructor ctx token :contract (ref/nullable (ref/func function/alias-contract)))) type))]
+        (type (get (try/result (signature/constructor ctx token :contract (function/alias-contract))) type))]
         (do
           (if (text/starts-with tag "enum")
             (array/for-each (try/result (variant/cases ctx type (get q source) token))

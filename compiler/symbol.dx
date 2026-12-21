@@ -44,7 +44,9 @@
 ; Share the counter through projection contexts that also share callee and member tables.
 (struct/private Direct [(file source/Source) (mut reports i32/T)])
 
-(struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (checked bool/T)] :derive [equal/Eq hash/Hash])
+(enum/private Resolution (Plain) (Checked) (Returned) :derive [equal/Eq hash/Hash])
+(struct/private ResolutionKey [(owner text/T) (name text/T) (display text/T) (mode Resolution)]
+  :derive [equal/Eq hash/Hash])
 
 ; Retains the fully checked fields or cases of a declaration without type arguments.
 (enum Members (Fields (array/T declaration/Field)) (Cases (array/T declaration/Case)))
@@ -140,17 +142,25 @@
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
     (pair/make (get item owner) name)))
 
-(fn/private resolution-key [(item Definition) (display text/T) (checked bool/T)] ResolutionKey
+(fn/private resolution-key [(item Definition) (display text/T) (mode Resolution)] ResolutionKey
   (let name (match (get (get item token) value) ((Symbol name) name) (_ (trap)))
-    (new ResolutionKey (get item owner) name display checked)))
+    (new ResolutionKey (get item owner) name display mode)))
+
+; A forwarding alias checked at its declaration can later appear in a field or parameter.
+(fn/private alias-key [(item Definition) (display text/T) (contract (Nullable signature/Contract))] ResolutionKey
+  (resolution-key item display
+    (match contract
+      (null (variant _ Plain))
+      ((non-null {returned true}) (variant _ Returned))
+      (_ (variant _ Checked)))))
 
 ; Retrieves a closed alias expansion in the current namespace and callback checking mode.
-(fn alias-value [(index T) (item Definition) (display text/T) (checked bool/T)] (option/T signature/Type)
-  (map/get (get index aliases) (resolution-key item display checked)))
+(fn alias-value [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract))] (option/T signature/Type)
+  (map/get (get index aliases) (alias-key item display contract)))
 
 ; Shares a successful closed alias expansion within this checking pass.
-(fn remember-alias [(index T) (item Definition) (display text/T) (checked bool/T) (value signature/Type)] unit/T
-  (map/put (get index aliases) (resolution-key item display checked) value))
+(fn remember-alias [(index T) (item Definition) (display text/T) (contract (Nullable signature/Contract)) (value signature/Type)] unit/T
+  (map/put (get index aliases) (alias-key item display contract) value))
 
 ; Counts cursor reports in the current checking pass.
 ; A dependency may revisit the recorded file through an alias or another import.
@@ -196,7 +206,8 @@
     (match type
       ({head (Named item) args (:array)}
         :when (and (can-share index) (! (direct-file index (get item source))))
-        (variant _ Some (resolution-key item (signature/display-owner ctx) (! data-only))))
+        (variant _ Some (resolution-key item (signature/display-owner ctx)
+          (if data-only (variant _ Plain) (variant _ Checked)))))
       (_ (variant _ None)))))
 
 ; Keep only direct destinations inside the declaration being checked.

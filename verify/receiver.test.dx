@@ -157,6 +157,7 @@
       (bool/= (get item sameAsPrevious)
         (or (text/contains source "(row E)") (text/contains source ")] (Policy i32/T) ")
           (text/contains source ")] (Nullable (Policy i32/T)) ")
+          (text/contains source ")] Forward ") (text/contains source ")] (Plan i32/T) ")
           (text/contains source "(o/T (Policy i32/T))") (text/contains source "(o/T (Nullable (Policy i32/T)))")
           (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
       (text/= (get item unbounded) repaired)
@@ -347,6 +348,37 @@
                 (and (text/contains type "(r/T ")
                   (text/contains type (if (text/contains source "(upper) (x)") "(call 1) (row 0)" "(call 1) (row 1)"))
                   (text/contains type (if (text/contains source "(lower) (x)") "(call 2) (row 0)" "(call 2) (row 1)"))))
+              (_ false)))))))))
+
+(test "closed and generic wrapper aliases keep the selected callback and its invocation row"
+  (let/* [
+    (cases (receiver/wrapped-aliases))
+    (seen ((set/create text/T)))
+    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (and
+      (= (array/length cases) 192)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (= (count "(type/alias Forward Plan)") 64)
+      (= (count "(type/alias (Plan A)") 64)
+      (= (count "(Some (Err (Some h)))") 24)
+      (= (count "(Some (Ok (non-null h)))") 24)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (first-right (match (text/index-of source "(x)")
+            ((Some x) (match (text/index-of source "(y)") ((Some y) (< y x)) (_ false)))
+            (_ true)))
+          (right (if (text/contains source "(keep true)") first-right (! first-right)))
+          (reads (or (text/contains source " (read)) (_ 0)")
+            (text/contains source (if right "(h local read)" "(h read local)"))))]
+          (and
+            (set/insert seen source)
+            (application item (if reads 1 0) (if reads 7 3) "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "5 14" type))
+                (and (! (text/contains type "Plan")) (! (text/contains type "Forward"))
+                  (text/contains type (if first-right "(row 1)" "(row 0)"))))
               (_ false)))))))))
 
 ; Recover the call counts from the printed source independently of the generator's bit positions.

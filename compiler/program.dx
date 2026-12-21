@@ -79,7 +79,7 @@
     (_ (if (and eligible (composed-alias known item))
       (do (set/insert known name) (return (variant _ Ok ()))) ()))
     (ctx (signature/for-body (signature/context index item owner)))
-    (type (get (try/result (signature/constructor ctx token :contract (ref/nullable (ref/func function/alias-contract)))) type))]
+    (type (get (try/result (signature/constructor ctx token :contract (function/alias-contract))) type))]
     (match tag
       ((:or "fn/type" "fn/type/private" "cont/type" "cont/type/private")
         (record/check-native ctx (signature/underlying type)))
