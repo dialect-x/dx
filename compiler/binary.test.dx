@@ -1035,6 +1035,21 @@
             ((Ok (:array bytes)) (equal/same (octets bytes) (octets payload)))
             (_ false))))))))
 
+(test "two custom sections preserve order and snapshot an aliased module and payload"
+  (array/all (array/literal i32/T 0 122 123 127 128 16378 16379 16383 16384) (lambda [length]
+    (let/* [
+      (base (byte-array/literal 0 97 115 109 1 0 0 0))
+      (payload (byte-array/repeat 255 length))
+      (first (binary/with-custom base "🙂" payload))
+      (expected (binary/with-custom first "🙂" base))
+      (both (binary/with-custom-pair base "🙂" payload "🙂" base))
+      (again (binary/with-custom first "other" payload))
+      (different (binary/with-custom-pair base "🙂" payload "other" payload))]
+      (do
+        (byte-array/set base 1 0)
+        (if (> length 0) (byte-array/set payload 0 0) ())
+        (and (equal/same expected both) (equal/same again different)))))))
+
 (test "appending a custom section preserves earlier sections and copies the new payload"
   (let/* [
     (base (byte-array/literal 0 97 115 109 1 0 0 0))

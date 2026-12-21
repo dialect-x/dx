@@ -215,10 +215,11 @@
       ((Some _) (text/format "{" (text/join rows ",") "}"))
       ((None) (text/format "[" (text/join rows ",") "]"))))))
 
-(fn/private test-module [(bytes byte-array/T) (files (array/T InputFile))] (result/T byte-array/T text/T)
+(fn/private test-module [(bytes byte-array/T) (table suite/Metadata) (files (array/T InputFile))]
+  (result/T byte-array/T text/T)
   (let inputs (try/result (utf8/encode (try/result (input-report files)))
     :map-error (lambda [_] "invalid test input metadata"))
-    (variant _ Ok (binary/with-custom bytes "dx.inputs" inputs))))
+    (variant _ Ok (binary/with-custom-pair bytes (get table name) (get table payload) "dx.inputs" inputs))))
 
 (fn/private component-imports [(core build/Component)] text/T
   (let rows (array/map (get core hosts) (lambda [host]
@@ -483,8 +484,10 @@
               (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
       ((Tests)
         (let/* [
-          (bytes (try/result (suite/build input index (get request table) test-filter) :map-error signature/format-error))
-          (module (try/result (test-module bytes (source-files original files))))]
+          (table (suite/metadata))
+          (bytes (try/result (suite/build input index (get request table) test-filter :defer table)
+            :map-error signature/format-error))
+          (module (try/result (test-module bytes table (source-files original files))))]
           (variant _ Ok (variant _ Module module))))
       ((Plain) (variant _ Ok (variant _ Module (try/result (build/plain input index)))))
       ((Mapped)
@@ -853,9 +856,10 @@
               (text/slice line (text/code-unit-length "tests --filter ") (text/code-unit-length line)))
               :map-error (lambda [_] "expected a JSON string containing a test filter"))))
           (state (try/result (snapshot cache (variant _ Tests) "")))
+          (table (suite/metadata))
           (data (try/result (suite/prepared (get state prepared)
-            (compile-host/evaluator (get (get cache input) host)) filter)))
-          (bytes (try/result (test-module data (get state files))))]
+            (compile-host/evaluator (get (get cache input) host)) filter :defer table)))
+          (bytes (try/result (test-module data table (get state files))))]
           (variant _ Ok (wasm-reply bytes))))
       ((:array "build") (build-reply cache false))
       ((:array "module") (build-reply cache true))

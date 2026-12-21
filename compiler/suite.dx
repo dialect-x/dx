@@ -80,17 +80,27 @@
     (let point (position test)
       (text/format file ":" (get point line) ":" (get point column) " " (get test label))))))
 
+; Receives a test section for later assembly with the input report.
+; A successful build replaces both fields and a failed build leaves them unchanged.
+(struct Metadata [(mut name text/T) (mut payload byte-array/T)])
+
+; Starts an empty test section.
+(fn metadata [] Metadata
+  (new Metadata "" (byte-array/literal)))
+
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, nonempty suites share a table in the same order as a listing.
 ; @param filter Limits emitted roots to tests whose source names contain this text.
-(fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")]
+; @param defer Receives the test section separately so the returned module omits it.
+(fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")
+  (defer (option/T Metadata) :optional)]
   (result/T byte-array/T signature/Error)
   (let/* [
     (all (try/result (test-case/declarations input)))
     (base (try/result (program/check input index)))
     (items (try/result (checked index base all)))]
-    (assemble input index items all table filter (variant _ None))))
+    (assemble input index items all table filter (variant _ None) defer)))
 
 ; A single suite can import most of the compiler.
 ; Keep one larger baseline so listings and runs can reuse those checked dependencies.
@@ -106,27 +116,32 @@
 
 ; Validates every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
-(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")]
+; @param defer Receives the test section separately so the returned module omits it.
+(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
+  (defer (option/T Metadata) :optional)]
   (result/T byte-array/T text/T)
   (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
-        (result (assemble input index items all true filter dependencies))
+        (result (assemble input index items all true filter dependencies defer))
         (_ (symbol/set-evaluator index (variant _ None)))]
         (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all))))
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
-  (all (array/T test-case/T)) (table bool/T) (filter text/T) (dependencies (option/T program/Dependencies))]
+  (all (array/T test-case/T)) (table bool/T) (filter text/T) (dependencies (option/T program/Dependencies))
+  (defer (option/T Metadata))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (tests (matching all filter))
     (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-      (variant _ Suite compact) :dependencies dependencies)))]
-    (variant _ Ok (if table
-      (match (utf8/encode (listing tests))
-        ((Ok data) (binary/with-custom bytes "dx.test-list" data))
-        (_ (trap)))
-      (binary/with-custom bytes "dx.tests" (ranges tests))))))
+      (variant _ Suite compact) :dependencies dependencies)))
+    (name (if table "dx.test-list" "dx.tests"))
+    (payload (if table
+      (match (utf8/encode (listing tests)) ((Ok data) data) (_ (trap)))
+      (ranges tests)))]
+    (variant _ Ok (match defer
+      ((Some out) (do (set out name name) (set out payload payload) bytes))
+      ((None) (binary/with-custom bytes name payload))))))

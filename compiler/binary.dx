@@ -488,18 +488,37 @@
     ((Ok data) (do (unsigned out (byte-array/length data)) (append out data)))
     ((Err _) (trap))))
 
-; Attaches metadata to a finished module.
-; Appends a named custom section without changing existing indices.
-(fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
+; Keep each payload and the module as separate chunks until all section sizes are known.
+(fn/private custom-parts [(module byte-array/T) (name text/T) (payload byte-array/T)] (array/T byte-array/T)
   (let/* [
     (label (match (utf8/encode name) ((Ok data) data) ((Err _) (trap))))
     (encoded-length (leb128/encode-u32 (byte-array/length label)))
     (size (+ (byte-array/length encoded-length) (+ (byte-array/length label) (byte-array/length payload))))]
-    ; Concatenation checks the combined length of the original chunks before copying any bytes.
-    (match (byte-array/concat (array/literal _ module (byte-array/literal 0)
-      (leb128/encode-u32 size) encoded-length label payload))
-      ((Some joined) joined)
-      (_ (trap)))))
+    (array/literal _ module (byte-array/literal 0) (leb128/encode-u32 size) encoded-length label payload)))
+
+; Concatenation checks the total length of the original chunks before copying any bytes.
+(fn/private joined [(parts (array/T byte-array/T))] byte-array/T
+  (match (byte-array/concat parts)
+    ((Some bytes) bytes)
+    (_ (trap))))
+
+; Appends a named custom section without changing existing indices.
+(fn with-custom [(module byte-array/T) (name text/T) (payload byte-array/T)] byte-array/T
+  (joined (custom-parts module name payload)))
+
+; Appends two custom sections while copying the original module once.
+(fn with-custom-pair [(module byte-array/T) (first-name text/T) (first-data byte-array/T)
+  (second-name text/T) (second-data byte-array/T)] byte-array/T
+  (let/* [
+    (a (custom-parts module first-name first-data))
+    (b (custom-parts (byte-array/literal) second-name second-data))
+    (n (array/length a))
+    (m (array/length b))
+    (parts (array/repeat module (+ n m)))]
+    (do
+      (array/copy parts 0 a 0 n)
+      (array/copy parts n b 0 m)
+      (joined parts))))
 
 ; Intern the exact wire layout, one byte per key code unit.
 ; The vector keeps first-use order independent of hash table iteration.

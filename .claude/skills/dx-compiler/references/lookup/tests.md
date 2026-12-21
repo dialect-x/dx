@@ -24,6 +24,9 @@ Compare `./dx test --filter TEXT --list -` with an explicit `--compiler FILE.was
 The `dx.tests` section carries the four numbers as little-endian 32-bit words in export order.
 The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` for a single listing format across suite sizes.
 The `dx.test-list` section contains the same JSON rows as the listing.
+The command appends `dx.tests` or `dx.test-list` followed by `dx.inputs` in a single copy of the module.
+Keep input reporting after successful lowering so failures preserve the existing diagnostic order and saved build.
+When testing paired sections, use distinct names and payloads as well as aliased buffers to catch swapped or missing parts.
 In a nonempty suite the first test name exports a table in declaration order.
 Use each case's original ordinal after filtering and instantiate the module separately for every seed.
 Keep path and digest checks synchronous within each batch of at most 32 cache entries.

@@ -166,6 +166,35 @@
             (_ false)))
         (_ false)))))
 
+(test "fresh and saved builds can defer either test section until input reporting succeeds"
+  (let/* [
+    (code "(test \"focus λ\" true)\r\n(test \"other\" false)")
+    (pending (suite/metadata))
+    (same (lambda [(name text/T) (raw byte-array/T) (table bool/T) (filter text/T)]
+      (let prepared (editor code)
+        (and (text/= name (get pending name))
+          (match (wasm/custom-sections raw name) ((Ok (:array)) true) (_ false))
+          (match (suite/build (get prepared graph) (get prepared index) :table table :filter filter)
+            ((Ok complete)
+              (match (wasm/custom-sections complete name)
+                ((Ok (:array data)) (equal/same data (get pending payload)))
+                (_ false)))
+            (_ false))))))
+    (fresh (editor code))
+    (saved (editor code))]
+    (and
+      (match (suite/build (get fresh graph) (get fresh index) :defer pending)
+        ((Ok raw) (same "dx.tests" raw false ""))
+        (_ false))
+      (let prior (get pending payload)
+        (match (suite/prepared (editor "(test \"bad\" 42)") (variant _ None) "focus" :defer pending)
+          ((Err _) (and (text/= (get pending name) "dx.tests") (ref/same prior (get pending payload))))
+          (_ false)))
+      (array/all (array/literal text/T "focus" "absent" "") (lambda [filter]
+        (match (suite/prepared saved (variant _ None) filter :defer pending)
+          ((Ok raw) (same "dx.test-list" raw true filter))
+          (_ false)))))))
+
 (test "a filtered suite retains only selected roots and checks excluded bodies"
   (let/* [
     (emit-source (lambda [(last text/T) (filter text/T)]

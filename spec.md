@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Attach test metadata and input paths to the module in a single allocation.
-Check section order, cache hits, diagnostics and the cost of a test edit.
+Use the same dX reader for WAT and binary recovery after successful assembly.
+Check diagnostics, single consumption of stdin and first and repeated invocation costs.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helper-positions.md) can prove an inline callback unused when a captured flag selects the other input of a returned helper.
-The proof follows each call separately and still checks the effects of preparing arguments.
+The [test compiler](.claude/skills/dx-compiler/references/lookup/tests.md) writes test locations and input digests in one copy of the module.
+Fresh and cached builds preserve section order and validate every test before filtering.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
