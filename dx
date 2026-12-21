@@ -715,7 +715,7 @@ if [[ $mode == select ]]; then
   exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
-  if [[ -n $local_seed && $OSTYPE == linux* ]]; then
+  if [[ -n $local_seed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
     inspect_source --compiler "$local_seed" "$@"
   else
     inspect_source "$@"

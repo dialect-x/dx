@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep local source queries to one Node startup on Linux when the launcher cannot use a cached compiler proof.
-Check the ordinary inspection commands and preserve diagnostics for invalid files.
+Shorten the command checks that exercise test discovery, saved suites and interactive test sessions.
+Keep the serial path and compare discovery order, failures and peak memory on the same host.
 
 ## Bootstrap details
 
-Each [typed option](.claude/skills/dx/references/commands/supplied-arguments.md) carries its own parser and help writer.
-Simple commands omit unused conversions and the table of defaults no longer retains parser callbacks.
+Linux checkout [source queries](.claude/skills/dx/references/commands.md) use one Node process when `sha256sum` is unavailable.
+Explicit compiler selection still reaches the ordinary dX query handler.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -1074,6 +1074,21 @@ async function checkCheckout(shim, jobs) {
     assert.match(result.stderr, /first/)
     assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   }
+  if (proofsAvailable) {
+    // A checkout without sha256sum should resolve and diagnose a query in one Node process.
+    const host = mkdtempSync(join(work, 'host query '))
+    for (const name of ['node', 'wasmtime']) symlinkSync(join(bin, name), join(host, name))
+    const names = ['bash', 'mktemp', 'rm']
+    const paths = execFileSync('bash', ['-c', 'type -P "$@"', '_', ...names], {encoding: 'utf8'}).trim().split('\n')
+    names.forEach((name, i) => symlinkSync(paths[i], join(host, name)))
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, ['type', '--workspace', '.', 'app.dx', '1', '5'],
+      {cwd: app, env: {...env, PATH: host}, encoding: 'utf8'})
+    assert.equal(result.status, 1, result.stderr)
+    assert.equal(result.stdout, '')
+    assert.equal(result.stderr, 'first\n')
+    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+  }
   // The fake compiler reports its generation on the first request.
   for (const [args, input] of [
     [['eval', '42']], [['eval', '--stdio'], '42\n'], [['recover', local]],
