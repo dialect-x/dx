@@ -302,15 +302,13 @@
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
       (array/all cases (lambda [item] (returned-calls item seen false))))))
 
-(test "returned closures keep separate callback targets for opposite flags in the same caller"
-  (let/* [
-    (cases (receiver/captured-helpers))
-    (seen ((set/create text/T)))]
+(fn/private opposite-flags [(cases (array/T receiver/Case)) (choice text/T) (sets i32/T)] bool/T
+  (let seen ((set/create text/T))
     (and
-      (= (array/length cases) 256)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 96)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(keep :seed ")))) 128)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(a (lambda []")))) 128)
+      (= (array/length cases) (* sets 256))
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) (* sets 96))
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(keep :seed ")))) (* sets 128))
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(a (lambda []")))) (* sets 128))
       (array/all cases (lambda [item]
         (let/* [
           (original (get item text))
@@ -325,11 +323,21 @@
           (seed (and left (or (text/contains source "true read)") (text/contains source ":seed read"))))
           (calls (+ (if x 1 0) (if y 1 0)))]
           (and
+            (text/contains original choice)
             (set/insert seen original)
             (application item (+ calls (if seed 1 0)) (+ (if both 6 3) (* 4 calls)) "root -> read")
             (match (get item queries)
               ((:array (:array "3 13" type)) (text/starts-with type "(-> bool/T (-> i32/T)"))
               (_ false)))))))))
+
+(test "returned closures keep separate callback targets for opposite flags in the same caller"
+  (opposite-flags (receiver/captured-helpers) "(lambda [x y] (if flag" 1))
+
+(test "choosing between two returned lambdas keeps the same effects as a captured flag"
+  (let cases (receiver/chosen-helpers)
+    (and
+      (opposite-flags cases "(if flag (lambda [x y]" 2)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return (lambda")))) 256))))
 
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [

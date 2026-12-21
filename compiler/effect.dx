@@ -2914,29 +2914,49 @@
           (lambda [arg] (function/row-data ctx arg))))))
     (_ false)))
 
-; A lambda returning data can capture data and callbacks used only for invocation.
+; Inspect the original result so a rewrite that moves a captured condition cannot hide setup.
+; Only direct Boolean parameters may choose between returned lambdas in this proof.
+(fn/private composed-result [(sig declaration/Function) (expr body/Expr) (forwards Forwarder)
+  (unused (map/T i32/T InputUse)) (first bool/T)] bool/T
+  (match (get expr op)
+    ((Return value) (composed-result sig value forwards unused first))
+    ((If {op (Local flag)} yes no)
+      (and
+        (array/any (get sig parameters) (lambda [param]
+          (match param
+            ({token token type {head (Builtin) name "bool/T"} projection (None)} (ref/same token flag))
+            (_ false))))
+        (composed-result sig yes forwards unused first)
+        (composed-result sig no forwards unused false)))
+    ((Lambda _ body)
+      (let/* [
+        (ctx (get sig body-context))
+        (params (get sig parameters))]
+        (and (function/row-data ctx (get body type))
+          (iter/all (iter/range 0 (array/length params)) (lambda [slot]
+            (let input (array/get params slot)
+              (if (signature/callable (get input type))
+                ; The first lambda proposes unused slots and each later arm removes the ones it reads.
+                (match (parameter-uses body (get input token))
+                  ((:as (Unread) use) (do (if first (map/put unused slot use) ()) true))
+                  ((:as _ use)
+                    (do
+                      (if first false (map/remove unused slot))
+                      (match use
+                        ((DirectCalls) true)
+                        ((Forwarded edges _)
+                          (list/all edges (lambda [edge] (forwards-capture ctx (get input type) edge forwards))))
+                        (_ false)))))
+                (function/row-data ctx (get input type)))))))))
+    (_ false)))
+
 ; A helper can permute data if invocation checks the actual arguments in its body.
-; Record unused callback slots for the argument walk when this proof succeeds.
 (fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
-    ((Some {op (Lambda _ body)})
+    ((Some (:as {op (:or (Lambda _ _) (If _ _ _) (Return _))} expr))
       (let sig (get checked signature)
         (match (signature/underlying (get sig result))
-          ({head (Builtin) name "->" permissions null}
-            (let/* [
-              (ctx (get sig body-context))
-              (params (get sig parameters))]
-              (and (iter/all (iter/range 0 (array/length params)) (lambda [slot]
-                (let input (array/get params slot)
-                  (if (signature/callable (get input type))
-                    (match (parameter-uses body (get input token))
-                      ((:as (Unread) use) (do (map/put unused slot use) true))
-                      ((DirectCalls) true)
-                      ((Forwarded edges _)
-                        (list/all edges (lambda [edge] (forwards-capture ctx (get input type) edge forwards))))
-                      (_ false))
-                    (function/row-data ctx (get input type))))))
-                (function/row-data ctx (get body type)))))
+          ({head (Builtin) name "->" permissions null} (composed-result sig expr forwards unused true))
           (_ false))))
     (_ false)))
 
@@ -4788,11 +4808,8 @@
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (let/* [
               (inputs ((map/create i32/T InputUse)))
-              ; Lifting a captured condition above a lambda changes only the effect view.
-              ; Check its captures in the original lambda and keep the branch targets for invocation.
-              (composed (composes (match (get checked body)
-                ((Some {op (:or (If _ _ _) (Match _ _))}) original)
-                (_ checked)) forwards inputs))
+              ; The invocation walk still uses the normalized targets.
+              (composed (composes original forwards inputs))
               (unused (> (map/size inputs) 0))
               ; Flattening would charge every callback, including the unused ones.
               (relay (if (and composed (! unused)) (relay-kind checked types) (variant _ Full)))

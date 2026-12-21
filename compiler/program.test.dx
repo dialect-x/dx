@@ -10990,6 +10990,83 @@
       (denied "(variant Mode Last)")
       (denied "(if flag (variant Mode First) (variant Mode Last))"))))
 
+(test "a factory can choose between two lambdas before their inputs are supplied"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (type/alias Pick (-> Job Job i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T)] Pick :effects [] (if flag (lambda [a b] (a)) (lambda [a b] (b)))) "
+      "(fn direct [(flag bool/T)] Pick :effects [] (if flag (lambda [a b] 1) (lambda [a b] (read)))) "
+      "(fn root [(signal bool/T)] i32/T :effects [] BODY)"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
+    (denied (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(let/* [(x (make true)) (y (make false))] (+ (x local read) (y read local)))"))
+      (result/is-ok (run "(let _ (direct signal) (apply (direct true) local local))"))
+      (denied "(apply (make signal) local read)")
+      (denied "(apply (make signal) read local)")
+      (denied "(apply (direct false) local local)")
+      (match (check (text/replace (text/replace code "BODY" "3")
+        "(if flag (lambda [a b] 1)" "(if (do (read) flag) (lambda [a b] 1)") "")
+        ((Err {message message}) (text/contains message "direct -> read -> env.read"))
+        (_ false)))))
+
+(test "a nested choice of returned lambdas accounts for every live capture"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(a bool/T) (b bool/T) (x Job) (y Job)] Job :effects [] "
+      "  (if a (return (lambda [] 1)) (if b (lambda [] (x)) (return (lambda [] (y)))))) "
+      "(fn root [(flag bool/T)] i32/T :effects [GRANT] "
+      "  (apply (make :x read :a LEFT :y tick :b RIGHT)))"))
+    (run (lambda [(a text/T) (b text/T) (grant text/T)]
+      (check (text/replace (text/replace (text/replace code "LEFT" a) "RIGHT" b) "GRANT" grant) "")))
+    (denied (lambda [(a text/T) (b text/T) (grant text/T) (route text/T)]
+      (match (run a b grant)
+        ((Err {message message}) (text/contains message route))
+        (_ false))))
+    (read "root -> read -> env.read")
+    (tick "root -> tick -> env.tick")]
+    (and
+      (result/is-ok (run "true" "flag" ""))
+      (result/is-ok (run "false" "true" "read"))
+      (result/is-ok (run "false" "false" "tick"))
+      (denied "false" "flag" "tick" read)
+      (denied "false" "flag" "read" tick)
+      (denied "flag" "true" "" read)
+      (denied "flag" "false" "" tick))))
+
+(test "a factory input is unread only when both returned lambdas ignore it"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (type/alias Pick (-> Job Job i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T) (saved Job) (other Job)] Pick "
+      "  (if flag (lambda [saved y] (saved)) (lambda [x y] (do (saved) (y))))) "
+      "(fn root [(signal bool/T)] i32/T :effects [] "
+      "  (let h (make true (lambda [] (read)) (if signal (lambda [] (read)) local)) (h local local)))"))
+    ; The first arm fails after classifying saved as unread.
+    ; Its partial proof cannot hide the caller's read through the second arm.
+    (partial (text/replace (text/replace code "(if signal (lambda [] (read)) local)" "local")
+      "(lambda [saved y] (saved))" "(lambda [x y] (let run (lambda [] (other)) (run)))"))
+    (denied (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace code before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (read "root -> read -> env.read")]
+    (and
+      (result/is-ok (check code ""))
+      (denied "(make true" "(make false" read)
+      (denied "(make true" "(make signal" read)
+      (denied "(if signal" "(if (do (tick) signal)" "root -> tick -> env.tick")
+      (match (check (text/replace partial "(make true" "(make false") "")
+        ((Err {message message}) (text/contains message read))
+        (_ false)))))
+
 (test "a captured flag selects a callback after setup and an unknown flag retains both targets"
   (let/* [
     (code (text/format
@@ -11036,7 +11113,7 @@
       (denied "(lambda [x y] (y))" inline read)
       (denied "(lambda [x y] (let _ (lambda [] (y)) 4))" inline read)
       (denied "(do (if flag (return (lambda [x y] (y))) ()) (lambda [x y] 1))" inline read)
-      (denied "(if flag (lambda [x y] 1) (lambda [x y] (read)))" inline "root -> make -> read -> env.read")
+      (denied "(if flag (lambda [x y] 1) (lambda [x y] (read)))" inline read)
       (denied "(do (tick) (lambda [x y] 2))" inline "root -> make -> tick -> env.tick")
       (denied skip "(do (tick) (lambda [] (read)))" "root -> tick -> env.tick"))))
 

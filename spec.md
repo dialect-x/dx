@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check a producer that uses a Boolean parameter to choose between two lambdas as precisely as a single returned lambda that captures the flag.
-Account for each arm’s captures and verify both known and unknown choices.
+Support hexadecimal integer masks in i32 expressions and quoted i64 literals.
+Check invalid digits, exact width limits, patterns and Wasm round trips without introducing new syntax into the bootstrap sources.
 
 ## Bootstrap details
 
-On Linux, ordinary [WAT recovery](docs/spec/installation.md) assembles the input once and shares the dX reader with binary recovery.
-A failed assembly reports the diagnostic without passing partial output to the reader.
+The [effect checker](docs/spec/reachability.md) tracks a producer that picks between plain lambdas using Boolean parameters.
+It verifies captures across nested choices and explicit returns and charges calls when the selected helper runs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

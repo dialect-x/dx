@@ -2359,6 +2359,17 @@
         (proof-change (text/replace gate "local read" "local (lambda [] (read))")
           "" before after "root -> read -> env.read")))))
 
+(test "reordering two returned lambdas in a provider changes which input needs a grant"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (apply (provider/make true) (lambda [] 0) (lambda [] (read))))"))
+    (provider (text/format
+      "(type/alias Job (-> i32/T)) (fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
+      "  (if flag (lambda [x y] (x)) (lambda [x y] (y))))"))]
+    (proof-change gate "" provider (text/replace provider "(x)) (lambda [x y] (y)" "(y)) (lambda [x y] (x)")
+      "root -> read -> env.read")))
+
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [
     (gate (text/format

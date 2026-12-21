@@ -248,6 +248,23 @@ Changing `true` to `false` makes `fetch` call `miss` and requires permission to 
 The checker can leave the inline callback unused because the captured parameter `first` is known to be true.
 Any setup that runs before creating the callback still needs permission.
 
+A producer can also choose the lambda before returning it.
+For example, this version of `prefer` makes the same choice at construction time.
+
+```dx
+(fn/private prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
+  (if first
+    (lambda [x y] (x))
+    (lambda [x y] (y))))
+
+(test "choosing a lambda defers its callback until invocation"
+  (let choose (prefer false)
+    (= (choose (lambda [] 1) (lambda [] 42)) 42)))
+```
+
+The two versions have the same effect checks when the flag is a direct Boolean parameter.
+An unknown flag keeps both callback targets.
+
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.
 This also works when a local name refers to the factory or a wrapper returns the helper with an ordinary arrow type.

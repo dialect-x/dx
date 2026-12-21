@@ -454,9 +454,8 @@
 ; Compares named and inline callbacks passed to a returned helper without a row.
 (fn plain-helpers [] (array/T Case) (array/init 128 plain-helper))
 
-; Each helper closes over the same callback and a different flag.
-; A repeated invocation must retrieve the targets for its own flag.
-(fn/private captured-helper [(index i32/T)] Case
+; Moving the choice outside the lambda must preserve the selected targets at each call.
+(fn/private captured-helper [(index i32/T) (outside bool/T)] Case
   (let/* [
     (allow (bit index 0))
     (flag (bit index 1))
@@ -476,7 +475,12 @@
         "(import/fn read \"env\" \"read\" [] i32/T)\n"
         "(fn local [] i32/T 3)\n"
         "(fn/private keep [(flag bool/T) (seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
-        "(lambda [x y] (if flag (do (seed) (x)) (y))))\n"
+        (match outside
+          (false "(lambda [x y] (if flag (do (seed) (x)) (y))))\n")
+          (true :when (bit index 8) (text/format
+            "(if flag (return (lambda [x y] (do (seed) (x)))) "
+            "(if flag (lambda [x y] (read)) (lambda [x y] (y)))))\n"))
+          (true "(if flag (lambda [x y] (do (seed) (x))) (lambda [x y] (y))))\n"))
         "(fn root [] i32/T" limit " (let/* [(a " (make flag) ") (b " (make (! flag)) ")] "
         (if again (text/format "(+ (a" args " (b" args ")") (text/format "(a" args)) "))")))
     (hits (if again (reads x y) (if (if flag x y) 1 0)))
@@ -487,7 +491,10 @@
       (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Compares the effects of invoking one or both helpers selected by opposite captured flags.
-(fn captured-helpers [] (array/T Case) (array/init 256 captured-helper))
+(fn captured-helpers [] (array/T Case) (array/init 256 (lambda [i] (captured-helper i false))))
+
+; Compares the same invocations when the producer chooses which lambda to return.
+(fn chosen-helpers [] (array/T Case) (array/init 512 (lambda [i] (captured-helper i true))))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

@@ -164,6 +164,13 @@ Call one or both helpers and check the exact result, import path and number of r
 The mutation ignores the flag when looking up a previous result.
 Its witness incorrectly reuses the first closure’s targets and misses a read on the second call.
 
+Run `node verify/effect.mjs --model chosenHelpers --mutate` for 512 programs that choose a lambda before returning it.
+The first half repeats the captured flag predictions with the conditional outside the two lambdas.
+The second half adds an explicit return and tests the flag again in the other arm.
+That arm contains a host call behind a contradictory condition.
+The mutation always chooses the second branch when returning a callable value.
+Its witness calls the first lambda and reads from the host through the captured callback.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.

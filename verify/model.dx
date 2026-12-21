@@ -275,6 +275,9 @@
       (register "receiver" "returned-helpers" 384 rows skip-invocation)
       (register "receiver" "captured-helpers" 256 rows
         (change "(same-indices (get entry indices) indices)" "true"))
+      (register "receiver" "chosen-helpers" 512 rows
+        (change "(match (completed-condition scope test)\n        ((Some take) (descend bindings scope (if take yes no) stack))"
+          "(match (completed-condition scope test)\n        ((Some take) (descend bindings scope no stack))"))
       (register "receiver" "plain-helpers" 128 rows
         (change "(capture search work item expr types outer actual :indices indices)" "()"))
       (register "receiver" "combined-helpers" 1280 rows
