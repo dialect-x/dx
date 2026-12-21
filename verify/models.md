@@ -111,6 +111,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | Check | `--model` selectors |
 | --- | --- |
 | [Closures and native references](producers.md#closures-and-native-references) | `producers`, `nativeProducers` |
+| [Callbacks from static methods](helper-rows.md#callbacks-from-static-methods) | `methodResults` |
 | [Optional and result producers](producers.md#optional-and-result-producers) | `optionalProducers`, `resultProducers` |
 | [Independent permissions by case](producers.md#independent-permissions-by-case) | `pairedProducers`, `optionalCaseProducers` |
 | [Callbacks returned in payloads](producers.md#callbacks-returned-in-payloads) | `payloadResults`, `optionalResults` |

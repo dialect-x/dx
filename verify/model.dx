@@ -271,6 +271,9 @@
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
       (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
+      (register "row" "method-results" 192 rows
+        (change "(named-result bindings scope item types (array/literal body/Argument) (list/empty) stack)"
+          "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))
       (register "row" "row-choices" 192 rows (change "(join out part)" "()"))
       (register "delivery" "relay-choices" 96 rows skip-alternative)
       (register "delivery" "inline-relays" 60 rows (change "(ref/same saved expr)" "false"))
@@ -464,8 +467,8 @@
       (register "factory" "callback-exits" 192 run
         (change "(guarded-result parent (- i 1) i step)" "(guarded-result parent (- i 1) i tail)"))
       (register "factory" "returns" 49 run
-        (change "((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))"
-          "((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _)) (TryResult _ _ _) (TryOption _ _ _))"))
+        (change "((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _)) (Call _ _)"
+          "((Call _ _) (single (variant _ Closure)))\n    ((:or (Get _ _ _) (Primitive \"array/get\" (:array _ _))"))
       (register "field-result" "inferred-fields" 256 rows merge-fields)
       (register "field-result" "delayed-fields" 64 run omit-case-grant)
       (register "field-result" "result-field-cases" 960 run omit-case-grant)

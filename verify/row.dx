@@ -635,6 +635,48 @@
 ; Compares a projected static method with the same method on an independent type parameter.
 (fn method-rows [] (array/T Case) (array/init 128 method-row))
 
+(fn/private method-result [(i i32/T)] Case
+  (let/* [
+    (used (bit i 2))
+    (first (bit i 3))
+    (closure (bit i 4))
+    (style (i32/>>> i 5))
+    (immediate (< style 4))
+    (through (or (= style 3) (= style 5)))
+    (direct "(method/static Source make A)")
+    (body (match style
+      (0 direct)
+      (1 "(apply (method/ref Source make A))")
+      (2 "(let f (method/ref Source make A) (f))")
+      (3 "((make A))")
+      (4 (text/format "(lambda [] (apply " direct "))"))
+      (_ "(lambda [] (apply ((make A))))")))
+    (sample (if used "(apply ((ask i32/T)))" "(let x ((ask i32/T)) 0)"))
+    (other "(apply ((ask bool/T)))")
+    (annotation " :effects [(call (method/ref Source make A))]")
+    (program (text/format (prelude)
+      "(trait Source (make [] (-> i32/T) :static))\n"
+      "(fn live [] (-> i32/T) (do (tick) " (if closure "(lambda [] (read))" "read") "))\n"
+      "(fn pure [] (-> i32/T) local)\n"
+      "(impl Source i32/T (make live))\n"
+      "(impl Source bool/T (make pure))\n"
+      "(fn (make (X Source)) [] (-> i32/T) (method/static Source make X))\n"
+      "(fn (fetch (A Source)) [] (-> i32/T)" annotation " " body ")\n"
+      "(fn root [] i32/T\n  (let ask fetch (+ " (if first sample other) " " (if first other sample) ")))"))
+    (execution (run (if used 1 0) 0 (if (or used immediate) 1 0)))
+    ; Invoking the returned callback reaches read directly, one step closer than even a delayed tick.
+    (via (if (and used (! (bit i 0))) ""
+      (text/format (if immediate "fetch -> " "") (if through "make -> " "") "live -> ")))
+    ; Allow the setup tick first so dropping the callback exposes a forbidden read in isolation.
+    (item (grants program (i32/^ i 2) execution via))
+    (errors (get item diagnostics))]
+    (with item {sameAsPrevious (!= (i32/& i 3) 0)
+      replay (if (get item expected) (text/replace program annotation "") (get item text))
+      diagnostics (if (> (array/length errors) 1) (array/literal _ (array/get errors 0)) errors)})))
+
+; Separates effects of selecting a callback from those of running it.
+(fn method-results [] (array/T Case) (array/init 192 method-result))
+
 ; Checks two independent substitutions through a helper that also ticks on every call.
 (fn substitutions [] (array/T Case)
   (let/* [

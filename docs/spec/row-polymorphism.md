@@ -152,5 +152,10 @@ A helper’s own host calls and any callback requirements remain separate obliga
 
 At each concrete call, follow the selected implementation with that call’s type arguments.
 An unresolved operation prevents an empty host bound.
+When a nullary static method returns a callback, check the work of producing the callback on every call.
+Follow the returned callback separately if its implementation is known and the caller invokes it.
+This also applies to a callback stored in an immutable field of a fresh record.
+An open or recursive producer with no known target cannot prove a promised callback bound.
+The [methodResults verifier](../../verify/helper-rows.md#callbacks-from-static-methods) distinguishes immediate calls from calls delayed by a lambda.
 The [methodRows verifier](../../verify/helper-rows.md#static-method-effects) compares both receiver orders, aliases and concrete host traces.
 General quantification and unification of arbitrary rows remain open.

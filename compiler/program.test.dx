@@ -5861,6 +5861,67 @@
       ((Ok (:array answer)) answer)
       (_ (trap)))))
 
+(test "a static method result keeps the caller's callback bounds and its own setup effect separate"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(trait Source (make [] (-> i32/T) :static)) "
+      "(fn live [] (-> i32/T) (do (tick) read)) "
+      "(impl Source bool/T (make live)) "
+      "(fn (fetch (A Source)) [] (-> i32/T) :effects [(call (method/ref Source make A))] "
+      "  (method/static Source make A)) "))
+    (bounded "(fn root [] (-> i32/T :effects [read]) :effects [tick] ((fetch bool/T)))")
+    (reject (lambda [(code text/T) (reason text/T)]
+      (match (check (text/format head code) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check (text/format head bounded) ""))
+      (reject (text/replace bounded "[read]" "[]")
+        "returned callback must be host-independent: cannot verify :effects []: root -> read -> env.read")
+      (reject (text/replace bounded "[tick]" "[]") "root -> fetch -> live -> tick -> env.tick")
+      (reject "(fn (root (A Source)) [] (-> i32/T :effects []) ((fetch A)))"
+        "returned callback must be host-independent: cannot verify :effects []: root -> indirect call")
+      (text/= (report-effects (text/format head bounded) "root")
+        "(effects\n  (import/fn \"env\" \"tick\" (path \"root\" \"fetch\" \"live\" \"tick\")))")
+      (text/= (report-effects (text/format head "(fn root [] i32/T (apply ((fetch bool/T))))") "root")
+        (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"read\"))"
+          "\n  (import/fn \"env\" \"tick\" (path \"root\" \"fetch\" \"live\" \"tick\")))")))))
+
+(test "a static method result follows callbacks in returned immutable fields"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Box [(act (-> i32/T))]) "
+      "(trait Source (make [] Box :static)) "
+      "(fn live [] Box (new Box (lambda [] (read)))) "
+      "(impl Source bool/T (make live)) "
+      "(fn (fetch (A Source)) [] Box :effects [(call (method/ref Source make A))] "
+      "  (method/static Source make A)) "))
+    (compare (lambda [(call text/T)]
+      (let code (text/format head
+        "(fn discard [] i32/T :effects [] (let x " call " 0)) "
+        "(fn use [] i32/T :effects [read] (apply (get " call " act)))")
+        (and
+          (result/is-ok (check code ""))
+          (match (check (text/replace code "[read]" "[]") "")
+            ((Err {message "cannot verify :effects []: use -> read -> env.read"}) true)
+            (_ false))))))]
+    (and
+      (compare "(live)")
+      (compare "(method/static Source make bool/T)")
+      (compare "((fetch bool/T))"))))
+
+(test "a recursive static method result stays unresolved"
+  (match (check (text/format
+    "(trait Source (make [] (-> i32/T) :static)) "
+    "(fn loop [] (-> i32/T) (method/static Source make i32/T)) "
+    "(impl Source i32/T (make loop)) "
+    "(fn root [] i32/T :effects [] (apply (method/static Source make i32/T)))") "")
+    ((Err {message "cannot verify :effects []: root -> indirect call"}) true)
+    (_ false)))
+
 (test "a method effect report identifies the outer binder and keeps the shortest method path"
   (let code (text/format
     "(import/fn read \"env\" \"read\" [] i32/T) "

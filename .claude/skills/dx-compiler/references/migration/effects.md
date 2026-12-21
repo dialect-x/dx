@@ -13,6 +13,9 @@ For [static method effects](../../../../../docs/spec/row-polymorphism.md#static-
 A query inside another generic helper should show the caller’s binder even when both declarations use the same trait.
 Never reuse a proof keyed only by fixed imports across different projected permissions.
 Run `node verify/effect.mjs --model genericRows --model methodRows --mutate` to compare open and specialized calls.
+When adding a callback producer, check `factory-tail`, `descend` and `collect-targets` together.
+Test a direct use, a local binding and a helper that returns the same callback.
+The [static method model](../../../../../verify/helper-rows.md#callbacks-from-static-methods) checks setup and invocation against distinct imports.
 
 Keep the checker’s sets of possible targets separate from the emitter’s single direct callee.
 When joining alternatives, retain unknown targets and deduplicate specialized functions so recursive forwarding converges.

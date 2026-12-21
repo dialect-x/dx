@@ -108,6 +108,8 @@ The receiver must be a bounded type parameter.
 Another binder with the same trait has a separate dependency.
 This grant applies only to the named function’s own calls.
 It cannot grant effects to a returned closure or relax a callback argument’s contract.
+If the method reads configuration and returns a function that prints, fetching the function already needs the read.
+Invoking it also needs permission to print.
 
 At the declaration, `dx type` shows `(-> A :effects [(call (method/ref d/T value A))])`.
 At the use inside `offline` it shows `(-> i32/T :effects [])`.

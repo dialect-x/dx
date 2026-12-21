@@ -404,6 +404,27 @@
             (= (array/length (get correct queries)) 3)
             (= (get (array/get (get wrong runs) 0) calls) (if (= (i32/& i 4) 0) 1 2)))))))))
 
+(test "a static method result separates a factory tick from a later callback read"
+  (let cases (row/method-results)
+    (and
+      (matrix cases 192 104)
+      (iter/all (iter/range 0 192) (lambda [i]
+        (let/* [
+          (item (array/get cases i))
+          (run (array/get (get item runs) 0))
+          (used (!= (i32/& i 4) 0))]
+          (and
+            (bool/= (get item sameAsPrevious) (!= (i32/& i 3) 0))
+            (= (get run result) (if used 7 0))
+            (= (get run ticks) (if (or used (< i 128)) 1 0))
+            (= (get run calls) (if used 1 0))))))
+      (match (array/get cases 6)
+        ({denied (:array "read" "tick") diagnostics (:array "cannot verify :effects []: root -> read -> env.read")} true)
+        (_ false))
+      (match (array/get cases 167)
+        ({denied (:array "tick") diagnostics (:array "cannot verify :effects [read]: root -> make -> live -> tick -> env.tick")} true)
+        (_ false)))))
+
 (test "a direct tick outranks a wrapped read until the grant permits the tick"
   (let cases (row/substitutions)
     (and

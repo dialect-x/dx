@@ -131,6 +131,19 @@ Check the declaration and both specialized types on the accepted programs.
 For the rejected programs remove the bound for execution and require identical Wasm within each pair.
 Ignoring the receiver binder in the mutation must accept a false promise and execute a forbidden read.
 
+## Callbacks from static methods
+
+Run `node verify/effect.mjs --model methodResults --mutate` for 192 programs with one local implementation and another that calls `tick` and returns a callback that calls `read`.
+Use direct dispatch, a method reference, a local binding or a generic helper.
+Two more variants delay the method call inside a lambda.
+Switch the order of the two specializations and return either a named function or a closure.
+
+Compare all four grants for a caller that discards or invokes the result.
+Count the setup tick even when the immediate result is discarded.
+Discarding a lambda that delays the method call skips both imports.
+Require the same Wasm across all four grant combinations after removing rejected bounds.
+The mutation loses the method’s return target and must expose a forbidden read when setup is allowed.
+
 ## Event callbacks and enum errors
 
 Run `node verify/effect.mjs --model eventRows --mutate` for 360 programs passing a record or an enum to an optional callback.

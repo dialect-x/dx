@@ -1805,6 +1805,11 @@
     (descend bindings scope operand (ref/nullable (variant Parent Unwrap name stack)))
     (resume-value bindings scope stack (variant _ None))))
 
+(fn/private producer-type [(output signature/Type)] bool/T
+  (match (signature/ordinary-reference output)
+    ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
+    ((:as _ type) (or (demand/callback-array type) (optional-callback type)))))
+
 (fn/private descend [(bindings inference/T) (scope Scope) (value body/Expr) (stack (Nullable Parent))
   (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
@@ -1815,10 +1820,19 @@
     ; Neither returns nor exceptional exits contribute a fallthrough value.
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
+    ; The ordinary walk checks the call itself even when its result is never invoked.
+    ((Method decl name receiver (:as (:array) extra) (:as (:array) inputs) (:array))
+      (let/* [
+        (output (specialize bindings (get value type)))
+        (type (specialize bindings receiver))]
+        (if (and (producer-type output) (instance/closed type))
+          (match (trait/resolve-method (signature/index (get scope context)) decl name type inputs output extra body/resolve)
+            ((Ok (Direct item types))
+              (named-result bindings scope item types (array/literal body/Argument) (list/empty) stack))
+            (_ (resume-value bindings scope stack (variant _ None))))
+          (resume-value bindings scope stack (variant _ None)))))
     ((Call (:as {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} target) args)
-      :when (match (signature/ordinary-reference (specialize bindings (get value type)))
-        ((:or {head (Named _)} {head (Builtin) name (:or "->" "FnRef")}) true)
-        ((:as _ type) (or (demand/callback-array type) (optional-callback type))))
+      :when (producer-type (specialize bindings (get value type)))
       (returned bindings scope value target args stack))
     ((Primitive "array/literal" items) :when (demand/callback-array (specialize bindings (get value type)))
       (let elements (array/init (array/length items) (lambda [i]
@@ -2295,7 +2309,8 @@
       :when (optional-callback (get expr type)) (list/empty))
     ((Local token)
       (callable-targets (option/map (lookup scope token) (lambda [entry] (get entry value)))))
-    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _) (TryResult _ _ _) (TryOption _ _ _))
+    ((:or (Get _ _ _) (Primitive "array/get" (:array _ _)) (Call _ _)
+      (Method _ _ _ (:array) (:array) (:array)) (TryResult _ _ _) (TryOption _ _ _))
       (callable-targets (known-value bindings scope expr)))
     ; Eager selection evaluates both values even when only one can supply the target.
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
@@ -4607,6 +4622,7 @@
     ; A scalar operation can consume a traversal without exposing its step.
     ((Primitive _ _) :when (signature/row-value (get (body/result-tail expr) type)) true)
     ((:or (Local _) (Function _ _) (Native _ _) (Lambda _ _) (Get _ _ _) (New _) (Variant _ _ _) (Present _) (Absent)
+      (Method _ _ _ (:array) (:array) (:array))
       (Call {op (:or (Function _ _) (Local _) (Lambda _ _) (Call _ _))} _) (If _ _ _) (Primitive "select" _) (Match _ _)) true)
     (_ false)))
 
