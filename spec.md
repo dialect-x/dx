@@ -30,10 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Infer [generic function references](.claude/skills/dx/references/types/partial.md) from partial local annotations and sibling arguments.
-Check that a written binding has one signature and that missing evidence terminates with a useful diagnostic.
+Avoid starting Node for [source inspections](docs/spec/launcher.md) from a project subdirectory.
+Check byte-for-byte diagnostics and preserve the host path for ambiguous working directories and symlinks.
 
 ## Bootstrap details
+
+A [partial local annotation](.claude/skills/dx/references/types/partial.md) fixes a single signature for a generic function reference.
+An unannotated alias can still specialize at each call.
+A generic predicate can supply the enum type while an array argument supplies the payload type.
 
 A [change feed worker](app/README.md#relay-file-changes-to-local-workers) can send its `Change-Id` with DELETE to cancel the matching subscription.
 A delayed request cannot remove a replacement subscription during the same run.

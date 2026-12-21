@@ -20,7 +20,12 @@ A plain unannotated binding of a generic function retains its declaration throug
 Each [call or callback use](../../tests/generic-apply.test.dx) specializes the declaration independently and checks the resulting trait requirements.
 A partially known callback signature can supply enough information to infer the remaining types, as in [the vector cursor test](../../tests/vector.test.dx).
 An unused alias requires no concrete instance.
-A written function type fixes one signature.
+A written local type, even a single `_`, fixes one signature.
+A partial function type on a generic declaration reference can draw missing types from a call or a callback use.
+The checker combines the declaration’s repeated parameters with fixed parts of the annotation and validates the complete signature at the binding.
+A generic callback can also supply a constructor to a sibling argument before its own type parameters are known.
+For example, the predicate in `array/any` can identify an option while a sibling’s `Some` payload determines the item type.
+Both argument orders preserve source evaluation order.
 Lambdas can capture outer bindings, mix explicitly typed and inferred parameters and declare or infer the callback result.
 Body annotations share the enclosing function’s generic binders and may use private types visible in that namespace.
 The [array checker](../../compiler/array-type.dx) and body checker handle literals, repetition, length, reads, writes, filling and copies between arrays of the same element type.

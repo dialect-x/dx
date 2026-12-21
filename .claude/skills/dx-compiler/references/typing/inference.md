@@ -46,6 +46,11 @@ Run `./dx test --filter 'returned partial local' compiler/body.test.dx` and the 
 Run `./dx test --filter 'nested callback' compiler/body.test.dx compiler/pipeline.test.dx` for nested parameter conflicts and receiver queries.
 Use `node tests/signatures.mjs --compiler FILE.wasm --siblings --quick` to check inference from sibling expressions.
 
+A pending generic callback can share the declaration and its written local constraints.
+Keep unfinished hints borrowed from the caller out of this evidence.
+Otherwise a function from `T` to `(array/T T)` passed twice to parameters of type `(-> A A)` can grow the same array type on every retry.
+Run `./dx test --filter 'partial declaration reference' compiler/body.test.dx tests/generic-apply.test.dx`.
+
 When a sibling supplies a missing input, use the retried branch for any remaining diagnostic.
 Keep an exiting body's control flow separate from the inferred result in its callback signature.
 Run `node tests/check-session.mjs --compiler FILE.wasm --exits` to compare edits.

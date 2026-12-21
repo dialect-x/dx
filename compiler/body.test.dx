@@ -1505,6 +1505,33 @@
       (reports (alias "(-> i32/T bool/T)") "input.dx:5:21: expected bool/T in type argument, got i32/T" true)
       (reports (alias "(-> _ _ _)") "input.dx:5:7: expected 2 lambda parameters, got 1" true))))
 
+(test "a partial declaration reference cannot infer a type containing itself"
+  (let source (lambda [body]
+    (text/format
+      "(fn (grow X) [(x X)] (array/T X) (array/literal _ x))\n"
+      "(fn (need T) [(f (-> T T)) (g (-> T T))] bool/T true)\n"
+      "(fn f [] bool/T\n  " body ")"))
+    (and
+      (reports (source "(need grow grow)") "input.dx:4:9: cannot infer type argument 'X' for 'grow'" true)
+      (reports (source "(let (step (-> _ _)) grow (need step grow))")
+        "input.dx:4:24: cannot infer type argument 'X' for 'grow'" true))))
+
+(test "a partial declaration reference requires one consistent signature"
+  (let source (lambda [body]
+    (text/format "(fn (keep A) [(x A)] A x)\n(fn f [] i32/T\n  (let (same (-> _ _)) keep\n    " body "))"))
+    (and
+      (reports (source "(if (same false) (same 42) 0)")
+        "input.dx:4:28: argument 1 of 'same' expects bool/T, got i32/T" true)
+      (reports (source "(let n (same 42) (if (same false) n 0))")
+        "input.dx:4:32: argument 1 of 'same' expects i32/T, got bool/T" true)
+      (reports (source "42") "input.dx:3:24: cannot infer type argument 'A' for 'keep'" true)
+      (reports (source "(same same)") "input.dx:3:24: cannot infer type argument 'A' for 'keep'" true)
+      (reports (text/format "(type/alias (Fn A B) (-> A A))\n(fn (keep A) [(x A)] A x)\n"
+        "(fn f [] i32/T\n  (let (same (Fn _ _)) keep\n    (same 42)))")
+        "input.dx:4:20: cannot infer '_' in the type of local 'same'" true)
+      (reports "(fn (ok A) [(_ A)] bool/T true)\n(fn f [] i32/T\n  (let (same (-> _ i32/T)) ok\n    (same 42)))"
+        "input.dx:3:20: expected i32/T in type argument, got bool/T" true))))
+
 (test "missing slots identify the binding that introduced the annotation"
   (and
     (reports "(type/alias (Fn A B) (-> A A))\n(fn f [] i32/T\n  (let (pass (Fn _ _)) (lambda [x] x) (pass 42)))"

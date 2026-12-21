@@ -27,6 +27,21 @@ The alias and the original binding share one closure with that signature.
     (step 42)))
 ```
 
+A partial function type also works when the initializer names a generic function.
+Even a single `_` as the local type fixes one signature for every use of the name.
+The array supplies the missing item type, even when the predicate comes first.
+
+```dx
+(import std/array)
+(import std/option)
+
+(test "a later array supplies the item type of a generic predicate"
+  (let (present (-> (option/T _) bool/T)) option/is-some
+    (array/any :test present :items (array/literal _ (variant _ Some 42)))))
+```
+
+Leave off the annotation for a [generic alias](../../../../../tests/generic-apply.test.dx) that can specialize independently at each use.
+
 A known part of a generic call’s result can guide its arguments.
 Here the first component supplies the empty array’s element type.
 The second argument determines the missing type of `n`.

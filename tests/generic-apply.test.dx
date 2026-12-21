@@ -1,5 +1,6 @@
 (import std/option :as o)
 (import std/array :as a)
+(import std/result :as r)
 
 (fn/private (identity A) [(x A)] A x)
 (fn/private (invoke A B) [(f (-> A B)) (item A)] B (f item))
@@ -31,6 +32,7 @@
 (test "result context supplies missing type arguments"
   (= (a/length (numbers)) 0))
 
+; Counts evaluated operands to check their order and multiplicity.
 (global (mut count) i32/T 0)
 
 (fn/private next [] i32/T
@@ -79,6 +81,30 @@
       (= ((again i32/T) 42) 42)
       (= (invoke again 42) 42)
       (= (same 41) 42))))
+
+(test "a generic predicate gives the enum owner to a sibling in either order"
+  (and (a/any (array/literal _ (variant _ Some 42)) o/is-some)
+    (a/any :test o/is-some :items (array/literal _ (variant _ Some false)))))
+
+(type/alias/private (Convert Out In) (-> In Out))
+
+(test "a partial declaration reference and a sibling preserve written effect order"
+  (do (global/set count 0)
+    (let/* [
+      ((keep (-> (r/T _ text/T) _)) o/of-result)
+      ((copy (Convert _ (r/T _ text/T))) o/of-result)
+      (number (invoke (do (next) keep) (variant _ Ok (next))))
+      (flag (invoke :item (variant _ Ok (= (next) 3)) :f (do (next) copy)))]
+      (and (= (o/value-or number 0) 2) (o/value-or flag false) (= (global/get count) 4)))))
+
+(test "a partial declaration reference retains its scope and shares its specialization"
+  (let/* [
+    (source o/value-or)
+    ((choose _) source)
+    (alias choose)
+    (source (lambda [(x bool/T)] x))
+    (n (apply alias (variant _ None) 42))]
+    (and (ref/same alias choose) (= (choose (variant _ Some n) 0) 42) (source true))))
 
 (test "generic aliases survive nested scopes without capturing shadowed names"
   (let/* [
@@ -209,7 +235,9 @@
   (do (global/set count 0)
     (and (= (leave-forwarder) 42) (= (global/get count) 0))))
 
+; Supplies a generic function with a default argument for forwarding tests.
 (namespace selection
+  ; Selects the first value by default.
   (fn (pick A) [(x A) (y A) (first bool/T :default true)] A
     (if first x y)))
 
@@ -306,8 +334,11 @@
       (fallback true)
       (= (apply fallback 42) 42))))
 
+; Keeps the default argument’s enum cases private to the declaration.
 (namespace policy
+  ; Identifies the selected operand.
   (enum/opaque Mode (Last) (First))
+  ; Selects the operand indicated by the mode.
   (fn (pick A) [(x A) (y A) (mode Mode :default (variant _ First))] A
     (match mode ((First) x) ((Last) y))))
 

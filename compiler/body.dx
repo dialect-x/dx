@@ -125,7 +125,8 @@
 (enum/private Uses (Unused) (One reader/Form) (Several))
 (struct/private Family [(shape lambda-type/Shape) (forward (option/T composition/T)) (instances (vector/T Specialization))
   (mut fixed bool/T) (mut uses Uses)])
-(enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor) (Unbound reader/Form) (Choice reader/Form))
+(enum/private Callback (Lambda lambda-type/T) (Method reader/Form signature/Constructor)
+  (Named reader/Form signature/Constructor) (Unbound reader/Form) (Choice reader/Form))
 (struct/private Delayed [(family (option/T Family)) (scope Scope) (input Callback) (annotation (option/T Annotation))
   (problem signature/Error) (mut value (option/T Expr))])
 (enum/private LocalType (Captured) (Alias declaration/Function) (Known signature/Type) (Await Delayed))
@@ -1356,6 +1357,16 @@
           ; A written alias needs one checked signature before the original binding can supply its closure.
           ((Some _) (with earlier {family (variant _ None)
             annotation (option/or-else (get earlier annotation) (lambda [] annotation))}))))
+      ; A written local type fixes one instance even when the initializer names a generic alias.
+      (_ :when (match (get init value) ((Symbol _) true) (_ false))
+        (match (get problem demand)
+          ((Partial origin {type (:as {head (Builtin) name "->"} pattern) variables binders}) :when (ref/same init origin)
+            (let/* [
+              (state (inference/of-binders binders))
+              (_ (inference/collect-result state pattern (variant _ None) (option/map annotation (lambda [entry] (get entry plan)))))
+              (plan (match (inference/partial state pattern) ((Some plan) plan) (_ (raise problem))))]
+              (new Delayed (variant _ None) scope (variant _ Named init plan) annotation problem (variant _ None))))
+          (_ (raise problem))))
       (_ :when (match (get init value) ((Group 40 (:array {value (Symbol (:or "method/bind" "method/ref"))} _ _ _)) true) (_ false))
         (match (get problem demand)
           ((Sibling) :when (match (get init value)
@@ -1392,13 +1403,12 @@
             (_ (specialized-body form body group problem)))))
       (_ (match (get pending value)
         ((Some value)
+          ; Only an earlier delayed value owns a local slot.
+          ; A generic declaration alias was erased and still needs a concrete initializer here.
           (let binding (match alias
-            ((non-null original)
+            ((non-null {type (Await earlier) token source-token})
               (let/* [
-                (source-token (get original token))
-                (slot (match (get original type)
-                  ((Await earlier) (try/result (specialize-local earlier source-token value true true)))
-                  (_ source-token)))
+                (slot (try/result (specialize-local earlier source-token value true true)))
                 (_ (try/result (check-annotation scope value annotation)))]
                 (new Expr init (get value type) (variant Op Local slot))))
             (_ value))
@@ -1471,7 +1481,7 @@
       (_ (match (get init value)
         ((Group 40 (:array head :rest)) :when (ref/same head arg)
           (match (get pending input)
-            ((Method _ plan) plan)
+            ((:or (Method _ plan) (Named _ plan)) plan)
             ((:or (Unbound _) (Choice _)) (return false))
             ((Lambda input)
               (match (lambda-type/template (get scope context) input)
@@ -1488,7 +1498,7 @@
     (if (= (inference/progress state) 0) false
       (match (generic-argument (get pending scope)
         (match (get pending input)
-          ((:or (Method init _) (Unbound init)) init)
+          ((:or (Method init _) (Named init _) (Unbound init)) init)
           ((Choice _) (return false))
           ((Lambda input) (get input form))) state pattern)
         ((Ok value) (do (set pending value (variant _ Some value)) true))
@@ -1748,7 +1758,11 @@
         (do (inference/collect-result state pattern expected guide)
           (try/result (specialize scope form name sig types state)
             :map-error (lambda [problem] (match (get problem demand)
-              ((Argument) (with problem {demand (variant _ Sibling)}))
+              ((Argument)
+                ; Share only the declaration's shape.
+                ; Feeding a sibling's partial input back through a generic result can grow it on every retry.
+                (with problem {demand (if native (variant _ Sibling)
+                  (variant _ Partial form (new signature/Constructor pattern (get sig variables))))}))
               (_ problem))))))))]
     (if native (native-reference value values sig) (variant _ Ok value))))
 
@@ -2498,8 +2512,8 @@
                 (do (vector/push instances (new Specialization (new Binding fresh value) needed))
                   (variant _ Ok fresh)))))))))))
 
-; Infer operands in the caller and check the receiver in the original binding scope.
-(fn/private applied-method [(scope Scope) (items (array/T reader/Form)) (name text/T) (start i32/T)
+; Infer operands in the caller and check the reference in the original binding scope.
+(fn/private applied-reference [(scope Scope) (items (array/T reader/Form)) (name text/T) (start i32/T)
   (pending Delayed) (init reader/Form) (plan signature/Constructor)
   (expected (option/T signature/Type)) (guide (option/T signature/Constructor))]
   (result/T Applied signature/Error)
@@ -2539,16 +2553,16 @@
               (let value (method-value (get pending scope) init receiver (variant _ None) decl method instances inputs (get call type))
                 (new Applied value args)))
             (_ (trap)))))
-      ((Method init plan)
-        (try/result (applied-method scope items name start pending init plan expected guide)))
+      ((:or (Method init plan) (Named init plan))
+        (try/result (applied-reference scope items name start pending init plan expected guide)))
       ((Lambda input)
         (try/result (applied-lambda scope (get pending scope) items name start
           input (get pending annotation) output guide (get pending family))))))
     (_ (note-use pending (array/get items (- start 1))))
     (value (get result target))
-    ; Recheck fixed slots after a call fills the holes in a method annotation.
+    ; Recheck fixed slots after a call fills the holes in an annotation.
     (_ (match pending
-      ({input (:or (Method _ _) (Unbound _)) :annotation scope definition}
+      ({input (:or (Method _ _) (Named _ _) (Unbound _)) :annotation scope definition}
         (try/result (check-annotation definition value annotation)))
       (_ ())))
     (args (get result args))]
@@ -2585,6 +2599,19 @@
             (if (and (function/forwarder type) (ref/is-null context))
               (try/result (infer scope init expected :recipient recipient))
               (raise (get pending problem))))
+          ; Try the caller's hints locally and return only the binding's own evidence to a sibling.
+          ((Named init plan)
+            (let/* [
+              (pattern (get plan type))
+              (state (inference/of-binders (get plan variables)))
+              (_ (match context
+                ((non-null outer) (inference/collect-result state pattern (inference/hint outer type) (inference/partial outer type)))
+                (_ (inference/collect state pattern type))))]
+              (try/result (generic-argument scope init state pattern)
+                :map-error (lambda [problem] (match (get problem demand)
+                  ((Partial origin _) :when (ref/same init origin)
+                    (with problem {demand (variant _ Partial site plan)}))
+                  (_ problem))))))
           ((:or (Method init _) (Unbound init)) (match context
             ((non-null state) (try/result (generic-argument scope init state type)))
             (_ (try/result (infer scope init expected)))))
