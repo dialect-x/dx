@@ -10784,7 +10784,7 @@
         ((Err {message message}) (text/contains message "root -> invoke -> indirect call"))
         (_ false)))))
 
-(test "returning a helper through a generic parameter follows its slot and every possible value"
+(test "returning a helper through a parameter follows its slot and every possible value"
   (let/* [
     (code (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
@@ -10795,8 +10795,10 @@
       "(fn use [(seed (-> Job i32/T))] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
       "  (lambda [x y] (seed y))) "
       "(fn (pass A) [(value A)] A value) (fn (choose A) [(left A) (right A)] A left) "
+      "(type/alias Pick (-> Job Job i32/T)) (fn pick [(left Pick) (right Pick)] Pick left) "
       "(fn root [(flag bool/T)] i32/T :effects [] "
-      "  (let/* [(a (safe ignore)) (b (use invoke)) (g VALUE)] (g local (lambda [] (read)))))"))
+      "  (let/* [(make safe) (build make) (a (safe ignore)) (b (use invoke)) (g VALUE)] "
+      "    (g local (lambda [] (read)))))"))
     (run (lambda [(value text/T)] (check (text/replace code "VALUE" value) "")))
     (denied (lambda [(value text/T) (reason text/T)]
       (match (run value)
@@ -10808,7 +10810,14 @@
       (denied "(choose :right a :left b)" "root -> read -> env.read")
       (denied "(pass (if flag a b))" "root -> read -> env.read")
       (denied "(pass (let a b a))" "root -> read -> env.read")
-      (denied "(choose a (do (tick) b))" "root -> tick -> env.tick"))))
+      (denied "(choose a (do (tick) b))" "root -> tick -> env.tick")
+      (result/is-ok (run "(build ignore)"))
+      (result/is-ok (run "(pick :right b :left a)"))
+      (result/is-ok (run "(let make use (pick (build ignore) (make invoke)))"))
+      (denied "(pick :right a :left b)" "root -> read -> env.read")
+      (denied "(pick (if flag a b) a)" "root -> read -> env.read")
+      (denied "(let build use (build invoke))" "root -> read -> env.read")
+      (denied "(pick a (do (tick) b))" "root -> tick -> env.tick"))))
 
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [

@@ -128,12 +128,13 @@ The last route reaches the host exactly once for a single measurement and twice 
 The mutation skips the call through a row position.
 Its first witness reaches a forbidden read only on the second invocation.
 
-Run `node verify/effect.mjs --model combinedHelpers --mutate` for 320 programs with a generic captured callback and a fresh local input.
+Run `node verify/effect.mjs --model combinedHelpers --mutate` for 448 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.
 Pass the helper through an unbounded arrow or repeat the call through an alias with swapped arguments.
-Pass both inputs as inline closures in 128 programs and count only the selected input and the captured callback.
-Half of these programs pass the helper through a generic identity before invoking it.
+Pass both inputs as inline closures in 256 programs and count only the selected input and the captured callback.
+These programs exercise four paths in equal numbers.
+Call the helper directly, pass it through a generic identity, call its producer through two immutable aliases or forward the helper through an arrow without a bound.
 The model predicts both the number of reads and the result, so a producer read cannot stand in for a local read.
 The mutation removes the local slots when substituting the captured input.
 Its witness captures a pure callback and executes an unauthorized local read.

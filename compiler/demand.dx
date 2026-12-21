@@ -533,8 +533,9 @@
         (do
           (inspect (get facts source) (lambda [node]
             (match (get node op)
+              ; Resolve a named producer once while recording each immutable alias.
               ((Let entries _) (array/for-each entries (lambda [entry]
-                (insert bindings (get entry token) (variant _ Some (get entry value)) false))))
+                (insert bindings (get entry token) (variant _ Some (callee bindings (get entry value))) false))))
               ((Primitive "array/get" (:array receiver {op (Local token)}))
                 :when (function/array-input (get receiver type))
                 (record-index facts token))
@@ -608,12 +609,19 @@
   (or (! (ref/is-null (get arg contract)))
     (and (or helper (signature/callable output)) (function/closure-input (get (get arg value) type)))))
 
+(fn/private ordinary-input [(args (array/T signature/Type)) (slot i32/T)] bool/T
+  (match (array/maybe-get args slot)
+    ((Some input) (and (function/closure-input input) (! (signature/bounded input))))
+    (_ false)))
+
 ; The helper must satisfy its bound for arbitrary arguments in this position.
 (fn/private omitted [(args (array/T signature/Type)) (slots (array/T i32/T)) (slot i32/T)] bool/T
-  (match (array/maybe-get args slot)
-    ((Some input)
-      (and (function/closure-input input) (! (signature/bounded input))
-        (! (array/any slots (lambda [index] (= index slot))))))
+  (and (ordinary-input args slot) (! (array/any slots (lambda [index] (= index slot))))))
+
+; Recognizes an ordinary helper input whose use must be checked on the forwarded value.
+(fn unbounded-input [(target body/Expr) (slot i32/T)] bool/T
+  (match (signature/underlying (get target type))
+    ({head (Builtin) name "->" permissions null :args} (ordinary-input args slot))
     (_ false)))
 
 ; Checks whether an ordinary closure parameter lies outside the helper's declared local row.
@@ -651,7 +659,10 @@
         (every-target bindings (new T (map/create) false false)
           (lambda [expr]
             (match (get expr op)
-              ((:or (Function _ _) (Call _ _)) (apply named expr slot))
+              ((Function _ _) (apply named expr slot))
+              ((Call target args)
+                (let item (callee bindings target)
+                  (apply named (if (ref/same item target) expr (with expr {op (variant _ Call item args)})) slot)))
               ((Lambda params _) (variant _ Decided (unread-parameter bindings params slot)))
               (_ (variant _ Decided false))))
           (list/prepend target (list/empty))))))]

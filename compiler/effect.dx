@@ -3062,7 +3062,8 @@
       (let/* [
         (relay (array/any args demand/row-argument))
         (mixed (demand/outside-mixed-row target slot))
-        (_ (if (or relay mixed) () (return (variant _ Decided false))))
+        (follow (or mixed (demand/unbounded-input target slot)))
+        (_ (if (or relay follow) () (return (variant _ Decided false))))
         (actual (array/map types (lambda [type] (specialize bindings type))))]
         (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
@@ -3071,7 +3072,7 @@
               ((Some (:as {op (Local token)} result))
                 (if (and relay (demand/outside-row result slot)) (variant _ Decided true)
                   (match (returned-argument (get view checked) token args)
-                    ((Some arg) :when mixed (variant _ Follow (get arg value)))
+                    ((Some arg) :when follow (variant _ Follow (get arg value)))
                     (_ (variant _ Decided false)))))
               ; A captured dependency can consume a callback outside the local rows.
               ((Some expr) :when mixed

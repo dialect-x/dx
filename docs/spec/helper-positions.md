@@ -131,7 +131,9 @@ An input outside the local rows can still reach a captured callback through an a
 For a named producer returning a lambda directly, defer an ordinary inline callback outside the local rows if the lambda never reads that parameter.
 The lambda can follow setup in `let` or `do` if no earlier return can bypass it.
 Check each target of an immutable alias or choice and count reads inside nested closures.
+Resolve a producer called through a chain of immutable bindings to the named function.
 If a wrapper's checked body returns a parameter directly, follow the argument supplied for that parameter.
+For a plain arrow without an effect bound, the supplied helper must establish the proof for the requested input.
 Match the binding by identity and its argument by slot so named arguments may appear in any order.
 Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.

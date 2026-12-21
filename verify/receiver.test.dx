@@ -248,9 +248,11 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 320)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 124)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 128)
+      (= (array/length cases) 448)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 172)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 256)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(maker build)")))) 64)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(erase h)")))) 128)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(carry h)")))) 64)
       (array/all cases (lambda [item]
         (let/* [
@@ -261,7 +263,7 @@
           (x (text/contains plain "(g read "))
           (y (or (text/contains plain "(g local read)") (text/contains plain "(g read read)")))
           (selected (if right y x))
-          (calls (if (text/contains source "(keep read)") (if twice 2 1) 0))
+          (calls (if (or (text/contains source "(keep read)") (text/contains source "(maker read)")) (if twice 2 1) 0))
           (first (if selected 1 0))
           (second (if (and twice (if right x y)) 1 0))]
           (and

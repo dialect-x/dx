@@ -2311,12 +2311,16 @@
     (gate (text/format
       "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
       "(fn ignore [(job (-> i32/T))] i32/T 3) "
-      "(fn root [] i32/T :effects [] (let h (provider/make ignore) (h local (lambda [] (read)))))"))
+      "(type/alias Pick (-> (-> i32/T) (-> i32/T) i32/T)) (fn erase [(h Pick)] Pick h) "
+      "(fn root [] i32/T :effects [] (let h FACTORY (h local (lambda [] (read)))))"))
     (before (text/format
       "(type/alias Job (-> i32/T)) "
       "(fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
-      "  (lambda [x y] (owner x)))"))]
-    (proof-change gate "" before (text/replace before "owner x" "owner y") "root -> read -> env.read")))
+      "  (lambda [x y] (owner x)))"))
+    (run (lambda [(factory text/T)]
+      (proof-change (text/replace gate "FACTORY" factory) "" before
+        (text/replace before "owner x" "owner y") "root -> read -> env.read")))]
+    (and (run "(provider/make ignore)") (run "(let make provider/make (erase (make ignore)))"))))
 
 (test "an inline callback outside a checked row is rechecked when an imported relay changes"
   (let/* [
