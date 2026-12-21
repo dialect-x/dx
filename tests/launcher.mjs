@@ -1336,6 +1336,62 @@ function checkWarmInputs(mode) {
   })
 }
 
+function checkScriptEdits() {
+  const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
+  if (validator.status !== 0) return
+  withScriptCache((blockNode, cache) => {
+    const tool = join(bin, 'wasm-tools')
+    symlinkSync(resolve(validator.stdout.trim()), tool)
+    linkTool('mv')
+    try {
+      const script = join(cache, 'answer')
+      const library = join(cache, 'reader')
+      const output = join(cache, 'result.wasm')
+      const header = '#!/usr/bin/env dx\n(import answer)\n'
+      const source = header + `(import std/cli)
+(import std/text)
+(fn main [] unit/T
+  (do
+    (cli/println (answer/get))
+    (cli/println (match (cli/args)
+      ((:array a b) (text/format a " " b))
+      (_ (trap))))))`
+      const read = header + '(fn read [] i32/T (+ (answer/get) 0))'
+      writeFileSync(script, source, {flag: 'wx'})
+      writeFileSync(library, read, {flag: 'wx'})
+      writeFileSync(script + '.dx', '(fn get [] i32/T 42)', {flag: 'wx'})
+      const execute = () => invoke(['run', script, 'a b', '--help'], {selected: ''})
+      const build = (file, ...flags) => invoke(['build', ...flags, file, '-o', output], {selected: ''})
+      const moduleValue = () => {
+        build(library, '--module')
+        return new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.read()
+      }
+      assert.equal(execute(), '42\na b --help\n')
+      assert.equal(moduleValue(), 42)
+      blockNode()
+      writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
+      utimesSync(script + '.dx', 1, 1)
+      assert.equal(execute(), '43\na b --help\n')
+      assert.equal(moduleValue(), 43)
+      writeFileSync(library, read.replace(' 0)', ' 1)'))
+      utimesSync(library, 1, 1)
+      assert.equal(moduleValue(), 44)
+      writeFileSync(script, source.replace('(answer/get)', '(+ (answer/get) 2)'))
+      utimesSync(script, 1, 1)
+      assert.equal(build(script), '')
+      assert.ok(WebAssembly.validate(readFileSync(output)))
+      assert.equal(execute(), '45\na b --help\n')
+      // A newly reachable clock import requires the host to check the grant.
+      const timed = source.replace('(import std/text)', '(import std/text) (import std/clock)')
+      writeFileSync(script, timed.replace('(do', '(do (clock/now)'))
+      assert.equal(invoke(['run', script], {selected: '', status: 91}), 'node fallback\n')
+    } finally {
+      rmSync(join(bin, 'mv'))
+      rmSync(tool)
+    }
+  })
+}
+
 function checkWarmBuild() {
   withScriptCache((blockNode, cache) => {
     const output = join(app, 'repeated.wasm')
@@ -3071,6 +3127,7 @@ async function checkCommands(split = false) {
   checkWarmInputs('run')
   checkWarmInputs('check')
   checkWarmBuild()
+  checkScriptEdits()
   await checkTransitiveCache()
   checkDataImports()
   checkCompilerReplies()

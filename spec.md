@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Refresh a previous run or Wasm build of a loose script after editing the script or its imports.
-Compare guest arguments, directory grants, diagnostics and output bytes with a fresh build.
+Reduce repeated type name lookups while checking and compiling a program.
+Preserve shadowing, private names, type arguments and reference locations through edits.
 
 ## Bootstrap details
 
-The Linux [launcher](docs/spec/launch-cache.md) can check an extensionless script and refresh its saved inputs directly with the default dX compiler.
-The script and a `.dx` import of the same name invalidate the saved check independently.
+The Linux [launcher](docs/spec/launcher.md#loose-scripts) can rebuild an edited extensionless script directly after a prior run or plain Wasm build.
+A newly required host still checks grants and the launcher verifies command and module bytes separately.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -123,7 +123,10 @@ For loose scripts with directory grants the [launcher](../../dx) checks the save
 The [native runner](../../tools/native-command.c) receives the current permissions on every invocation.
 
 With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
+This includes extensionless scripts run or built with the installed command or a verified checkout compiler.
+A command and a module use separate records even when both come from the same script.
 The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.
+If an edit makes a custom host necessary, the launcher hands the file back to the host, which can compile it again before checking grants.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
 On Linux a [plain Wasm build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.

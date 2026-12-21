@@ -1063,8 +1063,14 @@ refresh_file() (
   case $name in
     *.dx|*.json|*.csv) ;;
     *.*) exit 2 ;;
-    # Keep script checks with an explicitly selected compiler on the host path.
-    *) [[ $mode == check && $check_compiler == default && -d $repo/std && -r $repo/std && -x $repo/std ]] || exit 2 ;;
+    # Only refresh scripts with the installed command or the verified checkout compiler.
+    *)
+      [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || exit 2
+      if [[ $mode == check ]]; then
+        [[ $check_compiler == default ]] || exit 2
+      elif [[ -z $local_seed ]]; then
+        [[ $standalone == "$repo/lib/dx.wasm" && ! -f $repo/tools/bootstrap.mjs ]] || exit 2
+      fi ;;
   esac
   [[ $name != -* && -f $entry && ! -L $entry && $cache == /* &&
      ( -d $cache || ( $mode == check && $check_compiler == default ) ) &&
