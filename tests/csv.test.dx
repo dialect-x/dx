@@ -15,6 +15,28 @@
       (and (i64/= n (i64/from-i32 3)) (i64/= at (i64/from-i32 22))))
     (_ false)))
 
+(test "every pair of chunk cuts keeps escaped quotes, repeated quotes and adjacent fields separate"
+  (let/* [
+    (s "ab,\"c\"\"d\"\"\"\",e\r\nf\",g,\r\n\"\",\"\"\"\",x")
+    (n (text/code-unit-length s))]
+    (iter/all (iter/range 0 (+ n 1)) (lambda [i]
+      (iter/all (iter/range i (+ n 1)) (lambda [j]
+        (match (parse (array/literal _ (text/slice s 0 i) "" (text/slice s i j) "" (text/slice s j n)))
+          ((:array (Ok (:array "ab" "c\"d\"\",e\r\nf" "g" "")) (Ok (:array "" "\"" "x"))) true)
+          (_ false))))))))
+
+(test "a doubled quote at a chunk edge still needs a closing quote or a valid continuation"
+  (let/* [
+    (low (ref/cast text/T (u16-array/literal 56320)))
+    (chunks (lambda [(tail text/T)] (parse (array/literal _ "ok\r" "\nx,\"ab\"" "" "\"" "" tail))))]
+    (and
+      (match (chunks "\"") ((:array (Ok (:array "ok")) (Ok (:array "x" "ab\""))) true) (_ false))
+      (array/all (array/literal _ "" low) (lambda [tail]
+        (match (chunks tail)
+          ((:array (Ok (:array "ok")) (Err (Syntax {record n field 2} at)))
+            (and (i64/= n (i64/from-i32 2)) (i64/= at (i64/from-i32 11))))
+          (_ false)))))))
+
 (test "an unclosed field reports the end of input after a bare record separator"
   (match (parse (array/literal _ "a,\rb,\"one\n" "" "two"))
     ((:array (Ok (:array "a" "")) (Err (Syntax {record n field 2} at)))

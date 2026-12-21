@@ -56,12 +56,10 @@
 
 (struct/private (Cursor E F) [(chunks (iter/T (result/T text/T E)))
   (input (-> Position E F)) (syntax (-> Position i64/T F))
-  (mut chunk text/T) (mut base i64/T) (mut record i64/T)
+  (mut prefix text/Builder) (mut chunk text/T) (mut base i64/T) (mut record i64/T)
   (mut at i32/T) (mut after-cr bool/T) (mut done bool/T)])
 
-(enum/private Mode (Start) (Bare) (Quoted) (Closed))
-
-; Only a quote ends an ordinary run inside a quoted field.
+; Validate the run once before copying it, stopping at a delimiter or an invalid unit.
 (fn/private run-end [(s text/T) (at i32/T) (quoted bool/T)] i32/T
   (if (= at (text/code-unit-length s)) at
     (match (text/code-unit-at s at)
@@ -73,24 +71,34 @@
       ((:or 10 13 44) (if quoted (run-end s (+ at 1) quoted) at))
       (_ (run-end s (+ at 1) quoted)))))
 
-(fn/private (complete E) [(fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step E)
+; A field in one run keeps its slice and leaves the empty builder for the next field.
+; Only split fields and escaped quotes need to join fragments.
+(fn/private (finish E F) [(c (Cursor E F)) (part text/T)] text/T
+  (let prefix (get c prefix)
+    (if (= (text/builder-length prefix) 0) part
+      (do (text/append prefix part) (set c prefix (text/builder)) (text/of-builder prefix)))))
+
+(fn/private (complete E F) [(c (Cursor E F)) (fields (vector/T text/T)) (part text/T) (quoted bool/T)] (Step F)
   (do
-    (match mode
-      ((Start) (if (= (vector/length fields) 0) () (vector/push fields "")))
-      (_ (vector/push fields (text/of-builder field))))
-    (variant option/T Some (variant (result/T Row E) Ok (array/of-vector fields)))))
+    (if (and (! quoted) (= (vector/length fields) 0) (= (text/code-unit-length part) 0))
+      (if (get c done) (return (variant _ None)) ())
+      (vector/push fields (finish c part)))
+    (variant option/T Some (variant (result/T Row F) Ok (array/of-vector fields)))))
 
 (fn/private (position E F) [(c (Cursor E F)) (fields (vector/T text/T))] Position
   (new Position (get c record) (+ 1 (vector/length fields))))
 
 (fn/private (fail E F) [(c (Cursor E F)) (error F)] (Step F)
-  (do (set c done true)
+  (do (set c done true) (set c prefix (text/builder))
     (variant option/T Some (variant (result/T Row F) Err error))))
 
 (fn/private (invalid E F) [(c (Cursor E F)) (fields (vector/T text/T)) (at i32/T)] (Step F)
   (fail c (apply (get c syntax) (position c fields) (i64/+ (get c base) (i64/from-i32 at)))))
 
-(fn/private (parse E F) [(c (Cursor E F)) (fields (vector/T text/T)) (field text/Builder) (mode Mode)] (Step F)
+; A quote inside a quoted field might close it or start a doubled quote.
+; Keep that decision pending across chunk boundaries until a second quote or a delimiter arrives.
+(fn/private (parse E F) [(c (Cursor E F)) (fields (vector/T text/T))
+  (part text/T) (quoted bool/T) (after-quote bool/T)] (Step F)
   (let/* [
     (s (get c chunk))
     (at (get c at))]
@@ -101,50 +109,49 @@
           (do (set c base (i64/+ (get c base) (i64/from-i32 at)))
             (set c chunk chunk)
             (set c at 0)
-            (parse c fields field mode)))
+            (parse c fields part quoted after-quote)))
         ((None)
           (do (set c done true)
-            (match mode
-              ((Quoted) (invalid c fields at))
-              ((Start) (if (= (vector/length fields) 0) (variant option/T None)
-                (complete fields field mode)))
-              (_ (complete fields field mode))))))
-      (let unit (text/code-unit-at s at)
-        (if (get c after-cr)
-          (do (set c after-cr false)
-            (if (= unit 10) (set c at (+ at 1)) ())
-            (parse c fields field mode))
-          (let end (run-end s at (match mode ((Quoted) true) (_ false)))
-            (if (> end at)
-              (match mode
-                ((Closed) (invalid c fields at))
-                (_ (do (text/append field (text/slice s at end))
-                  (set c at end)
-                  (parse c fields field (match mode ((Quoted) mode) (_ (variant Mode Bare)))))))
-              (do (set c at (+ at 1))
+            (if (and quoted (! after-quote)) (invalid c fields at)
+              (complete c fields part quoted)))))
+      (if (get c after-cr)
+        (do (set c after-cr false)
+          (if (= (text/code-unit-at s at) 10) (set c at (+ at 1)) ())
+          (parse c fields part quoted after-quote))
+        ; Include the second quote of an escape in the next run.
+        (let/* [
+          (end (if after-quote
+            (if (= (text/code-unit-at s at) 34) (run-end s (+ at 1) true) at)
+            (run-end s at quoted)))
+          (last (if (= end at) part
+            (do (if (= (text/code-unit-length part) 0) () (text/append (get c prefix) part))
+              (if (and after-quote (= end (+ at 1))) "\"" (text/slice-code-units s at end)))))]
+          (if (= end (text/code-unit-length s))
+            (do (set c at end)
+              (parse c fields last quoted false))
+            (let unit (text/code-unit-at s end)
+              (do (set c at (+ end 1))
                 (match unit
-                  ((:range 55296 57343) (invalid c fields at))
-                  (34 (match mode
-                    ((Start) (parse c fields field (variant Mode Quoted)))
-                    ((Bare) (invalid c fields at))
-                    ((Quoted) (parse c fields field (variant Mode Closed)))
-                    ((Closed) (do (text/append field "\"") (parse c fields field (variant Mode Quoted))))))
-                  (44 (do (vector/push fields (text/of-builder field))
-                    (parse c fields (text/builder) (variant Mode Start))))
-                  (_ (do (set c after-cr (= unit 13)) (complete fields field mode))))))))))))
+                  (34 (if (or quoted (= (text/code-unit-length last) 0))
+                    (parse c fields last true quoted)
+                    (invalid c fields end)))
+                  (44 (do (vector/push fields (finish c last))
+                    (parse c fields "" false false)))
+                  ((:or 10 13) (do (set c after-cr (= unit 13)) (complete c fields last quoted)))
+                  (_ (invalid c fields end)))))))))))
 
 (fn/private (next-row E F) [(c (Cursor E F))] (Step F)
   (if (get c done) (variant option/T None)
     (do
       (set c record (i64/+ (get c record) (i64/from-i32 1)))
-      (parse c ((vector/create text/T)) (text/builder) (variant Mode Start)))))
+      (parse c ((vector/create text/T)) "" false false))))
 
 (impl iter/Cursor Cursor :params [E F] (type Item (result/T Row F)) (next next-row))
 
 (fn/private (read-rows E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
   (syntax (-> Position i64/T F))] (iter/T (result/T Row F))
   (let zero (i64/from-i32 0)
-    (iter/of-cursor (new (Cursor E F) chunks input syntax "" zero zero 0 false false))))
+    (iter/of-cursor (new (Cursor E F) chunks input syntax (text/builder) "" zero zero 0 false false))))
 
 (fn/private offset [(_ Position) (at i64/T)] i64/T at)
 

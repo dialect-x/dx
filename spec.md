@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Read single-slice CSV fields without allocating a new builder for every field.
-Preserve stream boundaries, source errors and byte-for-byte output while measuring wide rows and escaped quotes.
+Follow a returned helper parameter through `let` and `do` setup and immutable copies.
+Retain eager setup effects and reject any proof that an early return or a different binding can bypass.
 
 ## Bootstrap details
 
-The [script launcher](docs/spec/launcher.md#loose-scripts) and [formatter](docs/spec/formatting.md) recognize `#!` at byte zero.
-An embedded NUL can no longer turn another file into a script.
+The [CSV reader](std/csv.dx) keeps a single validated field slice without allocating a builder for every field.
+It joins fragments only across chunks or escaped quotes and reports the first invalid unit after a closing quote.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
