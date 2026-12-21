@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Verify byte swapping and bit reversal over the generated Wasm for both integer widths.
-Use dX to check the destination of each input bit and reject unsupported instructions or data-dependent shifts.
+Reuse unchanged reader suffixes after an edit shifts later forms.
+Compare positions, diagnostics, names and emitted modules with fresh reads and measure repeated edits on compiler sources.
 
 ## Bootstrap details
 
-The [integer modules](.claude/skills/dx/references/numerics/scalars.md#byte-order-and-bit-order) swap bytes and reverse bits in 32-bit and 64-bit words.
-The [DEFLATE writer](std/deflate.dx) reverses a whole Huffman code before placing it above the pending bits.
+The [bit order verifier](verify/bit-order.md) traces each output bit of four compiled integer operations back to its input.
+The command suite checks all 32-bit and 64-bit inputs without a solver and replays changed modules in Wasmtime.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -34,6 +34,7 @@ Import `std/i32` or `std/i64` to reorder a word without allocating a byte buffer
 `swap-bytes` reverses the order of the bytes while keeping the bits within each byte in place.
 `reverse-bits` reverses every bit position across the whole word.
 Both preserve the word width and restore the original value when applied twice.
+The [bit order proof](../../../../../verify/bit-order.md) checks each output position in the generated Wasm.
 
 ```dx
 (import std/i32)

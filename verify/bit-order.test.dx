@@ -1,0 +1,35 @@
+(import bit-order)
+(import std/array)
+(import std/byte-array)
+(import std/option)
+
+; Encodes the union of two masked rotations in one unary i32 function.
+; The first operand pair is local.get 0 and i32.const right followed by the operation.
+(fn/private swap [(right i32/T) (operation i32/T)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 6 1 96 1 127 1 127
+    3 2 1 0
+    7 9 1 5 99 104 101 99 107 0 0
+    10 27 1 25 0
+    32 0 65 right operation 65 128 254 131 120 113
+    32 0 65 8 119 65 255 129 252 7 113 114 11)))
+
+(fn/private correct [(right i32/T)] bool/T
+  (match (bit-order/verify (swap right 120) 32 false)
+    ((Some true) true)
+    (_ false)))
+
+(test "bit order uses only the low five bits of an i32 rotation distance"
+  (and (correct 8) (correct 40) (correct 104)))
+
+(test "a supported permutation can have the wrong order"
+  (and
+    (match (bit-order/verify (swap 9 120) 32 false) ((Some false) true) (_ false))
+    (match (bit-order/verify (swap 8 120) 32 true) ((Some false) true) (_ false))))
+
+(test "bit order rejects a wrong signature and an unsupported addition"
+  (and
+    (option/is-none (bit-order/verify (swap 8 120) 64 false))
+    (option/is-none (bit-order/verify (swap 8 120) 16 false))
+    (option/is-none (bit-order/verify (swap 8 106) 32 false))))

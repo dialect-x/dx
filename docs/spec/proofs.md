@@ -11,6 +11,7 @@ The [runtime examples](../../verify/result-law.test.dx) exercise both reply cons
 The [ASCII comparison proof](../../verify/ascii-law.md) checks the emitted one-unit comparison against lowercasing ASCII letters for every UTF-16 pair.
 The [UTF-16 validity proof](../../verify/utf16-law.md) checks the compiled loop against the surrogate ranges, including safe reads and progress.
 The [hexadecimal proof](../../verify/hex-law.md) checks the compiled digit ranges and 64-bit updates against wider arithmetic.
+The [bit order proof](../../verify/bit-order.md) follows each bit through byte swapping and bit reversal in 32-bit and 64-bit Wasm.
 
 The [editor boundary proof](../../verify/editor-boundary.md) checks both the returned value and the safety of each UTF-16 read for every signed offset.
 A separate cursor model tests the raw and diagnostic positions through six code units.

@@ -1,0 +1,174 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+; Each output bit must reduce to a constant or one numbered bit of the original word.
+(enum/private Bit (Zero) (One) (Input i32/T) (Mixed))
+(type/alias/private Word (array/T Bit))
+(type/alias/private Stack (list/T Word))
+(struct/private Machine [(module fixture/Module) (mut remaining i32/T)])
+
+(fn/private literal [(width i32/T) (value i64/T)] Word
+  (array/init width (lambda [i]
+    (if (= 0 (i32/& (i64/low-bits (i64/>>> value (i64/from-i32 i))) 1))
+      (variant Bit Zero) (variant Bit One)))))
+
+; Masking or merging two distinct input bits would leave the supported domain.
+(fn/private combine [(a Bit) (b Bit) (mask bool/T)] Bit
+  (match a
+    ((Zero) (if mask a b))
+    ((One) (if mask b a))
+    ((Input i)
+      (match b
+        ((Zero) (if mask b a))
+        ((One) (if mask a b))
+        ((Input j) :when (= i j) a)
+        (_ (variant _ Mixed))))
+    (_ (variant _ Mixed))))
+
+(fn/private merge [(a Word) (b Word) (mask bool/T)] (option/T Word)
+  (let out (array/map-indexed a (lambda [i bit] (combine bit (array/get b i) mask)))
+    (if (array/any out (lambda [bit] (match bit ((Mixed) true) (_ false))))
+      (variant _ None) (variant _ Some out))))
+
+; Only the low five or six bits of a Wasm shift count matter.
+(fn/private shift-count [(bits Word) (i i32/T) (n i32/T)] (option/T i32/T)
+  (if (= (i32/<< 1 i) (array/length bits)) (variant _ Some n)
+    (match (array/get bits i)
+      ((Zero) (shift-count bits (+ i 1) n))
+      ((One) (shift-count bits (+ i 1) (+ n (i32/<< 1 i))))
+      (_ (variant _ None)))))
+
+(fn/private move [(bits Word) (distance i32/T) (rotate bool/T)] Word
+  (let width (array/length bits)
+    (array/init width (lambda [i]
+      (let j (- i distance)
+        (if rotate (array/get bits (i32/& j (- width 1)))
+          (if (i32/less-unsigned j width) (array/get bits j) (variant Bit Zero))))))))
+
+(fn/private binary [(op wasm/Instruction) (a Word) (b Word)] (option/T Word)
+  (let width (array/length a)
+    (if (!= width (array/length b)) (variant _ None)
+      (match op
+        ((I32And) :when (= width 32) (merge a b true))
+        ((I32Or) :when (= width 32) (merge a b false))
+        ((I64Or) :when (= width 64) (merge a b false))
+        (_ (let n (try/option (shift-count b 0 0))
+          (match op
+            ((I32Rotl) :when (= width 32) (variant _ Some (move a n true)))
+            ((I32Rotr) :when (= width 32) (variant _ Some (move a (- 0 n) true)))
+            ((I32Shl) :when (= width 32) (variant _ Some (move a n false)))
+            ((I64Shl) :when (= width 64) (variant _ Some (move a n false)))
+            ((I32ShrU) :when (= width 32) (variant _ Some (move a (- 0 n) false)))
+            ((I64ShrU) :when (= width 64) (variant _ Some (move a (- 0 n) false)))
+            (_ (variant _ None)))))))))
+
+(fn/private step [(machine Machine) (op wasm/Instruction) (locals (array/T Word)) (stack Stack)] (option/T Stack)
+  (match op
+    ((LocalGet i)
+      (variant _ Some (list/prepend (try/option (array/maybe-get locals i)) stack)))
+    ((LocalTee i)
+      (let slot (try/option (array/maybe-get locals i))
+        (match stack
+          ((Link value _) :when (= (array/length slot) (array/length value))
+            (do (array/set locals i value) (variant _ Some stack)))
+          (_ (variant _ None)))))
+    ((I32Const n) (variant _ Some (list/prepend (literal 32 (i64/from-i32 n)) stack)))
+    ((I64Const n) (variant _ Some (list/prepend (literal 64 n) stack)))
+    (_ (match stack
+      ((Link top rest)
+        (match op
+          ((Call _ index) (variant _ Some (list/prepend (try/option (invoke machine index top)) rest)))
+          ((I32WrapI64) :when (= (array/length top) 64)
+            (variant _ Some (list/prepend (array/init 32 (lambda [i] (array/get top i))) rest)))
+          ((I64ExtendI32U) :when (= (array/length top) 32)
+            (variant _ Some (list/prepend
+              (array/init 64 (lambda [i] (if (< i 32) (array/get top i) (variant Bit Zero)))) rest)))
+          (_ (match rest
+            ((Link a tail) (variant _ Some (list/prepend (try/option (binary op a top)) tail)))
+            (_ (variant _ None))))))
+      (_ (variant _ None))))))
+
+(fn/private run [(machine Machine) (code (list/T wasm/Instruction)) (locals (array/T Word)) (stack Stack)]
+  (option/T Word)
+  (match code
+    ((Link (End) (Empty))
+      (match stack ((Link result (Empty)) (variant _ Some result)) (_ (variant _ None))))
+    ((Link (ReturnCall _ index) (Link (End) (Empty)))
+      (match stack ((Link arg (Empty)) (invoke machine index arg)) (_ (variant _ None))))
+    ((Link op rest) (run machine rest locals (try/option (step machine op locals stack))))
+    (_ (variant _ None))))
+
+(fn/private accepts [(types (list/T wasm/ValueType)) (width i32/T)] bool/T
+  (match types
+    ((Link (Numeric (I32)) (Empty)) (= width 32))
+    ((Link (Numeric (I64)) (Empty)) (= width 64))
+    (_ false)))
+
+; Bound total calls across the whole evaluation, including ordinary and tail recursion.
+(fn/private invoke [(machine Machine) (index i32/T) (arg Word)] (option/T Word)
+  (let/* [
+    (m (get machine module))
+    (f (try/option (array/maybe-get (get m functions) index)))
+    (body (get f body))
+    (sig (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))
+    (width (array/length arg))]
+    (if (and (> (get machine remaining) 0) (i32/less-unsigned (get body length) 256)
+      (accepts (get sig parameters) width) (accepts (get sig results) width))
+      (let declared (try/option (option/of-result (wasm/body-locals (get m source) body)))
+        (if (and (i32/less-unsigned (get declared count) 17)
+          (list/all (get declared groups) (lambda [g] (match (get g type) ((Numeric (I32)) true) (_ false)))))
+          (let/* [
+            (locals (array/repeat (array/repeat (variant Bit Zero) 32) (+ 1 (get declared count))))
+            (ops (try/option (option/of-result (wasm/body-instructions (get m source) body))))]
+            (do
+              (set machine remaining (- (get machine remaining) 1))
+              (array/set locals 0 arg)
+              (let result (try/option (run machine ops locals (variant _ Empty)))
+                (if (= width (array/length result)) (variant _ Some result) (variant _ None)))))
+          (variant _ None)))
+      (variant _ None))))
+
+; A byte swap reverses the byte index and keeps the offset within that byte.
+(fn/private matches [(out Word) (reverse bool/T) (i i32/T)] bool/T
+  (let width (array/length out)
+    (or (= i width)
+      (match (array/get out i)
+        ((Input origin)
+          (and (= origin (if reverse (- (- width 1) i)
+            (+ (- (- width 8) (* 8 (i32/div-unsigned i 8))) (i32/rem-unsigned i 8))))
+            (matches out reverse (+ i 1))))
+        (_ false)))))
+
+; Checks the single exported function of a previously validated Wasm module for every input.
+; Selects bit reversal when reverse is true and byte swapping otherwise.
+; Returns None for an unsupported module and Some false for an incorrect permutation.
+(fn verify [(source byte-array/T) (width i32/T) (reverse bool/T)] (option/T bool/T)
+  (if (or (= width 32) (= width 64))
+    (let/* [
+      (m (try/option (fixture/read source)))
+      (arg (array/init width (lambda [i] (variant Bit Input i))))
+      (out (try/option (invoke (new Machine m 32) (get m entry) arg)))]
+      (variant _ Some (matches out reverse 0)))
+    (variant _ None)))
+
+(fn/private fail [(reason text/T)] unit/T
+  (do (cli/eprintln reason) (cli/exit 1)))
+
+; Checks the requested bit permutation on the validated module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array size action) :when (and (or (text/= size "32") (text/= size "64"))
+      (or (text/= action "swap-bytes") (text/= action "reverse-bits")))
+      (match (cli/read-stdin-bytes 65536)
+        ((Ok source)
+          (match (verify source (if (text/= size "32") 32 64) (text/= action "reverse-bits"))
+            ((Some true) (cli/println "verified"))
+            ((Some false) (fail "incorrect bit order"))
+            (_ (fail "unsupported bit order module"))))
+        (_ (fail "cannot read bit order module"))))
+    (_ (fail "expected width and bit operation"))))
