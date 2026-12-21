@@ -248,9 +248,10 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 256)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 100)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
+      (= (array/length cases) 320)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 124)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 128)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(carry h)")))) 64)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))

@@ -543,9 +543,12 @@
           (set facts ready true)))
       bindings)))
 
+; Resolves an input locally or continues the same proof at a returned argument.
+(enum InputCheck (Decided bool/T) (Follow body/Expr))
+
 ; Check every possible callee and visit each shared alias once.
 ; Conditions, guards and setup expressions remain in the ordinary walk.
-(fn/private every-target [(facts T) (seen T) (accept (-> body/Expr bool/T)) (pending (list/T body/Expr))] bool/T
+(fn/private every-target [(facts T) (seen T) (accept (-> body/Expr InputCheck)) (pending (list/T body/Expr))] bool/T
   (match pending
     ((Empty) true)
     ((Link expr rest)
@@ -557,7 +560,9 @@
                 (do (record seen token) (every-target facts seen accept (list/prepend value rest)))))
             (_ false)))
         ((:or (Function _ _) (Lambda _ _) (Call _ _))
-          (and (apply accept expr) (every-target facts seen accept rest)))
+          (match (apply accept expr)
+            ((Decided answer) (and answer (every-target facts seen accept rest)))
+            ((Follow value) (every-target facts seen accept (list/prepend value rest)))))
         ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
           (every-target facts seen accept (list/prepend yes (list/prepend no rest))))
         ((Match _ arms) :when (> (array/length arms) 0)
@@ -573,12 +578,13 @@
     ((:or (Local _) (Lambda _ _) (Do _) (If _ _ _) (Primitive "select" _) (Match _ _) (Let _ _))
       (every-target (input-facts facts) (new T (map/create) false false)
         (lambda [expr]
-          (match (get expr op)
-            ((Lambda params body)
-              (and (array/any params (lambda [param] (reads (get facts indices) (get param token))))
-                (function/row-data ctx (get body type))
-                (array/all params (lambda [param] (function/row-data ctx (get param type))))))
-            (_ false)))
+          (variant _ Decided
+            (match (get expr op)
+              ((Lambda params body)
+                (and (array/any params (lambda [param] (reads (get facts indices) (get param token))))
+                  (function/row-data ctx (get body type))
+                  (array/all params (lambda [param] (function/row-data ctx (get param type))))))
+              (_ false))))
         (list/prepend target (list/empty))))
     (_ false)))
 
@@ -620,7 +626,7 @@
 ; Checks whether a returned helper needs a separate proof for an omitted input.
 ; A captured callback could receive the omitted argument itself.
 (fn outside-mixed-row [(target body/Expr) (slot i32/T)] bool/T
-  (match (get target type)
+  (match (signature/underlying (get target type))
     ({permissions (non-null {slots (:as (:array _ :rest) slots) calls (:array _ :rest)}) :args}
       (omitted args slots slot))
     (_ false)))
@@ -636,7 +642,7 @@
     (lambda [slot] (unread-parameter bindings params slot))))
 
 ; Reuse the proof within one body, keeping shadowed targets and callback slots independent.
-(fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T bool/T))]
+(fn/private ignored-inputs [(facts Facts) (named (-> body/Expr i32/T InputCheck))]
   (-> body/Expr i32/T bool/T)
   (let/* [
     (cache ((map/create i32/T (list/T Proof))))
@@ -646,12 +652,12 @@
           (lambda [expr]
             (match (get expr op)
               ((:or (Function _ _) (Call _ _)) (apply named expr slot))
-              ((Lambda params _) (unread-parameter bindings params slot))
-              (_ false)))
+              ((Lambda params _) (variant _ Decided (unread-parameter bindings params slot)))
+              (_ (variant _ Decided false))))
           (list/prepend target (list/empty))))))]
     (lambda [target slot]
       (match (get target op)
-        ((Function _ _) (apply named target slot))
+        ((Function _ _) (match (apply named target slot) ((Decided answer) answer) (_ false)))
         ((Local token)
           (let/* [
             (key (get token start))
@@ -938,7 +944,7 @@
       (new Eager uses (array/of-vector captures)))))
 
 ; Keeps local helper proofs and captured bodies in the same lexical context.
-(struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T bool/T))
+(struct Helpers [(context signature/Context) (unread (-> body/Expr i32/T InputCheck))
   (capture (-> reader/Form body/Expr unit/T)) (eager (option/T Eager))])
 
 ; Visits all checked expressions before optimization, including unused bindings and both branches.

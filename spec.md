@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve the unread callback proof through helpers returned by a generic identity function.
-Keep the effects of evaluating the wrapper, captured callbacks and every reachable input.
+Report an isolated body error directly when an editor changes one function.
+Compare the diagnostic, location and subsequent repairs against fresh checks and measure time to the first error.
 
 ## Bootstrap details
 
-The [text format verifier](verify/text-format.md) checks length overflow and reverse copy offsets in emitted Wasm.
-It recognizes both short shared joins and wider inline formats and tests the arithmetic with Z3.
+An [identity wrapper](docs/spec/helper-positions.md#rows-on-returned-helpers) preserves the proof that a returned helper ignores a fallback.
+The checker matches the returned parameter by binding and follows the argument supplied at its declared position.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

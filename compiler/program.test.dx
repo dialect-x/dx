@@ -10784,6 +10784,32 @@
         ((Err {message message}) (text/contains message "root -> invoke -> indirect call"))
         (_ false)))))
 
+(test "returning a helper through a generic parameter follows its slot and every possible value"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn invoke [(f Job)] i32/T (f)) (fn ignore [(f Job)] i32/T 3) "
+      "(fn safe [(seed (-> Job i32/T))] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "  (lambda [x y] (seed x))) "
+      "(fn use [(seed (-> Job i32/T))] (-> Job Job i32/T :effects [(call seed) (row 0)]) :effects [] "
+      "  (lambda [x y] (seed y))) "
+      "(fn (pass A) [(value A)] A value) (fn (choose A) [(left A) (right A)] A left) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (let/* [(a (safe ignore)) (b (use invoke)) (g VALUE)] (g local (lambda [] (read)))))"))
+    (run (lambda [(value text/T)] (check (text/replace code "VALUE" value) "")))
+    (denied (lambda [(value text/T) (reason text/T)]
+      (match (run value)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(pass (pass (if flag a a)))"))
+      (result/is-ok (run "(choose :right b :left a)"))
+      (denied "(choose :right a :left b)" "root -> read -> env.read")
+      (denied "(pass (if flag a b))" "root -> read -> env.read")
+      (denied "(pass (let a b a))" "root -> read -> env.read")
+      (denied "(choose a (do (tick) b))" "root -> tick -> env.tick"))))
+
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [
     (code (text/format

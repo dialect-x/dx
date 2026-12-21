@@ -3046,31 +3046,45 @@
         (demand/unread-parameters params value))
       (_ (lambda [_] false)))))
 
+; Match a bare parameter by binder identity and use its slot in the caller's evaluation order.
+(fn/private returned-argument [(checked body/Function) (token reader/Form) (args (array/T body/Argument))]
+  (option/T body/Argument)
+  (let params (get (get checked signature) parameters)
+    (array/find args (lambda [arg]
+      (match (array/maybe-get params (get arg slot))
+        ((Some {token input projection (None)}) (and (! (get arg omitted)) (ref/same input token)))
+        (_ false))))))
+
 ; A read outside a copy or a call to another ignored slot prevents the proof.
-(fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] bool/T
+(fn/private unread-input [(bindings inference/T) (scope Scope) (target body/Expr) (slot i32/T)] demand/InputCheck
   (match (get target op)
     ((Call {op (Function item types)} args)
       (let/* [
         (relay (array/any args demand/row-argument))
         (mixed (demand/outside-mixed-row target slot))
-        (_ (if (or relay mixed) () (return false)))
+        (_ (if (or relay mixed) () (return (variant _ Decided false))))
         (actual (array/map types (lambda [type] (specialize bindings type))))]
         (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
             (match (get (get view checked) body)
               ; A returned checked parameter can omit the row in the result type.
-              ((Some (:as {op (Local _)} result)) (and relay (demand/outside-row result slot)))
+              ((Some (:as {op (Local token)} result))
+                (if (and relay (demand/outside-row result slot)) (variant _ Decided true)
+                  (match (returned-argument (get view checked) token args)
+                    ((Some arg) :when mixed (variant _ Follow (get arg value)))
+                    (_ (variant _ Decided false)))))
               ; A captured dependency can consume a callback outside the local rows.
               ((Some expr) :when mixed
-                (match (get view unread-result)
-                  ((non-null check) (apply check slot))
-                  (_ (let check (result-inputs expr)
-                    (do (set view unread-result (ref/nullable check)) (check slot))))))
-              (_ false)))
-          (_ false))))
+                (variant _ Decided
+                  (match (get view unread-result)
+                    ((non-null check) (apply check slot))
+                    (_ (let check (result-inputs expr)
+                      (do (set view unread-result (ref/nullable check)) (check slot)))))))
+              (_ (variant _ Decided false))))
+          (_ (variant _ Decided false)))))
     ((Function item types)
       (let actual (array/map types (lambda [type] (specialize bindings type)))
-        (match (apply (get (get scope factory) lookup) item actual)
+        (variant _ Decided (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
             (match (input-use view slot)
               ((Unread) true)
@@ -3078,8 +3092,8 @@
                 (let sig (get (get view checked) signature)
                   (relay-paths (get scope factory) (specialized-relays sig actual edges (list/empty)) (map/create) false :unread true)))
               (_ false)))
-          (_ false))))
-    (_ false)))
+          (_ false)))))
+    (_ (variant _ Decided false))))
 
 (fn/private mapper-argument [(bindings inference/T) (arg body/Argument)] bool/T
   (match arg

@@ -201,3 +201,7 @@ Passing `(do (read) (lambda [] 0))` as the fallback still needs permission for `
 The same callback passed as the first argument contributes its effects even if the helper ignores it.
 When a returned helper also depends on a captured callback, the checker can still defer a fallback that its lambda never reads.
 Passing the fallback to a captured callback keeps the fallback’s effects in the check.
+
+A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
+If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.
+The arguments of `pass` and any other wrapper still run before the helper is called.
