@@ -421,6 +421,7 @@ A [trait view](../.claude/skills/dx/references/types/views.md) packages a receiv
 
 A [source offset](../std/text.dx) counts UTF-16 code units from zero.
 A character outside the basic multilingual plane occupies two units.
+An [editor boundary](../verify/editor-boundary.md) is an in-range offset outside the interior of a surrogate pair or CRLF.
 The [prefix proof](../verify/text-prefix.md) checks that a length limit never splits a surrogate pair, even [across builder fragments](../verify/builder-prefix.md).
 
 ### UTF-8 decoder

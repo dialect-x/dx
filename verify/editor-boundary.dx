@@ -1,0 +1,117 @@
+(import integer/fixture)
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(type/alias/private Code (list/T wasm/Instruction))
+(struct/private Term [(value text/T) (safe text/T)])
+
+; A tail call can discard operands, so require the exact input and result signatures.
+(fn/private body [(m fixture/Module) (index i32/T) (type i32/T)] (option/T Code)
+  (let/* [
+    (f (try/option (array/maybe-get (get m functions) index)))
+    (sig (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
+    (match sig
+      ({parameters params results (Link (Numeric (I32)) (Empty))}
+        :when (and (i32/less-unsigned (get (get f body) length) 256)
+          (match (array/of-list params)
+            ((:array (Numeric (I32)) (Numeric (I32)) (Numeric (I32))) (= type -1))
+            ((:array (Reference {nullable false heap (TypeIndex src)}) (Numeric (I32))) (= type src))
+            (_ false)))
+        (option/of-result (wasm/body-instructions (get m source) (get f body))))
+      (_ (variant _ None)))))
+
+(fn/private flag [(condition text/T)] text/T (text/format "(ite " condition " one zero)"))
+
+; Preserve the condition's safety and require bounds only on the selected path.
+(fn/private branch [(test Term) (yes Term) (no Term)] Term
+  (let prefix (text/format "(ite (= " (get test value) " zero) ")
+    (new Term (text/format prefix (get no value) " " (get yes value) ")")
+      (text/format "(and " (get test safe) " " prefix (get no safe) " " (get yes safe) "))"))))
+
+(fn/private binary [(op wasm/Instruction) (x Term) (y Term)] (option/T Term)
+  (let/* [
+    (name (match op
+      ((I32Sub) "bvsub")
+      ((I32Eq) "=")
+      ((I32LtU) "bvult")
+      ((I32LtS) "bvslt")
+      ((I32GtS) "bvsgt")
+      (_ (return (variant _ None)))))
+    (term (text/format "(" name " " (get x value) " " (get y value) ")"))]
+    (variant _ Some (new Term (if (text/= name "bvsub") term (flag term))
+      (text/format "(and " (get x safe) " " (get y safe) ")")))))
+
+; The only array accesses read the unit at the cut or its immediate predecessor.
+; One direct helper may use the same array and index.
+(fn/private lower [(m fixture/Module) (type i32/T) (calls bool/T) (code Code) (stack (list/T Term))] (option/T Term)
+  (let push (lambda [(term Term) (rest Code)] (lower m type calls rest (list/prepend term stack)))
+    (match code
+      ((:or (Empty) (Link (End) (Empty)))
+        (match stack ((Link value (Empty)) (variant _ Some value)) (_ (variant _ None))))
+      ((Link (LocalGet 1) rest) (push (new Term "at" "true") rest))
+      ((Link (I32Const n) rest) (push (new Term (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)") "true") rest))
+      ((Link (LocalGet 0) (Link (ArrayLen) rest)) (push (new Term "n" "true") rest))
+      ((Link (LocalGet 0) (Link (LocalGet 1) (Link (Call _ target) rest))) :when calls
+        (push (try/option (lower m type false (try/option (body m target type)) (list/empty))) rest))
+      ((Link (LocalGet 0) (Link (LocalGet 1) (Link (ArrayGetU src) rest))) :when (= src type)
+        (push (new Term "((_ zero_extend 16) right)" "(bvult at n)") rest))
+      ((Link (LocalGet 0) (Link (LocalGet 1) (Link (I32Const 1) (Link (I32Sub) (Link (ArrayGetU src) rest)))))
+        :when (= src type)
+        (push (new Term "((_ zero_extend 16) left)" "(bvult (bvsub at one) n)") rest))
+      ((Link op tail)
+        (match stack
+          ((Link y rest)
+            (let resume (lambda [(term Term)] (lower m type calls tail (list/prepend term rest)))
+              (match op
+                ((I32Eqz) (resume (new Term (flag (text/format "(= " (get y value) " zero)")) (get y safe))))
+                ((If _ (Value (Numeric (I32))) yes (Some no))
+                  (resume (branch y
+                    (try/option (lower m type calls yes (list/empty)))
+                    (try/option (lower m type calls no (list/empty))))))
+                (_ (match rest
+                  ((Link x remaining)
+                    (lower m type calls tail (list/prepend (try/option (binary op x y)) remaining)))
+                  (_ (variant _ None)))))))
+          (_ (variant _ None)))))))
+
+; Independent masks identify the two UTF-16 surrogate ranges.
+(fn/private query [(term Term)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort I () (_ BitVec 32))\n"
+    "(define-fun zero () I #x00000000)\n(define-fun one () I #x00000001)\n"
+    "(declare-const n I)\n(declare-const at I)\n(assert (bvsle zero n))\n"
+    "(declare-const left (_ BitVec 16))\n(declare-const right (_ BitVec 16))\n"
+    "(define-fun pair () Bool (and (= (bvand left #xfc00) #xd800) (= (bvand right #xfc00) #xdc00)))\n"
+    "(define-fun crlf () Bool (and (= left #x000d) (= right #x000a)))\n"
+    "(define-fun valid () Bool (and (bvsle zero at) (bvsle at n)\n"
+    "  (or (= at zero) (= at n) (not (or pair crlf)))))\n"
+    "(define-fun safe () Bool " (get term safe) ")\n"
+    "(define-fun actual () I " (get term value) ")\n"
+    "(assert (not (and safe (= actual (ite valid one zero)))))\n(check-sat)"))
+
+; Emits a counterexample query for the wrapped function over arbitrary text lengths and offsets.
+(fn counterexample [(bytes byte-array/T)] (option/T text/T)
+  (let m (try/option (fixture/read bytes))
+    (match (array/of-list (try/option (body m (get m entry) -1)))
+      ((:array (LocalGet 0) (LocalGet 1) (ArrayNewFixed type 2)
+        (RefCast {nullable false heap (TypeIndex src)}) (LocalGet 2) (ReturnCall _ target) (End))
+        :when (= type src)
+        (match (try/option (array/maybe-get (get (get m types) types) type))
+          ({composite (Array {storage (I16)})}
+            (option/map (lower m type true (try/option (body m target type)) (list/empty)) query))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+; Writes a counterexample query for the validated Wasm fixture on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok bytes)
+      (match (counterexample bytes)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported editor boundary") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read editor boundary") (cli/exit 1)))))

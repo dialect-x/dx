@@ -36,6 +36,7 @@ groups.set('compile-transport', [process.execPath, 'tests/compile-transport.mjs'
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
 groups.set('array-law', ['bash', 'tests/commands/array-law.sh'])
 groups.set('ascii-law', ['bash', 'verify/ascii-law.sh', '--check'])
+groups.set('editor-boundary', ['bash', 'verify/editor-boundary.sh', '--check'])
 groups.set('text-pool', ['bash', 'verify/text-pool.sh', '--check'])
 groups.set('text-format', ['bash', 'verify/text-format.sh', '--check'])
 groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])

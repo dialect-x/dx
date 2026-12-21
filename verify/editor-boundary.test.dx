@@ -1,0 +1,69 @@
+(import std/array)
+(import std/bool)
+(import std/iter)
+(import std/line-index)
+(import std/text)
+
+; Exposes a two-unit input for replaying the boundary proof in Wasm.
+(fn check [(left i32/T) (right i32/T) (at i32/T)] bool/T
+  (line-index/is-editor-boundary (ref/cast text/T (u16-array/literal left right)) at))
+
+; A split position retains its raw column while its diagnostic position advances past the pair.
+(fn/private agrees [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T)
+  (line i32/T) (column i32/T) (back i32/T)] bool/T
+  (let/* [
+    (raw (line-index/utf16-position index at))
+    (diagnostic (line-index/position index at))]
+    (and
+      (= (get raw line) row)
+      (= (get raw column) units)
+      (bool/= (line-index/is-editor-boundary s at) (= back at))
+      (match (line-index/maybe-utf16-offset index raw)
+        ((Some offset) (and (= back at) (= offset at)))
+        ((None) (!= back at)))
+      (= (get diagnostic line) line)
+      (= (get diagnostic column) column)
+      (= (line-index/column-at s at) column)
+      (match (line-index/maybe-offset index line column)
+        ((Some offset) (= offset back))
+        (_ false)))))
+
+; Walk whole symbols from left to right without an index, counting isolated units once.
+(fn/private walk [(s text/T) (index line-index/T) (at i32/T) (row i32/T) (units i32/T) (column i32/T)] bool/T
+  (let/* [
+    (line (+ row 1))
+    (end (= at (text/code-unit-length s)))
+    (unit (if end -1 (text/code-unit-at s at)))
+    (newline (or (= unit 10) (= unit 13)))]
+    (and
+      (agrees s index at row units line column at)
+      (or (! (or newline end))
+        (and
+          (match (line-index/maybe-offset index line (+ column 1)) ((None) true) (_ false))
+          (match (line-index/maybe-utf16-offset index (new line-index/Position row (+ units 1)))
+            ((None) true) (_ false))))
+      (or end
+        (let/* [
+          (pair (or
+            (and (= unit 13) (< (+ at 1) (text/code-unit-length s)) (= (text/code-unit-at s (+ at 1)) 10))
+            (match (text/scalar-at s at) ((Some scalar) (> scalar 65535)) (_ false))))
+          (width (if pair 2 1))
+          (next (+ at width))
+          (next-row (if newline (+ row 1) row))
+          (next-column (if newline 1 (+ column 1)))]
+          (and
+            (or (! pair)
+              (agrees s index (+ at 1) row (+ units 1) (+ next-row 1) next-column next))
+            (walk s index next next-row (if newline 0 (+ units width)) next-column)))))))
+
+(test "all UTF-16 offsets round trip or identify a split in short texts over eight boundary units"
+  ; Use CR, LF and both sides of all three surrogate range boundaries.
+  (let alphabet (array/literal i32/T 13 10 55295 55296 56319 56320 57343 57344)
+    (iter/all (iter/range 0 7) (lambda [length]
+      (iter/all (iter/range 0 (i32/<< 1 (* 3 length))) (lambda [word]
+        (let/* [
+          (units (u16-array/repeat 0 length))
+          (_ (iter/for-each (iter/range 0 length) (lambda [i]
+            (u16-array/set units i (array/get alphabet (i32/& (i32/>>> word (* 3 i)) 7))))))
+          (s (ref/cast text/T units))]
+          (walk s (line-index/create s) 0 0 0 1))))))))

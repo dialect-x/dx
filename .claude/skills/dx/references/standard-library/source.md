@@ -126,6 +126,7 @@ Use `line-index/utf16-position` for source maps, where lines and columns start a
 Use `(line-index/is-editor-boundary source offset)` to check a UTF-16 offset directly without an index.
 Use `line-index/maybe-utf16-offset` for editor positions at character boundaries within a line.
 It rejects positions inside CRLF or a surrogate pair and columns past the end of the line.
+At either [split offset](../../../../../verify/editor-boundary.md#bounded-coordinate-model), converting the diagnostic position back with `line-index/maybe-offset` gives the offset just past both units.
 In foreign text each unpaired surrogate occupies one column.
 
 Pass an array of [text changes](../../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
