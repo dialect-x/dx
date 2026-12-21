@@ -131,19 +131,20 @@ An input outside the local rows can still reach a captured callback through an a
 A named producer can return a lambda directly or choose between lambdas with `if`, `select` or `match`.
 Defer an ordinary inline callback outside the local rows only if every returned lambda leaves that parameter unread.
 Count reads inside nested closures and follow immutable aliases by binder identity.
-The lambdas can follow setup in `let` or `do` if no earlier return can bypass them.
+For `let` and `do`, check the lambdas delivered by early returns as well as the final value.
 The producer still accounts for the effects of conditions, guards and setup.
 Resolve a producer called through a chain of immutable bindings to the named function.
 When a wrapper returns a parameter, follow the argument supplied for that parameter.
 Trace the final value back through `let` bindings and the last expression of a `do`.
 Match immutable copies by binder identity, including copies made inside an initializer.
-A return that could bypass this result prevents the proof.
+Include the value of every explicit return from the wrapper, including returns in an initializer, condition or guard.
+When every path returns, no extra helper can arrive by falling through.
 A return inside a nested lambda exits only that lambda.
 For a plain arrow without an effect bound, the supplied helper must establish the proof for the requested input.
 For `if`, `select` and nonempty `match` expressions, follow every possible result back to a parameter.
 Check each distinct parameter once, even when multiple branches return copies of it.
 Every supplied helper must ignore the same input.
-Check conditions and guards for effects and for exits that can bypass these results.
+Keep the effects of computing each condition and guard even when it returns a helper directly.
 Match each parameter to its argument by slot so named arguments may appear in any order.
 Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.

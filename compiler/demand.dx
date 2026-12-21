@@ -562,7 +562,7 @@
               (_ (match (apply accept expr)
                 ((Decided true) (every-target facts seen accept rest))
                 (_ false))))))
-        ((:or (Function _ _) (Lambda _ _) (Call _ _))
+        ((:or (Function _ _) (Lambda _ _) (Call _ _) (Return _))
           (match (apply accept expr)
             ((Decided answer) (and answer (every-target facts seen accept rest)))
             ((Alternatives values)
@@ -578,22 +578,32 @@
         (_ false)))))
 
 ; Checks each returned lambda for an unread input when the result mixes captured and positional effects.
-; Continues the proof at the caller for each returned parameter.
+; Continues the proof at the caller for each returned parameter, including those returned during setup.
 (fn returned-inputs [(body body/Expr) (slot i32/T) (mixed bool/T)
   (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
   (let/* [
+    (targets (array/literal _ (list/prepend body (list/empty))))
+    ; Collect each return once even when it also appears in a result arm.
+    ; An implicit exit cannot establish which helper reaches the caller.
+    (_ (inspect body (lambda [node]
+      (match (get node op)
+        ((Return value) (array/set targets 0 (list/prepend value (array/get targets 0))))
+        ((:or (TryOption _ _ _) (TryResult _ _ _))
+          (array/set targets 0 (list/prepend node (array/get targets 0))))
+        (_ ()))) :nested false))
     (bindings (input-facts (helper-facts body)))
     (values ((vector/create body/Expr)))
     (accept (lambda [(expr body/Expr)]
       (variant InputCheck Decided
         (match (get expr op)
+          ((Return _) true)
           ((Lambda params _) :when mixed (unread-parameter bindings params slot))
           ((Local token)
             (match (resolve token)
               ((Some arg) (do (vector/push values (get arg value)) true))
               (_ false)))
           (_ false)))))]
-    (if (every-target bindings (new T (map/create) false false) accept (list/prepend body (list/empty)))
+    (if (every-target bindings (new T (map/create) false false) accept (array/get targets 0))
       (if (= (vector/length values) 0) (variant _ Decided true)
         (variant _ Alternatives (array/of-vector values)))
       (variant _ Decided false))))

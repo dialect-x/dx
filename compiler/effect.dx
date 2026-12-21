@@ -1827,8 +1827,8 @@
   (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
     ((Local token) (resume-value bindings scope stack (option/map (lookup scope token) (lambda [entry] (get entry value)))))
-    ; An if whose arms both exit cannot contribute an unknown value to a surrounding try.
-    ((If _ _ _) :when (signature/exits (get value type))
+    ; A sequence or choice whose paths all exit cannot contribute a fallthrough value.
+    ((:or (If _ _ _) (Do _) (Let _ _) (Match _ _)) :when (signature/exits (get value type))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ; Neither returns nor exceptional exits contribute a fallthrough value.
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
@@ -3079,7 +3079,7 @@
             ((non-null check) (apply check slot))
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
-      ((:or (If _ _ _) (Match _ _) (Primitive "select" _)) :when (and follow (no-early-exit expr))
+      ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) :when follow
         (demand/returned-inputs expr slot mixed (lambda [token] (returned-argument (get view checked) token args))))
       (_ (variant _ Decided false)))))
 
@@ -4814,6 +4814,8 @@
     ((Primitive (:or "array/literal" "array/repeat") _) (demand/callback-array (get (body/result-tail expr) type)))
     ((Primitive "array/get" (:array receiver _)) (demand/callback-array (get receiver type)))
     ((Primitive (:or "ref/null" "ref/nullable" "ref/require-non-null") _) (tracked (body/result-tail expr)))
+    ; An explicit return supplies its own value and has no fallthrough.
+    ((Return _) true)
     ; The target walk joins normal completion with every possible handler.
     ((Try _ _) (signature/callable (get (body/result-tail expr) type)))
     ((TryOption _ _ (None)) (function/option-result (get (body/result-tail expr) type)))
@@ -4846,9 +4848,9 @@
 (fn/private deferred-error [(view View)] bool/T
   (or (get view split) (callable (get view output))))
 
-; Merge explicit returns with the normal result for callbacks and records of callbacks.
+; An abstract result can carry a callback when the caller supplies its type.
 (fn/private joins-returns [(type signature/Type)] bool/T
-  (or (signature/callable type) (record/is-record (signature/underlying type))))
+  (or (callable type) (record/is-record (signature/underlying type))))
 
 ; A return in an initializer can bypass the final constructor.
 ; Nested lambdas have their own return destination and are checked separately.

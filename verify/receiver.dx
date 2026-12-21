@@ -338,7 +338,11 @@
     (match route
       (10 "(let saved first (if flag saved (let first last first)))")
       (11 "(let result (select first last flag) result)")
-      (_ "(match flag (true :when (> (local) 0) first) (_ last))")) ")\n"))
+      (12 "(match flag (true :when (> (local) 0) first) (_ last))")
+      (16 "(if (do (if flag (return first) ()) flag) last last)")
+      (17 "(match flag (true :when (do (return first) flag) last) (_ last))")
+      (18 "(let saved first (do (if flag (return saved) ()) last))")
+      (_ "(do (if flag (return first) ()) (return last))")) ")\n"))
 
 ; Invokes the captured callback twice on the second path so a host trace distinguishes the lambdas.
 (fn/private helper-body [(route i32/T) (right bool/T)] text/T
@@ -365,7 +369,8 @@
     (y (bit i 4))
     (route (i32// i 32))
     (again (= route 1))
-    (choose (>= route 13))
+    (choose (and (>= route 13) (<= route 15)))
+    (wrapper (and (>= route 10) (! choose)))
     (slot (if right "(row 1)" "(row 0)"))
     (binder (if named "(row E)" ""))
     (row (text/format "(call seed) " (if named binder slot)))
@@ -383,7 +388,7 @@
         (8 (text/format "(fn/private (prepare A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) "
           "(let _ (local) (do (local) h)))\n"))
         (9 "(fn/private (use A) [(h A)] A (do (read) h))\n")
-        ((:or 10 11 12) (helper-choice route right binder row))
+        (_ :when wrapper (helper-choice route right binder row))
         (_ ""))))
     (job (lambda [(read bool/T)] (if (>= route 3) (text/format "(lambda [] (" (argument read) "))") (argument read))))
     (call (text/format "(g " (job x) " " (job y) ")"))
@@ -398,13 +403,13 @@
           (7 "(pick :right (keep read) :left h)")
           (8 "(prepare h)")
           (9 "(use h)")
-          ((:or 10 11 12) (text/format "(choose " (if x "true" "false") " :last (bump " (argument seed) ") :first h)"))
+          (_ :when wrapper (text/format "(choose " (if x "true" "false") " :last (bump " (argument seed) ") :first h)"))
           (_ "h")) " "
         (if again (text/format "(+ " call " (h " (argument y) " " (argument x) "))") call) ")))")))
     (count (if again 2 1))
     (hits (if again (reads x y) (if (if right y x) 1 0)))
     (setup (= route 9))
-    (bonus (if (and (>= route 10) (! choose) (! x)) 10 0))
+    (bonus (if (and wrapper (! x)) 10 0))
     (seeds (if (and choose (! x)) 2 count))
     (calls (+ (if setup 1 0) (+ hits (if seed seeds 0))))
     (type (text/format "(-> (-> A :effects [(row 0)]) " (if choose "bool/T " "")
@@ -416,7 +421,7 @@
       (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 1024 combined-helper))
+(fn combined-helpers [] (array/T Case) (array/init 1280 combined-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

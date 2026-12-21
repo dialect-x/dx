@@ -10851,7 +10851,7 @@
       (denied "(let build use (build invoke))" "root -> read -> env.read")
       (denied "(pick a (do (tick) b))" "root -> tick -> env.tick"))))
 
-(test "a wrapper can copy a returned helper through setup that cannot bypass its final value"
+(test "a wrapper checks a helper returned during setup as well as the final value"
   (let/* [
     (code (text/format
       "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
@@ -10870,6 +10870,10 @@
     (save "(let/* [(saved left) (_ (tick)) (left right)] (do (tick) saved))")]
     (and
       (result/is-ok (run save "tick"))
+      (result/is-ok (run "(do (if (> (tick) 0) (return left) ()) (return left))" "tick"))
+      (result/is-ok (run "(let saved left (let left right (do (if (> (tick) 0) (return saved) ()) saved)))" "tick"))
+      (denied "(do (if (> (tick) 0) (return left) ()) (return right))" "tick" "root -> read -> env.read")
+      (denied "(do (if (> (tick) 0) (return left) ()) left)" "" "root -> pick -> tick -> env.tick")
       (result/is-ok (run "(let _ (lambda [] (return 3)) (do (tick) left))" "tick"))
       (result/is-ok (run "(let copy (do (tick) left) (let next copy next))" "tick"))
       (result/is-ok (run "(let result (let saved left (do (tick) saved)) result)" "tick"))
@@ -10878,6 +10882,28 @@
       (denied "(do (if (> (tick) 0) (return right) ()) left)" "tick" "root -> read -> env.read")
       (denied "(let saved left (let _ (if (> (tick) 0) (return right) ()) saved))"
         "tick" "root -> read -> env.read"))))
+
+(test "a projected callback keeps the targets of early and final returns"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (type/alias Job (-> i32/T)) "
+      "(trait Family (type Task)) (impl Family i32/T (type Task Job)) (fn local [] i32/T 1) "
+      "(fn (choose (T Family)) [(tag T) (flag bool/T) (x (type/of Family Task T)) (y (type/of Family Task T))] "
+      "  (type/of Family Task T) BODY) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (choose 0 flag local read) (h)))"))
+    (run (lambda [(body text/T)] (check (text/replace code "BODY" body) "")))
+    (denied (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(do (if flag (return x) ()) x)"))
+      (denied "(do (if flag (return y) ()) x)")
+      (denied "(do (if flag (return x) ()) y)")
+      (result/is-ok (run "(let saved x (do (if flag (return saved) ()) (return x)))"))
+      (denied "(let saved y (do (if flag (return saved) ()) (return x)))")
+      (result/is-ok (run "(match flag (true (return x)) (_ (return x)))"))
+      (denied "(match flag (true (return x)) (_ (return y)))"))))
 
 (test "a returned choice visits one parameter once across branches and copies"
   (let code (text/format
@@ -10931,9 +10957,20 @@
           (denied branch "other" read)
           (denied guard "(make local)" "root -> choose -> tick -> env.tick")
           (denied "(if flag first first)" "(do (tick) (make local))" "root -> tick -> env.tick")
-          (denied "(if (do (if flag (return last) ()) flag) first first)" "(use invoke)" read)
-          (denied "(match flag (true :when (do (if flag (return last) ()) flag) first) (_ first))"
-            "(use invoke)" read)))))))
+          (array/all (array/literal text/T
+            "(if (do (if flag (return last) ()) flag) first first)"
+            "(match flag (true :when (do (if flag (return last) ()) flag) first) (_ first))"
+            "(let saved (if flag (return last) first) saved)"
+            "(let _ (lambda [] (return last)) (if flag (return first) last))"
+            "(do (if flag (return last) ()) (return first))"
+            "(return (if flag last first))")
+            (lambda [choice]
+              (and
+                (result/is-ok (run choice "(make local)"))
+                (denied choice "(use invoke)" read)
+                (denied choice "(make read)" read)
+                (denied choice "other" read))))
+          (result/is-ok (run "(let _ (lambda [] (return last)) (if flag (return first) first))" "(use invoke)"))))))))
 
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [
@@ -10981,11 +11018,14 @@
     (and
       (array/all (array/literal text/T guard
         "(let saved RIGHT (if flag LEFT saved))"
-        "(select RIGHT LEFT flag)")
+        "(select RIGHT LEFT flag)"
+        "(if (do (if flag (return RIGHT) ()) flag) LEFT LEFT)"
+        "(do (if flag (return RIGHT) ()) LEFT)"
+        "(if flag (return LEFT) (return RIGHT))")
         (lambda [choice]
           (and (result/is-ok (run choice "x" "tick")) (denied choice "y" "tick" read))))
       (denied guard "x" "" "root -> make -> tick -> env.tick")
-      (denied "(if (do (if flag (return RIGHT) ()) flag) LEFT LEFT)" "y" "tick" read))))
+      (denied "(do (if (> (tick) 0) (return RIGHT) ()) LEFT)" "x" "" "root -> make -> tick -> env.tick"))))
 
 (test "setup before a mixed row lambda runs even when the fallback is unread"
   (let/* [
