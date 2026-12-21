@@ -199,6 +199,16 @@
       "(name (form Aa))" "(form Aa \"a\")" "(form Aa a)" "(atom :field)" "(atom field)"
       "(atom list)" "(form 😀)" "(form true)" "(atom null)" "(atom 01)" "(atom 1)" "(atom :x)"))))
 
+(test "single atom queries match the full document and token index across token boundaries" [seed]
+  (let/* [
+    (items (gen/choose (array/literal _ "x" "x,y" ":x" "(new Box {:x})" "[:x]" "{:true 2}" "😀" "😀x"
+      "\"x\"" ";x\r\n" "0x2A" "0x2a" "0x000000002A" "42" "true" "null" "1e3" "1e+")))
+    (source (text/format "#!x\r\nx [x] (x y) "
+      (text/join (gen/sample (gen/array items 16) seed) " ")))]
+    (agrees-with-scans source (array/literal _
+      "(atom x)" "(atom :x)" "(atom y)" "(atom 😀)" "(atom 😀x)" "(atom 0x2A)" "(exact 0x2a)" "(atom 42)"
+      "(atom true)" "(atom null)" "(atom 1e3)" "(atom 1e+)" "(atom 0x000000002A)" "(exact :true)"))))
+
 (test "indexed chains keep strict ancestors and nearest owners in source order" [seed]
   (let/* [
     (items (gen/choose (array/literal _ "(Aa (BB x))" "(BB x x)" "(Aa [Aa x])"

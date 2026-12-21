@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated work in structural queries that scan more source than the session can retain.
-Compare matching order, diagnostics and memory use on cached and uncached inputs.
+Recover immutable references between structural records in the same Wasm recursion group.
+Check group order, nullable self references and runtime identity across rebuilds.
 
 ## Bootstrap details
 
-The [directory walker](.claude/skills/dx/references/commands/directories.md#walking-a-directory) releases a sibling list before descending into its last child.
-The [WASI reader](std/cli.dx) uses the rest of its initial scratch page to reduce repeated directory reads.
+An [uncached atom query](docs/spec/selector.md) records exact matches while checking the entire source.
+The [reader](std/reader.dx) returns occurrences in source order and decodes a shared spelling once.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

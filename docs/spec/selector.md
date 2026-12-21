@@ -24,6 +24,11 @@ Each shorthand field has one written position even when the reader supplies both
 A minimum width computed from the delimiters and leaves rules out short candidates before the selector compares their children.
 [Query tests](../../tests/selector.test.dx) cover deeply nested groups, projections and repeated searches.
 
+For a single atom query on an uncached input, [the reader](../../std/reader.dx) records the starts of matching tokens during validation.
+It decodes the spelling once and returns a separate form for each occurrence in source order.
+An ambiguous field label needs the ordinary parser to distinguish a keyword from an invalid shorthand.
+A syntax error anywhere in the source still rejects the query.
+
 The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
 For a single search such as `(form fn check)` or `(inside (form fn check) (atom index))`, [the reader](../../std/reader.dx) can collect candidate ranges while checking the full source.
 An enclosing range replaces its nested candidates so each written form is parsed at most once.

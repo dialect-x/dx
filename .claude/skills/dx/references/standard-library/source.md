@@ -42,6 +42,10 @@ Use [`reader/read`](../../../../../std/reader.dx) for a single parse.
 Use `(reader/read-for-symbol source "name")` for the roots and a `found` flag when one written symbol determines whether to inspect a file further.
 A keyword, comment, quoted string or implicit group head does not count as a symbol.
 Use `reader/read-filtered` to keep selected forms in closing order while checking the entire input.
+Use `(reader/read-atoms source "0x2a")` for every written occurrence of that exact atom in source order.
+It excludes quoted text, comments and alternative spellings such as `42` or `0x2A`.
+Use `":x"` to include the written keyword in `(new Box {:x})`.
+A search for `"x"` skips the implicit field operands.
 For a search within forms named by two atoms, `(reader/read-candidates source "fn" "check" keep)` can skip unrelated groups.
 The predicate must still check each candidate because the reader can fall back to a full scan.
 Use `reader/snapshot` when editing the same source repeatedly.

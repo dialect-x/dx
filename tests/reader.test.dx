@@ -188,6 +188,42 @@
       ((Err (UnexpectedClose 8 93)) (text/= (text/of-builder seen) "1047"))
       (_ false))))
 
+(test "an atom scan keeps exact written occurrences and skips the header and synthetic fields"
+  (let source "#!x\nx [x] \"x\" ;x\r\n(new T {:x}) x"
+    (and
+      (match (reader/read-atoms source "x")
+        ((Ok (:array (:as {start 4 end 5 value (Symbol "x")} a)
+          (:as {start 7 end 8 value (Symbol "x")} b) {start 31 end 32}))
+          (! (ref/same a b)))
+        (_ false))
+      (match (reader/read-atoms source ":x") ((Ok (:array {start 26 end 28 value (Keyword "x")})) true) (_ false))
+      (array/all (array/literal _ "" "list" "fields" "#!x" "[x]" "\"x\"") (lambda [word]
+        (match (reader/read-atoms source word) ((Ok (:array)) true) (_ false))))
+      (match (reader/read-atoms "(😀{😀} \"😀\" :😀)😀" "😀")
+        ((Ok (:array {start 1 end 3} {start 4 end 6} {start 17 end 19})) true)
+        (_ false)))))
+
+(test "atom values distinguish spelling from numeric equality and preserve keywords on a full read"
+  (let input "0x2A 42 0x2a 0x0000000002A true null 0xG #!dx"
+    (and
+      (match (reader/read-atoms input "0x0000000002A") ((Ok (:array {value (Number "0x0000000002A" _)})) true) (_ false))
+      (match (reader/read-atoms input "42") ((Ok (:array {value (Number "42" _)})) true) (_ false))
+      (match (reader/read-atoms input "true") ((Ok (:array {value (Boolean true)})) true) (_ false))
+      (match (reader/read-atoms input "null") ((Ok (:array {value (Null)})) true) (_ false))
+      (match (reader/read-atoms input "0xG") ((Ok (:array {value (Symbol "0xG")})) true) (_ false))
+      (match (reader/read-atoms input "#!dx") ((Ok (:array {value (Symbol "#!dx")})) true) (_ false))
+      (match (reader/read-atoms "x {:true} x" "x") ((Ok (:array {start 0} {start 10})) true) (_ false))
+      (match (reader/read-atoms "x {:true} x" ":true") ((Ok (:array {value (Keyword "true")})) true) (_ false)))))
+
+(test "atom scans report the first syntax error even after a match or on a miss"
+  (array/all (array/literal _ "x" "no" "" "0x100000000") (lambda [word]
+    (and
+      (match (reader/read-atoms "x (new T {:true})" word) ((Err (InvalidKeyword 10)) true) (_ false))
+      (match (reader/read-atoms "x 0x100000000)" word) ((Err (HexOverflow 2)) true) (_ false))
+      (match (reader/read-atoms "x {x]" word) ((Err (UnexpectedClose 4 93)) true) (_ false))
+      (match (reader/read-atoms "x \"" word) ((Err (UnterminatedString 2)) true) (_ false))
+      (match (reader/read-atoms (foreign-unit "x " 55296 "x") word) ((Err (UnpairedSurrogate 2)) true) (_ false))))))
+
 (test "filtered reads preserve top-level shorthand context on a miss"
   (let skip (lambda [source] (reader/read-filtered source (lambda [_] false)))
     (and

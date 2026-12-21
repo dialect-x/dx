@@ -895,6 +895,11 @@
 ; Use `try-read` and `try-select-forms` for repeated queries on the same source.
 (fn try-select-source [(query T) (label text/T) (source text/T)] (result/T (array/T reader/Form) text/T)
   (match query
+    ; Written atoms are already in source order and need no enclosing tree.
+    ({steps (:array {pattern (Atom word)}) scope (None) projection (Whole)}
+      (match (reader/read-atoms source word)
+        ((Err error) (raise (reader/format-error label source error)))
+        ((Ok forms) (variant _ Ok forms))))
     ; Exact token and form patterns need only the current subtree.
     ({steps (:array {pattern rule}) scope (None)} :when (indexed-pattern rule)
       (let keep (if (groups-only rule)
