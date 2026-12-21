@@ -110,7 +110,8 @@ The value inputs, helper result and each callback’s inputs and results can use
 - Numeric helpers can also use `v128/T` vectors and `i31/T` tagged integers.
 - Text and buffers include `text/T`, `byte-array/T`, `immutable-byte-array/T`, `u16-array/T` and `immutable-u16-array/T`.
 
-Value positions can also contain immutable records, enums and typed arrays built from these types.
+Value positions can also contain records, enums and typed arrays built from these types.
+A mutable record field qualifies whenever its declared type qualifies.
 An array declared with `array/type` qualifies if every element is data.
 This includes packed arrays and mutable arrays of data, such as `(array/type Points (array/T Point))`.
 All four [recursive array types](../standard-library/arrays.md) qualify because their elements can only refer to arrays of the same type or, for nullable slots, hold null.
@@ -118,21 +119,26 @@ A nullable reference qualifies when its non-null type qualifies as data.
 For example, a helper can transform `(Nullable Point)` when every field of `Point` contains data.
 A nullable callback remains a callback input.
 The checker follows all type arguments, fields and case payloads in the namespace declaring the contract.
-A hidden representation, mutable field, expanding specialization or nested function prevents this proof.
+A hidden representation, erased reference, expanding specialization or nested function prevents this proof.
 
 ```dx
-(struct Point [(x i32/T)])
+(struct Point [(mut x i32/T)])
 (fn/private use [(k (-> Point (-> Point Point) Point :effects [(row 1)]))
   (p Point) (f (-> Point Point))] Point
   :effects [(call f)]
   (k p f))
 (fn run [(n i32/T)] i32/T :effects []
-  (get (use (lambda [p g] (g p)) (new Point n)
-    (lambda [p] (new Point (+ (get p x) 1)))) x))
+  (let point (new Point n)
+    (do
+      (use (lambda [p g] (g p)) point
+        (lambda [p] (do (set p x (+ (get p x) 1)) p)))
+      (get point x))))
+
+(test "the caller observes the update" (= (run 41) 42))
 ```
 
-Here `(run 41)` returns `42`.
 The helper `k` can invoke its second argument, so `use` accounts for calling `f`.
+The empty host bound on `run` allows writes to the point.
 
 Mutable and immutable arrays can nest.
 For example, `(array/T (immutable-array/T i32/T))` qualifies even through an imported type alias.

@@ -252,8 +252,10 @@
         ({head (Builtin) name (:or "->" "FnRef") permissions null} true)
         (_ false))))
     (factory (or (signature/bounded result) (callback result)))
+    ; A pair needs separate case rows even when both permissions are fixed.
+    ; An unrelated record must not decide whether the enclosing call shows a row.
     (row-input (lambda [(input signature/Type)] bool/T
-      (or (! (text/= (function/open-case input) "")) (apply candidate (row-type input)))))
+      (or (propagation/callback-pair (default/row-leaf input)) (apply candidate (row-type input)))))
     ; Data-only records cannot project callbacks.
     ; Other records may still hide every path, so inspect them without emitting cursor reports.
     (projected (array/any inputs (lambda [input]
@@ -291,7 +293,7 @@
     (distinct (array/map inputs function/distinct-rows))
     (call (option/filter (get rows call) (lambda [row]
       (and (or (array/any inputs row-input)
-        (array/any distinct (lambda [split] split)) (match cases ((Some _) true) (_ false))
+        (match cases ((Some _) true) (_ false))
         (> (array/length slots) 0) (> (array/length (get row slots)) 0)
         (> (array/length (get row calls)) 0)
         factory)

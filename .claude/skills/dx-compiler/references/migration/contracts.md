@@ -33,7 +33,8 @@ Use a private receiver and a public scalar entry point for Wasm replays because 
 Allow type variables in value positions when validating a written helper row in `function/row-slots`.
 Use `signature/row-value` for the built-in types permitted in callback rows.
 Use `function/row-data` with the declaring context to check concrete records, enums and declared arrays in written and inferred rows.
-Use `record/layout-fields` to inspect the single element slot of a declared array and keep the immutability check on record fields.
+Use `record/layout-fields` to check every record field and the element slot of a declared array by type.
+Keep the immutability check when projecting callback targets from field values.
 Run `node verify/effect.mjs --model declaredArrayRows --mutate` for imported mutable, immutable and packed arrays.
 Keep the visited set local to one data proof.
 An exact back edge discharges only that child and the enclosing proof still has to check every sibling.

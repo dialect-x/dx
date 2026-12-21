@@ -324,7 +324,7 @@
     (nullable-transform "(data/Point i32/T)" (lambda [n] (text/format "(new (data/Point i32/T) " n ")")) "(get v x)")
     (nullable-transform "(array/T i32/T)" (lambda [n] (text/format "(array/literal i32/T " n ")")) "(array/get v 0)"))))
 
-; Compares direct, forwarded and inline helpers on a generic record and an enum carrying that record.
+; Compares direct, forwarded and inline helpers on records and an enum carrying a record.
 (fn aggregate-rows [] (array/T Case)
   (let/* [
     (point "(data/Point i32/T)")
@@ -338,7 +338,12 @@
         extract (lambda [call] (text/format "(get " call " x)"))})
       (new Transform {type event initial (wrap "n") inputs (samples) result updated inline true
         change (wrap (text/format "(+ " (unpack "x") " (read))"))
-        local (wrap (text/format "(+ " (unpack "x") " 1)")) extract unpack})))))
+        local (wrap (text/format "(+ " (unpack "x") " 1)")) extract unpack})
+      (new Transform {type "(data/Counter i32/T)" initial "counter" inputs (samples) result updated inline true
+        change "(do (set x n (+ (get x n) (read))) x)"
+        local "(do (set x n (+ (get x n) 1)) x)"
+        extract (lambda [call] (text/format
+          "(let counter (new (data/Counter i32/T) n) (do " call " (get counter n)))"))})))))
 
 ; Each declaration supplies a projection and both halves of the constructor around its payload.
 (struct/private Event [(declaration text/T) (project text/T) (prefix text/T) (suffix text/T)])

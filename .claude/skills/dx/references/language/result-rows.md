@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Language and host effects](../language.md) · [Glossary](../../../../../docs/glossary.md)
 
-For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](shared-rows.md#values-in-callback-rows) or a combination of immutable records, enums and typed arrays of those values.
+For a standard `result/T`, the checker can infer the row of a closure or native reference in either case when the opposite payload is a [supported built-in value](shared-rows.md#values-in-callback-rows) or a combination of records, enums and typed arrays of those values.
 For example, given `(enum Error (Missing) (Status i32/T))`, a factory can use either `Error` or `(struct Failure [(cause Error)])` as its error type.
 Adding `(Retry (-> i32/T))` prevents this inference even if the factory only constructs `Missing`.
 Recursive enums can qualify when all payloads are visible to the factory and carry only data.

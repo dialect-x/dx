@@ -70,7 +70,13 @@ These values cannot carry a callback across a call.
 A required closure or native function reference can supply a row, as can an unbounded callback inside consecutive standard options or one standard result.
 A result with two callbacks uses one parameter position for both cases and checks the data restrictions on both signatures.
 The option parameter may be required, optional or defaulted to the absent case.
-The helper and callback may take or return nested immutable records, enums and typed arrays.
+The helper and callback may take or return nested records, enums and typed arrays.
+Check each record field in its declared type, including mutable fields.
+Writes through aliases must preserve that type.
+A mutable field can hold a counter or another record of data.
+A declared callback or erased reference prevents this proof.
+Casting a parent to a child can reveal additional fields.
+The parent’s row grants no permission to call a callback stored in a child field.
 For an `array/type` declaration, check the element in its declared storage type, including through aliases and nested arrays.
 Packed elements contain integers and mutable array elements follow the same data restriction as immutable ones.
 The four built-in [recursive arrays](../../.claude/skills/dx/references/standard-library/arrays.md) qualify because each non-null element has the same type as its array.
@@ -80,7 +86,7 @@ The same data check applies to generic arguments after substitution.
 Check all type arguments, specialized fields and case payloads in the helper’s namespace.
 Within one proof, visit each declaration with the same resolved arguments once.
 An exact recursive edge introduces no new obligations, but the first visit still checks every other field and case.
-Fall back to concrete traversal on expanding recursion, a mutable field, an inaccessible or unresolved type or an unsupported leaf.
+Fall back to concrete traversal on expanding recursion, an inaccessible or unresolved type or an unsupported leaf.
 Limit each proof to 128 distinct record, enum or declared array types and fall back if it needs more.
 
 For a generic helper, check the inputs and results after substitution at each call.

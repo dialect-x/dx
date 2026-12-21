@@ -4,10 +4,11 @@
 
 Type queries can infer a host row for a closure or native reference wrapped in consecutive standard options.
 The helper and its callback can return [supported built-in values](shared-rows.md#values-in-callback-rows).
-Both can also take and return nested enums, immutable records and typed arrays.
+Both can also take and return nested enums, records and typed arrays.
 For example, `(struct (Event A) [(value (option/T A))])` qualifies at `(Event i32/T)`.
 The checker follows every type argument, field and case payload to a supported built-in value.
-A mutable field or an opaque representation outside its defining namespace prevents this inference.
+Mutable fields follow the same type check.
+An opaque representation outside its defining namespace prevents this inference.
 The checker examines up to 128 distinct record, enum or declared array types per input, result, error type or generic argument.
 Repeated uses of the same specialization count once.
 For example, callbacks of type `(-> tcp/Error i32/T unit/T)` and `(-> (result/T i32/T bool/T) unit/T)` can share a row with their respective helpers.

@@ -6,6 +6,9 @@ Typed errors and runtime host grants already cover parts of the problem.
 The static check follows named calls and known callbacks and rejects host imports outside the declared set.
 It conservatively rejects operations whose host access cannot yet be determined.
 The checker tracks callback dependencies by parameter name.
+An empty host bound permits local mutation, including changes that another reference can observe.
+A [callback row](row-polymorphism.md) can use a record whose writable fields hold data.
+The checker still cannot use a mutable field’s initial value to determine which callback will run.
 It follows a native callback through a direct `throw` to a matching `catch` or `catch/ref` when the operands are local variables, literals or function references, including nullable references.
 This also works through enum payloads and immutable record fields constructed from those values.
 A throw can read a callback through nested fields if evaluating the receiver cannot deliver another payload.

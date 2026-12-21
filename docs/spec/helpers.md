@@ -34,12 +34,13 @@ Local aliases alone leave the callback unused.
 Calling the original or a copy, returning it or capturing it in a nested closure still counts as a use.
 The [forwardedInputs model](../../verify/callback-inputs.md#named-inputs-captures-and-ignored-arguments) distinguishes eager argument setup from the deferred invocation.
 
-Direct calls to helpers over immutable records and enums no longer charge the caller for the body of a provably unused lambda.
+Direct calls to helpers over records and enums of [supported data](row-polymorphism.md) exclude the body of a provably unused lambda.
 The [unusedData model](../../verify/callback-inputs.md#unused-options-and-data) compares imported functions, local aliases, inline helpers and choices between lambdas.
 Every target must leave the callback unread and the caller still accounts for argument setup.
 
-Written helper contracts can now describe transformations of immutable records and enums.
-The [aggregateRows model](../../verify/helper-rows.md#aggregates-and-array-transforms) compares imported helpers and inline lambdas over a record and an enum containing that record.
+Written helper contracts can describe transformations of records and enums.
+The [aggregateRows model](../../verify/helper-rows.md#aggregates-and-array-transforms) compares imported helpers and inline lambdas over records and an enum containing a record.
+For a mutable counter it also checks the updated value through the original reference.
 Written and inferred rows share the same checks for visibility, specialization and recursion.
 
 Optional transforms now share their host row with a helper returning the transformed record or enum.
@@ -51,7 +52,7 @@ Optional callback inputs and result errors can contain nested records, enums and
 The [type query tests](../../compiler/position.test.dx) cover mutual recursion, repeated specializations and the traversal limit.
 The [effect models](../../verify/helper-rows.md#event-callbacks-and-enum-errors) execute nested events and conversions to records containing enum errors.
 
-An optional callback can now accept an immutable record of supported built-in values.
+An optional callback can accept a record of supported built-in values.
 The same check permits such an error record when inferring the callback row of a successful result.
 The [effect models](../../verify/helper-rows.md#event-callbacks-and-enum-errors) compare record and enum events and check error conversion through `try/result`.
 

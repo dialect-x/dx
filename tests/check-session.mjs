@@ -2812,7 +2812,8 @@ async function checkAnnotations() {
   (k e f))`)
     for (const [record, eligible] of [
       ['struct Point [(x i32/T)]', true], ['struct/opaque Point [(x i32/T)]', false],
-      ['struct Point [(mut x i32/T)]', false], ['struct Point [(x (-> i32/T))]', false],
+      ['struct Point [(mut x i32/T)]', true], ['struct Point [(mut x (-> i32/T))]', false],
+      ['struct Point [(mut x any/T)]', false], ['struct Point [(x (-> i32/T))]', false],
       ['struct Point [(x i32/T)]', true],
     ]) {
       writeFileSync(dep, `(${record})\n(enum Event (Move Point))`)
@@ -3625,7 +3626,8 @@ async function checkAnnotations() {
 (import std/option :as o)
 (fn run [(x (api/Event i32/T))] i32/T (api/report x))`)
       for (const [field, eligible] of [
-        ['count i32/T', true], ['mut count i32/T', false], ['work (-> A A)', false],
+        ['count i32/T', true], ['mut count i32/T', true], ['work (-> A A)', false],
+        ['mut work (-> A A)', false], ['mut count any/T', false], ['mut count A', true],
         ['count (option/T A)', true], ['count (option/T (-> A A))', false], ['count i32/T', true],
       ]) {
         writeFileSync(dep, library.replace('count i32/T', field))

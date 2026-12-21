@@ -114,14 +114,14 @@
                     ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
                     (_ false))
                   (match (record/layout-fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
-                    ; Like built-in arrays, a declared array can only store elements of its checked type.
-                    ((Ok fields) (array/all fields (lambda [field]
-                      (and (or (! (get field mutable)) (signature/named-array base)) (safe (get field type))))))
+                    ; Writes through aliases must preserve the declared field or element type.
+                    ; This proof depends only on that type and never on the current value.
+                    ((Ok fields) (array/all fields (lambda [field] (safe (get field type)))))
                     (_ false)))
                 (do (set entry complete true) true))))))
       (_ false))))
 
-; Checks that a specialized value cannot carry a callback in this namespace.
+; Checks that the declared type exposes only data in this namespace.
 (fn row-data [(ctx signature/Context) (type signature/Type)] bool/T
   (or (signature/row-value type) (check-data ctx type (vector/create))))
 

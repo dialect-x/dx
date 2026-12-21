@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow [helper effect rows](docs/spec/helper-positions.md) to accept mutable records containing only data.
-Preserve the restrictions on hidden callbacks and check mutation through aliases in the generated models.
+Handle repeated [expression type queries](.claude/skills/dx/references/commands/evaluate.md) in dX.
+Compare `dx eval --type --stdio` responses, diagnostics and latency for piped expressions and interactive requests.
 
 ## Bootstrap details
+
+[Host effect rows](docs/spec/row-polymorphism.md) accept records with writable fields when each field has a supported data type.
+Calling a callback still requires its own permission, including after a write through another reference.
 
 The [checkout build cache](docs/spec/launcher.md) reuses verified seed bytes when the compiler reproduces itself exactly.
 It still validates the sources and verifies the published command separately.

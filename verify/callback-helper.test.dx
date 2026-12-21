@@ -107,7 +107,7 @@
     (matrix (sample/packed-rows) 160 50 60 transformed)
     (matrix (sample/numeric-rows) 64 20 24 transformed)
     (matrix (sample/array-rows) 96 30 36 transformed)
-    (matrix (sample/aggregate-rows) 96 32 36 transformed)))
+    (matrix (sample/aggregate-rows) 144 48 54 transformed)))
 
 (test "text returns the high surrogate after a change and the original unit after a skipped call"
   (let cases (sample/packed-rows)
@@ -205,8 +205,8 @@
         ((Some _) (silent item))
         ((None) false)))))]
     (and
-      (= (array/length quiet) 4)
-      (= (array/length (array/filter quiet (lambda [item] (get item expected)))) 2)
+      (= (array/length quiet) 6)
+      (= (array/length (array/filter quiet (lambda [item] (get item expected)))) 3)
       (array/all quiet (lambda [item]
         (match item
           ({text code path (Some (:array "root" "use" "change" "read"))

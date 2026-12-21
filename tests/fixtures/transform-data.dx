@@ -4,6 +4,9 @@
 ; Carries a scalar through a generic callback.
 (struct (Point A) [(x A)])
 
+; Exposes the same writable field through each alias.
+(struct (Counter A) [(mut n A)])
+
 ; Carries a record through a generic callback.
 (enum (Event A) (Move (Point A)))
 

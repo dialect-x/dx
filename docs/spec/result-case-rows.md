@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Higher-order effects](index.md#higher-order-effects) · [Glossary](../glossary.md)
 
-For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](../../.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) or a nested combination of immutable records, enums and typed arrays of these values.
+For `result/T` the checker infers the invocation row of a callback inside `Ok` or `Err` when the opposite payload is a [supported built-in value](../../.claude/skills/dx/references/language/shared-rows.md#values-in-callback-rows) or a nested combination of records, enums and typed arrays of these values.
 Check every type argument, case payload and field in the factory’s namespace, including cases that the factory never constructs.
 For a generic factory, apply the rule after substituting the call’s type arguments into the opposite payload.
 Keep the declaration conservative when that payload is still unknown.

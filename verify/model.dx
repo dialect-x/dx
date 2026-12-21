@@ -297,7 +297,7 @@
         (change "(invoke search work (result-input-targets shape tag) (list/empty))"
           "(if (propagation/error-callback (get shape type)) () (invoke search work (result-input-targets shape tag) (list/empty)))"))
       (register "callback-helper" "optional-helper-rows" 384 rows drop-option-targets)
-      (register "callback-helper" "aggregate-rows" 96 rows drop-extra-rows :support data)
+      (register "callback-helper" "aggregate-rows" 144 rows drop-extra-rows :support data)
       (register "callback-helper" "nullable-data-rows" 144 rows drop-extra-rows :support data)
       (register "callback-helper" "declared-array-rows" 144 rows drop-extra-rows :support data)
       (register "callback-helper" "recursive-array-rows" 192 rows drop-extra-rows :support data)

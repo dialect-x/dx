@@ -10162,6 +10162,56 @@
           (text/contains message "run -> read -> env.read")))
         (_ false)))))
 
+(test "a mutable record can cross a helper row without freezing the value seen by a saved callback"
+  (let/* [
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (struct State [(mut active bool/T)]) "
+      "(type/alias Step (-> State (-> State i32/T) i32/T :effects [(row 1)])) "
+      "(fn run [(k Step) (s State) (f (-> State i32/T))] i32/T :effects [(call f)] (k s f)) "
+      "(fn invoke [(s State) (f (-> State i32/T))] i32/T (f s)) "))
+    (source (text/format prefix
+      "(fn root [] i32/T :effects [read] (let/* [(s (new State false)) (alias s) "
+      "(saved (lambda [(x State)] (if (get s active) (read) 0)))] "
+      "(do (set alias active true) (run invoke s saved))))"))
+    (hooks (text/format prefix
+      "(struct Hooks [(mut task (-> i32/T :effects [read]))]) "
+      "(fn root [] i32/T :effects [read] (let/* [(h (new Hooks (lambda [] 0))) (alias h) "
+      "(saved (lambda [(x State)] (apply (get h task))))] "
+      "(do (set alias task read) (run invoke (new State false) saved))))"))
+    (fails (lambda [(code text/T) (expected text/T)]
+      (match (check code "")
+        ((Err {message message}) (text/= message expected))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (result/is-ok (check hooks ""))
+      (fails (text/replace source "[read]" "[]") "cannot verify :effects []: root -> read -> env.read")
+      (fails (text/replace source "(f s)" "(do (read) (f s))")
+        "callback argument 'k' exceeds its permitted effects: cannot verify :effects [(row 1)]: root -> invoke -> read -> env.read")
+      (fails (text/replace hooks "(-> i32/T :effects [read])" "(-> i32/T)")
+        "cannot verify :effects [read]: root -> indirect call")
+      (fails (text/replace hooks "(-> i32/T :effects [read])" "(-> i32/T :effects [])")
+        "callback field 'task' must be host-independent: cannot verify :effects []: root -> read -> env.read"))))
+
+(test "a row for a mutable parent cannot authorize a call through an extra child field"
+  (let/* [
+    (library (text/format
+      "(struct Base [(mut n i32/T)] :wasm/open) "
+      "(struct Child [(mut n i32/T) (task (FnRef i32/T))] :wasm/parent Base)"))
+    (program (lambda [(body text/T)] (text/format
+      "(import dep) (import/fn fetch \"env\" \"fetch\" [] i32/T) "
+      "(type/alias Worker (-> dep/Base (-> dep/Base i32/T) i32/T :effects [(row 1)])) "
+      "(fn use [(helper Worker) (b dep/Base) (k (-> dep/Base i32/T))] i32/T :effects [(call k)] (helper b k)) "
+      "(fn step [(b dep/Base) (k (-> dep/Base i32/T))] i32/T " body ") "
+      "(fn root [] i32/T :effects [] "
+      "(use step (ref/cast dep/Base (new dep/Child 1 (ref/func fetch))) (lambda [b] (get b n))))")))]
+    (and
+      (result/is-ok (check (program "(do (set b n 42) (k b))") library))
+      (match (check (program "(apply (get (ref/cast dep/Child b) task))") library)
+        ((Err {message message}) (text/= message
+          "callback argument 'helper' exceeds its permitted effects: cannot verify :effects [(row 1)]: root -> step -> indirect call"))
+        (_ false)))))
+
 (test "helper rows distinguish argument specializations from a repeated result record"
   (let/* [
     (run (lambda [(parameters text/T) (result text/T)]
@@ -10192,7 +10242,8 @@
     (and
       (result/is-ok (run "(struct Job [(tail (Nullable Job)) (data (array/T (Nullable text/T)))])"))
       (result/is-ok (run "(enum Job (End) (More (Nullable Job) (Nullable i31/T)))"))
-      (bad "(struct Job [(mut n i32/T)])")
+      (result/is-ok (run "(struct Job [(mut n i32/T) (mut next (Nullable Job))])"))
+      (bad "(struct Job [(mut next (Nullable Job)) (mut data (Nullable any/T))])")
       (bad "(struct Job [(data (Nullable any/T))])")
       (bad "(enum Job (End) (More (Nullable Job) (Nullable (-> i32/T))))")
       (bad "(struct Job [(data (array/T (Nullable (FnRef i32/T))))])"))))
@@ -10247,7 +10298,9 @@
       (result/is-ok (run "(struct Item [(x i32/T)])"))
       (bad "(struct Item [(run (-> i32/T))])")
       (bad "(struct/opaque Item [(x i32/T)])")
-      (bad "(struct Item [(mut x i32/T)])"))))
+      (result/is-ok (run "(struct Item [(mut x i32/T)])"))
+      (bad "(struct/opaque Item [(mut x i32/T)])")
+      (bad "(struct Item [(mut x (Nullable (FnRef i32/T)))])"))))
 
 (test "host effects accept recursive data contracts only after checking all payloads"
   (let/* [
@@ -10257,7 +10310,8 @@
         ((Err {message message}) (text/contains message "a callback row requires"))
         (_ false))))]
     (and
-      (bad "(struct Job [(mut n i32/T)])")
+      (bad "(struct Job [(mut run (-> i32/T :effects []))])")
+      (bad "(struct Job [(mut cell Cell)]) (struct Cell [(mut ref (Nullable Job)) (mut extra any/T)])")
       (bad "(struct Job [(run (-> i32/T :effects []))])")
       (bad "(enum Job (Wait) (Run (-> i32/T)))")
       (bad "(struct Job [(action Helper)])")

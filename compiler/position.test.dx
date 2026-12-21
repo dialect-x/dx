@@ -1972,7 +1972,7 @@
       (text/= (query 8 35) "(-> bool/T i32/T (o/T (-> (Event bool/T i32/T) unit/T :effects [(row 2)])) unit/T :effects [(row 2)])")
       (text/= (query 9 5) "(-> (o/T i32/T) (o/T (-> (o/T i32/T) unit/T :effects [(row 1)])) unit/T :effects [(row 1)])"))))
 
-(test "optional host rows require immutable fields and supported type arguments even for phantom records"
+(test "optional host rows check every field type and even phantom type arguments"
   (let/* [
     (accepts (lambda [(argument text/T) (fields text/T) (eligible bool/T)]
       (let/* [
@@ -1988,13 +1988,15 @@
     (and
       (accepts "i32/T" "(value A) (name text/T)" true)
       (accepts "bool/T" "(data (array/T A))" true)
-      (accepts "i32/T" "(value A) (mut count i32/T)" false)
+      (accepts "i32/T" "(value A) (mut count i32/T)" true)
+      (accepts "i32/T" "(mut value A) (mut other (Nullable any/T))" false)
       (accepts "i32/T" "(value A) (work (-> A unit/T))" false)
       (accepts "i32/T" "(value A) (extra any/T)" false)
       (accepts "i32/T" "(next (o/T A))" true)
       (accepts "i32/T" "(next (array/T (o/T A)))" true)
       (accepts "i32/T" "(next (o/T (Event A)))" true)
-      (accepts "i32/T" "(next (o/T (Event A))) (mut n i32/T)" false)
+      (accepts "i32/T" "(next (o/T (Event A))) (mut n i32/T)" true)
+      (accepts "i32/T" "(mut next (o/T (Event A))) (mut run (-> A A))" false)
       (accepts "i32/T" "(next (o/T (array/T (-> A A))))" false)
       (accepts "(o/T (o/T i32/T))" "(value A)" true)
       (accepts "(o/T (-> unit/T))" "(value i32/T)" false)
@@ -2017,7 +2019,9 @@
     (and
       (nested-row (wrap "(o/T i32/T)") true)
       (nested-row (wrap "(o/T (-> i32/T))") false)
-      (nested-row "(struct Cell [(mut value i32/T)]) (enum Event (Item Cell))" false)
+      (nested-row "(struct Cell [(mut value i32/T)]) (enum Event (Item Cell))" true)
+      (nested-row "(struct Cell [(mut value Event)]) (enum Event (End) (Item Cell))" true)
+      (nested-row "(struct Cell [(mut value Event) (mut run (FnRef i32/T))]) (enum Event (End) (Item Cell))" false)
       (nested-row "(struct Cell [(value Event)]) (enum Event (End) (Item Cell))" true)
       (nested-row "(struct Cell [(value Event) (run (-> i32/T))]) (enum Event (End) (Item Cell))" false))))
 
@@ -2409,12 +2413,30 @@
       (check "42" "(-> i32/T (-> i32/T) i32/T :effects [])")
       (check "(f)" delegated))))
 
-(test "a mutable data field keeps fixed callback cases visible on another input"
-  (let query (wrapper-query (text/format
-    "(import std/result :as r)\n"
-    "(struct State [(mut n i32/T)])\n"
-    "(fn run [(s State) (task (r/T (-> i32/T :effects []) (-> i32/T :effects [])))] i32/T (get s n))"))
-    (text/= (query 3 5) "(-> State (r/T (-> i32/T :effects []) (-> i32/T :effects [])) i32/T :effects [])")))
+(test "fixed callback cases show the call row independently of a mutable data input"
+  (let/* [
+    (pair "(r/T (-> i32/T :effects []) (-> i32/T :effects []))")
+    (query (wrapper-query (text/format
+      "(import std/result :as r)\n"
+      "(struct State [(mut n i32/T)])\n"
+      "(fn run [(s State) (task " pair ")] i32/T (get s n))\n"
+      "(fn skip [(task " pair ")] i32/T 0)\n"
+      "(fn plain [(n i32/T) (task " pair ")] i32/T n)")))]
+    (and
+      (text/= (query 3 5) (text/format "(-> State " pair " i32/T :effects [])"))
+      (text/= (query 4 5) (text/format "(-> " pair " i32/T :effects [])"))
+      (text/= (query 5 5) (text/format "(-> i32/T " pair " i32/T :effects [])")))))
+
+(test "a pair of fixed callback cases contributes only the imports of the invoked cases"
+  (let/* [
+    (pair "(r/T (-> i32/T :effects [read]) (-> i32/T :effects []))")
+    (query (wrapper-query (text/format
+      "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn both [(task " pair ")] i32/T (match task ((Ok f) (f)) ((Err g) (g))))\n"
+      "(fn fallback [(task " pair ")] i32/T (match task ((Ok _) 0) ((Err g) (g))))")))]
+    (and
+      (text/= (query 2 5) (text/format "(-> " pair " i32/T :effects [read])"))
+      (text/= (query 3 5) (text/format "(-> " pair " i32/T :effects [])")))))
 
 (test "inferred field rows combine with callback slots and hide incomplete choices"
   (let/* [

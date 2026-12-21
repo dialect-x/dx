@@ -78,12 +78,13 @@ A skipped transform preserves null.
 
 ## Aggregates and array transforms
 
-Run `node verify/effect.mjs --model aggregateRows --mutate` for 96 programs and 192 executions.
-Pass an imported generic record or an enum containing that record through a helper with a written callback row.
+Run `node verify/effect.mjs --model aggregateRows --mutate` for 144 programs and 288 executions.
+Pass imported generic records or an enum containing a record through a helper with a written callback row.
+For a mutable record, discard the result and read the updated field through the original reference.
 Compare direct calls, calls through a receiver and inline helpers that use or ignore the callback.
 The receiver must cover the declared row of an inline helper even when it returns the original input.
-Four of these programs report a read even though neither input invokes the callback.
-Two grant the read and two reject it.
+Six of these programs report a read even though neither input invokes the callback.
+Three grant the read and three reject it.
 Check host reads in argument setup separately from calls made by the transform.
 
 Run `node verify/effect.mjs --model arrayRows --mutate` for 96 programs and 192 executions.
