@@ -36,15 +36,16 @@
   (Absence body/Expr (option/T body/Expr)))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
-; Returns the invoked parameter slot or -1 when the helper is not an exact forwarder.
-(type/alias/private Forwarder (-> symbol/Definition i32/T))
+; Invokes records the callback slot and whether every step preserves data order.
+(enum/private Forwarding (Unchecked) (Unsupported) (Invokes i32/T bool/T))
+(type/alias/private Forwarder (-> symbol/Definition Forwarding))
 (enum/private Passing (Same) (Data) (Indexed) (Full))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
   (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
   (mut stored demand/Returned) (thrown (Nullable body/Expr))])
-(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T i32/T))])
+(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards Forwarding)])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
@@ -868,6 +869,8 @@
     (indexed (or countdown (list/any items invokes-capture)
       (list/any known (lambda [arg]
         (match (get arg value)
+          ; A named helper may invoke this closure with reordered index arguments.
+          ((Direct calls) (and (! summary) (list/any calls invokes-capture)))
           ((Aggregate {:type :nested}) (or (demand/callback-array type) (list/any nested demand/callback-array)))
           (_ false))))))]
     (if (or indexed summary)
@@ -2857,9 +2860,18 @@
     (let kept (match kind ((Same) calls) (_ (union (list/empty) (list/map calls dependency))))
       (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
 
+; An ordered chain can reuse the existing proof, including for higher-order inputs.
+; A permutation requires data in every argument and result position of the callback.
+(fn/private forwards-capture [(ctx signature/Context) (type signature/Type) (edge Relay) (forwards Forwarder)] bool/T
+  (match (apply forwards (get edge item))
+    ((Invokes slot ordered)
+      (and (= slot (get edge slot))
+        (or ordered (function/callback-data (get (signature/ordinary-reference type) args)
+          (lambda [arg] (function/row-data ctx arg))))))
+    (_ false)))
+
 ; A lambda returning data can capture data and callbacks used only for invocation.
-; An exact forwarder invokes the captured parameter and passes the other arguments through.
-; Check its body against the actual inputs when it runs.
+; A helper can permute data if invocation checks the actual arguments in its body.
 ; Record unused callback slots for the argument walk when this proof succeeds.
 (fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
   (match (get checked body)
@@ -2877,8 +2889,7 @@
                       ((:as (Unread) use) (do (map/put unused slot use) true))
                       ((DirectCalls) true)
                       ((Forwarded edges _)
-                        (list/all edges (lambda [edge]
-                          (= (get edge slot) (apply forwards (get edge item))))))
+                        (list/all edges (lambda [edge] (forwards-capture ctx (get input type) edge forwards))))
                       (_ false))
                     (function/row-data ctx (get input type))))))
                 (function/row-data ctx (get body type)))))
@@ -4003,6 +4014,23 @@
               (ref/same input (get (array/get params index) token)))))
         (_ false))))))
 
+; Equal arity and one occurrence of every other binder exclude drops and duplicates.
+; Parameters are in source order, so look up each binder by offset and confirm its identity.
+; The callback slot itself is checked separately by forwarded-parameter.
+(fn/private permutes-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
+  (source i32/T) (destination i32/T)] bool/T
+  (and (= (array/length params) (+ (array/length args) (if (< destination 0) 1 0)))
+    (let seen (array/repeat false (array/length params))
+      (array/all args (lambda [arg]
+        (match arg
+          ({slot target omitted false value {op (Local token)}}
+            (or (= destination target)
+              (let slot (array/lower-bound-by params (get token start) (lambda [param] (get (get param token) start)))
+                (and (< slot (array/length params)) (!= source slot) (! (array/get seen slot))
+                  (ref/same token (get (array/get params slot) token))
+                  (do (array/set seen slot true) true)))))
+          (_ false)))))))
+
 (type/alias/private Copies (map/T i32/T (list/T body/Binding)))
 
 (fn/private original-input [(copies Copies) (value body/Expr)] body/Expr
@@ -4046,45 +4074,50 @@
 (struct/private ForwardStep [(entry Body) (args (array/T body/Argument))])
 
 ; Mark each pending helper before following its only call so a cycle cannot certify itself.
-; Only a call to the original callback proves the whole path, independent of specialization.
-(fn/private exact-forwarder [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
-  (pending (list/T ForwardStep))] i32/T
+(fn/private forwarding-chain [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
+  (pending (list/T ForwardStep))] Forwarding
   (match (body-entry index cache item resolve)
     ((Ok entry)
       (match (get entry forwards)
-        ((Some slot) (finish-forwarding pending slot))
-        (_ (do
-          (set entry forwards (variant _ Some -1))
+        ((Unchecked) (do
+          (set entry forwards (variant _ Unsupported))
           (match (get entry original)
             ({signature {parameters (:as (:array _ :rest) params)} body (Some expr)}
               :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
               (match (forwarding-op expr)
-                ((Call {op (Local token)} args) (forwarded-parameter entry args token -1 pending))
+                ((Call {op (Local token)} args) (forwarded-parameter entry args token -1 true pending))
                 ((Call {op (Function next _)} args)
                   :when (and (= (array/length args) (array/length params))
                     (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false)))))
-                  (exact-forwarder index cache resolve next (list/prepend (new ForwardStep entry args) pending)))
-                (_ -1)))
-            (_ -1))))))
-    (_ -1)))
+                  (forwarding-chain index cache resolve next (list/prepend (new ForwardStep entry args) pending)))
+                (_ (variant _ Unsupported))))
+            (_ (variant _ Unsupported)))))
+        ((:as _ known) (finish-forwarding pending known))))
+    (_ (variant _ Unsupported))))
 
-; Cache the callback slot of each declaration, even when the next helper moves it.
+; Only an entirely ordered chain can stand in for the original callback.
 (fn/private forwarded-parameter [(entry Body) (args (array/T body/Argument)) (token reader/Form)
-  (destination i32/T) (pending (list/T ForwardStep))] i32/T
+  (destination i32/T) (ordered bool/T) (pending (list/T ForwardStep))] Forwarding
   (let params (get (get (get entry original) signature) parameters)
     (match (array/find-index params (lambda [param] (ref/same token (get param token))))
-      ((Some slot) :when (forwards-inputs params args slot destination)
-        (do (set entry forwards (variant _ Some slot))
-          (finish-forwarding pending slot)))
-      (_ -1))))
+      ((Some slot)
+        (let same (forwards-inputs params args slot destination)
+          (if (or same (permutes-inputs params args slot destination))
+            (let result (variant Forwarding Invokes slot (and ordered same))
+              (do (set entry forwards result) (finish-forwarding pending result)))
+            (variant _ Unsupported))))
+      (_ (variant _ Unsupported)))))
 
-(fn/private finish-forwarding [(path (list/T ForwardStep)) (slot i32/T)] i32/T
+(fn/private finish-forwarding [(path (list/T ForwardStep)) (result Forwarding)] Forwarding
   (match path
-    ((Link {entry entry args args} rest) :when (>= slot 0)
-      (match (array/find args (lambda [arg] (= (get arg slot) slot)))
-        ((Some {value {op (Local token)}}) (forwarded-parameter entry args token slot rest))
-        (_ -1)))
-    (_ slot)))
+    ((Link {entry entry args args} rest)
+      (match result
+        ((Invokes slot ordered)
+          (match (array/find args (lambda [arg] (= (get arg slot) slot)))
+            ((Some {omitted false value {op (Local token)}}) (forwarded-parameter entry args token slot ordered rest))
+            (_ (variant _ Unsupported))))
+        (_ (variant _ Unsupported))))
+    (_ result)))
 
 ; A chain of field reads from a capture has no setup calls.
 ; Constructing an immutable record also keeps that property when every initializer does.
@@ -4108,7 +4141,9 @@
           :when (and (forwards-inputs params args :destination slot)
             (array/all params (lambda [param]
               (and (! (ref/same token (get param token))) (signature/row-value (get param type)))))
-            (= slot (apply (get uses forwards) item)))
+            (match (apply (get uses forwards) item)
+              ((Invokes called true) (= slot called))
+              (_ false)))
           (variant _ Some argument))
         (_ (variant _ None))))
     ((Call target args)
@@ -4596,8 +4631,8 @@
         (let/* [
           (output (output-type sig types))
           (candidate (split-candidate (get sig result)))
-          (forwards (lambda [(helper symbol/Definition)] i32/T
-            (exact-forwarder index cache resolve helper (list/empty))))
+          (forwards (lambda [(helper symbol/Definition)] Forwarding
+            (forwarding-chain index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (let/* [
@@ -4627,7 +4662,7 @@
   (let key (symbol/result-key item)
     (match (map/get cache key)
       ((Some entry) (variant _ Ok entry))
-      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty) (variant _ None))
+      (_ (let fresh (new Body (try/result (apply resolve index item)) (list/empty) (variant _ Unchecked))
         (do (map/put cache key fresh) (variant _ Ok fresh)))))))
 
 (fn/private checked-body [(index symbol/T) (cache Bodies) (item symbol/Definition) (resolve Resolver)
@@ -4958,7 +4993,7 @@
   (let cache ((map/create Key Body))
     (do
       (array/for-each items (lambda [item]
-        (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty) (variant _ None)))))
+        (map/put cache (symbol/result-key (get (get item signature) definition)) (new Body item (list/empty) (variant _ Unchecked)))))
       cache)))
 
 ; Reports trace individual cases even when a type names a shared row.

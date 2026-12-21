@@ -34,7 +34,7 @@ For example, replacing `read` in `skipped` with `(do (read 0) read)` requires pe
 
 A returned closure can pass a captured callback through a chain of named helpers.
 The callback can occupy any parameter slot, even if the next helper takes it in a different position.
-Each helper must have only required parameters and preserve the relative order of the data arguments.
+Each helper must have only required parameters and pass each data argument through exactly once.
 Labels may change the written order.
 The last helper must call the captured callback.
 
@@ -49,6 +49,21 @@ The last helper must call the captured callback.
     (unused (delay-item (lambda [x] (trap))))
     (next (delay-item (lambda [x] (+ x 1))))]
     (= (+ (next 19) (next 21)) 42)))
+```
+
+A helper can reorder the inputs of a directly captured callback when all of its inputs and results are supported data.
+The checker follows those positions at invocation, including when a callback uses one argument as an index.
+
+```dx
+(fn/private backwards [(x i32/T) (compare (-> i32/T i32/T i32/T)) (y i32/T)] i32/T
+  (compare y x))
+
+(fn/private descending [(compare (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects []
+  (lambda [x y] (backwards x compare y)))
+
+(test "a returned comparator can swap its arguments through a helper"
+  (let compare (descending (lambda [x y] (if (< x y) -1 (if (> x y) 1 0))))
+    (and (= (compare 2 9) 1) (= (compare 9 2) -1) (= (compare 4 4) 0))))
 ```
 
 The closure and its helpers can use `let` or `let/*` to copy the callback and its arguments before the call.
@@ -78,7 +93,7 @@ Copying the captured result into `saved` preserves its case.
 When a closure matches a copy of its own argument, the checker uses the case passed at each invocation.
 A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
 Setup before the lambda still counts toward construction.
-A cycle, extra setup inside a helper or a helper that changes the data arguments prevents this forwarding check.
+A cycle, extra setup inside a helper or a dropped, repeated or computed data argument prevents this forwarding check.
 
 ## Passing a nullable callback
 

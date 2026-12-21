@@ -13164,7 +13164,7 @@
       (reject input (text/replace dep "(use :f copy :x x)" "(relay copy x)")
         "app.dx:5:69: cannot verify :effects []: save -> dep/use -> indirect call"))))
 
-(test "a moved callback proof requires all data arguments in order and no helper setup"
+(test "a moved callback accepts each data argument once in either order without helper setup"
   (let/* [
     (input (text/format
       "(import/fn tick \"env\" \"tick\" [] i32/T) "
@@ -13179,10 +13179,59 @@
     (indirect "save -> move -> use -> indirect call")]
     (and
       (result/is-ok (check input ""))
-      (reject "(apply f x y)" "(apply f y x)" indirect)
+      (result/is-ok (check (text/replace input "(apply f x y)" "(apply f y x)") ""))
       (reject "(apply f x y)" "(apply f x x)" indirect)
-      (reject "(use :y y :f g :x x)" "(use :y x :f g :x y)" indirect)
+      (result/is-ok (check (text/replace input "(use :y y :f g :x x)" "(use :y x :f g :x y)") ""))
+      (reject "(use :y y :f g :x x)" "(use :y x :f g :x x)" indirect)
       (reject "(let g f" "(let g (do (tick) f)" "save -> move -> tick -> env.tick"))))
+
+(test "permuted helpers check a captured table at the actual invocation index"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 7) "
+      "(fn pair [(x i32/T) (f (-> i32/T i32/T i32/T)) (y i32/T)] i32/T (f y x)) "
+      "(fn flip [(f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects [] "
+      "  (lambda [x y] (pair x f y))) "
+      "(fn root [] i32/T :effects [] (let/* ["
+      "  (table (immutable-array/literal (-> i32/T) read local)) "
+      "  (pick (lambda [(a i32/T) (b i32/T)] (apply (immutable-array/get table a)))) "
+      "  (run (flip pick))] (run 0 1)))"))
+    (reject (lambda [(app text/T) (path text/T)]
+      (match (check app "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (path "root -> pair -> read -> env.read")]
+    (and
+      (result/is-ok (check input ""))
+      (text/= (report-effects input "root") "(effects)")
+      (reject (text/replace input "(run 0 1)" "(do (run 0 1) (run 1 0))") path)
+      (reject (text/replace input "(run 0 1)" "(run 0 (+ 0 1))") path)
+      (reject (text/replace input "(flip pick)" "(flip (do (read) pick))") "root -> read -> env.read")
+      (reject (text/replace input "(run 0 1)" "(run (read) 1)") "root -> read -> env.read"))))
+
+(test "permutation keeps fixed callback contracts and excludes callback-bearing operands"
+  (let/* [
+    (input (text/format
+      "(import/fn read \"env\" \"read\" [i32/T i32/T] i32/T) "
+      "(fn pair [(x i32/T) (f (-> i32/T i32/T i32/T)) (y i32/T)] i32/T (f y x)) "
+      "(fn flip [(f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects [] "
+      "  (lambda [x y] (pair x f y))) "
+      "(fn root [] i32/T :effects [] (let unused (flip read) 0))"))
+    (reject (lambda [(app text/T) (path text/T)]
+      (match (check app "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))]
+    (and
+      (result/is-ok (check input ""))
+      (reject (text/replace input "[(f (-> i32/T i32/T i32/T))]" "[(f (-> i32/T i32/T i32/T :effects []))]")
+        "callback argument 'f' must be host-independent: cannot verify :effects []: root -> read -> env.read")
+      (reject (text/replace input "] (-> i32/T i32/T i32/T) :effects" "] (-> i32/T i32/T i32/T :effects []) :effects")
+        "returned callback must be host-independent")
+      (reject (text/replace input "(y i32/T)" "(y i32/T :default 0)") "flip -> pair -> indirect call")
+      (reject (text/format
+        "(fn pair [(x (-> i32/T)) (f (-> i32/T (-> i32/T) i32/T)) (y i32/T)] i32/T (f y x)) "
+        "(fn flip [(f (-> i32/T (-> i32/T) i32/T))] (-> (-> i32/T) i32/T i32/T) :effects [] "
+        "  (lambda [x y] (pair x f y)))") "flip -> pair -> indirect call"))))
 
 (test "a capture must reach the invoked slot of every exact forwarder"
   (let/* [
@@ -13395,9 +13444,11 @@
         (text/replace
           (text/replace dep "(f x y)" "(let/* [(run f) (a x) (b y)] (apply run a b))")
           "(invoke :y y :x x :f f)" "(let cb f (let f cb (invoke :y y :x x :f f)))")))
-      (reject "(let/* [(a y) (b x)] (invoke f a b))" "dep/invoke -> indirect call")
+      (result/is-ok (check input (text/replace dep "(invoke :y y :x x :f f)" "(let/* [(a y) (b x)] (invoke f a b))")))
+      (reject "(let/* [(a y) (b y)] (invoke f a b))" "dep/invoke -> indirect call")
       (reject "(let unused (tick) (invoke f x y))" "dep/relay -> dep/tick -> env.tick")
-      (reject "(invoke :y x :x y :f f)" "dep/invoke -> indirect call")
+      (result/is-ok (check input (text/replace dep "(invoke :y y :x x :f f)" "(invoke :y x :x y :f f)")))
+      (reject "(invoke :y x :x (+ y 1) :f f)" "dep/invoke -> indirect call")
       (reject "(invoke f x (tick))" "dep/relay -> dep/tick -> env.tick")
       (reject "(do (tick) (invoke f x y))" "dep/relay -> dep/tick -> env.tick"))))
 

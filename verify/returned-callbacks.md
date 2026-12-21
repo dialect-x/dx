@@ -23,6 +23,13 @@ Use labels in a different order and copy the callback in the closure and both he
 Require identical Wasm for inferred and named rows with or without a copy of the captured result.
 The mutation drops a callback supplied after the first parameter and must expose a forbidden host call.
 
+Run `node verify/effect.mjs --model permutedHelpers --mutate` for 128 programs with a captured callback that indexes an immutable table.
+A generic helper swaps its data arguments, a second helper swaps them or both helpers swap them in succession.
+The [generator](callback-combination.dx) predicts which entry the callback reads through either argument.
+Discard, call in either order or call twice and check the setup tick, invocation ticks, results and rejected paths.
+The mutation exchanges the outer argument slots on a three-argument call.
+The callback then appears to select the local entry while execution reaches the forbidden import.
+
 ## Captured results and enum parameters
 
 Run `node verify/effect.mjs --model capturedResults --mutate` for 288 programs and 576 executions.

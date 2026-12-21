@@ -250,6 +250,9 @@
       (register "callback-combination" "captured-data" 384 rows
         (change "(with factory {capture true})"
           "(with factory {capture (= (array/length (get sig parameters)) 0)})"))
+      (register "callback-combination" "permuted-helpers" 128 rows
+        (change "(new Index (get arg slot) n)"
+          "(new Index (if (= (array/length args) 3) (- 2 (get arg slot)) (get arg slot)) n)"))
       (register "callback-combination" "result-sequences" 128 rows
         (change "(new body/Arm wildcard (variant _ None) target (variant _ Sequence))"
           "(new body/Arm wildcard (variant _ None) target (variant _ Source))"))

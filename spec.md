@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a captured callback through helpers that pass every data argument once in a different order.
-Check the actual arguments at invocation and keep setup work and explicit permission checks visible.
+Insert sibling forms around a structural match using a dX rewrite template.
+Preserve the original spelling and reject token merges, overlapping edits and invalid captures before writing.
 
 ## Bootstrap details
 
-The [emitter](compiler/emit.dx) uses WasmGC default initialization for a [fresh empty first case](bench/enums.md) with a single zero tag.
-A failed `try/option` can reuse a compatible input or construct a fresh `None` at the result type.
+When a [helper](docs/spec/forwarding.md) reorders the data arguments of a captured callback, the effect checker follows their positions at invocation.
+The [permutation checks](verify/returned-callbacks.md) cover table lookups, setup work and explicit host permissions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

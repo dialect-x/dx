@@ -2221,6 +2221,20 @@
       "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
+(test "an imported permutation rechecks the actual callback index after a same-length edit"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn make [(f (-> i32/T i32/T i32/T i32/T))] (-> i32/T i32/T i32/T i32/T) :effects [] "
+      "  (lambda [x y z] (provider/relay x y z f))) "
+      "(fn root [] i32/T :effects [] (let/* ["
+      "  (table (immutable-array/literal (-> i32/T) read local)) "
+      "  (pick (lambda [(a i32/T) (b i32/T) (c i32/T)] (apply (immutable-array/get table a)))) "
+      "  (run (make pick))] (run 0 1 0)))"))
+    (before "(fn (relay A R) [(x A) (y A) (z A) (f (-> A A A R))] R (f y z x))")]
+    (proof-change gate "" before (text/replace before "(f y z x)" "(f z x y)")
+      "root -> provider/relay -> read -> env.read")))
+
 (test "unused closures recheck a new invocation or receiver effect and repair the cached proof"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [provider/read provider/tick] (provider/value))")

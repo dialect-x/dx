@@ -286,6 +286,52 @@
 ; Checks scalar, record and array captures alongside a callback and independent helper calls.
 (fn captured-data [] (array/T Case) (array/init 384 captured))
 
+; Each trial starts with the two distinct indices in one order.
+; The return value distinguishes that order even if both table entries are local.
+(fn/private permuted-trial [(start Invocation) (first i32/T) (swap bool/T) (second bool/T)
+  (left bool/T) (right bool/T)] Invocation
+  (let/* [
+    (a (if swap (- 1 first) first))
+    (b (- 1 a))
+    (host (if (= (if second b a) 0) left right))]
+    (new Invocation (+ (get start calls) (if host 1 0)) (+ (get start ticks) 1)
+      (+ (get start result) (+ (- a b) (if host 7 3))))))
+
+(fn/private permuted [(i i32/T)] Case
+  (let/* [
+    (route (i32// i 32))
+    (second (bit i 4))
+    (left (bit i 3))
+    (right (bit i 2))
+    (mode (i32/% i 4))
+    (use (match mode (0 "0") (1 "(run 0 1)") (2 "(run 1 0)") (_ "(+ (run 0 1) (run 1 0))")))
+    (source (text/format (header)
+      "(fn (invoke A R) [(x A) (f (-> A A R)) (y A)] R "
+      "(let/* [(g f) (b y)] (apply g " (if (= route 2) "x b" "b x") ")))\n"
+      "(fn (relay A R) [(x A) (y A) (f (-> A A R))] R "
+      "(let h f (invoke " (if (< route 2) ":y y :f h :x x" ":y x :f h :x y") ")))\n"
+      "(fn flip [(f (-> i32/T i32/T i32/T" (if (bit route 0) " :effects [(row E)]" "")
+      "))] (-> i32/T i32/T i32/T) :effects []\n"
+      "  (lambda [x y] (let h f (" (if (= route 0) "invoke" "relay") " :y y :f h :x x))))\n"
+      "(fn root [] i32/T :effects [tick]\n  (let/* [\n"
+      "    (table (do (tick) (immutable-array/literal (-> i32/T) " (target left) " " (target right) ")))\n"
+      "    (pick (lambda [(a i32/T) (b i32/T)] (do (tick) (+ (- a b) "
+      "(apply (immutable-array/get table " (if second "b" "a") "))))))\n"
+      "    (run (flip pick))]\n    " use "))"))
+    (initial (new Invocation 0 1 0))
+    ; Only the fourth route reverses the indices twice.
+    (call (lambda [(state Invocation) (first i32/T)] (permuted-trial state first (!= route 3) second left right)))
+    (after (if (bit mode 0) (call initial 0) initial))
+    (run (if (bit mode 1) (call after 1) after))
+    (denied (> (get run calls) 0))
+    (row "(-> (-> i32/T i32/T i32/T :effects [(row 0)]) (-> i32/T i32/T i32/T :effects [(row 0)]) :effects [])")
+    (via (if (= route 0) "invoke" "relay -> invoke"))]
+    (variant _ Repeated (new Sequence source denied (text/replace source " :effects [tick]" "")
+      (array/literal _ (array/literal _ "6 5" row)) (array/literal _ run) (diagnostic/call denied "tick" "read" via)))))
+
+; Tracks the index a captured callback actually reads after permutations in one or two helpers.
+(fn permuted-helpers [] (array/T Case) (array/init 128 permuted))
+
 (fn/private sequence [(i i32/T)] Case
   (let/* [
     (left (bit i 6))

@@ -72,6 +72,34 @@
         ((Repeated {expected true runs (:array {calls 1 ticks 1 result 10})}) true)
         (_ false)))))
 
+(test "permuting the callback arguments changes both the chosen slot and the result"
+  (let cases (model/permuted-helpers)
+    (and
+      (matrix cases 128 56)
+      (match (array/get cases 5)
+        ((Repeated {:text expected true runs (:array {calls 1 ticks 2 result 8})})
+          (text/contains text "(immutable-array/literal (-> i32/T) local read)"))
+        (_ false))
+      (match (array/get cases 8)
+        ((Repeated {expected false runs (:array {calls 0 ticks 1 result 0})}) true)
+        (_ false))
+      (match (array/get cases 9)
+        ((Repeated {expected false runs (:array {calls 0 ticks 2 result 4})}) true)
+        (_ false))
+      (match (array/get cases 10)
+        ((Repeated {expected true runs (:array {calls 1 ticks 2 result 6})}) true)
+        (_ false))
+      (match (array/get cases 11)
+        ((Repeated {expected true runs (:array {calls 1 ticks 3 result 10})}) true)
+        (_ false))
+      (match (array/get cases 25)
+        ((Repeated {expected true runs (:array {calls 1 ticks 2 result 8})}) true)
+        (_ false))
+      (match (array/get cases 105)
+        ((Repeated {expected true runs (:array {calls 1 ticks 2 result 6})
+          diagnostics (:array "cannot verify :effects [tick]: root -> relay -> invoke -> read -> env.read")}) true)
+        (_ false)))))
+
 (test "capturing data preserves argument evaluation and the callback row at each use"
   (let cases (model/captured-data)
     (and
