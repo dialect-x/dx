@@ -1143,8 +1143,10 @@ async function checkCheckout(shim, jobs) {
   check(1, /^entry\n$/)
   writeFileSync(entry, '(fn main [] unit/T false)')
   check(1, /lookup.dx:.*expects unit\/T, got bool\/T/)
+  // A checkout error must precede even a syntax error in WAT on stdin.
   const failing = [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
-    ['eval', '--stdio'], ['recover', local], ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
+    ['eval', '--stdio'], ['recover', local], ['recover', '--wat', '-'],
+    ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
   for (const result of await requests(failing.map(args => ({args})))) {
     assert.equal(result.status, 1, result.stderr)
     assert.equal(result.stdout, '')

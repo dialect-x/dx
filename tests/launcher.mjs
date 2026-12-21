@@ -1511,6 +1511,26 @@ function checkWarmRecovery(expected) {
       assert.equal(invoke(['recover', '-', 'answer', name], {input, status: 1}), 'unknown export ' + name + '\n')
     }
     assert.equal(invoke(['recover', '-'], {input: 'bad', status: 1}), 'unexpected end of Wasm input at byte 0\n')
+    // A failed assembler can leave a complete binary behind.
+    // Keep it away from the reader and never retry a consumed stream.
+    const parser = join(bin, 'wasm-tools')
+    writeFileSync(parser, `#!/bin/bash
+echo "$*" >>"$DX_CACHE_DIR/parsed"
+cat answer.wasm
+if [[ $3 == - ]]; then
+  IFS= read -r text
+  if [[ $text != '(module)' ]]; then printf 'assembly\\0failed  \\n' >&2; exit 7; fi
+fi
+`, {flag: 'wx', mode: 0o755})
+    try {
+      assert.equal(invoke(['recover', 'answer.wat', 'answer']), expected)
+      const stream = ['recover', '--custom-descriptors', '--wat', '-', 'answer']
+      assert.equal(invoke(stream, {input: '(module)\n'}), expected)
+      assert.equal(invoke(stream, {input: 'broken\n', status: 1}), 'assembly\0failed\n')
+      assert.equal(readFileSync(join(cache, 'parsed'), 'utf8'), 'parse -- answer.wat\nparse -- -\nparse -- -\n')
+    } finally {
+      rmSync(parser)
+    }
     const helper = join(checkout, 'tools/recovery.dx')
     const bytes = readFileSync(helper)
     const time = lstatSync(helper)

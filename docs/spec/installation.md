@@ -46,6 +46,7 @@ Pass `--custom-descriptors` before the input to allow ordinary cast branches bet
 The default rule requires the target to be a subtype of the source.
 The default stdin format is binary, including when the header is malformed.
 A failed selection reports a diagnostic without emitting partial source.
+Each WAT request runs the assembler at most once and discards partial output on failure.
 WAT syntax diagnostics retain the input file name and source location.
 Assembly drops source comments.
 Header and section directory errors report the cause and zero-based byte offset in the binary.

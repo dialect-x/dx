@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use the same dX reader for WAT and binary recovery after successful assembly.
-Check diagnostics, single consumption of stdin and first and repeated invocation costs.
+Check a producer that uses a Boolean parameter to choose between two lambdas as precisely as a single returned lambda that captures the flag.
+Account for each arm’s captures and verify both known and unknown choices.
 
 ## Bootstrap details
 
-The [test compiler](.claude/skills/dx-compiler/references/lookup/tests.md) writes test locations and input digests in one copy of the module.
-Fresh and cached builds preserve section order and validate every test before filtering.
+On Linux, ordinary [WAT recovery](docs/spec/installation.md) assembles the input once and shares the dX reader with binary recovery.
+A failed assembly reports the diagnostic without passing partial output to the reader.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
