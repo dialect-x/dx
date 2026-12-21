@@ -2118,6 +2118,8 @@ function checkDirectoryListings() {
     assert.equal(invoke([...forms, 'tree/b', scope], auto), expected + '(f b)\n(f c)\n' + expected)
     assert.equal(invoke(['select', '--spans', '(atom a)', 'tree/b', scope, 'tree/b'], auto),
       '(span "tree/a.dx" 4 5)\n')
+    assert.equal(invoke(['select', '--spans', '(atom a)', '../app/tree'], auto),
+      '(span "../app/tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', scope, 'tree/b'], {...auto, status: 1}), '')
     // File lists use the caller's order, spelling and repeated inputs.
     assert.equal(invoke(['select', '--forms', '(form f)', second, first, second, third, first], auto),
@@ -2213,6 +2215,8 @@ function checkDirectorySearch() {
     assert.equal(invoke(['search', 'Straße', skill, 'lookup/binary'], auto), skill + ':2:Straße\n')
     assert.equal(invoke(['search', 'absent', ...names], {...auto, status: 1}), '')
     assert.equal(invoke([...query, '.'], auto), visible)
+    assert.equal(invoke([...query, './../app/lookup', '../app/lookup/a.txt'], auto),
+      [...names, names[2]].map(name => '../app/' + name + '\n').join(''))
     const roots = ['lookup/a', '.claude/skills', 'lookup', 'lookup/a']
     const nested = names.slice(0, 2).join('\n') + '\n'
     assert.equal(invoke([...query, ...roots], auto), nested + skill + '\n' + visible + nested)
