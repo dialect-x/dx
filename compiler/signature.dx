@@ -560,10 +560,24 @@
         ((Substitution _) (substitution bound))
         (_ head))}))))
 
-; Resolves a type expression with optional holes.
-; Expands aliases and records permitted inference slots.
-; @param contract Checks outer alias bodies at a callback boundary when supplied.
-(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))
+; Keep the source forms for references, alias lookup and diagnostics.
+; A projection checks its receiver without inference holes and resumes the caller’s scope afterward.
+(enum/private TypeStep
+  (Constructor text/T (Nullable Contract))
+  (Native text/T)
+  (Values reader/Form)
+  (Exact)
+  (Parameter reader/Form Contract)
+  (Member symbol/Definition symbol/Definition text/T text/T))
+
+(struct/private TypeFrame [(items (array/T reader/Form)) (step TypeStep) (holes (option/T Holes))
+  (outer (Nullable TypeFrame)) (mut next i32/T) (mut args (Nullable (array/T Type)))])
+
+(fn/private native-constructor [(ctx Context) (kind text/T)] bool/T
+  (or (text/= kind "FnRef") (text/= kind "cont/T")
+    (symbol/imports (get ctx index) (owner ctx) kind "std/cont" "T")))
+
+(fn/private leaf-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
   (contract (Nullable Contract))] (result/T Type Error)
   (match (get form value)
     ((Symbol "_")
@@ -574,70 +588,64 @@
             (variant Head Variable form (array/literal Bound)) (array/literal Type))
             (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
     ((Symbol name) (make-type ctx form name (array/literal Type) contract))
-    ((Group 40 (:array {value (Keyword "wasm/exact")} target))
-      (let type (try/result (type-form ctx target holes (ref/null Contract)))
-        (if (exact-target type) (variant _ Ok (exact-reference type))
-          (raise (error ctx target ":wasm/exact type requires a non-null record, array or FnRef")))))
-    ((Group 40 (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
-      (:as {value (Symbol name)} member) written))
-      (let/* [
-        (index (get ctx index))
-        (resolve-item (if (get ctx can-project) (symbol/resolver index)
-          (raise (error ctx token "type/of requires a function, method or test scope"))))
-        (decl (try/result (symbol/lookup index (owner ctx) (variant _ Trait) label)
-          :map-error (lambda [_] (error ctx target (symbol/unknown index (owner ctx) (variant _ Trait) label)))))
-        (_ (if (and (get ctx public-interface) (get decl private))
-          (raise (error ctx target (text/format "private trait in public signature: " label))) ()))
-        (item (try/result (declaring ctx decl member name)))
-        (_ (symbol/refer index (source ctx) target (get decl source) (get decl token)))
-        (_ (refer-member ctx member item name))
-        (receiver (underlying (try/result (annotation ctx written))))
-        (failure (error ctx member (text/format "'" name "' requires " (render-type receiver) " to implement " label)))]
-        (let resolved (match (get receiver head)
-          ((Variable _ bounds)
-            (if (array/any bounds (lambda [bound] (ref/same decl (get bound trait))))
-              (project index item name receiver)
-              (raise failure)))
-          (_ (let child (match (symbol/enter-projection index token)
-            ((Some child) child)
-            (_ (raise (error ctx token "recursive associated type projection"))))
-            (match (try/result (resolve-item child (owner ctx) decl item name receiver))
-              ((Some value) value)
-              (_ (raise failure))))))
-          (do (report ctx token resolved)
-            (report ctx member resolved)
-            (variant _ Ok resolved)))))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} token)))
       (make-type ctx token "Nullable" (array/literal Type) (ref/null Contract)))
     ((Group 40 (:array (:as {value (Symbol "->")} token)))
       (raise (error ctx token "expected a result type after ->")))
-    ((Group 40 (:as (:array (:as {value (Symbol kind)} token) :rest) items))
-      :when (or (text/= kind "FnRef") (text/= kind "cont/T")
-        (symbol/imports (get ctx index) (owner ctx) kind "std/cont" "T"))
-      (let/* [
-        (last (- (array/length items) 1))
-        (_ (if (= last 0)
-          (raise (error ctx token (text/format "expected a result type or [] after " kind))) ()))
-        (args (try/result (array/try-init last (lambda [(i i32/T)] (result/T Type Error)
-          (let part (array/get items (+ i 1))
-            (match (get part value)
-              ((Group 91 slots) :when (= (+ i 1) last)
-                (let values (try/result (array/try-init (- (array/length slots) 1)
-                  (lambda [j] (type-form ctx (array/get slots (+ j 1)) holes (ref/null Contract)))))
-                  (if (= (array/length values) 1)
-                    (raise (error ctx part "write a single native result without brackets"))
-                    (variant _ Ok (make (source ctx) part "[values]" (variant _ Builtin) values)))))
-              (_ (type-form ctx part holes (ref/null Contract)))))))))]
-        (make-type ctx token kind args (ref/null Contract))))
+    ((Group 40 (:array (:as {value (Symbol kind)} token)))
+      :when (native-constructor ctx kind)
+      (raise (error ctx token (text/format "expected a result type or [] after " kind))))
     ; Resolve a missing argument at the written name without accepting redundant parentheses.
     ((Group 40 (:array (:as {value (Symbol name)} token)))
       (do (try/result (make-type ctx token name (array/literal Type) contract))
         (raise (error ctx form "unsupported type annotation"))))
-    ((Group 40 (:as (:array (:as {value (Symbol name)} token) _ :rest) items))
-      (let args (try/result (array/try-init (- (array/length items) 1)
-        (lambda [i] (type-form ctx (array/get items (+ i 1)) holes (ref/null Contract)))))
+    (_ (raise (error ctx form "unsupported type annotation")))))
+
+(fn/private resolve-member [(ctx Context) (items (array/T reader/Form)) (decl symbol/Definition)
+  (item symbol/Definition) (label text/T) (name text/T) (input Type)] (result/T Type Error)
+  (let/* [
+    (index (get ctx index))
+    (resolve-item (symbol/resolver index))
+    (token (array/get items 0))
+    (member (array/get items 2))
+    (receiver (underlying input))
+    (failure (lambda [] (error ctx member (text/format "'" name "' requires " (render-type receiver) " to implement " label))))]
+    (let resolved (match (get receiver head)
+      ((Variable _ bounds)
+        (if (array/any bounds (lambda [bound] (ref/same decl (get bound trait))))
+          (project index item name receiver)
+          (raise (failure))))
+      (_ (let child (match (symbol/enter-projection index token)
+        ((Some child) child)
+        (_ (raise (error ctx token "recursive associated type projection"))))
+        (match (try/result (resolve-item child (owner ctx) decl item name receiver))
+          ((Some value) value)
+          (_ (raise (failure)))))))
+      (do (report ctx token resolved)
+        (report ctx member resolved)
+        (variant _ Ok resolved)))))
+
+(fn/private complete-type [(ctx Context) (frame TypeFrame) (args (array/T Type))] (result/T Type Error)
+  (let/* [
+    (items (get frame items))
+    (token (array/get items 0))]
+    (match (get frame step)
+      ((Parameter form _)
+        (variant _ Ok (make (source ctx) form "->" (variant _ Builtin) args)))
+      ((Exact)
+        (let type (array/get args 0)
+          (if (exact-target type) (variant _ Ok (exact-reference type))
+            (raise (error ctx (array/get items 1) ":wasm/exact type requires a non-null record, array or FnRef")))))
+      ((Values form)
+        (if (= (array/length args) 1)
+          (raise (error ctx form "write a single native result without brackets"))
+          (variant _ Ok (make (source ctx) form "[values]" (variant _ Builtin) args))))
+      ((Member decl item label name)
+        (resolve-member ctx items decl item label name (array/get args 0)))
+      ((Native kind) (make-type ctx token kind args (ref/null Contract)))
+      ((Constructor name contract)
         (match args
           ; In F (F T) both written names resolve in the same scope.
           ((:array (:as {head (Alias item body) token inner name label args (:array _)} argument))
@@ -650,8 +658,94 @@
               (do
                 (symbol/refer index (source ctx) token (get item source) (get item token))
                 (variant _ Ok (with argument {:token :args head (variant _ Alias item (rebind index body argument))})))))
-          (_ (make-type ctx token name args contract)))))
-    (_ (raise (error ctx form "unsupported type annotation")))))
+          (_ (make-type ctx token name args contract)))))))
+
+(fn/private read-input [(ctx Context) (form reader/Form) (boundary Contract) (outer (Nullable TypeFrame))]
+  (result/T Type Error)
+  (match (get form value)
+    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) items)) :when (= (callback-bound form) 0)
+      (let frame (new TypeFrame items (variant _ Parameter form boundary) (variant _ None) outer 1 (ref/null (array/T Type)))
+        (read-child ctx frame)))
+    (_ (accept-type ctx outer (try/result (apply boundary ctx form))))))
+
+; Resolves plain input arrows and checks their result as an ordinary annotation.
+; @param boundary Resolves a parameter that may introduce a callback contract.
+(fn parameter-type [(ctx Context) (form reader/Form) (boundary Contract)] (result/T Type Error)
+  (read-input ctx form boundary (ref/null TypeFrame)))
+
+(fn/private read-child [(ctx Context) (frame TypeFrame)] (result/T Type Error)
+  (let/* [
+    (items (get frame items))
+    (next (get frame next))
+    (part (array/get items next))]
+    (match (get frame step)
+      ((Parameter _ check) :when (< (+ next 1) (array/length items))
+        (read-input ctx part check (ref/nullable frame)))
+      (_ (read-type ctx part (get frame holes) (ref/null Contract) (ref/nullable frame))))))
+
+; Resolve children from left to right, using the first successful child to initialize the argument array.
+(fn/private accept-type [(ctx Context) (outer (Nullable TypeFrame)) (type Type)] (result/T Type Error)
+  (match outer
+    (null (variant _ Ok type))
+    ((non-null frame)
+      (let/* [
+        (next (+ (get frame next) 1))
+        (length (array/length (get frame items)))
+        (args (match (get frame args)
+          (null (if (= next length) (array/literal Type type) (array/repeat type (- length 1))))
+          ((non-null previous) (do (array/set previous (- next 2) type) previous))))]
+        (if (= next length)
+          (accept-type ctx (get frame outer) (try/result (complete-type ctx frame args)))
+          (do
+            (set frame args (ref/nullable args))
+            (set frame next next)
+            (read-child ctx frame)))))))
+
+(fn/private read-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
+  (contract (Nullable Contract)) (outer (Nullable TypeFrame))] (result/T Type Error)
+  (match (get form value)
+    ((Group 40 (:as (:array (:as {value (Symbol "type/of")} token) (:as {value (Symbol label)} target)
+      (:as {value (Symbol name)} member) written) items))
+      (let/* [
+        (index (get ctx index))
+        (_ (if (get ctx can-project) ()
+          (raise (error ctx token "type/of requires a function, method or test scope"))))
+        (decl (try/result (symbol/lookup index (owner ctx) (variant _ Trait) label)
+          :map-error (lambda [_] (error ctx target (symbol/unknown index (owner ctx) (variant _ Trait) label)))))
+        (_ (if (and (get ctx public-interface) (get decl private))
+          (raise (error ctx target (text/format "private trait in public signature: " label))) ()))
+        (item (try/result (declaring ctx decl member name)))
+        (_ (symbol/refer index (source ctx) target (get decl source) (get decl token)))
+        (_ (refer-member ctx member item name))
+        (frame (new TypeFrame items (variant _ Member decl item label name) holes outer 3 (ref/null (array/T Type))))]
+        (read-type ctx written (variant _ None) (ref/null Contract) (ref/nullable frame))))
+    ((Group 40 (:as (:array {value (Symbol name)} child :rest) items)) :when (! (text/= name "type/of"))
+      (let/* [
+        (step (if (native-constructor ctx name) (variant TypeStep Native name) (variant _ Constructor name contract)))
+        (frame (new TypeFrame items step holes outer 1 (ref/null (array/T Type))))]
+        (read-type ctx child holes (ref/null Contract) (ref/nullable frame))))
+    ((Group 40 (:as (:array {value (Keyword "wasm/exact")} child) items))
+      (let frame (new TypeFrame items (variant _ Exact) holes outer 1 (ref/null (array/T Type)))
+        (read-type ctx child holes (ref/null Contract) (ref/nullable frame))))
+    ((Group 91 slots)
+      :when (match outer
+        ((non-null {step (Native _) :next :items}) (= (+ next 1) (array/length items)))
+        (_ false))
+      (match slots
+        ((:array _)
+          (accept-type ctx outer (make (source ctx) form "[values]" (variant _ Builtin) (array/literal Type))))
+        ((:array _ first :rest)
+          (let frame (new TypeFrame slots (variant _ Values form) holes outer 1 (ref/null (array/T Type)))
+            (read-type ctx first holes (ref/null Contract) (ref/nullable frame))))
+        (_ (trap))))
+    (_ (accept-type ctx outer (try/result (leaf-type ctx form holes contract))))))
+
+; Resolves a type expression with optional holes.
+; Expands aliases and records permitted inference slots.
+; @param contract Checks outer alias bodies at a callback boundary when supplied.
+(fn type-form [(ctx Context) (form reader/Form) (holes (option/T Holes))
+  (contract (Nullable Contract))] (result/T Type Error)
+  (read-type ctx form holes contract (ref/null TypeFrame)))
 
 ; Locates a directly declared associated type in a trait.
 (fn associated-token [(trait symbol/Definition) (name text/T)] (option/T reader/Form)
@@ -1253,10 +1347,27 @@
 (fn bounded [(type Type)] bool/T
   (! (ref/is-null (permissions type))))
 
+(struct/private ArrowTail [(args (array/T Type)) (next i32/T) (outer (Nullable ArrowTail))])
+
+; Only nested arrows can introduce further callback requirements.
+(fn/private restricted-args [(args (array/T Type)) (i i32/T) (outer (Nullable ArrowTail))] bool/T
+  (if (= i (array/length args))
+    (match outer
+      (null false)
+      ((non-null {args rest :next outer parent}) (restricted-args rest next parent)))
+    (let type (array/get args i)
+      (if (bounded type) true
+        (match type
+          ({head (Builtin) name "->" args nested}
+            (let tail (if (= (+ i 1) (array/length args)) outer
+              (ref/nullable (new ArrowTail args (+ i 1) outer)))
+              (restricted-args nested 0 tail)))
+          (_ (restricted-args args (+ i 1) outer)))))))
+
 ; Recognizes a helper parameter whose callers must supply checked callbacks.
 (fn receiver [(type Type)] bool/T
   (match type
-    ({head (Builtin) name "->" :args} (array/any args restricted-input))
+    ({head (Builtin) name "->" :args} (restricted-args args 0 (ref/null ArrowTail)))
     (_ false)))
 
 ; Identifies a direct bound or a nested input that needs a call-site check.

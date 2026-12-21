@@ -658,9 +658,9 @@
       (callback-type (signature/index ctx) ctx (with written {value (variant _ Group 40 plain)}) true
         :resolved (variant _ Some (signature/make (signature/source ctx) written "->" (variant _ Builtin) args))))))
 
-; Checks an alias where its host names are defined.
+; Checks callback contracts in parameter annotations and in the defining scope of an alias.
 (fn alias-contract [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
-  (parameter-type (signature/index ctx) ctx written))
+  (signature/parameter-type ctx written (ref/func parameter-boundary)))
 
 ; Expand the outer alias chain without allowing contracts in ordinary type arguments.
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (holes (option/T signature/Holes))
@@ -741,19 +741,12 @@
               (raise (signature/error ctx written "a helper row contract requires a checked parameter")))
             (_ (variant _ Ok type))))))))
 
-; Follow input arrows only and leave results to the ordinary annotation checker.
-(fn/private parameter-type [(index symbol/T) (ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
+; Plain arrows share the annotation walk, while their inputs can introduce callback contracts.
+(fn/private parameter-boundary [(ctx signature/Context) (written reader/Form)] (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 parts) :when (local-rows ctx written)
       (helper-contract ctx written parts))
-    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) parts)) :when (= (signature/callback-bound written) 0)
-      (let/* [
-        (count (- (array/length parts) 1))
-        (types (try/result (array/try-init count (lambda [(i i32/T)] (result/T signature/Type signature/Error)
-          (let site (array/get parts (+ i 1))
-            (if (= (+ i 1) count) (signature/annotation ctx site) (parameter-type index ctx site)))))))]
-        (variant _ Ok (signature/make (signature/source ctx) written "->" (variant _ Builtin) types))))
-    (_ :when (signature/written-bound written) (contract-type index ctx written true))
+    (_ :when (signature/written-bound written) (contract-type (signature/index ctx) ctx written true))
     (_ (checked-alias ctx written :receiver true))))
 
 ; Checks that omitting a field or argument cannot supply an unverified callback.
@@ -804,7 +797,7 @@
     (params (get sig parameters))
     ; A named receiver keeps the permissions resolved in its declaration namespace.
     ; Plain arrows keep the ordinary value-binding checks and their source locations.
-    (types (match (parameter-type index ctx written)
+    (types (match (alias-contract ctx written)
       ((Ok (:as {head (Builtin) name "->" permissions null :args} type))
         :when (or (signature/receiver type) (array/any params (lambda [param] (signature/receiver (get param type))))) args)
       (_ (return (variant _ Ok (variant _ None))))))
@@ -915,7 +908,7 @@
       ((Symbol "_") (raise (signature/error ctx name "expected a callback row name")))
       (_ (variant _ Ok (with type {token written}))))))
 
-(fn/private input-type [(index symbol/T) (ctx signature/Context) (written reader/Form)
+(fn/private input-type [(ctx signature/Context) (written reader/Form)
   (label text/T) (required bool/T) (explicit bool/T)] (result/T signature/Type signature/Error)
   (let arrow (helper-input ctx written)
     (match (row-binder arrow)
@@ -945,14 +938,14 @@
                   (_ ()))
                 (variant _ Ok (default/with-row-leaf type (with leaf {args args}))))))))
       ((Some name) :when (! (local-rows ctx written))
-        (let type (try/result (parameter-type index ctx (unbound-arrow written)))
+        (let type (try/result (alias-contract ctx (unbound-arrow written)))
           (named-input ctx written name label (and explicit required) type)))
-      (_ (parameter-type index ctx written)))))
+      (_ (alias-contract ctx written)))))
 
 ; Validates a written parameter.
 ; Resolves its annotation and rejects duplicate names except for discards.
-(fn parameter [(index symbol/T) (ctx signature/Context) (seen (set/T text/T)) (form reader/Form)
-  (explicit bool/T :default false)] (result/T declaration/Parameter signature/Error)
+(fn/private parameter [(ctx signature/Context) (seen (set/T text/T)) (form reader/Form)
+  (explicit bool/T)] (result/T declaration/Parameter signature/Error)
   (match (get form value)
     ((Group 40 (:array (:as {value (Group _ _)} token) written)) :when (pattern/binding-form token)
       (destructure ctx seen token (try/result (signature/annotation ctx written))))
@@ -960,7 +953,7 @@
       (if (and (! (text/= name "_")) (! (set/insert seen name)))
         (raise (signature/error ctx token (text/format "duplicate binding '" name "'")))
         (let/* [
-          (type (try/result (input-type index ctx written name (= (array/length parts) 2) explicit)))
+          (type (try/result (input-type ctx written name (= (array/length parts) 2) explicit)))
           (mode (try/result (default/presence ctx (signature/source ctx) name type parts 2 false)))
           (_ (try/result (callback-presence ctx token type mode)))]
           (variant _ Ok (new declaration/Parameter token type mode (variant _ None))))))
@@ -1161,7 +1154,7 @@
             ((Group 40 (:array _ _ _ _ {value (Keyword "effects")} _ :rest)) true)
             (_ false)))
           (inputs (try/result (array/try-init (- (array/length params) 1)
-            (lambda [i] (parameter index ctx seen (array/get params (+ i 1)) explicit)))))
+            (lambda [i] (parameter ctx seen (array/get params (+ i 1)) explicit)))))
           (_ (try/result (array/try-fold inputs false
             (lambda [(trailing bool/T) (param declaration/Parameter)] (result/T bool/T signature/Error)
               (match (get param presence)

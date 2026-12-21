@@ -119,6 +119,56 @@
             (and (signature/same a b) (! (signature/same-types outer other)))))))
     (_ false)))
 
+(fn/private repeat [(s text/T) (count i32/T)] text/T
+  (text/join (array/repeat s count) ""))
+
+(test "deep annotations preserve native result order and reject an invalid inner slot first"
+  (let/* [
+    (depth 8192)
+    (prefix (repeat "(FnRef i32/T [" depth))
+    (suffix (repeat " bool/T])" depth))
+    (written (text/format prefix "i64/T" suffix))
+    (head (text/format "(fn f [] " prefix))]
+    (and
+      (match (check (text/format "(fn f [] " written " (trap))"))
+        ((Ok {result type}) (text/= (signature/render-type type) written))
+        (_ false))
+      (match (check (text/format head "Missing" suffix " (trap))"))
+        ((Err {token {start offset} message "unknown type 'Missing'"}) (= offset (text/code-unit-length head)))
+        (_ false))
+      (match (check (text/format head "(FnRef [i32/T])" suffix " (trap))"))
+        ((Err {message "write a single native result without brackets"}) true)
+        (_ false)))))
+
+(test "deep annotations follow the bound on the innermost arrow input and resume sibling results"
+  (let/* [
+    (depth 8192)
+    (head (text/format "(fn f [(x " (repeat "(-> " depth)))
+    (tail (text/format (repeat " bool/T)" depth) ")] unit/T ())"))
+    (recognizes (lambda [(leaf text/T) (restricted bool/T)]
+      (match (check (text/format head leaf tail))
+        ((Ok {parameters (:array {type input})})
+          (if restricted (signature/receiver input) (! (signature/receiver input))))
+        (_ false))))]
+    (and
+      (recognizes "(-> i32/T)" false)
+      (recognizes "(-> i32/T :effects [])" true)
+      (recognizes "(-> (-> i32/T :effects []) i32/T)" true))))
+
+(test "deep annotations resolve nested associated types before constructing the outer array"
+  (let/* [
+    (depth 4096)
+    (head (text/format "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
+      "(fn f [] (array/T " (repeat "(type/of Read Item " depth)))
+    (tail (text/format (repeat ")" depth) ") (trap))"))]
+    (and
+      (match (check (text/format head "i32/T" tail))
+        ((Ok {result type}) (text/= (signature/render-type type) "(array/T i32/T)"))
+        (_ false))
+      (match (check (text/format head "bool/T" tail))
+        ((Err {message "'Item' requires bool/T to implement Read"}) true)
+        (_ false)))))
+
 (fn/private nest-result [(arg signature/Type) (output signature/Type) (depth i32/T)] signature/Type
   (if (= depth 0) output
     (let next (signature/make (get arg source) (get arg token) "FnRef" (variant _ Builtin)

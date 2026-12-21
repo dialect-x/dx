@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check deeply nested type annotations without exhausting the host stack.
-Keep source positions and callback bounds intact and diagnose invalid inner types at their written locations.
+Check consecutive standard options around callback contracts without consuming the host stack.
+Keep callback permissions and the source locations of the innermost types intact.
 
 ## Bootstrap details
 
-[Wasm layout](compiler/layout.dx) lookups distinguish nested types by their depth and last compound argument.
-A matching key still requires a full type comparison.
+The [annotation reader](compiler/signature.dx) checks nested constructors, callback inputs and associated type receivers with explicit frames.
+A [resident session](compiler/revision.test.dx) can inspect, build and repair a parameter with 8,192 nested array types.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

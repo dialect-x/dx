@@ -17,6 +17,9 @@ Resolve the alias body in the defining scope and display its expansion in the fu
 Use `(ref/func function/alias-contract)` only where the caller can enforce a callback bound.
 The alias cache separates checked and ordinary contexts by the presence of that resolver.
 Resolve the same alias as a checked parameter and then inside an ordinary type argument to test both cache entries.
+Exercise deeply nested syntax with `./dx test --filter 'deep annotations' compiler/signature.test.dx compiler/revision.test.dx`.
+Compare a successful edit, an invalid leaf and a repair in the same session.
+Preserve the distinction between callback inputs and ordinary results in the [annotation reader](../../../../../compiler/signature.dx).
 Compare declaration identity separately from rendered text.
 For a type mismatch, use `signature/render-in` with the caller’s namespace on both sides.
 Render the resolved definition through `symbol/display-name` so a local alias named `std` survives and a shadowed standard prefix stays qualified.

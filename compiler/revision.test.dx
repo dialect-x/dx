@@ -614,6 +614,35 @@
     ((Ok prepared) prepared)
     (_ (trap))))
 
+(test "deep annotations can be checked, queried, compiled and repaired in one session"
+  (let/* [
+    (history (pipeline/history))
+    (depth 8192)
+    (left (text/join (array/repeat "(array/T " depth) ""))
+    (right (text/join (array/repeat ")" depth) ""))
+    (head (text/format "(fn use [(x " left))
+    (prepare (lambda [(leaf text/T)]
+      (let code (text/format head leaf right ")] unit/T ())")
+        (match (source/single (source/create "app.dx" code))
+          ((Ok input) (match (pipeline/prepare-edit history input "check" "")
+            ((Ok pass) pass)
+            (_ (trap))))
+          (_ (trap))))))
+    (valid (lambda [(leaf text/T)]
+      (let pass (prepare leaf)
+        (and
+          (result/is-ok (pipeline/check pass))
+          (match (pipeline/query-offset pass 4 false)
+            ((Ok type) (text/= type (text/format "(-> " left leaf right " unit/T)")))
+            (_ false))
+          (result/is-ok (build/prepared pass true))))))]
+    (and
+      (valid "i32/T")
+      (match (pipeline/check (prepare "Wrong"))
+        ((Err message) (text/= message (text/format "app.dx:1:" (+ (text/code-unit-length head) 1) ": unknown type 'Wrong'")))
+        (_ false))
+      (valid "i64/T"))))
+
 (test "resident module builds keep one independent baseline through failed edits without recording cursors"
   (let/* [
     (history (pipeline/history))
