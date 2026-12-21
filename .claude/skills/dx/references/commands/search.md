@@ -201,7 +201,7 @@ Send one nonempty literal per line, preserving spaces and leading dashes.
 Read one JSON reply per term through LF.
 `{"ok":true,"matches":[...]}` contains the usual output rows as strings, or an empty array for no matches.
 With `-l` the strings are paths.
-An empty term or a read error returns `{"ok":false,"diagnostic":"..."}` without partial matches.
+An empty term, a read error or a reply that exceeds the output buffer limit returns `{"ok":false,"diagnostic":"..."}` without partial matches.
 The next query can continue.
 Close stdin to exit.
 
@@ -209,4 +209,5 @@ The named directory grants must exist at launch and stay open for the session.
 The command looks up the paths after `--` again on each request, so edits, replacements and newly created files are visible.
 For example, `--stdio . -- src` also sees a replacement of `src` itself.
 Avoid symlinks and keep selected paths within their grant.
+A session retains enough memory for its largest buffered reply until it exits.
 Use a single search to read from stdin, stream very large results or search a file without granting its directory.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of large replies in [search sessions](.claude/skills/dx/references/commands.md).
-Check exact output and memory use when dense matches alternate with small replies and traversal errors.
+Let the dX [selector](docs/spec/selector.md) decide when a repeated query needs a parsed document.
+Check generated views, syntax errors and live edits at the session cache limits.
 
 ## Bootstrap details
 
-[Interactive previews](.claude/skills/dx/references/commands/previews.md) show the UTF-16 start offsets of indexed lines within the shared display limit.
-[Line indexes](.claude/skills/dx/references/standard-library/source.md#source-positions) expose the line count and a checked start offset in constant time.
+[Search sessions](.claude/skills/dx/references/commands/search.md#search-sessions) buffer escaped UTF-8 rows in reusable linear memory.
+The [matcher](tools/search.dx) validates output a page at a time after every file succeeds.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

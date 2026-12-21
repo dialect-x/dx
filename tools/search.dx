@@ -318,11 +318,18 @@
                 (if (= n 0) (variant _ Ok at) (input-end fd (+ at n)))))))))))
 
 ; Reject binary input even when a matching line precedes the first NUL.
+; An unsigned lane minimum is zero exactly when one of its four bytes is zero.
 (fn/private binary [(at i32/T) (end i32/T)] bool/T
-  (if (>= (- end at) 16)
-    (or (v128/any-true (i8x16/= (memory/load-v128 cli/scratch at) (i8x16/splat 0)))
-      (binary (+ at 16) end))
-    (and (< at end) (or (= 0 (memory/load-byte cli/scratch at)) (binary (+ at 1) end)))))
+  (if (>= (- end at) 64)
+    (let/* [
+      (left (i8x16/min-unsigned (memory/load-v128 cli/scratch at) (memory/load-v128 cli/scratch (+ at 16))))
+      (right (i8x16/min-unsigned (memory/load-v128 cli/scratch (+ at 32)) (memory/load-v128 cli/scratch (+ at 48))))]
+      (or (v128/any-true (i8x16/= (i8x16/min-unsigned left right) (i8x16/splat 0)))
+        (binary (+ at 64) end)))
+    (if (>= (- end at) 16)
+      (or (v128/any-true (i8x16/= (memory/load-v128 cli/scratch at) (i8x16/splat 0)))
+        (binary (+ at 16) end))
+      (and (< at end) (or (= 0 (memory/load-byte cli/scratch at)) (binary (+ at 1) end))))))
 
 (fn/private bytes [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok data) data) ((Err _) (trap))))
@@ -349,14 +356,16 @@
     (boundary (+ at 1) limit) at))
 
 ; Validate one page at a time and replace malformed UTF-8 only when needed.
+(fn/private page-bytes [(start i32/T) (end i32/T)] byte-array/T
+  (let data (load start (byte-array/repeat 0 (- end start)) 0)
+    (match (utf8/scalar-count data)
+      ((Ok _) data)
+      ((Err _) (bytes (utf8/decode-lossy data))))))
+
 (fn/private write-rows [(out cli/Writer) (start i32/T) (end i32/T)] unit/T
-  (let/* [
-    (stop (if (> (- end start) 65536) (boundary (+ start 65533) (+ start 65536)) end))
-    (data (load start (byte-array/repeat 0 (- stop start)) 0))]
+  (let stop (if (> (- end start) 65536) (boundary (+ start 65533) (+ start 65536)) end)
     (do
-      (match (utf8/scalar-count data)
-        ((Ok _) (write out data))
-        ((Err _) (write out (bytes (utf8/decode-lossy data)))))
+      (write out (page-bytes start stop))
       (if (= stop end) () (write-rows out stop end)))))
 
 ; A batch already includes the final newline immediately after the range given to the host.
@@ -451,33 +460,121 @@
 
 ; A root keeps its original relative path for file labels and its own directory grant.
 (struct/private Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
-(struct/private Query [(pattern Pattern) (list bool/T) (fold bool/T) (rows text/Builder)])
+(struct/private Query [(pattern Pattern) (list bool/T) (fold bool/T)
+  (escapes (array/T byte-array/T)) (mut size i32/T) (mut width i32/T)])
 
 (fn/private label [(root Root) (path text/T)] text/T
   (if (text/= (get root base) ".") path (path/join (get root base) path)))
 
-; Delay publication until all files succeed so an error has no partial matches.
-(fn/private collector [(query Query) (path text/T)] Hit
-  (lambda [line start end]
+; Holds one unpublished reply independently of the file and directory buffers.
+(memory pending 0)
+
+(fn/private room [(at i32/T) (length i32/T)] bool/T
+  (let/* [
+    (end (+ at length))
+    (more (- (+ 1 (i32/>>> (- end 1) 16)) (memory/size pending)))]
+    (and (>= length 0) (> end 0) (or (<= more 0) (!= (memory/grow pending more) -1)))))
+
+(fn/private escape-byte [(b i32/T)] bool/T
+  (or (< b 32) (= b 34) (= b 92)))
+
+; Retain the JSON writer's spelling of escapes and omit its two quotes when copying.
+(fn/private escape-table [] (array/T byte-array/T)
+  (let table (array/repeat (byte-array/repeat 0 0) 93)
+    (do
+      (iter/for-each (iter/range 0 93) (lambda [n]
+        (if (escape-byte n)
+          (array/set table n (bytes (json/quote (ref/cast text/T (units/repeat n 1))))) ())))
+      table)))
+
+; Finds the next control, double quote or backslash in a byte range of `cli/scratch`.
+; Returns the exclusive end if no byte needs JSON escaping.
+(fn next-escape [(at i32/T) (end i32/T)] i32/T
+  (if (< (- end at) 16)
+    (if (= at end) end
+      (if (escape-byte (memory/load-byte cli/scratch at)) at (next-escape (+ at 1) end)))
     (let/* [
-      (rows (get query rows))
-      (content (if (get query list) path
-        (text/format path ":" line ":" (utf8/decode-lossy (load start (byte-array/repeat 0 (- end start)) 0)))))]
+      (v (memory/load-v128 cli/scratch at))
+      (control (i8x16/less-unsigned v (i8x16/splat 32)))
+      (escapes (v128/or (i8x16/= v (i8x16/splat 34)) (i8x16/= v (i8x16/splat 92))))
+      (mask (i8x16/bitmask (v128/or control escapes)))]
+      (if (= mask 0) (next-escape (+ at 16) end) (+ at (i32/count-trailing-zeros mask))))))
+
+(fn/private put [(data byte-array/T) (at i32/T) (i i32/T) (end i32/T)] i32/T
+  (if (= i end) at
+    (do (memory/store-byte pending at (byte-array/get data i))
+      (put data (+ at 1) (+ i 1) end))))
+
+; Escapes are all ASCII so malformed sequences can be repaired when publishing the complete reply.
+(fn/private quoted-line [(table (array/T byte-array/T)) (at i32/T) (start i32/T) (end i32/T)] i32/T
+  (let/* [
+    (stop (next-escape start end))
+    (size (- stop start))
+    (next (+ at size))]
+    (if (! (room at (+ size 6))) -1
       (do
-        (if (= (text/builder-length rows) 0) () (text/append rows ","))
-        (text/append rows (json/quote content))))))
+        (memory/copy pending cli/scratch at start size)
+        (if (= stop end)
+          (do (memory/store-byte pending next 34) (+ next 1))
+          (let escape (array/get table (memory/load-byte cli/scratch stop))
+            (quoted-line table (put escape next 1 (- (byte-array/length escape) 1)) (+ stop 1) end)))))))
+
+; Each later match in the file can reuse the first row's escaped path.
+; Allow one comma, the quoted path, two colons and ten decimal digits.
+(fn/private row-start [(query Query) (root Root) (path text/T) (first i32/T) (at i32/T)] i32/T
+  (let/* [
+    (begin (if (= at 0) 0 (+ at 1)))
+    (next (if (= at first)
+      (let/* [
+        (file (bytes (json/quote (label root path))))
+        (length (byte-array/length file))]
+        (if (! (room at (+ length 13))) -1
+          (do (set query width length) (put file begin 0 length))))
+      (let length (get query width)
+        (if (! (room at (+ length 13))) -1
+          (do
+            (memory/copy pending pending begin (if (= first 0) 0 (+ first 1)) length)
+            (+ begin length))))))]
+    (do (if (or (= at 0) (< next 0)) () (memory/store-byte pending at 44))
+      next)))
+
+; The file starts beyond the initial scratch page, leaving room for a decimal line number.
+(fn/private row-end [(query Query) (next i32/T) (line i32/T) (start i32/T) (end i32/T)] i32/T
+  (if (or (< next 0) (get query list)) next
+    (let n (- (write-number 16 line) 16)
+      (do
+        (memory/store-byte pending (- next 1) 58)
+        (memory/copy pending cli/scratch next 16 n)
+        (memory/store-byte pending (+ next n) 58)
+        (quoted-line (get query escapes) (+ (+ next n) 1) start end)))))
+
+(fn/private collector [(query Query) (root Root) (path text/T)] Hit
+  (let first (get query size)
+    (lambda [line start end]
+      (let at (get query size)
+        (if (< at 0) ()
+          (set query size (row-end query (row-start query root path first at) line start end)))))))
+
+; Copy a page at a time after traversal succeeds and replay up to three bytes at each cut.
+(fn/private publish [(at i32/T) (end i32/T)] unit/T
+  (if (= at end) ()
+    (let/* [
+      (left (- end at))
+      (_ (memory/copy cli/scratch pending 0 at (if (> left 65536) 65536 left)))
+      (n (if (> left 65536) (boundary 65533 65536) left))]
+      (do
+        (cli/write-bytes (page-bytes 0 n))
+        (publish (+ at n) end)))))
 
 (fn/private collect-file [(query Query) (root Root) (path text/T)] (result/T unit/T text/T)
-  (let/* [
-    (p (get query pattern))
-    (name (label root path))]
+  (let p (get query pattern)
     (match (read-path (get root fd) path (get p start))
       ; A regular .claude file leaves no implicit skills directory.
       ((Err (Io 54)) :when (and (get root optional) (text/= path (get root path))) (variant _ Ok ()))
-      ((Err cause) (variant _ Err (read-error cause name)))
+      ((Err cause) (variant _ Err (read-error cause (label root path))))
       ((Ok end)
-        (let _ (scan-input p (get query list) (get query fold) name end :capture (collector query name))
-          (variant _ Ok ()))))))
+        (let _ (scan-input p (get query list) (get query fold) path end :capture (collector query root path))
+          (if (< (get query size) 0) (variant _ Err "Search output too large") (variant _ Ok ())))))))
 
 (fn/private collect-root [(query Query) (root Root)] (result/T unit/T text/T)
   (let/* [
@@ -505,7 +602,7 @@
     ((Ok _)
       (do
         (cli/print "{\"ok\":true,\"matches\":[")
-        (cli/print (text/of-builder (get query rows)))
+        (publish 0 (get query size))
         (cli/print "]}\n")))))
 
 (fn/private invalid-path [(path text/T)] bool/T
@@ -531,13 +628,14 @@
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))
     (list (text/contains flags "l"))
+    (escapes (escape-table))
     (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
     (iter/for-each requests (lambda [request]
       (match request
         ((Err code) (do (cli/eprintln (text/format "stdin error " code)) (cli/exit 2)))
         ((Ok "") (diagnostic "Expected a nonempty search term"))
         ((Ok term)
-          (answer (new Query (command-pattern start fold term) list fold (text/builder)) roots)))))))
+          (answer (new Query (command-pattern start fold term) list fold escapes 0 0) roots)))))))
 
 (fn/private search [(flags text/T) (term text/T) (label text/T) (roots (array/T text/T))] unit/T
   (let/* [

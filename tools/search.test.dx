@@ -2,6 +2,8 @@
 (import std/array)
 (import std/cli)
 (import std/iter)
+(import std/json)
+(import std/text)
 
 ; The scalar scan counts a CR immediately and skips the next byte only if it is LF.
 (fn/private check [(pattern search/Pattern) (code i32/T) (at i32/T) (left i32/T)
@@ -53,3 +55,23 @@
           (memory/fill cli/scratch 2 120 32)
           (iter/all (iter/range 0 6561) (lambda [code]
             (check pattern code (+ 2 offset) 8 1 2 false)))))))))
+
+(test "JSON search rows escape exactly the bytes quoted by the standard writer in every lane"
+  (let/* [
+    (start 65499)
+    (end 65536)]
+    (do
+      (memory/fill cli/scratch start 97 (- end start))
+      (and
+        (= (search/next-escape end end) end)
+        (iter/all (iter/range 0 256) (lambda [b]
+          (let/* [
+            (one (ref/cast text/T (u16-array/repeat b 1)))
+            (escaped (> (text/code-unit-length (json/quote one)) 3))]
+            (iter/all (iter/range start end) (lambda [at]
+              (let/* [
+                (_ (memory/store-byte cli/scratch at b))
+                (found (search/next-escape start end))
+                (before (search/next-escape start at))
+                (_ (memory/store-byte cli/scratch at 97))]
+                (and (= found (if escaped at end)) (= before at))))))))))))

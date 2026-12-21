@@ -139,6 +139,31 @@ try {
   check(['--stdio', 'tree', '--', '../x.txt'], 0,
     JSON.stringify({ok: false, diagnostic: 'Cannot read tree/../x.txt'}) + '\n', 'aaaab')
   await checkSession()
+
+  // A NUL in any lane rejects the entire file even after a complete matching line.
+  mkdirSync(join(cwd, 'lanes'))
+  for (let i = 0; i < 64; i++) {
+    const bytes = Buffer.alloc(128, 97)
+    bytes[5] = 10
+    bytes[64 + i] = 0
+    writeFileSync(join(cwd, 'lanes', String(i)), bytes, {flag: 'wx'})
+  }
+  writeFileSync(join(cwd, 'lanes', 'text'), 'aaaaa\n' + 'b'.repeat(122), {flag: 'wx'})
+  check(['-l', '--stdio', 'lanes'], 0, reply(['lanes/text']), 'aaaaa')
+
+  // Escape a repeated path once and replace malformed UTF-8 beside a JSON escape.
+  const quoted = 'a"\\\t🙂'
+  const controls = Array.from({length: 31}, (_, i) => i + 1).filter(c => c !== 10 && c !== 13)
+  const malformed = Buffer.from([0xf0, 0x90, 0x80, 0x22, 0xed, 0xa0, 0x80, 0x5c, ...controls])
+  const lead = 'hit' + 'x'.repeat(65536 - Buffer.byteLength(JSON.stringify(quoted)) - 7)
+  const mixed = Buffer.concat([Buffer.from(lead), malformed, Buffer.from('\r\nhit🙂\nlast hit')])
+  writeFileSync(join(cwd, quoted), mixed, {flag: 'wx'})
+  const quotedRows = mixed.toString().split(/\r?\n/).map((line, i) => `${quoted}:${i + 1}:${line}`)
+  check(['--stdio', '.', '--', 'x.txt', quoted, quoted], 0,
+    reply([...quotedRows, ...quotedRows]) + reply([]) + reply(['x.txt:1:aaaab']), 'hit\nnone\naaaab')
+  check(['-i', '-l', '--stdio', '.', '--', quoted], 0, reply([quoted]), 'HIT')
+  check(['--stdio', '.', '--', quoted, 'absent'], 0,
+    JSON.stringify({ok: false, diagnostic: 'Cannot read absent'}) + '\n', 'hit')
   check(['no results'], 1, '')
   check(['missing', 'absent'], 2, '')
   check([''], 2, '', undefined, /Usage: dx search/)
