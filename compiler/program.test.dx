@@ -4226,6 +4226,32 @@
       ((Err {message "expanding generic layout for 'Grow'"}) true)
       (_ false))))
 
+(test "generic field flow keeps deep enum payloads in source order"
+  (let/* [
+    (run (lambda [(left text/T) (right text/T)]
+      (check (text/format
+        "(struct (P X Y) [(first X) (second Y)])\n"
+        "(enum (Node A) (End) (Branch (P " (text/join (array/repeat "(P " 8192) "") "\n"
+        "    " left (text/join (array/repeat " bool/T)" 8192) "") "\n"
+        "    " right ")))") "")))
+    (direct "(Node A)")
+    (wrapped "(Node (array/T A))")]
+    (and
+      (result/is-ok (run direct direct))
+      (match (run wrapped wrapped)
+        ((Err problem) (text/= (signature/format-error problem) "app.dx:3:6: expanding generic layout for 'Node'"))
+        (_ false))
+      (match (run direct wrapped)
+        ((Err problem) (text/= (signature/format-error problem) "app.dx:4:6: expanding generic layout for 'Node'"))
+        (_ false)))))
+
+(test "generic field flow follows builtin arguments through deeply composed aliases"
+  (and
+    (result/is-ok (check (callback-program "(struct (Box A) [(item (L14 A))])") ""))
+    (match (check (callback-program "(struct (Box A) [(item (Box (L14 A)))])") "")
+      ((Err {message "expanding generic layout for 'Box'"}) true)
+      (_ false))))
+
 (test "aliases preserve parameter flow across records and enums"
   (let run (lambda [(target text/T)]
     (check (text/format "(type/alias (Wrap T) " target ") "

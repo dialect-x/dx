@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check generic field dependencies without growing the Wasm call stack for each nested type.
-Keep valid declarations and expanding field cycles distinguishable at the same source locations.
+Generate nominal type identity markers for deeply nested public signatures without recursive stack growth.
+Preserve the exact marker bytes and module interface for existing types.
 
 ## Bootstrap details
 
-The [evaluation preview](compiler/preview.dx) validates hidden branches on an explicit work list.
-Visible accessors keep their original order and recursive references keep their enclosing shape.
+The [generic field checker](compiler/growth.dx) follows parameter flow with an explicit stack.
+It retains declaration order when several fields expose an expanding cycle.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

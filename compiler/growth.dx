@@ -22,34 +22,48 @@
 (fn create [] T
   (new T (digraph/create) (vector/create)))
 
+; Keep the target path for each sibling while descending through nested field types.
+(struct/private Pending [(type signature/Type) (depth i32/T) (targets (list/T Target)) (rest (Nullable Pending))])
+
+; Push arguments from right to left to preserve declaration order for diagnostics.
+; Generic parameter names follow the constructor name at index zero.
+(fn/private children [(type signature/Type) (count i32/T) (depth i32/T)
+  (targets (list/T Target)) (rest (Nullable Pending))] (Nullable Pending)
+  (if (= count 0) rest
+    (let/* [
+      (path (match (get type head)
+        ((Named {owner module form {value (Group 40 (:array _ {value (Group 40 params)} :rest))}})
+          (let slot (pair/make module (get (array/get params count) start))
+            (list/prepend (new Target slot depth type) targets)))
+        ((Named _) (return rest))
+        (_ targets)))
+      (index (- count 1))
+      (child (new Pending (array/get (get type args) index) depth path rest))]
+      (children type index depth targets (ref/nullable child)))))
+
 ; A variable can flow into several parameters in a nested application.
 ; Only the innermost direct argument passes it through unchanged.
-(fn/private visit [(state T) (owner text/T) (input signature/Type) (depth i32/T) (targets (list/T Target))] unit/T
+(fn/private visit [(state T) (owner text/T) (input signature/Type) (depth i32/T)
+  (targets (list/T Target)) (rest (Nullable Pending))] unit/T
   (let/* [
     (type (signature/underlying input))
-    (args (get type args))]
-    (match (get type head)
+    (next (match (get type head)
       ((Variable binder _)
         (let from (pair/make owner (get binder start))
-          (list/for-each targets (lambda [target]
-            (do (digraph/connect (get state graph) from (get target slot))
-              (if (> depth (get target depth))
-                (vector/push (get state wrapped) (new Edge from target)) ()))))))
-      ((Named item)
-        (match (get (get item form) value)
-          ((Group 40 (:array _ {value (Group 40 params)} :rest))
-            (iter/for-each (iter/range 0 (array/length args)) (lambda [i]
-              (let/* [
-                (param (array/get params (+ i 1)))
-                (slot (pair/make (get item owner) (get param start)))
-                (target (new Target slot (+ depth 1) type))]
-                (visit state owner (array/get args i) (+ depth 1) (list/prepend target targets))))))
-          (_ ())))
-      (_ (array/for-each args (lambda [arg] (visit state owner arg (+ depth 1) targets)))))))
+          (do
+            (list/for-each targets (lambda [target]
+              (do (digraph/connect (get state graph) from (get target slot))
+                (if (> depth (get target depth))
+                  (vector/push (get state wrapped) (new Edge from target)) ()))))
+            rest)))
+      (_ (children type (array/length (get type args)) (+ depth 1) targets rest))))]
+    (match next
+      ((non-null child) (visit state owner (get child type) (get child depth) (get child targets) (get child rest)))
+      (_ ()))))
 
 ; Records a resolved member type after transparent aliases have been expanded.
 (fn observe [(state T) (owner text/T) (type signature/Type)] unit/T
-  (visit state owner type 0 (list/empty)))
+  (visit state owner type 0 (list/empty) (ref/null Pending)))
 
 ; Rejects cycles that wrap a parameter on each trip through the declarations.
 ; Permutations and cycles that replace a parameter with a constant stay finite.
