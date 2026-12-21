@@ -64,6 +64,10 @@ Substitution can turn two distinct inputs into copies of the same callback.
 Deduplicate again after wrapping calls as dependencies because a new call and a prior dependency can then coincide.
 Check that a recursive getter combining a projection and a relay reaches a fixed point.
 Run `node verify/effect.mjs --model enumParameters --mutate` to exercise exact comparison within a shared bucket.
+For a [bound retry](../../../../../verify/bounds.md#recursive-case-retries), discard tentative visits before refining the failing path.
+Check repeated and distinct arguments at several functions beside a recursive traversal.
+Keep the shortest diagnostic when only one match calls the host.
+Run `node verify/effect.mjs --model caseRetries --mutate` to check the retry against actual calls.
 Run `node verify/effect.mjs --model duplicateTargets --mutate` to check membership in both directions.
 For a collision test, pass the host import directly so an eager check of a lambda body cannot mask an incorrect cache hit.
 Run `node verify/effect.mjs --model captureCollisions --mutate` and `node bench/effect.mjs --ignored` after changing this lookup.

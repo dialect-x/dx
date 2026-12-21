@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Bound the cost of checking recursive functions with explicit effects when they process nested data.
-Keep callback targets and diagnostics precise, including cases where a coarse check has to retry.
+Track callbacks returned early from an argument to a record constructor in a local initializer.
+Check both the early value and the final result when the caller invokes the callback.
 
 ## Bootstrap details
+
+[Written effect bounds](docs/spec/effect-inference.md#recursive-calls-and-known-cases) can check recursive calls over many enum cases together.
+The checker retains callback targets and retries with precise cases on paths that need them.
 
 [Build-time expressions](docs/spec/compile.md) evaluate closed scalar computations in isolated Wasm instances.
 The [dependency check](compiler/staging.dx) follows callback sources even in unused expressions.

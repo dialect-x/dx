@@ -26,6 +26,17 @@ The guard may call the host independently of whether the helper invokes the call
 The model tries three inputs to cover a successful guard, its fallback and a separate case.
 It records an input that reaches the host for replay with a faulty checker.
 
+## Recursive case retries
+
+Run `node verify/effect.mjs --model caseRetries --mutate` for 144 [pairs of recursive calls](case-retry.dx).
+Each call unwraps zero, one or two constructors before returning a local value, reading from the host or invoking one of two callbacks.
+The verifier compares each unbounded module's result and host reads with the independent prediction.
+It then checks the explicit empty bound and accepts either shortest diagnostic when the paths tie.
+
+The [generator tests](case-retry.test.dx) count 36 accepted cases, 108 rejected cases and 12 ties.
+The mutation keeps visits from a failed proof.
+The retry then skips the root even though the emitted module calls the host.
+
 ## Derived methods and defaults
 
 Run `node verify/effect.mjs --model derived --model defaults --mutate` for the 148 [derived implementation checks](bound.dx).

@@ -1,0 +1,38 @@
+(import case-retry)
+(import std/array)
+(import std/bool)
+(import std/equal)
+(import std/set)
+(import std/text)
+
+(test "recursive case pairs are distinct and account for both host reads"
+  (let/* [
+    (cases (case-retry/case-retries))
+    (seen ((set/create text/T)))
+    (count (lambda [(n i32/T)]
+      (array/length (array/filter cases (lambda [item] (= (get item calls) n))))))]
+    (and
+      (= (array/length cases) 144)
+      (= (count 0) 36)
+      (= (count 1) 72)
+      (= (count 2) 36)
+      (array/all cases (lambda [item]
+        (and
+          (set/insert seen (get item text))
+          (bool/= (get item expected) (> (get item calls) 0))
+          (= (get item result) (match (get item calls) (0 2) (1 8) (_ 14)))))))))
+
+(test "only tied shortest routes include both diagnostics"
+  (let/* [
+    (cases (case-retry/case-retries))
+    (both (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2))))
+    (messages (lambda [(at i32/T)] (get (array/get cases at) diagnostics)))
+    (left "cannot verify :effects []: root -> first -> read -> env.read")
+    (right "cannot verify :effects []: root -> second -> read -> env.read")]
+    (and
+      (= (array/length both) 12)
+      (equal/same (messages 5) (array/literal text/T left right))
+      (equal/same (messages 21) (array/literal text/T right))
+      (equal/same (messages 53) (array/literal text/T left))
+      (equal/same (messages 15) (messages 5))
+      (equal/same (messages 10) (array/literal text/T)))))

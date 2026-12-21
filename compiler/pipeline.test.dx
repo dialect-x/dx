@@ -1247,6 +1247,80 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> read -> env.read"))
         (_ false)))))
 
+(test "recursive bounds retry exact nested tags before sharing another root's visits"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Chain (More Chain) (Safe) (Bad)) "
+      "(fn visit [(x Chain)] i32/T (match x ((More rest) (visit rest)) ((Safe) 42) ((Bad) (read)))) "
+      "(fn good [] i32/T :effects [] (visit (variant _ More (variant _ More (variant _ Safe))))) "))
+    (denied (lambda [extra path]
+      (match (pipeline/check (editor (text/format source extra)))
+        ((Err error) (text/contains error (text/format "cannot verify :effects []: wrong -> " path)))
+        (_ false))))]
+    (and
+      (result/is-ok (pipeline/check (editor source)))
+      (denied "(fn wrong [(x Chain)] i32/T :effects [] (visit x))" "visit -> read -> env.read")
+      (denied "(fn wrong [] i32/T :effects [] (visit (variant _ More (variant _ More (variant _ Bad)))))"
+        "visit -> visit -> visit -> read -> env.read"))))
+
+(test "a recursive call can distinguish an initialized local cursor from a closure that reads a host import"
+  (let program (lambda [body]
+    (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Cursor [(mut n i32/T)]) (struct Iter [(pull (-> i32/T))]) "
+      "(fn make [(n i32/T)] Iter (let c (new Cursor n) (new Iter (lambda [] " body ")))) "
+      "(enum Phase (Start) (End)) "
+      "(fn visit [(x Phase)] i32/T "
+      "  (match x ((Start) (visit (variant _ End))) ((End) (apply (get (make 42) pull))))) "
+      "(fn run [] i32/T :effects [] (visit (variant _ Start)))")))
+    (and
+      (result/is-ok (pipeline/check (program "(get c n)")))
+      (match (pipeline/check (program "(read)"))
+        ((Err error) (text/contains error "cannot verify :effects []: run -> visit -> visit -> read -> env.read"))
+        (_ false)))))
+
+(test "a local cursor in the final constructor keeps callbacks returned by earlier exits"
+  (let build (lambda [(early text/T) (late text/T)]
+    (pipeline/check (editor (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(struct Cursor [(mut n i32/T)]) (struct Iter [(pull (-> i32/T))]) "
+      "(fn make [(flag bool/T)] Iter (do (if flag (return (new Iter " early ")) ()) "
+      "  (let c (new Cursor 42) (new Iter (lambda [] " late "))))) "
+      "(enum Phase (Start) (End)) "
+      "(fn visit [(x Phase) (flag bool/T)] i32/T "
+      "  (match x ((Start) (visit (variant _ End) flag)) ((End) (apply (get (make flag) pull))))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] (visit (variant _ Start) flag))"))))
+    (let denied (lambda [early late]
+      (match (build early late)
+        ((Err message) (text/contains message "cannot verify :effects []: run -> visit -> visit -> read -> env.read"))
+        (_ false)))
+      (and
+        (result/is-ok (build "(lambda [] 3)" "(get c n)"))
+        (denied "read" "(get c n)")
+        (denied "(lambda [] 3)" "(read)")))))
+
+(test "multiple exact cases coexist with recursive shifts of nested tags"
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) "
+      "(enum Tag (A) (B) (C) (D)) (enum Wrap (Box Tag)) "
+      "(fn left [(x Tag)] i32/T (match x ((:or (A) (B)) 1) (_ (read)))) "
+      "(fn right [(x Tag)] i32/T (match x ((:or (C) (D)) 2) (_ (read)))) "
+      "(fn shift [(n i32/T) (a Wrap) (b Wrap) (c Wrap) (d Wrap)] i32/T "
+      "  (match n (0 (shift n (variant _ Box (variant _ A)) a b c)) "
+      "    (1 (shift n (variant _ Box (variant _ B)) a b c)) "
+      "    (2 (shift n (variant _ Box (variant _ C)) a b c)) (_ 0))) "
+      "(fn run [(n i32/T)] i32/T :effects [] (let x (variant Wrap Box (variant _ A)) "
+      "  (do (left (variant _ A)) (left (variant _ A)) (left (variant _ B)) (shift n x x x x) "
+      "    (right (variant _ C)) (right (variant _ "))
+    (check (lambda [tag] (pipeline/check (editor (text/format source tag ")))))")))))]
+    (and
+      (result/is-ok (check "D"))
+      (match (check "A")
+        ((Err message) (text/contains message "cannot verify :effects []: run -> right -> read -> env.read"))
+        (_ false)))))
+
 (test "recursive data shifts leave argument effects at the caller"
   (let/* [
     (prepared (editor (text/format

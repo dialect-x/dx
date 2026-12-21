@@ -16,6 +16,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Recursive helpers](recursion.md#recursive-helpers) | `callbacks`, `methods` |
 | [Two named callbacks](recursion.md#two-named-callbacks) | `forwarding` |
 | [Conditional choices and guarded matches](bounds.md#conditional-choices-and-guarded-matches) | `choices`, `matches` |
+| [Recursive case retries](bounds.md#recursive-case-retries) | `caseRetries` |
 | [Derived methods and defaults](bounds.md#derived-methods-and-defaults) | `derived`, `defaults` |
 | [Allowed imports and delegation](bounds.md#allowed-imports-and-delegation) | `allowances`, `delegation` |
 | [Contracts, aliases and higher-order calls](bounds.md#contracts-aliases-and-higher-order-calls) | `contracts`, `aliases`, `higher` |

@@ -601,6 +601,7 @@
       (register "recursion" "methods" 786 check
         (change "(signature/same-types (get (get known origin) types) (get origin types))" "true"))
       (register "bound" "derived" 112 check (change "(derivation/same-method (get known derived) derived)" "true"))
+      (register "case-retry" "case-retries" 144 run (change "(set proof seen (map/create))" "()"))
       (register "bound" "choices" 324 check skip-alternative)
       (register "bound" "matches" 108 check
         (change "(union items (targets bindings scope (get arm body)))"

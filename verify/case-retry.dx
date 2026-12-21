@@ -1,0 +1,52 @@
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/vector)
+
+; Predicts a pair of recursive calls, including all shortest paths to the host.
+(struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (calls i32/T) (result i32/T)]
+  :derive [json/Encode])
+
+; Encodes the original predictions before the verifier applies a checker mutation.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(fn/private branch [(name text/T)] text/T
+  (text/format "(fn " name " [(x Chain)] i32/T (match x "
+    "((More next) (" name " next)) ((Local) 1) ((Remote) (read)) ((Call f) (f))))\n"))
+
+(fn/private argument [(kind i32/T) (depth i32/T)] text/T
+  (if (> depth 0)
+    (text/format "(variant _ More " (argument kind (- depth 1)) ")")
+    (match kind
+      (0 "(variant _ Local)")
+      (1 "(variant _ Remote)")
+      (2 "(variant _ Call one)")
+      (_ "(variant _ Call read)"))))
+
+(fn/private diagnostic [(name text/T) (depth i32/T)] text/T
+  (text/format "cannot verify :effects []: root -> "
+    (text/join (array/init (+ depth 1) (lambda [_] name)) " -> ") " -> read -> env.read"))
+
+(fn/private predict [(i i32/T)] Case
+  (let/* [
+    (a (i32/% i 4))
+    (b (i32/% (i32// i 4) 4))
+    (left (i32/% (i32// i 16) 3))
+    (right (i32// i 48))
+    (program (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(enum Chain (More Chain) (Local) (Remote) (Call (-> i32/T)))\n"
+      "(fn one [] i32/T 1)\n" (branch "first") (branch "second")
+      "(fn root [] i32/T :effects [] (+ (first " (argument a left) ") (second " (argument b right) ")))"))
+    (first (= (i32/% a 2) 1))
+    (second (= (i32/% b 2) 1))
+    (calls (+ (if first 1 0) (if second 1 0)))
+    (paths ((vector/create text/T)))]
+    (do
+      (if (and first (or (! second) (<= left right)))
+        (vector/push paths (diagnostic "first" left)) ())
+      (if (and second (or (! first) (<= right left)))
+        (vector/push paths (diagnostic "second" right)) ())
+      (new Case program (> calls 0) (array/of-vector paths) calls (+ 2 (* 6 calls))))))
+
+; Enumerates both terminal cases and callbacks under zero, one or two recursive constructors per call.
+(fn case-retries [] (array/T Case) (array/init 144 predict))

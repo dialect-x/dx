@@ -25,6 +25,40 @@ The [effect checker](../../compiler/effect.dx) skips symbolic callback projectio
 The [demand analysis](../../compiler/demand.dx) links each pending visit or definition to the rest of the traversal.
 The [closure tests](../../compiler/body.test.dx) check that sibling expressions resume at the original frame depth and that earlier bindings still see every read.
 
+## Recursive calls and known cases
+
+When checking a written bound, the compiler can first consider all cases of an enum argument together.
+This avoids checking every combination of tags in a recursive call.
+It keeps arguments that describe callbacks, projections or delegated inputs precise.
+
+If the broader check fails, the compiler discards its tentative visits.
+It retries with the exact cases on the failing call path.
+It also checks a growing number of distinct calls to other functions exactly so independent matches can pass together.
+Each retry preserves at least one more declaration or makes every remaining case precise.
+The [recursive bound tests](../../compiler/pipeline.test.dx) preserve the shortest path to a denied import across retries.
+
+For example, the callback in `Call` can have effects.
+The bound on `answer` holds because its argument takes only the `More` and `Value` branches.
+
+```dx
+(enum Step (More Step) (Value i32/T) (Call (-> i32/T)))
+
+(fn/private visit [(step Step)] i32/T
+  (match step
+    ((More next) (visit next))
+    ((Value n) n)
+    ((Call f) (f))))
+
+; Returns the known value without invoking a callback.
+(fn answer [] i32/T :effects []
+  (visit (variant _ More (variant _ Value 42))))
+
+(test "a recursive bound can use the known cases" (= (answer) 42))
+```
+
+A factory that initializes a local cursor before returning an immutable bundle of lambdas can retain its callback targets on a recursive path.
+The checker requires parameters that cannot introduce callbacks and verifies each invoked lambda.
+
 The effect checker indexes recursive visits by maximum case depth and an order-independent key for the callback slots and case indices.
 A matching key still requires exact comparison of the target, specialization and callback contents.
 The [program checks](../../compiler/program.test.dx) exercise identical layouts with different targets in both argument orders.
