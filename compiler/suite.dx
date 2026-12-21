@@ -88,7 +88,8 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (all (try/result (test-case/declarations input)))
-    (items (try/result (program/check input index)))]
+    (base (try/result (program/check input index)))
+    (items (try/result (checked index base all)))]
     (assemble input index items all table filter (variant _ None))))
 
 ; A single suite can import most of the compiler.
@@ -99,12 +100,11 @@
 (fn prepared-list [(snapshot pipeline/Prepared) (report (-> (array/T test-case/T) (result/T byte-array/T text/T)))]
   (result/T byte-array/T text/T)
   (let tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
-    (pipeline/with-build snapshot true (lambda [_ index items _ _]
-      (do
-        (try/result (checked index items tests) :map-error signature/format-error)
-        (report tests))) :source-limit (source-limit) :listing true)))
+    ; The reporter owns fresh source references and may update its array.
+    (pipeline/with-build snapshot true (lambda [_ _ _ _ _] (report tests))
+      :source-limit (source-limit) :listing true :tests (variant _ Some (array/clone tests)))))
 
-; Rechecks every test and emits the requested roots from a saved file.
+; Validates every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")]
   (result/T byte-array/T text/T)
@@ -114,13 +114,12 @@
         (_ (symbol/set-evaluator index evaluator))
         (result (assemble input index items all true filter dependencies))
         (_ (symbol/set-evaluator index (variant _ None)))]
-        (result/map-error result signature/format-error))) :source-limit (source-limit))))
+        (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all))))
 
-(fn/private assemble [(input source/Program) (index symbol/T) (base program/Checked)
+(fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
   (all (array/T test-case/T)) (table bool/T) (filter text/T) (dependencies (option/T program/Dependencies))]
   (result/T byte-array/T signature/Error)
   (let/* [
-    (items (try/result (checked index base all)))
     (tests (matching all filter))
     (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items

@@ -6,6 +6,9 @@
 (import symbol)
 (import std/array)
 (import std/character)
+(import std/iter)
+(import std/line-index)
+(import std/option)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -14,7 +17,7 @@
 
 ; Identifies an entry-file test and the source expression used in failure reports.
 ; The source label is independent of the exported function name.
-(struct T [(label text/T) (name text/T) (target symbol/Definition) (body reader/Form)])
+(struct T [(label text/T) (name text/T) (target symbol/Definition) (body reader/Form) (written reader/Form)])
 
 (fn/private blank [(name text/T) (at i32/T)] bool/T
   (or (= at (text/code-unit-length name))
@@ -49,7 +52,7 @@
     (parts (array/literal reader/Form (symbol head "fn/private") token params (symbol head "bool/T") body))
     (target (new symbol/Definition source (get (get unit body) owner) token
       (with form {value (variant _ Group 40 parts)}) true))]
-    (variant _ Ok (new T label name target body))))
+    (variant _ Ok (new T label name target body form))))
 
 ; Collects named tests in source order and rejects duplicates before checking bodies.
 (fn declarations [(input source/Program)] (result/T (array/T T) signature/Error)
@@ -65,9 +68,60 @@
           (_ (variant _ Ok ())))))))]
     (variant _ Ok (array/of-vector out))))
 
+; Retains the synthetic definitions and checked bodies of a successfully built suite.
+(struct Saved [(input source/Program) (index symbol/T) (tests (array/T T)) (functions (array/T body/Function))])
+
+(fn/private ordinary [(unit source/Unit)] (array/T reader/Form)
+  (array/filter (get (get unit body) declarations) (lambda [form]
+    (match (get form value)
+      ((Group 40 (:array {value (Symbol "test")} :rest)) false)
+      (_ true)))))
+
+; Shared syntax fixes UTF-16 spans but a change before the form can shift diagnostic coordinates.
+(fn/private same-place [(left source/Source) (right source/Source) (at i32/T)] bool/T
+  (or (ref/same left right)
+    (let/* [
+      (a (line-index/position (source/lines left) at))
+      (b (line-index/position (source/lines right) at))]
+      (and (= (get a line) (get b line)) (= (get a column) (get b column))))))
+
+; Checks whether a planned revision can retain the previous bindings and their source locations.
+; The revision already guarantees identical paths, namespace owners and resolved imports.
+; Tests introduce no bindings and every other declaration must retain its original syntax.
+(fn reusable [(input source/Program) (prior Saved)] bool/T
+  (let/* [
+    (left (get (get prior input) units))
+    (right (get input units))
+    (a (array/get left 0))
+    (b (array/get right 0))]
+    (and (= (array/length left) (array/length right))
+      (iter/all (iter/range 1 (array/length right)) (lambda [i]
+        (ref/same (array/get left i) (array/get right i))))
+      (or (ref/same a b)
+        (let/* [
+          (x (ordinary a))
+          (y (ordinary b))]
+          (and (= (array/length x) (array/length y))
+            (iter/all (iter/range 0 (array/length y)) (lambda [i]
+              (let form (array/get y i)
+                (and (ref/same form (array/get x i))
+                  (same-place (get a source) (get b source) (get form start))))))))))))
+
 ; Resolves test declarations using their original export identities.
-(fn bodies [(tests (array/T T)) (index symbol/T)] (result/T (array/T body/Function) signature/Error)
-  (array/try-map tests (lambda [test] (program/check-definition index (get test target)))))
+; With a reusable baseline, updates the supplied array with the exact definitions used for emission.
+(fn bodies [(tests (array/T T)) (index symbol/T) (prior (option/T Saved) :default (variant _ None))]
+  (result/T (array/T body/Function) signature/Error)
+  (match prior
+    ((Some saved)
+      (array/try-map-indexed tests (lambda [i test]
+        (match (array/maybe-get (get saved tests) i)
+          ((Some old) :when (and (ref/same (get old written) (get test written))
+            (same-place (get (get old target) source) (get (get test target) source) (get (get test written) start)))
+            (do
+              (array/set tests i old)
+              (variant _ Ok (array/get (get saved functions) i))))
+          (_ (program/check-definition index (get test target)))))))
+    (_ (array/try-map tests (lambda [test] (program/check-definition index (get test target)))))))
 
 ; Checks entry-file tests without emitting code or adding test names to the callable functions.
 (fn check [(input source/Program) (index symbol/T) (checked program/Checked)] (result/T (array/T body/Function) signature/Error)

@@ -36,7 +36,8 @@
     ((Unknown _) (text/format "unknown " label " " name))
     ((Private _) (text/format "private " label " " name))))
 
-(struct/private Built [(index symbol/T) (functions (array/T body/Function)) (dependencies graph/Dependencies)])
+(struct/private Built [(index symbol/T) (functions (array/T body/Function)) (dependencies graph/Dependencies)
+  (tests (option/T test-case/Saved))])
 ; Owns the selector document, validation and successful build for one graph and symbol index.
 (struct/opaque Snapshot [(input source/Program) (index symbol/T)
   (mut document (option/T selector/Document)) (mut validation (option/T (result/T position/Checked text/T)))
@@ -197,14 +198,15 @@
 ; The lowering step can still record predictions while checking reachable standard bodies.
 ; @param source-limit Caps the UTF-16 units of source retained for the next build.
 ; @param listing Leaves standard bodies needed only for emission unchecked.
+; @param tests Receives ownership of fresh test declarations in source order before selecting exports.
 (fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
     (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)
-  (listing bool/T :default false)] (result/T byte-array/T text/T)
+  (listing bool/T :default false) (tests (option/T (array/T test-case/T)) :default (variant _ None))]
+  (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
     (units (get input units))
-    (index (symbol/for-pass (get prepared index)))
     (state (get prepared snapshot))
     (prior (get state saved))
     (owned (current prepared))
@@ -220,6 +222,11 @@
           (position/for-emission cache input (get prepared index)
             :baseline (or (! cached) (match prior ((None) true) (_ false))))))
       (_ (array/literal _))))
+    (reuse (match prior
+      ((Some {tests (Some old)}) :when (and cached plain (= (array/length inspected) 0)
+        (option/is-some tests) (test-case/reusable input old)) (variant _ Some old))
+      (_ (variant (option/T test-case/Saved) None))))
+    (index (symbol/for-pass (match reuse ((Some old) (get old index)) (_ (get prepared index)))))
     (entry (if plain (variant (option/T Command) None) (variant _ Some (try/result (command-entry input index)))))
     (previous (match prior
       ((Some old) :when (and cached (= (array/length inspected) 0)) (get old functions))
@@ -230,8 +237,16 @@
         (graph/dependency-cache (option/map prior (lambda [old] (get old dependencies)))
           :baseline-index (option/map prior (lambda [old] (get old index))) :extend promote))
       (variant _ None)))
-    (items (try/result (graph/check input index (option/map entry (lambda [item] (get item main)))
+    (base (try/result (graph/check input index (option/map entry (lambda [item] (get item main)))
       previous dependencies) :map-error signature/format-error))
+    (verified (match tests
+      ((Some all)
+        (let bodies (try/result (test-case/bodies all index reuse) :map-error signature/format-error)
+          (variant _ Some (new test-case/Saved input index all bodies))))
+      (_ (variant (option/T test-case/Saved) None))))
+    (items (match verified
+      ((Some suite) (try/result (graph/with-tests index base (get suite functions)) :map-error signature/format-error))
+      (_ base)))
     ; Release the checked graph during lowering unless this pass can become a new baseline.
     (cache (match dependencies
       ((Some cache) :when (or promote (match prior ((None) true) (_ false))) cache)
@@ -239,7 +254,7 @@
     (bytes (try/result (apply lower input index items entry dependencies)))]
     (do
       (if (symbol/has-predictions index) ()
-        (do (set state saved (variant _ Some (new Built index (get items functions) cache)))
+        (do (set state saved (variant _ Some (new Built index (get base functions) cache verified)))
           (set state list-only listing)))
       (variant _ Ok bytes))))
 

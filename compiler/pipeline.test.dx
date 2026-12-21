@@ -10,6 +10,7 @@
 (import source)
 (import suite)
 (import symbol)
+(import test-case)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -252,6 +253,76 @@
       (result/is-ok (suite/prepared first (variant _ None)))
       (reused first)
       (reused (prepare "43")))))
+
+(test "a saved suite reuses only checks with the same declarations and source locations"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (at-label (lambda [(label text/T) (left text/T) (add text/T) (value text/T) (right text/T)]
+      (let files (source/load-entry "suite.dx" (lambda [path]
+        (match path
+          ; Keep an independent dependency so changing dep still produces a revision plan.
+          ("stable.dx" (variant _ Ok "(fn id [(x i32/T)] i32/T x)"))
+          ("suite.dx" (variant _ Ok (text/format
+            "(import dep) (import stable)\n(test \"" label "\" true) (fn/private plus [(x i32/T)] i32/T (+ x " add "))\n"
+            "(test \"left\" " left ") (test \"right\" " right ")")))
+          ("dep.dx" (variant _ Ok (text/format "(fn value [] i32/T " value ")")))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None)
+        ; Give each probe the same original forms so a different edit cannot invalidate the check first.
+        :reuse (variant _ Some (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+        (match files
+          ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
+          (_ (trap))))))
+    (prepare (lambda [(left text/T) (add text/T) (value text/T) (right text/T)]
+      (at-label "ab" left add value right)))
+    (last-check (lambda [(prepared pipeline/Prepared)]
+      (let/* [
+        (all (match (test-case/declarations (get prepared graph)) ((Ok items) items) (_ (trap))))
+        (seen ((vector/create body/Function)))
+        (attempt (pipeline/with-build prepared true (lambda [_ _ checked _ _]
+          (let items (get checked functions)
+            (do
+              (vector/push seen (array/get items (- (array/length items) 1)))
+              (variant _ Ok (byte-array/literal))))) :tests (variant _ Some all)))]
+        (match attempt ((Ok _) (vector/get seen 0)) (_ (trap))))))
+    (right "(= (plus (dep/value)) 42)")
+    (first (last-check (prepare "(= 1 1)" "1" "41" right)))
+    (same (lambda [(prepared pipeline/Prepared)] (ref/same first (last-check prepared))))]
+    (and
+      (same (prepare "(= 2 2)" "1" "41" right))
+      (same (at-label "cd" "(= 1 1)" "1" "41" right))
+      ; A supplementary scalar moves the helper one column without moving the last test.
+      (! (same (at-label "🌱" "(= 1 1)" "1" "41" right)))
+      (! (same (prepare "(=\n2 2)" "1" "41" right)))
+      (! (same (prepare "(= 1 1)" "2" "41" right)))
+      (! (same (prepare "(= 1 1)" "1" "40" right)))
+      (! (same (prepare "(= 1 1)" "1" "41" "(= (plus (dep/value)) 43)")))
+      (match (suite/prepared (prepare "(= 1 1)" "1" "41" "42") (variant _ None) "left")
+        ((Err _) true)
+        (_ false))
+      (result/is-ok (suite/prepared (prepare "(= 1 1)" "1" "41" right) (variant _ None) "left")))))
+
+(test "a saved listing reports the current source without exposing retained checks"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (list (lambda [(n text/T)]
+      (let/* [
+        (code (text/format "(import dep) (test \"first\" (dep/value)) (test \"last\" (= " n " 2))"))
+        (files (source/load-entry "suite.dx" (lambda [path]
+          (match path
+            ("suite.dx" (variant _ Ok code))
+            ("dep.dx" (variant _ Ok "(fn value [] bool/T true)"))
+            (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents)))
+        (graph (match files ((Ok input) input) (_ (trap))))
+        (prepared (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))]
+        (suite/prepared-list prepared (lambda [tests]
+          (let first (array/get tests 0)
+            (do
+              (if (text/= n "1") () (array/set tests 0 (array/get tests 1)))
+              (if (text/= code (get (get (get first target) source) text))
+                (variant _ Ok (byte-array/literal)) (raise "stale test source")))))))))]
+    (and (result/is-ok (list "1")) (result/is-ok (list "2")))))
 
 (test "a saved suite can alternate complete and filtered tables after checking hidden tests"
   (let/* [

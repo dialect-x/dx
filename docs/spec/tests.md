@@ -42,9 +42,11 @@ Low-memory runs and documentation blocks use a separate invocation.
 An older explicit compiler that lacks the session request can still handle `test-list` as a standalone command.
 
 The [compiler](../../compiler/suite.dx) can keep one checked baseline for suites with at most 4,194,304 UTF-16 source units.
-Replacing a test declaration rechecks its file and all importers while allowing reuse in independent dependencies.
+An edit normally rechecks its file and all importers while allowing reuse in independent dependencies.
+When every dependency is unchanged and every ordinary declaration retains its syntax and location, the [checker](../../compiler/test-case.dx) can also reuse individual tests.
+A retained test must still occupy the same slot with its entire original form and diagnostic coordinates.
+The compiler checks all names and validates the whole suite before applying the filter.
 An unsupported edit falls back to a fresh check.
-The compiler rechecks every test before applying the filter.
 A `test-list` request returns all names, ranges and input digests without emitting Wasm or running build-time computations.
 After a listing, the first successful build of the same revision can retain additional standard library functions checked during code generation.
 Failed builds and later edits leave the baseline intact.
