@@ -1,0 +1,142 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(struct/private Code [(mut rest (list/T wasm/Instruction))])
+(struct/private Rule [(merge text/T) (second text/T)])
+
+; Short reads fail the following exact array pattern.
+(fn/private take [(code Code) (n i32/T)] (array/T wasm/Instruction)
+  (let rest (get code rest)
+    (do (set code rest (list/drop rest n))
+      (array/of-list (list/take rest n)))))
+
+(fn/private body [(m fixture/Module) (at i32/T)] (option/T Code)
+  (let f (try/option (array/maybe-get (get m functions) at))
+    (variant _ Some (new Code (try/option (option/of-result (wasm/body-instructions (get m source) (get f body))))))))
+
+; Require the inputs and result to reference the packed text array at index zero.
+(fn/private arity [(m fixture/Module) (at i32/T)] i32/T
+  (let f (match (array/maybe-get (get m functions) at) ((Some found) found) (_ (return -1)))
+    (match (wasm/function-type-at (get m types) (get f type-index))
+      ((Ok {parameters inputs results (Link (Reference {nullable false heap (TypeIndex 0)}) (Empty))})
+        :when (list/all inputs (lambda [item]
+          (match item ((Reference {nullable false heap (TypeIndex 0)}) true) (_ false))))
+        (list/length inputs))
+      (_ -1))))
+
+; A shared helper receives the arguments directly.
+; An inline format first saves the same inputs to consecutive locals.
+(fn/private operands [(code Code) (base i32/T) (n i32/T)] bool/T
+  (iter/all (iter/range 0 n) (lambda [i]
+    (if (= base 0)
+      (match (take code 1) ((:array (LocalGet src)) (= src i)) (_ false))
+      (match (take code 2)
+        ((:array (LocalGet src) (LocalSet dst)) (and (= src i) (= dst (+ base i))))
+        (_ false))))))
+
+; Each step leaves the accumulated sign on the stack and the wrapping sum in cursor.
+(fn/private measure [(code Code) (base i32/T) (cursor i32/T)] (option/T text/T)
+  (let/* [
+    (_ (match (take code 3)
+      ((:array (LocalGet first) (ArrayLen) (LocalTee dst)) :when (and (= first base) (= dst cursor)) ())
+      (_ (return (variant _ None)))))
+    (steps (array/init (- (- cursor base) 1) (lambda [i]
+      (match (take code 6)
+        ((:array (LocalGet src) (LocalGet part) (ArrayLen) (I32Add) (LocalTee dst) op)
+          :when (and (= src cursor) (= part (+ (+ base 1) i)) (= dst cursor))
+          (match op ((I32Or) "bvor") ((I32Xor) "bvxor") (_ "")))
+        (_ "")))))
+    (merge (array/get steps 0))]
+    (match (take code 6)
+      ((:array (I32Const 0) (I32LtS) (If _ (Empty) (Link (Unreachable) (Empty)) (None))
+        (LocalGet total) (ArrayNewDefault 0) (LocalTee target))
+        :when (and (= total cursor) (= target (+ cursor 1)) (! (text/= merge ""))
+          (array/all steps (lambda [op] (text/= merge op))))
+        (variant _ Some merge))
+      (_ (variant _ None)))))
+
+; The target is already on the stack and reloaded for the next copy or final result.
+(fn/private copy [(code Code) (part i32/T) (target i32/T)] bool/T
+  (match (take code 6)
+    ((:array (LocalGet src) (I32Const 0) (LocalGet size) (ArrayLen) (ArrayCopy 0 0) (LocalGet next))
+      (and (= src part) (= size part) (= next target)))
+    (_ false)))
+
+; Reverse subtraction stops at the last two copies, which use a length and zero.
+(fn/private fill [(code Code) (base i32/T) (cursor i32/T)] (option/T text/T)
+  (let/* [
+    (target (+ cursor 1))
+    (tail (iter/all (iter/range 0 (- (- cursor base) 2)) (lambda [i]
+      (let slot (- (- cursor 1) i)
+        (match (take code 5)
+          ((:array (LocalGet end) (LocalGet size) (ArrayLen) (I32Sub) (LocalTee dst))
+            (and (= end cursor) (= size slot) (= dst cursor) (copy code slot target)))
+          (_ false))))))
+    (offset (match (take code 2)
+      ((:array (LocalGet src) (ArrayLen))
+        (if (= src base) "at" (if (= src (+ base 1)) "n" (return (variant _ None)))))
+      (_ (return (variant _ None)))))]
+    (if (and tail (copy code (+ base 1) target)
+      (match (take code 1) ((:array (I32Const 0)) true) (_ false))
+      (copy code base target))
+      (variant _ Some offset) (variant _ None))))
+
+(fn/private extract [(source byte-array/T)] (option/T Rule)
+  (let/* [
+    (m (try/option (fixture/read source)))
+    (_ (match (try/option (array/maybe-get (get (get m types) types) 0))
+      ({composite (Array {mutable true storage (I16)})} ())
+      (_ (return (variant _ None)))))
+    (n (arity m (get m entry)))
+    (_ (if (< n 2) (return (variant _ None)) ()))
+    (entry (try/option (body m (get m entry))))
+    (base (match (get entry rest) ((Link _ (Link (LocalSet _) _)) n) (_ 0)))
+    (_ (if (operands entry base n) () (return (variant _ None))))
+    (code (if (> base 0) entry
+      (match (array/of-list (get entry rest))
+        ((:array (Call _ join) (ReturnCall _ validate) (End))
+          :when (and (= (arity m join) n) (= (arity m validate) 1))
+          (try/option (body m join)))
+        (_ (return (variant _ None))))))
+    (cursor (+ base n))
+    (merge (try/option (measure code base cursor)))
+    (offset (try/option (fill code base cursor)))]
+    (match (array/of-list (get code rest))
+      ((:array (End)) :when (= base 0) (variant _ Some (new Rule merge offset)))
+      ((:array (ReturnCall _ validate) (End)) :when (and (> base 0) (= (arity m validate) 1))
+        (variant _ Some (new Rule merge offset)))
+      (_ (variant _ None)))))
+
+; An arbitrary previous prefix fits exactly unless the accumulated sign is already set.
+(fn/private query [(rule Rule)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort I () (_ BitVec 32))\n"
+    "(declare-const flags I)\n(declare-const at I)\n(declare-const n I)\n"
+    "(define-fun wide ((x I)) (_ BitVec 33) ((_ zero_extend 1) x))\n"
+    "(define-fun negative ((x I)) Bool (bvslt x #x00000000))\n"
+    "(assert (and (not (negative n)) (=> (not (negative flags)) (not (negative at)))))\n"
+    "(define-fun exact () (_ BitVec 33) (bvadd (wide at) (wide n)))\n"
+    "(define-fun end () I (bvadd at n))\n"
+    "(define-fun second () I " (get rule second) ")\n"
+    "(define-fun stop () Bool (negative (" (get rule merge) " flags end)))\n"
+    "(define-fun overflow () Bool (or (negative flags) (bvugt exact (_ bv2147483647 33))))\n"
+    "(assert (not (and (= stop overflow)\n"
+    "  (=> (not overflow) (and (= (wide end) exact) (bvule at end)\n"
+    "    (= (bvsub end n) at) (= (bvadd (wide second) (wide n)) exact))))))\n"
+    "(check-sat)"))
+
+; Checks the text-only join in a validated fixture and optionally emits its proof obligation.
+(fn main [] unit/T
+  (let rule (match (cli/read-stdin-bytes 1048576) ((Ok bytes) (extract bytes)) (_ (variant _ None)))
+    (match rule
+      ((Some found) :when (match (cli/args) ((:array "--query") true) (_ false)) (cli/println (query found)))
+      ((Some {merge "bvor" second "at"}) :when (= (array/length (cli/args)) 0)
+        (cli/println "text format verified"))
+      (_ (do (cli/eprintln "text format not verified") (cli/exit 1))))))

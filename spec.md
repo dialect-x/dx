@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Verify the overflow checks and copy offsets emitted for [text formatting](docs/spec/optimizer.md).
-Use the actual Wasm instructions and include examples that fail when either calculation changes.
+Preserve the unread callback proof through helpers returned by a generic identity function.
+Keep the effects of evaluating the wrapper, captured callbacks and every reachable input.
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can capture a callback and still leave an inline fallback unused.
-The checker verifies that every known returned lambda leaves the argument unread, including inside nested closures.
+The [text format verifier](verify/text-format.md) checks length overflow and reverse copy offsets in emitted Wasm.
+It recognizes both short shared joins and wider inline formats and tests the arithmetic with Z3.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

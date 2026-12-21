@@ -10,6 +10,8 @@ The [runtime examples](../../verify/result-law.test.dx) exercise both reply cons
 
 The [ASCII comparison proof](../../verify/ascii-law.md) checks the emitted one-unit comparison against lowercasing ASCII letters for every UTF-16 pair.
 
+The [text format proof](../../verify/text-format.md) checks overflow detection and reverse copy offsets in shared and inline Wasm for text operands.
+
 The [array proof](../../verify/array-law.md) checks the Wasm emitted for `array/prepend`.
 It tracks a fresh allocation and a bulk copy to prove that the first slot holds the supplied item and all remaining slots preserve the input order.
 

@@ -1,0 +1,16 @@
+(import std/array)
+(import std/iter)
+(import std/text)
+
+; Exposes one inline format to the instruction checker.
+(fn check [(a text/T) (b text/T) (c text/T) (d text/T) (e text/T)] text/T
+  (text/format a b c d e))
+
+(test "reverse copies agree with forward joining for every combination of five short fragments"
+  (let pieces (array/literal text/T "" "\u0000" "ab" "🙂x")
+    (iter/all (iter/range 0 1024) (lambda [mask]
+      (let/* [
+        (parts (array/init 5 (lambda [i] (array/get pieces (i32/& (i32/>>> mask (* i 2)) 3)))))
+        (value (check (array/get parts 0) (array/get parts 1) (array/get parts 2) (array/get parts 3) (array/get parts 4)))]
+        (and (text/= value (text/join parts ""))
+          (array/all parts (lambda [part] (! (ref/same value part))))))))))
