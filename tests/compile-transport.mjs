@@ -53,12 +53,24 @@ try {
   const last = save('last.dx', '(test "last" true)')
   assert.match(String(invoke(['test', '--jobs', '2', first, entry, last])), /3 passed/)
 
+  // Substitution uses the ordinary literal pool and leaves no runtime helper or host dependency.
+  const message = value => '(global/private label text/T ' + value + ') (fn label-text [] text/T (global/get label))'
+  const badge = '(import std/text) (fn/private badge [(n i32/T)] text/T (text/format "🌍" n)) '
+  assert.deepEqual(compiled(badge + message('(compile (badge (compile (+ 40 2))))')), compiled(message('"🌍42"')))
+  const oversized = '(fn/private skipped [] text/T (compile (ref/cast text/T (u16-array/repeat 65 129))))'
+  invoke(['check', '-'], oversized)
+  assert.match(invoke(['build', '--module', '-'], oversized + forms, 1),
+    /^<stdin>:1:\d+: expected at most 128 compile-time UTF-16 code units/)
+
   const defaults = compiled('(import std/default)\n' +
     '(fn zero [] i32/T (compile (default/value)))\n' +
     '(fn wide [] i64/T (compile (default/value)))\n' +
-    '(fn flag [] bool/T (compile (default/value)))')
+    '(fn flag [] bool/T (compile (default/value)))\n' +
+    '(fn blank [] text/T (compile (default/value)))\n' +
+    '(fn empty [] bool/T (ref/same (blank) ""))')
   const standard = module(defaults)
   assert.deepEqual([standard.zero(), standard.wide(), standard.flag()], [0, 0n, 0])
+  assert.equal(standard.empty(), 1)
 
   const main = save('main.dx', '(fn answer [] i32/T 7)' + command)
   const output = file('output.wasm')
@@ -165,6 +177,14 @@ try {
   assert.equal(module(invoke(args)).answer(), 43)
   writeFileSync(client, '(fn answer [] i32/T 44)')
   assert.match(replay(answer), /input changed/)
+
+  writeFileSync(client, '(fn label [] text/T (compile (ref/cast text/T (u16-array/literal 0 55296 33 56320 65535))))')
+  const packed = raw('once')
+  assert.equal(packed.status, 4)
+  const units = answerScalar(packed.stdout.trimEnd(), []).answer
+  assert.equal(units.value, '[0,55296,33,56320,65535]')
+  assert.match(replay({...units, value: '[0,]'}), /invalid compile-time result/)
+  assert.equal(raw('replay', JSON.stringify({answers: [units], source: null})).status, 0)
 
   // Identical sibling modules have distinct identities and share one compiler pass.
   const twins = '(fn answer [] i32/T (compile (+ (compile 21) (compile 21))))'

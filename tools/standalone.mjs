@@ -227,7 +227,7 @@ export function answerScalar(line, answers, stream = false) {
   if (Object.keys(frame).length !== 3 || Object.keys(request).length !== 6 ||
       typeof id !== 'string' || !digest.test(id) || typeof snapshot !== 'string' || !digest.test(snapshot) ||
       typeof path !== 'string' || !path || !Number.isInteger(row) || row < 1 || !Number.isInteger(column) || column < 1 ||
-      !['i32', 'i64', 'bool'].includes(kind) || typeof wasm !== 'string' ||
+      !['i32', 'i64', 'bool', 'text'].includes(kind) || typeof wasm !== 'string' ||
       (stream ? typeof source !== 'string' : source !== null)) throw incompatibleCompiler('compile-time')
   const bytes = Buffer.from(wasm, 'base64')
   if (bytes.toString('base64') !== wasm || answers.length >= 128 ||

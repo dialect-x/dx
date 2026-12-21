@@ -49,7 +49,7 @@ Use the [language guides](../index.md#write-a-program) for examples and [verific
 - [Reusing source revisions and dependencies](revisions.md)
 - [Incremental checks after edits](editor-reuse.md)
 - [Expression evaluation and value previews](evaluator.md)
-- [Build-time scalar values](compile.md)
+- [Build-time constants](compile.md)
 
 ## Type checking
 

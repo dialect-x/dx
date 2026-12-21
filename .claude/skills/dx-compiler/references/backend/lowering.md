@@ -2,8 +2,9 @@
 
 [Documentation](../../../../../docs/index.md) · [WasmGC generation and recovery](../backend.md) · [Glossary](../../../../../docs/glossary.md)
 
-For [build-time scalar values](../../../../../docs/spec/compile.md), run `./dx test compiler/compile-expression.test.dx compiler/compile-exchange.test.dx compiler/staging.test.dx tests/compile.test.dx`.
+For [build-time constants](../../../../../docs/spec/compile.md), run `./dx test compiler/compile-expression.test.dx compiler/compile-exchange.test.dx compiler/staging.test.dx tests/compile.test.dx`.
 For [floating-point results](../../../../../docs/spec/compile.md#floating-point-values), compare the emitted module with a literal and inspect the exact bits through a same-width integer export.
+For [text](../../../../../docs/spec/compile.md#text-values), compare the module against a literal and check code units at the limit with NULs and isolated surrogates.
 Use `tests/commands.sh compile-evaluator compile-transport` for isolation, replay and command behavior.
 Run `node tests/compile-snapshot.mjs ADAPTER.wasm` with the matching checkout binding and Wasmtime on `PATH` for the evaluation exchange.
 Keep `tests/in-memory.mjs` runnable with an empty `PATH` so the bootstrap checks the adapter without external tools.

@@ -4,7 +4,7 @@
 
 | Expression | Type rule | Lowering |
 |---|---|---|
-| [`(compile expr)`](../../../../../docs/spec/compile.md) | A closed expression in a function, test or global initializer returns `i32/T`, `i64/T`, `f32/T`, `f64/T` or `bool/T`. | The build evaluates `expr` in isolation and inserts a constant. |
+| [`(compile expr)`](../../../../../docs/spec/compile.md) | A closed expression in a function, test or global initializer returns `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T` or [up to 128 UTF-16 code units of `text/T`](../../../../../docs/spec/compile.md#text-values). | The build evaluates `expr` in isolation and inserts a constant. |
 | Bare numeric literal | Its parsed value is integral and in the signed i32 range. | `i32.const` |
 | `(f64/literal -1.5)` | Accepts a numeric literal and produces its binary64 value, including signed zero. | `f64.const` |
 | `(f64/= x y)` | IEEE equality of two f64 values, returning bool. | `f64.eq` |

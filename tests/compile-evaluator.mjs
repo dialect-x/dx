@@ -86,3 +86,24 @@ reject('(memory 1)' + value('i32.const 128 memory.grow'), limit)
 reject('(memory 1) (memory 1)' + constant, limit)
 reject('(table 1 funcref)' + value('ref.null func i32.const 16384 table.grow'), limit)
 reject('(import "env" "' + 'x'.repeat(8192) + '" (func))' + constant, 'compile-time output limit exceeded')
+
+// The bridge must invoke value once and preserve unsigned code units in a fresh instance.
+const textType = '(type $text (array (mut i16)))'
+const text = body => value(body, '(ref $text)')
+const filled = count => text('i32.const 65535 i32.const ' + count + ' array.new $text')
+const once = binary(textType + '(global $seen (mut i32) (i32.const 0))' +
+  text('global.get $seen if unreachable end i32.const 1 global.set $seen i32.const 65535 i32.const 128 array.new $text'))
+for (let i = 0; i < 2; i++) {
+  assert.deepEqual(evaluateScalar('text', once), {value: JSON.stringify(Array(128).fill(65535))})
+}
+assert.deepEqual(evaluateScalar('text', binary(textType + filled(0))), {value: '[]'})
+reject(textType + filled(129), 'expected at most 128 compile-time UTF-16 code units', 'text')
+reject(textType + text('unreachable'), trapped, 'text')
+reject(textType + text(spin), 'compile-time fuel exhausted', 'text')
+reject(textType + filled(5000000), limit, 'text')
+reject(textType + value('ref.null $text', '(ref null $text)'), invalid, 'text')
+reject('(type $text (array i16))' + filled(1), invalid, 'text')
+reject('(type $text (array (mut i8)))' + filled(1), invalid, 'text')
+reject(textType + '(import "env" "host" (func))' + filled(1), invalid, 'text')
+reject(constant, invalid, 'text')
+reject(textType + filled(1), invalid)

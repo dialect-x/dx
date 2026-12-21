@@ -1,4 +1,4 @@
-# Build-time scalar values
+# Build-time constants
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md#compile-expression)
 
@@ -25,7 +25,7 @@ The [snapshot tests](../../tests/compile-snapshot.mjs) compare the entire module
 
 ## Checking
 
-The result must be `i32/T`, `i64/T`, `f32/T`, `f64/T` or `bool/T`.
+The result must be `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T` or `text/T`.
 A computation can use records, arrays, closures, local mutation and recursive calls internally.
 It may call ordinary functions and use definitions from imports.
 It cannot capture a parameter, local value or type variable from outside the form.
@@ -62,7 +62,7 @@ A build must report a failure at the source expression even when its result woul
 
 ## Global initializers
 
-A [global](globals.md) can use a build-time scalar as its initial value or as a constant operand.
+A [global](globals.md) can use a computed value as its initial value or as a constant operand.
 An ordinary function call still needs `compile` to supply a constant.
 
 ```dx
@@ -78,8 +78,33 @@ Each instance starts with the same computed value and owns its mutable cell.
 The computation cannot read another global, even one initialized with `compile`.
 Call a shared helper inside each computation or use an ordinary constant copy as in the example.
 
-A record field, array element or signed word passed to `f32/from-bits` or `f64/from-bits` can also use a build-time scalar.
+A record field, array element or signed word passed to `f32/from-bits` or `f64/from-bits` can also use a computed constant.
 The compiler checks and evaluates the computation even if the global itself disappears from the output.
+
+## Text values
+
+A build-time computation can return up to 128 UTF-16 code units.
+A supplementary character such as `🌍` takes two units.
+A longer result fails during the build at the `compile` form, even when the application never calls its enclosing function.
+The limit applies to each result independently.
+Intermediate strings are subject to the ordinary [evaluation limits](#evaluation).
+
+```dx
+(import std/text)
+
+(fn/private caption [(count i32/T)] text/T
+  (text/format "Index of " count " entries"))
+
+(global/private heading text/T (compile (caption 42)))
+
+(test "the index heading is available at startup"
+  (text/= (global/get heading) "Index of 42 entries"))
+```
+
+The emitted module uses the same literal pool as a handwritten string.
+The [module checks](../../tests/compile-transport.mjs) compare the Wasm bytes with the literal version after removing a helper used only during the build.
+The evaluator preserves [all code units](../../tests/compile.test.dx), including zeros and isolated surrogates from packed arrays.
+An operation inside the computation can still reject ill-formed text according to its own contract.
 
 ## Floating-point values
 

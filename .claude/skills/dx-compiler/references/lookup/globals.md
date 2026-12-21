@@ -21,7 +21,7 @@ Keep raw constant reads in `emit/read-global` separate from function reads that 
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 When folding a global read, validate each link before replacing it with a literal.
 Test a local copy of a host value as well as a copy of a literal and check that editor queries still find the original binding.
-For [build-time scalars](../../../../../docs/spec/compile.md#global-initializers), follow `program/retain-initializer` into `staging/plan`.
+For [build-time constants](../../../../../docs/spec/compile.md#global-initializers), follow `program/retain-initializer` into `staging/plan`.
 Resolve lazy initializers with the constants from `emit/materialize` while keeping the original checking index available for call predictions.
 Compare an active element containing a boolean copy with the same element containing a literal because its checked tree can precede evaluation.
 Use `staging/collect-expressions` for independent sites in the same declaration.

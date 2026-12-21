@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support bounded [build-time text values](docs/spec/compile.md) in closed `compile` expressions.
-Keep the existing evaluator limits and check literal pooling, exact UTF-16 code units and diagnostics across both compiler interfaces.
+Avoid expanding [composed unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) just to validate a declaration.
+Preserve diagnostics, editor queries and limits on expansion when the alias is used.
 
 ## Bootstrap details
+
+A [build-time computation](docs/spec/compile.md#text-values) can return up to 128 UTF-16 code units.
+The compiler inserts an ordinary text literal and preserves every code unit.
 
 [Filtered test sessions](docs/spec/tests.md) finish nested build-time requests for both the complete and selected tables.
 Failures keep the same relative paths as the full suite.

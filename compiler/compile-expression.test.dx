@@ -56,14 +56,17 @@
     (fails "(fn f [(compile (-> i32/T i32/T))] i32/T (compile 41))" "use 'apply' to call the local binding")
     (result/is-ok (check "(fn f [] i32/T (let compile (lambda [(x i32/T)] (+ x 1)) (apply compile 41)))"))))
 
-(test "compile requires exactly one operand with a supported scalar result"
+(test "compile requires exactly one operand with a supported constant result"
   (and
     (fails "(fn compile [] i32/T 1)" "'compile' is reserved for a built-in form")
     (fails "(global n i32/T (compile true))" "global initializer expects i32/T, got bool/T")
     (fails "(fn n [] i32/T (compile))" "'compile' expects 1 argument")
     (fails "(fn n [] i32/T (compile 1 2))" "'compile' expects 1 argument")
-    (fails "(fn n [] text/T (compile \"hello\"))" "compile expects i32/T, i64/T, f32/T, f64/T or bool/T")
-    (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T, f32/T, f64/T or bool/T")
+    (result/is-ok (check "(fn n [] text/T (compile \"hello\"))"))
+    (fails "(fn n [] u16-array/T (compile (u16-array/literal 65)))" "bool/T or text/T, got u16-array/T")
+    (fails "(fn n [(s text/T)] text/T (compile s))" "capture")
+    (fails "(fn n [] i32/T (compile \"hi\"))" "expects i32/T, got text/T")
+    (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T, f32/T, f64/T, bool/T or text/T")
     (fails "(fn n [] f32/T (compile (f64/literal 1)))" "expects f32/T, got f64/T")
     (fails "(global n i64/T (compile (f64/from-bits 0 1)))" "global initializer expects i64/T, got f64/T")
     (fails "(fn n [] i32/T (compile true))" "expects i32/T, got bool/T")))
@@ -180,6 +183,21 @@
       (bad "bool" "2")
       (bad "bool" "true")
       (bad "text" "42"))))
+
+(test "text replies preserve units and reject noncanonical or oversized encodings"
+  (let bad (lambda [(s text/T)] (! (result/is-ok (compile-request/decode "text" s))))
+    (and
+      (match (compile-request/decode "text" "[]") ((Ok (Text s)) (= (text/code-unit-length s) 0)) (_ false))
+      (match (compile-request/decode "text" "[0,55296,33,56320,65535]")
+        ((Ok (Text s))
+          (and (= (text/code-unit-length s) 5) (= (text/code-unit-at s 0) 0)
+            (= (text/code-unit-at s 1) 55296) (= (text/code-unit-at s 2) 33)
+            (= (text/code-unit-at s 3) 56320) (= (text/code-unit-at s 4) 65535)))
+        (_ false))
+      (array/all (array/literal text/T "" "[" "]" "[ ]" "[,]" "[0,]" "[,1]" "[0, 1]" " [0]" "[1]\n"
+        "[01]" "[-0]" "[+1]" "[-1]" "[1.0]" "[65536]" "[1e1]" "[[1]]" "[1,0,,1]") bad)
+      (bad (text/format "[" (text/join (array/repeat "0" 129) ",") "]"))
+      (bad (text/format "[" (text/join (array/repeat "65535" 129) ",") "]")))))
 
 (fn/private prepare [(code text/T)] pipeline/Prepared
   (match (adapter/open "app.dx" (workspace code) false)

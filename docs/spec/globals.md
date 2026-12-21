@@ -21,7 +21,7 @@ An unannotated passive segment containing such a read defaults to `funcref`.
 The self-hosted compiler supports [boolean globals](../../.claude/skills/dx/references/wasm-interop/globals.md) including aliases, constant copies and shared host cells.
 The [host checks](../../tests/command-exports.mjs) exercise nonzero values supplied at startup or after instantiation and compare command bytes with and without an unused boolean cell.
 
-A global initializer can use a [build-time scalar](compile.md#global-initializers) wherever a scalar constant is allowed.
+A global initializer can use a [computed constant](compile.md#global-initializers) in place of a number, boolean or [text literal](compile.md#text-values).
 Each module instance starts with the value computed during the build.
 
 ## Private globals

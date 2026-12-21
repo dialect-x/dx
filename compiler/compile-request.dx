@@ -8,10 +8,10 @@
 (import std/text)
 (import std/utf8)
 
-; Binds one isolated scalar computation to its source snapshot, location and Wasm module.
+; Binds one isolated computation to its source snapshot, location and Wasm module.
 (struct Request [(id text/T) (snapshot text/T) (path text/T) (line i32/T) (column i32/T) (kind text/T) (wasm byte-array/T)])
 
-; Distinguishes an available scalar from a request awaiting a host response.
+; Distinguishes an available constant from a request awaiting a host response.
 (enum Reply (Ready text/T) (Queued))
 
 ; Answers immediately or queues a request for the next build pass.
@@ -44,12 +44,33 @@
     ",\"kind\":" (json/quote (get request kind)) "}"))
 
 ; Holds one value that the emitter can insert as a primitive literal.
-(enum Scalar (Int i32/T) (Wide i64/T) (Bool bool/T) (Float32 i32/T) (Float64 i64/T))
+(enum Constant (Int i32/T) (Wide i64/T) (Bool bool/T) (Float32 i32/T) (Float64 i64/T) (Text text/T))
 
-; Accepts just the canonical decimal spelling for the exact scalar type.
-(fn decode [(kind text/T) (reply text/T)] (result/T Scalar text/T)
+; Preserves every UTF-16 code unit including isolated surrogate halves.
+; Bound the input before splitting it by allowing five digits and a comma per unit plus the final bracket.
+(fn/private text-reply [(reply text/T) (invalid text/T)] (result/T Constant text/T)
+  (let/* [
+    (limit 128)
+    (length (text/code-unit-length reply))
+    (_ (if (or (> length (+ 1 (* 6 limit))) (! (text/starts-with reply "[")) (! (text/ends-with reply "]")))
+      (raise invalid) ()))
+    (words (if (= length 2) (array/literal text/T) (text/split (text/slice-code-units reply 1 (- length 1)) ",")))
+    (n (array/length words))
+    (_ (if (> n limit) (raise invalid) ()))
+    (units (u16-array/repeat 0 n))]
+    (do
+      (try/result (array/try-fold words 0 (lambda [(i i32/T) (word text/T)] (result/T i32/T text/T)
+        (match (text/parse-i32 word)
+          ((Some unit) :when (and (i32/less-unsigned unit 65536) (text/= word (text/of-i32 unit)))
+            (do (u16-array/set units i unit) (variant _ Ok (+ i 1))))
+          (_ (raise invalid))))))
+      (variant _ Ok (variant _ Text (ref/cast text/T units))))))
+
+; Accepts canonical decimal values or a bracketed sequence of unsigned UTF-16 code units.
+(fn decode [(kind text/T) (reply text/T)] (result/T Constant text/T)
   (let invalid "invalid compile-time result"
     (match kind
+      ("text" (text-reply reply invalid))
       ("bool" (match reply
         ("0" (variant _ Ok (variant _ Bool false)))
         ("1" (variant _ Ok (variant _ Bool true)))

@@ -70,12 +70,18 @@ The [definition benchmark](../../bench/locations.md#batched-definition-locations
 
 ## Build-time exchange
 
-An embedding host can enable [build-time scalar evaluation](compile.md) by calling `begin-evaluation` on a workspace before starting a build.
+An embedding host can enable [build-time evaluation](compile.md) by calling `begin-evaluation` on a workspace before starting a build.
 Use `compile-module`, `compile-selected` or `build-command` on the same workspace for every pass.
 A failed pass with an empty `evaluation-request` has an ordinary diagnostic.
 A nonempty response contains a JSON header for a pending computation.
 Its `kind` describes the exported value.
 For [floating-point results](compile.md#floating-point-values), the temporary module exports the bits as a signed integer of the same width.
+
+For [text results](compile.md#text-values), `value` returns a non-null reference to a WasmGC array of mutable `i16` elements.
+The [Wasmtime wrapper](../../tools/compile-evaluator.mjs) calls it once and returns the length followed by 128 zero-padded unsigned units.
+The [binding](../guide/embedding.md#evaluate-build-time-values) supplies only the used units in brackets.
+Even the longest answer fits in 769 ASCII characters.
+The [compiler](../../compiler/compile-request.dx) checks the length, spelling and range of each answer before inserting the literal.
 
 Copy the module from `evaluation-wasm`, evaluate it in isolation and pass the header's ID, a success flag and the result or diagnostic to `supply-evaluation`.
 A mismatched or repeated ID returns false and leaves the pending request in place.
@@ -88,7 +94,7 @@ Independent computations can share one pass.
 The compiler closes a batch when the next computation needs an earlier result or queued module bytes reach 8 MiB.
 Since each module fits in 1 MiB, the pending Wasm occupies less than 9 MiB.
 
-The [request ID](../../compiler/compile-request.dx) covers the source snapshot, file, offset, scalar type and module digest.
+The [request ID](../../compiler/compile-request.dx) covers the source snapshot, file, offset, result kind and module digest.
 A changed input invalidates the exchange.
 Begin a new exchange for a separate build, including a retry after a reported failure.
 

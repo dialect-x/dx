@@ -4540,7 +4540,7 @@
     (error (lambda [(message text/T)] (signature/problem source site message)))
     (type (signature/underlying (get sig result)))
     (kind (match (get type name)
-      ((:or "i32/T" "f32/T") "i32") ((:or "i64/T" "f64/T") "i64") ("bool/T" "bool") (_ (trap))))
+      ((:or "i32/T" "f32/T") "i32") ((:or "i64/T" "f64/T") "i64") ("bool/T" "bool") ("text/T" "text") (_ (trap))))
     (functions (array/prepend (evaluation-function item type) (get graph functions)))
     (isolated (with graph {functions functions startup (variant _ None) imports (array/literal _)
       segments (array/literal _) elements (array/literal _) initializers (array/literal _)}))
@@ -4558,11 +4558,11 @@
           (variant _ Ok ())))
       ((Ready text)
         (let/* [
-          (scalar (try/result (compile-request/decode kind text) :map-error error))
-          (value (match scalar
-            ((Int bits) :when (text/= (get type name) "f32/T") (variant compile-request/Scalar Float32 bits))
-            ((Wide bits) :when (text/= (get type name) "f64/T") (variant compile-request/Scalar Float64 bits))
-            (_ scalar)))]
+          (decoded (try/result (compile-request/decode kind text) :map-error error))
+          (value (match decoded
+            ((Int bits) :when (text/= (get type name) "f32/T") (variant compile-request/Constant Float32 bits))
+            ((Wide bits) :when (text/= (get type name) "f64/T") (variant compile-request/Constant Float64 bits))
+            (_ decoded)))]
           (do
             (map/put (get batch constants) (pair/make (get target owner) (get (get target form) start)) value)
             (variant _ Ok ())))))))
@@ -4594,7 +4594,7 @@
           ((Some evaluate) evaluate)
           (_ (raise (error "compile requires a build-time evaluator")))))
         (snapshot (try/result (compile-request/snapshot (get graph input)) :map-error error))
-        (constants ((map/create (pair/T text/T i32/T) compile-request/Scalar)))]
+        (constants ((map/create (pair/T text/T i32/T) compile-request/Constant)))]
         (do
           (try/result (array/try-for-each groups (lambda [group] (compute-group entry index graph group constants snapshot run))))
           (variant _ Ok (symbol/with-constants index constants)))))

@@ -6,7 +6,7 @@ Use `(global/private limit i32/T 40)` or `(global/private (mut count) i32/T 0)` 
 Only the declaring namespace can read, write or explicitly export the cell.
 
 Global initializers are constant expressions.
-Use [`compile`](../../../../../docs/spec/compile.md#global-initializers) to compute an `i32/T`, `i64/T`, `f32/T`, `f64/T` or `bool/T` constant during the build.
+Use [`compile`](../../../../../docs/spec/compile.md#global-initializers) to compute an `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T` or `text/T` constant during the build.
 Put required startup effects in a function named by `start`.
 Commands retain global imports, exported globals, globals read or written by live code and globals used by active segment offsets.
 An initializer keeps the immutable globals it still reads after constant folding.

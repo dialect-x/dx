@@ -1,3 +1,5 @@
+(import std/text)
+
 (global/private negative-zero f32/T (compile (f32/neg (f32/literal "0"))))
 (global/private payload f64/T (compile (f64/from-bits 2146435072 7)))
 
@@ -14,3 +16,30 @@
   (and
     (f64/= (compile (root (compile (f64/literal 1764)))) (f64/literal 42))
     (= (compile (i32/reinterpret-f32 (compile (f32/from-bits 1)))) 1)))
+
+(type/alias/private Label text/T)
+
+(fn/private label [(n i32/T)] Label
+  (text/format "section " n " 🌍"))
+
+(global/private heading Label (compile (label 42)))
+
+(test "computed text shares the literal pool and supplies later computations"
+  (and
+    (ref/same (global/get heading) "section 42 🌍")
+    (ref/same (compile (label (compile (+ 40 2)))) (global/get heading))
+    (= (compile (text/code-unit-length (compile (label 42)))) 13)
+    (text/= (compile "") "")))
+
+(test "computed text preserves the full UTF-16 range without repairing isolated surrogates"
+  (let/* [
+    (raw (compile (ref/cast text/T (u16-array/literal 0 55296 33 56320 65535))))
+    (limit (compile (ref/cast text/T (u16-array/repeat 65535 128))))]
+    (and (= (text/code-unit-length raw) 5)
+      (= (text/code-unit-at raw 0) 0)
+      (= (text/code-unit-at raw 1) 55296)
+      (= (text/code-unit-at raw 2) 33)
+      (= (text/code-unit-at raw 3) 56320)
+      (= (text/code-unit-at raw 4) 65535)
+      (= (text/code-unit-length limit) 128)
+      (= (text/code-unit-at limit 127) 65535))))

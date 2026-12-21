@@ -131,6 +131,23 @@ function checkCompileExpressions(module) {
   assert.deepEqual(changed(command).buildCommand(entry),
     plain.buildCommand({[entry]: command.replace('(compile true)', 'true')}, entry))
 
+  // The answer depends on the imported source and a retained snapshot still has its original units.
+  const label = '(import dep) (type/alias Label text/T)\n' +
+    '(global/private title Label (compile (dep/title)))\n' +
+    '(fn last [] i32/T (u16-array/get (ref/cast u16-array/T (global/get title)) 127))'
+  const title = unit => '(fn title [] text/T (ref/cast text/T (u16-array/repeat ' + unit + ' 128)))'
+  const labels = compiler.snapshot({[entry]: label, 'dep.dx': title(65535)})
+  const earlier = requests.length
+  assert.deepEqual(labels.check(entry), {ok: true})
+  assert.equal(requests.length, earlier)
+  assert.equal(execute(labels.compile(entry)).last(), 65535)
+  assert.equal(requests.at(-1).kind, 'text')
+  const updated = labels.withChanges('dep.dx', [{text: title(55296)}])
+  assert.equal(execute(updated.compile(entry)).last(), 55296)
+  assert.notEqual(requests.at(-1).request.id, requests[earlier].request.id)
+  assert.equal(execute(labels.compile(entry)).last(), 65535)
+  assert.deepEqual(requests.at(-1), requests[earlier])
+
   // Repeating the same build must start a new exchange, even when the host previously succeeded.
   let reply
   const custom = createCompiler(module, undefined, {evaluateScalar() { return reply() }}).snapshot(files)
@@ -139,6 +156,13 @@ function checkCompileExpressions(module) {
     reply = () => ({value})
     assert.equal(build().error, 'app.dx:2:22: invalid compile-time result')
   }
+  const fromText = custom.withChanges(entry, [{text: '(fn answer [] text/T (compile "a"))'}])
+  for (const value of ['97', '[097]', '[65536]', '[97,]', JSON.stringify(Array(129).fill(0))]) {
+    reply = () => ({value})
+    assert.match(fromText.compile(entry).error, /^app\.dx:1:\d+: invalid compile-time result$/)
+  }
+  reply = () => ({value: '[97]'})
+  assert.deepEqual(fromText.compile(entry), plain.compile({[entry]: '(fn answer [] text/T "a")'}, entry))
   reply = () => { throw new Error('host error') }
   assert.equal(build().error, 'app.dx:2:22: compile-time evaluator failed')
   reply = () => ({error: 'evaluation cancelled'})
