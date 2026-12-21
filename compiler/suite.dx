@@ -64,8 +64,9 @@
     (items (try/result (program/check input index)))]
     (assemble input index items all table filter (variant _ None))))
 
-; Rechecks every test and emits a complete runner table after a saved file changes.
-(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator))]
+; Rechecks every test and emits the requested roots from a saved file.
+; @param filter Selects labels containing this text after validating the entire suite.
+(fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")]
   (result/T byte-array/T text/T)
   ; A single suite can import most of the compiler.
   ; Keep one larger baseline so edits can reuse those checked dependencies.
@@ -73,7 +74,7 @@
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
-        (result (assemble input index items all true "" dependencies))
+        (result (assemble input index items all true filter dependencies))
         (_ (symbol/set-evaluator index (variant _ None)))]
         (result/map-error result signature/format-error))) :source-limit 4194304)))
 

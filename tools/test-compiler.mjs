@@ -122,7 +122,7 @@ function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source
 function compile(standalone, group) {
   const {compiler, compileSuite, lowMemory} = standalone
   const {layout, list, block, heap} = group[0]
-  if (compileSuite && !lowMemory && !list && !block && group.length === 1 && !group[0].selection) {
+  if (compileSuite && !lowMemory && !list && !block && group.length === 1) {
     return compileSuite(standalone, group[0])
   }
   const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
@@ -291,17 +291,20 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
     try {
       for (const item of batch) {
         const result = await item.result
-        // Do not open a WASI host on the session streams, even while checking a filtered selection.
-        if (standalone.isolateWasi && result?.module &&
-            WebAssembly.Module.imports(result.module).some(item => item.module === 'wasi_snapshot_preview1')) {
-          yield {file: item.file, requiresWasi: true}
-          continue
-        }
-        // Keep the full suite reusable across filters and narrow only an otherwise uninstantiable selection.
-        if (!narrow && filter && result?.module && result.tests.some(matchesFilter) && !result.tests.every(matchesFilter) &&
-            await missingTestImport(WebAssembly.Module.imports(result.module))) {
-          yield* compileTests([{file: item.file, block: item.block}], false, 1, standalone, filter, true)
-          continue
+        // A partial selection can drop a host dependency while retaining the full suite for other filters.
+        if (result?.module && (standalone.isolateWasi || (!narrow && filter))) {
+          const needs = WebAssembly.Module.imports(result.module)
+          const isolate = standalone.isolateWasi && needs.some(item => item.module === 'wasi_snapshot_preview1')
+          if (!narrow && filter && result.tests.some(matchesFilter) && !result.tests.every(matchesFilter) &&
+              (isolate || await missingTestImport(needs))) {
+            yield* compileTests([{file: item.file, block: item.block}], false, 1, standalone, filter, true)
+            continue
+          }
+          // Never inspect host support or open a WASI host on the session streams.
+          if (isolate) {
+            yield {file: item.file, requiresWasi: true}
+            continue
+          }
         }
         const workers = standalone.lowMemory ? 1 : Math.max(1, idle)
         // Never wait for another compiler or open the next validation batch to fill a test group.

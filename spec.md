@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep a [filtered test session](docs/spec/tests.md) in the current process when only unselected tests need WASI.
-Preserve full source validation, isolated guest streams and cache reuse across filters.
+Shrink [matches in tail position](docs/spec/control-emission.md) by returning directly from their arms.
+Keep result blocks where a later computation consumes the value and check branch targets across nested matches and handlers.
 
 ## Bootstrap details
+
+A [filtered test session](docs/spec/tests.md) can run in the current process when only excluded tests need WASI.
+Selections that still need WASI run in a child with closed stdin and captured output.
 
 Repeated [unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) can share declaration lookup.
 Each application keeps its own argument, source position and declaration references.
@@ -54,7 +57,7 @@ On Linux [search and selection](docs/spec/launcher.md) can share one dX command 
 The [reader](tools/repository.dx) keeps directory grants separate from file contents and resumes after the last published match.
 
 [Test modules](docs/spec/emission.md) keep their WASI provider's exported memory even when the only call is `cli/exit`.
-Filtering out the last call also removes that memory when it has no other users.
+A narrower test table drops that memory when it has no remaining users.
 
 A [saved test session](docs/spec/tests.md) can reuse checked dependencies after an edit.
 It still checks every test and keeps a complete module for later runs.

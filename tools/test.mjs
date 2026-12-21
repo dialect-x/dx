@@ -64,7 +64,7 @@ if (session) {
   options.lastSuite = {}
   const {protocolLines, standaloneSession} = await import('./standalone-session.mjs')
   let worker, previous
-  options.compileSuite = async ({compiler, workspace, digest}, {entry, heap}) => {
+  options.compileSuite = async ({compiler, workspace, digest}, {entry, heap, selection}) => {
     // A compiler can be replaced in place while a test session is open.
     const identity = JSON.stringify([compiler, digest, entry, heap])
     if (identity !== previous) {
@@ -72,7 +72,7 @@ if (session) {
       worker = standaloneSession(compiler, entry, workspace, {heap})
       previous = identity
     }
-    const reply = await worker.request('tests')
+    const reply = await worker.request(selection ? 'tests --filter ' + JSON.stringify(selection) : 'tests')
     if (!reply.ok) throw new Error(reply.diagnostic)
     return Buffer.from(reply.wasm, 'base64')
   }

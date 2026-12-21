@@ -178,7 +178,8 @@ The [command test](../../../../../tests/dx-test.mjs) shows how a client can chan
 After a save the [compiler](../../../../../docs/spec/tests.md) can reuse checked dependencies in the same session.
 The runner still validates every input and creates fresh test instances.
 Close unused sessions to release their compiler heaps.
-A suite with WASI imports runs in a separate process with closed stdin so its output stays inside the reply.
+If only excluded tests need WASI, the selected tests can run in the session.
+A selection that still imports WASI runs in a separate process with closed stdin so its output stays inside the reply.
 
 ## Testing source examples
 

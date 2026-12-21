@@ -176,6 +176,25 @@
         (_ false))
       (match (emit-source "42" "pure") ((Err _) true) (_ false)))))
 
+(test "a saved suite can alternate complete and filtered tables after checking hidden tests"
+  (let/* [
+    (source (lambda [(other text/T)] (text/format
+      "(import/fn pulse \"demo\" \"pulse\" [] i32/T)"
+      "(test \"live guest\" (= (pulse) 42)) (test \"focus λ\" " other ")")))
+    (prepared (editor (source "true")))
+    (same (lambda [(filter text/T)]
+      (match (suite/prepared prepared (variant _ None) filter)
+        ((Ok bytes)
+          (let baseline (editor (source "true"))
+            (match (suite/build (get baseline graph) (get baseline index) :table true :filter filter)
+              ((Ok ordinary) (equal/same bytes ordinary))
+              (_ false))))
+        (_ false))))]
+    (and (same "") (same "focus λ") (same "live") (same "missing") (same "")
+      (match (suite/prepared (editor (source "42")) (variant _ None) "live")
+        ((Err _) true)
+        (_ false)))))
+
 (test "a test suite keeps its WASI memory only while the exit call is live"
   (let check (lambda [(table bool/T) (filter text/T) (live bool/T)] bool/T
     (let prepared (editor (text/format

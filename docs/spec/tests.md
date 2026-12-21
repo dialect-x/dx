@@ -26,7 +26,10 @@ Replacing a test declaration rechecks its file and all importers while allowing 
 An unsupported edit falls back to a fresh check.
 The compiler rechecks every test and emits a complete suite before filtering so a later unfiltered run can reuse the same module.
 
-The [test compiler](../../tools/test-compiler.mjs) routes suites importing WASI to an ordinary child process before inspecting host support or instantiating any tests.
+For a partial selection from a suite importing WASI, the [test compiler](../../tools/test-compiler.mjs) requests a second table with only the selected roots.
+The [compiler session](../../compiler/lookup.dx) accepts the filter as a JSON string after `tests --filter` so spaces and line breaks stay inside one request.
+If the selected table drops WASI, the tests run in the session.
+If it still imports WASI, the runner switches to a child process before opening a WASI host.
 The child has closed stdin and its two output streams are captured in the reply.
 The [session checks](../../tests/dx-test.mjs) cover backdated edits to a local library, hidden test errors, repairs and a guest reading while another request is pending.
 

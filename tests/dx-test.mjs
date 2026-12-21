@@ -220,6 +220,27 @@ async function checkSession() {
     await check(0)
     child.stdin.write('other\r\n')
     assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test or list\n'})
+    // A hidden guest must not take the pure selection out of the resident runner.
+    const hidden = '(import std/cli)\n(test "focus" true)\n(test "other" (do (cli/exit 7) false))'
+    write(file, hidden)
+    const clean = {status: 0, stdout: 'ok ' + file + ' · focus\n1 passed, 0 failed, 0 file errors\n', stderr: ''}
+    child.stdin.write('test\n')
+    assert.deepEqual(await next(), clean)
+    const full = readArtifact(saved)
+    assert.deepEqual(full.metadata.tests.map(([name]) => name), ['focus', 'other'])
+    assert.ok(WebAssembly.Module.imports(new WebAssembly.Module(full.bytes)).some(item => item.name === 'proc_exit'))
+    const subset = saved + '.selected'
+    const selected = readArtifact(subset)
+    assert.equal(selected.metadata.selection, 'focus')
+    assert.deepEqual(selected.metadata.tests.map(([name]) => name), ['focus'])
+    assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(selected.bytes)), [])
+    utimesSync(subset, 100, 100)
+    child.stdin.write('test\n')
+    assert.deepEqual(await next(), clean)
+    assert.equal(statSync(subset).mtimeMs, 100000)
+    assert.deepEqual(readArtifact(saved), full)
+    write(file, hidden.replace('false', '42'))
+    await check(1)
     // A filtered WASI guest sees EOF even while the next request is pending.
     write(file, '(import std/cli) (import std/text)\n' +
       '(test "focus" (do (cli/println "test") (cli/eprintln "guest") ' +
@@ -230,12 +251,25 @@ async function checkSession() {
     assert.equal(guest.stdout, 'test\nok ' + file + ' · focus\n1 passed, 0 failed, 0 file errors\n')
     assert.match(guest.stderr, /(^|\n)guest\n/)
     assert.deepEqual(await next(), {status: 0, stdout: file + ':2:15 focus\n', stderr: ''})
+    // Restoring the same filename after a guest must select the current module again.
+    write(file, hidden)
+    utimesSync(join(cwd, file), 1, 1)
+    child.stdin.write('test\n')
+    assert.deepEqual(await next(), clean)
   } finally {
     child.stdin.end()
     assert.deepEqual(await closed, [0, null], errors)
   }
   assert.equal(errors, '')
   assert.equal((await replies.next()).done, true)
+  // A filter occupies one compiler request even with quotes, spaces and line breaks.
+  const label = 'two "λ" \\ \nlist'
+  write(file, '(import std/cli)\n(test ' + JSON.stringify(label) + ' true)\n(test "other" (do (cli/exit 7) false))')
+  const escaped = runInput(0, 'test\n', '--workspace', '.input', '--stdio', '--filter', label, file)
+  assert.equal(escaped.stderr, '')
+  assert.deepEqual(JSON.parse(escaped.stdout), {
+    status: 0, stdout: 'ok ' + file + ' · ' + label + '\n1 passed, 0 failed, 0 file errors\n', stderr: ''
+  })
 }
 function checkHostFilter() {
   const file = '.input/mixed.test.dx'

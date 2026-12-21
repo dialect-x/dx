@@ -782,10 +782,15 @@
             (lambda [prepared _]
               (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
-      ((:array "tests")
+      ((:or (:array "tests") (:array "tests" "--filter" _ :rest))
         (let/* [
+          (filter (if (text/= line "tests") ""
+            (try/result (json/read-string
+              (text/slice line (text/code-unit-length "tests --filter ") (text/code-unit-length line)))
+              :map-error (lambda [_] "expected a JSON string containing a test filter"))))
           (state (try/result (snapshot cache (variant _ Tests) "")))
-          (data (try/result (suite/prepared (get state prepared) (compile-host/evaluator (get (get cache input) host)))))
+          (data (try/result (suite/prepared (get state prepared)
+            (compile-host/evaluator (get (get cache input) host)) filter)))
           (bytes (try/result (test-module data (get state files))))]
           (variant _ Ok (encoded (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes) "\"}")))))
       ((:array "build") (build-reply cache false))

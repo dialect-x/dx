@@ -20,6 +20,8 @@ For [saved test sessions](../../../../../docs/spec/tests.md), compare each edite
 Include a type error in a standard function reachable only from an excluded test.
 Compiling only selected roots can hide that error during lazy body checking.
 Run another unfiltered process and check that the module stays reusable.
+For a partial WASI selection, [check the imports](../../../../../tests/dx-test.mjs) of both cached tables.
+Queue another request while a selected guest reads stdin and check that the guest sees EOF.
 A matching compiler digest and initial heap can skip the startup probe even when an input changed.
 When checking startup probes, count independent compiler groups per heap.
 Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.
