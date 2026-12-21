@@ -206,6 +206,42 @@
               (match (inference/argument state 1) ((Some second) (ref/same second flag)) (_ false)))))))
     (_ false)))
 
+(test "substitution resumes both callback branches and leaves a recursive replacement intact"
+  (match (check "(fn (f A B) [(a A) (b B) (xs (array/T A)) (flag bool/T)] unit/T ())")
+    ((Ok {variables binders parameters (:array {type a} {type b} {type xs} {type flag})})
+      (let/* [
+        (depth 20000)
+        (state (inference/of-arguments binders (array/literal _ xs flag)))
+        (input (nest-input a b depth))
+        (output (nest-result a b depth))
+        (left (inference/substitute state input))
+        (right (inference/substitute state output))]
+        (and
+          (signature/same left (nest-input xs flag depth))
+          (signature/same right (nest-result xs flag depth))
+          (signature/same input (nest-input a b depth))
+          (signature/same output (nest-result a b depth))
+          (match (array/get (get right args) 0)
+            ({token use head (Substitution bound)}
+              (and (ref/same use (get a token)) (ref/same bound xs)))
+            (_ false)))))
+    (_ false)))
+
+(fn/private nest-member [(member signature/Type) (receiver signature/Type) (depth i32/T)] signature/Type
+  (if (= depth 0) receiver
+    (nest-member member (with member {args (array/literal _ receiver)}) (- depth 1))))
+
+(test "substitution resolves projected receivers inside out before resuming a sibling result"
+  (match (check (text/format
+    "(trait Read (type Item)) (impl Read i32/T (type Item i32/T)) "
+    "(fn (f (A Read) B) [(a A) (b B) (n i32/T) (flag bool/T)] (type/of Read Item A) (trap))"))
+    ((Ok {variables binders parameters (:array {type a} {type b} {type n} {type flag}) result member})
+      (let/* [
+        (state (inference/of-arguments binders (array/literal _ n flag)))
+        (pattern (nest-input (nest-member member a 4096) b 1))]
+        (signature/same (inference/substitute state pattern) (nest-input n flag 1))))
+    (_ false)))
+
 (test "partial type conflicts retain written and fixed slots after a deeply nested alias"
   (let/* [
     (aliases (array/init 14 (lambda [i]

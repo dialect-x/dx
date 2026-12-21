@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep generic substitution stack-safe through deeply nested arguments and associated types.
-Preserve diagnostic locations and allow evaluation sessions to recover after a rejected request.
+Allow a static method effect to describe calls with ordinary data arguments.
+Keep the receiver binder, effects of argument evaluation and method type visible to the checker and editor.
 
 ## Bootstrap details
 
-The [editor](compiler/position.dx) can inspect the entry after a verified body edit that uses a direct imported generic call.
-It falls back to the full check for further checked specializations or method dispatch.
+[Generic substitution](compiler/inference.dx) follows nested constructors and projected receivers on one explicit stack.
+A substituted variable keeps the caller's argument without substituting inside it again.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

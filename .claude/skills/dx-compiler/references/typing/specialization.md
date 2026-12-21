@@ -48,6 +48,8 @@ Compare a successful check with a result mismatch because only some paths print 
 To isolate inference, put an unbound name after a projected argument or inside a call with a deeply nested expected result.
 Both paths should reach the name and report its original position.
 Keep the first written argument as evidence when the same variable appears again in a pending result.
+To check substitution before result preview, follow a deeply typed empty array literal with an [unbound name](../../../../../compiler/diagnostic.test.dx).
+With `./dx eval --stdio`, send a valid request before and after the error to detect a lost session.
 Run `./dx test --filter "type rendering" compiler/signature.test.dx compiler/program.test.dx`.
 
 For a mismatch in a partial call, use the same alias twice and change only a fixed part of the second expansion.

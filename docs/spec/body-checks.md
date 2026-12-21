@@ -36,6 +36,9 @@ The checker reuses completed call signatures by caller namespace and spelling af
 Body checks own their callback flags and [editor passes](../../compiler/program.test.dx) retain individual source reports.
 
 [Type substitution](../../compiler/inference.dx) reuses empty argument arrays without merging type identities.
+It visits immediate arguments in written order and keeps nested applications and associated type receivers on an explicit stack.
+The [signature tests](../../compiler/signature.test.dx) cover both callback branches and a replacement that contains its own binder.
+The [diagnostic tests](../../compiler/diagnostic.test.dx) check the full expected type and the source location after a deeply nested array literal.
 The [recursion checks](../../compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
 
 [Pattern coverage](../../compiler/coverage.dx) checks a single integer or text literal directly against earlier arms when the pattern has no sibling fields.
@@ -57,7 +60,6 @@ Fields, parameters and public namespace members can still use `start` and `data`
 
 A [binding read](../../compiler/emit.dx) now specializes its type only for a local with nullable storage.
 [Projection tests](../../tests/projections.test.dx) cover null, non-null and function references loaded from a pattern.
-[Generic substitution](../../compiler/inference.dx) traverses argument arrays directly while retaining [fresh identities](../../compiler/signature.test.dx) for recursive growth checks.
 
 [Generic layout checking](../../compiler/growth.dx) skips cycle detection when every wrapping edge ends at a node without successors.
 The [layout benchmark](../../bench/generic-layout.mjs) compares shared and independent leaves with chains and cycles.

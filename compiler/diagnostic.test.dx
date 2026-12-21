@@ -1137,6 +1137,15 @@
 (fn/private copies [(token text/T) (n i32/T)] text/T
   (text/join (array/repeat token n) ""))
 
+(test "deep literal substitution preserves the complete element type and the next source location"
+  (let/* [
+    (depth 8192)
+    (item (text/format (copies "(pair/T i32/T " depth) "(-> i32/T)" (copies ")" depth)))
+    (prefix (text/format "(import std/pair) (fn bad [] unit/T (let xs (array/literal " item))]
+    (and
+      (marked prefix " |42) ()))" (text/format "in array element 1, expected " item ", got i32/T"))
+      (marked prefix ") |absent))" "unbound name 'absent'"))))
+
 (test "deep calls retain the location of their innermost invalid operand"
   (let/* [
     (suffix (copies ")" 4001))
