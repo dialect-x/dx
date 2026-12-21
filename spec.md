@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up single-atom source queries without changing what the reader accepts.
-Compare exact spans and diagnostics with a full parse, including shorthand fields, unusual UTF-16 input and missing delimiters.
+Reduce the code generated for repeated mixed `text/format` calls.
+Measure the self-hosted compiler and small clients, checking that evaluation order and decimal formatting stay intact.
 
 ## Bootstrap details
 
-[Returned result helpers](.claude/skills/dx/references/language/result-helpers.md) can bind different callback positions in `Ok` and `Err`.
-The checker verifies each arrow with its own inputs and captures, including when `try/result` forwards an error.
+The [single-atom selector](docs/spec/selector.md) compares the first UTF-16 unit during validation.
+It checks the remaining spelling only when that unit matches and still reports syntax errors after the last match.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

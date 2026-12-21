@@ -675,17 +675,18 @@
 ; Returning false transfers the complete source to the ordinary parser.
 (type/alias/private Closers (-> i32/T i32/T (array/T i32/T) i32/T bool/T))
 
-; An atom probe needs only the starts of matching written tokens.
-(struct/private Atoms [(word text/T) (starts (vector/T i32/T))])
+; The scanner already has the first code unit of each written token.
+; Use -1 for an empty query so no code unit can match it.
+(struct/private Atoms [(first i32/T) (word text/T) (starts (vector/T i32/T))])
 
-(fn/private same-token [(s text/T) (start i32/T) (end i32/T) (word text/T)] bool/T
+; Callers have already matched the first unit.
+(fn/private same-token-tail [(s text/T) (start i32/T) (end i32/T) (word text/T)] bool/T
   (let size (- end start)
     (and (= size (text/code-unit-length word))
-      (= (text/code-unit-at s start) (text/code-unit-at word 0))
       (same-after-first s start word (- size 1)))))
 
 (fn/private record-atom [(s text/T) (start i32/T) (end i32/T) (atoms Atoms)] unit/T
-  (if (same-token s start end (get atoms word)) (vector/push (get atoms starts) start) ()))
+  (if (same-token-tail s start end (get atoms word)) (vector/push (get atoms starts) start) ()))
 
 ; Keep each open delimiter's original offset so failures can reuse the first scan.
 ; Once a group closes, its next sibling reuses the same slot.
@@ -702,10 +703,15 @@
         ((:range 97 122)
           (let end (atom-limit s (+ at 1) true)
             (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
-              (do (match atoms ((non-null hits) (record-atom s at end hits)) (_ ()))
+              (do
+                (match atoms ((non-null hits) :when (= c (get hits first)) (record-atom s at end hits)) (_ ()))
                 (validate s end stack depth closed atoms)))))
         (59 (validate s (text/line-end s (+ at 1)) stack depth closed atoms))
-        ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth closed atoms))
+        ; Start a run scan only after seeing a second space or an indented line.
+        ((:or 32 10)
+          (let next (+ at 1)
+            (validate s (if (and (< next (text/code-unit-length s)) (= (text/code-unit-at s next) 32))
+              (after-indent s (+ next 1)) next) stack depth closed atoms)))
         (34 (match (json/try-skip-string-at s at)
           ((Ok end) (validate s end stack depth closed atoms))
           ((Err offset) (raise (string-error s at offset)))))
@@ -728,20 +734,18 @@
             (raise (variant Error UnexpectedClose at c))))
         (_ (if (separator c) (validate s (+ at 1) stack depth closed atoms)
           (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
-            ; A long hexadecimal spelling can overflow the i32 range.
-            (if (and (= c 48) (> end at) (> (- end at) 10) (= (text/code-unit-at s (+ at 1)) 120))
+            (if (and (> end at)
+              (or (!= c 58)
+                (and (> end (+ at 1))
+                  (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
+                    (shorthand-name s (+ at 1) end)))))
               (do
-                (try/result (hex-atom (text/slice-code-units s at end) at))
-                (match atoms ((non-null hits) (record-atom s at end hits)) (_ ()))
+                ; A long hexadecimal spelling can overflow the i32 range.
+                (if (and (= c 48) (> (- end at) 10) (= (text/code-unit-at s (+ at 1)) 120))
+                  (do (try/result (hex-atom (text/slice-code-units s at end) at)) ()) ())
+                (match atoms ((non-null hits) :when (= c (get hits first)) (record-atom s at end hits)) (_ ()))
                 (validate s end stack depth closed atoms))
-              (if (and (> end at)
-                (or (!= c 58)
-                  (and (> end (+ at 1))
-                    (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
-                      (shorthand-name s (+ at 1) end)))))
-                (do (match atoms ((non-null hits) (record-atom s at end hits)) (_ ()))
-                  (validate s end stack depth closed atoms))
-                (atom-error at end))))))))))
+              (atom-error at end)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)
@@ -754,19 +758,21 @@
 ; Checks the whole source even when no atom matches.
 (fn read-atoms [(source text/T) (word text/T)] (result/T (array/T Form) Error)
   (let/* [
+    (size (text/code-unit-length word))
+    (first (if (= size 0) -1 (text/code-unit-at word 0)))
     (starts ((vector/create i32/T)))
-    (hits (ref/nullable (new Atoms word starts)))
+    (hits (ref/nullable (new Atoms first word starts)))
     (complete (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/null Closers) hits)))
     ; A keyword in braces can depend on the preceding forms.
     (_ (if complete () (return (read-filtered source (lambda [form]
       (match (get form value)
         ((:or (Group _ _) (Text _)) false)
-        (_ (same-token source (get form start) (get form end) word))))))))
+        (_ (and (= first (text/code-unit-at source (get form start)))
+          (same-token-tail source (get form start) (get form end) word)))))))))
     (count (vector/length starts))
     (_ (if (= count 0) (return (variant _ Ok (array/literal Form))) ()))
-    (size (text/code-unit-length word))
     ; All occurrences share the same decoded value and each has its own span.
-    (value (match (text/code-unit-at word 0)
+    (value (match first
       (58 (variant Value Keyword (text/slice-code-units word 1 size)))
       (48 :when (text/starts-with word "0x") (try/result (hex-atom word (vector/get starts 0))))
       (_ (atom word))))]

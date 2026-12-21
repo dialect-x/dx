@@ -25,6 +25,7 @@ A minimum width computed from the delimiters and leaves rules out short candidat
 [Query tests](../../tests/selector.test.dx) cover deeply nested groups, projections and repeated searches.
 
 For a single atom query on an uncached input, [the reader](../../std/reader.dx) records the starts of matching tokens during validation.
+The scanner checks the first UTF-16 unit it already has for each token and compares the length and remaining units only on a match.
 It decodes the spelling once and returns a separate form for each occurrence in source order.
 A single command goes straight to this scan because even a missing substring would require validation.
 A session keeps literal filters to avoid parsing or indexing an input until a query can match.
@@ -49,7 +50,7 @@ Larger choices and nested scopes use shared requirements to bound the number of 
 A patch can skip a document only when every alternative of every clause lacks a required token.
 A positive `:expect` always requires a count check.
 A replacement atom beginning with `#!` becomes a script header when read on its own, so a missing match must still report the invalid replacement.
-The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords or errors.
+The [reader](../../std/reader.dx) checks its syntax without retaining forms and uses the ordinary parser for ambiguous keywords.
 [Command tests](../../tests/select.mjs) cover escaped names, malformed field shorthand and missing closers after a successful match.
 
 The [dX selector](../../tools/select.dx) lists matches and previews simultaneous edits in a source stream or directory.
@@ -108,9 +109,11 @@ It can list files from metadata alone and filters unrelated names before sorting
 The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
 The [host reader](../../tools/select.mjs) still accepts individual files without a directory grant.
 Both sessions retain the validated text of skipped files up to the same limits.
-[`reader/try-validate`](../../std/reader.dx) tracks expected closing delimiters in a reusable byte array.
+[`reader/try-validate`](../../std/reader.dx) keeps the UTF-16 offsets of open delimiters on a reusable stack.
+A run of matching closers stops at the first mismatch, leaving its original offset available for the diagnostic.
 A bare colon always needs a name, while only keywords directly inside braces can be field shorthand.
-The ordinary reader resolves ambiguous cases and supplies the first diagnostic.
+The ordinary reader resolves ambiguous cases.
+Both paths report the first error at its original offset.
 The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
 The [reader module](../../compiler/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
 The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.

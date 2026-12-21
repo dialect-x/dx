@@ -33,6 +33,15 @@
       (match (reader/read-one (text/format "\r\n" spaces "\r" spaces "\u2028" spaces))
         ((Ok (None)) true)
         (_ false))
+      (match (reader/read-atoms "x\nx\n x\n  x\n" "x")
+        ((Ok (:array {start 0 end 1} {start 2 end 3} {start 5 end 6} {start 9 end 10})) true)
+        (_ false))
+      (match (reader/read-atoms "x  x " "x")
+        ((Ok (:array {start 0 end 1} {start 3 end 4})) true)
+        (_ false))
+      (match (reader/read-atoms (text/format "x" spaces "x" spaces) "x")
+        ((Ok (:array {start 0 end 1} {start 65537 end 65538})) true)
+        (_ false))
       (match (reader/read-roots (text/format "\u2028" spaces "x"))
         ((Ok (:array {start 65537 end 65538 value (Symbol "x")})) true)
         (_ false)))))
@@ -203,6 +212,17 @@
         ((Ok (:array {start 1 end 3} {start 4 end 6} {start 17 end 19})) true)
         (_ false)))))
 
+(test "atom scans distinguish similar names on a direct scan and a full parse"
+  (array/all (array/literal _ "" " {:true}") (lambda [suffix]
+    (let source (text/format "bdd add and ad addr add 😁 😀 \u0000" suffix)
+      (and
+        (match (reader/read-atoms source "add")
+          ((Ok (:array {start 4 end 7} {start 20 end 23})) true)
+          (_ false))
+        (match (reader/read-atoms source "😀") ((Ok (:array {start 27 end 29})) true) (_ false))
+        (match (reader/read-atoms source "\u0000") ((Ok (:array {start 30 end 31})) true) (_ false))
+        (match (reader/read-atoms source "") ((Ok (:array)) true) (_ false)))))))
+
 (test "atom values distinguish spelling from numeric equality and preserve keywords on a full read"
   (let input "0x2A 42 0x2a 0x0000000002A true null 0xG #!dx"
     (and
@@ -254,6 +274,13 @@
     (match (reader/try-validate "([{x}]]") ((Err (UnexpectedClose 6 93)) true) (_ false))
     (match (reader/try-validate "([{x}])}") ((Err (UnexpectedClose 7 125)) true) (_ false))
     (match (reader/try-validate "{([{x}])") ((Err (Unclosed 0 125)) true) (_ false))))
+
+(test "a closing run leaves adjacent punctuation inside the parent group"
+  (let source "([]*)[()\\]{()|}"
+    (and
+      (match (reader/read-atoms source "*") ((Ok (:array {start 3 end 4})) true) (_ false))
+      (match (reader/read-atoms source "\\") ((Ok (:array {start 8 end 9})) true) (_ false))
+      (match (reader/read-atoms source "|") ((Ok (:array {start 13 end 14})) true) (_ false)))))
 
 (test "a keyword still needs a name outside field shorthand"
   (and
