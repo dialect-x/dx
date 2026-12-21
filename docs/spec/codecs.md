@@ -10,13 +10,13 @@ The [source proof](../../verify/text-prefix.md) checks bounds and maximality ove
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
-A pair of 64-bit loads checks all sixteen high bits in each full [ASCII block](../../std/cli.dx).
-[Input checks](../../tests/stdin-lines.mjs) exercise both descriptors, every byte lane and all shorter suffixes.
+When reading a whole file or standard input, the [command library](../../std/cli.dx) tests each 16-byte block with two 64-bit loads.
+It widens the block directly into UTF-16 if every high bit is clear.
+The [input tests](../../tests/stdin-lines.mjs) cover every byte lane, shorter suffixes, split UTF-8 sequences and host read errors after skipped blocks.
 
-The [command library](../../std/cli.dx) checks 16 bytes at a time before widening complete ASCII blocks when reading a whole file or standard input.
-The [input tests](../../tests/stdin-lines.mjs) cover partial UTF-8 sequences, absolute byte offsets and host read errors after skipped blocks.
-
-The [UTF-8 codec](../../std/utf8.dx) handles ASCII directly and validates surrogate pairs while computing the encoded length.
+The [UTF-8 encoder](../../std/utf8.dx) counts complete groups of four ASCII code units at the start of a string.
+It validates the rest before allocating the output and copies the prefix at the same offsets.
+An invalid surrogate retains its original UTF-16 offset.
 Strict decoding fills a fresh packed UTF-16 buffer after validating the byte range.
 `utf8/decode-lossy` emits one U+FFFD for each maximal subpart of an ill-formed sequence as described in [Unicode §3.9.6](https://www.unicode.org/versions/Unicode17.0.0/core-spec/chapter-3/).
 Both decoders preserve a leading byte order mark and embedded NULs.

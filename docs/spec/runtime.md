@@ -21,6 +21,8 @@ Re-exporting an imported mutable global exposes the provider’s original cell.
 
 The backend represents `text/T` as a non-null reference to a packed, mutable WasmGC array of 16-bit code units.
 Text operations include length, indexing, [equality and slicing](../../compiler/text-op.dx).
+[Equality](../../tests/text.test.dx) checks identity and length before comparing any code units.
+It shares a loop with the [test runner’s prefix reader](tests.md) that stops at the first difference or the shorter length.
 Slices validate the selected UTF-16 range.
 The backend formats text, signed 32-bit and 64-bit integers, booleans and unit directly.
 Other arguments to `text/format` call the receiver’s `text/Display` implementation.

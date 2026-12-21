@@ -28,7 +28,8 @@ Use `./dx fmt --check FILE...` to check related dX and Markdown files together a
 Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check it.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
-Keep that section short and put detailed rules and checks under the [specification index](docs/spec/index.md).
+Replace the previous milestone summary when work advances and keep detailed rules and checks under the [specification index](docs/spec/index.md).
+Keep upgrade instructions visible while they apply.
 Update the relevant topic and bootstrap summary alongside language changes.
 Start at the [documentation index](docs/index.md) for a task or the [glossary](docs/glossary.md) for a term.
 When a guide grows into a separate topic, link the new page from its subject index and update links to any moved headings.

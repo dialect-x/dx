@@ -38,6 +38,10 @@ The [emission checks](../../tests/signatures.mjs) exercise the same mismatched e
 The [emitter](../../compiler/emit.dx) links pending local operations directly and normalizes boolean and unit parameters only at export boundaries.
 Integer equality against a right-hand zero literal uses a Wasm zero test while preserving traps and effects in the other operand.
 
+The [emitter](../../compiler/emit.dx) can encode operations on literal bits as typed constants.
+These include assembling a 64-bit value from two words, extracting either word and reinterpreting between integers and floats.
+The [literal tests](../../tests/standalone/literal.test.dx) check signaling NaN payloads and verify that dynamic operands still run once in source order.
+
 The [emitter](../../compiler/emit.dx) writes the UTF-16 code units of shared test literals into their final pool offsets.
 The [binary writer](../../compiler/binary.dx) writes ordinary literals directly into passive data segments.
 [Raw byte checks](../../compiler/binary.test.dx) and [command tests](../../tests/dx-test.mjs) cover empty text, non-ASCII values and surrogate pairs.
