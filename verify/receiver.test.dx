@@ -156,6 +156,7 @@
       (bool/= (get item expected) expected)
       (bool/= (get item sameAsPrevious)
         (or (text/contains source "(row E)") (text/contains source ")] (Policy i32/T) ")
+          (text/contains source ")] (Nullable (Policy i32/T)) ")
           (text/contains source ")] (-> A) ") (text/contains source ")] (Nullable (-> A)) ")))
       (text/= (get item unbounded) repaired)
       (text/= (get item replay) (if expected repaired source))
@@ -242,6 +243,36 @@
               ((:array (:array "4 14" type))
                 (text/contains type (if first "bool/T (-> (-> i32/T :effects [(row 0)])"
                   "bool/T (-> (-> i32/T) (-> i32/T :effects [(row 1)])")))
+              (_ false)))))))))
+
+(test "nullable helpers distinguish fallback effects from the two invocation rows"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (receiver/nullable-helpers))
+    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (and
+      (= (array/length cases) 384)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 144)
+      (= (count "(return (ref/nullable") 192)
+      (= (count "(match (keep false)") 96)
+      (= (count "(ref/require-non-null") 96)
+      (= (count "(+ (h ") 192)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (plain (text/replace (text/replace source "(lambda [] (read))" "read") "(lambda [] (local))" "local"))
+          (twice (text/contains plain "(+ (h "))
+          (right (text/contains plain "(lambda [x y] (y))"))
+          (reads (or twice (text/contains plain "(null (apply read))")
+            (text/contains plain (if right "(h local read)" "(h read local)"))))]
+          (and
+            (set/insert seen source)
+            (application item (if reads 1 0) (if twice 10 (if reads 7 3)) "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "4 14" type))
+                (text/contains type (if right "(Nullable (-> (-> i32/T) (-> i32/T :effects [(row 1)])"
+                  "(Nullable (-> (-> i32/T :effects [(row 0)])")))
               (_ false)))))))))
 
 ; Recover the call counts from the printed source independently of the generator's bit positions.

@@ -285,6 +285,12 @@
     (marked (if (text/= binder "") plain (text/format "(-> " item " :effects [" binder "])")))]
     (text/format "(-> " (if right plain marked) " " (if right marked plain) " " item " :effects [" row "])")))
 
+(fn/private policy [(spelling i32/T) (right bool/T) (slot text/T)] text/T
+  (match spelling
+    (0 (policy-type "i32/T" right "" slot))
+    (1 (policy-type "i32/T" right "(row E)" "(row E)"))
+    (_ "(Policy i32/T)")))
+
 ; The first route reuses the returned helper with its callbacks swapped.
 ; Whichever slot the helper invokes, exactly one of the two calls can read.
 (fn/private returned-helper [(index i32/T)] Case
@@ -297,10 +303,7 @@
     (read-left (bit i 2))
     (right (bit i 1))
     (slot (if right "(row 1)" "(row 0)"))
-    (contract (match spelling
-      (0 (policy-type "i32/T" right "" slot))
-      (1 (policy-type "i32/T" right "(row E)" "(row E)"))
-      (_ "(Policy i32/T)")))
+    (contract (policy spelling right slot))
     (call (if right "(y)" "(x)"))
     (prefix (text/format
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
@@ -330,6 +333,44 @@
 
 ; Checks fresh callback rows on each invocation of a returned policy.
 (fn returned-helpers [] (array/T Case) (array/init 384 returned-helper))
+
+; A narrowed helper can be used twice with different callback identities.
+; The null route instead evaluates a fallback and never calls the helper.
+(fn/private nullable-helper [(index i32/T)] Case
+  (let/* [
+    (spelling (i32/% index 3))
+    (i (i32// index 3))
+    (route (i32/% (i32// i 8) 4))
+    (right (bit i 1))
+    (read-left (bit i 2))
+    (inline (bit i 5))
+    (slot (if right "(row 1)" "(row 0)"))
+    (contract (policy spelling right slot))
+    (present (text/format "(ref/nullable (lambda [x y] " (if right "(y)" "(x)") "))"))
+    (producer (if (bit i 6)
+      (text/format "(do (if flag (return " present ") ()) (ref/null _))")
+      (text/format "(if flag " present " (ref/null _))")))
+    (prefix (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(type/alias (Policy A) " (policy-type "A" right "" slot) ")\n"
+      "(fn/private keep [(flag bool/T)] (Nullable " contract ") :effects [] " producer ")"))
+    (left (argument read-left inline))
+    (other (argument (! read-left) inline))
+    (first (text/format "(h " left " " other ")"))
+    (twice (or (= route 0) (= route 3)))
+    (call (if twice (text/format "(+ " first " (h " other " " left "))") first))
+    (body (match route
+      (0 (text/format " (let h (ref/require-non-null (keep true)) " call ")"))
+      (2 (text/format " (match (keep false) (null (apply " left ")) ((non-null h) 11))"))
+      (_ (text/format " (match (keep true) (null 11) ((non-null h) " call "))"))))
+    (reads (or twice (if (or (= route 2) (! right)) read-left (! read-left))))
+    (type (text/format "(-> bool/T (Nullable " (policy-type "i32/T" right slot slot) ") :effects [])"))]
+    (application (variant _ Returned) prefix body (bit i 0) (if reads 1 0) (if twice 6 3)
+      (array/literal _ (query "4 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks invocation rows after requiring or matching a nullable helper and the effects of a null fallback.
+(fn nullable-helpers [] (array/T Case) (array/init 384 nullable-helper))
 
 ; The second helper uses the same callbacks and adds ten so the result identifies the branch.
 (fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T

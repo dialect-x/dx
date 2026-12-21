@@ -104,7 +104,7 @@ Retain a path to any offending import and compare emitted Wasm and host traces w
 
 ## Rows on returned helpers
 
-A function can return a [helper](../../.claude/skills/dx/references/language/generic-helpers.md#returning-a-helper) whose host bound depends on callbacks supplied later.
+A function can return a [helper](../../.claude/skills/dx/references/language/returned-helpers.md) whose host bound depends on callbacks supplied later.
 For example, `(-> (-> i32/T) i32/T :effects [(row 0)])` binds its first callback input on each invocation.
 The function that constructs this helper accounts for its own setup effects separately.
 Check every returned value with arbitrary callbacks in the helper’s granted positions.
@@ -157,7 +157,11 @@ Match each parameter to its argument by slot so named arguments may appear in an
 Omitted arguments and destructured parameters do not establish this proof.
 Keep checking setup effects in every argument and any independent uses of the same callback.
 
-The helper must be the direct result, possibly through a type alias.
+A function can return the helper directly or as a [nullable reference](../../.claude/skills/dx/references/language/returned-helpers.md#a-nullable-helper).
+The arrow can be an alias in either form.
+Write the nullable wrapper directly on the result.
+When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
+Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
 A positional row cannot be stored as a fixed callback permission or introduced beneath a result wrapper.

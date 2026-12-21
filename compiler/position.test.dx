@@ -2397,6 +2397,15 @@
       (at code 1 5 (text/format prefix "(-> i32/T :effects [(row 0)])" suffix) false)
       (at code 2 5 (text/format prefix "(-> i32/T)" suffix) false))))
 
+(test "a nullable returned helper labels its callback independently of a captured input"
+  (let code (text/format
+    "(fn make [(seed (-> i32/T))] "
+    "(Nullable (-> (-> i32/T :effects [(row E)]) i32/T :effects [(call seed) (row E)])) :effects [] "
+    "(ref/nullable (lambda [work] (+ (seed) (work)))))")
+    (at code 1 5 (text/format
+      "(-> (-> i32/T :effects [(row 0)]) "
+      "(Nullable (-> (-> i32/T :effects [(row 0)]) i32/T :effects [(call 0) (row 0)])) :effects [])") false)))
+
 (test "a producer call and a returned helper row can share both name and slot"
   (let code (text/format
     "(fn before [(seed (-> i32/T :effects [(row E)]))] "

@@ -11564,6 +11564,74 @@
         ((Err {message message}) (text/contains message "env.read"))
         (_ false)))))
 
+(test "nullable helper results bind a fresh row on each invocation across an import"
+  (let/* [
+    (code (text/format
+      "(import dep) (import/fn tick \"env\" \"tick\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (dep/make flag) (null 0) ((non-null h) (+ (h local tick) (h local local)))))"))
+    (factory (text/format
+      "(type/alias Run (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn make [(flag bool/T)] (Nullable Run) :effects [] "
+      "  (if flag (ref/nullable (lambda [a b] (a))) (ref/null _)))"))
+    (denied (lambda [input dep reason]
+      (match (check input dep)
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code factory))
+      (denied (text/replace code "(h local local)" "(h tick local)") factory "run -> tick -> env.tick")
+      (denied code (text/replace factory "(a)" "(b)") "make -> indirect call")
+      (denied code (text/replace factory "row 0" "row 1") "make -> indirect call")
+      (denied (text/replace code "(null 0)" "(null (tick))") factory "run -> tick -> env.tick"))))
+
+(test "a nullable helper separates captured and local rows across early returns"
+  (let/* [
+    (code (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (fn local [] i32/T 42) "
+      "(fn make [(seed (-> i32/T)) (flag bool/T)] "
+      "  (Nullable (-> (-> i32/T :effects [(row E)]) (-> i32/T) i32/T :effects [(call seed) (row E)])) "
+      "  :effects [] (do (if flag (return (ref/nullable (lambda [f g] (+ (seed) (f))))) ()) (ref/null _))) "
+      "(fn run [] i32/T :effects [] "
+      "  (let h (ref/require-non-null (make local true)) (h local tick)))"))
+    (bad (lambda [old replacement reason]
+      (match (check (text/replace code old replacement) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check code ""))
+      (bad "(make local true)" "(make tick true)" "run -> tick -> env.tick")
+      (bad "(h local tick)" "(h tick local)" "run -> tick -> env.tick")
+      (bad "(f)" "(g)" "make -> indirect call")
+      (bad "(seed)" "(tick)" "make -> tick -> env.tick")
+      (bad "(if flag" "(if (do (tick) flag)" "make -> tick -> env.tick"))))
+
+(test "nullable helper aliases stay at the return boundary and cannot narrow their permissions"
+  (let/* [
+    (source (text/format
+      "(import std/option) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn make [] (Nullable Run) :effects [] (ref/nullable (lambda [f] (f)))) "))
+    (reject (lambda [extra reason]
+      (match (check (text/format source extra) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))
+    (fixed (lambda [extra] (reject extra "expected a direct callback contract in Nullable")))]
+    (and
+      (fixed "(struct Box [(job (Nullable Run))])")
+      (fixed "(enum Work (Task (Nullable Run)))")
+      (fixed "(fn use [(job (Nullable Run))] i32/T 0)")
+      (fixed "(fn use [] (option/T (Nullable Run)) (variant _ None))")
+      (fixed "(fn use [] (result/T (Nullable Run) i32/T) (variant _ Err 1))")
+      (reject "(fn bad [] (Nullable (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])) (ref/null _))"
+        "a receiver with checked inputs requires a checked parameter")
+      (reject "(fn bad [] (Nullable (-> (-> i32/T) i32/T :effects [])) (make))"
+        "returned callback must be host-independent")
+      (reject (text/format
+        "(fn erase [] (Nullable (-> (-> i32/T) i32/T)) (make)) "
+        "(fn root [] i32/T :effects [] (apply (ref/require-non-null (erase)) read))")
+        "root -> read -> env.read"))))
+
 (test "returned helpers preserve case permissions and cannot acquire checked inputs"
   (let/* [
     (code (text/format

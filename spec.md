@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow a function to return a nullable helper with callback rows local to each invocation.
-Check row substitution, captured effects, null branches and rejection of unsupported storage forms.
+Support helper results wrapped in a standard option.
+Check empty cases, repeated invocations and captured inputs while keeping storage permissions fixed.
 
 ## Bootstrap details
 
-The compiler [scans specialization buckets](compiler/emit.dx) and [writes payload bytes](compiler/binary.dx) without allocating per-call closures.
-The [emission tests](compiler/pipeline.test.dx) exercise reuse after a collision.
+A [nullable helper](.claude/skills/dx/references/language/returned-helpers.md#a-nullable-helper) can bind callback rows on each invocation after narrowing.
+Its producer’s captured effects remain separate from the new inputs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

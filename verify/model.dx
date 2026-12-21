@@ -273,6 +273,7 @@
         (change "(invoke search work calls actual indices)" "()"))
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
       (register "receiver" "returned-helpers" 384 rows skip-invocation)
+      (register "receiver" "nullable-helpers" 384 rows skip-invocation)
       (register "receiver" "captured-helpers" 256 rows
         (change "(same-indices (get entry indices) indices)" "true"))
       (register "receiver" "chosen-helpers" 512 rows

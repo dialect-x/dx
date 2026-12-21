@@ -706,8 +706,10 @@
 
 ; A nullable reference or result case can hold a direct callback contract.
 ; Only a function return can delegate to parameters in the enclosing signature.
+; A nullable helper result can also bind its own positions after narrowing.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
-  (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result") (options bool/T :default false)]
+  (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result")
+  (options bool/T :default false) (allow-rows bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (get site value)
     ((Group 40 (:array {value (Symbol "Nullable")} _)) :when options
@@ -724,13 +726,15 @@
       (match (if options (signature/payload-permissions type) (get type permissions))
         (null :when (! (signature/bounded type)) (variant _ Ok type))
         ((non-null {slots (:array)}) (variant _ Ok type))
+        ((non-null _) :when allow-rows (variant _ Ok type))
         (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))))
 
 ; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
   (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
-  (mixed bool/T :default false) (receiver bool/T :default false)] (result/T signature/Type signature/Error)
+  (mixed bool/T :default false) (receiver bool/T :default false) (direct-result bool/T :default false)]
+  (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
       :when (symbol/imports (signature/index ctx) (signature/owner ctx) kind "std/result" "T")
@@ -759,7 +763,7 @@
           (_ ())))]
         (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
-      (let payload (try/result (callback-payload ctx child holes parameters "Nullable"))
+      (let payload (try/result (callback-payload ctx child holes parameters "Nullable" :allow-rows direct-result))
         (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
     (_ (outer-alias ctx written holes receiver))))
 
@@ -1133,17 +1137,20 @@
   (result/T signature/Constructor signature/Error)
   (let/* [
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
-    (type (try/result (checked-alias ctx written holes (variant _ Some inputs))))
+    (type (try/result (checked-alias ctx written holes (variant _ Some inputs) :direct-result true)))
     (variables (match holes
       ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]
     (variant _ Ok (new signature/Constructor type variables))))
 
-; A direct helper result can quantify its own callback inputs.
+; A direct or nullable helper result can quantify its own callback inputs.
 ; Names without local binders still resolve against the enclosing function.
 (fn/private result-contract [(index symbol/T) (ctx signature/Context) (written reader/Form)
   (inputs (array/T declaration/Parameter))] (result/T signature/Type signature/Error)
   (match (get written value)
+    ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child)) :when (> (signature/callback-bound child) 0)
+      (let helper (try/result (result-contract index ctx child inputs))
+        (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type helper))))
     ((Group 40 parts) :when (local-rows ctx written :returned true)
       (let helper (try/result (helper-contract ctx written parts :parameters (variant _ Some inputs)))
         (if (signature/receiver helper)

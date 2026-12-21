@@ -128,6 +128,14 @@ The last route reaches the host exactly once for a single measurement and twice 
 The mutation skips the call through a row position.
 Its first witness reaches a forbidden read only on the second invocation.
 
+Run `node verify/effect.mjs --model nullableHelpers --mutate` for 384 programs with a nullable helper result.
+Use a position, a named row and an alias for the same contract.
+The [model](receiver.dx) chooses between a nullable lambda and null in a tail expression or an early return.
+Narrow the reference with a match or `ref/require-non-null`.
+In 192 programs the caller invokes the same helper twice with swapped inputs.
+In 96 others it evaluates only the null fallback.
+The mutation misses a read from the second call.
+
 Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,280 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.

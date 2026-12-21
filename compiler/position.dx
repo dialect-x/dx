@@ -246,6 +246,8 @@
 ; Mark its binders inside the returned arrow to distinguish the two scopes.
 (fn/private helper-result [(type signature/Type)] signature/Type
   (match type
+    ({head (Builtin) name "Nullable" args (:array inner)}
+      (with type {args (array/literal signature/Type (helper-result inner))}))
     ({head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})}
       (let marked (array/clone args)
         (do

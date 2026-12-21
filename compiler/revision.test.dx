@@ -2496,6 +2496,20 @@
       "(fn make [] Policy :effects [] (lambda [a b] 42))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
 
+(test "a change to a nullable helper invalidates both producer and invocation permissions"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] "
+      "  (match (provider/make local read) (null 0) ((non-null h) (h local read))))"))
+    (before (text/format
+      "(type/alias Job (-> i32/T)) "
+      "(fn make [(x Job) (y Job)] (Nullable (-> Job Job i32/T :effects [(call x) (row 0)])) :effects [] "
+      "  (ref/nullable (lambda [a b] 3)))"))]
+    (and
+      (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
+      (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
+
 (test "editing either scope of a combined helper row rechecks the imported result"
   (let/* [
     (gate (text/format
