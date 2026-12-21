@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Recover immutable references between structural records in the same Wasm recursion group.
-Check group order, nullable self references and runtime identity across rebuilds.
+Speed up literal searches in structural queries over large source trees.
+Measure common identifiers, absent names and overlapping matches while preserving UTF-16 offsets and linear worst-case time.
 
 ## Bootstrap details
 
-An [uncached atom query](docs/spec/selector.md) records exact matches while checking the entire source.
-The [reader](std/reader.dx) returns occurrences in source order and decodes a shared spelling once.
+The [Wasm reader](docs/spec/recursive-types.md) preserves immutable fields that refer to their own record or another record in the same structural group.
+The [runtime checks](tests/gc-recovery.mjs) exchange linked records across independent builds and distinguish sibling types.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

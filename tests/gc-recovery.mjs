@@ -2444,6 +2444,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkPrivateNumericArrays(compile, recover, recoverAll)
   checkCastParents(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
+  checkStructuralCycles(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
   checkAbstractArrays(compile, recover, recoverAll)
   for (const type of [
@@ -4071,14 +4072,16 @@ function checkListCasts(compile, recover, recoverAll) {
         (if (or (ref/test (list/T bool/T) (eq/of-ref items)) (! (ref/same rest tail))) -7
           (match rest ((Link first _) first) (_ -8)))))`)
   const source = recover(original, 'probe')
-  assert.match(source, /\(namespace recovered-layout/)
+  assert.doesNotMatch(source, /recovered-layout/)
+  assert.equal(source.match(/:wasm\/structural/g)?.length, 6, source)
+  assert.equal(source.match(/\(wasm\/rec /g)?.length, 2, source)
   const rebuilt = compile(source)
   for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
     const api = load(bytes)
     for (const n of [-1, 0, 1, 42]) assert.equal(api.probe(n), n)
   }
 
-  // A library conversion can retain its private list types through two recoveries.
+  // A library conversion can retain list identities through two recoveries.
   const joined = compile(`(import std/list)
     (import std/array)
     (fn probe [(n i32/T)] i32/T
@@ -4248,6 +4251,53 @@ function checkPrivateNumericArrays(compile, recover, recoverAll) {
     assert.ok(WebAssembly.validate(raw))
     assert.equal(recover(raw, 'size'), 'invalid')
   }
+}
+
+function checkStructuralCycles(compile, recover, recoverAll) {
+  const load = (bytes, lib) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {lib}).exports
+  const types = `(type $step (func (param i32) (result i32)))
+    (rec (type $left (struct (field (ref null $right) (ref $step))))
+         (type $right (struct (field (ref null $left) (ref $step)))))`
+  const original = assemble(`(module ${types}
+    (func $inc (type $step) (param i32) (result i32) local.get 0 i32.const 1 i32.add)
+    (elem declare func $inc)
+    (func (export "left") (param (ref null $right)) (result (ref $left))
+      local.get 0 ref.func $inc struct.new $left)
+    (func (export "right") (param (ref null $left)) (result (ref $right))
+      local.get 0 ref.func $inc struct.new $right)
+    (func (export "next") (param eqref) (result (ref null $right))
+      local.get 0 ref.cast (ref $left) struct.get $left 0)
+    (func (export "apply") (param eqref i32) (result i32)
+      local.get 1 local.get 0 ref.cast (ref $left) struct.get $left 1 call_ref $step))`)
+  const rebuilt = compile(recoverAll(original))
+  const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes => load(bytes))
+  const selected = load(compile(recover(original, 'apply')))
+  const client = layout => assemble(`(module ${layout}
+    (import "lib" "left" (func (param (ref null $right)) (result (ref $left))))
+    (export "left" (func 0)))`)
+  const raw = client(types)
+  const caller = compile(recover(raw, 'left'))
+  for (const provider of versions) {
+    const tail = provider.right(null)
+    for (const bytes of [raw, caller]) {
+      const head = load(bytes, provider).left(tail)
+      for (const use of versions) {
+        assert.equal(use.next(head), tail)
+        assert.equal(use.next(provider.left(null)), null)
+      }
+      for (const use of [selected, ...versions]) {
+        assert.equal(use.apply(head, 41), 42)
+        assert.throws(() => use.apply(tail, 41), WebAssembly.RuntimeError)
+      }
+    }
+    for (const changed of [
+      types.replace('(ref null $right)', '(ref null $left)'),
+      types.replace('(ref null $left)', '(ref $left)'),
+      types.replace('(param i32)', '(param i64)'),
+    ]) assert.throws(() => load(client(changed), provider), WebAssembly.LinkError)
+  }
+  const writable = types.replace('(ref null $left)', '(mut (ref null $left))')
+  assert.equal(recover(client(writable), 'left'), 'signature')
 }
 
 function checkStructuralGroups(compile, recover, recoverAll) {

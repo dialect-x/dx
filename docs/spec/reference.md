@@ -30,8 +30,9 @@ The [Wasm reader](../../std/wasm.dx) recovers [structural records](record-types.
 [Tests](../../tests/gc-recovery.mjs) exchange the original arrays across modules and reject incompatible element types, mutability and boolean or unit markers.
 A separate writable counter keeps a bitset on the private recovery path.
 
-The [Wasm reader](../../std/wasm.dx) can recover a list link that refers to the earlier list root in its own recursion group.
-[Tests](../../tests/gc-recovery.mjs) distinguish lists with identical item storage and preserve a shared tail.
+The [Wasm reader](../../std/wasm.dx) recovers structural records with immutable links to themselves or other records in their group.
+[Tests](../../tests/gc-recovery.mjs) exchange mutually recursive records across imports, follow nullable links and invoke callbacks through a cast.
+List groups with identical item storage preserve their distinct markers and shared tails.
 
 The [Wasm reader](../../std/wasm.dx) checks cast branches using canonical indices for both the target and its declared source.
 [Cross-module tests](../../tests/gc-recovery.mjs) pass records and arrays between original and rebuilt functions with duplicate parent declarations.

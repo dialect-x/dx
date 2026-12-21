@@ -3637,24 +3637,29 @@
       (iter/all (iter/range 0 (get params count)) (lambda [i] (accept (parameter-type params i))))
       (iter/all (iter/range 0 (get results count)) (lambda [i] (accept (result-slot results i)))))))
 
+; The whole group is checked together, so self and sibling references only need a record target here.
+(fn/private structural-reference [(bindings DeclarationBindings) (group RecGroup) (index i32/T)] bool/T
+  (let types (get (get bindings interface) types)
+    (if (in-group group index)
+      (match (get (array/get (get types types) index) composite) ((Struct _) true) (_ false))
+      (match (map/get (get bindings aggregates) index)
+        ; A plain i32 array must remain distinct from the marked boolean and unit groups.
+        ((Some {abi-stable true storage "array" :fields})
+          (and (singleton-group types index) (numeric-storage (parameter-type fields 0))))
+        ((Some {abi-stable true storage "byte-array"}) true)
+        ; Mutable 16-bit arrays share their representation with text.
+        ((Some {abi-stable true storage "u16-array" :writable}) (= (set/size writable) 0))
+        ((Some {is-array false :visibility}) (get visibility castable))
+        (_ false)))))
+
 ; Each member contributes to the runtime identity of every sibling.
-; Earlier groups already know whether they can supply structural parents and record fields.
-(fn/private structural-member [(bindings DeclarationBindings) (layout AggregateLayout)] bool/T
+(fn/private structural-member [(bindings DeclarationBindings) (group RecGroup) (layout AggregateLayout)] bool/T
   (let fields (get layout fields)
     (and (or (! (get layout is-array)) (get layout declared)) (= (set/size (get layout writable)) 0)
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (match (parameter-type fields i)
-          ; Mutable 16-bit arrays share their representation with text.
           ((Gc {heap (:or (TypeIndex index) (Exact index))} _) :when (! (get layout is-array))
-            (match (map/get (get bindings aggregates) index)
-              ; A plain i32 array must remain distinct from the marked boolean and unit groups.
-              ((Some {abi-stable true storage "array" fields elements})
-                (and (singleton-group (get (get bindings interface) types) index)
-                  (numeric-storage (parameter-type elements 0))))
-              ((Some {abi-stable true storage "byte-array"}) true)
-              ((Some {abi-stable true storage "u16-array" :writable}) (= (set/size writable) 0))
-              ((Some {is-array false :visibility}) (get visibility castable))
-              (_ false)))
+            (structural-reference bindings group index))
           ((Callback {:shape}) :when (! (get layout is-array))
             (and (text/= (get shape label) "") (signature-fits shape structural-data)))
           ((:as _ slot) (structural-data slot)))))
@@ -3692,7 +3697,7 @@
           (do (vector/push prior layout) (variant _ Ok ())))))))
     (members (array/of-vector prior))
     (_ (set visibility castable (and (= count (get group count))
-      (array/all members (lambda [member] (structural-member bindings member))))))
+      (array/all members (lambda [member] (structural-member bindings group member))))))
     ; An earlier parent can have a sibling that would require an unsupported structural layout.
     (_ (if (and (get visibility structural) (! (get visibility castable))) (raise fail) ()))
     ; The separator is outside the alphabet of generated field types.
@@ -5647,7 +5652,7 @@
         (match (parameter-type params i) ((:or (Word) (Wide) (Float _)) true) (_ false))))
       (iter/all (iter/range 0 last) (lambda [i]
         (match (array/get shapes i)
-          ((Storage layout) (and (! (get layout is-array)) (structural-member bindings layout)))
+          ((Storage layout) (and (! (get layout is-array)) (structural-member bindings group layout)))
           (_ false))))
       (do (set info castable true)
         (set info explicit (variant _ Some group))

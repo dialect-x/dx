@@ -108,9 +108,9 @@ Each of these writable fields can itself be nullable.
 Packed fields, vectors of numeric lanes and references to records in the same group must be immutable.
 References to arrays outside the byte and record cases must also be immutable.
 An immutable field can also hold an ordinary reference to an earlier record or a standalone final array.
-An earlier record can belong to the same recursion group.
-For example, the tail of a list link points back to the preceding list root.
-A field cannot refer to its own type or to a later type.
+For private recovery the target can be an earlier sibling in the same group.
+For example, a link with a writable counter can point back to the preceding list root.
+Self and forward references require a [structural group](recursive-data.md) for these casts.
 
 Numeric arrays use packed bytes, packed 16-bit units or one of the four scalar numeric types.
 Preserve the array's own mutability because the original module controls every access.

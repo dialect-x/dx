@@ -45,7 +45,8 @@ For a dynamic check using a structural layout, the reader marks the target group
 Every named member of those groups must be a record or declared array with [checked immutable storage](../../.claude/skills/dx/references/types/subtyping.md).
 The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
 A record field or array element containing an [abstract GC reference](record-types.md) retains its heap and nullability even in an unused sibling.
-An immutable record field can also reference a [supported numeric array or anonymous native callback](record-types.md).
+An immutable record field can reference the record itself or any sibling record in the same [structural group](recursive-types.md).
+It can also reference a [supported numeric array or anonymous native callback](record-types.md).
 The reader preserves the callback signature, array element type and mutability, nullability and exactness.
 [Branch tests](../../tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 

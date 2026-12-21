@@ -24,6 +24,7 @@ Imports and exports of the tag still check the whole group.
 
 A group of [structural records and arrays](../../.claude/skills/dx/references/types/subtyping.md) can preserve the positions of otherwise identical members for dynamic Wasm casts.
 Every member and parent group must meet the same structural storage rules.
+The reader checks record fields that refer to their own group by member position, allowing self references and links in either direction.
 The [link tests](../../tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
 Declared [immutable arrays of numbers and abstract GC references](../../.claude/skills/dx/references/types/arrays.md) can opt into `:wasm/structural` checks alongside records.
@@ -79,7 +80,7 @@ Selecting a single export preserves its complete group, including members that h
 Ordinary dX declarations continue to use automatic grouping.
 
 A closed module can use [private record casts](../../.claude/skills/dx/references/wasm-reader/groups.md#private-record-casts) when an immutable field references an earlier record or a standalone packed or numeric array.
-The earlier record can be a sibling in the same group, as in the tail field of a list link.
+Private recovery allows earlier siblings in the same group and excludes self and forward references.
 Private records can also have writable i32, i64, f32 and f64 fields, including fields inherited from an open parent.
 A writable reference can hold a record from an earlier recursion group, such as the current phase of a Base64 decoder.
 It can also hold a standalone final array of mutable bytes, as in the pending bytes of a UTF-8 decoder.

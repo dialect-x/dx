@@ -108,7 +108,10 @@ The reader marks the complete layout `:wasm/structural` and preserves field pack
 Equivalent groups can share declarations, but equal-looking siblings remain distinct.
 A record field or array element can hold an [abstract GC reference](../types/subtyping.md) with either nullability.
 For example, the reader recovers `(field anyref)` as an immutable field of type `(Nullable any/T)`.
-An immutable record field can also reference a record in an earlier eligible group or a standalone final array.
+An immutable record field can reference its own record, any sibling record or a record in an earlier eligible group.
+Check all members together and preserve the target position, exactness and nullability of each link.
+For example, an open stack record can have a nullable link to itself and subtypes can extend it with extra fields.
+An immutable record field can also reference a standalone final array.
 For array fields, accept scalar numeric and vector elements of either mutability, packed bytes of either mutability and immutable packed 16-bit units.
 Check the [whole group](../wasm-interop/callbacks.md) before interpreting an i32 array so a boolean or unit marker cannot disappear.
 Recovery preserves the field's nullability and exactness and the array's mutability.
