@@ -16,6 +16,9 @@ A file error prevents all its tests from running.
 
 Use the standalone query `--std --entry tests/random.test.dx tests` to inspect the Wasm directly.
 Use `test-list` in place of `tests` for a JSON report with `tests` rows of export name, start, end, line and column.
+For an anonymous suite the default launcher can request `test-list -- --display ROOT STANDARD FILTER` to print matching labels and positions directly.
+Check the entire input before filtering and keep this display path independent of saved test artifacts.
+Compare `./dx test --filter TEXT --list -` with an explicit `--compiler FILE.wasm` selection for matching stdout, diagnostics and exit status.
 The `dx.tests` section carries the four numbers as little-endian 32-bit words in export order.
 The runner requests `tests -- --table` or `tests -- --table --batch FILE ...` for a single listing format across suite sizes.
 The `dx.test-list` section contains the same JSON rows as the listing.

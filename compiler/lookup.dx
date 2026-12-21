@@ -118,7 +118,7 @@
       (let data (try/result (read false path))
         (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (host (option/T compile-host/T))])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (display-tests bool/T) (host (option/T compile-host/T))])
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
@@ -146,6 +146,7 @@
       (if (get input library) (raise "--library requires --entry")
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
           (match (compile-host/source (get input host))
+            ((Err (InvalidUtf8 _)) :when (get input display-tests) (raise "<stdin>: invalid UTF-8"))
             ((Err (InvalidUtf8 at)) (raise (text/format "<stdin>: invalid UTF-8 at byte " at)))
             ((Err _) (raise "cannot read source"))
             ((Ok "") :when (get input separate) (raise "<stdin>: empty source stream"))
@@ -451,8 +452,10 @@
             (_ (array/map functions describe)))))))
       ((TestList)
         (let tests (try/result (suite/list input index) :map-error signature/format-error)
-          (variant _ Ok (variant _ Lines (array/literal text/T
-            (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))
+          (variant _ Ok (variant _ Lines (if (get request display-tests)
+            (suite/display tests (option/value-or (get request entry) "<stdin>") test-filter)
+            (array/literal text/T
+              (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}")))))))
       ((Tests)
         (let/* [
           (bytes (try/result (suite/build input index (get request table) test-filter) :map-error signature/format-error))
@@ -929,6 +932,17 @@
   (match names
     ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
       (batch entry owner query (array/literal text/T) :test-filter filter))
+    ; Display roots only resolve diagnostics, leaving the granted directories unchanged.
+    ((:array "--display" root standard filter) :when (match query ((TestList) true) (_ false))
+      (let reply (batch (with entry {display-tests true}) owner query (array/literal text/T) :test-filter filter)
+        (do
+          (match reply
+            ((Ok (Lines (:array)))
+              (do
+                (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
+                (cli/exit 3)))
+            (_ ()))
+          (show-diagnostic entry (locations root standard (option/is-none (get entry entry))) reply))))
     ((:array "--proof" root repo compiler) :when (and (get entry separate) (! (get entry library))
       (match query ((:or (CheckInputs) (BuildInputs) (ModuleInputs)) true) (_ false)))
       (match (get entry entry)
@@ -1078,7 +1092,7 @@
           (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
           (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
           (command/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false (variant _ None))))
+          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false false (variant _ None))))
         (command/flag "library" :help "Resolve imports through dx.lib beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")

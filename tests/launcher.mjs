@@ -2597,7 +2597,34 @@ async function checkLauncher() {
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
+// An unsaved listing uses the installed compiler without the Node runner.
+function checkTestListings() {
+  const list = (input, flags = [], status = 0) =>
+    invoke(['test', '--list', ...flags, '-'], {input, selected: '', status})
+  const source = '(test "skip" true)\r\n(test "name🌸" [seed] (= seed seed))'
+  assert.equal(list(source), '<stdin>:1:14 skip\n<stdin>:2:22 name🌸\n')
+  assert.equal(list(source, ['--filter', '🌸']), '<stdin>:2:22 name🌸\n')
+  assert.equal(list(source, ['--filter', 'N"'], 1), 'No tests match "N\\""\n')
+  assert.equal(list(source.replace('true', '1'), ['--filter', '🌸'], 1),
+    '<stdin>:1:14: test expects bool/T, got i32/T\n')
+  const malformed = Buffer.concat([Buffer.alloc(4095, 32), Buffer.from([0xf0, 0x9f, 0x8c])])
+  assert.equal(list(malformed, [], 1), '<stdin>: invalid UTF-8\n')
+}
+
+// A write-only descriptor must report a read error even if the backing file is readable.
+function checkTestDescriptor() {
+  const path = join(work, 'write only')
+  const result = spawnSync('bash', ['-C', '-c', 'exec "$1" test --list - 0>"$2"', 'dx', dx, path], {
+    cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8',
+  })
+  assert.equal(result.status, 1, result.stderr)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, /^<stdin>: Failed to read file <stdin>:/)
+  assert.equal(readFileSync(path).length, 0)
+}
+
 async function checkDirect() {
+  checkTestListings()
   checkStreamLoading()
   checkModuleHelp()
   await checkSourcePreviews()
@@ -2607,6 +2634,7 @@ async function checkDirect() {
   checkDirectBuilds()
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkTestDescriptor()
   checkFormatRetry()
   checkChangedBatch()
   checkSearchResume()

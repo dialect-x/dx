@@ -8,6 +8,12 @@ The [worker checks](../../tests/bootstrap-worker.test.mjs) exercise configuratio
 The [launcher](../../tests/launcher.mjs) and [local compiler](../../tests/local-compiler.mjs) checks run independent operations in separate directories.
 The [worker tests](../../tests/bootstrap-worker.test.mjs) check that a failed check reports its diagnostic after both copies are idle.
 
+For an anonymous suite, `dx test --list -` can send stdin to the [dX compiler](../../compiler/lookup.dx) and print matching names and positions without starting Node.
+The [suite checker](../../compiler/suite.dx) checks every test before applying the same substring filter it uses for emission.
+Listing skips build-time execution and leaves the saved test cache untouched.
+A loose import needs the usual workspace grant.
+The [launcher tests](../../tests/launcher.mjs) cover malformed UTF-8, unreadable input and errors in excluded tests.
+
 The [test runner](../../tools/test-compiler.mjs) prepares cached modules in parallel up to the job limit.
 Its [command checks](../../tests/dx-test.mjs) cover a rejected module, cache eviction and discovery order across batches.
 

@@ -81,6 +81,7 @@ prebuilt=0
 local_seed=
 if [[ $mode == check ]]; then check_compiler=explicit; fi
 if [[ $mode == eval ]]; then eval_compiler=explicit; fi
+if [[ $mode == test ]]; then test_compiler=explicit; fi
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -107,6 +108,7 @@ case $mode in
       elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
         if [[ $mode == check ]]; then check_compiler=default; fi
         if [[ $mode == eval ]]; then eval_compiler=default; fi
+        if [[ $mode == test ]]; then test_compiler=default; fi
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
@@ -155,7 +157,9 @@ fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
-if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
+if [[ $mode == test && ( $test_compiler != default || ${!#} != - ) ]]; then
+  exec node "$repo/tools/test.mjs" "$@"
+fi
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
   local LC_ALL=C prefix
@@ -649,6 +653,33 @@ print_diagnostic() {
   while IFS= read -r -d '' part; do printf '%s\0' "$part"; done
   printf '%s' "$part"
 }
+# Unsaved listings never create or reuse a saved test artifact.
+list_input() {
+  local work root probe compiler=$repo/lib/dx.wasm filter= workspace= status=0
+  if [[ -z $local_seed ]]; then shift 2; fi
+  if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
+  if [[ $# == 4 && $1 == --filter && $3 == --list ]]; then filter=$2
+  elif [[ $# == 4 && $1 == --list && $2 == --filter ]]; then filter=$3
+  elif [[ $# != 2 || $1 != --list ]]; then return 0
+  fi
+  # A write-only descriptor can still name a readable file.
+  IFS= read -r -n 0 probe 2>/dev/null || return 0
+  [[ ! -d /dev/stdin && -f $compiler && -r $compiler &&
+     ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
+    stream_arguments "$@" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
+    test-list -- --display "$root" "$repo" "$filter" 2>"$work/error" || status=$?
+  if [[ $status == 0 ]]; then exit 0; fi
+  if [[ $status == 3 ]]; then cat "$work/error" >&2
+  else node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Standalone compiler exited with $status" < "$work/error"
+  fi
+  exit 1
+}
+if [[ $mode == test ]]; then
+  list_input "$@"
+  exec node "$repo/tools/test.mjs" "$@"
+fi
 if [[ $mode == select ]]; then
   # Only checked edits need the inspection helpers above.
   if (( ${#checked_edit[@]} )); then edit_file "${checked_edit[@]}"; fi

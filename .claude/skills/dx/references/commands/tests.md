@@ -15,6 +15,8 @@ Use `--` before a path starting with a dash.
 ```
 
 Pass `-` to run one suite of named tests from standard input.
+Use `./dx test --list --filter sum -` to check the entire suite and list only names containing `sum`.
+Listing shows the position of each test body and skips execution.
 An anonymous suite can import standard modules and uses `--workspace DIR` as the root for loose imports.
 For a library, use `--stdin-file FILE.dx` instead to give the suite a path under an existing directory.
 The runner uses that directory's `dx.lib` and the usual workspace grants.

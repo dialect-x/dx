@@ -53,6 +53,16 @@
         "," (get point line) "," (get point column) "]"))))
     (text/format "[" (text/join rows ",") "]")))
 
+(fn/private matching [(tests (array/T test-case/T)) (filter text/T)] (array/T test-case/T)
+  (if (text/= filter "") tests
+    (array/filter tests (lambda [test] (text/contains (get test label) filter)))))
+
+; Formats matching tests in declaration order after the whole suite has been checked.
+(fn display [(tests (array/T test-case/T)) (file text/T) (filter text/T)] (array/T text/T)
+  (array/map (matching tests filter) (lambda [test]
+    (let point (position test)
+      (text/format file ":" (get point line) ":" (get point column) " " (get test label))))))
+
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, nonempty suites share a table in the same order as a listing.
@@ -83,8 +93,7 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (items (try/result (checked index base all)))
-    (tests (if (text/= filter "") all
-      (array/filter all (lambda [test] (text/contains (get test label) filter)))))
+    (tests (matching all filter))
     (compact (and table (> (array/length tests) 0)))
     (bytes (try/result (emit/module (get input entry) index items
       (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))

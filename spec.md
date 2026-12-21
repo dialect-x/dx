@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-List [unsaved tests](docs/spec/tests.md) directly in dX with `dx test --list -`.
-Keep filters, invalid UTF-8 diagnostics and workspace grants consistent with the saved suite runner.
+Follow a [forwarded callback](docs/spec/forwarding.md) when helpers change its position among the arguments.
+Verify that the data arguments retain their order and that only invocation incurs the callback’s effects.
 
 ## Bootstrap details
 
-A [one-shot check or inspection](docs/spec/launcher.md) can reach a source via leading `../` components without starting Node.
-The launcher preserves the original query label and keeps the ordinary host path for ambiguous link traversal.
+With the default compiler, `dx test --list -` can [list an unsaved suite](docs/spec/tests.md) in dX.
+The compiler checks the whole suite before filtering and prints test positions in declaration order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

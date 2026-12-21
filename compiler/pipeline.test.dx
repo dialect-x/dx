@@ -103,9 +103,12 @@
 (test "test locations count scalar columns and mixed line endings like diagnostics"
   (let prepared (editor "(test \"a🙂\" true)\r(test \"b\"\r\n  false)")
     (match (suite/list (get prepared graph) (get prepared index))
-      ((Ok (:array first second))
+      ((Ok (:as (:array first second) rows))
         (and (match (suite/position first) ({line 1 column 12} true) (_ false))
-          (match (suite/position second) ({line 3 column 3} true) (_ false))))
+          (match (suite/position second) ({line 3 column 3} true) (_ false))
+          (match (suite/display rows "file" "") ((:array "file:1:12 a🙂" "file:3:3 b") true) (_ false))
+          (match (suite/display rows "file" "🙂") ((:array "file:1:12 a🙂") true) (_ false))
+          (= (array/length (suite/display rows "file" "A")) 0)))
       (_ false))))
 
 (test "empty and single-test runner modules use the same source ranges as listings"
