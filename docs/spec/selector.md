@@ -25,6 +25,10 @@ A minimum width computed from the delimiters and leaves rules out short candidat
 [Query tests](../../tests/selector.test.dx) cover deeply nested groups, projections and repeated searches.
 
 The [selector](../../std/selector.dx) keeps candidate owners and targets as it reads the source for common `inside`, `child` and `enclosing` queries.
+For a single search such as `(form fn check)` or `(inside (form fn check) (atom index))`, [the reader](../../std/reader.dx) can collect candidate ranges while checking the full source.
+An enclosing range replaces its nested candidates so each written form is parsed at most once.
+The parser reads each range at its original UTF-16 offsets and the selector verifies the complete match.
+Dense matches, ambiguous fields and `with` groups that can depend on an enclosing pipeline use the ordinary filtered read.
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
 The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.

@@ -41,6 +41,9 @@ The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) c
 Use [`reader/read`](../../../../../std/reader.dx) for a single parse.
 Use `(reader/read-for-symbol source "name")` for the roots and a `found` flag when one written symbol determines whether to inspect a file further.
 A keyword, comment, quoted string or implicit group head does not count as a symbol.
+Use `reader/read-filtered` to keep selected forms in closing order while checking the entire input.
+For a search within forms named by two atoms, `(reader/read-candidates source "fn" "check" keep)` can skip unrelated groups.
+The predicate must still check each candidate because the reader can fall back to a full scan.
 Use `reader/snapshot` when editing the same source repeatedly.
 Pass `:share-symbols true` on the first snapshot to allow repeated symbols to share values without merging written occurrences.
 Pass the last successful snapshot to the next call and inspect the result with `reader/document`.

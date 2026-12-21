@@ -203,11 +203,11 @@
     (110 :when (text/= token "null") (variant Value Null))
     (_ (variant Value Symbol token))))
 
-; The caller already checked both end units while probing the symbol table.
-(fn/private same-middle [(s text/T) (start i32/T) (name text/T) (i i32/T)] bool/T
+; Compares units 1 through i after the caller has checked unit 0.
+(fn/private same-after-first [(s text/T) (start i32/T) (name text/T) (i i32/T)] bool/T
   (or (<= i 0)
     (and (= (text/code-unit-at s (+ start i)) (text/code-unit-at name i))
-      (same-middle s start name (- i 1)))))
+      (same-after-first s start name (- i 1)))))
 
 (fn/private symbol-slot [(n i32/T) (first i32/T) (last i32/T)] i32/T
   (i32/& (+ n (+ (* 31 first) (i32/<< last 3))) 511))
@@ -223,7 +223,7 @@
         :when (and (= (text/code-unit-length name) n)
           (= (text/code-unit-at name 0) first)
           (= (text/code-unit-at name (- n 1)) last)
-          (same-middle s start name (- n 2))) hit)
+          (same-after-first s start name (- n 2))) hit)
       ((non-null (Keyword target))
         (let value (atom (text/slice-code-units s start end))
           (do
@@ -560,18 +560,21 @@
       (symbol-name (text/slice-code-units s at end)))))
 
 ; Only the parser knows whether an ambiguous keyword in braces is field shorthand.
-(fn/private atom-error [(s text/T) (at i32/T) (end i32/T)] (result/T unit/T Error)
+(fn/private atom-error [(at i32/T) (end i32/T)] (result/T bool/T Error)
   (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
-    (if (= end (+ at 1)) (raise (variant Error InvalidKeyword at))
-      (do
-        (try/result (read-filtered s (lambda [_] false)))
-        (variant _ Ok ())))))
+    (if (= end (+ at 1)) (raise (variant Error InvalidKeyword at)) (variant _ Ok false))))
+
+; A visitor sees one run of matched delimiters and the stack before they close.
+; Returning false transfers the complete source to the ordinary parser.
+(type/alias/private Closers (-> i32/T i32/T (array/T i32/T) i32/T bool/T))
 
 ; Keep each open delimiter's original offset so failures can reuse the first scan.
 ; Once a group closes, its next sibling reuses the same slot.
-(fn/private validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T)] (result/T unit/T Error)
+; An ambiguous field label or a visitor that stops early needs the full parse.
+(fn/private validate [(s text/T) (at i32/T) (stack (array/T i32/T)) (depth i32/T) (closed (Nullable Closers))]
+  (result/T bool/T Error)
   (if (= at (text/code-unit-length s))
-    (if (= depth 0) (variant _ Ok ())
+    (if (= depth 0) (variant _ Ok true)
       (let start (array/get stack (- depth 1))
         (raise (variant Error Unclosed start (closer (text/code-unit-at s start))))))
     (let c (text/code-unit-at s at)
@@ -579,11 +582,11 @@
         ((:range 97 122)
           (let end (atom-limit s (+ at 1) true)
             (if (< end 0) (raise (variant Error UnpairedSurrogate (- -1 end)))
-              (validate s end stack depth))))
-        (59 (validate s (text/line-end s (+ at 1)) stack depth))
-        ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth))
+              (validate s end stack depth closed))))
+        (59 (validate s (text/line-end s (+ at 1)) stack depth closed))
+        ((:or 32 10) (validate s (after-indent s (+ at 1)) stack depth closed))
         (34 (match (json/try-skip-string-at s at)
-          ((Ok end) (validate s end stack depth))
+          ((Ok end) (validate s end stack depth closed))
           ((Err offset) (raise (string-error s at offset)))))
         ((:or 40 91 123)
           (let next (if (< depth (array/length stack)) stack
@@ -594,25 +597,109 @@
               (do (array/copy out 0 stack 0 depth) out)))
             (do
               (array/set next depth at)
-              (validate s (+ at 1) next (+ depth 1)))))
+              (validate s (+ at 1) next (+ depth 1) closed))))
         ((:or 41 93 125)
           (if (and (> depth 0) (= c (closer (text/code-unit-at s (array/get stack (- depth 1))))))
             (let end (after-closers s (+ at 1) stack (- depth 1))
-              (validate s end stack (- depth (- end at))))
+              (match closed
+                ((non-null visit) :when (! (visit at end stack depth)) (variant _ Ok false))
+                (_ (validate s end stack (- depth (- end at)) closed))))
             (raise (variant Error UnexpectedClose at c))))
-        (_ (if (separator c) (validate s (+ at 1) stack depth)
+        (_ (if (separator c) (validate s (+ at 1) stack depth closed)
           (let end (atom-limit s (if (< c 55296) (+ at 1) at) true)
             (if (and (> end at)
               (or (!= c 58)
                 (and (> end (+ at 1))
                   (or (= depth 0) (!= (text/code-unit-at s (array/get stack (- depth 1))) 123)
                     (shorthand-name s (+ at 1) end)))))
-              (validate s end stack depth)
-              (atom-error s at end)))))))))
+              (validate s end stack depth closed)
+              (atom-error at end)))))))))
 
 ; Checks the same syntax as `read` without retaining a document.
 (fn try-validate [(source text/T)] (result/T unit/T Error)
-  (validate source (source-start source) (array/repeat 0 32) 0))
+  (if (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/null Closers)))
+    (variant _ Ok ())
+    (do (try/result (read-filtered source (lambda [_] false))) (variant _ Ok ()))))
+
+(struct/private Range [(start i32/T) (end i32/T)])
+(struct/private Candidates [(data (array/T Range)) (mut count i32/T)])
+
+(fn/private skip-trivia [(s text/T) (at i32/T)] i32/T
+  (if (= at (text/code-unit-length s)) at
+    (let c (text/code-unit-at s at)
+      (if (= c 59) (skip-trivia s (text/line-end s (+ at 1)))
+        (if (separator c) (skip-trivia s (+ at 1)) at)))))
+
+(fn/private token-at [(s text/T) (at i32/T) (word text/T)] bool/T
+  (and (< at (text/code-unit-length s))
+    (= (text/code-unit-at s at) (text/code-unit-at word 0))
+    (let size (text/code-unit-length word)
+      (and (= (- (atom-end s at) at) size) (same-after-first s at word (- size 1))))))
+
+; A grouped name starts with its first written child.
+; Leave braces to the parser because a shorthand field can stand for two symbols.
+(fn/private candidate [(s text/T) (at i32/T) (head text/T) (name text/T)] bool/T
+  (let start (skip-trivia s at)
+    (and (token-at s start head)
+      (let next (skip-trivia s (+ start (text/code-unit-length head)))
+        (and (< next (text/code-unit-length s))
+          (match (text/code-unit-at s next)
+            ((:or 40 91) (token-at s (skip-trivia s (+ next 1)) name))
+            (123 true)
+            (_ (token-at s next name))))))))
+
+; An enclosing match replaces all its nested candidates at the end of the array.
+; Each range can leave that prefix at most once.
+(fn/private before-group [(data (array/T Range)) (n i32/T) (start i32/T)] i32/T
+  (if (and (> n 0) (> (get (array/get data (- n 1)) start) start))
+    (before-group data (- n 1) start) n))
+
+(fn/private record-ranges [(s text/T) (head text/T) (name text/T) (ranges Candidates)
+  (at i32/T) (end i32/T) (stack (array/T i32/T)) (depth i32/T)] bool/T
+  (if (= at end) true
+    (let start (array/get stack (- depth 1))
+      (do
+        (if (and (= (text/code-unit-at s at) 41) (candidate s (+ start 1) head name))
+          (let/* [
+            (data (get ranges data))
+            (n (before-group data (get ranges count) start))]
+            (if (= n (array/length data)) (return false)
+              (do (array/set data n (new Range start (+ at 1))) (set ranges count (+ n 1))))) ())
+        (record-ranges s head name ranges (+ at 1) end stack (- depth 1))))))
+
+; Filters written forms for a search inside parenthesized groups with the given atom head and name.
+; The name may also be the first atom of a grouped name.
+; The predicate sees each matching group and all its written descendants once in closing order.
+; It can also see unrelated forms and run before a later reader error.
+; Check each candidate and treat the forms and their nested arrays as read-only.
+(fn read-candidates [(source text/T) (head text/T) (name text/T) (keep (-> Form bool/T))] (result/T (array/T Form) Error)
+  (let/* [
+    ; Dense matches cost less to parse together than in separate ranges.
+    (limit (i32/>>> (text/code-unit-length source) 8))
+    ; A pipeline can supply the receiver of a with form from outside its written range.
+    (_ (if (or (= limit 0) (text/= head "") (text/= name "") (text/= head "with"))
+      (return (read-filtered source keep)) ()))
+    (ranges (new Candidates (array/repeat (new Range 0 0) limit) 0))
+    (closed (lambda [(at i32/T) (end i32/T) (stack (array/T i32/T)) (depth i32/T)] bool/T
+      (record-ranges source head name ranges at end stack depth)))
+    (complete (try/result (validate source (source-start source) (array/repeat 0 32) 0 (ref/nullable closed))))
+    (_ (if complete () (return (read-filtered source keep))))
+    (out ((vector/create Form)))]
+    (read-ranges source ranges 0 keep out)))
+
+; Reuse the original source so the scanner keeps absolute offsets for every descendant.
+(fn/private read-ranges [(source text/T) (ranges Candidates) (i i32/T) (keep (-> Form bool/T)) (out (vector/T Form))]
+  (result/T (array/T Form) Error)
+  (if (= i (get ranges count)) (variant _ Ok (array/of-vector out))
+    (let/* [
+      (range (array/get (get ranges data) i))
+      (items (new Pending (array/literal Form) 0 (ref/null Frame) (get range end) (ref/null Names)))
+      (root (new Frame (ref/null Frame) 0 0 0 false))
+      (doc (try/result (scan source (get range start) items root (vector/create) (variant _ Filter keep))))
+      (found (get doc written))]
+      (do
+        (vector/append-range out found 0 (array/length found))
+        (read-ranges source ranges (+ i 1) keep out)))))
 
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.

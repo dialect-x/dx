@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up named structural queries by parsing only the relevant groups in sparse files.
-Keep complete syntax validation, exact UTF-16 positions and source order, including for nested matches.
+Report the first differing character accurately when a failed text comparison contains unpaired UTF-16 units.
+Keep valid surrogate pairs together at both edges of the excerpt without extending it for unrelated units.
 
 ## Bootstrap details
 
-The [ASCII proof](verify/ascii-law.md) checks the emitted comparison for every pair of single UTF-16 units.
-The dX test covers each single-bit change and a solver checks the full domain with counterexamples replayed on two altered clients.
+A [named structural query](docs/spec/selector.md) can parse just the enclosing matches while validating the entire source.
+The [reader](std/reader.dx) retains the original UTF-16 offsets and switches to a full scan for dense or ambiguous input.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

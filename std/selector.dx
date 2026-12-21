@@ -846,9 +846,12 @@
     ((Some table) (select-rows table doc))
     (_ (variant _ Ok (project query (structural query doc) (get doc source) (variant _ Some doc))))))
 
-(fn/private read-matches [(label text/T) (source text/T) (keep (-> reader/Form bool/T))]
+; Only the first named group constrains all the forms needed for a one-shot search.
+(fn/private read-matches [(label text/T) (source text/T) (rule Pattern) (keep (-> reader/Form bool/T))]
   (result/T (array/T reader/Form) text/T)
-  (match (reader/read-filtered source keep)
+  (match (match rule
+    ((Named head name) (reader/read-candidates source head name keep))
+    (_ (reader/read-filtered source keep)))
     ((Err error) (raise (reader/format-error label source error)))
     ((Ok forms) (variant _ Ok forms))))
 
@@ -858,7 +861,7 @@
   (result/T (array/T reader/Form) text/T)
   (let/* [
     (groups ((vector/create reader/Form)))
-    (items (try/result (read-matches label source (lambda [form]
+    (items (try/result (read-matches label source owner (lambda [form]
       (do
         (match (get form value)
           ((Group 40 _) :when (matches source form owner) (vector/push groups form))
@@ -880,7 +883,7 @@
           ((Group 40 _) (matches source form rule))
           (_ false)))
         (lambda [(form reader/Form)] (matches source form rule)))
-        (variant _ Ok (project query (source-order (try/result (read-matches label source keep))) source))))
+        (variant _ Ok (project query (source-order (try/result (read-matches label source rule keep))) source))))
     ; A choice of descendants can be expensive outside the matched scopes.
     ; Keep those alternatives behind the parent checks in the document scan.
     ({steps (:array {pattern owner} item) scope (None)}

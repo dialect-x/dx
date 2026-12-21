@@ -294,6 +294,31 @@
         (_ false))
       (match (reader/read-one "[a]; [ )\r\n     [") ((Err (ExtraForm 15)) true) (_ false)))))
 
+(test "a sparse named read skips unrelated groups and retains nested occurrences once"
+  (let/* [
+    (prefix (text/format "#!dx 🙂 (fn check ignored)\r\n" (text/join (array/repeat "(other x) " 64) "")))
+    (start (text/code-unit-length prefix))
+    (source (text/format prefix "(fn check (fn check x)) (other y)"))
+    (groups (lambda [(form reader/Form)] (match (get form value) ((Group 40 _) true) (_ false))))]
+    (and
+      (match (reader/read-candidates source "fn" "check" groups)
+        ((Ok (:array child {start a end b value (Group 40 (:array _ _ nested))}))
+          (and (ref/same child nested) (= a start) (= b (+ start 23))
+            (= (get child start) (+ start 10)) (= (get child end) (+ start 22))))
+        (_ false))
+      (match (reader/read-candidates (text/format source " [)") "fn" "check" groups)
+        ((Err (UnexpectedClose offset 41)) (= offset (+ (text/code-unit-length source) 2)))
+        (_ false)))))
+
+(test "dense named reads keep all occurrences and still check ambiguous field labels"
+  (let/* [
+    (source (text/join (array/repeat "(f x)" 128) ""))
+    (read (lambda [(suffix text/T)] (reader/read-candidates (text/format source suffix) "f" "x"
+      (lambda [form] (match (get form value) ((Symbol "x") true) (_ false))))))]
+    (and
+      (match (read "") ((Ok forms) (= (array/length forms) 128)) (_ false))
+      (match (read " (new T {:true}) [") ((Err (InvalidKeyword 649)) true) (_ false)))))
+
 (test "completed siblings retain their children through growth and empty groups"
   (match (reader/read "(a) (b c d e f g h i) () z")
     ((Ok {roots (:array

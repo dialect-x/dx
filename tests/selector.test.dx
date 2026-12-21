@@ -235,6 +235,21 @@
         ((Err _) true)
         (_ false)))))
 
+(test "named searches preserve grouped names, shorthand fields and nested scopes across skipped forms"
+  (let source (text/format
+    "#! (fn check ignored)\r\n; (fn check index)\n"
+    (text/join (array/repeat "(skip \"(fn check index)\") " 100) "")
+    "(fn check (get item index) (fn check index)) (fn (check T) index)"
+    "(; note\r\nfn, [check T] index) (fn {check} index) (fn \"check\" index)"
+    "(new {:flag}) (new Item {:flag}) (|> x (with {:flag})) (with {:flag})"
+    "(λ\u3000🐦 (get item index)) (fn/private check index) (fn checker index)")
+    (agrees-with-scans source (array/literal _
+      "(form fn check)" "(name (form fn check))" "(nth (form fn check) -1)"
+      "(child (form fn check) (atom index))" "(inside (form fn check) (atom index))"
+      "(enclosing (form fn check) (atom index))" "(inside (form fn check) (form fn check))"
+      "(form new flag)" "(form with flag)" "(form with :flag)" "(nth (form new flag) 1 0)"
+      "(inside (form new Item) (atom :flag))" "(inside (form λ 🐦) (form get item))"))))
+
 (test "indexed alternatives visit each colliding atom and head once in source order"
   (let source "(Aa a (BB BB) (Aa a Aa)) (BB Aa) (g Aa (BB x))"
     (agrees-with-scans source (array/literal _
