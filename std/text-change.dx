@@ -53,6 +53,34 @@
     (let lines (- (get to line) (get from line))
       (seek s at lines (if (= lines 0) (- (get to column) (get from column)) (get to column))))))
 
+; A CR or high surrogate can join the first unit on the other side of a splice.
+(fn/private can-join [(s text/T) (at i32/T)] bool/T
+  (and (> at 0)
+    (match (text/code-unit-at s (- at 1))
+      ((:or 13 (:range 55296 56319)) true)
+      (_ false))))
+
+(struct/private Pending [(value text/T) (next i32/T)])
+
+; Apply edits within the inserted text before copying the unchanged prefix and suffix.
+; Retry the first uncertain range on the whole document.
+; Limit the extra scan to less than the text we can avoid copying.
+(fn/private edit-inserted [(changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T) (value text/T)
+  (kept i32/T)] Pending
+  (let/* [
+    (size (text/code-unit-length value))
+    (_ (if (> size (- 2147483647 kept)) (trap) ()))
+    (_ (if (or (= i (array/length changes)) (>= size kept)
+      (can-join value size) (! (line-index/is-editor-boundary value at)))
+      (return (new Pending value i)) ()))]
+    (match (array/get changes i)
+      ((Replace _) (new Pending value i))
+      ((Edit from to inserted)
+        (let/* [
+          (a (match (advance value at prior from) ((Some pos) pos) ((None) (return (new Pending value i)))))
+          (b (match (advance value a from to) ((Some pos) pos) ((None) (return (new Pending value i)))))]
+          (edit-inserted changes (+ i 1) from a (splice value a b inserted) kept))))))
+
 ; The prefix before the previous edit is unchanged.
 ; A splice can join CRLF or a surrogate pair across its start, invalidating that offset.
 (fn/private apply-from [(input text/T) (changes (array/T T)) (i i32/T) (prior line-index/Position) (at i32/T)]
@@ -65,8 +93,12 @@
           (resume (and (! (before start prior)) (line-index/is-editor-boundary input at)))
           (offset (if resume (advance input at prior start) (advance input 0 (new line-index/Position 0 0) start)))
           (a (try/result (result/of-option offset i)))
-          (b (try/result (result/of-option (advance input a start end) i)))]
-          (apply-from (splice input a b value) changes (+ i 1) start a))))))
+          (b (try/result (result/of-option (advance input a start end) i)))
+          (next (+ i 1))
+          (pending (if (and (< next (array/length changes)) (! (can-join input a)))
+            (edit-inserted changes next start 0 value (- (text/code-unit-length input) (- b a)))
+            (new Pending value next)))]
+          (apply-from (splice input a b (get pending value)) changes (get pending next) start a))))))
 
 ; Applies changes in order with each range measured against the preceding result.
 ; Preserves unpaired units outside the edited range and rejects splitting an existing pair.

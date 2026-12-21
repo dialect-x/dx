@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid copying a whole document for every successive edit inside a new insertion.
-Check the first invalid range and preserve UTF-16 boundaries when a splice joins a surrogate pair or CRLF.
+Bound the number of rows retained when importing an oversized CSV table.
+Keep the first syntax error and the original location of the row limit, including malformed input near the end.
 
 ## Bootstrap details
 
-The [signature checker](compiler/signature.dx) reuses resolved type constructors within one symbol table.
-Each use retains its own arguments, source and definition report.
+The [editor](std/text-change.dx) can revise newly inserted text before copying the surrounding document once.
+Each change still uses the previous revision's UTF-16 coordinates and the first invalid range stops the batch.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

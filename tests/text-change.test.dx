@@ -24,6 +24,54 @@
         ((Err 1) true)
         (_ false)))))
 
+(test "edits within a replacement resume on the surrounding text at the original change index"
+  (let/* [
+    (insert (edit 0 2 0 2 "x"))
+    (expand (edit 0 2 0 3 "12\r\n🙂m"))
+    (revise (edit 1 2 1 3 "!"))
+    (extend (edit 1 3 1 3 "+"))]
+    (and
+      (match (text-change/try-apply "abZ trailing" (array/literal _ insert expand revise extend (edit 1 4 1 5 ".")))
+        ((Ok "ab12\r\n🙂!+. trailing") true)
+        (_ false))
+      (match (text-change/try-apply "abZ trailing" (array/literal _ insert expand revise extend
+        (edit 1 1 1 1 "bad") (variant text-change/T Replace "")))
+        ((Err 4) true)
+        (_ false))
+      (match (text-change/try-apply "abZ trailing" (array/literal _ insert expand revise extend
+        (variant text-change/T Replace "Z") (edit 0 0 0 0 "a") (edit 0 1 0 1 "b")))
+        ((Ok "abZ") true)
+        (_ false)))))
+
+(test "insertion joins CRLF at either edge or inside the pending text"
+  (let after (edit 1 0 1 0 "!")
+    (and
+      (match (text-change/try-apply "a\rb" (array/literal _ (edit 1 0 1 0 "\n") after))
+        ((Ok "a\r\n!b") true)
+        (_ false))
+      (match (text-change/try-apply "a\nb" (array/literal _ (edit 0 1 0 1 "\r") after))
+        ((Ok "a\r\n!b") true)
+        (_ false))
+      (match (text-change/try-apply "[tail]" (array/literal text-change/T
+        (edit 0 1 0 1 "a\rb\nc") (edit 1 0 1 1 "") (edit 2 0 2 0 "bad")))
+        ((Err 2) true)
+        (_ false)))))
+
+(test "neither end of inserted text permits a split after joining isolated surrogate units"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55357)))
+    (low (ref/cast text/T (u16-array/literal 56898)))
+    (high-first (ref/cast text/T (u16-array/literal 55357 46)))
+    (low-first (ref/cast text/T (u16-array/literal 56898 46)))
+    (split (edit 0 1 0 1 "!"))]
+    (and
+      (match (text-change/try-apply high-first (array/literal _ (edit 0 1 0 1 low) split))
+        ((Err 1) true)
+        (_ false))
+      (match (text-change/try-apply low-first (array/literal _ (edit 0 0 0 0 high) split))
+        ((Err 1) true)
+        (_ false)))))
+
 (test "replacement resets all coordinates including a trailing empty line"
   (match (text-change/try-apply "" (array/literal text-change/T
     (variant text-change/T Replace "a\rb\n") (edit 2 0 2 0 "c") (edit 0 1 1 0 "")))

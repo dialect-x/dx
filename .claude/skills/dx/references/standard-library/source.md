@@ -132,8 +132,10 @@ In foreign text each unpaired surrogate occupies one column.
 Pass an array of [text changes](../../../../../std/text-change.dx) to `text-change/try-apply` to update a document.
 Each `Edit` replaces a half-open range between two zero-based `line-index/Position` values in the current text.
 A `Replace` changes the entire document.
-For nearby edits in order the scanner resumes at the previous edit’s start if it is still a valid boundary.
+For nearby edits in order the scanner can resume at an earlier edit’s start if it is still a valid boundary.
 Moving backwards or joining a surrogate pair or CRLF across that start causes a fresh scan.
+When successive edits stay inside newly inserted text, dX can apply them there before copying the surrounding document once.
+If a join could change a boundary or the range leaves that text, the scanner retries the edit on the complete document.
 Edits preserve isolated surrogate units outside the changed range.
 When an edit joins two units into a pair, a subsequent edit must leave the pair intact or replace both units together.
 The first invalid edit returns its zero-based array index without publishing partial text.
