@@ -96,6 +96,32 @@ function checkCompileExpressions(module) {
   assert.equal(ordered.compile(entry).error, 'app.dx:1:22: compile-time expression trapped')
   assert.deepEqual(requests.slice(offset).map(item => item.request.line), [1, 1])
 
+  // An element segment sees the final scalar even when its aggregate was checked before evaluation.
+  const flags = [
+    '(struct Box [(ok bool/T)])',
+    '(fn/private ready [] bool/T true)',
+    '(global/private flag bool/T (compile (ready)))',
+    '(global copy bool/T (global/get flag))',
+    '(table rows Box 1 :init (new Box false))',
+    '(elements rows 0 [(new Box (global/get copy))])',
+    '(fn answer [] bool/T (get (table/get rows 0) ok))',
+  ].join('\n')
+  const cells = changed(flags)
+  const prior = requests.length
+  assert.deepEqual(cells.check(entry), {ok: true})
+  assert.deepEqual(cells.definitionAtOffset(entry, flags.indexOf('ready)))')), {ok: true, definition: 'app.dx:2:13'})
+  assert.equal(requests.length, prior)
+  const enabled = plain.compile({[entry]: flags.replace('(compile (ready))', 'true')}, entry)
+  assert.deepEqual(cells.compile(entry), enabled)
+  assert.equal(execute(enabled).answer(), 1)
+  const disabled = cells.withChanges(entry, [{text: flags.replace('true', 'false')}])
+  assert.equal(execute(disabled.compile(entry)).answer(), 0)
+  assert.deepEqual(cells.compile(entry), enabled)
+
+  const unused = changed('(global/private unused i32/T (compile (i32/div 1 0)))\n(fn answer [] i32/T 42)')
+  assert.deepEqual(unused.check(entry), {ok: true})
+  assert.equal(unused.compile(entry, 'answer').error, 'app.dx:1:31: compile-time expression trapped')
+
   // A runtime initializer stays in the output but cannot run in the evaluation module.
   const start = changed('(fn/private reset [] unit/T (trap)) (start reset)\n' + source)
   const staged = start.compile(entry)

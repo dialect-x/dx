@@ -43,6 +43,37 @@
       (and (< left right) (< right leaf) (< leaf separate)))
     (_ false)))
 
+(test "independent compile sites keep source order in operands and reordered constant fields"
+  (match (positions (text/format
+    "(struct Pair [(a i32/T) (b i32/T)]) "
+    "(global named Pair (new Pair {b (compile 1) a (compile 2)})) "
+    "(global plain Pair (new Pair (compile 3) (compile 4))) "
+    "(global array (array/T i32/T) (array/literal i32/T (compile 5) (compile 6))) "
+    "(global bits f64/T (f64/from-bits (compile 7) (compile 8))) "
+    "(fn f [] i32/T (+ (compile 9) (compile 10)))"))
+    ((Ok (:array (:array b a first second left right high low x y)))
+      (and (< b a) (< a first) (< first second) (< second left) (< left right)
+        (< right high) (< high low) (< low x) (< x y)))
+    (_ false)))
+
+(test "a nested computation follows its inputs and precedes the next independent site"
+  (match (positions (text/format
+    "(global result i32/T (+ (compile (+ (compile 1) (compile 2))) (compile 3))) "
+    "(fn later [] i32/T (compile 4))"))
+    ((Ok (:array (:array left right) (:array sum next later)))
+      (and (< sum left) (< left right) (< right next) (< next later)))
+    (_ false)))
+
+(test "global computations keep their place between ordinary functions and wait for their own dependencies"
+  (match (positions (text/format
+    "(fn first [] i32/T (compile 1)) "
+    "(global unused i32/T (compile (leaf))) "
+    "(fn next [] bool/T (compile true)) "
+    "(fn leaf [] i32/T (compile 42))"))
+    ((Ok (:array (:array first leaf) (:array cell next)))
+      (and (< first cell) (< cell next) (< next leaf)))
+    (_ false)))
+
 (fn/private recursive [(body text/T)] (result/T (array/T (array/T i32/T)) text/T)
   (positions (text/format
     "(import std/equal) (global (mut g) bool/T true) "

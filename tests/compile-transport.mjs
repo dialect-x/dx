@@ -31,7 +31,8 @@ const forms = '(fn/private fib [(n i32/T)] i32/T (if (< n 2) n (+ (fib (- n 1)) 
   '(fn answer [] i32/T (compile (fib 20)))\n'
 const many = forms +
   '(fn large [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
-  '(fn flag [] bool/T (compile (> 21 5)))\n' +
+  '(global/private enabled bool/T (compile (> 21 5)))\n' +
+  '(fn flag [] bool/T (global/get enabled))\n' +
   '(test "values" (and (flag) (= 6765 (answer)) (i64/= (large) (i64/literal "-9007199254740993"))))\n'
 const failing = '(fn answer [] i32/T (compile (i32/div 1 0)))\n'
 const command = '\n(import std/cli)\n(fn main [] unit/T (cli/println (answer)))\n'
@@ -92,6 +93,8 @@ try {
   invoke(['check', main])
   assert.match(String(invoke(['test', '--list', main])), /bad/)
   assert.match(invoke(['build', '--module', '-'], failing, 1), /^<stdin>:1:\d+: compile-time expression trapped/)
+  const operands = '(global/private two i32/T (+\n  (compile (i32/div 1 0))\n  (compile (i32/div 2 0))))\n'
+  assert.match(invoke(['build', '--module', '-'], operands + forms, 1), /^<stdin>:2:4: compile-time expression trapped/)
   assert.match(invoke(['build', main, '-o', output], undefined, 1), /main\.dx:1:\d+: compile-time expression trapped/)
   assert.deepEqual(readFileSync(output), saved)
   const replies = String(invoke(['test', '--stdio', main], 'list\ntest\nlist\n')).trim().split('\n').map(JSON.parse)

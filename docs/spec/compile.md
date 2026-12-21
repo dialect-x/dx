@@ -2,7 +2,7 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md#compile-expression)
 
-Use `(compile expr)` in a function or test to evaluate a closed expression during a build.
+Use `(compile expr)` in a function, test or global initializer to evaluate a closed expression during a build.
 The result keeps its dX type and becomes a constant in the emitted program.
 
 ```dx
@@ -30,7 +30,6 @@ A computation can use records, arrays, closures, local mutation and recursive ca
 It may call ordinary functions and use definitions from imports.
 It cannot capture a parameter, local value or type variable from outside the form.
 For example, the checker rejects `(compile (fib n))` when `n` is a parameter of the enclosing function.
-Global initializers require their usual constant expressions.
 
 The [dependency check](../../compiler/staging.dx) follows function references and specialized trait implementations, including generated methods.
 It rejects host imports, imported tags and access to runtime globals, linear memory and tables.
@@ -61,6 +60,27 @@ For example, `(fn n [] i32/T (compile (n)))` requires its own result.
 A successful check can still fail to build if an expression traps or runs out of fuel.
 A build must report a failure at the source expression even when its result would be unused at runtime.
 
+## Global initializers
+
+A [global](globals.md) can use a build-time scalar as its initial value or as a constant operand.
+An ordinary function call still needs `compile` to supply a constant.
+
+```dx
+(fn/private half [(n i32/T)] i32/T (i32/div n 2))
+(global/private capacity i32/T (compile (half 84)))
+(global/private (mut remaining) i32/T (global/get capacity))
+
+(test "each instance starts with the computed capacity"
+  (= 42 (global/get remaining)))
+```
+
+Each instance starts with the same computed value and owns its mutable cell.
+The computation cannot read another global, even one initialized with `compile`.
+Call a shared helper inside each computation or use an ordinary constant copy as in the example.
+
+A record field, array element or signed word passed to `f32/from-bits` or `f64/from-bits` can also use a build-time scalar.
+The compiler checks and evaluates the computation even if the global itself disappears from the output.
+
 ## Evaluation
 
 The [emitter](../../compiler/emit.dx) builds a temporary module for each value using the same typed functions as ordinary code.
@@ -72,7 +92,8 @@ Consecutive independent computations share one compiler pass.
 For example, in `(compile (+ (compile 20) (compile 22)))` the two inner requests can travel together.
 The outer request waits for both validated answers.
 Each computation still runs in its own instance.
-The compiler keeps dependency order so a later failure cannot hide an earlier one.
+The compiler evaluates dependencies before the computations that need them.
+Independent computations in the same initializer or function follow source order, including named record fields.
 
 A build accepts up to 128 distinct computations.
 The [command evaluator](../../tools/compile-evaluator.mjs) uses a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.

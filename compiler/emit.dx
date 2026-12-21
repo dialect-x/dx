@@ -58,7 +58,7 @@
 (struct/private Adapter [(index i32/T) (slot i32/T)])
 
 (struct/private Plan [(command bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
-  (symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
+  (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
   (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (pending-calls (vector/T PendingCall))
@@ -389,7 +389,7 @@
     (plan (get state plan))
     (index (global-index (get plan variables) (get (get target item) token) 0))
     (_ (if (>= index 0) (return (variant _ Ok (copy-globals plan index copies))) ()))
-    (expr (try/result (body/global-initializer (get plan symbols) target)))
+    (expr (try/result (body/global-initializer (get plan init-symbols) target)))
     ; Only an immutable text cell can share the slot of a pooled literal.
     (_ (match (get expr op)
       ((Text value) :when (! (get target mutable))
@@ -3444,11 +3444,15 @@
                 (binary/unsigned out index))))
             (variant _ Ok (if (or (text/= name "table/set") (text/= name "table/fill")) (binary/unit out) ())))))
       ((GlobalGet target)
-        (do
-          (try/result (read-global state target out))
-          ; Host writes and constant copies of imports may contain any nonzero i32.
-          (variant _ Ok (if (text/= (get (signature/underlying (get target type)) name) "bool/T")
-            (normalize-boolean out) ()))))
+        (let flag (text/= (get (signature/underlying (get target type)) name) "bool/T")
+          ; Only a staged boolean can survive as a read in a checked aggregate.
+          ; Active element entries may have been checked before the answer was available.
+          (if (and flag (get state initializer))
+            (return (emit state (try/result (body/global-initializer (get (get state plan) init-symbols) target)) false))
+            (do
+              (try/result (read-global state target out))
+              ; Host writes and constant copies of imports may contain any nonzero i32.
+              (variant _ Ok (if flag (normalize-boolean out) ()))))))
       ((GlobalSet target value)
         (do (try/result (expression state value false))
           (vector/push out 36)
@@ -4468,7 +4472,7 @@
     (isolated (with graph {functions functions startup (variant _ None) imports (array/literal _)
       segments (array/literal _) elements (array/literal _) initializers (array/literal _)}))
     (exports (array/literal program/Export (new program/Export "value" target false)))
-    (bytes (try/result (lower-module (get batch entry) pass isolated exports (variant _ Selected) (array/literal _)
+    (bytes (try/result (lower-module (get batch entry) pass pass isolated exports (variant _ Selected) (array/literal _)
       (variant _ None) (array/literal _) (variant _ None)) :map-error (lambda [problem] (error (get problem message)))))
     (request (try/result (compile-request/create (get batch snapshot) source (get site start) kind bytes) :map-error error))
     (reply (try/result (apply (get batch evaluate) request) :map-error error))]
@@ -4500,9 +4504,10 @@
         ((Some error) (raise error))
         (_ (variant _ Ok ()))))))
 
-(fn/private materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T program/Checked signature/Error)
+; Lazy global initializers need the same build-only answers as checked function bodies.
+(fn/private materialize [(entry text/T) (index symbol/T) (graph program/Checked)] (result/T symbol/T signature/Error)
   (match (get graph computations)
-    ((:array) (variant _ Ok graph))
+    ((:array) (variant _ Ok index))
     ((:as (:array (:array first :rest) :rest) groups)
       (let/* [
         (root (get (get first signature) definition))
@@ -4514,7 +4519,7 @@
         (constants ((map/create (pair/T text/T i32/T) compile-request/Scalar)))]
         (do
           (try/result (array/try-for-each groups (lambda [group] (compute-group entry index graph group constants snapshot run))))
-          (materialized (symbol/with-constants index constants) graph))))
+          (variant _ Ok (symbol/with-constants index constants)))))
     (_ (trap))))
 
 ; Shares reachable functions and literals across the selected exports or wraps a command entry.
@@ -4525,9 +4530,12 @@
   (mapping (option/T line-map/T) :default (variant _ None))
   (dependencies (option/T program/Dependencies) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
-  (lower-module entry index (try/result (materialize entry index checked-graph)) exports mode externals mapping (array/literal _) dependencies))
+  (let/* [
+    (pass (try/result (materialize entry index checked-graph)))
+    (graph (if (ref/same pass index) checked-graph (try/result (materialized pass checked-graph))))]
+    (lower-module entry index pass graph exports mode externals mapping (array/literal _) dependencies)))
 
-(fn/private lower-module [(entry text/T) (index symbol/T) (checked-graph program/Checked)
+(fn/private lower-module [(entry text/T) (index symbol/T) (init-symbols symbol/T) (checked-graph program/Checked)
   (exports (array/T program/Export)) (mode Mode) (externals (array/T program/External)) (mapping (option/T line-map/T)) (first (array/T signature/Type))
   (dependencies (option/T program/Dependencies))]
   (result/T byte-array/T signature/Error)
@@ -4537,7 +4545,7 @@
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
       (iter/map (iter/of-array externals) (lambda [item] (get item label))))))
-    (plan (new Plan command (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index dependencies
+    (plan (new Plan command (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (match mode ((Suite _) (variant _ Some (vector/create))) (_ (variant _ None)))
       (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode)))
@@ -4591,7 +4599,7 @@
     ; Wasmtime 48 looks up captured stacks by canonical index.
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
-      (return (lower-module entry index checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)) dependencies)) ()))
+      (return (lower-module entry index init-symbols checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)) dependencies)) ()))
     (_ (if (match mode ((:or (Selected) (Suite _)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))

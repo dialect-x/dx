@@ -21,6 +21,14 @@ Keep raw constant reads in `emit/read-global` separate from function reads that 
 A constant copy can carry arbitrary bits from an imported cell into a local one, so exercise the local read with a host value such as -17.
 When folding a global read, validate each link before replacing it with a literal.
 Test a local copy of a host value as well as a copy of a literal and check that editor queries still find the original binding.
+For [build-time scalars](../../../../../docs/spec/compile.md#global-initializers), follow `program/retain-initializer` into `staging/plan`.
+Resolve lazy initializers with the constants from `emit/materialize` while keeping the original checking index available for call predictions.
+Compare an active element containing a boolean copy with the same element containing a literal because its checked tree can precede evaluation.
+Use `staging/collect-expressions` for independent sites in the same declaration.
+Their source order can differ from both the operand walk and normalized record field order.
+Check both named and positional fields with `./dx test compiler/staging.test.dx`.
+Run `node tests/compile-snapshot.mjs ADAPTER.wasm` after rebuilding the in-memory adapter.
+
 Register host bindings in `program/Checked` and trace `emit/retain-import` before assigning local slots.
 Keep function, memory, global, table and tag indices independent when writing a combined import section.
 Run `tests/run-wasm.sh extern-refs` and the `extern` group of `tests/command-exports.mjs` against the same host reference tests.

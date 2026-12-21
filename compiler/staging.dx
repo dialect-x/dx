@@ -10,6 +10,7 @@
 (import std/list)
 (import std/map)
 (import std/option)
+(import std/order)
 (import std/pair)
 (import std/result)
 (import std/text)
@@ -99,7 +100,6 @@
 (fn/private edge [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)]
   (result/T unit/T signature/Error)
   (match (get expr op)
-    ((Compile next) (variant _ Ok (vector/push (get walk required) next)))
     ((:or (Function target types) (Native target types)) (follow walk origin target (array/map types specialize)))
     ((Method decl name receiver extra params _)
       (method-call walk origin decl name (specialize receiver) (array/map params specialize)
@@ -111,16 +111,40 @@
       (raise (problem (get walk root) "compile cannot depend on an imported tag")))
     (_ (variant _ Ok ()))))
 
+(fn/private position [(helper body/Function)] i32/T
+  (get (get (get (get helper signature) definition) token) start))
+
+; Collects the computations in one declaration before appending them in source order.
+; The demand walk can visit operands backwards and constant records use field order.
+; Visits all other nodes, including omitted subexpressions, for dependency checks.
+(fn collect-expressions [(out (vector/T body/Function)) (expr body/Expr) (visit (-> body/Expr unit/T))
+  (omitted (list/T body/Expr) :default (variant _ Empty))] unit/T
+  (let/* [
+    (local ((vector/create body/Function)))
+    (record (lambda [(value body/Expr)]
+      (match (get value op)
+        ((Compile helper) (vector/push local helper))
+        (_ (apply visit value)))))]
+    (do
+      (demand/inspect expr record)
+      (list/for-each omitted (lambda [value] (demand/inspect value record)))
+      (match (vector/length local)
+        (0 ())
+        (1 (vector/push out (vector/get local 0)))
+        (_ (let sorted (array/of-vector local)
+          (do (array/sort-with sorted (lambda [a b] (order/compare (position a) (position b))))
+            (vector/append-range out sorted 0 (array/length sorted)))))))))
+
 ; The checked tree includes dead branches, deferred closures and unevaluated arguments.
-(fn/private inspect [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)]
-  (result/T unit/T signature/Error)
+(fn/private inspect [(walk Walk) (origin instance/T) (specialize (-> signature/Type signature/Type)) (expr body/Expr)
+  (omitted (list/T body/Expr) :default (variant _ Empty))] (result/T unit/T signature/Error)
   (let errors ((vector/create signature/Error))
     (do
-      (demand/inspect expr (lambda [value]
+      (collect-expressions (get walk required) expr (lambda [value]
         (if (= (vector/length errors) 0)
           (match (edge walk origin specialize value)
             ((Err error) (vector/push errors error))
-            (_ ())) ())))
+            (_ ())) ())) omitted)
       (match (vector/maybe-get errors 0)
         ((Some error) (raise error))
         (_ (variant _ Ok ()))))))
@@ -143,9 +167,7 @@
             (let/* [
               (bindings (inference/of-arguments vars (get origin types)))
               (specialize (lambda [(type signature/Type)] (signature/underlying (inference/substitute bindings type))))]
-              (do
-                (try/result (inspect walk origin specialize expr))
-                (list/try-for-each omitted (lambda [value] (inspect walk origin specialize value))))))
+              (inspect walk origin specialize expr omitted)))
           (_ (trap)))))))
 
 (fn/private scan [(walk Walk) (i i32/T)] (result/T unit/T signature/Error)
@@ -187,26 +209,22 @@
                   (map/put levels key level)
                   (variant _ Ok level)))))))))))
 
+; Appends a function's build-time computations in declaration order alongside global initializers.
+(fn collect [(roots (vector/T body/Function)) (item body/Function)] unit/T
+  (match item
+    ({signature {staged true} body (Some expr) omitted omitted}
+      (collect-expressions roots expr (lambda [_] ()) omitted))
+    (_ ())))
+
 ; Orders closed scalar computations before their dependents without evaluating either.
-(fn plan [(index symbol/T) (items (array/T body/Function)) (resolve Resolver)]
+(fn plan [(index symbol/T) (items (array/T body/Function)) (roots (vector/T body/Function)) (resolve Resolver)]
   (result/T Plan signature/Error)
-  (if (! (array/any items (lambda [item] (get (get item signature) staged))))
+  (if (= (vector/length roots) 0)
     (variant _ Ok (array/literal _))
-    (let/* [
-      (roots ((vector/create body/Function)))
-      (graph (new Graph index resolve (map/create) (map/create) (vector/create)))]
+    (let graph (new Graph index resolve (map/create) (map/create) (vector/create))
       (do
         (array/for-each items (lambda [item]
-          (do
-            (map/put (get graph items) (symbol/result-key (get (get item signature) definition)) item)
-            (match item
-              ({signature {staged true} body (Some expr) omitted omitted}
-                (let collect (lambda [(value body/Expr)]
-                  (match (get value op) ((Compile helper) (vector/push roots helper)) (_ ())))
-                  (do
-                    (demand/inspect expr collect)
-                    (list/for-each omitted (lambda [value] (demand/inspect value collect))))))
-              (_ ())))))
+          (map/put (get graph items) (symbol/result-key (get (get item signature) definition)) item)))
         (try/result (array/try-for-each (array/of-vector roots) (lambda [item]
           (result/map (order graph item) (lambda [_] ())))))
         (variant _ Ok (array/map (array/of-vector (get graph groups)) (lambda [group] (array/of-vector group))))))))

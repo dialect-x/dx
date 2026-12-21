@@ -30,10 +30,15 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow [closed scalar computations](docs/spec/compile.md) in global initializers.
-Preserve source order and constant-expression rules for ordinary reads, and emit evaluated values exactly like literals.
+Speed up UTF-8 encoding for the ASCII prefixes common in source files.
+Measure short and mixed text, preserve exact error offsets and check the cost of focused test builds.
 
 ## Bootstrap details
+
+[Build-time expressions](docs/spec/compile.md) evaluate closed scalars in functions, tests and [global initializers](docs/spec/compile.md#global-initializers).
+The [dependency check](compiler/staging.dx) follows even unused callbacks and the [effect checker](compiler/effect.dx) enforces written bounds.
+Independent requests in a declaration follow source order and can share a compiler pass.
+Each runs in an isolated Wasm instance during a build, and editor queries perform static checks only.
 
 [Literal search](std/text.dx) can find the first occurrence before building a prefix table.
 Splitting at a single UTF-16 code unit uses the same direct scan.
@@ -49,11 +54,6 @@ It checks setup at construction and follows each immutable callback when invoked
 
 [Written effect bounds](docs/spec/effect-inference.md#recursive-calls-and-known-cases) can check recursive calls over many enum cases together.
 The checker retains callback targets and retries with precise cases on paths that need them.
-
-[Build-time expressions](docs/spec/compile.md) evaluate closed scalar computations in isolated Wasm instances.
-The [dependency check](compiler/staging.dx) follows callback sources even in unused expressions.
-The [effect checker](compiler/effect.dx) enforces written bounds separately.
-Independent requests can share a compiler pass, and editor queries do not execute them.
 
 On Linux the [launcher](docs/spec/launcher.md) can check a new loose file without starting Node after verifying its compiler and import root.
 The dX command can display a nested source error for both direct checks and staged edits.

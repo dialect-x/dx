@@ -59,12 +59,28 @@
 (test "compile requires exactly one operand with a supported scalar result"
   (and
     (fails "(fn compile [] i32/T 1)" "'compile' is reserved for a built-in form")
-    (fails "(global n i32/T (compile 42))" "compile requires a function body")
+    (fails "(global n i32/T (compile true))" "global initializer expects i32/T, got bool/T")
     (fails "(fn n [] i32/T (compile))" "'compile' expects 1 argument")
     (fails "(fn n [] i32/T (compile 1 2))" "'compile' expects 1 argument")
     (fails "(fn n [] text/T (compile \"hello\"))" "compile expects i32/T, i64/T or bool/T")
     (fails "(fn n [] unit/T (compile ()))" "compile expects i32/T, i64/T or bool/T")
     (fails "(fn n [] i32/T (compile true))" "expects i32/T, got bool/T")))
+
+(test "compile supplies constant operands without permitting ordinary calls in a global"
+  (and
+    (result/is-ok (check "(global n i32/T (compile (i32/div 1 0)))"))
+    (result/is-ok (check "(global n i32/T (+ (compile (i32/div 2 1)) 40))"))
+    (result/is-ok (check (text/format
+      "(import worker) (global flags (array/T bool/T) (array/literal bool/T (global/get worker/alias))) "
+      "(global leaf bool/T (compile true))")
+      "(import app) (global alias bool/T (global/get app/leaf))"))
+    (fails "(fn read [] i32/T (compile 42)) (global n i32/T (read))" "expected a constant global initializer")
+    (fails "(global n f64/T (f64/from-bits (compile 1) (+ 1 1)))" "expected a signed i32/T word")
+    (fails "(global n bool/T (compile 0))" "global initializer expects bool/T, got i32/T")
+    (fails "(global n i32/T (compile (global/get n)))" "runtime globals")
+    (fails "(global n i32/T (compile (read))) (fn read [] i32/T (global/get n))" "runtime globals")
+    (fails "(global n i32/T (compile (read))) (fn read [] i32/T (compile (read)))" "cycle between compile expressions")
+    (fails "(import/fn read \"env\" \"read\" [] i32/T) (global/private n i32/T (compile (if true 0 (read))))" "host import")))
 
 (test "compile rejects host or runtime state reached through checked definitions"
   (let host "(import/fn read \"host\" \"read\" [] i32/T) (fn run [] i32/T (read))"
@@ -194,6 +210,37 @@
           (equal/same (emit-module input)
             (variant _ Err "app.dx:1:34: compile requires a build-time evaluator")))))))
 
+(test "global constants recheck with this build's answers and leave no runtime helpers"
+  (let/* [
+    (source (lambda [(word text/T) (flag text/T)] (text/format
+      "(struct Pair [(n i32/T) (ok bool/T)]) "
+      "(global/private flag bool/T (as bool/T " flag ")) (global alias bool/T (global/get flag)) "
+      "(global (mut pair) Pair (new Pair " word " (global/get alias))) "
+      "(global bits f64/T (f64/from-bits " word " 0)) "
+      "(fn value [] i32/T (if (get (global/get pair) ok) (get (global/get pair) n) 0)) "
+      "(fn real [] f64/T (global/get bits))")))
+    (input (prepare (text/format "(fn/private answer [] i32/T (* 6 7)) "
+      (source "(compile (answer))" "(compile true)"))))
+    (expected (emit-module (prepare (source "42" "true"))))
+    (calls ((vector/create text/T)))]
+    (do
+      (symbol/set-evaluator (get input index) (variant _ Some (lambda [request]
+        (let kind (get request kind)
+          (do
+            (vector/push calls kind)
+            (variant _ Ok (variant _ Ready (if (text/= kind "bool") "1" "42"))))))))
+      (and
+        (result/is-ok expected)
+        (result/is-ok (pipeline/verify input))
+        (= (vector/length calls) 0)
+        (equal/same (emit-module input) expected)
+        (equal/same (array/of-vector calls) (array/literal text/T "bool" "i32" "i32"))
+        (do
+          (symbol/set-evaluator (get input index) (variant _ None))
+          (match (emit-module input)
+            ((Err message) (text/contains message "compile requires a build-time evaluator"))
+            (_ false)))))))
+
 (test "compile exchanges consume only the pending request and reject changed inputs"
   (let/* [
     (files (adapter/files))
@@ -254,9 +301,21 @@
         ((Err message) (and (text/starts-with message "std/probe.dx:") (text/contains message "capture runtime binding 'x'")))
         (_ false)))))
 
+(test "a standard global contributes a computation even when its accessor stays lazy"
+  (let/* [
+    (getter "(fn read [] i32/T (global/get n))")
+    (expected (standard-library (text/format "(global/private n i32/T 42) " getter) "(probe/read)"))]
+    (and
+      (result/is-ok expected)
+      (equal/same expected
+        (standard-library (text/format "(global/private n i32/T ( ; staged\n compile 42)) " getter) "(probe/read)"))
+      (match (standard-library "(import/fn read \"env\" \"read\" [] i32/T) (global n i32/T (compile (read)))" "42")
+        ((Err message) (and (text/starts-with message "std/probe.dx:") (text/contains message "host import")))
+        (_ false)))))
+
 (test "compile in a test is checked by listing and evaluated only by a build"
   (let/* [
-    (input (prepare "(test \"value\" (compile true))"))
+    (input (prepare "(global n i32/T (compile 1)) (test \"value\" (and (compile true) (= 1 (global/get n))))"))
     (index (get input index))
     (seen ((vector/create text/T)))]
     (do
@@ -268,4 +327,4 @@
         (result/is-ok (suite/list (get input graph) index))
         (= (vector/length seen) 0)
         (result/is-ok (suite/build (get input graph) index))
-        (equal/same (array/of-vector seen) (array/literal text/T "bool"))))))
+        (equal/same (array/of-vector seen) (array/literal text/T "i32" "bool"))))))

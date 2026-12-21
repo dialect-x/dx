@@ -6,6 +6,7 @@ Use `(global/private limit i32/T 40)` or `(global/private (mut count) i32/T 0)` 
 Only the declaring namespace can read, write or explicitly export the cell.
 
 Global initializers are constant expressions.
+Use [`compile`](../../../../../docs/spec/compile.md#global-initializers) to compute an `i32/T`, `i64/T` or `bool/T` constant during the build.
 Put required startup effects in a function named by `start`.
 Commands retain global imports, exported globals, globals read or written by live code and globals used by active segment offsets.
 An initializer keeps the immutable globals it still reads after constant folding.
@@ -22,7 +23,7 @@ Imports may be cyclic, but global initializers must have an acyclic dependency o
 
 A global can store a [concrete record or array](reference-tables.md#concrete-record-and-array-tables).
 A record initializer may use `new` with constant fields, including nested records and reads of earlier immutable globals.
-Boolean fields and array elements can read earlier immutable globals initialized with `true`, `false` or a chain of copies of those literals.
+Boolean fields and array elements can read earlier immutable globals initialized with a boolean literal, a build-time boolean or a chain of copies of either.
 The compiler folds these reads into the initializer.
 A boolean from a host import can require normalization even after copying it into an immutable local global.
 Read it in a function such as the [startup function](#module-startup) when filling a record or array.

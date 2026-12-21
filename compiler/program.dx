@@ -1,6 +1,5 @@
 (import declaration)
 (import body)
-(import demand)
 (import effect)
 (import function)
 (import instance)
@@ -275,10 +274,11 @@
     ((Primitive "ref/nullable" (:array inner)) (maybe-null inner))
     (_ (reference/nullable (get value type)))))
 
-(fn/private trapping [(expr body/Expr)] bool/T
+; Keep build-time requests even when the initializer can be dropped at runtime.
+(fn/private retain-initializer [(expr body/Expr) (roots (vector/T body/Function))] bool/T
   (let found (array/literal bool/T false)
     (do
-      (demand/inspect expr (lambda [value]
+      (staging/collect-expressions roots expr (lambda [value]
         (match (get value op)
           ((NewDescribed _ descriptor) :when (maybe-null descriptor) (array/set found 0 true))
           (_ ()))))
@@ -286,6 +286,12 @@
 
 ; Keep the source order of overlapping writes within each namespace.
 (struct/private Declarations [(imports (vector/T Import)) (segments (vector/T memory/Segment)) (elements (vector/T body/Elements)) (initializers (vector/T Initializer))])
+
+(fn/private check-global [(index symbol/T) (unit source/Unit) (form reader/Form) (group Declarations)
+  (roots (vector/T body/Function))] (result/T unit/T signature/Error)
+  (let target (try/result (cell/declaration index (get (get unit body) owner) (get unit source) form))
+    (variant _ Ok (if (retain-initializer (try/result (body/global-initializer index target)) roots)
+      (vector/push (get group initializers) (variant _ Global target)) ()))))
 
 (fn/private declarations [] Declarations
   (new Declarations (vector/create) (vector/create) (vector/create) (vector/create)))
@@ -310,12 +316,12 @@
     (match (array/concat (array/literal _ first second)) ((Some items) items) (_ (trap)))))
 
 (fn/private verify [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
-  (dependencies (option/T Dependencies))] (result/T staging/Plan signature/Error)
+  (dependencies (option/T Dependencies)) (staged (vector/T body/Function))] (result/T staging/Plan signature/Error)
   (let/* [
     (resolve (match dependencies
       ((None) check-definition)
       ((Some cache) (lambda [symbols item] (dependency cache symbols item)))))
-    (plan (try/result (staging/plan index items resolve)))
+    (plan (try/result (staging/plan index items staged resolve)))
     (computations (match plan
       ((:array) (array/literal body/Function))
       ((:array group) group)
@@ -332,7 +338,13 @@
   (let/* [
     (items (joined (get checked functions) tests))
     (computations (if (array/any tests (lambda [item] (get (get item signature) staged)))
-      (try/result (verify index items (array/literal _) (variant _ None)))
+      (let staged ((vector/create body/Function))
+        (do
+          ; Earlier groups already contain every global computation, including those with no runtime reads.
+          (array/for-each (get checked computations) (lambda [group]
+            (vector/append-range staged group 0 (array/length group))))
+          (array/for-each tests (lambda [item] (staging/collect staged item)))
+          (try/result (verify index items (array/literal _) (variant _ None) staged))))
       (get checked computations)))]
     (variant _ Ok (with checked {functions items computations computations}))))
 
@@ -349,6 +361,11 @@
         (syntax-compile group 0 (list/prepend (pair/make items (+ i 1)) parents)))
       (_ (syntax-compile items (+ i 1) parents)))))
 
+(fn/private add-function [(out (vector/T body/Function)) (staged (vector/T body/Function)) (item body/Function)] unit/T
+  (do
+    (vector/push out item)
+    (staging/collect staged item)))
+
 ; Validates functions across a local graph.
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
@@ -360,6 +377,7 @@
   (dependencies (option/T Dependencies) :default (variant _ None))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
+    (staged ((vector/create body/Function)))
     (layouts (growth/create))
     (rec-groups ((map/create (pair/T text/T text/T) record/GroupMember)))
     (linked ((vector/create signature/Type)))
@@ -387,9 +405,12 @@
               (array/try-for-each (get module declarations) (lambda [(form reader/Form)] (result/T unit/T signature/Error)
                 (match (get form value)
                   ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} :rest) fields))
-                    :when (or (match fields ((:array _ _ _ _ {value (Keyword "effects")} :rest) true) (_ false))
+                    (variant _ Ok (if (or (match fields ((:array _ _ _ _ {value (Keyword "effects")} :rest) true) (_ false))
                       (and possible (syntax-compile fields 1 (list/empty))))
-                    (variant _ Ok (vector/push out (try/result (check-one index unit form previous (+ delta (vector/length out)))))))
+                      (add-function out staged (try/result (check-one index unit form previous (+ delta (vector/length out))))) ())))
+                  ((Group 40 (:as (:array {value (Symbol (:or "global" "global/private"))} :rest) fields))
+                    :when (and possible (syntax-compile fields 1 (list/empty)))
+                    (check-global index unit form group staged))
                   ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
                     (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
                       (variant _ Ok (vector/push imports (variant _ Host (get item signature))))))
@@ -398,7 +419,7 @@
               (match (get form value)
                 ((Group 40 (:array {value (Symbol (:or "fn" "fn/private" "import/fn" "import/values"))} :rest))
                   (let item (try/result (check-one index unit form previous (+ delta (vector/length out))))
-                    (do (vector/push out item)
+                    (do (add-function out staged item)
                       (variant _ Ok (match (get item body)
                         ((None) (vector/push imports (variant _ Host (get item signature))))
                         ((Some _) ()))))))
@@ -428,7 +449,7 @@
                   (do (try/result (body/resolve-tag index owner (get unit source) token)) (variant _ Ok ())))
                 ((Group 40 (:array {value (Symbol (:or "passive-elements" "passive-elements/private"))} token :rest))
                   (let segment (try/result (body/resolve-elements index owner (get unit source) token))
-                    (variant _ Ok (if (array/any (get segment entries) trapping)
+                    (variant _ Ok (if (array/any (get segment entries) (lambda [value] (retain-initializer value staged)))
                       (vector/push (get group initializers) (variant _ Passive segment)) ()))))
                 ((Group 40 (:array {value (Symbol (:or "passive-elements" "passive-elements/private"))}))
                   (raise (signature/problem (get unit source) form "expected an element segment name")))
@@ -442,7 +463,7 @@
                 ((Group 40 (:array {value (Symbol "table")} token :rest))
                   (let table (try/result (body/resolve-table index owner (get unit source) token))
                     (variant _ Ok (match (get table origin)
-                      ((Local expr) :when (trapping expr) (vector/push (get group initializers) (variant _ Table table)))
+                      ((Local expr) :when (retain-initializer expr staged) (vector/push (get group initializers) (variant _ Table table)))
                       (_ ())))))
                 ((Group 40 (:array {value (Symbol (:as (:or "memory" "import/memory") kind))} {value (Symbol name)} :rest))
                   (let item (try/result (symbol/lookup index owner (variant _ Memory) name)
@@ -457,9 +478,7 @@
                 ((Group 40 (:array {value (Symbol "import/global")} :rest))
                   (variant _ Ok (vector/push imports (variant _ Global (try/result (cell/declaration index owner (get unit source) form))))))
                 ((Group 40 (:array {value (Symbol (:or "global" "global/private"))} :rest))
-                  (let target (try/result (cell/declaration index owner (get unit source) form))
-                    (variant _ Ok (if (trapping (try/result (body/global-initializer index target)))
-                      (vector/push (get group initializers) (variant _ Global target)) ()))))
+                  (check-global index unit form group staged))
                 ((Group 40 (:array {value (Symbol (:or "trait" "trait/private" "impl"))} :rest))
                   (trait/check-declaration index owner (get unit source) form checked-traits body/resolve))
                 ; These declarations have separate validation in the test and export passes.
@@ -471,14 +490,14 @@
                   (let target (expression-entry unit form)
                     (do
                       (vector/push expressions target)
-                      (variant _ Ok (vector/push out (try/result (check-definition index target)))))))
+                      (variant _ Ok (add-function out staged (try/result (check-definition index target)))))))
                 (_ (raise (signature/problem (get unit source) form "expected a declaration")))))))))))
       (let/* [
         (_ (try/result (record/link-descriptors rec-groups index (array/of-vector linked))))
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
-        (computations (try/result (verify index items previous dependencies)))]
+        (computations (try/result (verify index items previous dependencies staged)))]
         (variant _ Ok (new Checked input computations rec-groups (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))

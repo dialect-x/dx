@@ -3541,25 +3541,29 @@
     (item (get target item))]
     (match (boolean-source (get target origin))
       ((Local {value (Boolean flag)}) (variant _ Ok (with value {op (variant _ Bool flag)})))
+      ; A staged boolean always materializes as zero or one.
+      ; Keep the original edge so a chain through imports still obeys each namespace's source order.
+      ((Local {value (Group 40 (:array {value (Symbol "compile")} _))}) (variant _ Ok value))
       ((Local {value (Group 40 (:array {value (Symbol "global/get")} token))})
         (let next (try/result (cell/lookup (get scope index) (get item owner) (get item source) token))
           (boolean-constant (with scope {owner (get item owner)})
             (variant _ GlobalCell item (variant _ None)) value next)))
       (_ (raise (error scope (get value form) "a boolean global read needs runtime normalization in an aggregate initializer"))))))
 
-(fn/private bit-word [(scope Scope) (value Expr)] (result/T i32/T signature/Error)
-  (match (get value op)
-    ((Int bits) (variant _ Ok bits))
-    (_ (raise (error scope (get value form) "expected a signed i32/T word")))))
-
 ; Reinterpret literal words after type checking so ascriptions erase before constant folding.
+; Leave a staged word visible until its computation has been checked and evaluated.
 (fn/private constant-bits [(scope Scope) (value Expr)] (result/T Expr signature/Error)
   (match (get value op)
-    ((Primitive "f32/from-bits" (:array bits))
-      (variant _ Ok (with value {op (variant _ Float32 (try/result (bit-word scope bits)))})))
-    ((Primitive "f64/from-bits" (:array high low))
-      (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits
-        (try/result (bit-word scope high)) (try/result (bit-word scope low))))})))
+    ((Primitive "f32/from-bits" (:array {op (Int bits)})) (variant _ Ok (with value {op (variant _ Float32 bits)})))
+    ((Primitive "f64/from-bits" (:array {op (Int high)} {op (Int low)}))
+      (variant _ Ok (with value {op (variant _ Float64 (i64/from-bits high low))})))
+    ((Primitive (:or "f32/from-bits" "f64/from-bits") words)
+      (do
+        (try/result (array/try-for-each words (lambda [(word Expr)] (result/T unit/T signature/Error)
+          (match (get word op)
+            ((:or (Int _) (Compile _)) (variant _ Ok ()))
+            (_ (raise (error scope (get word form) "expected a signed i32/T word")))))))
+        (variant _ Ok value)))
     (_ (variant _ Ok value))))
 
 (fn/private constant-operand [(scope Scope) (site ConstantSite) (value Expr)] (result/T Expr signature/Error)
@@ -3573,6 +3577,9 @@
   (do
     (match (get expr op)
       ((:or (Bool _) (Int _) (Int64 _) (Float32 _) (Float64 _) (Vector128 _) (Native _ _) (Text _) (Primitive "ref/null" (:array))) ())
+      ; Only global initializers can still contain a staged scalar or its validated bit pattern.
+      ((:or (Compile _) (Primitive (:or "f32/from-bits" "f64/from-bits") _))
+        :when (match site ((GlobalCell _ _) true) (_ false)) ())
       ((GlobalGet target) (try/result (constant-read scope site expr target)))
       ((Primitive (:or "array/literal" "packed-array/literal" "array/repeat" "packed-array/repeat" "array/new-default") args)
         ; Larger literals need local variables and writes, which are unavailable during initialization.
@@ -3633,12 +3640,12 @@
     (owner (get item owner))
     (ctx (signature/for-body (signature/context index item owner)))
     (type (get target type))
-    (caller (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) type
-      (variant _ None) ctx false false 0 false (array/literal _) (variant _ None)))
-    (scope (new Scope caller (new Omitted (list/empty)) index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (form (match (get target origin)
       ((Local init) init)
       ((Host _ _) (raise (signature/error ctx (get item token) "expected a local global initializer")))))
+    (caller (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) type
+      (variant _ Some form) ctx false false 0 false (array/literal _) (variant _ None)))
+    (scope (new Scope caller (new Omitted (list/empty)) index owner (get item source) ctx (list/empty) (variant _ None) false (variant _ None) (variant _ None) (list/empty) false))
     (value (try/result (infer scope form (variant _ Some type))))
     (expr (try/result (constant-bits scope value)))]
     (do (try/result (require-type scope type expr "global initializer"))
@@ -6529,7 +6536,7 @@
       ((Some (Bool value)) (return (variant _ Ok (literal scope form "bool/T" (variant _ Bool value)))))
       (_ ())))
     (_ (match (get parent body)
-      ((None) (raise (error scope head "compile requires a function body")))
+      ((None) (raise (error scope head "compile requires a function body or global initializer")))
       (_ ())))
     (mark (lambda [(name text/T)] reader/Form (with head {value (variant _ Symbol name)})))
     ; Spaces cannot occur in a source identifier.
