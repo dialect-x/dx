@@ -28,12 +28,12 @@
 ; Keeps complete entries together with the next read instruction.
 (struct Page [(entries (array/T Entry)) (next Next)])
 
-(fn/private kind [(code i32/T)] Kind
+(fn kind [(code i32/T)] Kind
   (match code
     (3 (variant Kind Directory))
     (4 (variant Kind File))
     (7 (variant Kind Symlink))
-    (_ (variant Kind Other code))))
+    (_ (variant Kind Other code)))) ; Decodes a WASI file type byte and preserves unknown codes.
 
 (fn/private page [(entries (vector/T Entry)) (next Next)] (result/T Page Error)
   (variant result/T Ok (new Page (array/of-vector entries) next)))

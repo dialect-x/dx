@@ -1,0 +1,98 @@
+(import selector-cache :as cache)
+(import std/cli)
+(import std/option)
+(import std/result)
+(import std/selector)
+(import std/selector-input :as input)
+(import std/text)
+(import std/utf8)
+
+(fn/private begin-scan [(state cache/T) (expr text/T :default "(atom x)")] cache/Scan
+  (match (selector/try-parse-request expr) ((Ok request) (cache/begin state request)) (_ (trap))))
+
+(fn/private snapshot [(raw text/T)] cli/FileSnapshot
+  (match (utf8/encode raw)
+    ((Ok bytes) (new cli/FileSnapshot raw (cli/file-content bytes)))
+    (_ (trap))))
+
+; A new file must not call the comparator even when another path has identical bytes.
+(fn/private fresh [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
+  (match (cache/try-input scan name (lambda [_] (trap)) (lambda [] (variant _ Ok file)))
+    ((Ok hit) hit)
+    (_ (trap))))
+
+(fn/private again [(scan cache/Scan) (name text/T) (file cli/FileSnapshot)] (option/T input/T)
+  (match (cache/try-input scan name (lambda [saved] (variant _ Ok (ref/same saved (get file saved)))) (lambda [] (trap)))
+    ((Ok hit) hit)
+    (_ (trap))))
+
+(test "earlier files stay cached while later files still match beyond either limit"
+  (let check (lambda [(state cache/T)]
+    (let/* [
+      (file (snapshot "x"))
+      (scan (begin-scan state))
+      (first (fresh scan "a.dx" file))
+      (second (fresh scan "b.dx" file))
+      (_ (cache/finish scan))
+      (next (begin-scan state))]
+      (match first
+        ((Some doc)
+          (and (option/is-some second)
+            (match (again next "a.dx" file) ((Some same) (ref/same doc same)) (_ false))
+            (option/is-some (fresh next "b.dx" file))))
+        (_ false))))
+    (and (check (cache/create :max-files 1)) (check (cache/create :max-units 1)))))
+
+(test "a failed scan, listing and narrower search preserve other cached paths"
+  (let/* [
+    (state (cache/create :max-units 2))
+    (file (snapshot "x"))
+    (scan (begin-scan state))
+    (_ (fresh scan "dir/a.dx" file))
+    (_ (fresh scan "dir/b.dx" file))
+    (_ (cache/finish scan))
+    (failed (begin-scan state))
+    (_ (again failed "dir/a.dx" file))
+    (error (cache/try-input failed "dir/b.dx" (lambda [_] (variant _ Err "read error")) (lambda [] (trap))))
+    (_ (cache/finish (begin-scan state "(file)")))
+    (all (begin-scan state))
+    (a (again all "dir/a.dx" file))
+    (b (again all "dir/b.dx" file))
+    (_ (cache/finish all))
+    (_ (cache/finish (begin-scan state "(inside (file \"a.dx\") (atom x))")))
+    (last (begin-scan state))]
+    (and
+      (match error ((Err "read error") true) (_ false))
+      (option/is-some a)
+      (option/is-some b)
+      (option/is-some (again last "dir/b.dx" file))
+      (option/is-some (fresh last "dir/a.dx" file))
+      (option/is-some (again last "dir/a.dx" file)))))
+
+(test "a changed file releases its previous cost before checking the new content"
+  (let/* [
+    (state (cache/create :max-units 1))
+    (first (snapshot "x"))
+    (second (snapshot "y"))
+    (scan (begin-scan state))
+    (_ (fresh scan "a.dx" first))
+    (_ (cache/finish scan))
+    (next (begin-scan state))
+    (changed (cache/try-input next "a.dx" (lambda [_] (variant _ Ok false)) (lambda [] (variant _ Ok second))))
+    (_ (cache/finish next))]
+    (and (match changed ((Ok (None)) true) (_ false))
+      (match (again (begin-scan state "(atom y)") "a.dx" second)
+        ((Some doc) (text/= (input/source doc) "y"))
+        (_ false)))))
+
+(test "a cached data view checks the rendered text on every new request"
+  (let/* [
+    (state (cache/create))
+    (file (snapshot "{\"id\":7}"))
+    (scan (begin-scan state))
+    (miss (fresh scan "x.json" file))
+    (_ (cache/finish scan))]
+    (and
+      (option/is-none miss)
+      (option/is-some (again (begin-scan state "(form field)") "x.json" file))
+      (option/is-none (again (begin-scan state "(form row)") "x.json" file)))))

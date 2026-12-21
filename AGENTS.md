@@ -52,6 +52,7 @@ Use `./dx select --forms '(enclosing (form fn/private) (atom NAME))' FILE` to in
 Use `./dx select --forms '(any (form fn NAME) (form fn/private NAME))' FILE` to find a declaration regardless of visibility.
 Use `./dx select --forms '(inside (file "dx.lib") (form target))' app` to inspect target declarations or pipe them to a second query on `-`.
 Use `./dx select --forms '(exact (get walk read))' FILE` for a complete expression, ignoring comments, commas and spacing between tokens.
+For repeated queries under a directory grant, send one selector per line to `./dx select --stdio DIR -- PATH ...` and read one JSON reply per line.
 See [structural editing](.claude/skills/dx/references/commands/select.md) for patch previews.
 Use `./dx select '(patch (replace (atom old-a) new-a) (replace (atom old-b) new-b))' FILE` to preview simultaneous edits.
 Use `(remove SELECTOR)` alone or as a patch clause to delete matched forms while preserving surrounding comments and whitespace.

@@ -375,7 +375,13 @@ try {
   const imports = WebAssembly.Module.imports(new WebAssembly.Module(reader))
     .filter(item => item.module === 'wasi_snapshot_preview1').map(item => item.name)
   for (const name of ['path_open', 'fd_read', 'fd_close']) assert.ok(imports.includes(name), name)
-  for (const name of ['path_rename', 'path_unlink_file']) assert.ok(!imports.includes(name), name)
+  for (const name of ['path_rename', 'path_unlink_file', 'path_filestat_get']) assert.ok(!imports.includes(name), name)
+  const metadata = build(`(import std/cli)
+(fn main [] unit/T
+  (match (cli/path-kind-at 3 "input") ((Ok (File)) ()) (_ (trap))))`)
+  assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(metadata)), [
+    {module: 'wasi_snapshot_preview1', name: 'path_filestat_get', kind: 'function'},
+  ])
   const output = build(`(import std/cli)
 (fn main [] unit/T
   (match (cli/write-chunk (cli/stdout) (byte-array/literal 65))

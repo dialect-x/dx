@@ -5,6 +5,10 @@
 Run `node tests/search.mjs --compiler "$PWD/dx.wasm"` and `node tests/select.mjs --compiler "$PWD/dx.wasm"` with a rebuilt command.
 Use an absolute compiler path because the fixtures run outside the checkout.
 
+When adding an import to a bundled tool, include its sources in [distribute.mjs](../../../../../tools/distribute.mjs).
+Run `tests/commands.sh --compiler FILE.wasm launcher` to exercise the installed command without Node and a cold build with an explicit compiler.
+A warm cache can hide a missing source file.
+
 The standalone selector compiles [span.dx](../../../../../compiler/span.dx) once and passes each source and label through a fixed 64 KiB page.
 Build the whole module so its re-exported memory and transfer functions are available.
 Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.

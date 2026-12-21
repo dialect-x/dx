@@ -3,6 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Run `./dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...` with a quoted S-expression.
+Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#selector-sessions) with a directory grant.
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.

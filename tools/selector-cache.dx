@@ -1,0 +1,90 @@
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/selector)
+(import std/selector-input :as input)
+(import std/text)
+
+; Each scan gets a fresh identity so a failed traversal cannot mark a future one.
+(struct/private Mark [])
+(struct/private Entry [(saved cli/FileContent) (doc input/T) (units i32/T) (mut seen Mark)])
+
+; Keeps byte snapshots and prepared inputs within both limits.
+(struct/opaque T [(entries (map/T text/T Entry)) (files i32/T) (max i32/T) (mut used i32/T)])
+
+; Tracks the files seen by one request.
+(struct/opaque Scan [(cache T) (mark Mark) (request selector/Request) (groups (array/T (array/T text/T)))])
+
+; Starts an empty selector session.
+(fn create [(max-files i32/T :default 1024) (max-units i32/T :default 8388608)] T
+  (new T (map/create) max-files max-units 0))
+
+; Compiles the shared literal requirements once for this scan.
+(fn begin [(cache T) (request selector/Request)] Scan
+  (new Scan cache (new Mark) request (selector/required-token-groups (get request action))))
+
+; Tests a path against the optional exact filename of a selector.
+(fn included [(label text/T) (filter (option/T text/T))] bool/T
+  (match filter
+    ((None) true)
+    ((Some expected)
+      (match (path/file-name label)
+        ((Some actual) (text/= actual expected))
+        (_ false)))))
+
+(fn/private remove [(cache T) (label text/T) (entry Entry)] unit/T
+  (do
+    (map/remove (get cache entries) label)
+    (set cache used (- (get cache used) (get entry units)))))
+
+(fn/private prepare [(scan Scan) (label text/T) (snapshot cli/FileSnapshot)] (result/T (option/T input/T) text/T)
+  (let/* [
+    (cache (get scan cache))
+    (items (get cache entries))
+    (room (if (< (map/size items) (get cache files)) (- (get cache max) (get cache used)) -1))
+    ({input doc :skip :units} (try/result (input/try-prepare label (get snapshot text) :groups (get scan groups) :room room)))]
+    (do
+      (match units
+        ((Some n)
+          (do
+            (map/put items label (new Entry (get snapshot saved) doc n (get scan mark)))
+            (set cache used (+ (get cache used) n))))
+        (_ ()))
+      (variant _ Ok (if skip (variant _ None) (variant _ Some doc))))))
+
+(fn/private reuse [(scan Scan) (entry Entry)] (option/T input/T)
+  (let doc (get entry doc)
+    (do
+      (set entry seen (get scan mark))
+      (if (or (input/prefer-index doc (get (get scan request) action))
+        (selector/may-match (get scan groups) (lambda [word] (text/contains (input/source doc) word))))
+        (variant _ Some doc)
+        (variant _ None)))))
+
+; Looks up an input after comparing its complete bytes or reads a fresh snapshot.
+; Returns None for a validated miss and keeps the input available for later queries if it fits.
+(fn try-input [(scan Scan) (label text/T) (same (-> cli/FileContent (result/T bool/T text/T)))
+  (read (-> (result/T cli/FileSnapshot text/T)))] (result/T (option/T input/T) text/T)
+  (let cache (get scan cache)
+    (match (map/get (get cache entries) label)
+      ((Some entry)
+        (if (try/result (same (get entry saved)))
+          (variant _ Ok (reuse scan entry))
+          (let snapshot (try/result (read))
+            (do (remove cache label entry) (prepare scan label snapshot)))))
+      (_ (prepare scan label (try/result (read)))))))
+
+; Drops missing paths only after a successful source scan and only within its filename scope.
+(fn finish [(scan Scan)] unit/T
+  (let/* [
+    (cache (get scan cache))
+    (request (get scan request))]
+    (match (get request action)
+      ((Files) ())
+      (_ (array/for-each (map/entries-unsorted (get cache entries)) (lambda [item]
+        (let {first label second entry} item
+          (if (and (! (ref/same (get entry seen) (get scan mark))) (included label (get request file)))
+            (remove cache label entry) ()))))))))

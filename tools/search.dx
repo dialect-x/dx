@@ -464,7 +464,7 @@
   (escapes (array/T byte-array/T)) (mut size i32/T) (mut width i32/T)])
 
 (fn/private label [(root Root) (path text/T)] text/T
-  (if (text/= (get root base) ".") path (path/join (get root base) path)))
+  (repository/label (get root base) path))
 
 ; Holds one unpublished reply independently of the file and directory buffers.
 (memory pending 0)
@@ -569,29 +569,15 @@
 (fn/private collect-file [(query Query) (root Root) (path text/T)] (result/T unit/T text/T)
   (let p (get query pattern)
     (match (read-path (get root fd) path (get p start))
-      ; A regular .claude file leaves no implicit skills directory.
-      ((Err (Io 54)) :when (and (get root optional) (text/= path (get root path))) (variant _ Ok ()))
       ((Err cause) (variant _ Err (read-error cause (label root path))))
       ((Ok end)
         (let _ (scan-input p (get query list) (get query fold) path end :capture (collector query root path))
           (if (< (get query size) 0) (variant _ Err "Search output too large") (variant _ Ok ())))))))
 
 (fn/private collect-root [(query Query) (root Root)] (result/T unit/T text/T)
-  (let/* [
-    (name (repository/directory-label (get root path)))
-    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
-      (cli/read-directory-at (get root fd) path)))]
-    (iter/try-for-each (repository/files name read)
-      (lambda [step]
-        (match step
-          ((Ok {:path}) (collect-file query root path))
-          ((Err {:path :cause})
-            (match cause
-              ; WASI NOTDIR at the root can mean the caller selected a regular file.
-              ((Io 54) :when (text/= path name) (collect-file query root (get root path)))
-              ; The implicit skills tree need not exist.
-              ((Io 44) :when (and (get root optional) (text/= path name)) (variant _ Ok ()))
-              (_ (variant _ Err (text/format "Cannot read " (label root path)))))))))))
+  (repository/try-visit (get root fd) (get root base) (get root path)
+    (lambda [path] (cli/read-directory-at (get root fd) path))
+    (lambda [path _] (collect-file query root path)) :optional (get root optional)))
 
 (fn/private diagnostic [(message text/T)] unit/T
   (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
@@ -605,14 +591,11 @@
         (publish 0 (get query size))
         (cli/print "]}\n")))))
 
-(fn/private invalid-path [(path text/T)] bool/T
-  (or (text/= path "") (text/= path "-") (text/starts-with path "/")))
-
 (fn/private session-roots [(args (array/T text/T))] (array/T Root)
   (match args
     ((:array) (array/literal Root (new Root 3 "." "." false) (new Root 3 "." ".claude/skills" true)))
     ((:array base "--" :rest paths)
-      (if (or (= (array/length paths) 0) (array/any paths invalid-path))
+      (if (! (repository/valid-paths paths))
         (do
           (cli/eprintln "Expected relative paths after DIR -- in a search session.")
           (cli/exit 2)

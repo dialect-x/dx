@@ -11,6 +11,12 @@ The open requests a directory without following its final symlink.
 The descriptor closes after reading, including on failure.
 A read error takes precedence over a close error.
 
+Use `(cli/path-kind-at descriptor path)` to inspect a single path without opening its contents.
+It returns `(result/T directory/Kind i32/T)` with the host’s file type or WASI error number.
+A final symlink gives `Symlink` by default.
+Pass `:follow true` to inspect its target.
+For a raw WASI file type byte, `directory/kind` decodes the same three kinds and preserves every other code in `Other`.
+
 The [example](../../../../../app/list-directory.dx) sorts by name for display.
 On Linux x86-64 run it from the repository root with `./dx run --read-dir . app/list-directory.dx std`.
 For a portable module, build with `./dx build app/list-directory.dx -o list.wasm` and supply the directory when launching, for example `wasmtime run --dir std::. list.wasm`.

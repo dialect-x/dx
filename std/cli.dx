@@ -42,6 +42,9 @@
 ; Requests the supplied open flags and rights and stores the resulting descriptor in memory.
 (import/fn path-open "wasi_snapshot_preview1" "path_open" [i32/T i32/T i32/T i32/T i32/T i64/T i64/T i32/T i32/T] i32/T)
 
+; Reads the WASI file status of a path relative to a directory descriptor.
+(import/fn path-filestat-get "wasi_snapshot_preview1" "path_filestat_get" [i32/T i32/T i32/T i32/T i32/T] i32/T)
+
 ; Renames a directory entry between two granted paths.
 (import/fn path-rename "wasi_snapshot_preview1" "path_rename" [i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
 
@@ -178,17 +181,33 @@
       (extra (- pages (memory/size scratch)))]
       (or (i32/<= extra 0) (!= (memory/grow scratch extra) -1)))))
 
-; The dX host installs its single directory at descriptor 3.
-(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1) (directory i32/T :default 3)] (result/T File i32/T)
+; Keep the path clear of the host result area.
+(fn/private path-argument [(path text/T) (offset i32/T)] (result/T i32/T i32/T)
   (match (utf8/encode path)
-    ((Err _) (variant result/T Err 25))
+    ((Err _) (variant _ Err 25))
     ((Ok bytes)
       (let n (byte-array/length bytes)
-        (if (! (reserve (+ 16 n))) (variant result/T Err 48)
-          (do (copy bytes 0 16 n)
-            (let error (path-open directory lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8)
-              (if (!= error 0) (variant result/T Err error)
-                (variant result/T Ok (new File (memory/load-i32 scratch 8)))))))))))
+        (if (! (reserve (+ offset n))) (variant _ Err 48)
+          (do (copy bytes 0 offset n) (variant _ Ok n)))))))
+
+; The dX host installs its single directory at descriptor 3.
+(fn/private open-file [(path text/T) (flags i32/T) (rights i32/T) (lookup i32/T :default 1) (directory i32/T :default 3)] (result/T File i32/T)
+  (let/* [
+    (n (try/result (path-argument path 16)))
+    (error (path-open directory lookup 16 n flags (i64/from-i32 rights) (i64/from-i32 0) 0 8))]
+    (if (!= error 0) (variant _ Err error)
+      (variant _ Ok (new File (memory/load-i32 scratch 8))))))
+
+; Reports the kind of a path under a directory grant without opening its contents.
+; Returns the WASI error number when the lookup fails.
+; @param follow Follows the final symlink when true and reports the link itself by default.
+(fn path-kind-at [(directory i32/T) (path text/T) (follow bool/T :default false)] (result/T directory/Kind i32/T)
+  ; Preview 1 writes a 64-byte filestat with its file type byte at offset 16.
+  (let/* [
+    (n (try/result (path-argument path 64)))
+    (error (path-filestat-get directory (if follow 1 0) 64 n 0))]
+    (if (= error 0) (variant _ Ok (directory/kind (memory/load-byte scratch 16)))
+      (variant _ Err error))))
 
 ; Controls the lifetime of a file reader.
 ; Opens a path under the granted directory and returns a handle for explicit closing.

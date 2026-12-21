@@ -5,6 +5,8 @@
 (import std/iter)
 (import std/json)
 (import std/option)
+(import std/path)
+(import std/result)
 (import std/text)
 
 ; Keeps each parent step because a preceding component may be a symbolic link.
@@ -39,6 +41,39 @@
               (and (visible item)
                 (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))
+
+; Labels a relative input using the caller’s directory name without the synthetic dot prefix.
+(fn label [(base text/T) (relative text/T)] text/T
+  (if (text/= base ".") relative (path/join base relative)))
+
+; Visits a named file or walks the visible files in a directory under a retained grant.
+; The callback receives the relative path and whether the caller named that file directly.
+; @param optional Permits a missing implicit directory at the root of the traversal.
+(fn try-visit [(fd i32/T) (base text/T) (relative text/T)
+  (read directory/Reader) (visit (-> text/T bool/T (result/T unit/T text/T))) (optional bool/T :default false)] (result/T unit/T text/T)
+  (let/* [
+    (name (directory-label relative))
+    ; A non-directory ancestor and a regular file can both fail a directory open with NOTDIR.
+    (kind (if (text/= relative ".") (variant (result/T directory/Kind i32/T) Ok (variant _ Directory))
+      (cli/path-kind-at fd relative)))]
+    (match kind
+      ; Some hosts strip a trailing slash or dot before returning metadata for a regular file.
+      ((Ok (File)) :when (! (or (text/ends-with relative "/") (text/ends-with relative "/.") (text/ends-with relative "/..")))
+        (visit relative true))
+      ((Ok (Directory))
+        (iter/try-for-each (files name read)
+          (lambda [step]
+            (match step
+              ((Ok {:path}) (visit path false))
+              ((Err {:path}) (raise (text/format "Cannot read " (label base path))))))))
+      ((Err (:or 44 54)) :when optional (variant _ Ok ()))
+      (_ (raise (text/format "Cannot read " (label base relative)))))))
+
+; Checks the path arguments following the directory grant and separator.
+(fn valid-paths [(paths (array/T text/T))] bool/T
+  (and (> (array/length paths) 0)
+    (array/all paths (lambda [path]
+      (! (or (text/= path "") (text/= path "-") (text/starts-with path "/")))))))
 
 ; Tracks the current argument independently from its directory descriptor.
 (struct/opaque Progress [(root i32/T) (prior bool/T) (mut path text/T)])

@@ -95,7 +95,12 @@ After a failed directory read, the [launcher](../../dx) uses the [argument index
 The index counts both files and directories, including repeated arguments.
 The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer lists outside these limits, lists containing stdin, explicit compilers and profiled searches.
 
-[Resident queries](../../tools/select.mjs) retain the validated text of skipped files up to the [session limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions).
+A [selector session](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) accepts one request per line and publishes matches only after every selected input succeeds.
+With `--stdio DIR -- PATH ...`, [the dX command](../../tools/select.dx) checks paths under one preopen with the [same traversal](../../tools/repository.dx) as literal search.
+It can list files from metadata alone and filters unrelated names before sorting a directory for a scoped query.
+The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
+The [host reader](../../tools/select.mjs) still accepts individual files without a directory grant.
+Both sessions retain the validated text of skipped files up to the same limits.
 [`reader/try-validate`](../../std/reader.dx) tracks expected closing delimiters in a reusable byte array.
 A bare colon always needs a name, while only keywords directly inside braces can be field shorthand.
 The ordinary reader resolves ambiguous cases and supplies the first diagnostic.

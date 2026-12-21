@@ -98,6 +98,21 @@ For example, this batch finds call sites, shows the enclosing functions and prev
 EOF
 ```
 
+Use `./dx select --stdio DIR -- PATH ...` to grant the dX command one directory and query paths inside it.
+For example, these two lookups share one parsed file.
+
+```sh
+printf '%s\n' '(form fn scalar-at)' '(atom high)' | ./dx select --stdio std -- text.dx
+```
+
+Each path after `--` must be relative to the grant.
+Use `.` to walk the directory and keep the usual [file selection rules](select.md).
+The command preserves argument order and repeats, checks each path on each request and skips symlinks encountered in a walk.
+An unreadable path or a path naming a final symlink returns `Cannot read PATH`.
+A source must contain valid UTF-8.
+Installed commands can run this session without Node.
+Use the original `--stdio FILE...` form to give the reader individual files without granting their parent directories.
+
 A successful reply contains `{"ok":true,"matches":[...]}` with the same records as `--json`.
 No matches gives an empty array.
 An error returns `{"ok":false,"diagnostic":"..."}` without partial matches and leaves the session available for the next query.

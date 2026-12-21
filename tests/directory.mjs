@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict'
 
+function expose(module, wasi) {
+  for (const {module: owner, name} of WebAssembly.Module.imports(module)) {
+    assert.equal(owner, 'wasi_snapshot_preview1')
+    if (!(name in wasi)) wasi[name] = () => assert.fail(name)
+  }
+  return new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi}).exports
+}
+
 function record(next, name, type = 4) {
   const bytes = Buffer.from(name)
   const header = Buffer.alloc(24)
@@ -9,7 +17,50 @@ function record(next, name, type = 4) {
   return Buffer.concat([header, bytes])
 }
 
+// A metadata lookup must leave the entire path intact while the host writes the status.
+function checkPathKind(compile) {
+  const module = new WebAssembly.Module(compile(`
+(import std/cli)
+(import std/directory)
+(fn run [(mode i32/T)] i32/T
+  (let path (match mode
+    (2 (ref/cast text/T (u16-array/repeat 97 70000)))
+    (3 (ref/cast text/T (u16-array/literal 55296)))
+    (_ "sub/🙂"))
+    (match (if (= mode 1) (cli/path-kind-at 7 path :follow true) (cli/path-kind-at 9 path))
+      ((Ok (Directory)) 1)
+      ((Ok (File)) 2)
+      ((Ok (Symlink)) 3)
+      ((Ok (Other code)) (+ 4 code))
+      ((Err code) (- 0 code)))))`))
+  let calls = 0, mode = 0, type = 0, error = 0
+  const wasi = {
+    path_filestat_get(dir, lookup, ptr, length, out) {
+      calls++
+      assert.deepEqual([dir, lookup], mode === 1 ? [7, 1] : [9, 0])
+      assert.equal(out % 8, 0)
+      const data = Buffer.from(api.memory.buffer)
+      data.fill(255, out, out + 64)
+      data[out + 16] = type
+      assert.equal(data.toString('utf8', ptr, ptr + length), mode === 2 ? 'a'.repeat(70000) : 'sub/🙂')
+      return error
+    },
+  }
+  const api = expose(module, wasi)
+  for (; type < 256; type++) {
+    assert.equal(api.run(mode), ({3: 1, 4: 2, 7: 3})[type] ?? 4 + type)
+  }
+  type = 4
+  for (mode = 1; mode <= 2; mode++) assert.equal(api.run(mode), 2)
+  error = 44
+  assert.equal(api.run(0), -44)
+  assert.equal(api.run(3), -25)
+  assert.equal(calls, 259)
+}
+
+/** Checks path metadata and paged directory reads with a controlled WASI host. */
 export function checkDirectory(compile) {
+  checkPathKind(compile)
   const module = new WebAssembly.Module(compile(`
 (import std/cli)
 (import std/directory)
@@ -39,10 +90,7 @@ export function checkDirectory(compile) {
     },
     fd_close(fd) { assert.equal(fd, 5); closed++; return closeError },
   }
-  for (const {name} of WebAssembly.Module.imports(module)) {
-    if (!(name in wasi)) wasi[name] = () => assert.fail(name)
-  }
-  api = new WebAssembly.Instance(module, {wasi_snapshot_preview1: wasi}).exports
+  api = expose(module, wasi)
   function check(result, reads, open = 0, close = 0, root = 3) {
     granted = root
     pending = reads

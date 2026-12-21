@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run repeated structural queries in dX under an explicit directory grant.
-Preserve file-only access for existing callers and compare replies after edits, errors and cache eviction.
+Reduce repeated work in structural queries that scan more source than the session can retain.
+Compare matching order, diagnostics and memory use on cached and uncached inputs.
 
 ## Bootstrap details
 
-An immutable field of a [structural record](docs/spec/record-types.md) can reference a standalone numeric array of either mutability.
-The [Wasm reader](docs/spec/sections.md) preserves the element type and keeps boolean and unit array identities distinct.
+A [selector session](.claude/skills/dx/references/commands/selectors.md#selector-sessions) can run repeated queries and edit previews in dX under one directory grant.
+It checks exact bytes before reusing a source revision and holds back each reply until every path succeeds.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

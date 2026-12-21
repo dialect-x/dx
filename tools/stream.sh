@@ -171,15 +171,15 @@ stream_files() {
   release_stream_tool
 }
 # Keep stdin for requests and grant only the directories the caller chose.
-search_session() {
-  local compiler=$1 flags=$2 path work= run_module status=0
+query_session() {
+  local tool=$mode compiler=$1 flags=$2 path work= run_module status=0
   local -a roots grants=() runner
   shift 2
   if [[ $# == 0 ]]; then roots=(.)
   elif [[ ${2-} == -- ]]; then roots=("$1")
   else roots=("$@")
   fi
-  stream_arguments "$@" || { echo 'Expected UTF-8 search arguments.' >&2; exit 2; }
+  stream_arguments "$@" || { echo "Expected UTF-8 $tool arguments." >&2; exit 2; }
   for path in "${roots[@]}"; do
     if ! stream_directory "$path"; then
       echo "Expected a readable directory for --stdio: $path" >&2
@@ -188,14 +188,16 @@ search_session() {
     fi
     grants+=("--dir=$path::${#grants[@]}")
   done
-  if [[ -n $compiler ]] || ! prepare_stream_tool search --cached; then
+  if [[ -n $compiler ]] || ! prepare_stream_tool "$tool" --cached; then
     [[ -n $work ]] || stream_work || exit 2
     run_module=$work/session.wasm
     if [[ -n $compiler ]]; then runner=("$repo/tools/standalone.mjs" "$compiler")
     else runner=("$repo/tools/local-compiler.mjs" --invoke)
     fi
-    node "${runner[@]}" "" "" "$repo/tools/search.dx" "$run_module" run </dev/null >/dev/null || exit 2
+    node "${runner[@]}" "" "" "$repo/tools/$tool.dx" "$run_module" run </dev/null >/dev/null || exit 2
   fi
+  # A repository-wide scan can retain parsed forms across many requests.
+  if [[ $tool == select ]]; then wasm_runner+=(-O gc-heap-initial-size=536870912); fi
   if [[ -z $work ]]; then wasm_runner=(exec "${wasm_runner[@]}"); fi
   "${wasm_runner[@]}" "${grants[@]}" "$run_module" session "$flags" "$@" || status=$?
   exit "$status"

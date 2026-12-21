@@ -15,6 +15,7 @@ command_forms() {
     'dx search [--compiler FILE.wasm] [-i] [-l] --stdio DIR -- PATH [PATH ...]'
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
+    'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
   )
   for mode in calls bindings effects type definition references rename; do
@@ -193,6 +194,7 @@ Use --stdio DIR -- PATH ... to search relative paths within a directory grant.
 Use -- before a literal flag such as --stdio.'
 describe select 'Query or edit source forms.' \
 'Use (exact FORM) to match a whole expression by its delimiters and written tokens.
+Use --stdio DIR -- PATH ... to send repeated queries over relative paths in one directory grant.
 Preview a (replace QUERY FORM) or (remove QUERY) edit or combine edits with (patch EDIT ...).
 Use (rewrite QUERY FORM) to reuse (:use) in one form or (splice QUERY [FORM ...]) to insert siblings.
 Add :expect N inside an edit clause to require exactly N matches per file.

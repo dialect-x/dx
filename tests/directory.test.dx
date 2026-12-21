@@ -10,6 +10,14 @@
       (byte-array/set data 20 4)
       data)))
 
+(test "file type codes agree for metadata and directory entries"
+  (and
+    (match (dir/kind 3) ((Directory) true) (_ false))
+    (match (dir/kind 4) ((File) true) (_ false))
+    (match (dir/kind 7) ((Symlink) true) (_ false))
+    (match (dir/kind 0) ((Other 0) true) (_ false))
+    (match (dir/kind 255) ((Other 255) true) (_ false))))
+
 (test "short read ends a directory even when empty"
   (match (dir/decode-page (byte-array/create 0) 4096 (i64/from-i32 0))
     ((Ok page) (and (= (array/length (get page entries)) 0)

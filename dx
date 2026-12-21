@@ -370,7 +370,7 @@ if [[ $mode == search ]]; then
         --stdio)
           shift
           load_stream_tools || { echo 'Missing tools/stream.sh for dx search --stdio.' >&2; exit 2; }
-          search_session "$compiler" "$fold$list" "$@" ;;
+          query_session "$compiler" "$fold$list" "$@" ;;
         --) shift; break ;;
         *) break ;;
       esac
@@ -408,7 +408,17 @@ if [[ $mode == search ]]; then
 fi
 if [[ $mode == select ]]; then
   select_stream() {
-    local view=list
+    local view=list compiler=
+    if [[ $1 == --compiler ]]; then
+      [[ -n ${2-} && ${3-} == --stdio ]] || return 0
+      compiler=$2
+      shift 2
+    fi
+    if [[ $1 == --stdio && ${3-} == -- ]]; then
+      shift
+      load_stream_tools || { echo 'Missing tools/stream.sh for dx select --stdio.' >&2; exit 2; }
+      query_session "$compiler" "" "$@"
+    fi
     case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
     [[ $# -ge 2 && $1 != --* ]] || return 0
     if [[ $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]]; then

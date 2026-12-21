@@ -158,6 +158,8 @@ The output is a stream of `(span "FILE" START END)` records, so an editor can re
 For [repeated lookups and previews](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions), send one selector per line to `./dx select --stdio compiler std`.
 Each reply contains matching records or a diagnostic.
 The session notices file edits and reuses unchanged syntax trees.
+To run the session in dX with a single directory grant, use `./dx select --stdio std -- text.dx array.dx`.
+The paths after `--` are relative to `std`.
 
 For a [rewrite](../../.claude/skills/dx/references/commands/rewrite.md) that reuses the original argument, try `./dx select --check '(rewrite (form cli/println) (cli/eprintln (:use 1)) :expect 1)' app/hello.dx`.
 For a missing closing delimiter, preview `./dx fix FILE` before using `./dx fix --write FILE`.

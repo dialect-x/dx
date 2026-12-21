@@ -2359,6 +2359,27 @@ function checkDirectoryListings() {
       '(span "./tree/a.dx" 4 5)\n(span "tree/a.dx" 4 5)\n')
     assert.equal(invoke(['select', '(atom absent)', ...mixed], {...auto, status: 1}), '')
     const names = [first, second, third, 'tree/data.json', 'tree/dx.lib', 'tree/otherdx.lib']
+    // The session keeps one directory open and accepts filenames only within its grant.
+    const session = (...paths) => ['select', '--stdio', scope, '--', ...paths]
+    const request = '(form f)\r\n(inside (file "data.json") (form))\r(file)\n(atom missing)'
+    const batch = invoke(session('.'), {...auto, input: request}).trimEnd().split('\n').map(JSON.parse)
+    assert.deepEqual(batch, [
+      {ok: true, matches: invoke(['select', '--json', '(form f)', scope], auto).trimEnd().split('\n').map(JSON.parse)},
+      {ok: false, diagnostic: 'The encoded data was not valid for encoding utf-8'},
+      {ok: true, matches: names.map(path => ({path}))},
+      {ok: true, matches: []},
+    ])
+    const list = {...auto, input: '(file)'}
+    assert.deepEqual(JSON.parse(invoke(session('./a.dx', 'b', './a.dx'), list)),
+      {ok: true, matches: ['tree/./a.dx', second, third, 'tree/./a.dx'].map(path => ({path}))})
+    for (const file of ['link.dx', '../answer.dx', 'absent.dx', 'a.dx/child', 'a.dx/', 'a.dx/.', 'a.dx/..']) {
+      const result = invoke(session('a.dx', file), {...auto, input: '(atom a)\n(file)'})
+      const error = {ok: false, diagnostic: 'Cannot read tree/' + file}
+      assert.deepEqual(result.trimEnd().split('\n').map(JSON.parse), [error, error])
+    }
+    for (const invalid of [[], ['-'], [''], ['/a.dx']]) {
+      assert.match(invoke(session(...invalid), {...auto, status: 2}), /Expected relative paths/)
+    }
     assert.equal(invoke(['select', '--json', '(file)', scope], auto),
       names.map(path => JSON.stringify({path}) + '\n').join(''))
     if (process.platform === 'linux') {
@@ -3550,6 +3571,12 @@ function checkInstalledCommands() {
     assert.equal(raw.stdout, '-:1:�\n')
   }
   assert.match(invoke(['select', '(form fn get)', 'answer.dx'], auto), /answer.dx:1:1: \(fn get/)
+  // Supplying a compiler rebuilds the selector from the installed sources.
+  const resident = ['select', '--stdio', '.', '--', 'answer.dx']
+  const queries = '(atom 42)\n(remove (atom 42) :expect 1)\n'
+  const replies = invoke(resident, {...auto, input: queries})
+  assert.equal(invoke(resident, {selected: compiler, input: queries, cold: true}), replies)
+  assert.equal(JSON.parse(replies.split('\n')[1]).matches[0].replacement, '')
   const scope = '(inside (file "answer.dx") (atom 42))'
   assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),
     '(fn get [] i32/T (+ 1  41))\n')

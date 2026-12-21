@@ -612,14 +612,18 @@ async function checkSession() {
     assert.equal(invalid.status, 2)
     assert.match(invalid.stderr, /^Usage: dx select /)
   }
-  const child = spawn(dx, ['select', ...flags, '--stdio', '.'], {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
-  const closed = once(child, 'close')
-  const replies = protocolLines(child.stdout)
+  const readers = [[], ['--', '.']].map(paths => {
+    const child = spawn(dx, ['select', ...flags, '--stdio', '.', ...paths], {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
+    return {child, closed: once(child, 'close'), replies: protocolLines(child.stdout)}
+  })
   async function compare(selector) {
-    child.stdin.write(selector + '\n')
-    const next = await replies.next()
-    assert.ok(!next.done, selector)
-    const actual = JSON.parse(next.value)
+    const [actual, granted] = await Promise.all(readers.map(async ({child, replies}) => {
+      child.stdin.write(selector + '\n')
+      const next = await replies.next()
+      assert.ok(!next.done, selector)
+      return JSON.parse(next.value)
+    }))
+    assert.deepEqual(granted, actual, selector)
     const fresh = command('select', '--json', selector, '.')
     if (fresh.status === 2) {
       assert.deepEqual(actual, {ok: false, diagnostic: fresh.stderr.trimEnd()})
@@ -708,13 +712,30 @@ async function checkSession() {
     assert.equal((await compare('(text)')).matches[0].text, '"b"')
     writeFileSync(path, '(field "a\\u2028b\\u2029c" 1)')
     assert.equal((await compare('(text "a\u2028b\u2029c")')).matches[0].text, '"a\\u2028b\\u2029c"')
+    // A data view uses generated names for filtering and patch previews remain read-only.
+    const data = join(dir, 'item.json')
+    const fields = '(inside (file "item.json") (form field))'
+    writeFileSync(data, '{"id":7,"id":"🙂"}', {flag: 'wx'})
+    assert.deepEqual((await compare(fields)).matches.map(hit => hit.path), ['item.json#sexp', 'item.json#sexp'])
+    await compare('(remove ' + fields + ')')
+    writeFileSync(data, '{"id":8,"id":"🙂"}')
+    assert.match((await compare(fields)).matches[0].text, /"8"/)
+    writeFileSync(data, Buffer.from([0xff]))
+    assert.equal((await compare(fields)).ok, false)
+    rmSync(data)
+    assert.deepEqual((await compare(fields)).matches, [])
+    // A late syntax error must discard all buffered rows, including those on earlier pages.
+    writeFileSync(path, '(read 1)\n'.repeat(1500))
+    writeFileSync(extra, '(missing')
+    assert.equal((await compare('(form read)')).ok, false)
+    writeFileSync(extra, '(read 2)')
+    assert.equal((await compare('(form read)')).matches.length, 1501)
     rmSync(extra)
     rmSync(path)
     await compare(query)
   } finally {
-    child.stdin.end()
-    const [status] = await closed
-    assert.equal(status, 0)
+    for (const {child} of readers) child.stdin.end()
+    for (const {closed} of readers) assert.equal((await closed)[0], 0)
   }
 }
 

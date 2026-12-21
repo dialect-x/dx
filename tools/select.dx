@@ -1,4 +1,5 @@
 (import repository)
+(import selector-cache :as cache)
 (import revision)
 (import source-batch)
 (import std/array)
@@ -7,12 +8,13 @@
 (import std/iter)
 (import std/json)
 (import std/option)
-(import std/path)
 (import std/reader)
+(import std/result)
 (import std/selector)
 (import std/selector-input :as input)
 (import std/text)
 (import std/utf8)
+(import std/vector)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
@@ -128,9 +130,9 @@
 (fn/private projected [(name text/T)] bool/T
   (option/is-some (selector/view-kind name)))
 
-(fn/private read-only [(name text/T)] unit/T
+(fn/private read-only-message [(name text/T)] text/T
   (match (selector/view-kind name)
-    ((Some kind) (fail (text/format kind " views are read-only")))
+    ((Some kind) (text/format kind " views are read-only"))
     (_ (trap))))
 
 (fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
@@ -143,14 +145,6 @@
         ((Select query) (list-matches mode doc query))
         ((Replace rules) (preview mode doc rules))
         ((Files) (trap))))))
-
-(fn/private included [(label text/T) (filter (option/T text/T))] bool/T
-  (match filter
-    ((None) true)
-    ((Some expected)
-      (match (path/file-name label)
-        ((Some actual) (text/= actual expected))
-        (_ false)))))
 
 (fn/private list-file [(mode text/T) (label text/T)] unit/T
   (let row (match mode
@@ -175,24 +169,24 @@
 (fn/private select-file [(mode text/T) (label text/T) (request selector/Request)
   (groups (array/T (array/T text/T))) (file (option/T source-batch/File))] bool/T
   (match (get request action)
-    (_ :when (bool/! (included label (get request file))) false)
+    (_ :when (bool/! (cache/included label (get request file))) false)
     ((Files) (do (list-file mode label) true))
-    ((Replace _) :when (projected label) (do (read-only label) false))
+    ((Replace _) :when (projected label) (do (fail (read-only-message label)) false))
     (_ (scan mode label (read-input file) (get request action) groups))))
 
 (fn/private source-name [(name text/T)] bool/T
-  (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
+  (or (text/= name "dx.lib") (text/ends-with name "/dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
 (fn/private visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
   (project bool/T) (directory i32/T) (progress repository/Progress) (step directory/Step)] unit/T
   (match step
     ((Err _) (repository/resume progress))
-    ((Ok {:name}) :when (bool/! (included name (get request file))) ())
+    ((Ok {:name}) :when (bool/! (cache/included name (get request file))) ())
     ((Ok {:path :name})
-      (let label (if (text/= root ".") path (path/join root path))
+      (let label (repository/label root path)
         (match (get request action)
           ((Files) (do (list-file mode label) (repository/published progress path)))
-          ((Replace _) :when project (read-only name))
+          ((Replace _) :when project (fail (read-only-message name)))
           (_ :when (or project (source-name name))
             (match (cli/read-file-text-at directory path :follow false)
               ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
@@ -231,9 +225,110 @@
         ; Distinguish a staged miss from a failed stream that the host can retry.
         (if found () (cli/exit (if (staged mode) 5 1)))))))
 
+; Buffer one reply until every path succeeds so a later error can discard earlier matches.
+(struct/private Reply [(pages (vector/T byte-array/T)) (mut tail text/Builder)])
+
+(fn/private add-row [(reply Reply) (row text/T)] unit/T
+  (let tail (get reply tail)
+    (do
+      (if (or (> (text/builder-length tail) 0) (> (vector/length (get reply pages)) 0)) (text/append tail ",") ())
+      (text/append tail row)
+      (if (< (text/builder-length tail) 32768) ()
+        (match (utf8/encode (text/of-builder tail))
+          ((Err _) (trap))
+          ((Ok bytes) (do (vector/push (get reply pages) bytes) (set reply tail (text/builder)))))))))
+
+(fn/private publish [(reply Reply)] unit/T
+  (let pages (get reply pages)
+    (do
+      (cli/print "{\"ok\":true,\"matches\":[")
+      (iter/for-each (iter/range 0 (vector/length pages)) (lambda [i] (cli/write-bytes (vector/get pages i))))
+      (cli/print (text/of-builder (get reply tail)))
+      (cli/print "]}\n"))))
+
+(fn/private collect [(reply Reply) (doc input/T) (action selector/Action)] (result/T unit/T text/T)
+  (let render (json-writer doc)
+    (do
+      (match action
+        ((Select query)
+          (array/for-each (try/result (input/try-select-forms doc query)) (lambda [form]
+            (add-row reply (render form (variant _ None))))))
+        ((Replace rules)
+          (let batch (try/result (input/try-replace-many doc rules))
+            (array/for-each (get batch edits) (lambda [edit]
+              (add-row reply (render (get edit form) (variant _ Some (get edit replacement))))))))
+        ((Files) (trap)))
+      (variant _ Ok ()))))
+
+(fn/private session-file [(scan cache/Scan) (reply Reply) (request selector/Request)
+  (base text/T) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
+  (let/* [
+    (file (get request file))
+    (label (repository/label base relative))
+    (action (get request action))]
+    (match action
+      (_ :when (! (cache/included label file)) (variant _ Ok ()))
+      ((Files) (do (add-row reply (text/format "{\"path\":" (json/quote label) "}")) (variant _ Ok ())))
+      (_ :when (! (or direct (source-name label) (projected (option/value-or file "")))) (variant _ Ok ()))
+      ((Replace _) :when (projected label) (raise (read-only-message label)))
+      (_
+        (let/* [
+          (doc (try/result (cache/try-input scan label
+            (lambda [saved]
+              (match (cli/file-matches-at 3 relative saved :follow false)
+                ((Ok same) (variant _ Ok same))
+                (_ (raise (text/format "Cannot read " label)))))
+            (lambda []
+              (match (cli/read-file-snapshot-at 3 relative :follow false)
+                ((Ok snapshot) (variant _ Ok snapshot))
+                ((Err (InvalidUtf8 _)) (raise "The encoded data was not valid for encoding utf-8"))
+                (_ (raise (text/format "Cannot read " label))))))))]
+          (match doc
+            ((Some input) (collect reply input action))
+            ((None) (variant _ Ok ()))))))))
+
+; Keep directories for descent but discard unrelated files before sorting each listing.
+(fn/private session-reader [(file (option/T text/T))] directory/Reader
+  (lambda [path]
+    (let entries (cli/read-directory-at 3 path)
+      (match file
+        ((None) entries)
+        ((Some name)
+          (result/map entries (lambda [items]
+            (array/filter items (lambda [item]
+              (match (get item kind)
+                ((Directory) true)
+                (_ (text/= (get item name) name))))))))))))
+
+(fn/private answer [(cache cache/T) (base text/T) (paths (array/T text/T)) (expr text/T)] (result/T Reply text/T)
+  (let/* [
+    (request (try/result (selector/try-parse-request expr)))
+    (read (session-reader (get request file)))
+    (scan (cache/begin cache request))
+    (reply (new Reply (vector/create) (text/builder)))
+    (_ (try/result (array/try-for-each paths (lambda [path]
+      (repository/try-visit 3 base path read
+        (lambda [relative direct] (session-file scan reply request base relative direct)))))))]
+    (do (cache/finish scan) (variant _ Ok reply))))
+
+(fn/private session [(root text/T) (paths (array/T text/T))] unit/T
+  (if (! (repository/valid-paths paths)) (fail "Expected relative paths after DIR -- in a selector session.")
+    (let/* [
+      (base (repository/directory-label root))
+      (cache (cache/create))
+      (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
+      (iter/for-each requests (lambda [request]
+        (match request
+          ((Err code) (fail (text/format "stdin error " code)))
+          ((Ok expr)
+            (match (answer cache base paths expr)
+              ((Ok reply) (publish reply))
+              ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))))))
+
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "session" "" root "--" :rest paths) (session root paths))
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
