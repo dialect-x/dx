@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {createHash} from 'node:crypto'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -85,7 +85,9 @@ async function checkCachedBatch(compiler, entries) {
 
 async function checkCachedSession(compiler, entry) {
   const selected = join(cwd, '.session-compiler.wasm')
-  cpSync(compiler, selected, {force: false, errorOnExist: true})
+  // Copy the bytes so a compiler symlink cannot redirect the replacement checks to its target.
+  const original = readFileSync(compiler)
+  writeFileSync(selected, original, {flag: 'wx'})
   const options = {compiler: selected, lastSuite: {}, lastCompiler: {}}
   async function load(list = false) {
     const [{result}] = await Array.fromAsync(compileTests([entry], list, 1, options))
@@ -114,7 +116,8 @@ async function checkCachedSession(compiler, entry) {
   assert.ok(next.module === rebuilt.module, 'the first repeat must reuse the newly published module')
   assert.deepEqual(next.tests, metadata.tests)
   // A same-size compiler replacement still invalidates this session's verified digest.
-  const invalid = readFileSync(selected)
+  assert.ok(lstatSync(selected).isFile())
+  const invalid = Buffer.from(original)
   invalid[0] ^= 1
   writeFileSync(selected, invalid)
   utimesSync(selected, 1, 1)
@@ -123,9 +126,10 @@ async function checkCachedSession(compiler, entry) {
   truncateSync(selected, 8 * 1024 ** 2 + 1)
   assert.ok((await load()).error)
   assert.equal(options.lastCompiler.input, undefined)
-  writeFileSync(selected, readFileSync(compiler))
+  writeFileSync(selected, original)
   utimesSync(selected, 1, 1)
   assert.ok((await load()).module === next.module)
+  assert.deepEqual(readFileSync(compiler), original)
 }
 
 function checkInput() {
