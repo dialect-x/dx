@@ -6,11 +6,11 @@
 (import std/directory)
 (import std/iter)
 (import std/json)
-(import std/line-index)
 (import std/option)
 (import std/path)
 (import std/reader)
 (import std/selector)
+(import std/selector-input :as input)
 (import std/text)
 (import std/utf8)
 
@@ -31,12 +31,12 @@
 
 (type/alias/private Row (-> reader/Form (option/T text/T) text/T))
 
-(fn/private json-writer [(label text/T) (source text/T)] Row
+(fn/private json-writer [(doc input/T)] Row
   (let/* [
-    (prefix (text/format "{\"path\":" (json/quote label) ",\"line\":"))
-    (index (line-index/create source))]
+    (prefix (text/format "{\"path\":" (json/quote (input/label doc)) ",\"line\":"))
+    (source (input/source doc))]
     (lambda [form replacement]
-      (let at (line-index/position index (get form start))
+      (let at (input/position doc (get form start))
         (text/format prefix (get at line) ",\"column\":" (get at column)
           ",\"start\":" (get form start) ",\"end\":" (get form end)
           ",\"text\":" (json/quote (written source form)) (fields source form)
@@ -48,22 +48,21 @@
 (fn/private staged [(mode text/T)] bool/T
   (or (text/= mode "write") (text/= mode "write-json")))
 
-(fn/private writer [(mode text/T) (label text/T) (source text/T)] Row
+(fn/private writer [(mode text/T) (doc input/T)] Row
   (match mode
-    ((:or "json" "write-json") (json-writer label source))
-    ("forms" (lambda [form _] (written source form)))
+    ((:or "json" "write-json") (json-writer doc))
+    ("forms" (lambda [form _] (written (input/source doc) form)))
     ("spans"
-      (let prefix (text/format "(span " (json/quote label) " ")
+      (let prefix (text/format "(span " (json/quote (input/label doc)) " ")
         (lambda [form _] (text/format prefix (get form start) " " (get form end) ")"))))
-    (_ (let index (line-index/create source)
-      (lambda [form replacement]
-        (let at (line-index/position index (get form start))
-          (text/format label ":" (get at line) ":" (get at column) ": "
-            (written source form)
-            (match replacement
-              ((Some "") " => <removed>")
-              ((Some value) (text/format " => " value))
-              (_ "")))))))))
+    (_ (lambda [form replacement]
+      (let at (input/position doc (get form start))
+        (text/format (input/path doc) ":" (get at line) ":" (get at column) ": "
+          (written (input/source doc) form)
+          (match replacement
+            ((Some "") " => <removed>")
+            ((Some value) (text/format " => " value))
+            (_ ""))))))))
 
 ; A listing may stop when the consumer closes the pipe.
 ; A complete source preview uses cli/print so a failed write exits with an error.
@@ -101,30 +100,27 @@
       (revision/stage source (get batch source))
       (send-rows edits row (lambda [s] (cli/eprint s))))))
 
-(fn/private preview [(mode text/T) (label text/T) (source text/T) (rules (array/T selector/Rule))] bool/T
-  (match (selector/try-read label source)
+(fn/private preview [(mode text/T) (doc input/T) (rules (array/T selector/Rule))] bool/T
+  (match (input/try-replace-many doc rules)
     ((Err message) (do (fail message) false))
-    ((Ok doc)
-      (match (selector/try-replace-many rules doc)
-        ((Err message) (do (fail message) false))
-        ((Ok {edits (:array)}) false)
-        ((Ok batch) :when (text/= mode "source") (do (cli/print (get batch source)) true))
-        ((Ok batch)
-          (let/* [
-            (render (writer mode label source))
-            (row (lambda [(edit selector/Edit)] text/T
-              (render (get edit form) (variant _ Some (get edit replacement)))))]
-            (do
-              (if (staged mode) (stage source batch row)
-                (print-rows (get batch edits) row))
-              true)))))))
+    ((Ok {edits (:array)}) false)
+    ((Ok batch) :when (text/= mode "source") (do (cli/print (get batch source)) true))
+    ((Ok batch)
+      (let/* [
+        (render (writer mode doc))
+        (row (lambda [(edit selector/Edit)] text/T
+          (render (get edit form) (variant _ Some (get edit replacement)))))]
+        (do
+          (if (staged mode) (stage (input/source doc) batch row)
+            (print-rows (get batch edits) row))
+          true)))))
 
-(fn/private list-matches [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
-  (match (selector/try-select-source query label source)
+(fn/private list-matches [(mode text/T) (doc input/T) (query selector/T)] bool/T
+  (match (input/try-select-forms doc query)
     ((Err message) (do (fail message) false))
     ((Ok (:array)) false)
     ((Ok forms)
-      (let render (writer mode label source)
+      (let render (writer mode doc)
         (do
           (print-rows forms (lambda [form] (render form (variant _ None))))
           true)))))
@@ -137,25 +133,16 @@
     ((Some kind) (fail (text/format kind " views are read-only")))
     (_ (trap))))
 
-(fn/private scan-source [(mode text/T) (label text/T) (source text/T) (action selector/Action)
-  (groups (array/T (array/T text/T)))] bool/T
-  (match (selector/try-skip-source groups label source)
-    ((Err message) (do (fail message) false))
-    ((Ok true) false)
-    (_ (match action
-      ((Select query) (list-matches mode label source query))
-      ((Replace rules) (preview mode label source rules))
-      ((Files) (trap))))))
-
-; Filter the generated text so literals introduced by a data view remain visible.
 (fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
   (groups (array/T (array/T text/T)))] bool/T
-  (if (projected label)
-    (match (selector/try-data-view label source)
-      ((Err message) (do (fail message) false))
-      ((Ok view)
-        (scan-source mode (if (text/= mode "list") label (text/format label "#sexp")) view action groups)))
-    (scan-source mode label source action groups)))
+  (match (input/try-prepare label source :groups groups :room -1)
+    ((Err message) (do (fail message) false))
+    ((Ok {skip true}) false)
+    ((Ok {input doc})
+      (match action
+        ((Select query) (list-matches mode doc query))
+        ((Replace rules) (preview mode doc rules))
+        ((Files) (trap))))))
 
 (fn/private included [(label text/T) (filter (option/T text/T))] bool/T
   (match filter
@@ -175,7 +162,7 @@
 (fn/private invalid [] text/T
   (do (fail "The encoded data was not valid for encoding utf-8") ""))
 
-(fn/private input [(file (option/T source-batch/File))] text/T
+(fn/private read-input [(file (option/T source-batch/File))] text/T
   (match file
     ((Some entry) (match (source-batch/source entry)
       ((Ok source) source)
@@ -191,7 +178,7 @@
     (_ :when (bool/! (included label (get request file))) false)
     ((Files) (do (list-file mode label) true))
     ((Replace _) :when (projected label) (do (read-only label) false))
-    (_ (scan mode label (input file) (get request action) groups))))
+    (_ (scan mode label (read-input file) (get request action) groups))))
 
 (fn/private source-name [(name text/T)] bool/T
   (or (text/= name "dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))

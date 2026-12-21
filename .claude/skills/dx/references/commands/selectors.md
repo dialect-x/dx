@@ -10,11 +10,8 @@ For a single query, use `(selector/try-select-source query label source)` to get
 Simple atom and form queries can discard unrelated roots while reading.
 A syntax error anywhere in the source still returns a diagnostic.
 
-For multiple queries, parse the input with `selector/try-read` and reuse the document until the source changes.
-For [JSON and CSV input](search.md#inspecting-data-files) or [Markdown](markdown.md), first call `(selector/try-data-view label source)` and query the returned S-expression.
-The lowercase suffix of `label` chooses the rendering.
-Its optional `:limit` counts UTF-8 bytes including one final newline.
-The returned text excludes that newline.
+For multiple queries on plain source, use `selector/try-read` and reuse the document until the source changes.
+For mixed input or a limited cache, use [prepared inputs](#prepared-inputs).
 Queries using `(atom WORD)`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
 The same index supports combinations with `any`, `inside`, `child` and `enclosing`.
 The first such query scans the document and the second builds the index.
@@ -67,6 +64,25 @@ The predicate sees each completed form in closing order, even if a later form fa
 Treat forms and their nested arrays as read-only.
 Use `reader/read-one` to accept at most one root.
 It returns `None` for comments and separators alone and reports `ExtraForm` at the start of a second root, even if that form is incomplete.
+
+## Prepared inputs
+
+Import [`std/selector-input`](../../../../../std/selector-input.dx) as `input` to query plain source, [JSON and CSV](search.md#inspecting-data-files) or [Markdown](markdown.md) with one API.
+Call `(input/try-prepare path raw :groups groups :room remaining)` with the literal groups for the first request.
+An `Ok` result contains the prepared `input`, a `skip` flag for that request only and an optional `units` count.
+On a miss, the reader validates the source and defers building a tree until a later query can match.
+
+Call `input/try-select-forms` for a possible match and `input/try-replace-many` for a patch preview.
+Selection and preview can still report syntax errors when the input did not fit.
+Read match offsets against `input/source` and use `input/position` for one-based lines and scalar columns.
+A lowercase `.json`, `.csv` or `.md` suffix selects a read-only rendering.
+Its `input/label` ends in `#sexp` and `input/path` keeps the original name.
+
+Keep the input for later requests only when the path and contents are unchanged and `units` is `Some`.
+Pass a negative `:room` to disable retention.
+The cache counts UTF-16 units in the raw text and any rendering, including its final newline.
+The separate `:limit` counts UTF-8 bytes in the rendering including that newline.
+The returned source omits the added newline.
 
 ## Selector sessions
 

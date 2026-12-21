@@ -101,7 +101,7 @@ async function checkModules(warm) {
 
   writeFileSync(entry, '(fn a [] i32/T 42\n')
   assert.equal(execFileSync(dx, ['fix', 'sample.dx'], warm), '(fn a [] i32/T 42)\n')
-  for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/sexp.dx']) {
+  for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
@@ -125,7 +125,7 @@ function edit(file, before, after, check) {
 }
 try {
   copyFileSync(join(root, 'dx'), dx, constants.COPYFILE_EXCL)
-  copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'sexp.dx'])
+  copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'selector-input.dx', 'sexp.dx'])
   copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository.dx'])
   copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx'])
   mkdirSync(join(work, 'tree'))

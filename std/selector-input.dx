@@ -1,0 +1,122 @@
+; @module
+; Prepares one source revision for structural queries and patch previews.
+; Use a fresh input when the path or contents change.
+;
+; @example
+; ```dx
+; (test "a JSON field has a generated source range"
+;   (match (try-prepare "item.json" "{\"id\":7}")
+;     ((Ok {:input})
+;       (match (selector/try-parse "(form field)")
+;         ((Ok fields)
+;           (match (try-select-forms input fields)
+;             ((Ok (:array {:start :end}))
+;               (text/= (text/slice-code-units (source input) start end) "(field \"id\" (number \"7\"))"))
+;             (_ false)))
+;         (_ false)))
+;     (_ false)))
+; ```
+
+(import std/line-index)
+(import std/option)
+(import std/reader)
+(import std/result)
+(import std/selector)
+(import std/text)
+
+; A miss can enter the cache without a tree after syntax validation.
+(enum/private State (Single) (Checked) (Parsed selector/Document))
+
+; Holds one immutable source revision and its lazily built indexes.
+(struct/opaque T [(path text/T) (label text/T) (source text/T)
+  (mut state State) (mut lines (option/T line-index/T))])
+
+; Describes the first query and the cost of retaining its input.
+; A skipped input has valid syntax and cannot match the supplied literal groups.
+; A missing unit count means the input did not fit in the requested cache space.
+(struct Prepared [(input T) (skip bool/T) (units (option/T i32/T))])
+
+; Returns the original file name, including for a generated view.
+(fn path [(input T)] text/T (get input path))
+
+; Returns the name used for ranges, with a #sexp suffix on generated views.
+(fn label [(input T)] text/T (get input label))
+
+; Returns the exact text addressed by match offsets, without an extra newline.
+(fn source [(input T)] text/T (get input source))
+
+; Count the newline appended by the view writer without overflowing a signed length.
+(fn/private cost [(raw text/T) (body text/T) (view bool/T) (room i32/T)] (option/T i32/T)
+  (let/* [
+    (n (text/code-unit-length raw))
+    (m (text/code-unit-length body))]
+    (if (or (> n room) (and view (>= m (- room n)))) (variant _ None)
+      (variant _ Some (if view (+ n (+ m 1)) n)))))
+
+; Prepares raw text or a generated JSON, CSV or Markdown view for selection.
+; A possible match outside the cache budget defers syntax checking to selection or replacement.
+; @param groups Literal alternatives from `selector/required-token-groups` for the first query.
+; @param room Remaining UTF-16 units for raw text plus any generated view and its final newline.
+; Pass a negative value for a single query without retention.
+; @param limit Maximum generated UTF-8 bytes including the final newline.
+; @param contains Optional substring test on the raw text, ignored for generated views.
+(fn try-prepare [(path text/T) (raw text/T)
+  (groups (option/T (array/T (array/T text/T))) :optional)
+  (room i32/T :default 2147483647) (limit i32/T :default 67108864)
+  (contains (option/T (-> text/T bool/T)) :optional)] (result/T Prepared text/T)
+  (let/* [
+    (view (option/is-some (selector/view-kind path)))
+    (label (if view (text/format path "#sexp") path))
+    (body (if view (try/result (selector/try-data-view path raw :limit limit)) raw))
+    (units (cost raw body view room))
+    (skip (match groups
+      ((None) false)
+      ((Some words)
+        (try/result (match contains
+          ((Some test) :when (! view) (selector/try-skip-source words label body :contains test))
+          (_ (selector/try-skip-source words label body)))))))
+    (state (match units
+      ((None) (variant State Single))
+      (_ :when skip (variant State Checked))
+      (_ (variant State Parsed (try/result (selector/try-read label body))))))]
+    (variant _ Ok (new Prepared (new T path label body state (variant _ None)) skip units))))
+
+(fn/private tree [(input T)] (result/T selector/Document text/T)
+  (match (get input state)
+    ((Parsed doc) (variant _ Ok doc))
+    ((Single) (selector/try-read (label input) (source input)))
+    (_ (let doc (try/result (selector/try-read (label input) (source input)))
+      (do
+        (set input state (variant _ Parsed doc))
+        (variant _ Ok doc))))))
+
+; Reports whether a retained index can answer the action without a literal scan.
+(fn prefer-index [(input T) (action selector/Action)] bool/T
+  (match (get input state)
+    ((Parsed doc) (selector/prefer-index doc action))
+    (_ false)))
+
+; Finds matching forms, indexing a retained input on its first possible match.
+; Treat the arrays inside returned forms as read-only.
+(fn try-select-forms [(input T) (query selector/T)] (result/T (array/T reader/Form) text/T)
+  (match (get input state)
+    ((Single) (selector/try-select-source query (label input) (source input)))
+    (_ (selector/try-select-forms query (try/result (tree input))))))
+
+; Previews simultaneous replacements without changing the input.
+; Generated data views are read-only.
+(fn try-replace-many [(input T) (rules (array/T selector/Rule))] (result/T selector/Batch text/T)
+  (match (selector/view-kind (path input))
+    ((Some kind) (raise (text/format kind " views are read-only")))
+    (_ (selector/try-replace-many rules (try/result (tree input))))))
+
+; Returns the one-based line and scalar column at a UTF-16 offset.
+; Creates the line index only on the first lookup.
+; @param at Offset from zero through the length of the selected text.
+(fn position [(input T) (at i32/T)] line-index/Position
+  (let index (match (get input lines)
+    ((Some known) known)
+    ((None)
+      (let built (line-index/create (source input))
+        (do (set input lines (variant _ Some built)) built))))
+    (line-index/position index at)))

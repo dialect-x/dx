@@ -1,0 +1,96 @@
+(import std/array)
+(import std/result)
+(import std/selector)
+(import std/selector-input :as input)
+(import std/text)
+
+(fn/private parse [(expr text/T)] selector/T
+  (match (selector/try-parse expr) ((Ok query) query) (_ (trap))))
+
+(fn/private groups [(expr text/T)] (array/T (array/T text/T))
+  (selector/required-token-groups (variant selector/Action Select (parse expr))))
+
+(fn/private patch [(expr text/T)] (array/T selector/Rule)
+  (match (selector/try-parse-patch expr) ((Ok rules) rules) (_ (trap))))
+
+(fn/private hits [(doc input/T) (query selector/T)] i32/T
+  (match (input/try-select-forms doc query) ((Ok forms) (array/length forms)) (_ (trap))))
+
+(test "raw inputs have an exact UTF-16 budget even at zero"
+  (and
+    (match (input/try-prepare "empty.dx" "" :room 0) ((Ok {units (Some 0)}) true) (_ false))
+    (match (input/try-prepare "empty.dx" "" :room -1) ((Ok {units (None)}) true) (_ false))
+    (match (input/try-prepare "a.dx" ";🙂" :room 3) ((Ok {units (Some 3)}) true) (_ false))
+    (match (input/try-prepare "a.dx" ";🙂" :room 2) ((Ok {units (None)}) true) (_ false))))
+
+(test "view retention counts raw and generated UTF-16 while rendering counts UTF-8"
+  (let/* [
+    (path "x.json")
+    (raw "{\"id\":7,\"id\":\"🙂\"}")
+    (body (match (selector/try-data-view path raw) ((Ok view) view) (_ (trap))))
+    (size (+ (text/code-unit-length body) 1))
+    (room (+ (text/code-unit-length raw) size))
+    (limit (+ size 2))]
+    (and
+      (match (input/try-prepare path raw :room room :limit limit
+        :groups (groups "(form field)") :contains (lambda [_] bool/T (trap)))
+        ((Ok {:input skip false units (Some used)})
+          (and (= room used) (text/= path (input/path input)) (text/= "x.json#sexp" (input/label input))
+            (text/= body (input/source input)) (= 2 (hits input (parse "(form field)")))))
+        (_ false))
+      (match (input/try-prepare path raw :room (- room 1) :limit limit)
+        ((Ok {:input units (None)}) (= 2 (hits input (parse "(form field)"))))
+        (_ false))
+      (match (input/try-prepare path raw :limit (- limit 1))
+        ((Err "x.json: JSON view exceeds output limit") true) (_ false)))))
+
+(test "a skipped view can match a later request and reuse its token index"
+  (match (input/try-prepare "x.json" "{\"id\":7}" :groups (groups "(atom absent)"))
+    ((Ok {:input skip true})
+      (let/* [
+        (query (parse "(form field)"))
+        (action (variant selector/Action Select query))]
+        (and
+          (! (input/prefer-index input action))
+          (= 1 (hits input query))
+          (! (input/prefer-index input action))
+          (= 1 (hits input query))
+          (input/prefer-index input action)
+          (match (input/try-replace-many input (patch "(patch (remove (form field)))"))
+            ((Err "JSON views are read-only") true) (_ false)))))
+    (_ false)))
+
+(test "raw filtering validates syntax even on an uncached miss"
+  (let/* [
+    (label "bad.dx")
+    (raw "(fn f [")
+    (error (match (selector/try-read label raw) ((Err message) message) (_ (trap))))]
+    (and
+      (match (input/try-prepare label raw :groups (groups "(atom absent)") :room -1
+        :contains (lambda [word] (if (text/= word "absent") false (trap))))
+        ((Err message) (text/= error message)) (_ false))
+      (match (input/try-prepare label raw :groups (groups "(atom f)"))
+        ((Err message) (text/= error message)) (_ false))
+      (match (input/try-prepare label raw :groups (groups "(atom f)") :room 0)
+        ((Ok {:input skip false})
+          (match (input/try-select-forms input (parse "(atom f)"))
+            ((Err message) (text/= error message)) (_ false)))
+        (_ false)))))
+
+(test "patch previews keep the original input, scalar positions and expected counts"
+  (let/* [
+    (raw "; head\n(🙂 f)")
+    (rules (patch "(patch (replace (atom f) g :expect 1))"))
+    (missing (patch "(patch (remove (atom g) :expect 1))"))]
+    (array/all (array/literal i32/T -1 99) (lambda [room]
+      (match (input/try-prepare "a.dx" raw :room room)
+        ((Ok {:input})
+          (and
+            (match (input/try-replace-many input rules)
+              ((Ok {source "; head\n(🙂 g)"}) true) (_ false))
+            (text/= raw (input/source input))
+            (= 1 (hits input (parse "(atom f)")))
+            (match (input/position input 11) ({line 2 column 4} true) (_ false))
+            (match (input/position input 0) ({line 1 column 1} true) (_ false))
+            (result/is-err (input/try-replace-many input missing))))
+        (_ false))))))

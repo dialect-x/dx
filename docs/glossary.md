@@ -365,6 +365,7 @@ The [seed](../tools/seed.mjs) is a trusted, already compiled dX command that sta
 
 A [selector](../.claude/skills/dx/references/commands/select.md) is a structural query over forms.
 For example, `(form fn main)` finds the declaration of `main` and `(exact (main))` finds calls with no arguments.
+A [prepared input](../.claude/skills/dx/references/commands/selectors.md#prepared-inputs) lets several selectors share one source revision or generated view.
 
 ### Session
 

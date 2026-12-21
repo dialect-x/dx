@@ -32,8 +32,9 @@ Dense matches, ambiguous fields and `with` groups that can depend on an enclosin
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
 The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
-Both use `selector/try-skip-source` to validate an input that the structural query can skip.
-The reader applies this check to the generated forms of JSON, CSV and Markdown views because their names can be absent from the original bytes.
+Both use [`selector-input/try-prepare`](../../std/selector-input.dx) to render data views, validate skipped inputs and choose whether to retain a tree.
+Generated forms can contain names absent from the original bytes, so only plain source can use the host’s literal search on the original text.
+[Prepared input tests](../../tests/selector-input.test.dx) check the byte and code unit limits, later queries after a miss and positions after a patch preview.
 The session counts the original and converted text against its [cache limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) before building a reusable document.
 A source beyond either limit still goes through the ordinary single-query matcher.
 A single-step `any` with two or three alternatives can check their mandatory spellings separately.

@@ -3,11 +3,11 @@
 (import std/array)
 (import std/iter)
 (import std/json)
-(import std/line-index)
 (import std/option)
 (import std/pair)
 (import std/result)
 (import std/selector)
+(import std/selector-input :as input)
 (import std/text)
 (import std/transfer)
 (import std/utf16)
@@ -37,14 +37,14 @@
       (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
         (reader/diagnostic label source at "unpaired UTF-16 surrogate"))))))
 
-(struct/private File [(label text/T) (source text/T) (project bool/T)])
+(struct/private File [(label text/T) (source text/T)])
 
 (fn/private file [(data transfer/TextInput) (name transfer/TextInput) (views bool/T :default false)] (result/T File text/T)
   (let/* [
     (label (try/result (checked (transfer/seal-text name) "<label>")))
     (project (and views (option/is-some (selector/view-kind label))))
     (source (try/result (checked (transfer/seal-text data) label project)))]
-    (variant _ Ok (new File label source project))))
+    (variant _ Ok (new File label source))))
 
 ; Identifies an explicit data view before the host opens the file for a patch.
 (fn view-kind [(name transfer/TextInput)] text/T
@@ -171,66 +171,30 @@
 (fn query [(data transfer/TextInput)] (result/T selector/Request text/T)
   (parse-query (transfer/seal-text data)))
 
-; An input checked for a missing token can enter the session cache without a syntax tree.
-(enum/private Tree (Single) (Checked) (Parsed selector/Document))
-
-; Keeps the input path for previews and the view label for structured output.
-; Builds the line index only for detailed matches.
-(struct/opaque Document [(path text/T) (label text/T) (source text/T)
-  (mut tree Tree) (mut lines (option/T line-index/T))])
-
-; Retains the tree on the first query that can match a previously skipped source.
-(fn/private tree [(doc Document)] (result/T selector/Document text/T)
-  (match (get doc tree)
-    ((Parsed value) (variant _ Ok value))
-    (_ (let value (try/result (selector/try-read (get doc label) (get doc source)))
-      (do (set doc tree (variant _ Parsed value)) (variant _ Ok value))))))
-
-(fn/private select-forms [(plan selector/T) (doc Document)] (result/T (array/T reader/Form) text/T)
-  (match (get doc tree)
-    ((Single) (selector/try-select-source plan (get doc label) (get doc source)))
-    (_ (selector/try-select-forms plan (try/result (tree doc))))))
-
 (type/alias/private Groups (array/T (array/T text/T)))
-(struct/private Input [(doc Document) (view (Nullable text/T)) (units i32/T) (skip bool/T)])
 
-; A cached view accounts for the original text and the generated text with its final newline.
-; Keep the host's native substring search on the original source.
+; Keep the host's native substring search on raw text.
+; A generated view always checks its own literals in dX.
 (fn/private prepare-input [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
-  (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T Input text/T)
-  (let/* [
-    ({label path source raw :project} (try/result (file data name :views true)))
-    (label (if project (text/format path "#sexp") path))
-    (source (if project (try/result (selector/try-data-view path raw :limit limit)) raw))
-    (size (+ (text/code-unit-length source) (if project (+ 1 (text/code-unit-length raw)) 0)))
-    (skip (match groups
-      (null false)
-      ((non-null words) (try/result (if project (selector/try-skip-source words label source)
-        (selector/try-skip-source words label source :contains (lambda [word] (contains original word))))))))
-    (state (match skip
-      (true (variant Tree Checked))
-      (_ :when (> size room) (variant Tree Single))
-      (_ (variant Tree Parsed (try/result (selector/try-read label source))))))]
-    (variant _ Ok (new Input (new Document path label source state (variant _ None))
-      (if project (ref/nullable source) (ref/null text/T)) (if (<= size room) size -1) skip))))
+  (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T input/Prepared text/T)
+  (let {:label :source} (try/result (file data name :views true))
+    (match groups
+      (null (input/try-prepare label source :room room :limit limit))
+      ((non-null words)
+        (input/try-prepare label source :groups words :room room :limit limit
+          :contains (lambda [word] (contains original word)))))))
 
 (fn/private document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
   (groups (Nullable Groups)) (room i32/T) (limit i32/T)]
-  (pair/T (result/T Document text/T) (pair/T (Nullable text/T) (pair/T i32/T bool/T)))
+  (pair/T (result/T input/T text/T) (pair/T (Nullable text/T) (pair/T i32/T bool/T)))
   (match (prepare-input data name original groups room limit)
     ((Err error) (pair/make (variant _ Err error) (pair/make (ref/null text/T) (pair/make -1 false))))
-    ((Ok {:doc :view :units :skip})
-      (pair/make (variant _ Ok doc) (pair/make view (pair/make units skip))))))
+    ((Ok {input doc :units :skip})
+      (let view (if (text/= (input/label doc) (input/path doc)) (ref/null text/T) (ref/nullable (input/source doc)))
+        (pair/make (variant _ Ok doc) (pair/make view (pair/make (option/value-or units -1) skip)))))))
 
 ; Returns the document, optional view, retained unit count or -1 and whether the query can skip it.
 (export/values "document" document)
-
-(fn/private lines [(doc Document)] line-index/T
-  (match (get doc lines)
-    ((Some index) index)
-    ((None)
-      (let index (line-index/create (get doc source))
-        (do (set doc lines (variant _ Some index)) index)))))
 
 ; Returns the query diagnostic or an empty string on success.
 (fn query-error [(value (result/T selector/Request text/T))] text/T
@@ -253,31 +217,31 @@
 
 ; Checks a prepared filter against the current host source.
 (fn may-match [(groups (array/T (array/T text/T))) (source extern/T)
-  (cached (Nullable (result/T Document text/T))) (plan (result/T selector/Request text/T))] bool/T
+  (cached (Nullable (result/T input/T text/T))) (plan (result/T selector/Request text/T))] bool/T
   (or
     (match cached
-      ((non-null (Ok {tree (Parsed tree)}))
-        (match plan ((Ok {:action}) (selector/prefer-index tree action)) (_ false)))
+      ((non-null (Ok doc))
+        (match plan ((Ok {:action}) (input/prefer-index doc action)) (_ false)))
       (_ false))
     (selector/may-match groups (lambda [word] (contains source word)))))
 
 ; Returns the source diagnostic or an empty string on success.
-(fn document-error [(value (result/T Document text/T))] text/T
+(fn document-error [(value (result/T input/T text/T))] text/T
   (match value ((Err error) error) (_ "")))
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct/opaque Spans [(prefix text/T) (forms (array/T reader/Form))])
 
 ; Validates a read-only query before returning any output.
-(fn spans [(q (result/T selector/Request text/T)) (d (result/T Document text/T))] (result/T Spans text/T)
+(fn spans [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))] (result/T Spans text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))]
     (match (get request action)
       ((Select plan)
         (let/* [
-          (forms (try/result (select-forms plan doc)))
-          (prefix (text/format "(span " (json/quote (get doc label)) " "))]
+          (forms (try/result (input/try-select-forms doc plan)))
+          (prefix (text/format "(span " (json/quote (input/label doc)) " "))]
           (variant _ Ok (new Spans prefix forms))))
       (_ (raise "Expected a read-only selector")))))
 
@@ -331,11 +295,11 @@
 (export/values "rows" rows)
 
 ; Generic names use the first written child, skipping a synthetic bracket or brace head.
-(fn/private describe [(doc Document) (form reader/Form) (replacement (Nullable text/T))] unit/T
+(fn/private describe [(doc input/T) (form reader/Form) (replacement (Nullable text/T))] unit/T
   (let/* [
     (start (get form start))
     (end (get form end))
-    (point (line-index/position (lines doc) start))
+    (point (input/position doc start))
     (line (get point line))
     (column (get point column))]
     (match (selector/maybe-head form)
@@ -348,19 +312,19 @@
 (enum/private Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
 
 ; Retains validated matches until a checked edit can safely publish its preview.
-(struct/private Matches [(doc Document) (hits Hits) (count i32/T) (buffer u16-array/T)])
+(struct/private Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 ; Matches the original document once and prepares the entire edited source when requested.
-(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T)) (batch bool/T)]
+(fn/private matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T)) (batch bool/T)]
   (result/T Matches text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))
     (hits (match (get request action)
       ((Files) (raise "File listings do not select source forms"))
-      ((Select plan) (variant Hits Selected (try/result (select-forms plan doc))))
+      ((Select plan) (variant Hits Selected (try/result (input/try-select-forms doc plan))))
       ((Replace rules)
-        (variant Hits Replaced (try/result (selector/try-replace-many rules (try/result (tree doc))))))))
+        (variant Hits Replaced (try/result (input/try-replace-many doc rules))))))
     (count (match hits
       ((Selected forms) (array/length forms))
       ((Replaced patch) (array/length (get patch edits)))))
@@ -371,7 +335,7 @@
 
 ; Only structured replies need head and name ranges.
 ; Raw forms keep their original offsets and source-only patches skip all per-edit reports.
-(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T Document text/T))
+(fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))
   (details bool/T) (ranges bool/T) (batch bool/T)] (pair/T i32/T (pair/T text/T (result/T Matches text/T)))
   (let value (matches q d batch)
     (match value
@@ -417,10 +381,10 @@
     (doc (get view doc))
     ([form replacement] (original (get view hits) i))
     (width (text/code-unit-length replacement))
-    (path (get doc path))
+    (path (input/path doc))
     (start (get form start))
     (length (- (get form end) start))
-    (point (line-index/position (lines doc) start))
+    (point (input/position doc start))
     (path-start (if (= at 0) 0 (+ at 1)))
     (path-end (+ path-start (text/code-unit-length path)))
     (line-end (+ (+ path-end 1) (decimal-width (get point line))))
@@ -453,7 +417,7 @@
               (u16-array/copy out (+ suffix 4) (ref/cast u16-array/T replacement) 0 width)))
           (if slice (preview count out end capacity start (get form end) body)
             (do
-              (u16-array/copy out body (ref/cast u16-array/T (get doc source)) start length)
+              (u16-array/copy out body (ref/cast u16-array/T (input/source doc)) start length)
               (if (or (>= end capacity) (= next (get view count)))
                 (preview count out end capacity 0 0 0)
                 (render-preview view first next end)))))))))

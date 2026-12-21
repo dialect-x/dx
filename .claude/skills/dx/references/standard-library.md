@@ -20,6 +20,7 @@
 ## Text, files and encodings
 
 - [Prefix lookup, source revisions and documentation comments](standard-library/source.md)
+- [Structural queries and prepared selector inputs](commands/selectors.md#prepared-inputs)
 - [Text operations and formatting](standard-library/text.md)
 - [Characters, Unicode normalization and display](standard-library/unicode.md)
 - [Packed bytes, checksums, compression and ZIP archives](standard-library/bytes.md)

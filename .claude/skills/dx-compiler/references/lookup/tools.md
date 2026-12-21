@@ -9,7 +9,8 @@ The standalone selector compiles [span.dx](../../../../../compiler/span.dx) once
 Build the whole module so its re-exported memory and transfer functions are available.
 Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.
 The adapter returns written forms in closing order for syntax inspection.
-For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
+For source queries it retains opaque WasmGC references to a compiled `selector/Request` and a [prepared input](../../../../../std/selector-input.dx).
+The command and reader share the [same cache accounting, view conversion and position queries](../../../dx/references/commands/selectors.md#prepared-inputs).
 Use `query-info` for the optional file scope, literal groups, listing flag and patch flag.
 Pass the groups and remaining UTF-16 cache capacity to `document` with the current source and label.
 It returns the document handle, optional generated view, retained unit count and skip flag.
