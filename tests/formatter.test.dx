@@ -46,6 +46,16 @@
       (fails "(let/* [(a 1)] \"bad" "x:1:16: unterminated string")
       (fails "(a\n\t[{" "x:2:3: unclosed '{'"))))
 
+(test "only a final Markdown suffix enables incomplete fenced examples"
+  (let source "~~~lisp\r\n(f\r\nx\r\n~~~\n"
+    (and
+      (match (formatter/try-format-file "notes.mD" source)
+        ((Ok "~~~lisp\r\n(f\r\n  x\r\n~~~\n") true)
+        (_ false))
+      (match (formatter/try-format-file "notes.md.dx" source)
+        ((Err {offset 9 message "unclosed '('"}) true)
+        (_ false)))))
+
 (test "documentation fragments may end inside a form"
   (and
     (formats "(x\n y" "(x\n  y" false)

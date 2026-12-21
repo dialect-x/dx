@@ -381,10 +381,10 @@
     ((Ok updated) (variant _ Ok (if (ref/same source updated) (ref/null text/T) (ref/nullable updated))))
     ((Err error) (raise (reader/diagnostic label source (get error offset) (get error message))))))
 
-; Formats the original source and reports errors with its file label.
-(fn format [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
+; Formats a named source or Markdown file and reports errors against the original input.
+(fn format-file [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)
   (let {:label :source} (try/result (file data name))
-    (edit label source (formatter/try-format source))))
+    (edit label source (formatter/try-format-file label source))))
 
 ; Repairs an unreadable source and reports errors against its original text.
 (fn repair [(data transfer/TextInput) (name transfer/TextInput)] (result/T (Nullable text/T) text/T)

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share the dX formatter across source files and Markdown examples in the same command.
-Keep errors tied to their original files and preserve the installed command’s direct path for small batches.
+Compare ASCII prefixes and suffixes directly without allocating converted strings.
+Use the suffix comparison for Markdown file labels and check non-ASCII characters, empty strings and unused imports.
 
 ## Bootstrap details
 
-After listing a saved suite, the [test session](docs/spec/tests.md) can retain standard library functions checked while building that same revision.
-A failed build or an edit leaves the original listing’s checked dependencies intact.
+[Named formatting](docs/spec/formatting.md) uses one dX implementation for source files and Markdown examples.
+A mixed batch can reuse one Wasm module while keeping strict source diagnostics and checking every file before writing changes.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -67,9 +67,9 @@ try {
       assert.equal(api.units(api['edit-error'](result)), 0)
       return api['edit-source'](result)
     }
-    assert.equal(edit('format', '(x)'), null)
+    assert.equal(edit('format-file', '(x)'), null)
     assert.equal(edit('repair', '(x)'), null)
-    assert.equal(readText(edit('format', ' \t')), '')
+    assert.equal(readText(edit('format-file', ' \t')), '')
     assert.equal(readText(edit('repair-edits', '(x)')), '')
     assert.equal(compiler.format('input.dx', ' \t'), '')
     assert.equal(compiler.repair('input.dx', '(x)', true), '')

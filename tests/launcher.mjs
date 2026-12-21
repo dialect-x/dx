@@ -3273,6 +3273,16 @@ function checkInstalledCommands() {
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
   assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /ENOENT/)
+  // A mixed host fallback uses the installed catalog even without Wasmtime or a tool cache.
+  const onlyNode = mkdtempSync(join(work, 'format host '))
+  symlinkSync(join(bin, 'bash'), join(onlyNode, 'bash'))
+  symlinkSync(process.execPath, join(onlyNode, 'node'))
+  const mixed = spawnSync(dx, ['fmt', '--check', 'another file.dx', 'guide.md'], {
+    cwd: app, encoding: 'utf8', env: {...env, PATH: onlyNode, DX_CACHE_DIR: join(onlyNode, 'cache')},
+  })
+  assert.equal(mixed.status, 1, mixed.stderr)
+  assert.equal(mixed.stdout, '')
+  assert.equal(mixed.stderr, 'guide.md\n')
   invoke(['fmt', 'guide.md'], {selected: missing})
   assert.equal(readFileSync(join(app, 'guide.md'), 'utf8'), guide.replace('true)', '  true)'))
   write('guide.dx', '; @example\n; ~~~dx\n; (test "doc" (valid))\n; ~~~\n(fn valid [] bool/T true)')

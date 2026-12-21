@@ -77,7 +77,8 @@ export function standaloneReader(compiler) {
       return hits
     },
     format(label, source) {
-      return edit(api.format, label, source)
+      if (!api['format-file']) throw new Error('The source reader cannot format named files. Update the dX tools.')
+      return edit(api['format-file'], label, source)
     },
     repair(label, source, edits = false) {
       return edit(edits ? api['repair-edits'] : api.repair, label, source)

@@ -76,6 +76,8 @@ Inserted lines use the first line ending in the source or LF when the source has
 
 Use `formatter/format-examples` on [Markdown](markdown.md) to format the bodies of closed `dx` and `lisp` fences.
 It accepts incomplete fragments and returns the original string when the formatting is unchanged.
+Use `formatter/try-format-file label source` to select Markdown examples for a case-insensitive `.md` suffix and strict dX formatting for all other labels.
+The function works entirely on the supplied text.
 
 Use `formatter/try-repair` to insert missing closing delimiters without reformatting.
 Use `formatter/try-repair-edits` to get a source-ordered array of `formatter/Insertion` values.

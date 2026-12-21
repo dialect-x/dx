@@ -7,7 +7,9 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
-let check, compiler, session, documentation
+const bundled = existsSync(join(root, 'lib/catalog.wasm'))
+let check, compiler, format
+const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const changes = new Map()
 const ignored = new Set(['_build', 'node_modules'])
 
@@ -21,36 +23,26 @@ function visit(dir) {
         console.error(relative(root, path) + ' must use lowercase words separated by hyphens')
         process.exitCode = 1
       }
-      formatFile(path, relative(root, path), entry.name.endsWith('.md'))
+      formatFile(path, relative(root, path))
     }
   }
 }
 
-function formatFile(path, label, markdown = false) {
+function formatFile(path, label) {
   try {
-    formatSource(path, label, markdown)
+    const source = decoder.decode(readFileSync(path))
+    // A checkout with an older catalog can still use its source reader.
+    if (!format && (bundled || /\.md$/i.test(label))) format = catalogReader(compiler).format
+    format ??= standaloneReader(compiler).format
+    const formatted = format(label, source)
+    if (path === 0 && !check) return writePreview(formatted)
+    if (formatted === source) return
+    if (!check) return changes.set(path, formatted)
+    console.error(label)
   } catch (error) {
     console.error(error.message.startsWith(label + ':') ? error.message : label + ': ' + error.message)
-    process.exitCode = 1
   }
-}
-
-function formatSource(path, label, markdown) {
-  const source = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(readFileSync(path))
-  const formatted = markdown
-    ? (documentation ??= catalogReader(compiler)).formatExamples(source)
-    : (session ??= standaloneReader(compiler)).format(label, source)
-  if (path === 0 && !check) {
-    writePreview(formatted)
-    return
-  }
-  if (formatted === source) return
-  if (check) {
-    console.error(label)
-    process.exitCode = 1
-  } else {
-    changes.set(path, formatted)
-  }
+  process.exitCode = 1
 }
 
 if (import.meta.main) {
@@ -75,11 +67,11 @@ if (import.meta.main) {
       console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE... | -]')
       process.exitCode = 2
     } else {
-      // A bundled catalog needs no compilation, so validate an explicit compiler through the source reader.
-      if (selected && existsSync(join(root, 'lib/catalog.wasm'))) session = standaloneReader(selected)
+      // Validate a selected compiler before an installed command reads any input.
+      if (selected && bundled) format = standaloneReader(selected).format
       if (!args.length) visit(root)
       else if (args[0] === '-') formatFile(0, '<stdin>')
-      else for (const path of args) formatFile(path, path, /\.md$/i.test(path))
+      else for (const path of args) formatFile(path, path)
       // Read and format every input before writing the first change.
       if (!process.exitCode) {
         for (const [path, formatted] of changes) writeFileSync(path, formatted)

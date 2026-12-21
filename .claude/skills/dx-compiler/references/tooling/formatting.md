@@ -3,14 +3,14 @@
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
 Keep source layout in [std/formatter.dx](../../../../../std/formatter.dx).
-The [source reader](../../../../../compiler/span.dx) formats complete files strictly.
-The [preview command](../../../../../tools/preview.dx) and [documentation reader](../../../../../pkg/catalog.dx) call `formatter/format-examples` for closed Markdown examples.
+The [source reader](../../../../../compiler/span.dx), [preview command](../../../../../tools/preview.dx) and [documentation reader](../../../../../pkg/catalog.dx) share `formatter/try-format-file` for named files.
 Keep complete dX files strict and allow fragments inside examples.
 Use the reader’s lexical boundaries and report every diagnostic against the original input.
 Check both output and a second pass with `./dx test tests/formatter.test.dx`.
 Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launcher` for paths, unchanged files on errors, Markdown fences and distributed entry points.
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
-Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse each Wasm instance across the checkout.
+Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` to reuse one Wasm reader across the checkout.
+When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular `.dx` and `.md` files use the preview command without directory grants.

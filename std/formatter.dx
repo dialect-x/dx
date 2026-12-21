@@ -1,4 +1,5 @@
 (import std/array)
+(import std/ascii)
 (import std/line-index)
 (import std/list)
 (import std/markdown)
@@ -295,3 +296,11 @@
       (do
         (text/append out (text/slice-code-units source from (text/code-unit-length source)))
         (text/of-builder out)))))
+
+; Formats the contents of a named source without opening the file.
+; A case-insensitive `.md` suffix selects closed Markdown examples.
+; Every other name selects strict dX source formatting.
+(fn try-format-file [(label text/T) (source text/T)] (result/T text/T Error)
+  (if (text/ends-with (ascii/lowercase label) ".md")
+    (variant _ Ok (format-examples source))
+    (try-format source)))

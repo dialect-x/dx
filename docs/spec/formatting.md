@@ -20,7 +20,11 @@ It keeps an open descriptor for each file so a path replacement cannot redirect 
 A failed write retries the full revision through that descriptor.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.
-For writes, `dx fmt` reuses each reader across the supplied paths and checks every input before writing changes.
+`dx fmt` checks every input before writing changes.
+
+The repository formatting check and the Node fallback reuse one Wasm reader for both Markdown and dX files.
+In a checkout the first decoded input selects the documentation reader for Markdown or the source reader for dX.
+An installation uses the bundled documentation reader unless `--compiler` selects a compiler to build the source reader.
 
 For checks on up to sixteen regular dX and Markdown files, the installed launcher can run the bundled formatter separately for each file when the batch reader and Node are unavailable.
 It preserves diagnostic order and the combined status.

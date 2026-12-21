@@ -41,8 +41,13 @@ try {
   const body = '(test "' + padded + '"\r\ntrue)\r\n'
   const markdown = opening + body + '~~~\r\n'
   assert.deepEqual(reader.examples(markdown, padded), [[1, 2, opening.length, opening.length + body.length]])
-  assert.equal(reader.formatExamples(markdown), markdown.replace('true)', '  true)'))
-  for (const operation of ['catalog', 'formatExamples', 'examples', 'exampleSource']) {
+  assert.equal(reader.format('notes.MD', markdown), markdown.replace('true)', '  true)'))
+  assert.equal(reader.format('clean.dx', '(a)'), '(a)')
+  assert.equal(reader.format('blank.dx', ' \t'), '')
+  assert.throws(() => reader.format('input.dx', '🙂]'), {message: "input.dx:1:2: unexpected ']'"})
+  assert.throws(() => reader.format('notes.md', '🙂\udfff'),
+    {name: 'Error', message: 'unpaired UTF-16 surrogate in source at offset 2'})
+  for (const operation of ['catalog', 'examples', 'exampleSource']) {
     assert.throws(() => reader[operation]('🙂\udfff'),
       {name: 'Error', message: 'unpaired UTF-16 surrogate in source at offset 2'})
   }

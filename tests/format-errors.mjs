@@ -40,6 +40,13 @@ try {
   const guide = join(cwd, 'guide.MD')
   const markdown = '📄\r\n~~~lisp\r\n(f\r\nx)\r\n~~~\n~~~dx\n(g\nx)\n~~~\n~~~js\n(h\nx)\n~~~'
   writeFileSync(guide, markdown, {flag: 'wx'})
+  for (const first of [true, false]) {
+    const labels = first ? ['guide.MD', 'bad input.dx'] : ['bad input.dx', 'guide.MD']
+    const result = spawnSync(dx, [...fmt, '--check', ...labels], {cwd, encoding: 'utf8'})
+    assert.equal(result.status, 1)
+    const error = "bad input.dx:1:1: unexpected ']'\n"
+    assert.equal(result.stderr, first ? 'guide.MD\n' + error : error + 'guide.MD\n')
+  }
   const rejected = spawnSync(dx, [...fmt, 'guide.MD', 'bad input.dx'], {cwd, encoding: 'utf8'})
   assert.equal(rejected.status, 1)
   assert.equal(readFileSync(guide, 'utf8'), markdown)
