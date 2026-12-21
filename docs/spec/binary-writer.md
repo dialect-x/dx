@@ -24,6 +24,10 @@ The [binary writer](../../compiler/binary.dx) checks resolved imports and export
 [Binary tests](../../compiler/binary.test.dx) check scalar aliases, hidden reference functions and public tables and tags.
 The [link tests](../../tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
 
+The writer copies marker chunks on registration and records the type count and any private marker numbers before resolving call-target hints.
+It measures the type section before expanding the markers directly into the final module.
+The [boundary tests](../../compiler/binary.test.dx) check changes in the encoded section length, later sections and a hint that registers another type.
+
 The [binary writer](../../compiler/binary.dx) combines a local store and its immediate read into `local.tee` after comparing the complete encoded index.
 A [source marker](../../compiler/binary.test.dx) or [branch hint](../../tests/branch-hint.mjs) between them keeps the read separate.
 

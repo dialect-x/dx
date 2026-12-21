@@ -476,6 +476,9 @@
     (marker (array/init 132 (lambda [i] (if (< i 128) 127 (+ 124 (- i 128))))))
     (item (new binary/Member {shape (variant _ Native 0 (array/literal _) false (variant _ None)) :marker}))
     (_ (binary/group heap (array/literal _ item)))
+    ; The heap retains the bytes from registration even when a caller reuses either input.
+    (_ (array/set record 32 0))
+    (_ (array/set marker 131 124))
     (bytes (public-record heap))]
     (match (wasm/type-section bytes)
       ((Ok {types (:array _ _
@@ -829,6 +832,21 @@
       (match (wasm/function-name shared 131) ((Ok (Some "fill-text")) true) (_ false))
       (match (wasm/function-name shared 132) ((Ok (None)) true) (_ false)))))
 
+(test "a later hint cannot change the completed type groups or expose their private markers"
+  (let/* [
+    (heap (marked-heap))
+    (words ((vector/create i32/T)))
+    (_ (binary/call-targets heap words (lambda []
+      (do (binary/aggregate-type heap (array/literal _) (array/repeat 98 32))
+        (binary/import-function heap "late" "read" (array/literal _ (variant _ Ref 0)) (array/literal _))
+        (array/literal binary/Weighted)))))
+    (_ (vector/push words 65))
+    (_ (vector/push words 42))
+    (names (array/literal _ "f"))
+    (bytes (binary/module names (array/literal _ (scalar 0 0 (array/of-vector words))) heap))
+    (expected (binary/module names (array/literal _ (scalar 0 0 (array/literal _ 65 42))) (marked-heap)))]
+    (and (= (binary/next-index heap) 4) (equal/same (octets bytes) (octets expected)))))
+
 (test "a later hint can edit a shared input without changing a finished body"
   (let/* [
     (heap (binary/heap))
@@ -851,6 +869,31 @@
           (= (byte-array/get bytes (+ b 2)) 2)
           (= (byte-array/get bytes (+ c 16382)) 7)))
       (_ false))))
+
+(test "type section length boundaries keep the following code, data and name"
+  (array/all (array/literal i32/T 127 128 16383 16384) (lambda [size]
+    (let/* [
+      (heap (marked-heap))
+      ; The group count, marked record, structure header and function use 16 or 17 bytes.
+      (width (- size (if (< size 256) 16 17)))
+      (fields (array/repeat (new binary/Field (variant _ I32) false 0) (i32/>>> width 1)))
+      (_ (if (= (i32/& width 1) 0) () (array/set fields 0 (new binary/Field (variant _ Ref 0) false 0))))
+      (_ (binary/aggregate-type heap fields))
+      (items (array/literal _ (scalar 0 0 (array/literal _ 65 42))))
+      (bytes (binary/module (array/literal _ "f") items heap
+        :data (array/literal _ (variant _ Passive (byte-array/literal 15))) :module-name (variant _ Some "λ")))]
+      (and
+        (match (wasm/sections bytes)
+          ((Ok sections)
+            (match (array/of-list sections)
+              ((:array {id 1 length n} {id 3} {id 7} {id 12} {id 10} {id 11 payload-offset p} {id 0})
+                (and (= n size) (= (byte-array/get bytes (+ p 3)) 15)))
+              (_ false)))
+          (_ false))
+        (match (wasm/code-bodies bytes)
+          ((Ok (:array body)) (equal/same (body-bytes bytes body) (array/literal i32/T 0 65 42 11)))
+          (_ false))
+        (match (wasm/module-name bytes) ((Ok (Some "λ")) true) (_ false)))))))
 
 (test "code at both section length boundaries keeps the following data and name"
   ; The count and body length put the code payload at 127, 128, 16383 and 16384 bytes.

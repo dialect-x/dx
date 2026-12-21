@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Write the type section of large modules without retaining a second copy of all marker signatures.
-Check the emitted bytes, the order of hint callbacks and peak memory on nested public types.
+Reduce the work needed for the first editor query after changing a function body.
+Keep saved files and overlays consistent when generics, method resolution or effects require broader checks.
 
 ## Bootstrap details
 
-The [nominal identity encoder](compiler/identity.dx) keeps pending arguments and terminators in explicit frames.
-The [ABI tests](compiler/identity.test.dx) cover deep applications and late arguments that suppress an identity.
+The [binary writer](compiler/binary.dx) measures the type section and expands nominal markers directly into the finished module.
+It fixes the group count and private marker numbers before running any call-target hints.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
