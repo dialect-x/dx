@@ -990,6 +990,22 @@ function checkDirectBuilds() {
 }
 
 async function checkDirectTypes() {
+  // The compiler can inspect a file reached through a parent directory without Node.
+  const sibling = join(work, 'lookup λ.dx')
+  const name = '../lookup λ.dx'
+  writeFileSync(sibling, '(fn answer [] i32/T 42)', {flag: 'wx'})
+  try {
+    assert.equal(invoke(['definition', name, '1', '5'], {selected: ''}), sibling + ':1:5\n')
+    assert.equal(invoke(['type', '--compiler', '../trusted compiler.wasm', '--workspace', '..', name, '1', '5'],
+      {selected: 'invalid'}), '(-> i32/T)\n')
+    assert.equal(invoke(['type', name, '1', '1'], {status: 1}), name + ':1:1: no type at this position\n')
+    assert.equal(invoke(['effects', name, 'absent'], {status: 1}), 'unknown function absent\n')
+    writeFileSync(sibling, '(fn bad [] i32/T a\0b)')
+    assert.equal(invoke(['type', name, '1', '5'], {status: 1}), sibling + ":1:18: unbound name 'a\0b'\n")
+  } finally {
+    rmSync(sibling)
+  }
+
   const args = ['eval', '--type']
   assert.equal(invoke([...args, '(lambda [(x i32/T)]\n  (i32// x 0))'], {selected: ''}), '(-> i32/T i32/T)\n')
   const flags = ['--import', 'std/option', '--type', '--import', 'std/path']
@@ -2656,11 +2672,23 @@ function checkCompilerReplies() {
   const plan = {name: 'sample', git: {}, paths: [], allowed: []}
   const literal = value => JSON.stringify(JSON.stringify(value))
   writeFileSync(command, '(import std/array) (import std/cli) (import std/text)\n' +
-    '(fn main [] unit/T (cli/println (if (array/any (cli/args) (lambda [arg] (text/= arg "mapped-build"))) ' +
-    literal(mapping) + ' ' + literal(plan) + ')))\n', {flag: 'wx'})
+    '(fn main [] unit/T (let asked (lambda [(s text/T)] (array/any (cli/args) (lambda [arg] (text/= arg s))))\n' +
+    '  (if (asked "inspect") (do (cli/eprintln "\\u0000problem\\u0000  ") (cli/exit (if (asked "type") 2 3)))\n' +
+    '    (cli/println (if (asked "mapped-build") ' + literal(mapping) + ' ' + literal(plan) + ')))))\n', {flag: 'wx'})
   writeFileSync(selected, compileStandalone(compiler, command, 'build'), {flag: 'wx'})
   writeFileSync(file, '(fn main [] unit/T ())', {flag: 'wx'})
+  // A NUL before the first visible character is still part of the compiler diagnostic.
+  for (const mode of ['type', 'definition']) {
+    assert.equal(invoke([mode, file, '1', '5'], {selected, status: 1}), '\0problem\0\n')
+  }
   for (const path of [wasm, wasm + '.map', lock]) writeFileSync(path, 'original', {flag: 'wx'})
+  // Inherited pattern matching must leave flags case-sensitive.
+  for (const args of [['type', '--WORKSPACE', '..', file, '1', '5'], ['calls', '--BINDINGS', file]]) {
+    const reply = spawnSync('bash', ['-O', 'nocasematch', dx, ...args], {env, cwd: app, encoding: 'utf8'})
+    assert.equal(reply.status, 2, reply.stderr)
+    assert.equal(reply.stdout, '')
+    assert.match(reply.stderr, /^Usage: dx /)
+  }
   const hint = 'Omit --compiler and unset DX_COMPILER to use the default compiler.\n'
   const mapped = 'The selected compiler returned an incompatible mapped build response. ' + hint
   assert.equal(invoke(['build', '--source-map', file, '-o', wasm], {selected, status: 1}), mapped)

@@ -12,6 +12,12 @@ The [launcher](../../dx) runs single-source previews before reading the helper f
 It loads the [stream helpers](../../tools/stream.sh) for directory queries, multiple files and staged edits.
 The [distribution checks](../../tests/launcher.mjs) exercise single-source commands with those helpers blocked.
 
+A one-shot check or [source inspection](inspection.md) can use a path starting with `../` from a physical working directory.
+The launcher removes only leading parent components and keeps the supplied file name for position diagnostics.
+A relative compiler path can use the same shortcut for inspections.
+A logical working directory, an interior parent component or a linked source keeps the ordinary host resolution rules.
+The [inspection checks](../../tests/local-compiler.mjs) cover links whose parents differ from their lexical paths.
+
 On Linux, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
 The selector receives no directory grants.
 Only the compiler receives the [source root](inspection.md) and standard library directories when it checks the proposed source.

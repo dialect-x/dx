@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid starting Node for [source inspections](docs/spec/launcher.md) from a project subdirectory.
-Check byte-for-byte diagnostics and preserve the host path for ambiguous working directories and symlinks.
+List [unsaved tests](docs/spec/tests.md) directly in dX with `dx test --list -`.
+Keep filters, invalid UTF-8 diagnostics and workspace grants consistent with the saved suite runner.
 
 ## Bootstrap details
+
+A [one-shot check or inspection](docs/spec/launcher.md) can reach a source via leading `../` components without starting Node.
+The launcher preserves the original query label and keeps the ordinary host path for ambiguous link traversal.
 
 A [partial local annotation](.claude/skills/dx/references/types/partial.md) fixes a single signature for a generic function reference.
 An unannotated alias can still specialize at each call.

@@ -1218,8 +1218,8 @@ async function checkCheckout(shim, jobs) {
       assert.equal(actual.stdout, expected.stdout)
       assert.equal(actual.stderr, expected.stderr)
     }
-    // The relative path keeps the reference replies on the layout helper.
-    const reference = ['--compiler', relative(app, local), '--workspace', '.']
+    // An interior parent component keeps the reference replies on the layout helper.
+    const reference = ['--compiler', relative(app, local), '--workspace', 'config/..']
     const expected = await batch(queries, ...reference)
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)
     const rejectedQueries = [sample, '-'].flatMap(file => [
@@ -1233,6 +1233,11 @@ async function checkCheckout(shim, jobs) {
     writeFileSync(launches, '')
     const warmReplies = await batch(queries)
     warmReplies.forEach((reply, i) => compare(reply, expected[i]))
+    // The same verified checkout and workspace serve entries reached from a sibling directory.
+    const sibling = '../app/' + sample
+    compare(lookup(['definition', sibling, '2', '25']), lookup(['definition', sample, '2', '25']))
+    compare(lookup(['type', sibling, '1', '5'], '--compiler', relative(app, local), '--workspace', '..'), expected[0])
+    check(0, /^$/, {STOP_COMPILER: '1'}, [], '../app/app.dx')
     const warmRejections = await batch(rejectedQueries)
     warmRejections.forEach((reply, i) => compare(reply, rejectedReplies[i]))
     const expression = ['eval', '--type', '(i32// 1 0)']
@@ -1297,6 +1302,12 @@ async function checkCheckout(shim, jobs) {
     assert.equal(changed.status, 1)
     assert.match(changed.stderr, /^<stdin>:.*expects i32\/T, got bool\/T/)
     assert.equal(readFileSync(launches, 'utf8'), '')
+    // The entry resolves parent components before following links, while the workspace follows the link first.
+    const interior = '../app/linked inputs/../' + sample
+    compare(lookup(['type', interior, '1', '5']), expected[0])
+    const outside = lookup(['type', sibling, '1', '5'], '--workspace', 'linked inputs/..')
+    assert.equal(outside.status, 1)
+    assert.match(outside.stderr, /inside the granted workspace/)
     // The error belongs to the directory selected before the workspace link moved.
     writeFileSync(dep, '(fn bad [] unit/T false)')
     const moved = spawnSync(dx, ['type', '--compiler', local, '--workspace', 'linked inputs', '-', '1', '5'],
@@ -1309,7 +1320,7 @@ async function checkCheckout(shim, jobs) {
       const reply = lookup(missing, ...reference)
       compare(lookup(missing), reply)
     }
-    // A relative compiler path still exercises cleanup in the workspace helper.
+    // A bad query must release the temporary input root even with a relative compiler.
     const usage = lookup(['type', '-', '--offset', '-0'], '--compiler', relative(app, local))
     assert.equal(usage.status, 2, usage.stderr)
     assert.match(usage.stderr, /^Usage: dx type /)

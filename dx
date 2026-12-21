@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -eu
+# The command grammar and path comparisons stay case-sensitive even when Bash inherits nocasematch.
+shopt -u nocasematch
 # Keep help and invalid requests on the same inspection syntax.
 inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
@@ -485,9 +487,25 @@ stdin_workspace() {
   fi
   trap 'rm -rf -- "$work"' EXIT
 }
+# Only leading parent components can be removed before following directory links.
+# Start at a physical working directory so the compiler and host agree on the caller.
+relative_query() {
+  local path=${1#./} base=$PWD
+  [ "$base" = "$(pwd -P)" ] && stream_arguments "$base" "$path" || return 1
+  while [[ $path == ../* ]]; do
+    base=${base%/*}
+    path=${path#../}
+  done
+  [[ /$path/ != */../* && /$path/ != */./* && /$path/ != *//* ]] || return 1
+  entry=${base%/}/$path
+}
 # Use the same import roots and compiler heap for a file inspection and a checked edit.
 inspection_file() {
-  case $label in /*) entry=$label ;; *) entry=$PWD/${label#./} ;; esac
+  case $label in
+    /*) entry=$label ;;
+    ../*) relative_query "$label" || return 1 ;;
+    *) entry=$PWD/${label#./} ;;
+  esac
   dir=${entry%/*}
   [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
@@ -513,10 +531,16 @@ inspection_file() {
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }
+# Reassemble diagnostic bytes split at NULs without expanding their contents.
+inspection_message() {
+  printf '%s' "$1"
+  if (( $# > 1 )); then printf '\0%s' "${@:2}"; fi
+  printf '\n'
+}
 inspect_source() {
-  local label entry dir compiler message status heap root workspace=
-  local -a query=("$mode") source=() forms
-  [[ ${1-} == --compiler && ${2-} == /* && -f $2 ]] || return 0
+  local label entry dir compiler status heap root workspace=
+  local -a query=("$mode") source=() forms parts=()
+  [[ ${1-} == --compiler && -n ${2-} && -f $2 ]] || return 0
   compiler=$2
   shift 2
   if [[ ${1-} == --workspace ]]; then
@@ -537,15 +561,20 @@ inspect_source() {
   fi
   [[ ${2-} != --sexp && ${2-} != --with-definition ]] || return 0
   label=${1-}
+  if [[ $compiler != /* || $label == ../* || -n $workspace ]]; then
+    [[ -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/type.mjs && ! -L $repo/tools/standalone.mjs ]] &&
+      type -P wasmtime >/dev/null && stream_arguments "$compiler" "$workspace" "$@" || return 0
+  fi
+  if [[ $compiler != /* ]]; then
+    relative_query "$compiler" || return 0
+    compiler=$entry
+  fi
   if [[ $label == - ]]; then
     [[ /$compiler != */../* && ! -L $repo/tools/type.mjs ]] && stdin_workspace "$workspace" || return 0
     dir=$root
     label='<stdin>'
   else
     [[ $label != -* ]] || return 0
-    if [[ -n $workspace ]]; then
-      [[ ! -L $repo/tools/type.mjs ]] && type -P wasmtime >/dev/null && stream_arguments "$workspace" "$@" || return 0
-    fi
     case $label in
       *.dx) ;;
       # Preserve the host diagnostic if the runtime is unavailable for a data query.
@@ -560,33 +589,45 @@ inspect_source() {
     exec </dev/null
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
-  # Successful replies go directly to stdout.
-  # Render failures once with the same usage and source paths as other layouts.
-  if { message=$("${plain_compiler[@]}" \
-    --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} inspect -- \
-    "$dir" "$repo" "$label" "${query[@]}" "${@:2}" 2>&1 >&3 3>&-); } 3>&1; then exit 0; else status=$?; fi
-  if [[ $status == 3 || ( $status == 1 && $label == '<stdin>' && $message == '<stdin>:'* &&
-        $message != *[[:space:]] ) ]]; then
-    printf '%s\n' "$message" >&2
-    exit 1
-  fi
-  inspection_forms "$mode"
-  if [[ $status == 2 && -z $message ]]; then
+  # Stream successful replies directly and keep diagnostic bytes intact.
+  # The only unterminated field after the final NUL is the compiler status.
+  {
+    while IFS= read -r -d '' status; do parts+=("$status"); done
+  } 3>&1 < <(
+    status=0
+    "${plain_compiler[@]}" \
+      --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen ${source[@]+"${source[@]}"} inspect -- \
+      "$dir" "$repo" "$label" "${query[@]}" "${@:2}" 2>&1 >&3 3>&- || status=$?
+    printf '\0%d' "$status"
+  )
+  [[ $status =~ ^[0-9]+$ && ${#parts[@]} != 0 ]] || exit 1
+  if [[ $status == 0 ]]; then exit 0; fi
+  # Only the last field can contain trailing whitespace.
+  # Even two empty fields represent a nonempty diagnostic containing a NUL.
+  local last=$((${#parts[@]} - 1)) tail
+  tail=${parts[last]}
+  parts[last]=${tail%"${tail##*[![:space:]]}"}
+  if [[ $last != 0 || -n ${parts[0]} ]]; then
+    if [[ $status == 3 ]]; then
+      inspection_message "${parts[@]}" >&2
+      exit 1
+    fi
+  elif [[ $status == 2 ]]; then
+    inspection_forms "$mode"
     local index=0
     if [[ ${query[1]-} == --sexp || ${query[2]-} == --sexp ]]; then index=2
     elif [[ ${query[1]-} == --with-definition ]]; then index=1
     fi
     printf 'Usage: %s\n' "${forms[index]}" >&2
     exit 2
-  fi
-  # Preserve the host’s signal diagnostic if a workspace inspection was interrupted.
-  if [[ -n $workspace && $label != '<stdin>' && -z $message && $status -gt 128 ]]; then
+  elif [[ $status -gt 128 ]]; then
+    # Preserve the host’s signal diagnostic if an inspection was interrupted.
     local signal
     if signal=$(kill -l "$status" 2>/dev/null); then status=SIG$signal; fi
   fi
   # A workspace link can change while the compiler runs.
   # Resolve diagnostics against the directory passed to the compiler.
-  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-$label}" "Standalone compiler exited with $status" <<< "$message"
+  inspection_message "${parts[@]}" | node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-$label}" "Standalone compiler exited with $status"
   exit 1
 }
 # Copy a verified checkout compiler before consuming any source on stdin.
@@ -624,8 +665,6 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
 fi
 # Type-only requests need no execution host.
 expression_type() {
-  # Match the session host’s case-sensitive options even when Bash inherits nocasematch.
-  shopt -u nocasematch
   local compiler type= status=0 work LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
@@ -914,6 +953,7 @@ if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
     exit 2
   fi
 else
+  if [[ $mode == check && $stdio == 0 && $entry == ../* ]]; then relative_query "$entry" || :; fi
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
 fi
 runner=("$repo/tools/standalone.mjs" "$standalone")
