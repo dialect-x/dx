@@ -389,6 +389,21 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
+(test "a structural import propagates through records to an anonymous callback"
+  ; The imported function returns a wrapper around a nullable callback slot.
+  (let read (lambda [heap mutable] (wasm/declaration (binary (byte-array/literal
+    1 22 4 96 1 100 heap 1 127 95 1 99 0 mutable 95 1 100 1 0 96 0 1 100 2
+    2 7 1 1 109 1 102 0 3
+    7 5 1 1 102 0 0)) "f"))
+    (and
+      (match (read 109 0)
+        ((Ok source) (and
+          (text/contains source "(struct R0000000001 [(field0 (Nullable (FnRef eq/T i32/T)))] :wasm/structural)")
+          (text/contains source "(struct R0000000002 [(field0 R0000000001)] :wasm/structural)")))
+        (_ false))
+      (match (read 109 1) ((Err (Expression (UnsupportedSignature))) true) (_ false))
+      (match (read 111 0) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
+
 (fn/private structural-slots [(declared bool/T)] bool/T
   (let/* [
     ; An open array needs a declaration and cannot use a standalone array alias.

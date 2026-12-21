@@ -3620,21 +3620,38 @@
       (map/put (get groups members) index (pair/make index shape))
       (variant _ Ok shape))))
 
+; Anonymous callbacks in a structural record may exchange numbers and abstract GC references.
+(fn/private structural-data [(slot SlotType)] bool/T
+  (match slot
+    ((:or (Word) (Wide) (Float _) (Vector)) true)
+    ((Gc ref _) (internal-slot-type ref))
+    (_ false)))
+
+(fn/private signature-fits [(shape CallSignature) (accept (-> SlotType bool/T))] bool/T
+  (let/* [
+    (params (get shape parameters))
+    (results (get shape result))]
+    (and
+      (iter/all (iter/range 0 (get params count)) (lambda [i] (accept (parameter-type params i))))
+      (iter/all (iter/range 0 (get results count)) (lambda [i] (accept (result-slot results i)))))))
+
 ; Each member contributes to the runtime identity of every sibling.
-; Earlier groups already know whether they can supply all the required structural parents.
+; Earlier groups already know whether they can supply structural parents and record fields.
 (fn/private structural-member [(bindings DeclarationBindings) (layout AggregateLayout)] bool/T
   (let fields (get layout fields)
     (and (or (! (get layout is-array)) (get layout declared)) (= (set/size (get layout writable)) 0)
       (iter/all (iter/range 0 (get fields count)) (lambda [i]
         (match (parameter-type fields i)
-          ((:or (Word) (Wide) (Float _) (Vector)) true)
-          ; The alias must preserve both the packed width and the absence of writes, including through text.
+          ; Mutable 16-bit arrays share their representation with text.
           ((Gc {heap (:or (TypeIndex index) (Exact index))} _) :when (! (get layout is-array))
             (match (map/get (get bindings aggregates) index)
-              ((Some {abi-stable true storage (:or "byte-array" "u16-array") :writable}) (= (set/size writable) 0))
+              ((Some {abi-stable true storage "byte-array"}) true)
+              ((Some {abi-stable true storage "u16-array" :writable}) (= (set/size writable) 0))
+              ((Some {is-array false :visibility}) (get visibility castable))
               (_ false)))
-          ((Gc ref _) (internal-slot-type ref))
-          (_ false))))
+          ((Callback {:shape}) :when (! (get layout is-array))
+            (and (text/= (get shape label) "") (signature-fits shape structural-data)))
+          ((:as _ slot) (structural-data slot)))))
       (match (get layout parent)
         ((Some base) (or (ref/same (get base visibility) (get layout visibility)) (get (get base visibility) castable)))
         (_ true)))))
@@ -3834,14 +3851,7 @@
     (_ false)))
 
 (fn/private stable-signature [(bindings DeclarationBindings) (shape CallSignature)] bool/T
-  (let/* [
-    (params (get shape parameters))
-    (results (get shape result))]
-    (and
-      (iter/all (iter/range 0 (get params count)) (lambda [i]
-        (stable-slot bindings (parameter-type params i))))
-      (iter/all (iter/range 0 (get results count)) (lambda [i]
-        (stable-slot bindings (result-slot results i)))))))
+  (signature-fits shape (lambda [slot] (stable-slot bindings slot))))
 
 ; Wrapping a record in a callback array cannot supply the missing package identity.
 (fn/private stable-slot [(bindings DeclarationBindings) (slot SlotType)] bool/T
@@ -3905,6 +3915,16 @@
     (do (expose-slot bindings (parameter-type fields i))
       (expose-fields bindings fields (+ i 1)))))
 
+; Earlier records reachable through immutable fields must also omit their nominal markers.
+(fn/private mark-structural-fields [(bindings DeclarationBindings) (fields ParameterLayout)] unit/T
+  (iter/for-each (iter/range 0 (get fields count)) (lambda [i]
+    (match (parameter-type fields i)
+      ((Gc {heap (:or (TypeIndex n) (Exact n))} _)
+        (match (map/get (get bindings aggregates) n)
+          ((Some {is-array false :visibility}) (set visibility structural true))
+          (_ ())))
+      (_ ())))))
+
 (fn/private write-aggregates [(bindings DeclarationBindings)] bool/T
   (let/* [
     (layouts (get bindings layouts))
@@ -3921,12 +3941,13 @@
                 (do (if (get group exposed) (set (get base visibility) exposed true) ())
                   (if (get group structural) (set (get base visibility) structural true) ())))
               (_ ()))
+              (if (get group structural) (mark-structural-fields bindings (get layout fields)) ())
               (if (get group exposed)
                 (do (match (get group callback)
                   ((Some shape) (expose-signature bindings shape))
                   (_ ()))
                   (expose-fields bindings (get layout fields) 0)) ())))))
-      ; A later callback use can invalidate a parent required only by a structural child.
+      ; A later callback use can invalidate a group required only through a parent or field.
       (if (list/any layouts (lambda [item] (let group (get item visibility)
         (and (get group structural) (! (get group castable)))))) (return false) ())
       ; Give each canonical record its own nominal identity while keeping source names in scope.

@@ -528,13 +528,23 @@
   (source source/Source) (use reader/Form) (data-only bool/T :default false)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false data-only (variant _ None) (try/result (ancestors ctx type))))
 
-; An abstract slot exposes only its declared heap and nullability after a structural cast.
+; These storage types preserve every distinction visible in a raw Wasm signature.
+(fn/private structural-data [(type signature/Type)] bool/T
+  (match type
+    ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
+    (_ (abstract-data-heap type))))
+
 (fn/private structural-slot [(slot declaration/Field) (is-array bool/T)] bool/T
   (and (! (get slot mutable))
     (match (signature/ordinary-reference (field-heap (get slot type)))
-      ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
-      ({head (Builtin) name (:or "immutable-byte-array/T" "immutable-u16-array/T")} (! is-array))
-      ((:as _ heap) (abstract-data-heap heap)))))
+      ({head (Builtin) name (:or "byte-array/T" "immutable-byte-array/T" "immutable-u16-array/T")} (! is-array))
+      ((:as {head (Named _)} target)
+        (and (! is-array) (is-record target) (signature/structural-layout target)))
+      ; A structural cast cannot establish a native callback's effect bound.
+      ({head (Builtin) name "FnRef" native-id null permissions null :args}
+        (and (! is-array) (! (get slot checked))
+          (function/callback-data args (lambda [input] (structural-data (field-heap input))))))
+      ((:as _ heap) (structural-data heap)))))
 
 ; Every parent contributes to the runtime type even when the child has no additional fields.
 (fn/private check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
@@ -546,7 +556,8 @@
           (if (structural-slot slot (signature/named-array type)) (variant _ Ok ())
             (raise (signature/problem (get item source) (get slot token)
               (if (signature/named-array type) "a structural array requires immutable numeric or abstract GC reference elements"
-                "a structural record requires immutable fields holding numbers, abstract GC references or immutable packed arrays")))))))
+                (if (get slot mutable) "a structural record requires immutable fields"
+                  "expected a number, abstract GC reference, supported packed array, structural record or anonymous FnRef without an effect bound"))))))))
         ())
       (match bases
         ((Link base rest)

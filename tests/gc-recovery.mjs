@@ -2430,6 +2430,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
+  checkOperationTables(compile, recover, recoverAll)
   checkAbstractFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
@@ -3530,16 +3531,72 @@ function checkPackedFields(compile, recover, recoverAll) {
     copies.push(...versions)
   }
 
-  // Neither reference mutability nor the packed array's own mutability can be discarded.
+  // Every field must be immutable and a reference must never grant writes to text storage.
   for (const [layout, field] of [
-    ['(array (mut i8))', '(ref 0)'], ['(array (mut i16))', '(ref null 0)'],
+    ['(array (mut i8))', '(mut (ref 0))'], ['(array (mut i16))', '(ref null 0)'],
     ['(array i8)', '(mut (ref 0))'], ['(array i16)', '(mut (ref null 0))'],
-    ['(array i32)', '(ref 0)'], ['(sub (array i8))', '(ref 0)'], ['(struct)', '(ref 0)'],
+    ['(array i32)', '(ref 0)'], ['(sub (array i8))', '(ref 0)'], ['(struct (field (mut i32)))', '(ref 0)'],
+    ['(func (param externref))', '(ref 0)'], ['(sub (func))', '(ref 0)'],
   ]) {
     const raw = assemble(`(module (type ${layout}) (type (struct (field ${field})))
       (import "lib" "send" (func (param (ref 1)))) (export "send" (func 0)))`)
     assert.ok(WebAssembly.validate(raw))
     assert.equal(recover(raw, 'send'), 'signature')
+  }
+}
+
+function checkOperationTables(compile, recover, recoverAll) {
+  const types = `
+    (type $bytes (array (mut i8)))
+    (type $run (func (param (ref eq)) (result i32 i32)))
+    (type $meta (struct (field i32)))
+    (type $ops (struct (field (ref $bytes) (ref null $run) (ref null $meta))))
+    (type $base (sub (struct (field (ref $ops)))))
+    (type $item (sub final $base (struct (field (ref $ops) i32))))`
+  const original = assemble(`(module ${types}
+    (func $read (type $run) (param (ref eq)) (result i32 i32)
+      local.get 0 ref.cast (ref $item) struct.get $item 1
+      local.get 0 ref.cast (ref $base) struct.get $base 0
+      struct.get $ops 2 struct.get $meta 0)
+    (elem declare func $read)
+    (func (export "make") (param i32) (result (ref $item))
+      i32.const 1 array.new_fixed $bytes 1 ref.func $read
+      i32.const 42 struct.new $meta struct.new $ops local.get 0 struct.new $item)
+    (func (export "invoke") (param (ref eq)) (result i32 i32)
+      local.get 0 local.get 0 ref.cast (ref $base) struct.get $base 0
+      struct.get $ops 1 call_ref $run)
+    (func (export "write") (param (ref $item) i32)
+      local.get 0 struct.get $item 0 struct.get $ops 0
+      i32.const 0 local.get 1 array.set $bytes)
+    (func (export "byte") (param (ref $item)) (result i32)
+      local.get 0 struct.get $item 0 struct.get $ops 0
+      i32.const 0 array.get_u $bytes))`)
+  const recovered = recoverAll(original)
+  assert.equal(recovered.match(/:wasm\/structural/g)?.length, 4, recovered)
+  assert.match(recovered, /\(Nullable \(FnRef eq\/T \[i32\/T i32\/T\]\)\)/)
+  const rebuilt = compile(recovered)
+  const load = (bytes, lib) => new WebAssembly.Instance(new WebAssembly.Module(bytes), {lib}).exports
+  const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(bytes => load(bytes))
+  const selected = load(compile(recover(original, 'invoke')))
+  const client = layout => assemble(`(module ${layout}
+    (import "lib" "write" (func (param (ref $item) i32)))
+    (export "write" (func 0)))`)
+  const raw = client(types)
+  const writer = compile(recover(raw, 'write'))
+  for (const make of versions) {
+    const item = make.make(17)
+    for (const use of [selected, ...versions]) assert.deepEqual(use.invoke(item), [17, 42])
+    let n = 0
+    for (const use of versions) {
+      for (const caller of [raw, writer]) {
+        n++
+        load(caller, use).write(item, 256 + n)
+        assert.equal(make.byte(item), n)
+      }
+    }
+    for (const other of [types.replace('(mut i8)', 'i8'), types.replace('(ref eq)', '(ref any)')]) {
+      assert.throws(() => load(client(other), make), WebAssembly.LinkError)
+    }
   }
 }
 
@@ -3590,9 +3647,13 @@ function checkCompactMarkers(compile, recover, recoverAll) {
 
   // A live reference to a duplicate signature occupies the same canonical slot.
   const use = 'local.get 1 ref.test (ref 5)'
+  const wrapper = '(type (struct (field (ref 1))))'
+  const nested = 'local.get 0 ref.cast (ref 6) struct.get 6 0 struct.get 1 1'
   for (const [extra, ops, error] of [
     ['', [read, use], 'signature'],
     ['', [use, read], 'invalid'],
+    [wrapper, [nested, use], 'signature'],
+    [wrapper, [use, nested], 'invalid'],
     ['(type (sub final 0 (struct (field i32 i32 i32))))',
       ['local.get 0 ref.cast (ref 6) struct.get 6 2', use], 'signature'],
   ]) {
@@ -3797,7 +3858,10 @@ function checkPrivateTags(compile, recover, recoverAll) {
           ((Ok bytes) (byte-array/get bytes 0))
           (_ -1))))`)
   const source = recover(original, 'first')
-  assert.match(source, /\(namespace recovered-layout/)
+  // The byte payload now keeps its structural group alongside the separate tag markers.
+  assert.match(source, /:wasm\/structural/)
+  assert.match(source, /\(fn\/type /)
+  assert.doesNotMatch(source, /recovered-layout/)
   const rebuilt = compile(source)
   for (const bytes of [original, rebuilt, compile(recoverAll(rebuilt))]) {
     const api = load(bytes)

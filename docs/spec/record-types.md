@@ -23,7 +23,11 @@ Record fields and array elements can also hold abstract GC references.
 The abstract heaps `any/T`, `eq/T`, `i31/T`, `structref`, `arrayref` and `none/T` support both nullabilities.
 A non-null `none/T` slot rules out any instance of a record and permits only an empty array.
 The declared heap and nullability contribute to runtime identity even when the stored value has a narrower type.
-A record field can also hold a standalone immutable packed array reference.
+A record field can also hold another structural record, a standalone byte array of either mutability or a standalone immutable 16-bit array.
+A `byte-array/T` field allows writes to the original bytes while the field itself stays immutable.
+A mutable 16-bit array shares its representation with text and remains excluded.
+An anonymous `FnRef` field can take and return the numeric or abstract GC types above, including multiple results.
+The Wasm layout cannot establish an effect bound.
 Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.

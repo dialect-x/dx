@@ -35,8 +35,8 @@ Preserve file-only access for existing callers and compare replies after edits, 
 
 ## Bootstrap details
 
-The [selector command](tools/select.dx) and [live reader](compiler/span.dx) share [prepared inputs](.claude/skills/dx/references/commands/selectors.md#prepared-inputs) for plain source and read-only views.
-A cache miss can validate the source without building a tree.
+An immutable field of a [structural Wasm record](docs/spec/record-types.md) can hold another structural record, an anonymous native callback without an effect bound or a byte array.
+The [Wasm reader](docs/spec/sections.md) follows references to earlier structural record groups.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

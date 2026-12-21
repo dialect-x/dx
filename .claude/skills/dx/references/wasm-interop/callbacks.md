@@ -82,8 +82,8 @@ An explicitly [structural record or declared array](../types/subtyping.md) can o
 Its checked immutable layout supplies the runtime identity.
 This includes the parent, packing, descriptor links and position in the recursion group.
 If the group has a trailing [compact identity marker](../types/recursion.md#compact-identity-markers), the provider must match that signature too.
-A record field referencing a read-only packed array preserves its element width, exactness and nullability.
-A nullable or exact qualifier still applies to the slot.
+An immutable field can reference another structural record, a supported packed array or an anonymous callback with numeric or abstract GC slots and no effect bound.
+The slot retains nullability and exactness, and a packed array retains its element width and mutability.
 Wrapping the type in a separate array still requires a stable element identity.
 
 ```dx

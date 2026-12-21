@@ -25,10 +25,16 @@ Numeric fields accept `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T` and retain 
 A record field or array element can hold an [abstract GC reference](../../../../../docs/spec/record-types.md), as in `(struct Box [(value (Nullable any/T))] :wasm/structural)`.
 Reading `value` yields `(Nullable any/T)` even if the box contains a byte array.
 Use `:is` to bind a concrete array type before indexing it.
-A record field can also hold `immutable-byte-array/T` or `immutable-u16-array/T`, including nullable and exact references.
-The reference and the packed elements must both be read-only.
-This excludes `text/T` because its Wasm storage is a mutable array of 16-bit units.
 A structural child needs a structural parent.
+
+A record field can also hold another structural record or a standalone packed array of type `byte-array/T`, `immutable-byte-array/T` or `immutable-u16-array/T`.
+The field stays fixed, but `byte-array/T` allows writes to the original bytes.
+Mutable 16-bit arrays are excluded because they share storage with `text/T`.
+An anonymous `FnRef` field can use the numeric and abstract GC types above in its arguments and results.
+For example, `(struct Ops [(run (Nullable (FnRef eq/T [i32/T i32/T])))] :wasm/structural)` holds an optional callback returning two numbers.
+A Wasm cast cannot establish an effect bound, so omit `:effects` on these callbacks.
+Reference fields retain nullability and exactness.
+For [mutually recursive records](recursion.md#explicit-wasmgc-recursion-groups), each reference names a particular position in the group.
 
 The [cast tests](../../../../../tests/reference-cast.test.dx) cover equivalent field layouts with different dX names.
 A direct `ref/test`, `ref/cast` or `:is` can use this layout even when the declaration comes from another module.
@@ -36,7 +42,7 @@ A matching object can come from any source with the same Wasm layout.
 A [Wasm function import](../wasm-interop/imports.md) can use the structural type directly as a parameter or result, including one of several native results.
 Use named dX types to distinguish ordinary assignments.
 Array elements and callback signatures still require stable identities for checked casts.
-A structural record or declared array does not supply one for a surrounding type.
+A structural declaration cannot supply that identity to an enclosing array or callback.
 
 To declare a final child, place `:wasm/parent Base` after its complete field list.
 Use `:wasm/open :wasm/parent Base` if another record will extend this one.
@@ -61,7 +67,7 @@ Resuming through either view consumes the same continuation.
 Store a fresh continuation in a writable slot before resuming again.
 Mutable fields must keep the exact type and nullability because a writer using the parent view can still replace the value.
 
-A read-only `FnRef` field may add an effect bound or narrow the set of permitted imports.
+In an ordinary record, a read-only `FnRef` field may add an effect bound or narrow the set of permitted imports.
 For example, a child may refine `:effects [read]` to `:effects []`.
 A mutable field must preserve the same bound in both views.
 Import identity determines the set, so aliases and the order of names do not matter.

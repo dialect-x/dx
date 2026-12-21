@@ -41,12 +41,12 @@ Positional fallback labels retain the original segment indices.
 Debug names affect declarations and field accesses only after the reader determines structural identity.
 For `ref.test`, `ref.cast`, `br_on_cast` and `br_on_cast_fail`, a concrete operand can prove ordinary membership by its parent chain.
 An exact target still requires dynamic identity.
-For a dynamic check using a structural layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
+For a dynamic check using a structural layout, the reader marks the target group and earlier groups providing parents or nested record fields with `:wasm/structural`.
 Every named member of those groups must be a record or declared array with [checked immutable storage](../../.claude/skills/dx/references/types/subtyping.md).
 The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
 A record field or array element containing an [abstract GC reference](record-types.md) retains its heap and nullability even in an unused sibling.
-A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
-Writable fields and mutable packed arrays remain excluded from the structural layout.
+An immutable record field can also reference a [supported packed array or anonymous native callback](record-types.md).
+The reader preserves the callback signature, packed array mutability, nullability and exactness.
 [Branch tests](../../tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.
 
 [Wasm record and array names](../../.claude/skills/dx/references/wasm-reader/aggregates.md) survive recovery for singleton groups.

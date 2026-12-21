@@ -41,8 +41,8 @@ The [Wasm reader](../../std/wasm.dx) recovers private records containing strings
 The [Wasm reader](../../std/wasm.dx) preserves unused compact identity markers at the end of structural record groups.
 [Cross-module tests](../../tests/gc-recovery.mjs) distinguish identical record layouts and reject active callback slots.
 
-The [record checker](../../compiler/record.dx) and [Wasm reader](../../std/wasm.dx) preserve abstract GC references and immutable packed array references in [structural records](record-types.md).
-The [link tests](../../tests/gc-recovery.mjs) exchange records with recovered modules and reject a different field heap or packed width.
+The [record checker](../../compiler/record.dx) and [Wasm reader](../../std/wasm.dx) preserve abstract GC references, packed array references and nested operation tables in [structural records](record-types.md).
+The [link tests](../../tests/gc-recovery.mjs) call recovered callbacks, update shared bytes and reject a different field heap, callback signature, packed width or array mutability.
 
 The [Wasm reader](../../std/wasm.dx) preserves declared arrays of immutable numbers or abstract GC references across direct imports and indirect calls.
 [Recovery tests](../../tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.
