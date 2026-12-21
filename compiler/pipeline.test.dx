@@ -3071,12 +3071,13 @@
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (match file
         ("std/demo.dx" (variant _ Ok (text/format
-          "(import std/duration :as span) (type/alias Delay span/T) "
-          "(fn read [] Delay (span/make))")))
+          "(import std/duration :as span) (import std/json-pointer :as pointer) "
+          "(type/alias Delay span/T) (type/alias Path pointer/T) "
+          "(fn read [] Delay (span/make)) (fn path [] Path (pointer/make))")))
         ("std/text.dx" (variant _ Ok (text/format
           "(trait Display (display [Self] text/T)) "
           "(fn (of (A Display)) [(x A)] text/T (method Display display x))")))
-        ((:or "std/duration.dx" "std/lookalike.dx")
+        ((:or "std/duration.dx" "std/json-pointer.dx" "std/lookalike.dx")
           (variant _ Ok (text/format
             "(import std/text) (struct/opaque T [(n i32/T)]) (fn make [] T (new T 42)) "
             "(import/fn poll \"host\" \"poll\" [] text/T) "
@@ -3089,6 +3090,10 @@
       (match (query "(demo/read)")
         ((Ok (Compiled "std/duration/T" (Leaf "text/T") {strings true})) true)
         (_ false))
+      (match (query "(array/literal _ (ref/nullable (demo/path)))")
+        ((Ok (Compiled "(array/T (Nullable std/json-pointer/T))"
+          (Sequence "array" 0 (Leaf "text/T")) {strings true})) true)
+        (_ false))
       (match (query "(lookalike/make)")
         ((Err "cannot display evaluation result of type lookalike/T") true)
         (_ false))
@@ -3097,6 +3102,9 @@
         (match (evaluation/evaluate "(demo/read)" :imports imports :type-only true)
           ((Ok (Typed "std/duration/T")) true)
           (_ false)))
+      (match (query "(demo/path)")
+        ((Err reason) (text/contains reason "cannot verify :effects []"))
+        (_ false))
       (match (query "(array/literal _ (demo/read))")
         ((Err reason) (text/contains reason "cannot verify :effects []"))
         (_ false))

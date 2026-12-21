@@ -79,9 +79,9 @@ Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 For `std/text/Builder`, snapshot the complete result with `std/text/of-builder` and nested values with `std/text/builder-prefix`.
 Request two extra UTF-16 units for a nested builder so a pair just beyond the visible text still indicates truncation.
-For standard calendar, duration, UUID, semantic version and random state values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
+For standard calendar, duration, UUID, semantic version, JSON Pointer and random state values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.
 A random state uses at most 20 UTF-16 units for its signed decimal representation.
-The semantic version formatter returns its stored text.
+The semantic version and JSON Pointer formatters return the stored text.
 Use `std/zoned/format-prefix` for a nested zoned timestamp with two extra units so the host can detect clipping even at a surrogate pair.
 Restrict this conversion to the selected opaque declarations because a general `Display` method can run arbitrary work.
 Return nullable text for a nullable value and request the text reader only when the leaf is reachable.

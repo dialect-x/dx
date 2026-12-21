@@ -9,13 +9,20 @@ The outermost string is complete.
 ## Text and formatted values
 
 Text results include their JSON quotes and escapes.
-The evaluator uses the same quoting for dates, local datetimes, durations, UTC timestamps, zoned timestamps, UUIDs, semantic versions and random generator states.
+The evaluator uses the same quoting for dates, local datetimes, durations, UTC timestamps, zoned timestamps, UUIDs, semantic versions, JSON Pointers and random generator states.
 These values retain their inferred type and use their standard `text/Display` spelling.
 A nested value costs one slot and a missing nullable value displays as `null`.
 
 ```console
 $ ./dx eval --import std/semver '(semver/try-parse "1.2.3-rc.1+linux.42")'
 (Ok "1.2.3-rc.1+linux.42") : (std/result/T semver/T semver/Error)
+```
+
+A [JSON Pointer](../standard-library/json-pointer.md) keeps its original spelling, including the escapes for slashes and tildes.
+
+```console
+$ ./dx eval --import std/json-pointer '(json-pointer/try-parse "/a~1b/~0")'
+(Ok "/a~1b/~0") : (std/result/T json-pointer/T i32/T)
 ```
 
 A [random draw](../standard-library/generation.md) shows the word and the signed decimal state for the next draw.

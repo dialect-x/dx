@@ -27,6 +27,7 @@ Parse the path once and apply it to each [JSON value](json.md).
 It returns `(result/T pointer/T i32/T)`.
 The error is the zero-based UTF-16 offset of the invalid prefix, malformed escape or unpaired surrogate.
 Use `text/of` on a pointer to recover its original spelling.
+[`dx eval`](../commands/previews.md#text-and-formatted-values) quotes that spelling when it displays a pointer.
 
 | Pointer | Selected value |
 | --- | --- |
