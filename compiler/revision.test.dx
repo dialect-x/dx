@@ -369,6 +369,85 @@
       (rejects "(struct (Item T) [(value T)])" "(struct (Item T) [(value bool/T)])")
       (rejects (group plain) (group other)))))
 
+(test "enum case edits recheck a cycle while retaining independent functions"
+  (let/* [
+    (change (lambda [(form text/T)]
+      (graph (text/format form " (fn/private helper [] i32/T 1)"))))
+    (ordinary (lambda [(kind text/T)]
+      (let/* [
+        (before (change (text/format "(" kind " Item (Empty) (Value i32/T))")))
+        (after (change (text/format "(" kind " Item (Value bool/T) (Empty) (Other))")))]
+        (match (revision/plan before after)
+          ((Some {edits (None)}) (rechecks-cycle before after))
+          (_ false)))))
+    (checked (lambda [(form text/T)]
+      (let ready (proof-edit (pipeline/history) "" (text/format "(import std/equal) " form))
+        (match (pipeline/check ready) ((Ok _) (get ready graph)) (_ (trap))))))
+    (independent (lambda [(a text/T) (b text/T)]
+      (option/is-none (revision/plan (checked a) (checked b)))))
+    (plain "(enum Item (Empty))")
+    (rec " (struct A []) (struct B []) (wasm/rec [A B])")]
+    (and
+      (ordinary "enum")
+      (ordinary "enum/private")
+      (ordinary "enum/opaque")
+      (independent plain "(enum Other (Empty))")
+      (independent plain "(enum/private Item (Empty))")
+      (independent "(enum (Box A) (Value A))" "(enum (Box A) (Value A) (Empty))")
+      (independent plain "(enum Item (Empty) :derive [equal/Eq])")
+      (independent (text/format plain rec) (text/format "(enum Item (Other))" rec)))))
+
+(test "enum case edits refresh imported patterns, coverage and module tags"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(state pipeline/History) (cases text/T)]
+      (let input (match (source/load "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok (text/format
+            "(import bridge) (import item) (import stable) "
+            "(fn run [] i32/T (bridge/read (stable/id (variant item/Item Value 42))))")))
+          ("bridge.dx" (variant _ Ok (text/format "(import item) "
+            "(fn read [(x item/Item)] i32/T (match x ((Value n) n) ((Empty) 0)))")))
+          ("item.dx" (variant _ Ok (text/format "(enum Item " cases ")")))
+          ("stable.dx" (variant _ Ok "(fn (id A) [(x A)] A x)"))
+          (_ (variant _ Err path)))))
+        ((Ok input) input)
+        (_ (trap)))
+        (match (pipeline/prepare-edit state input "check" "") ((Ok ready) ready) (_ (trap))))))
+    (base "(Value i32/T) (Empty)")
+    (first (prepare history base))
+    (initial (pipeline/check first))
+    (original (build/prepared first true))
+    (rejects (lambda [(cases text/T) (reason text/T)]
+      (let/* [
+        (edited (prepare history cases))
+        (fresh (prepare (pipeline/history) cases))]
+        (and
+          (match (pipeline/verify edited)
+            ((Err issue) (and (text/contains issue reason)
+              (match (pipeline/verify fresh) ((Err expected) (text/= issue expected)) (_ false))))
+            (_ false))
+          (equal/same (build/prepared edited true) (build/prepared fresh true))))))
+    (rejected (and
+      (rejects "(Value i32/T)" "unknown case 'Empty'")
+      (rejects "(Value i32/T) (Empty) (Extra)" "missing case Extra")
+      (rejects "(Value i32/T) (Empty i32/T)" "'Empty' expects 1 argument")))
+    (reordered "(Empty) (Value i32/T)")
+    (fixed (prepare history reordered))
+    (bytes (build/prepared fixed true))]
+    (and
+      rejected
+      (result/is-ok original)
+      (result/is-ok bytes)
+      (! (equal/same bytes original))
+      (equal/same bytes (build/prepared (prepare (pipeline/history) reordered) true))
+      (match initial
+        ((Ok before) (match (pipeline/check fixed)
+          ((Ok after) (ref/same (array/get before 2) (array/get after 2)))
+          (_ false)))
+        (_ false))
+      (equal/same original (build/prepared (prepare history base) true)))))
+
 (test "a record edit rechecks assignments through an imported alias and emits the new layout"
   (let/* [
     (history (pipeline/history))

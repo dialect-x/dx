@@ -32,14 +32,14 @@ This avoids rechecking a program after an edit outside its import graph.
 After an undo, a reparsed file can also match the baseline by its path, exact text, namespaces and resolved imports.
 The editor keeps only the current independent baseline even when an older revision returns.
 
-Edits to free functions, type aliases and plain record fields across several files can reuse checked functions outside the changed files and their reverse imports.
-Field edits require an unchanged written record header without generic parameters or modifiers.
-If an affected namespace contains a `wasm/rec` group, a field edit requires independent preparation.
+Edits to free functions, type aliases, tests, plain record fields and plain enum cases can reuse checked functions outside the changed files and their reverse imports.
+Field and case edits require an unchanged written header without generic parameters or modifiers such as `:derive`.
+If an affected namespace contains a `wasm/rec` group, a field or case edit requires independent preparation.
 
 The loader keeps each file’s inline namespaces together and the planner compares their declarations in source order.
 A single reverse traversal from all edited files visits shared importers once.
 The checker compares written forms in order and ignores comments and separators between declarations at file or namespace scope.
-A changed declaration count, header, type alias or field list requires ordinary checking of the affected units.
+A changed declaration count, header, type alias, test, field list or case list requires ordinary checking of the affected units.
 So does an edit to a function with an inferred result.
 The checker expands packed traits before testing for reuse and builds the final symbol index once on a successful edit.
 After a successful recording the editor can retain one summary of changed headers, eligible declaration identities and entry specialization.

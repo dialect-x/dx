@@ -8,8 +8,9 @@ A [revision test](../../compiler/revision.test.dx) renames a record field and ch
 The [revision planner](../../compiler/revision.dx) builds only the incoming edges it visits to identify affected files.
 The [tests](../../compiler/revision.test.dx) cover repeated imports, inline namespaces, cycles and a resolver redirect with unchanged source.
 
-The [revision planner](../../compiler/revision.dx) can retain independent functions after the fields of a plain record change.
+The [revision planner](../../compiler/revision.dx) can retain independent functions after the fields of a plain record or the cases of a plain enum change.
 The [tests](../../compiler/revision.test.dx) reject an assignment when a field becomes immutable and compare a repaired packed layout with fresh emission.
+For enum edits they check imported patterns, exhaustiveness and the emitted tags after reordering or restoring cases.
 
 The [revision planner](../../compiler/revision.dx) rechecks the affected import graph when a type alias changes.
 The [revision tests](../../compiler/revision.test.dx) change an alias in an import cycle, switch nominal types under a generic call and narrow a callback permission.

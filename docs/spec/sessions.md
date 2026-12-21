@@ -51,9 +51,9 @@ The host reopens the compiler when the entry gains or loses a manifest or a gran
 The default [resident checker](../../.claude/skills/dx/references/commands/check.md) verifies inputs before reusing either a success or a diagnostic.
 The [editor benchmark](../../bench/editor.md#editor-check-latency) measures valid edits, invalid edits, repairs and repeated requests separately.
 The self-hosted checker reuses unchanged source text and syntax across edits.
-Editor requests can reuse independent checked bodies after additions, removals and replacements of `fn` and `fn/private` declarations.
+Editor requests can reuse independent checked bodies after additions, removals and replacements of free functions, type aliases and tests.
 Comments and separators between declarations can also change.
-If a file or namespace changes its declaration count, every other kind of form must remain unchanged and in its original order.
+If a file or namespace changes its declaration count, the other forms must retain their order and meet the [usual reuse rules](embedding.md) for each edit.
 The loader shares the original top-level forms across namespaces from each file.
 The planner compares them in written order, including every import and module directive.
 

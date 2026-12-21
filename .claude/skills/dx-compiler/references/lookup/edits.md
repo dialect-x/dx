@@ -2,7 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-For changes to free functions, type aliases, record fields or gaps between declarations, [revision/plan](../../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
+For changes to free functions, type aliases, tests, record fields, enum cases or gaps between declarations, [revision/plan](../../../../../compiler/revision.dx) follows reverse imports from all edited files and retains previous units only outside the affected set.
 Skip resolved import comparisons only when both units are identical.
 When testing a changed import target, keep a second path from the entry to the edited namespace so that losing reachability cannot mask a missing target check.
 The source loader registers inline namespaces consecutively with the same source identity and original reader roots.
@@ -10,12 +10,13 @@ Compare the written forms in order, including imports and module directives, bef
 Reject the entire plan if any changed file fails validation.
 Use `node bench/edit-query.mjs --files COMMAND.wasm BASELINE.wasm` to compare a pair of edits with overlapping importers.
 Ignore gaps only between reader forms at file scope or inside a namespace.
-If a file or namespace changes its declaration count, compare all forms other than free functions and type aliases in their original order.
-A different count, a changed type alias or an edited record field requires ordinary checking of every affected unit.
+If a file or namespace changes its declaration count, compare all forms other than free functions, type aliases and tests in their original order.
+A different count or a change to a type alias, test, record field or enum case requires ordinary checking of every affected unit.
 An unchanged function signature can name an alias whose nominal type or callback permissions changed.
-A field edit must preserve the exact header of a non-generic record with no modifiers.
+A field or case edit must preserve the exact header of a non-generic record or enum with no modifiers.
 Require independent preparation if an affected namespace declares a `wasm/rec` group.
 Change mutability through an imported alias and check the diagnostic and a packed repair with `./dx test --filter "record edit" compiler/revision.test.dx`.
+Use `./dx test --filter "enum case edits" compiler/revision.test.dx` to check missing cases, payload changes and restored tags through an importer.
 To force independent preparation in a revision test, add or rename a record declaration.
 Recheck the entire affected set if a function replacement changes a code unit before or after the body.
 Run `node bench/edit-query.mjs --site gap COMMAND.wasm BASELINE.wasm` to compare a saved comment edit with fresh sessions.
