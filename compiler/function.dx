@@ -87,43 +87,42 @@
 ; The visited set belongs to one all-or-nothing proof.
 ; An exact back edge adds no new fields, but the first visit must still check every sibling.
 ; Only active ancestors can witness expanding recursion.
-(struct/private DataCheck [(type signature/Type) (mut complete bool/T)])
+(struct/private DataCheck [(instance signature/Specialization) (mut complete bool/T)])
 
-(fn/private check-data [(ctx signature/Context) (type signature/Type) (seen (vector/T DataCheck))] bool/T
+(fn/private check-data [(ctx signature/Context) (type signature/Type) (seen (vector/T DataCheck)) (work signature/TypeStack)] bool/T
   (let base (signature/underlying type)
     (match base
       ({head (Builtin) name (:or "array/T" "immutable-array/T" "Nullable") args (:array element)}
-        (check-data ctx element seen))
+        (check-data ctx element seen work))
       (_ :when (signature/row-value base) true)
       (_ :when (or (record/is-record base) (variant/is-enum base) (signature/named-array base))
-        (match (vector/find seen (lambda [entry] (signature/same (get entry type) base)))
-          ((Some _) true)
-          (_ :when (>= (vector/length seen) 128) false)
-          (_ :when (vector/any seen (lambda [entry]
-            (let parent (get entry type)
-              (and (! (get entry complete)) (signature/same-head parent base)
-                (signature/expands (get parent args) (get base args)))))) false)
-          (_
-            (let/* [
-              (entry (new DataCheck base false))
-              (_ (vector/push seen entry))
-              (safe (lambda [(child signature/Type)] (check-data ctx child seen)))]
-              (and (array/all (get base args) safe)
-                (if (variant/is-enum base)
-                  (match (variant/cases ctx base (get base source) (get base token) :data-only true)
-                    ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
-                    (_ false))
-                  (match (record/layout-fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
-                    ; Writes through aliases must preserve the declared field or element type.
-                    ; This proof depends only on that type and never on the current value.
-                    ((Ok fields) (array/all fields (lambda [field] (safe (get field type)))))
-                    (_ false)))
-                (do (set entry complete true) true))))))
+        (let current (signature/specialization work base)
+          (match (vector/find seen (lambda [entry] (signature/same-specialization (get entry instance) current)))
+            ((Some _) true)
+            (_ :when (>= (vector/length seen) 128) false)
+            (_ :when (vector/any seen (lambda [entry]
+              (and (! (get entry complete)) (signature/expanding (get entry instance) current)))) false)
+            (_
+              (let/* [
+                (entry (new DataCheck current false))
+                (_ (vector/push seen entry))
+                (safe (lambda [(child signature/Type)] (check-data ctx child seen work)))]
+                (and (array/all (get base args) safe)
+                  (if (variant/is-enum base)
+                    (match (variant/cases ctx base (get base source) (get base token) :data-only true)
+                      ((Ok cases) (array/all cases (lambda [item] (array/all (get item payload) safe))))
+                      (_ false))
+                    (match (record/layout-fields ctx (signature/owner ctx) base (get base source) (get base token) :data-only true)
+                      ; Writes through aliases must preserve the declared field or element type.
+                      ; This proof depends only on that type and never on the current value.
+                      ((Ok fields) (array/all fields (lambda [field] (safe (get field type)))))
+                      (_ false)))
+                  (do (set entry complete true) true)))))))
       (_ false))))
 
 ; Checks that the declared type exposes only data in this namespace.
 (fn row-data [(ctx signature/Context) (type signature/Type)] bool/T
-  (or (signature/row-value type) (check-data ctx type (vector/create))))
+  (or (signature/row-value type) (check-data ctx type (vector/create) (signature/type-stack))))
 
 ; A type variable can stand for a value in a written contract but never for a callback slot.
 (fn/private contract-value [(ctx signature/Context) (type signature/Type)] bool/T

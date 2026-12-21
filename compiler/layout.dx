@@ -30,12 +30,12 @@
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))])
+  (types signature/TypeStack) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
-  (new T groups entry symbols heap (map/create) 0 (list/empty)))
+  (new T groups entry symbols heap (signature/type-stack) (map/create) 0 (list/empty)))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -50,20 +50,25 @@
       :when (or (text/= (get base name) "FnRef") (signature/named-continuation base)) (symbol/result-key item))
     ({name label} (pair/make "" label))))
 
+; Include later siblings so a short first branch cannot hide a deep application.
+(fn/private sibling-key [(work signature/TypeStack) (args (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
+  (if (= i (array/length args)) code
+    (sibling-key work args (+ i 1) (+ code (signature/compound-count work (array/get args i))))))
+
 ; Nested applications can share the same head and immediate argument heads at every level.
 ; Follow the first compound argument and mix in its final type without hashing each intermediate type.
-(fn/private chain-key [(args (array/T signature/Type)) (slot i32/T) (code i32/T) (last (Nullable signature/Type))] i32/T
+(fn/private chain-key [(work signature/TypeStack) (args (array/T signature/Type)) (slot i32/T) (code i32/T) (last (Nullable signature/Type))] i32/T
   (if (= slot (array/length args))
     (match last ((non-null item) (+ (* code 31) (signature/type-key item))) (null code))
     (match (signature/underlying (array/get args slot))
       ((:as {native-id null args (:as (:array _ :rest) nested)} part)
-        (chain-key nested 0 (+ code 1) (ref/nullable part)))
-      (_ (chain-key args (+ slot 1) code last)))))
+        (chain-key work nested 0 (sibling-key work args (+ slot 1) (+ code 1)) (ref/nullable part)))
+      (_ (chain-key work args (+ slot 1) code last)))))
 
-(fn/private layout-key [(type signature/Type)] i32/T
+(fn/private layout-key [(state T) (type signature/Type)] i32/T
   (let code (signature/type-key type)
     (match (signature/underlying type)
-      ({native-id null :args} (chain-key args 0 code (ref/null signature/Type)))
+      ({native-id null :args} (chain-key (get state types) args 0 code (ref/null signature/Type)))
       (_ code))))
 
 ; Only the type key is shared within a bucket.
@@ -74,7 +79,7 @@
       (if (signature/same (get node type) type) items (find-node (get node prior) type)))))
 
 (fn/private known [(state T) (type signature/Type)] (Nullable Node)
-  (find-node (map/get-or (get state nodes) (layout-key type) (ref/null Node)) type))
+  (find-node (map/get-or (get state nodes) (layout-key state type) (ref/null Node)) type))
 
 ; A null result requests further lowering, while a nullable Wasm reference has a concrete binary/Value.
 (fn/private scalar [(state T) (type signature/Type)] (Nullable binary/Value)
@@ -294,7 +299,7 @@
               (lambda [index entry] (reserve-member state members index (get entry node))))
             (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node))))))))))))
 
-(struct/private Frame [(node Node) (path (list/T signature/Type)) (mut pending (list/T signature/Type))])
+(struct/private Frame [(node Node) (path (list/T signature/Specialization)) (mut pending (list/T signature/Type))])
 
 ; Preserve declaration order when suspending a parent to visit a new dependency.
 (fn/private dependencies [(shape Shape)] (list/T signature/Type)
@@ -311,7 +316,7 @@
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
-(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Type))]
+(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Specialization))]
   (result/T Frame signature/Error)
   (let/* [
     (type (try/result (signature/native-shape (get state symbols) input)))
@@ -320,10 +325,10 @@
     ; Anonymous callbacks and arrays pass the path through to types in their slots.
     (next (match (get type head)
       ((Named _) :when (> (array/length (get type args)) 0)
-        (if (list/any path (lambda [parent]
-          (and (signature/same-head type parent) (signature/expands (get parent args) (get type args)))))
-          (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported"))
-          (list/prepend type path)))
+        (let current (signature/specialization (get state types) type)
+          (if (list/any path (lambda [parent] (signature/expanding parent current)))
+            (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported"))
+            (list/prepend current path))))
       (_ path)))
     (order (get state count))
     (marker (match shape
@@ -336,7 +341,7 @@
             (_ 127))))
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
       (_ (identity/marker (get state entry) type))))
-    (head (layout-key type))
+    (head (layout-key state type))
     (prior (map/get-or (get state nodes) head (ref/null Node)))
     (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1 prior))]
     (do (set state count (+ order 1))

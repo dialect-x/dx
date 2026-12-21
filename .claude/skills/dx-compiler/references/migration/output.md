@@ -22,6 +22,10 @@ In `layout/resolve`, look up an existing node first and separate type occurrence
 Exercise a value that appears both directly and inside an array in a nested pair with `./dx test tests/standalone/specialization.test.dx pkg/technical-analysis/crossing.test.dx`.
 When checking recursive growth, pass the same generic argument to several slots and move an existing wrapper between them.
 Compare against the depth simulation in `compiler/program.test.dx` and run `tests/standalone/specialization.test.dx` to exercise both call and layout emission.
+Exercise both slots of a finite nominal chain with a compound sibling.
+A key that follows only the first compound child can put every level in one bucket.
+Constructor counts can rule out growth but a larger argument must still wrap the original occurrence in the same slot.
+Run `./dx test --filter 'generic expansion guards' compiler/signature.test.dx compiler/pipeline.test.dx` for forwarded occurrences, named callbacks and the counting budget.
 For a standard import, compare bytes with and without the unused import.
 Then exercise a call that reaches a private helper in the imported namespace.
 Probe exported booleans with raw host values such as `-1` and `2`.

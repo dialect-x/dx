@@ -1,7 +1,6 @@
 (import declaration)
 (import record)
 (import signature)
-(import symbol)
 (import variant)
 (import std/array)
 (import std/json)
@@ -52,11 +51,11 @@
 ; Keeps the original type spelling and generated helpers together across compiler passes.
 (struct Plan [(type text/T) (shape Shape) (strings bool/T) (wrapped bool/T) (names (array/T text/T)) (source text/T)])
 
-(struct/private Active [(type signature/Type) (id i32/T)])
+(struct/private Active [(instance signature/Specialization) (id i32/T)])
 
 (struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
   (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
-  (mut active (list/T Active)) (modules (vector/T text/T))])
+  (mut active (list/T Active)) (modules (vector/T text/T)) (types signature/TypeStack)])
 
 (fn/private add [(state State) (name text/T) (body text/T)] unit/T
   (do
@@ -283,27 +282,25 @@
             (variant _ Ok (variant _ Pair id
               (if (< depth (limit)) left (variant _ Cut))
               (if (< next (limit)) right (variant _ Cut)))))))
-      ({head (Named (:as {private false form {value (Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest))}} item))}
-        (aggregate-shape state item layer depth))
+      ({head (Named {private false form {value (Group 40 (:array {value (Symbol (:or "struct" "enum"))} :rest))}})}
+        (aggregate-shape state layer depth))
       (_ (raise "cannot display evaluation result")))))
 
-(fn/private aggregate-shape [(state State) (item symbol/Definition) (type signature/Type) (depth i32/T)]
+(fn/private aggregate-shape [(state State) (type signature/Type) (depth i32/T)]
   (result/T Shape text/T)
   (let/* [
     (active (get state active))
+    (current (signature/specialization (get state types) type))
     ; A recursive value spends a slot on the way back to its enclosing shape.
     ; Reuse that shape only for the same specialization.
-    (_ (match (list/find active (lambda [parent] (signature/same (get parent type) type)))
+    (_ (match (list/find active (lambda [parent] (signature/same-specialization (get parent instance) current)))
       ((Some parent) (return (variant _ Ok (variant _ Ancestor (get parent id)))))
       ((None) ())))
     ; Planning precedes the program-wide check for expanding layouts.
-    (_ (if (list/any active (lambda [parent]
-      (match (get parent type)
-        ({head (Named prior) args args} :when (ref/same prior item)
-          (signature/expands args (get type args)))
-        (_ false)))) (raise "cannot display evaluation result") ()))
+    (_ (if (list/any active (lambda [parent] (signature/expanding (get parent instance) current)))
+      (raise "cannot display evaluation result") ()))
     (id (group state))
-    (_ (set state active (list/prepend (new Active type id) active)))
+    (_ (set state active (list/prepend (new Active current id) active)))
     (shape (if (variant/is-enum type) (enum-shape state type depth id) (record-shape state type depth id)))]
     (do (set state active active) shape)))
 
@@ -373,7 +370,7 @@
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
 (fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)] (result/T Plan text/T)
   (let/* [
-    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)))
+    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create) (signature/type-stack)))
     (name (signature/render-type type))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
     (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))

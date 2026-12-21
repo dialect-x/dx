@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep generic layout expansion checks efficient for deeply nested finite types.
-Continue to reject growing recursive instantiations with their original diagnostics.
+Plan evaluation previews of deeply nested arrays and pairs without exhausting the call stack.
+Keep the same display limits, result types and recovery after an invalid expression.
 
 ## Bootstrap details
 
-The [callback checker](compiler/function.dx) preserves named rows and fixed bounds through consecutive standard options.
-It checks the innermost callback once and restores the enclosing source forms in order.
+The [layout checker](compiler/layout.dx) counts nested constructors to skip impossible matches along a generic path.
+It still checks exact types for equality and argument identity for recursive growth.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -558,6 +558,62 @@
           (_ false))))
     (_ false)))
 
+(test "generic expansion guards distinguish deep occurrences from equal copies and forwarded siblings"
+  (match (check "(fn f [(x i32/T) (copy i32/T) (flag bool/T)] unit/T ())")
+    ((Ok {parameters (:array {type x} {type copy} {type flag})})
+      (let/* [
+        (prior (array/literal _ x))
+        (absent (nest-input copy flag 20000))
+        (present (nest-result flag x 20000))
+        (last (nest-input absent x 1))
+        (forwarded (array/literal _ x present))
+        (duplicate (array/literal _ x x))]
+        (and
+          (signature/same x copy)
+          (! (signature/expands prior (array/literal _ absent)))
+          (signature/expands prior (array/literal _ present))
+          (signature/expands prior (array/literal _ last))
+          (! (signature/expands forwarded (array/literal _ (nest-input present flag 1) flag)))
+          (signature/expands forwarded (array/literal _ (nest-input present x 1) flag))
+          (! (signature/expands duplicate (array/literal _ present copy)))
+          (signature/expands duplicate (array/literal _ present last)))))
+    (_ false)))
+
+(test "generic expansion guards count occurrences behind a named native reference only for growth"
+  (match (check "(fn/type F (FnRef i32/T)) (struct (Box A) [(value A)]) (fn f [(a F) (b (Box i32/T))] unit/T ())")
+    ((Ok {parameters (:array {type a} {type (:as {args (:array x)} box)})})
+      (let/* [
+        (work (signature/type-stack))
+        (named (signature/underlying a))
+        (full (with named {args (array/literal _ x)}))
+        (bare (with named {args (array/literal signature/Type)}))
+        (specialize (lambda [(item signature/Type)]
+          (signature/specialization work (with box {args (array/literal _ item)}))))]
+        (and
+          (signature/same-specialization (specialize bare) (specialize full))
+          (signature/expanding (specialize x) (specialize full))
+          (! (signature/expanding (specialize x) (specialize bare))))))
+    (_ false)))
+
+(fn/private double-input [(item signature/Type) (steps i32/T)] signature/Type
+  (if (= steps 0) item (double-input (nest-input item item 1) (- steps 1))))
+
+(test "generic expansion guards keep exact occurrence checks when a shared tree exceeds the counting budget"
+  (match (check "(fn f [(x i32/T) (flag bool/T)] unit/T ())")
+    ((Ok {parameters (:array {type x} {type flag})})
+      (let/* [
+        (work (signature/type-stack))
+        (full (nest-input (double-input x 16) flag 1))
+        (extra (nest-input full flag 1))
+        (specialize (lambda [(item signature/Type)] (signature/specialization work (nest-input item flag 1))))]
+        (and
+          (= (signature/compound-count work full) 65536)
+          (= (signature/compound-count work extra) -1)
+          (signature/expanding (specialize full) (specialize extra))
+          (! (signature/expanding (specialize extra) (specialize full)))
+          (signature/expanding (specialize extra) (specialize (nest-input extra x 1))))))
+    (_ false)))
+
 (test "only the forwarded argument counts as growth after substitution"
   (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
     ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})

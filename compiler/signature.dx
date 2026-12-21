@@ -1118,27 +1118,35 @@
 ; Keeps only siblings still to visit when descending into a type argument.
 (struct/private Pending [(args (array/T Type)) (next i32/T) (rest (Nullable Pending))])
 
-(fn/private visit-args [(args (array/T Type)) (i i32/T) (test (-> Type bool/T)) (rest (Nullable Pending))] bool/T
+; Stop at the occurrence passed by the caller even when another argument is nested inside it.
+(fn/private forwarded [(prior (array/T Type)) (type Type) (i i32/T :default 0)] bool/T
+  (and (< i (array/length prior))
+    (or (ref/same (underlying (array/get prior i)) type) (forwarded prior type (+ i 1)))))
+
+(fn/private visit-args [(args (array/T Type)) (i i32/T) (test (-> Type bool/T))
+  (prior (Nullable (array/T Type))) (rest (Nullable Pending))] bool/T
   (let/* [
     (part (underlying (array/get args i)))
     (children (get part args))
     (next (+ i 1))
     (last (= next (array/length args)))]
     (if (test part) true
-      (if (> (array/length children) 0)
-        (visit-args children 0 test (if last rest (ref/nullable (new Pending args next rest))))
+      (if (and (> (array/length children) 0)
+        (match prior ((non-null items) (! (forwarded items part))) (_ true)))
+        (visit-args children 0 test prior (if last rest (ref/nullable (new Pending args next rest))))
         (if last
           (match rest
-            ((non-null frame) (visit-args (get frame args) (get frame next) test (get frame rest)))
+            ((non-null frame) (visit-args (get frame args) (get frame next) test prior (get frame rest)))
             (_ false))
-          (visit-args args next test rest))))))
+          (visit-args args next test prior rest))))))
 
 ; Checks the underlying type and its arguments in depth-first order.
 ; Stops at the first match and skips the written arguments of expanded aliases.
 (fn any-part [(type Type) (test (-> Type bool/T))] bool/T
   (let base (underlying type)
     (or (test base)
-      (and (> (array/length (get base args)) 0) (visit-args (get base args) 0 test (ref/null Pending))))))
+      (and (> (array/length (get base args)) 0)
+        (visit-args (get base args) 0 test (ref/null (array/T Type)) (ref/null Pending))))))
 
 ; Checks builtin names or declaration identities without inspecting arguments.
 (fn same-head [(a Type) (b Type)] bool/T
@@ -1200,30 +1208,94 @@
       (0 true)
       (_ (same-args (get a args) (get b args) 0 (ref/null Siblings))))))
 
-; Stop at a forwarded argument even if it contains another slot's type.
-; Moving an existing wrapper between slots does not create a new wrapper.
+; Test the child before deciding whether to skip its own descendants.
 (fn/private wraps [(previous (array/T Type)) (input Type) (argument Type)] bool/T
   (let type (underlying input)
-    (and (! (array/any previous (lambda [prior] (ref/same (underlying prior) type))))
-      (array/any (get type args) (lambda [part]
-        (or (ref/same (underlying part) argument) (wraps previous part argument)))))))
+    (and (> (array/length (get type args)) 0) (! (forwarded previous type))
+      (visit-args (get type args) 0 (lambda [part] (ref/same part argument)) (ref/nullable previous) (ref/null Pending)))))
 
 ; A caller can pass one argument object to multiple slots.
 ; For (T T) becoming ((array/T T) i32/T), the wrapper may have come from the second slot.
 ; Wait for a later specialization to distinguish the slots unless every possible source grows.
+(fn/private wrapped-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
+  (let argument (underlying (array/get previous i))
+    (and (wraps previous (array/get current i) argument)
+      (iter/all (iter/range 0 (array/length previous)) (lambda [j]
+        (or (= i j) (! (ref/same argument (underlying (array/get previous j))))
+          (wraps previous (array/get current j) argument)))))))
+
 (fn/private growing-slot [(previous (array/T Type)) (current (array/T Type)) (i i32/T)] bool/T
-  (if (= i (array/length current)) false
-    (let argument (underlying (array/get previous i))
-      (or (and (wraps previous (array/get current i) argument)
-        (iter/all (iter/range 0 (array/length previous)) (lambda [j]
-          (or (= i j) (! (ref/same argument (underlying (array/get previous j))))
-            (wraps previous (array/get current j) argument)))))
-        (growing-slot previous current (+ i 1))))))
+  (and (< i (array/length previous))
+    (or (wrapped-slot previous current i) (growing-slot previous current (+ i 1)))))
 
 ; Detects expanding recursion on the same declaration.
 ; Checks whether a type argument wraps its earlier value in another constructor.
 (fn expands [(previous (array/T Type)) (current (array/T Type))] bool/T
   (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))
+
+; Reuses temporary slots across the comparisons in one layout, preview or data proof.
+(struct/opaque TypeStack [(mut slots (array/T Type))])
+
+; Starts an empty stack for counting constructors across related types.
+(fn type-stack [] TypeStack (new TypeStack (array/literal Type)))
+
+; Count resolved constructors, ignoring the written inputs of aliases.
+; For equality a named native declaration determines every slot, even when its slots are absent here.
+(fn/private count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T) (opaque bool/T)] i32/T
+  (if (= i (array/length args))
+    (if (= size 0) n
+      (count-compounds work (get (array/get (get work slots) (- size 1)) args) 0 (- size 1) n opaque))
+    (let/* [
+      (part (underlying (array/get args i)))
+      (next (+ i 1))]
+      (match part
+        ({args (:array)} (count-compounds work args next size n opaque))
+        ({native-id (non-null _)} :when opaque (count-compounds work args next size n opaque))
+        ; Stop measuring a shared alias graph before its expanded tree can dominate a cheap exact check.
+        (_ :when (>= n 65536) -1)
+        (_ :when (= next (array/length args)) (count-compounds work (get part args) 0 size (+ n 1) opaque))
+        (_ (let slots (get work slots)
+          (do
+            (if (< size (array/length slots)) (array/set slots size part)
+              (let more (array/repeat part (+ 1 (* size 2)))
+                (do (array/copy more 0 slots 0 size) (set work slots more))))
+            (count-compounds work args next (+ size 1) (+ n 1) opaque))))))))
+
+; Counts visible constructors with type arguments, returning -1 above 65,536 occurrences.
+; The growth check also inspects slots behind named native declarations.
+(fn compound-count [(work TypeStack) (input Type) (native bool/T :default false)] i32/T
+  (match (underlying input)
+    ({native-id (non-null _)} :when (! native) 0)
+    ({args (:array)} 0)
+    ({args args} (count-compounds work args 0 0 1 (! native)))))
+
+; Keeps one resolved application and the constructor counts needed for repeated comparisons.
+(struct/opaque Specialization [(type Type) (size i32/T) (slots (array/T i32/T))])
+
+; Measures each argument once on entry to a recursive declaration.
+(fn specialization [(work TypeStack) (type Type)] Specialization
+  (let base (underlying type)
+    (new Specialization base (compound-count work base)
+      (array/map (get base args) (lambda [arg] (compound-count work arg :native true))))))
+
+; Rules out unequal sizes before comparing the resolved arguments.
+(fn same-specialization [(previous Specialization) (current Specialization)] bool/T
+  (and (= (get previous size) (get current size)) (same (get previous type) (get current type))))
+
+; Wrapping an argument must add at least one constructor in the same slot.
+; Larger or unmeasured arguments still require the exact occurrence check.
+(fn/private increasing [(previous Specialization) (current Specialization) (i i32/T)] bool/T
+  (if (= i (array/length (get previous slots))) false
+    (let n (array/get (get current slots) i)
+      (or (and (or (< n 0) (> n (array/get (get previous slots) i)))
+        (wrapped-slot (get (get previous type) args) (get (get current type) args) i))
+        (increasing previous current (+ i 1))))))
+
+; Detects wrapping on an active path through applications of the same declaration.
+(fn expanding [(previous Specialization) (current Specialization)] bool/T
+  (and (same-head (get previous type) (get current type))
+    (= (array/length (get previous slots)) (array/length (get current slots)))
+    (increasing previous current 0)))
 
 (fn/private flatten-results [(type Type) (slots (vector/T Type))] unit/T
   (match (underlying type)

@@ -2758,6 +2758,24 @@
     (and (equal/same (output (editor (compact "(FnRef A i32/T)")) false) expected)
       (equal/same (output (editor (compact "(Pick (FnRef A i32/T) A)")) false) expected))))
 
+(test "generic expansion guards inspect and emit a finite chain in either slot with a compound sibling"
+  (let run (lambda [(left text/T) (right text/T)]
+    (let/* [
+      (code (text/format "(struct (P A B) [(first A) (second B)])\n"
+        (callback-aliases 10 (text/format left "A" right)) "\n"
+        "(fn use [(x (L10 i32/T))] unit/T ())"))
+      (prepared (editor code))
+      (expected (text/format "(-> " (text/join (array/repeat left 1024) "") "i32/T"
+        (text/join (array/repeat right 1024) "") " unit/T)"))]
+      (and
+        (match (pipeline/query prepared 3 5 false) ((Ok answer) (text/= answer expected)) (_ false))
+        (match (wasm/type-section (output prepared false))
+          ((Ok {:types})
+            (= 1024 (array/length (array/filter types (lambda [item]
+              (match (get item composite) ((Struct _) true) (_ false)))))))
+          (_ false)))))
+    (and (run "(P " " (array/T bool/T))") (run "(P (array/T bool/T) " ")"))))
+
 (test "layout expands callback aliases once per concrete argument"
   (let/* [
     (open (text/join (array/repeat "(FnRef " 32) ""))
