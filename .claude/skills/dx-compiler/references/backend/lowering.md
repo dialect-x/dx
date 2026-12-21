@@ -105,6 +105,9 @@ Place a dead function before a live target and an unread binding before a live l
 Check both a discarded pure call and a discarded trapping call.
 Run `tests/commands.sh source-map` separately to verify source locations.
 
+In [pipeline tests](../../../../../compiler/pipeline.test.dx), use `client` to supply `std/option` and inspect the return inside the decoded `If` for a dynamic `try/option`.
+A literal `None` can return directly, while a dynamic failure can reuse its input only when the output type matches.
+
 For argument exits, exercise ordered, defaulted and reordered calls with a failing `try/option`.
 The checker can remove operands after a direct `return` before the emitter sees them.
 Temporarily continue past the exit in each emission path and check that the [pipeline test](../../../../../compiler/pipeline.test.dx) fails.

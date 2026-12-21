@@ -2062,20 +2062,27 @@
           (index (try/result (store state input)))]
           (invoke state (get mapper form) mapper (array/literal body/Argument) false (variant _ Some index)))))))
 
+; A result supplies its error on the stack, while an absent option evaluates the fallback.
+(fn/private error-value [(state State) (failure i32/T) (handler (option/T body/Expr))]
+  (result/T unit/T signature/Error)
+  (match handler
+    ((Some callback) :when (= failure 0) (expression state callback false))
+    ((Some callback) (map-error state callback))
+    (_ (variant _ Ok ()))))
+
 ; A fresh failure needs only the output variant and the enclosing return target.
 (fn/private propagate-failure [(state State) (target signature/Type) (failure i32/T) (args (array/T body/Expr))
   (handler (option/T body/Expr))] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
-    (output (try/result (enum-group state target)))
-    (tag (match handler ((Some _) 1) (_ failure)))]
-    (do (constant out tag)
-      (if (= failure 1) (try/result (expression state (array/get args 0) false)) ())
+    (output (try/result (enum-group state target)))]
+    (do
       (match handler
-        ((Some callback) :when (= failure 0) (try/result (expression state callback false)))
-        ((Some callback) (try/result (map-error state callback)))
-        (_ ()))
-      (gc out 0 (binary/case-type output tag))
+        ((None) :when (= failure 0) (gc out 1 (binary/case-type output 0)))
+        (_ (do (constant out 1)
+          (if (= failure 1) (try/result (expression state (array/get args 0) false)) ())
+          (try/result (error-value state failure handler))
+          (gc out 0 (binary/case-type output 1)))))
       (exit state)
       (variant _ Ok true))))
 
@@ -2104,16 +2111,11 @@
       (vector/push out 64)
       (match handler
         ((None) :when (= (get input base) (get output base)) (load out slot))
-        ((None)
-          (do (constant out failure)
-            (if (= failure 1) (payload state input 1 slot) ())
-            (gc out 0 (binary/case-type output failure))))
-        ((Some callback)
-          (do (constant out 1)
-            (if (= failure 0) (try/result (expression branch callback false))
-              (do (payload state input 1 slot)
-                (try/result (map-error branch callback))))
-            (gc out 0 (binary/case-type output 1)))))
+        ((None) :when (= failure 0) (gc out 1 (binary/case-type output 0)))
+        (_ (do (constant out 1)
+          (if (= failure 1) (payload state input 1 slot) ())
+          (try/result (error-value branch failure handler))
+          (gc out 0 (binary/case-type output 1)))))
       (exit branch)
       (vector/push out 11)
       (payload state input (- 1 failure) slot)
@@ -3316,14 +3318,23 @@
   (Attach i32/T reader/Form)
   (Wrap signature/Type))
 
+; A case without a payload has exactly one i32 field.
+; The default constructor writes a zero tag and still allocates the chosen type on every evaluation.
+(fn/private empty-case [(out (vector/T i32/T)) (target i32/T) (tag i32/T)] unit/T
+  (if (= tag 0) (gc out 1 target)
+    (do (constant out tag) (gc out 0 target))))
+
 ; Keep one stack across records, cases and the implicit option around a named optional field.
 (fn/private construct [(state State) (expr body/Expr) (stack (list/T ConstructorStep))]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((Variant _ item args)
       (let target (binary/case-type (try/result (enum-group state (get expr type))) (get item index))
-        (do (constant (get state out) (get item index))
-          (case-args state target args 0 stack))))
+        (if (= (array/length args) 0)
+          (do (empty-case (get state out) target (get item index))
+            (resume-constructor state stack false))
+          (do (constant (get state out) (get item index))
+            (case-args state target args 0 stack)))))
     ((:or (New inputs) (NewDescribed inputs _))
       (let/* [
         (entry (try/result (shape state expr)))
@@ -3479,8 +3490,7 @@
             (vector/push out 11) (vector/push out 11)
             (variant _ Ok (binary/unit out)))))
       ((Absent)
-        (do (constant out 0)
-          (variant _ Ok (gc out 0 (binary/case-type (try/result (enum-group state (get expr type))) 0)))))
+        (variant _ Ok (gc out 1 (binary/case-type (try/result (enum-group state (get expr type))) 0))))
       ((:or (Present _) (Variant _ _ _) (New _) (NewDescribed _ _)) (construct state expr (list/empty)))
       ((With base inputs) (copy-record state base inputs))
       ((Get _ _ _) (reads state expr (list/empty)))
@@ -4143,7 +4153,7 @@
     (vector/push out 11)))
 
 (fn/private order-value [(out (vector/T i32/T)) (order Order) (tag i32/T)] unit/T
-  (do (constant out tag) (gc out 0 (binary/case-type (get order group) tag))))
+  (empty-case out (binary/case-type (get order group) tag) tag))
 
 ; Keep the original comparison result and stop before any later field can run.
 (fn/private return-difference [(out (vector/T i32/T)) (order Order)] unit/T
@@ -4269,13 +4279,12 @@
     (locals (if (<= count 8)
       (do
         (iter/for-each (iter/range 0 count) (lambda [tag]
-          (do (constant out tag) (gc out 0 base))))
+          (empty-case out base tag)))
         (gc out 8 index)
         (binary/unsigned out count)
         (array/literal binary/Value))
       (do
-        (binary/unit out)
-        (gc out 0 base)
+        (gc out 1 base)
         (constant out count)
         (gc out 6 index)
         (binary/local-set out 0)

@@ -23,6 +23,15 @@
 
 (enum Setting (Off) (Level i32/T) :derive [equal/Eq])
 
+(test "empty first cases retain equal values and separate allocations"
+  (let/* [
+    (a (variant Setting Off))
+    (b (variant Setting Off))]
+    (and (equal/same a b)
+      (! (ref/same a b))
+      (! (ref/same (variant Single Only) (variant Single Only)))
+      (match a ((Off) true) (_ false)))))
+
 (test "equal tags still require equal payloads"
   (and (equal/same (variant Setting Level 1) (variant Setting Level 1))
     (! (equal/same (variant Setting Level 1) (variant Setting Level 2)))))

@@ -35,6 +35,11 @@ Payload-free cases share a single struct type with an integer tag.
 Equality compares the tags, hashing returns the tag and ordering compares the tags as integers.
 These fixtures exclude the cost of constructing an array of every case.
 
+An empty first case needs only its zero tag, even when later cases carry payloads.
+The compiler emits `struct.new_default` for the selected type, saving the two bytes of `i32.const 0` while [allocating a fresh value](../tests/enum-equality.test.dx) each time.
+A first case with a payload keeps its explicit tag and evaluates every argument.
+A failed `try/option` reuses a compatible input or constructs a fresh `None` at the output type.
+
 Imported payload-free enums use a sibling function type in their recursion group.
 Its result types encode the case count in base four, least significant digit first.
 This preserves the distinction between different case counts without adding fields to instances.

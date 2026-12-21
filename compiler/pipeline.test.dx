@@ -2311,19 +2311,49 @@
         (_ false))))
     (and (check "((Pair _ _) 2)") (check "((Pair _ y) y)"))))
 
-(test "enum constructors preserve the final payload after tag-only cases"
+(test "enum constructors default only a lone zero tag at the selected type"
   (let/* [
     (bytes (output (editor (text/format
       "(enum Row (First) (Middle) (Last i32/T)) "
       "(fn f [] Row (variant _ First)) (fn g [] Row (variant _ Last 2)) "
       "(enum Tag (A) (B) (C)) "
-      "(fn a [] Tag (variant _ A)) (fn c [] Tag (variant _ C))")) false))
-    (index (lambda [(item wasm/DefinedFunction)]
-      (array/fold (instructions bytes item) -1 (lambda [prior op]
-        (match op ((StructNew i) i) (_ prior))))))]
+      "(fn a [] Tag (variant _ A)) (fn c [] Tag (variant _ C)) "
+      "(enum Value (Data i32/T) (Missing)) (fn zero [] Value (variant _ Data 0))")) false))]
     (match (wasm/defined-functions bytes)
-      ((Ok (:array first last a c))
-        (and (= 1 (index first)) (= 3 (index last)) (= 4 (index a)) (= 4 (index c))))
+      ((Ok (:array first last a c zero))
+        (and
+          (match (instructions bytes first) ((:array (StructNewDefault 1) (End)) true) (_ false))
+          (match (instructions bytes last)
+            ((:array (I32Const 2) (I32Const 2) (StructNew 3) (End)) true)
+            (_ false))
+          (match (instructions bytes a) ((:array (StructNewDefault 4) (End)) true) (_ false))
+          (match (instructions bytes c) ((:array (I32Const 2) (StructNew 4) (End)) true) (_ false))
+          (match (instructions bytes zero)
+            ((:array (I32Const 0) (I32Const 0) (StructNew _) (End)) true)
+            (_ false))))
+      (_ false))))
+
+(test "propagating a missing option defaults only a fresh output"
+  (let/* [
+    (bytes (output (client (text/format
+      "(import std/option :as o) "
+      "(fn fresh [] (o/T i32/T) (variant o/T Some (try/option (variant (o/T i32/T) None)))) "
+      "(fn keep [(x (o/T i32/T))] (o/T i32/T) (variant o/T Some (try/option x))) "
+      "(fn change [(x (o/T i32/T))] (o/T bool/T) (variant o/T Some (> (try/option x) 0)))") "") false))
+    (contains (lambda [(item wasm/DefinedFunction) (check (-> wasm/Instruction bool/T))]
+      (array/any (instructions bytes item) check)))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array fresh keep change))
+        (and
+          (contains fresh (lambda [op] (match op ((StructNewDefault 1) true) (_ false))))
+          (contains keep (lambda [op]
+            (match op
+              ((If _ (Empty) (Link (LocalGet 1) (Link (Return) (Empty))) (None)) true)
+              (_ false))))
+          (contains change (lambda [op]
+            (match op
+              ((If _ (Empty) (Link (StructNewDefault 5) (Link (Return) (Empty))) (None)) true)
+              (_ false))))))
       (_ false))))
 
 (fn/private branch-payload-casts [(total i32/T) (op wasm/Instruction)] i32/T

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use WasmGC default initialization for the first empty enum case when its representation is a single zero tag.
-Preserve fresh allocation, nominal identity, casts and the behavior of every other case.
+Follow a captured callback through helpers that pass every data argument once in a different order.
+Check the actual arguments at invocation and keep setup work and explicit permission checks visible.
 
 ## Bootstrap details
 
-[Installed help](docs/spec/launcher.md) reads the standard library and built-in examples in dX for searches and structured listings.
-The [documentation reader](docs/spec/documentation.md) skips private bodies and the host fallback finishes writing diagnostics before exit.
+The [emitter](compiler/emit.dx) uses WasmGC default initialization for a [fresh empty first case](bench/enums.md) with a single zero tag.
+A failed `try/option` can reuse a compatible input or construct a fresh `None` at the result type.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
