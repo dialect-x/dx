@@ -113,6 +113,21 @@
           (text/= (text/join fields "") source)))
       (_ false))))
 
+(test "literal prefixes and suffixes compare exact UTF-16 units at both boundaries"
+  (let/* [
+    (source (ref/cast text/T (units/literal 55296 0 56320)))
+    (first (ref/cast text/T (units/literal 55296 0)))
+    (last (ref/cast text/T (units/literal 0 56320)))]
+    (and
+      (text/starts-with source "")
+      (text/ends-with source "")
+      (text/starts-with source first)
+      (text/ends-with source last)
+      (! (text/starts-with source last))
+      (! (text/ends-with source first))
+      (! (text/starts-with first source))
+      (! (text/ends-with last source)))))
+
 (test "literal searches return the first UTF-16 offset for single units and overlapping prefixes"
   (let/* [
     (high (ref/cast text/T (units/literal 55357)))
@@ -145,6 +160,79 @@
       (match (text/index-of input raw) ((Some 2) true) (_ false))
       (match (text/split "aaaaaa!" needle)
         ((:array a b c) (and (text/= a "") (text/= b "") (text/= c "!")))
+        (_ false)))))
+
+(test "literal search keeps exact UTF-16 matches at every window alignment"
+  (let/* [
+    (needle (ref/cast text/T (units/literal 55296 0 64 56320 65535)))
+    (prefix (ref/cast text/T (units/literal 65535 55296 65535 65535 65535)))
+    (right (text/join (array/literal _ "!" needle) ""))]
+    ; The padding can miss every mask bit, collide with the zero unit or repeat the final unit.
+    (array/all (array/literal _ 33 128 65535) (lambda [unit]
+      (iter/all (iter/range 0 16) (lambda [gap]
+        (let/* [
+          (padding (ref/cast text/T (units/repeat unit gap)))
+          (left (text/join (array/literal _ prefix padding) ""))
+          (source (text/join (array/literal _ left needle right) ""))]
+          (and
+            (match (text/index-of source needle) ((Some at) (= at (+ 5 gap))) (_ false))
+            (text/contains source needle)
+            (match (text/split-once source needle)
+              ((Some {first a second b}) (and (text/= a left) (text/= b right)))
+              (_ false))))))))))
+
+(test "literal search finds a 65-unit needle just beyond a false ending"
+  (let/* [
+    (middle (ref/cast text/T (units/repeat 97 63)))
+    (needle (text/format "x" middle "!"))
+    (source (text/format "ax" (text/slice-code-units middle 0 62) "!" needle))]
+    (match (text/index-of source needle) ((Some 65) true) (_ false))))
+
+(test "literal search advances to a matching start after frequent false endings"
+  (and
+    (! (text/contains "xyxyzxxyzxyx" "zxyy"))
+    (match (text/index-of "xyxyzxxyzxyy" "zxyy") ((Some 8) true) (_ false))
+    (match (text/index-of "xxyyzxyy" "zxyy") ((Some 4) true) (_ false))))
+
+(test "literal search keeps a later match after long overlapping false starts"
+  (let/* [
+    (run (ref/cast text/T (units/repeat 97 16384)))
+    (side (text/slice-code-units run 0 1024))
+    (needle (text/format side "b" side))
+    (source (text/format run "b" side "!"))]
+    (and
+      (match (text/index-of "aaaabaa!" "aaabaa") ((Some 1) true) (_ false))
+      (match (text/index-of "xaaaabaaa!" "aaabaaa") ((Some 2) true) (_ false))
+      (! (text/contains run needle))
+      (match (text/index-of source needle) ((Some 15360) true) (_ false))
+      (match (text/split-once source needle)
+        ((Some {first left second right}) (and (= (text/code-unit-length left) 15360) (text/= right "!")))
+        (_ false)))))
+
+(test "literal search requires both marker units after a long repeated prefix"
+  (let/* [
+    (run (ref/cast text/T (units/repeat 97 4096)))
+    (left (text/slice-code-units run 0 3072))
+    (right (text/slice-code-units run 0 1023))
+    (needle (text/format left "bb" right))]
+    (and
+      (! (text/contains (text/format run "b" run) needle))
+      (match (text/index-of (text/format run "bb" run) needle) ((Some 1024) true) (_ false)))))
+
+(test "literal search separates a late periodic match from misses with the same ending"
+  (let/* [
+    (periods (text/join (array/repeat "ab" 6144) ""))
+    (prefix (text/slice-code-units periods 0 4096))
+    (needle (text/format prefix "caab"))
+    (source (text/format periods "caab!"))
+    (near (text/format periods "cbab!"))]
+    (and
+      (! (text/contains periods needle))
+      (match (text/index-of near needle) ((None) true) (_ false))
+      (match (text/index-of source needle) ((Some 8192) true) (_ false))
+      (match (text/split-once source needle)
+        ((Some {first left second right})
+          (and (text/= left (text/slice-code-units periods 0 8192)) (text/= right "!")))
         (_ false)))))
 
 (test "literal searches reject missing and incomplete candidates"

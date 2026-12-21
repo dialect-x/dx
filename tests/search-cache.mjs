@@ -117,7 +117,7 @@ async function checkModules(warm) {
 function edit(file, before, after, check) {
   const path = join(work, file)
   const original = readFileSync(path, 'utf8')
-  assert.ok(original.includes(before))
+  assert.ok(before && original.includes(before), `Missing edit in ${file}: ${before}`)
   writeFileSync(path, original.replace(before, after))
   check()
   writeFileSync(path, original)
@@ -137,7 +137,9 @@ try {
   edit('tools/repository.dx', '"_build"', '"_other"', () => {
     assert.equal(run(), 'tree/_build:1:needle\n' + expected)
   })
-  edit('std/text.dx', '(matches-units source 0 prefix 0)', 'false', () => {
+  // Locate the public predicate independently of its private search helpers.
+  const prefix = execFileSync(dx, ['select', '--forms', '(form fn starts-with)', 'std/text.dx'], options).trimEnd()
+  edit('std/text.dx', prefix, '(fn starts-with [(s text/T) (p text/T)] bool/T false)', () => {
     assert.equal(run(), 'tree/.hidden:1:needle\n' + expected)
   })
   const bin = join(work, 'bin')

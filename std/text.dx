@@ -245,22 +245,23 @@
 (fn words [(source text/T)] (iter/T Word)
   (iter/of-cursor (new WordCursor source 0 0)))
 
-(fn/private matches-units [(source text/T) (start i32/T) (needle text/T) (i i32/T)] bool/T
-  (or (= i (text/code-unit-length needle))
-    (and (= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i))
-      (matches-units source start needle (+ i 1)))))
+; Returns the offset in the needle of the first mismatch or minus one for a full match.
+(fn/private mismatch [(source text/T) (start i32/T) (needle text/T) (i i32/T)] i32/T
+  (if (= i (text/code-unit-length needle)) -1
+    (if (!= (text/code-unit-at source (+ start i)) (text/code-unit-at needle i)) i
+      (mismatch source start needle (+ i 1)))))
 
 ; Checks a literal prefix.
 ; Compares code units at the beginning of the source.
 (fn starts-with [(source text/T) (prefix text/T)] bool/T
   (if (< (text/code-unit-length source) (text/code-unit-length prefix)) false
-    (matches-units source 0 prefix 0)))
+    (< (mismatch source 0 prefix 0) 0)))
 
 ; Checks a literal suffix.
 ; Compares code units at the end of the source.
 (fn ends-with [(source text/T) (suffix text/T)] bool/T
   (let start (- (text/code-unit-length source) (text/code-unit-length suffix))
-    (if (< start 0) false (matches-units source start suffix 0))))
+    (if (< start 0) false (< (mismatch source start suffix 0) 0))))
 
 ; The table records the longest proper prefix which also ends at each position.
 (fn/private build-prefixes [(needle text/T) (table (array/T i32/T)) (i i32/T) (matched i32/T)] unit/T
@@ -285,8 +286,52 @@
     (if (= (text/code-unit-at source at) unit) at
       (find-unit source unit (+ at 1)))))
 
-; Checks the first possible ending before building a prefix table.
-; After a mismatch the next start can overlap the failed candidate.
+; Marks up to 63 units immediately before the final unit.
+; The shift count uses the low six bits of each unit, so collisions can only shorten a skip.
+(fn/private skip-bits [(needle text/T) (stride i32/T) (bits i64/T)] i64/T
+  (if (= stride 1) bits
+    (let unit (text/code-unit-at needle (- (text/code-unit-length needle) stride))
+      (skip-bits needle (- stride 1) (i64/| bits (i64/<< (i64/from-i32 1) (i64/from-i32 unit)))))))
+
+; A shift smaller than the stride must put this window's last unit in the marked part of the needle.
+; Full comparisons in this loop stay disjoint until the final possible start or a switch to prefix search.
+(fn/private find-window [(source text/T) (needle text/T) (head i32/T) (tail i32/T)
+  (stride i32/T) (bits i64/T) (at i32/T) (checked-end i32/T) (prior i32/T)] i32/T
+  (let n (text/code-unit-length needle)
+    ; The unsigned bound also handles a miss from find-unit.
+    (if (i32/greater-unsigned at (- (text/code-unit-length source) n)) -1
+      (let/* [
+        (last (text/code-unit-at source (+ at (- n 1))))
+        (bit (i64/<< (i64/from-i32 1) (i64/from-i32 last)))
+        (next (+ at (if (i64/= (i64/& bits bit) (i64/from-i32 0)) stride 1)))]
+        (if (!= last tail) (find-window source needle head tail stride bits next checked-end prior)
+          (match (text/code-unit-at source at)
+            ; With two possible endings in one needle length, look for a possible start instead.
+            ((:as _ first) :when (!= first head)
+              (let start (if (<= (- at prior) n) (find-unit source head next) next)
+                (find-window source needle head tail stride bits start checked-end at)))
+            (_ :when (!= (text/code-unit-at source (+ at 1)) (text/code-unit-at needle 1))
+              (find-window source needle head tail stride bits next checked-end at))
+            (_ :when (and (< at checked-end) (< (+ at n) (text/code-unit-length source)))
+              (let table (array/new-default i32/T n)
+                (do (build-prefixes needle table 1 0) (find-prefix source needle table at 0))))
+            (_ :when (< (mismatch source at needle 2) 0) at)
+            (_ (find-window source needle head tail stride bits next (+ at n) at))))))))
+
+; Finds the next occurrence of the needle unit that failed the first comparison.
+; Every later match must line up that unit at the same offset within the needle.
+(fn/private search-after [(source text/T) (needle text/T) (at i32/T) (failed i32/T)] i32/T
+  (let/* [
+    (n (text/code-unit-length needle))
+    (head (text/code-unit-at needle 0))
+    (tail (text/code-unit-at needle (- n 1)))
+    (stride (if (< n 64) n 64))
+    (bits (skip-bits needle stride (i64/from-i32 0)))
+    (start (- (find-unit source (text/code-unit-at needle failed) (+ at (+ failed 1))) failed))]
+    ; Avoid another long comparison inside the prefix that already matched.
+    (find-window source needle head tail stride bits start (+ at failed) at)))
+
+; Checks the first possible ending before setting up a longer search.
 (fn/private locate [(source text/T) (needle text/T)] i32/T
   (let n (text/code-unit-length needle)
     (if (= n 1) (find-unit source (text/code-unit-at needle 0) 0)
@@ -295,10 +340,10 @@
           (last (- n 1))
           (at (- (find-unit source (text/code-unit-at needle last) last) last))]
           (if (< at 0) -1
-            (if (matches-units source at needle 0) at
-              (if (= (+ at n) (text/code-unit-length source)) -1
-                (let table (array/new-default i32/T n)
-                  (do (build-prefixes needle table 1 0) (find-prefix source needle table (+ at 1) 0)))))))))))
+            (let failed (mismatch source at needle 0)
+              (if (< failed 0) at
+                (if (= (+ at n) (text/code-unit-length source)) -1
+                  (search-after source needle at failed))))))))))
 
 ; Locates the first occurrence of a substring.
 ; An empty needle matches at zero.

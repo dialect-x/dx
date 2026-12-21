@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Speed up literal searches in structural queries over large source trees.
-Measure common identifiers, absent names and overlapping matches while preserving UTF-16 offsets and linear worst-case time.
+Verify that the emitted search loop advances without skipping a possible match.
+Check the window bounds, mask construction and replay witnesses on modified builds.
 
 ## Bootstrap details
 
-The [Linux launcher](docs/spec/launcher.md) reuses entry path keys for checkout checks and compiler lookups.
-It verifies the complete input list and any cached command before accepting the result.
+[Literal search](docs/spec/selector.md) uses the first mismatch and a mask of recent needle units to skip impossible matches.
+Overlapping comparisons fall back to linear prefix search.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -133,7 +133,8 @@ Each takes the source followed by the search text.
 An empty search matches at zero.
 Comparisons are exact and case-sensitive.
 Substring search takes linear time in the combined input length.
-For `index-of`, `contains` and `split-once`, a longer needle needs a prefix table only if the first candidate fails and later starts remain.
+For `index-of`, `contains` and `split-once`, longer needles can skip groups of impossible starts and need a prefix table only for overlapping candidates.
+For example, `(text/index-of "🙂caaaa!" "aaa")` returns `(Some 3)` because the emoji takes two UTF-16 units and the first match starts just after the `c`.
 
 Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
 The form evaluates each argument once, left to right, and renders it before evaluating the next one.
