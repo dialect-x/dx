@@ -3,6 +3,7 @@
 (import std/iter)
 (import std/path)
 (import std/option)
+(import std/order)
 (import std/result)
 (import std/text)
 (import std/utf8)
@@ -110,36 +111,57 @@
 ; @returns `true` for each visited directory whose children should be read.
 (type/alias Descend (-> Visit bool/T))
 
-(fn/private children [(parent text/T) (read Reader)] (iter/T Step)
-  (match (read parent)
-    ((Err cause)
-      (iter/of-array (array/literal Step (variant result/T Err (new WalkError parent cause)))))
-    ((Ok entries)
-      (let sorted (array/sorted-by entries (lambda [entry] (get entry name)))
-        (iter/map (iter/of-array sorted)
-          (lambda [entry]
-            (let/* [
-              (name (get entry name))
-              (child (if (text/= parent ".") name (path/join parent name)))]
-              (variant result/T Ok (new Visit child name (get entry kind))))))))))
+; Keep the remaining siblings in one frame per active directory.
+(struct/private Frame [(parent text/T) (entries (array/T Entry)) (mut at i32/T) (outer (Nullable Frame))])
+(struct/private Walker [(read Reader) (descend (option/T Descend))
+  (mut stack (Nullable Frame)) (mut pending (Nullable Visit))])
 
-; Skip the synthetic root.
-; Its first expansion happens on demand, and every directory after that is yielded before the decision to read its children.
+(fn/private sibling [(walker Walker)] (option/T Step)
+  (match (get walker stack)
+    (null (variant _ None))
+    ((non-null frame)
+      (let/* [
+        (items (get frame entries))
+        (at (get frame at))
+        (next (+ at 1))
+        (parent (get frame parent))
+        ({:name :kind} (array/get items at))
+        (child (if (text/= parent ".") name (path/join parent name)))
+        (visit (new Visit child name kind))]
+        (do
+          ; Release the parent before descending into its last child.
+          (if (= next (array/length items)) (set walker stack (get frame outer))
+            (set frame at next))
+          (match kind ((Directory) (set walker pending (ref/nullable visit))) (_ ()))
+          (variant _ Some (variant _ Ok visit)))))))
+
+; Wait until the next pull to decide whether to descend into the last directory.
+(fn/private pull [(walker Walker)] (option/T Step)
+  (match (get walker pending)
+    (null (sibling walker))
+    ((non-null visit)
+      (let/* [
+        (_ (set walker pending (ref/null Visit)))
+        (parent (get visit path))]
+        (if (or (text/= (get visit name) "")
+          (match (get walker descend) ((None) true) ((Some keep) (apply keep visit))))
+          (match (apply (get walker read) parent)
+            ((Err cause) (variant _ Some (variant _ Err (new WalkError parent cause))))
+            ((Ok (:array)) (sibling walker))
+            ((Ok entries)
+              (let sorted (array/sorted-with entries (lambda [a b] (order/compare (get a name) (get b name))))
+                (do
+                  (set walker stack (ref/nullable (new Frame parent sorted 0 (get walker stack))))
+                  (sibling walker)))))
+          (sibling walker))))))
+
+(impl iter/Cursor Walker (type Item Step) (next pull))
 
 ; Traverses a tree with a custom reader.
 ; Yields descendants lazily in depth-first order with siblings sorted by name.
 (fn walk [(root text/T) (read Reader) (descend (option/T Descend) :optional)] (iter/T Step)
-  (let start (variant Step Ok (new Visit root "" (variant Kind Directory)))
-    (iter/skip
-      (iter/of-tree start (lambda [step]
-        (match step
-          ((Ok visit) :when (match (get visit kind) ((Directory) true) (_ false))
-            (if (or (text/= (get visit name) "")
-              (match descend ((None) true) ((Some keep) (apply keep visit))))
-              (children (get visit path) read)
-              (iter/of-array (array/literal Step))))
-          (_ (iter/of-array (array/literal Step))))))
-      1)))
+  (let start (new Visit root "" (variant Kind Directory))
+    (iter/of-cursor (new Walker read descend (ref/null Frame) (ref/nullable start)))))
 
 ; Distinguishes a failed directory listing from a failed file reader.
 (enum (ReadError E) (Listing Error) (Reading E))

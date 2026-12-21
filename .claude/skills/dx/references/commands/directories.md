@@ -28,7 +28,9 @@ Consume the page’s complete `entries` before matching `next`.
 `(More cookie)` requests another read at the supplied opaque i64 cookie.
 `(Grow needed)` retries at the original cookie with a larger buffer.
 A full page can split any part of a [WASI Preview 1 directory record](https://github.com/WebAssembly/wasi-libc/blob/main/libc-bottom-half/headers/public/wasi/wasip1.h).
-The adapter starts with 4096 bytes and limits a single record including its header to 1 MiB.
+The first read uses the 65,520 bytes available after the header in the initial memory page.
+This reduces retries on hosts that scan earlier names again to resume a listing.
+The adapter limits a single record including its header to 1 MiB.
 
 Match `(Io errno)` for host failures, `(Malformed offset)` for invalid records, `(InvalidUtf8 offset)` for invalid names and `TooLarge` for excessive record lengths.
 Offsets count bytes from the beginning of the failing page.

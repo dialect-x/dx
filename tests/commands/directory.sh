@@ -10,8 +10,10 @@ touch 'grant dir/λ🙂' 'grant dir/.hidden' 'outside/secret'
 ln -s empty 'grant dir/link'
 ln -s ../outside 'grant dir/escape'
 printf '%s\n' .hidden empty/ escape@ link@ many/ λ🙂 > expected
-touch "grant dir/many/"{001..420}"-λ🙂"
-printf '%s\n' {001..420}"-λ🙂" > many
+# Keep the complete records larger than one 65,520-byte directory page.
+printf -v suffix '%0128d' 0
+touch "grant dir/many/"{001..420}"-$suffix-λ🙂"
+printf '%s\n' {001..420}"-$suffix-λ🙂" > many
 
 source_file="$repo/app/list-directory.dx"
 "$repo/dx" build "$source_file" -o list.wasm

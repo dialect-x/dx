@@ -71,6 +71,7 @@ export function checkDirectory(compile) {
     ((Err (InvalidUtf8 _)) -100)
     ((Err (Malformed _)) -101)
     ((Err (TooLarge)) -102)))`))
+  const pageSize = 65536 - 16
   let api, closed, pending, openError, closeError, granted
   const wasi = {
     path_open(dir, lookup, ptr, len, flags, rights, inherited, fdflags, out) {
@@ -81,7 +82,7 @@ export function checkDirectory(compile) {
       return 0
     },
     fd_readdir(fd, ptr, capacity, cookie, out) {
-      const [expected, data, size = 4096] = pending.shift()
+      const [expected, data, size = pageSize] = pending.shift()
       assert.deepEqual([fd, cookie, capacity], [5, expected, size])
       if (typeof data === 'number') return data
       if (data) new Uint8Array(api.memory.buffer, ptr, capacity).set(data)
@@ -115,10 +116,17 @@ export function checkDirectory(compile) {
   const last = record(2n, '🙂')
   // Cut the last entry at every boundary, including inside its UTF-8 name.
   for (let cut = 0; cut < last.length; cut++) {
-    const first = record(cookie, 'a'.repeat(4096 - 24 - cut))
+    const first = record(cookie, 'a'.repeat(pageSize - 24 - cut))
     const page = Buffer.concat([first, last.subarray(0, cut)])
     check(2, [[0n, page], [BigInt.asIntN(64, cookie), last]])
   }
+  const full = record(4n, 'x'.repeat(pageSize - 24))
+  check(-100, [[0n, full], [4n, record(5n, [0xf0, 0x9f])]], 0, 9)
+  check(-101, [[0n, full], [4n, last.subarray(0, 23)]])
+  assert.equal(api.memory.buffer.byteLength, 65536)
+  // A partial record can fill the next page too, so retry it from the same cookie after growing.
   const long = record(7n, 'a'.repeat(70000))
-  check(1, [[0n, long.subarray(0, 4096)], [0n, long, long.length], [7n, eof, long.length]])
+  check(1, [[0n, long.subarray(0, pageSize)], [0n, long, long.length], [7n, eof, long.length]])
+  const start = Buffer.concat([record(3n, 'first'), long]).subarray(0, pageSize)
+  check(2, [[0n, start], [3n, long.subarray(0, pageSize)], [3n, long, long.length], [7n, eof, long.length]])
 }

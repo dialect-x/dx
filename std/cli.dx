@@ -382,7 +382,9 @@
 (fn read-directory-at [(directory i32/T) (path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (scoped-file (open-file path 2 16384 :lookup 0 :directory directory)
     (lambda [(file File)] (result/T (array/T directory/Entry) directory/Error)
-      (read-pages (get file fd) 4096 (i64/from-i32 0) (vector/create)))
+      ; A resumed read can require the host to enumerate earlier names again.
+      ; Use the full initial memory page after the 16-byte header.
+      (read-pages (get file fd) 65520 (i64/from-i32 0) (vector/create)))
     (variant/fn directory/Error Io)))
 
 ; Supplies a destination for writing byte chunks to a scoped file or standard output.

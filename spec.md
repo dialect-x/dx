@@ -35,8 +35,8 @@ Compare matching order, diagnostics and memory use on cached and uncached inputs
 
 ## Bootstrap details
 
-A [selector session](.claude/skills/dx/references/commands/selectors.md#selector-sessions) can run repeated queries and edit previews in dX under one directory grant.
-It checks exact bytes before reusing a source revision and holds back each reply until every path succeeds.
+The [directory walker](.claude/skills/dx/references/commands/directories.md#walking-a-directory) releases a sibling list before descending into its last child.
+The [WASI reader](std/cli.dx) uses the rest of its initial scratch page to reduce repeated directory reads.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

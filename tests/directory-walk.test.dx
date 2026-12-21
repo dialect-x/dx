@@ -83,6 +83,27 @@
     (and (equal/same (array/of-iter (iter/map items name)) (array/literal _ "a" "z"))
       (text/= (get (array/get entries 0) name) "z"))))
 
+(fn/private nested [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
+  (match path
+    ("." (variant _ Ok (array/literal dir/Entry
+      (new dir/Entry "z" (variant _ File))
+      (new dir/Entry "a" (variant _ Directory)))))
+    ("a" (variant _ Ok (array/literal dir/Entry
+      (new dir/Entry "last" (variant _ Directory))
+      (new dir/Entry "empty" (variant _ Directory))
+      (new dir/Entry "broken" (variant _ Directory)))))
+    ("a/broken" (variant _ Err (variant _ Io 7)))
+    ("a/empty" (variant _ Ok (array/literal dir/Entry)))
+    ("a/last" (variant _ Ok (array/literal dir/Entry (new dir/Entry "leaf" (variant _ File)))))
+    (_ (trap))))
+
+(test "a nested error and an empty directory leave both sets of siblings available"
+  (let items (dir/walk "." nested)
+    (and
+      (equal/same (array/of-iter (iter/map items name))
+        (array/literal _ "a" "a/broken" "!a/broken" "a/empty" "a/last" "a/last/leaf" "z"))
+      (option/is-none (iter/next items)))))
+
 (fn/private deep [(path text/T)] (result/T (array/T dir/Entry) dir/Error)
   (if (>= (text/code-unit-length path) 1024)
     (variant result/T Ok (array/literal dir/Entry))
