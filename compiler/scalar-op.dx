@@ -1,5 +1,13 @@
 (import std/option)
 
+; Tests whether the emitter can discard a primitive after evaluating its operands.
+(fn discardable [(name text/T)] bool/T
+  (match name
+    ((:or "array/literal" "packed-array/literal" "array/length" "packed-array/length" "text/code-unit-length") true)
+    (_ (match (opcode name)
+      ((Some code) (! (can-trap code)))
+      (_ false)))))
+
 ; Returns the single-byte Wasm opcode of a checked scalar or reference primitive.
 (fn opcode [(name text/T)] (option/T i32/T)
   (match name

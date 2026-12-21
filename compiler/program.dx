@@ -1,4 +1,5 @@
 (import declaration)
+(import demand)
 (import body)
 (import effect)
 (import function)
@@ -10,6 +11,7 @@
 (import std/reader)
 (import record)
 (import reference)
+(import scalar-op)
 (import signature)
 (import source)
 (import symbol)
@@ -17,6 +19,7 @@
 (import trait)
 (import variant)
 (import std/array)
+(import std/bool)
 (import std/list)
 (import std/map)
 (import std/option)
@@ -139,9 +142,33 @@
         (_ (variant _ Ok false))))
     (_ (variant _ Ok false))))
 
+(struct/private Scope [(expr body/Expr) (command bool/T) (live demand/T)])
+
 ; Retains checked dependencies for effects, emission and optional editor specialization roots.
 (struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
-  (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T))])
+  (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T)) (mut scopes (array/T (Nullable Scope)))])
+
+; Reuses local reads only for the same immutable checked expression and folding mode.
+; Offsets select a bounded slot and collisions require another analysis.
+; Only an independently prepared build may retain new expressions.
+(fn local-demand [(cache Dependencies) (expr body/Expr) (command bool/T)] demand/T
+  (let/* [
+    (slots (get cache scopes))
+    (capacity 16384)
+    (key (i32/& (get (get expr form) start) (- capacity 1)))
+    (prior (if (= (array/length slots) 0) (ref/null Scope) (array/get slots key)))]
+    (match prior
+      ((non-null {expr known command mode live saved})
+        :when (and (ref/same known expr) (bool/= mode command)) saved)
+      (_
+        (let live (demand/analyze expr scalar-op/discardable command)
+          (do
+            (if (get cache writable)
+              (do
+                (if (= (array/length slots) 0)
+                  (set cache scopes (array/new-default (Nullable Scope) capacity)) ())
+                (array/set (get cache scopes) key (ref/nullable (new Scope expr command live)))) ())
+            live))))))
 
 (fn/private roots [(cache (option/T Dependencies))] (option/T instance/Cache)
   (match cache ((Some stored) (get stored roots)) (_ (variant _ None))))
@@ -157,8 +184,8 @@
     (match baseline
       ; A failed emission must leave the original body table unchanged.
       ((Some prior) (new Dependencies (if extend (map/clone (get prior items)) (get prior items))
-        extend reuse baseline-index))
-      ((None) (new Dependencies (map/create) true reuse (variant _ None))))))
+        extend reuse baseline-index (if extend (array/literal _) (get prior scopes))))
+      ((None) (new Dependencies (map/create) true reuse (variant _ None) (array/literal _))))))
 
 ; Checks a reachable definition or reuses its validated standard body.
 ; @param cache Requires unchanged standard sources and imports across revisions.

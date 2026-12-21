@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse local read analysis for unchanged checked dependencies when rebuilding a test after an edit.
-Compare emitted modules and diagnostics across successful edits, repairs, source collisions and changes of folding mode.
+Report the workers blocking a change feed publication without exposing event labels or delivery identifiers.
+Use the existing subscription handles and preserve all queues on a rejected publication.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helper-positions.md#rows-on-returned-helpers) follows returned parameters through immutable copies and setup in `let` and `do`.
-It still checks setup effects and keeps a fallback in the proof if an early return can select another helper.
+The [emitter](docs/spec/revisions.md) can reuse local read analysis of an unchanged dependency in a saved build.
+A hit requires the identical checked expression and the same folding mode.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

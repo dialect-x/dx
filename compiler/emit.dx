@@ -513,15 +513,6 @@
                 (try/result (logical (nested state) args (+ i 1) both tail)))
               (variant _ Ok (vector/push out 11)))))))))
 
-; Discard only the operation itself.
-; Its operands still run left to right and can trap or exit.
-(fn/private total [(name text/T)] bool/T
-  (match name
-    ((:or "array/literal" "packed-array/literal" "array/length" "packed-array/length" "text/code-unit-length") true)
-    (_ (match (scalar-op/opcode name)
-      ((Some code) (! (scalar-op/can-trap code)))
-      (_ false)))))
-
 ; Share a call budget across the whole proof so a branching call graph cannot expand exponentially.
 (fn/private discard-call [(state State) (target body/Expr)] bool/T
   (let plan (get state plan)
@@ -530,7 +521,7 @@
         (match (checked plan item)
           ((Ok {body (Some value)})
             (let budget (array/literal i32/T 16)
-              (demand/harmless-body value total (lambda [callee]
+              (demand/harmless-body value scalar-op/discardable (lambda [callee]
                 (match (get callee op)
                   ((Function next _) :when (> (array/get budget 0) 0)
                     (do (array/set budget 0 (- (array/get budget 0) 1))
@@ -538,7 +529,7 @@
                   (_ (variant _ None)))))))
           (_ false)))
       ((Local _) (match (get state live)
-        ((Some live) (demand/unused-lambda-call live target total))
+        ((Some live) (demand/unused-lambda-call live target scalar-op/discardable))
         (_ false)))
       (_ false))))
 
@@ -559,7 +550,17 @@
 (fn/private live-scope [(state State) (expr body/Expr)] State
   (match (get state live)
     ((Some _) state)
-    (_ (with state {live (variant _ Some (demand/analyze expr total :command (get (get state plan) command)))}))))
+    (_
+      (let/* [
+        (plan (get state plan))
+        (command (get plan command))
+        ; Each planned revision rechecks the entry, so retain reads only for its dependencies.
+        (live (match (get plan dependencies)
+          ((Some cache)
+            :when (! (text/= (get (get (get state origin) target) owner) (symbol/entry (get plan symbols))))
+            (program/local-demand cache expr command))
+          (_ (demand/analyze expr scalar-op/discardable command))))]
+        (with state {live (variant _ Some live)})))))
 
 (fn/private locals [(state State) (expr body/Expr) (tail bool/T) (results Results)]
   (result/T bool/T signature/Error)
@@ -590,7 +591,7 @@
               (list/prepend (variant _ Arm state expr) (list/empty))))
               (return (variant _ Ok true))
               (return (local-steps state results next))))
-          ({op (Primitive name args)} :when (or (total name) (and (get (get state plan) command) (text/= name "select")))
+          ({op (Primitive name args)} :when (or (scalar-op/discardable name) (and (get (get state plan) command) (text/= name "select")))
             (return (local-steps state results (variant _ Operands args 0 -1 next))))
           ({op (Get value _ _)}
             (return (local-steps state results (variant _ Evaluate value false rest))))
@@ -609,7 +610,7 @@
       ; A body with its own return needs a separate function and its original environment.
       ((Call (:as {op (Lambda _ _)} callee) (:array arg))
         :when (or (<= (array/length (get results slots)) 1) (match rest ((Done) false) (_ true)))
-        (let reduced (demand/simplify expr total)
+        (let reduced (demand/simplify expr scalar-op/discardable)
           (if (ref/same reduced expr)
             (let/* [
               (base (try/result (callback-index state (get callee type))))
@@ -2957,7 +2958,7 @@
         ; Compute the lifted signature and every call from the same ordered set of live captures.
         (inputs (get item captures))
         (captures (if (and (get plan command) (> (array/length inputs) 0))
-          (let live (demand/analyze body total true)
+          (let live (demand/analyze body scalar-op/discardable true)
             (array/filter inputs (lambda [value]
               (match (get value op) ((Local token) (demand/reads live token)) (_ (trap))))))
           inputs))
@@ -3313,7 +3314,7 @@
                 (list/prepend (variant _ End false) rest)))))
         ((If {op (Bool flag)} yes no)
           (branch-steps out tail results discard (list/prepend (variant _ Arm state (if flag yes no)) rest)))
-        ((If test yes no) :when (and discard (demand/harmless yes total) (demand/harmless no total))
+        ((If test yes no) :when (and discard (demand/harmless yes scalar-op/discardable) (demand/harmless no scalar-op/discardable))
           (branch-steps out tail results discard (list/prepend (variant _ Arm state test) rest)))
         ((If test yes no)
           (let input (condition-input test)
@@ -3463,7 +3464,7 @@
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (expr (match (get input op)
-      ((Call _ _) (demand/simplify (direct-call state input) total))
+      ((Call _ _) (demand/simplify (direct-call state input) scalar-op/discardable))
       (_ input)))
     (out (get state out))]
     (let (emitted (result/T unit/T signature/Error)) (match (fold/control expr (get (get state plan) command))

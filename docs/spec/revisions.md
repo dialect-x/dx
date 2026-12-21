@@ -53,6 +53,8 @@ Its [entry check](../../compiler/position.dx) separately records whether a local
 
 [Resident builds](../../tests/build-session.mjs) can reuse checked functions after an inspection or a successful build.
 When an edit leaves a dependency unchanged, the compiler can reuse its checked bodies while rebuilding the output.
+The [emitter](../../compiler/emit.dx) can reuse an analysis of local reads only for the same checked expression and the same constant folding rules.
+The [revision tests](../../compiler/revision.test.dx) check that replacing an expression at the same source position or switching modes recomputes the reads without changing the saved results.
 The [effect verifier](../../verify/effects.md#parallel-workers-and-compiler-sessions) keeps related inspections and executable checks together before applying each source bound.
 
 The [in-memory compiler](../../compiler/adapter.dx) reuses checked functions when rebuilding related module snapshots.

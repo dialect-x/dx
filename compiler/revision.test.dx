@@ -1,5 +1,6 @@
 (import body)
 (import build)
+(import demand)
 (import effect)
 (import instance)
 (import pipeline)
@@ -8,6 +9,7 @@
 (import revision)
 (import signature)
 (import source)
+(import suite)
 (import symbol)
 (import trait)
 (import std/array)
@@ -111,6 +113,43 @@
       (equal/same expected (build "(array/T (array/T b/Cell))" (text/format "; shifted\n" cell)))
       (! (result/is-ok (build "(array/T (array/T c/Cell))" cell)))
       (equal/same expected (build "Buckets" cell)))))
+
+(test "saved suites reuse reads only for the same checked expression and folding mode"
+  (let/* [
+    (history (pipeline/history))
+    (prepare (lambda [(value text/T)]
+      (let input (source/load "suite.dx" (lambda [path]
+        (match path
+          ("suite.dx" (variant _ Ok (text/format "(import dep) (test \"value\" (= (dep/choose) " value "))")))
+          ("dep.dx" (variant _ Ok "(fn choose [] i32/T (let other 41 (select 42 other true)))"))
+          (_ (variant _ Err path)))))
+        (match input
+          ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok prepared) prepared) (_ (trap))))
+          (_ (trap))))))
+    (verify (lambda [(cache program/Dependencies) (expr body/Expr)]
+      (match (get expr op)
+        ((Let (:array {token other}) _)
+          (let/* [
+            (first (program/local-demand cache expr false))
+            (changed (with expr {op (variant _ Int 42)}))
+            (separate (program/dependency-cache (variant _ Some cache) :extend true))]
+            (and
+              (ref/same first (program/local-demand cache expr false))
+              (demand/reads first other)
+              (! (demand/reads (program/local-demand cache expr true) other))
+              (! (demand/reads (program/local-demand cache changed false) other))
+              (! (demand/reads (program/local-demand separate changed false) other))
+              (ref/same first (program/local-demand cache expr false)))))
+        (_ false))))]
+    (and
+      (result/is-ok (suite/prepared (prepare "42") (variant _ None)))
+      (result/is-ok (pipeline/with-build (prepare "41") true (lambda [_ _ checked _ dependencies]
+        (match dependencies
+          ((Some cache)
+            (match (get checked functions)
+              ((:array {body (Some expr)}) :when (verify cache expr) (variant _ Ok (byte-array/literal)))
+              (_ (variant _ Err "expected previously emitted reads"))))
+          (_ (variant _ Err "expected saved dependencies")))))))))
 
 (test "module edits retain the call target metadata of an unchanged dependency"
   (let/* [
