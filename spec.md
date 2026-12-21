@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid walking the same helper body once per callback when a function relays many arguments.
-Compare wide and ordinary calls, including repeated and reordered arguments, and retain the same host permissions.
+Let command declarations put inclusive limits on typed duration arguments and defaults.
+Keep help, error reporting and validation consistent and apply the rule before starting the timed command.
 
 ## Bootstrap details
 
-The [test runner](docs/spec/tests.md) distributes adjacent tests across available workers in a large suite.
-It reports results in discovery order and preserves the original seed and test position on stack retries.
+A [callback relay](.claude/skills/dx-compiler/references/migration/forwarding.md) can share one analysis of parameter reads across its arguments.
+The checker resolves copies by binder identity and inspects nested captures only when needed.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

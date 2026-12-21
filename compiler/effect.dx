@@ -42,7 +42,7 @@
 (enum/private Passing (Same) (Data) (Indexed) (Full))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
-  (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
+  (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse)) (mut shared (Nullable (-> i32/T InputUse)))
   (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
   (mut stored demand/Returned) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards Forwarding)])
@@ -2700,7 +2700,7 @@
       ((:or (Unknown) (FromFactory _ _) (FromInput _)) (unknown search work "indirect call"))))))
 
 (struct/private Uses [(mut reads i32/T) (mut calls i32/T) (mut copies i32/T) (mut skipped i32/T)
-  (mut nested bool/T) (mut relays (list/T Relay))])
+  (mut relays (list/T Relay))])
 
 ; Discount copies here as well as in the total so an inner copy cannot mask an outer call.
 (fn/private closure-reads [(closure body/Expr) (ours (-> body/Expr bool/T))] i32/T
@@ -2763,54 +2763,87 @@
           (_ (variant _ None))))))
     (_ (variant _ None))))
 
-; Count each read, including copies and arguments outside a checked callback row.
-; Unproved stores and captures must keep the eager walk.
-(fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
+; Each binding has its own counts, while all inputs share the same alias and nesting information.
+(struct/private UseScope [(copies Copies) (mut nested bool/T)])
+
+(fn/private fresh-uses [] Uses
+  (new Uses 0 0 0 0 (list/empty)))
+
+; Follow each copy once and charge the use to the original parameter.
+(fn/private scan-inputs [(expr body/Expr) (resolve (-> reader/Form (Nullable Uses)))] UseScope
   (let/* [
-    (uses (new Uses 0 0 0 0 false (list/empty)))
     (copies ((map/create i32/T (list/T body/Binding))))
-    (ours (lambda [(value body/Expr)]
+    (scope (new UseScope copies false))
+    (lookup (lambda [(value body/Expr)]
       (match (get (original-input copies value) op)
-        ((Local name) (ref/same name token))
-        (_ false))))]
+        ((Local name) (apply resolve name))
+        (_ (ref/null Uses)))))]
     (do
       (demand/inspect expr (lambda [node]
         (match (get node op)
-          ((Lambda _ _) (set uses nested true))
-          ((Local _) :when (ours node) (set uses reads (+ 1 (get uses reads))))
+          ((Lambda _ _) (set scope nested true))
+          ((Local _)
+            (match (lookup node)
+              ((non-null uses) (set uses reads (+ 1 (get uses reads))))
+              (_ ())))
           ((Let entries _)
             (array/for-each entries (lambda [entry]
-              (if (ours (get entry value))
-                (do
-                  (remember-copy copies entry)
-                  (set uses copies (+ 1 (get uses copies))))
-                ()))))
+              (match (lookup (get entry value))
+                ((non-null uses)
+                  (do
+                    (remember-copy copies entry)
+                    (set uses copies (+ 1 (get uses copies)))))
+                (_ ())))))
           ((Call {op (Function item types)} args)
             (array/for-each args (lambda [arg]
               (match arg
-                ({contract null omitted false :slot :value} :when (ours value)
-                  (set uses relays (list/prepend (new Relay node item types slot) (get uses relays))))
+                ({contract null omitted false :slot :value}
+                  (match (lookup value)
+                    ((non-null uses) (set uses relays (list/prepend (new Relay node item types slot) (get uses relays))))
+                    (_ ())))
                 (_ ())))))
           ((Call target args)
             (do
-              (if (ours target) (set uses calls (+ 1 (get uses calls))) ())
+              (match (lookup target)
+                ((non-null uses) (set uses calls (+ 1 (get uses calls))))
+                (_ ()))
               (if (ref/is-null (get (get target type) permissions)) ()
                 (array/for-each args (lambda [arg]
-                  (if (and (ours (get arg value)) (demand/outside-row target (get arg slot)))
-                    (set uses skipped (+ 1 (get uses skipped))) ()))))))
+                  (match (lookup (get arg value))
+                    ((non-null uses) :when (demand/outside-row target (get arg slot))
+                      (set uses skipped (+ 1 (get uses skipped))))
+                    (_ ())))))))
           (_ ()))))
-      (match uses
-        ({reads 0} (variant _ Unread))
-        ; Copies and inputs outside a checked row cannot invoke the callback.
-        ; Keep captures separate because a returned closure can outlive this call.
-        ({nested false :reads :copies :skipped} :when (= reads (+ copies skipped)) (variant _ Unread))
-        ({nested false :reads :calls copies count} :when (= reads (+ calls count)) (variant _ DirectCalls))
-        ({nested false :reads :calls copies count relays (:as (Link _ _) edges)}
-          :when (= reads (+ calls (+ count (list/length edges))))
-          (variant _ Forwarded edges (> calls 0)))
-        ({:reads copies count} :when (> reads count)
-          (nested-use (body/result-tail expr) (- reads count) ours))
-        (_ (variant _ OtherUse))))))
+      scope)))
+
+; Unproved stores and captures must keep the eager walk.
+(fn/private classify-reads [(expr body/Expr) (scope UseScope) (token reader/Form) (uses Uses)] InputUse
+  (let flat (! (get scope nested))
+    (match uses
+      ({reads 0} (variant _ Unread))
+      ; Copies and inputs outside a checked row cannot invoke the callback.
+      ; Keep captures separate because a returned closure can outlive this call.
+      ({:reads :copies :skipped} :when (and flat (= reads (+ copies skipped))) (variant _ Unread))
+      ({:reads :calls copies count} :when (and flat (= reads (+ calls count))) (variant _ DirectCalls))
+      ({:reads :calls copies count relays (:as (Link _ _) edges)}
+        :when (and flat (= reads (+ calls (+ count (list/length edges)))))
+        (variant _ Forwarded edges (> calls 0)))
+      ({:reads copies count} :when (> reads count)
+        (let tail (body/result-tail expr)
+          (match (get tail op)
+            ; A call can capture a parameter only in an argument lambda.
+            ((:or (Call _ _) (Primitive _ _)) :when flat (variant _ OtherUse))
+            (_ (nested-use tail (- reads count) (lambda [value]
+              (match (get (original-input (get scope copies) value) op)
+                ((Local name) (ref/same name token))
+                (_ false))))))))
+      (_ (variant _ OtherUse)))))
+
+(fn/private parameter-uses [(expr body/Expr) (token reader/Form)] InputUse
+  (let/* [
+    (uses (fresh-uses))
+    (scope (scan-inputs expr (lambda [name] (if (ref/same token name) (ref/nullable uses) (ref/null Uses)))))]
+    (classify-reads expr scope token uses)))
 
 ; A relay preserves the operands or computes new data from them.
 ; Passing callbacks inside projected keys requires a full invocation environment.
@@ -2922,13 +2955,49 @@
           (_ (variant _ OtherUse))))
       (_ (variant _ OtherUse)))))
 
+; Source positions narrow the search and binder identity distinguishes shadowed names.
+(fn/private parameter-slot [(params (array/T declaration/Parameter)) (token reader/Form)] i32/T
+  (let slot (array/lower-bound-by params (get token start) (lambda [param] (get (get param token) start)))
+    (if (and (< slot (array/length params)) (ref/same token (get (array/get params slot) token))) slot -1)))
+
+; Generated binders can share a position, so require strict source order for binary search.
+(fn/private ordered-inputs [(params (array/T declaration/Parameter))] bool/T
+  (iter/all (iter/range 1 (array/length params)) (lambda [i]
+    (< (get (get (array/get params (- i 1)) token) start) (get (get (array/get params i) token) start)))))
+
+; Count all inputs in one walk, then inspect captures only for the requested slots.
+(fn/private shared-inputs [(expr body/Expr) (params (array/T declaration/Parameter))] (-> i32/T InputUse)
+  (let/* [
+    (all (array/map params (lambda [_] (fresh-uses))))
+    (scope (scan-inputs expr (lambda [token]
+      (let slot (parameter-slot params token)
+        (if (< slot 0) (ref/null Uses) (ref/nullable (array/get all slot)))))))]
+    (lambda [slot]
+      (match (array/maybe-get params slot)
+        ((Some {token token projection (None)})
+          (classify-reads expr scope token (array/get all slot)))
+        (_ (variant _ OtherUse))))))
+
+; Build the index on the second distinct request when another parameter could reuse it.
+(fn/private new-input [(view View) (slot i32/T)] InputUse
+  (match (get view shared)
+    ((non-null read) (apply read slot))
+    (_
+      (match (get view checked)
+        ({signature {parameters params result result} body (Some expr)}
+          :when (and (= (map/size (get view inputs)) 1) (> (array/length params) 2)
+            (! (signature/bounded result)) (ordered-inputs params))
+          (let read (shared-inputs expr params)
+            (do (set view shared (ref/nullable read)) (read slot))))
+        (_ (classify-input (get view checked) slot))))))
+
 (fn/private input-use [(view View) (slot i32/T)] InputUse
   (let cache (get view inputs)
     (match (map/get cache slot)
       ((Some answer) answer)
-      (_
-        (let answer (if (get view composed) (variant InputUse Stored) (classify-input (get view checked) slot))
-          (do (map/put cache slot answer) answer))))))
+      (_ :when (get view composed) (variant _ Stored))
+      (_ (let answer (new-input view slot)
+        (do (map/put cache slot answer) answer))))))
 
 ; Follow a single forwarded slot only when its call supplies the enclosing result.
 ; Repeating a declaration cannot establish a stored capture.
@@ -4038,9 +4107,8 @@
         (match arg
           ({slot target omitted false value {op (Local token)}}
             (or (= destination target)
-              (let slot (array/lower-bound-by params (get token start) (lambda [param] (get (get param token) start)))
-                (and (< slot (array/length params)) (!= source slot) (! (array/get seen slot))
-                  (ref/same token (get (array/get params slot) token))
+              (let slot (parameter-slot params token)
+                (and (>= slot 0) (!= source slot) (! (array/get seen slot))
                   (do (array/set seen slot true) true)))))
           (_ false)))))))
 
@@ -4657,7 +4725,8 @@
               ; The eager walk must classify every slot afresh if the proof failed partway.
               (cache (if (and unused (! composed)) (map/create) inputs))]
               (new View forwards types checked output split (dispatcher checked output) composed
-                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) (list/empty) (variant _ Empty) (direct-throw original)))))
+                relay (wraps-getter checked) (variant _ None) (list/empty) cache (ref/null (-> i32/T InputUse))
+                (variant _ None) (list/empty) (variant _ Empty) (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)

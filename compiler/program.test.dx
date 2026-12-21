@@ -10800,6 +10800,34 @@
       (reject "(let saved CB (+ (h local saved) (saved)))")
       (reject "(let saved CB (+ (use h local saved) (use h saved local)))"))))
 
+(test "shared parameter reads distinguish copied, shadowed, repeated and dropped callbacks"
+  (let/* [
+    (support (text/format
+      "(type/alias Task (-> i32/T)) "
+      "(type/alias Policy (-> Task Task Task i32/T :effects [(row 1)])) "
+      "(fn use [(h Policy) (a Task) (b Task) (c Task)] i32/T "
+      "  (let/* [(saved a) (a b) (b c)] (h ARGS)))"))
+    (main (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn middle [(a dep/Task) (b dep/Task) (c dep/Task)] i32/T (b)) "
+      "(fn root [] i32/T :effects [] (dep/use middle CALLBACKS))"))
+    (trial (lambda [(args text/T) (slot i32/T)]
+      (let/* [
+        (values (array/init 3 (lambda [i] (if (= i slot) "(lambda [] (read))" "(lambda [] 0)"))))
+        (source (text/replace main "CALLBACKS" (text/join values " ")))]
+        (check source (text/replace support "ARGS" args)))))
+    (cases (lambda [(args text/T) (selected i32/T)]
+      (array/all (array/literal i32/T 0 1 2) (lambda [i]
+        (match (trial args i)
+          ((Ok _) (!= i selected))
+          ((Err {message message}) (and (= i selected) (text/contains message "root -> read -> env.read"))))))))]
+    (and
+      (cases "b saved a" 0)
+      (cases "saved a b" 1)
+      (cases "b b b" 2)
+      (cases "b a b" 1)
+      (cases "a b a" 2))))
+
 (test "inline callbacks outside a checked helper row still satisfy their own contract"
   (let/* [
     (code (text/format

@@ -26,6 +26,13 @@ Preserve captured copies around the match in the effect view and leave copies of
 Run `node verify/effect.mjs --model capturedEnums --model enumParameters` to test both paths with identical payload types.
 Use `capturedResults` to compare eager setup with zero, one and two invocations.
 
+When several parameters need a proof, `effect/scan-inputs` shares a walk of the checked body.
+Keep the counts separate by binder identity and resolve copies in binding order.
+A source position can narrow a search only when parameter positions increase strictly.
+Check a relay that repeats or drops a parameter and one that shadows a name after copying it.
+Check the entire diagnostic path because a later invocation can still reject a misclassified callback.
+Compare narrow calls with a wide relay whose callbacks all have the same type.
+
 Inspect a forwarding helper through `effect/body-entry` to avoid recursively normalizing its body.
 Use `effect/forwarding-op` to resolve local copies in evaluation order before comparing slots.
 Check every initializer, including unread ones, because resolving only the final callee can hide a host call.
