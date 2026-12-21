@@ -1,4 +1,6 @@
+; Defines a factory in a separate namespace for checking qualified method references.
 (namespace factory :as f
+  ; Constructs and reads an integer through the selected type.
   (trait Make
     (make [i32/T] Self :static)
     (zero [] Self :static :default zero)
@@ -10,6 +12,7 @@
   (fn/private identity [(n i32/T)] i32/T n)
   (impl Make i32/T (make identity) (read identity))
 
+  ; Wraps a factory value so its implementation can delegate to another type.
   (struct (Box A) [(value A)])
   (fn/private (wrap (A Make)) [(n i32/T)] (Box A)
     (new Box (method/static Make make A n)))
@@ -17,8 +20,10 @@
     (method Make read (get box value)))
   (impl Make Box (make wrap) (read unwrap)))
 
+; Exercises two successive factory specializations.
 (type/alias Nested (f/Box (f/Box i32/T)))
 
+; Selects a factory by its result type.
 (fn (construct (A f/Make)) [(input i32/T)] A
   (method/static f/Make make A input))
 
@@ -28,8 +33,20 @@
     (= (method f/Make read ((construct Nested) 17)) 17)
     (= (method f/Make read (method/static f/Make zero (f/Box i32/T))) 0)))
 
+; Inherits the factory methods through a second trait.
 (trait Child :extends f/Make)
 (impl Child i32/T)
 
 (test "a static factory can be inherited from a parent bound"
   (= (method/static Child make i32/T 23) 23))
+
+(fn/private (bounded (A f/Make)) [(n i32/T)] A :effects [(call (method/ref f/Make make A))]
+  (let make (method/ref f/Make make A) (make n)))
+
+(fn/private packed [(n i32/T)] Nested :effects []
+  (let wrap bounded ((wrap Nested) n)))
+
+(test "a granted static reference forwards its input through a nested factory"
+  (let direct (method/ref f/Make make i32/T)
+    (and (= (method f/Make read (packed 42)) 42)
+      (= ((bounded i32/T) 17) (direct 17)))))

@@ -139,7 +139,10 @@ A shared name expands to all matching positions before the checker validates dup
 ## Static method effects
 
 A named function can use `(call (method/ref Trait method T))` in its immediate host bound.
-The [method reference](../../.claude/skills/dx/references/language/queries.md#static-method-effects) must select a static method with no arguments or method type parameters on a bounded type parameter `T`.
+The [method reference](../../.claude/skills/dx/references/language/queries.md#static-method-effects) must select a static method on a bounded type parameter `T`.
+The method has no type parameters of its own and every argument must be provably data in the declaring trait’s namespace.
+This excludes callbacks, erased references and unresolved uses of `Self` or an associated type.
+The [JSON example](../../.claude/skills/dx/references/language/queries.md#static-methods-with-data-arguments) passes a parsed tree through a generic reader.
 Neither an instance method nor a concrete receiver can introduce this dependency.
 Callback contracts, field permissions and returned arrows cannot grant it.
 
@@ -149,6 +152,8 @@ Repeated grants of the same dependency are invalid.
 At an open call, substitute the caller’s receiver before matching the grant.
 Two type parameters with the same bound remain distinct.
 A helper’s own host calls and any callback requirements remain separate obligations.
+The method grant never covers evaluation of an argument such as a call to a host clock.
+Type queries on the method name in a grant show the same input and result types as its reference.
 
 At each concrete call, follow the selected implementation with that call’s type arguments.
 An unresolved operation prevents an empty host bound.
@@ -157,5 +162,6 @@ Follow the returned callback separately if its implementation is known and the c
 This also applies to a callback stored in an immutable field of a fresh record.
 An open or recursive producer with no known target cannot prove a promised callback bound.
 The [methodResults verifier](../../verify/helper-rows.md#callbacks-from-static-methods) distinguishes immediate calls from calls delayed by a lambda.
+The [methodInputs verifier](../../verify/helper-rows.md#static-method-arguments) checks calls through aliases and evaluation of later arguments.
 The [methodRows verifier](../../verify/helper-rows.md#static-method-effects) compares both receiver orders, aliases and concrete host traces.
 General quantification and unification of arbitrary rows remain open.

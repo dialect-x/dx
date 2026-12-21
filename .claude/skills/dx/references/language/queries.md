@@ -103,7 +103,7 @@ The integer default requires no host imports.
 A default implementation that calls `read` would require its caller to allow `read`.
 Calling `read` directly inside `fresh` would require a separate permission on `fresh`.
 
-Use a static method with no arguments and no method type parameters.
+Use a static method with no method type parameters.
 The receiver must be a bounded type parameter.
 Another binder with the same trait has a separate dependency.
 This grant applies only to the named function’s own calls.
@@ -114,3 +114,35 @@ Invoking it also needs permission to print.
 At the declaration, `dx type` shows `(-> A :effects [(call (method/ref d/T value A))])`.
 At the use inside `offline` it shows `(-> i32/T :effects [])`.
 The [effect report](../commands/grants.md#querying-host-access) follows each concrete implementation independently.
+
+### Static methods with data arguments
+
+The method can take [data arguments](shared-rows.md#values-in-callback-rows).
+The grant covers the selected implementation.
+The caller still needs permission for host operations it performs to compute the arguments.
+
+For example, `json/read-as` parses a document and passes a JSON tree to the chosen decoder.
+The port reader uses a derived decoder with no host calls.
+
+```dx
+(import std/json)
+(import std/result)
+
+(struct Setting [(port i32/T)] :derive [json/Decode])
+
+(fn (parse (A json/Decode)) [(s text/T)] (result/T A json/ReadError)
+  :effects [(call (method/ref json/Decode decode A))]
+  (json/read-as s))
+
+(fn settings [(s text/T)] (result/T Setting json/ReadError)
+  :effects []
+  (parse s))
+
+(test "a method effect checks the decoder selected by the result type"
+  (and
+    (match (settings "{\"port\":8080}") ((Ok {port 8080}) true) (_ false))
+    (result/is-err (settings "{\"port\":false}"))))
+```
+
+A callback, an unresolved `Self` or an open associated type in an input prevents this grant.
+The checker also examines fields and case payloads for hidden callbacks.

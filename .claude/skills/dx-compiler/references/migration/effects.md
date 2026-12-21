@@ -12,7 +12,9 @@ A generic standard root can disable isolated edits in [`pipeline/permits-isolati
 For [static method effects](../../../../../docs/spec/row-polymorphism.md#static-method-effects), substitute the caller’s type before comparing the receiver binder.
 A query inside another generic helper should show the caller’s binder even when both declarations use the same trait.
 Never reuse a proof keyed only by fixed imports across different projected permissions.
-Run `node verify/effect.mjs --model genericRows --model methodRows --mutate` to compare open and specialized calls.
+Use the same reference type at the grant and at the expression, including all arguments of a static method.
+Give the caller permission for a host argument to isolate an omitted permission in the helper itself.
+Run `node verify/effect.mjs --model genericRows --model methodRows --model methodInputs --mutate` to compare open and specialized calls.
 When adding a callback producer, check `factory-tail`, `descend` and `collect-targets` together.
 Test a direct use, a local binding and a helper that returns the same callback.
 The [static method model](../../../../../verify/helper-rows.md#callbacks-from-static-methods) checks setup and invocation against distinct imports.

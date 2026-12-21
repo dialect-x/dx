@@ -1,0 +1,125 @@
+(import std/array)
+(import std/json)
+(import std/text)
+
+; Predicts the value supplied to each read as well as the number of argument evaluations.
+(struct Run [(input i32/T) (calls i32/T) (readInputs (array/T i32/T))
+  (ticks i32/T) (result i32/T)] :derive [json/Encode])
+
+; Describes the generic helper's projected dependencies before specialization.
+(struct Reports [(invoke text/T)] :derive [json/Encode])
+
+; Compares a written grant, its checked replay and the closed caller's host trace.
+(struct Case [(text text/T) (expected bool/T) (diagnostics (array/T text/T)) (denied (array/T text/T))
+  (unbounded text/T) (report text/T) (reports Reports) (queries (array/T (array/T text/T)))
+  (replay text/T) (runs (array/T Run)) (sameAsPrevious bool/T)] :derive [json/Encode])
+
+; Encodes the selected cases before applying the checker mutation.
+(fn encode [(cases (array/T Case))] json/T (json/of cases))
+
+(enum/private Style (Static) (Apply) (Alias) (Capture) (Discard) (Delay))
+
+(fn/private expression [(style Style) (receiver text/T) (binary bool/T)] text/T
+  (let/* [
+    (args (if binary "x (tick)" "(+ x (tick))"))
+    (ref (text/format "(method/ref Map step " receiver ")"))]
+    (match style
+      ((Static) (text/format "(method/static Map step " receiver " " args ")"))
+      ((Apply) (text/format "(apply " ref " " args ")"))
+      ((Alias) (text/format "(let ask " ref " (let f ask (f " args ")))"))
+      ((Capture) (text/format "(let ask " ref " (let go (lambda [] (ask " args ")) (go)))"))
+      ((Discard) ref)
+      ((Delay) (text/format "(lambda [] (apply " ref " " args "))")))))
+
+; Only the second argument of the binary method evaluates tick.
+; The local implementation returns the combined value and the host one passes it to read.
+(fn/private execution [(n i32/T) (binary bool/T) (second bool/T) (used bool/T)] Run
+  (let value (lambda [(x i32/T)] (+ (* (if binary 2 1) x) 11))
+    (if used
+      (new Run n 1 (array/literal _ (value (if second (+ n 3) n))) 2 (+ 7 (value (if second n (+ n 3)))))
+      (new Run n 0 (array/literal _) 0 (+ n (+ n 3))))))
+
+; Each group starts with a complete grant.
+; Helper variants change the receiver or omit tick, while caller variants omit read, tick or both.
+(fn/private sample [(style Style) (binary bool/T) (second bool/T) (grant i32/T) (caller bool/T)] Case
+  (let/* [
+    (used (match style ((:or (Discard) (Delay)) false) (_ true)))
+    (wrong (and (! caller) (= grant 1)))
+    (missing (and (! caller) (= grant 2)))
+    (receiver (if second "B" "A"))
+    (permission (lambda [(name text/T)] (text/format "(call (method/ref Map step " name "))")))
+    (row (lambda [(name text/T)]
+      (if used (text/format " :effects [" (permission name) " tick]") " :effects []")))
+    (bound (if missing (text/format " :effects [" (permission receiver) "]")
+      (row (if wrong (if second "A" "B") receiver))))
+    (root (if caller (match grant
+      (0 " :effects [read tick]") (1 " :effects [tick]") (2 " :effects [read]") (_ " :effects []")) ""))
+    (parameters (if binary "i32/T i32/T" "i32/T"))
+    (output (match style
+      ((Discard) (text/format "(-> " parameters " i32/T)"))
+      ((Delay) "(-> i32/T)")
+      (_ "i32/T")))
+    (names (if binary "(x i32/T) (y i32/T)" "(x i32/T)"))
+    (combine (if binary "(+ (* x 2) y)" "x"))
+    (render (lambda [(limit text/T) (outer text/T)]
+      (text/format "(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+        "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+        "(trait Map (step [" parameters "] i32/T :static))\n"
+        "(fn live [" names "] i32/T (read " combine "))\n"
+        "(fn pure [" names "] i32/T " combine ")\n"
+        "(impl Map bool/T (step live))\n"
+        "(impl Map i32/T (step pure))\n"
+        "(fn (invoke (A Map) (B Map)) [(x i32/T)] " output limit "\n  "
+        (expression style receiver binary) ")\n"
+        "(fn root [(n i32/T)] i32/T" outer "\n  (let f invoke\n"
+        "    (" (if used "+" "do") " ((f " (if second "i32/T" "bool/T") " i32/T) n)\n"
+        "      ((f i32/T " (if second "bool/T" "i32/T") ") (+ n 3))"
+        (if used "" " (+ n (+ n 3))") ")))")))
+    (source (render bound root))
+    (rejected (!= grant 0))
+    (report-read (or wrong (and caller (= grant 1))))
+    (path (if caller
+      (text/format root ": root -> invoke -> " (if report-read "live -> read -> env.read" "tick -> env.tick"))
+      (text/format bound ": invoke -> "
+        (if wrong (text/format "trait method step on " receiver " in Map") "tick -> env.tick"))))
+    (arrow (lambda [(host bool/T)]
+      (match style
+        ((Discard) (text/format "(-> i32/T (-> " parameters " i32/T :effects ["
+          (if host "read" "") "]) :effects [])"))
+        ((Delay) (text/format "(-> i32/T (-> i32/T :effects [" (if host "tick read" "tick") "]) :effects [])"))
+        (_ (text/format "(-> i32/T i32/T :effects [" (if host "read tick" "tick") "])")))))]
+    (new Case {text source expected rejected
+      diagnostics (if rejected (array/literal _ (text/format "cannot verify" path)) (array/literal _))
+      denied (match grant
+        (0 (array/literal _)) (3 (array/literal _ "read" "tick"))
+        (_ (array/literal _ (if report-read "read" "tick"))))
+      unbounded (render (row receiver) "")
+      report (if used (text/format "(effects\n  (import/fn \"env\" \"read\" (path \"root\" \"invoke\" \"live\" \"read\"))"
+        "\n  (import/fn \"env\" \"tick\" (path \"root\" \"invoke\" \"tick\")))") "(effects)")
+      reports (new Reports (if used (text/format "(effects\n  (import/fn \"env\" \"tick\" (path \"invoke\" \"tick\"))"
+        "\n  (method/ref \"Map\" \"step\" \"" receiver "\" (path \"invoke\")))") "(effects)"))
+      queries (if rejected (array/literal _)
+        (if used
+          (array/literal _ (array/literal _ "8 6" (text/format "(-> i32/T i32/T" bound ")"))
+            (array/literal _ "8 80" (text/format "(-> " parameters " i32/T)"))
+            (array/literal _ "12 10" (arrow (! second))) (array/literal _ "13 9" (arrow second)))
+          (array/literal _ (array/literal _ "8 6" (text/format "(-> i32/T " output " :effects [])"))
+            (array/literal _ "12 11" (arrow (! second))) (array/literal _ "13 9" (arrow second)))))
+      replay (if rejected (render "" "") source)
+      runs (array/literal _ (execution -3 binary second used) (execution 5 binary second used))
+      sameAsPrevious rejected})))
+
+; Checks unary and binary static method grants independently of effects in argument expressions.
+(fn method-inputs [] (array/T Case)
+  (array/init 64 (lambda [i]
+    (let/* [
+      (index (if (< i 48) (i32// i 3) i))
+      (binary (!= (i32/& index 2) 0))
+      (second (!= (i32/& index 1) 0))]
+      (if (< i 48)
+        (sample (match (i32// index 4)
+          (0 (variant _ Static)) (1 (variant _ Apply)) (2 (variant _ Alias)) (_ (variant _ Capture)))
+          binary second (i32/% i 3) false)
+        (if (< i 56)
+          (sample (if (< i 52) (variant _ Discard) (variant _ Delay)) binary second 0 false)
+          (sample (variant _ Alias) (>= i 60) false (i32/% i 4) true)))))))

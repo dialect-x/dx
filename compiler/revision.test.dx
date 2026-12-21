@@ -2235,6 +2235,22 @@
       (proof-change gate "" provider (text/replace provider "(now idle)" "(now read)")
         "use -> provider/value -> provider/read -> env.read"))))
 
+(test "method effect parameters recheck the argument expressions and the declared data proof"
+  (let/* [
+    (gate "(import provider) (fn use [] i32/T :effects [provider/tick] ((provider/value i32/T)))")
+    (provider (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) (struct Data [(value i32/T)]) "
+      "(trait Read (get [i32/T Data] i32/T :static)) "
+      "(fn idle [(x i32/T) (d Data)] i32/T x) (impl Read i32/T (get idle)) "
+      "(fn (value (A Read)) [] i32/T :effects [(call (method/ref Read get A))] "
+      "  (method/static Read get A 1 (new Data 2)))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "(new Data 2)" "(new Data (tick))")
+        "value -> tick -> env.tick")
+      (proof-change gate "" provider (text/replace (text/replace provider "value i32/T" "value (-> i32/T)")
+        "(new Data 2)" "(new Data (lambda [] 2))")
+        "a method effect requires data parameters"))))
+
 (test "a static method result rechecks the imported implementation after an edit"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")

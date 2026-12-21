@@ -4951,7 +4951,7 @@
       (reject "(method/static Log now A)" "trait method now on A in Log")
       (reject "(read)" "read -> env.read"))))
 
-(test "a method effect only accepts a nullary static method of a bounded type parameter"
+(test "a method effect selects a static method of a bounded type parameter"
   (let/* [
     (input (text/format
       "(trait Clock (now [] i32/T :static) (after [i32/T] i32/T :static) (reset [Self] i32/T) "
@@ -4965,11 +4965,34 @@
       (result/is-ok (check-bound "(call (method/ref Timer now A))"))
       (reject "(call (method/ref Clock now A)) (call (method/ref Timer now A))" "duplicate method effect")
       (reject "(call (method/ref Clock now i32/T))" "requires a bounded type parameter")
-      (reject "(call (method/ref Clock after A))" "method after expects 1 argument, got 0")
+      (result/is-ok (check (text/replace (text/replace input "BOUND" "(call (method/ref Clock after A))")
+        "method/static Clock now A" "method/static Clock after A 42") ""))
       (reject "(call (method/ref Clock reset A))" "use method to call 'reset'")
       (reject "(call (method/ref Clock make A))" "requires a non-generic method")
       (reject "(call (method/ref Clock missing A))" "unknown method 'missing'")
       (reject "(call (method/ref Clock now))" "expected (method/ref Trait method TypeParameter)"))))
+
+(test "method effect parameters admit declared data and reject hidden callbacks and open types"
+  (let/* [
+    (run (lambda [(type text/T)] (check (text/format
+      "(type/alias Number i32/T) (struct Arg [(x Number)]) (struct Payload [(call (-> i32/T))]) "
+      "(enum Tag (Chosen Arg) (Other bool/T)) (enum Hidden (Yes Arg) (No Payload)) "
+      "(trait Use (type Input) (test [i32/T " type "] i32/T :static)) "
+      "(fn (run (A Use)) [] i32/T :effects [(call (method/ref Use test A))] 42)") "")))
+    (reject (lambda [(type text/T)] (match (run type)
+      ((Err {message "a method effect requires data parameters"}) true)
+      (_ false))))]
+    (and
+      (result/is-ok (run "Number"))
+      (result/is-ok (run "Tag"))
+      (result/is-ok (run "(Nullable (array/T Arg))"))
+      (reject "Self")
+      (reject "(type/of Use Input Self)")
+      (reject "(-> i32/T)")
+      (reject "(FnRef i32/T)")
+      (reject "Hidden")
+      (reject "(array/T Payload)")
+      (reject "(Nullable any/T)"))))
 
 (test "an immediate method effect cannot escape into a restricted callback"
   (let/* [

@@ -131,6 +131,15 @@ Check the declaration and both specialized types on the accepted programs.
 For the rejected programs remove the bound for execution and require identical Wasm within each pair.
 Ignoring the receiver binder in the mutation must accept a false promise and execute a forbidden read.
 
+## Static method arguments
+
+Run `node verify/effect.mjs --model methodInputs --mutate` to compare direct calls, applied references and aliases of static methods with data parameters.
+The open function grants the method on a specific type parameter.
+Specializing the receiver selects either a local implementation or a host call.
+The arguments can perform a separate host call, even in the second slot.
+Compare the observed inputs, output and number of calls with the prediction for each receiver.
+The mutation skips an argument and must expose a forbidden call to `tick`.
+
 ## Callbacks from static methods
 
 Run `node verify/effect.mjs --model methodResults --mutate` for 192 programs with one local implementation and another that calls `tick` and returns a callback that calls `read`.

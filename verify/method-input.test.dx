@@ -1,0 +1,62 @@
+(import method-input)
+(import std/array)
+(import std/bool)
+(import std/set)
+(import std/text)
+
+(test "static method input cases replay rejected bounds without annotations"
+  (let/* [
+    (seen ((set/create text/T)))
+    (cases (method-input/method-inputs))]
+    (and
+      (= (array/length cases) 64)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 38)
+      (array/all cases (lambda [item]
+        (and
+          (set/insert seen (get item text))
+          (bool/= (get item expected) (get item sameAsPrevious))
+          (bool/= (get item expected) (> (array/length (get item denied)) 0))
+          (if (get item expected)
+            (and (= (array/length (get item diagnostics)) 1) (! (text/contains (get item replay) ":effects")))
+            (text/= (get item text) (get item replay)))))))))
+
+(test "the receiver selects which evaluated argument reaches the host"
+  (let cases (method-input/method-inputs)
+    (and
+      (match (array/get cases 6)
+        ({runs (:array {input -3 calls 1 readInputs (:array 5) ticks 2 result 18}
+          {input 5 readInputs (:array 21) result 34})} true)
+        (_ false))
+      (match (array/get cases 9)
+        ({runs (:array {input -3 calls 1 readInputs (:array 11) ticks 2 result 12}
+          {input 5 readInputs (:array 27) result 28})} true)
+        (_ false)))))
+
+(test "an alias keeps the method grant distinct from an effect in its second argument"
+  (let cases (method-input/method-inputs)
+    (and
+      (match (array/get cases 31)
+        ({text source denied (:array "read") diagnostics (:array message)}
+          (and (text/contains source "(call (method/ref Map step B)) tick")
+            (text/contains message "invoke -> trait method step on A in Map")))
+        (_ false))
+      (match (array/get cases 32)
+        ({text source denied (:array "tick") diagnostics (:array message)}
+          (and (text/contains source "(let f ask (f x (tick)))")
+            (text/contains message "invoke -> tick -> env.tick")))
+        (_ false))
+      (match (array/get cases 63)
+        ({denied (:array "read" "tick") diagnostics (:array message)}
+          (text/contains message "root -> invoke -> tick -> env.tick"))
+        (_ false)))))
+
+(test "discarding the returned method or thunk invokes neither the method nor its argument"
+  (let unused (array/filter (method-input/method-inputs) (lambda [item] (text/= (get item report) "(effects)")))
+    (and
+      (= (array/length unused) 8)
+      (array/all unused (lambda [item]
+        (match item
+          ({expected false reports {invoke "(effects)"} runs (:array
+            {calls 0 readInputs (:array) ticks 0 result -3}
+            {calls 0 readInputs (:array) ticks 0 result 13})} true)
+          (_ false)))))))

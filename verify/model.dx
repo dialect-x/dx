@@ -271,6 +271,9 @@
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
       (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
+      (register "method-input" "method-inputs" 64 rows
+        (change "(_ (need (get arg value) stack))"
+          "(_ (if (= (get arg slot) 1) stack (need (get arg value) stack)))" :file "demand"))
       (register "row" "method-results" 192 rows
         (change "(named-result bindings scope item types (array/literal body/Argument) (list/empty) stack)"
           "(resume-value bindings scope stack (variant _ Some (variant _ Direct (list/empty))))"))

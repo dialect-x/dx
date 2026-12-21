@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Allow a static method effect to describe calls with ordinary data arguments.
-Keep the receiver binder, effects of argument evaluation and method type visible to the checker and editor.
+Distinguish an unused local closure or method reference from an invocation when checking host effects.
+Keep all effects of its initializer and verify callback contracts even when the binding is never read.
 
 ## Bootstrap details
 
-[Generic substitution](compiler/inference.dx) follows nested constructors and projected receivers on one explicit stack.
-A substituted variable keeps the caller's argument without substituting inside it again.
+A [static method effect](docs/spec/row-polymorphism.md#static-method-effects) can name a method that takes data arguments.
+Evaluating the arguments still needs its own permissions, including through an alias of the method reference.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

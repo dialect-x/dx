@@ -64,6 +64,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Numeric and packed transforms](helper-rows.md#numeric-and-packed-transforms) | `numericRows`, `packedRows` |
 | [Specialized trait dispatch](helper-rows.md#specialized-trait-dispatch) | `genericRows` |
 | [Static method effects](helper-rows.md#static-method-effects) | `methodRows` |
+| [Static method arguments](helper-rows.md#static-method-arguments) | `methodInputs` |
 | [Event callbacks and enum errors](helper-rows.md#event-callbacks-and-enum-errors) | `eventRows`, `enumResults` |
 | [Named rows](result-rows.md#named-rows) | `namedRows` |
 | [Calls and dependencies by case](result-rows.md#calls-and-dependencies-by-case) | `caseCalls`, `distinctRows`, `returnedCases` |

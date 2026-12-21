@@ -20,6 +20,7 @@ The same module generates `permissions` and `native` for 252 choices whose callb
 It also generates `mixedHelperRows` and `caseHelperRows` with 768 pairs of named and positional contracts.
 The module also checks all four grant combinations for `read` and `tick` in `namedRows`, `namedResultRows`, `genericRows` and `substitutions`.
 The [methodRows model](helper-rows.md#static-method-effects) checks a dependency on one of two bounded type parameters.
+The [methodInputs model](helper-rows.md#static-method-arguments) distinguishes argument effects from those of the selected method.
 The [methodResults model](helper-rows.md#callbacks-from-static-methods) counts setup and invocation separately for a callback returned by a static method.
 `distinctRows`, `returnedCases` and `caseCalls` share a generator for independent result case permissions.
 

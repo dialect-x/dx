@@ -3088,6 +3088,13 @@
         (do (record-finding report work "method/ref" (method-fields index (get report owner) decl name binder)) true))
       (_ false))))
 
+; A method grant cannot authorize callbacks supplied by the caller.
+; An instance method also has the unresolved receiver itself as its first input.
+(fn/private method-data [(index symbol/T) (decl symbol/Definition) (inputs (array/T signature/Type))] bool/T
+  (or (= 0 (array/length inputs))
+    (let ctx (signature/context index decl (get decl owner))
+      (array/all inputs (lambda [input] (function/row-data ctx input))))))
+
 (fn/private method-call [(index symbol/T) (search Search) (work Work) (decl symbol/Definition)
   (name text/T) (receiver signature/Type) (inputs (array/T signature/Type)) (output signature/Type)
   (extra (array/T signature/Type)) (args Callbacks) (indices Indices :default (variant _ Empty))] unit/T
@@ -3116,7 +3123,7 @@
             (_ (unresolved))))
         (_ (unresolved)))
       (match (get receiver head)
-        ((Variable token _) :when (and (= 0 (array/length inputs)) (= 0 (array/length extra))
+        ((Variable token _) :when (and (= 0 (array/length extra)) (method-data index decl inputs)
           (project-method index search work decl name token)) ())
         (_ (unresolved))))))
 
@@ -3741,18 +3748,20 @@
           (token (match (get receiver head)
             ((Variable binder _) binder)
             (_ (raise (signature/error ctx argument "a method effect requires a bounded type parameter")))))
-          (method (try/result (trait/method-signature index sig site decl name receiver (variant _ Static 0))))
+          (method (try/result (trait/method-signature index sig site decl name receiver (variant _ StaticReference))))
           (origin (get method trait))]
           (do
             (if (!= 0 (array/length (get method variables)))
               (raise (signature/error ctx site "a method effect requires a non-generic method")) ())
+            (if (method-data index origin (get method parameters)) ()
+              (raise (signature/error ctx site "a method effect requires data parameters")))
             (if (list/any (get bound methods) (lambda [row] (same-method row origin name token)))
               (raise (signature/error ctx entry "duplicate method effect")) ())
             (symbol/refer index file target (get decl source) (get decl token))
             (match (trait/method-token origin name)
               ((Some at) (symbol/refer index file site (get origin source) at))
               (_ ()))
-            (signature/report ctx site (signature/make file site "->" (variant _ Builtin) (array/literal _ (get method result))))
+            (signature/report ctx site (trait/reference-type file site (get method parameters) (get method result)))
             (set bound methods (list/prepend (new MethodRow origin name token) (get bound methods)))
             (variant _ Ok ()))))
       (_ (raise (signature/error ctx reference "expected (method/ref Trait method TypeParameter)"))))))

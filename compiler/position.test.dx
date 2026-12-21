@@ -44,6 +44,28 @@
         (at code 9 37 "(-> i32/T :effects [])" false)
         (at code 9 49 "(-> i32/T :effects [read])" false)))))
 
+(test "method effect parameters appear in the grant and argument effects remain separate"
+  (let code (text/format
+    "(import/fn read \"host\" \"read\" [i32/T] i32/T)\n"
+    "(import/fn tick \"host\" \"tick\" [] i32/T)\n"
+    "(trait Blend (mix [i32/T bool/T] i32/T :static))\n"
+    "(fn pure [(x i32/T) (flag bool/T)] i32/T (if flag x 0))\n"
+    "(fn fetch [(x i32/T) (flag bool/T)] i32/T (if flag (read x) 0))\n"
+    "(impl Blend i32/T (mix pure))\n"
+    "(impl Blend bool/T (mix fetch))\n"
+    "(fn (sample (A Blend)) [(x i32/T)] i32/T :effects [(call (method/ref Blend mix A)) tick]\n"
+    "  (let f (method/ref Blend mix A) (f (+ x (tick)) true)))\n"
+    "(fn offline [] i32/T :effects [tick] ((sample i32/T) 7))\n"
+    "(fn online [] i32/T :effects [read tick] ((sample bool/T) 7))")
+    (and
+      (at code 8 6 "(-> i32/T i32/T :effects [(call (method/ref Blend mix A)) tick])" false)
+      (at code 8 76 "sample.dx:3:15")
+      (at code 8 80 "sample.dx:8:14")
+      (at code 8 76 "(-> i32/T bool/T i32/T)" false)
+      (at code 9 28 "(-> i32/T bool/T i32/T)" false)
+      (at code 10 40 "(-> i32/T i32/T :effects [tick])" false)
+      (at code 11 44 "(-> i32/T i32/T :effects [read tick])" false))))
+
 (test "a custom descriptor reference points to its record declaration"
   (let code "(struct A [] :wasm/descriptor D)\n(struct D [])\n(wasm/rec [A D])"
     (and (at code 1 31 "sample.dx:2:9") (at code 3 14 "sample.dx:2:9"))))

@@ -839,8 +839,15 @@
 (struct Method [(trait symbol/Definition) (variables (array/T reader/Form)) (bounds (array/T signature/Bound))
   (parameters (array/T signature/Type)) (result signature/Type)])
 
-; Distinguishes calls with a known argument count from callbacks that use the declared arity.
-(enum MethodUse (Instance i32/T) (Static i32/T) (Bound) (Reference))
+; Builds the callback type of a method reference after any bound receiver.
+(fn reference-type [(file source/Source) (form reader/Form) (inputs (array/T signature/Type))
+  (output signature/Type) (offset i32/T :default 0)] signature/Type
+  (let count (- (array/length inputs) offset)
+    (signature/make file form "->" (variant _ Builtin)
+      (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get inputs (+ i offset))))))))
+
+; Distinguishes calls with a known argument count from references that use the declared arity.
+(enum MethodUse (Instance i32/T) (Static i32/T) (Bound) (Reference) (StaticReference))
 
 ; Reports a method argument count at the method name, counting an instance receiver as argument one.
 (fn arity-error [(source source/Source) (site reader/Form) (name text/T) (expected i32/T) (actual i32/T)] signature/Error
@@ -864,7 +871,7 @@
           (_ (match use
             ((:or (Instance _) (Bound)) :when (get options static)
               (raise (signature/problem source site (text/format "use method/static to call '" name "'"))))
-            ((Static _) :when (! (get options static))
+            ((:or (Static _) (StaticReference)) :when (! (get options static))
               (raise (signature/problem source site (text/format "use method to call '" name "'"))))
             (_ ())))
           (required (if (ref/same requested trait) (array/literal symbol/Definition trait)

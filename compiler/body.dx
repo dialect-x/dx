@@ -5609,12 +5609,6 @@
                 (variant _ Ok (new Expr site (get previous type) (variant Op Interrupted result (array/literal Expr previous)))))
               (_ (trap))))))))))
 
-(fn/private method-type [(scope Scope) (form reader/Form) (inputs (array/T signature/Type))
-  (output signature/Type) (offset i32/T)] signature/Type
-  (let count (- (array/length inputs) offset)
-    (signature/make (get scope source) form "->" (variant _ Builtin)
-      (array/init (+ count 1) (lambda [i] (if (= i count) output (array/get inputs (+ i offset))))))))
-
 ; A bound receiver runs once outside the lambda.
 ; An unbound reference forwards every declared parameter, including Self for instance methods.
 (fn/private method-value [(scope Scope) (form reader/Form) (receiver signature/Type) (captured (option/T Expr))
@@ -5622,7 +5616,7 @@
   (inputs (array/T signature/Type)) (output signature/Type)] Expr
   (let/* [
     (offset (match captured ((Some _) 1) (_ 0)))
-    (type (method-type scope form inputs output offset))
+    (type (trait/reference-type (get scope source) form inputs output offset))
     (tokens (array/init (array/length inputs) (lambda [i]
       (new reader/Form (get form start) (get form start) (variant _ Symbol (text/format "[method]" i))))))
     (params (array/init (- (array/length inputs) offset) (lambda [i]
@@ -5769,7 +5763,7 @@
         (others (if callback (array/literal Expr)
           (try/result (infer-inputs scope state (get sig result) expected (- count offset)
             (lambda [i] (array/get items (+ start i))) (lambda [i] (array/get params (+ offset i))) (variant _ Some learn) guide))))
-        (pattern (if callback (method-type scope form params (get sig result) offset) (get sig result)))
+        (pattern (if callback (trait/reference-type (get scope source) form params (get sig result) offset) (get sig result)))
         (_ (inference/collect-result state pattern expected guide))
         (_ (try/result (learn state false)))
         (instances (try/result (inference/finish state) :map-error (lambda [variable]
