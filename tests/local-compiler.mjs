@@ -1321,6 +1321,17 @@ async function checkCheckout(shim, jobs) {
     writeFileSync(draft, '(import inspection) (fn read [] i32/T (inspection/id 42))')
     check(0, /^$/, {}, [], draft)
     check(0, /^$/, {STOP_COMPILER: '1'}, [], draft)
+    // Wrong keys must retry the canonical proof without invoking Node or rebuilding.
+    const checkKeys = join(root, '_build/dx-check-v1')
+    const lookupHint = join(root, '_build/dx-run-v1/lookup.dx.key')
+    const lookupEntry = join(root, 'compiler/lookup.dx')
+    assert.equal(readFileSync(join(checkKeys, 'draft.dx.key'), 'utf8'), hash(draft) + ' ' + draft + '\n')
+    assert.equal(readFileSync(join(checkKeys, 'configured.dx.key'), 'utf8'), hash(configured) + ' ' + configured + '\n')
+    assert.equal(readFileSync(lookupHint, 'utf8'), hash(lookupEntry) + ' ' + lookupEntry + '\n')
+    writeFileSync(join(checkKeys, 'fixture.dx.key'), hash(draft) + ' ' + standard + '\n')
+    writeFileSync(lookupHint, '0'.repeat(64) + ' ' + lookupEntry + '\n')
+    assert.equal(spawnSync(dx, piped, {...ordinary, input}).status, 0)
+    writeFileSync(lookupHint, hash(lookupEntry) + ' ' + lookupEntry + '\n')
     check(0, /^$/, {STOP_COMPILER: '1'}, [], standard)
     // Even a backdated edit must be read under the original standard namespace.
     writeFileSync(standard, Buffer.from([255]))

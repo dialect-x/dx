@@ -35,8 +35,8 @@ Measure common identifiers, absent names and overlapping matches while preservin
 
 ## Bootstrap details
 
-The [Wasm reader](docs/spec/recursive-types.md) preserves immutable fields that refer to their own record or another record in the same structural group.
-The [runtime checks](tests/gc-recovery.mjs) exchange linked records across independent builds and distinguish sibling types.
+The [Linux launcher](docs/spec/launcher.md) reuses entry path keys for checkout checks and compiler lookups.
+It verifies the complete input list and any cached command before accepting the result.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

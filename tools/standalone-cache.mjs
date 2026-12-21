@@ -170,8 +170,11 @@ export function saveProof(mode, compiler, layout, {bytes, compilerHash, inputs},
   if (mode !== 'check') publish(base + '.wasm', bytes)
   publish(base + '.inputs', index)
   // The hint selects a candidate and never replaces verification of its bytes and ordered inputs.
-  if (process.platform === 'linux' && mode === 'run' && ['preview.dx', 'select.dx', 'search.dx'].includes(layout.file) &&
-      entry === fileURLToPath(new URL(layout.file, import.meta.url))) {
-    publish(join(dirname(base), layout.file + '.key'), key + ' ' + entry + '\n')
+  if (process.platform !== 'linux') return
+  const tool = ['preview.dx', 'select.dx', 'search.dx'].includes(layout.file) &&
+    entry === fileURLToPath(new URL(layout.file, import.meta.url))
+  const lookup = entry === fileURLToPath(new URL('../compiler/lookup.dx', import.meta.url))
+  if ((mode === 'run' && (tool || lookup)) || (mode === 'check' && checkout)) {
+    publish(join(dirname(base), basename(entry) + '.key'), key + ' ' + entry + '\n')
   }
 }
