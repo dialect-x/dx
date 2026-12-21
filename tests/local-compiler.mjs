@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os'
 import {join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
-import {hash} from '../tools/artifact.mjs'
+import {encodeArtifact, hash, readArtifact} from '../tools/artifact.mjs'
 import {bootstrapHeap, compilerArgs, compilerHeaps, largeTest} from '../tools/standalone.mjs'
 import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
@@ -992,6 +992,20 @@ async function checkCheckout(shim, jobs) {
   const initial = join(cache, readdirSync(cache)[0])
   const original = readFileSync(initial)
   assert.equal(lstatSync(initial).mode & 0o777, 0o600)
+  // This miniature compiler builds a different command, so its record must carry the full output.
+  const slot = join(root, '_build/dx-standalone-v2', hash(realpathSync(entry)) + '.bin')
+  const {metadata, bytes} = readArtifact(slot)
+  assert.deepEqual(bytes, original)
+  for (const damaged of [
+    encodeArtifact(metadata, Buffer.alloc(0)),
+    encodeArtifact({...metadata, key: 'seed:' + metadata.key}, bytes),
+  ]) {
+    writeFileSync(slot, damaged)
+    const miss = spawnSync(dx, ['test', '-'], {...ordinary, env: {...env, ...hit}, input: '(test "miss" true)'})
+    assert.equal(miss.status, 1, miss.stderr)
+    assert.match(miss.stderr, /unexpected rebuild/)
+  }
+  writeFileSync(slot, encodeArtifact(metadata, bytes))
   // Cached results are optional but the selected command must be available by path.
   const blocked = join(work, 'blocked')
   mkdirSync(blocked)
@@ -1113,6 +1127,15 @@ async function checkCheckout(shim, jobs) {
     const run = ['run', 'app.dx']
     const cold = spawnSync(dx, run, ordinary)
     assert.equal(cold.status, 0, cold.stderr)
+    // An exact self-build must validate the seed without caching a second copy of its bytes.
+    const record = readArtifact(slot)
+    assert.ok(!record.bytes.equals(readFileSync(local)))
+    assert.equal(record.metadata.key.startsWith('seed:'), record.bytes.length === 0)
+    const suite = spawnSync(dx, ['test', '--filter', 'fixed point', '-'], {
+      ...ordinary, env: {...env, ...hit}, input: '(test "fixed point" true)',
+    })
+    assert.equal(suite.status, 0, suite.stderr)
+    assert.equal(suite.stdout, 'ok <stdin> · fixed point\n1 passed, 0 failed, 0 file errors\n')
     const input = '(fn app [] unit/T ())'
     const directory = mkdtempSync(join(work, 'selector tree '))
     writeFileSync(join(directory, 'example.dx'), input, {flag: 'wx'})

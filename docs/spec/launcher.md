@@ -28,6 +28,8 @@ The launcher still verifies the private command copy and every input and retries
 The [search cache checks](../../tests/search-cache.mjs) exercise this retry without Node.
 
 [Checkout compiler selection](../../tools/local-compiler.mjs) shares the verified command bytes with the build cache and the digest with the test runner for the current invocation.
+When a self-build reproduces the seed byte for byte, the [build cache](../../tools/standalone-cache.mjs) can refer to the verified seed without storing another copy.
+The launcher still checks every compiler input and verifies the published command separately.
 [Launcher tests](../../tests/local-compiler.mjs) change file contents while preserving length and timestamps and check that a failed compiler cache write is reported.
 
 With a packaged or explicitly selected compiler, [`dx check -`](../../dx) sends piped input straight to the dX command.

@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce [checkout cache](.claude/skills/dx-compiler/references/tooling/sessions.md) overhead when a self-build reproduces its seed byte for byte.
-Keep checking every source and exercising edits, damaged entries and compiler replacement.
+Allow [helper effect rows](docs/spec/helper-positions.md) to accept mutable records containing only data.
+Preserve the restrictions on hidden callbacks and check mutation through aliases in the generated models.
 
 ## Bootstrap details
+
+The [checkout build cache](docs/spec/launcher.md) reuses verified seed bytes when the compiler reproduces itself exactly.
+It still validates the sources and verifies the published command separately.
 
 [Composed unary aliases](.claude/skills/dx-compiler/references/lookup/declarations.md#checking-a-written-signature) can reuse earlier declaration checks within one source unit.
 Uses still expand with fresh type occurrences and editor queries retain all source references.

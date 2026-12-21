@@ -9,6 +9,12 @@ const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
 
 function current(inputs, entry, library, locate) {
   const files = new Map()
+  // Each digest consumes the bytes synchronously before the next read can overwrite them.
+  let scratch
+  const reader = {buffer(size) {
+    if (!scratch || scratch.length < size) scratch = Buffer.allocUnsafe(size)
+    return scratch
+  }}
   for (const [name, digest] of inputs) {
     if (name.startsWith('/') || name.split('/').includes('..')) return false
     const path = locate(name)
@@ -22,21 +28,24 @@ function current(inputs, entry, library, locate) {
       // Require a canonical parent and reject links at the leaf before reading it.
       const resolved = realpathSync.native(path)
       if (resolved !== path && dirname(resolved) !== dirname(path)) return false
-      if (!lstatSync(path).isFile() || hash(readFileSync(path)) !== digest) return false
+      if (!lstatSync(path).isFile() || hash(readFileSync(path, reader)) !== digest) return false
     }
   }
   if (!files.get(entry)) return false
   return !library || (files.has(join(dirname(entry), 'dx.lock')) && !!files.get(join(dirname(entry), 'dx.lib')))
 }
 
-function load(path, key, entry, layout, locate) {
+function load(path, key, entry, layout, locate, seed) {
   try {
     const artifact = readArtifact(path)
-    if (!artifact || artifact.metadata.key !== key) return
-    const {inputs, hosts} = artifact.metadata
+    if (!artifact) return
+    const {inputs, hosts, key: saved} = artifact.metadata
+    // Only byte-identical self-builds omit the payload and refer to the seed hashed into this key.
+    const fixed = seed !== null && artifact.bytes.length === 0
+    if (saved !== (fixed ? 'seed:' + key : key)) return
     // Wasmtime must be able to open the standard directory even for a project without standard imports.
     if (statSync(layout.standard).isDirectory() && current(inputs, entry, layout.library, locate)) {
-      return {bytes: artifact.bytes, inputs, hosts}
+      return {bytes: fixed ? seed : artifact.bytes, inputs, hosts}
     }
   } catch {
     // A missing source or unreadable record needs a fresh compiler diagnostic.
@@ -62,7 +71,7 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   const slots = query !== 'module' ? ['.bin']
     : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
   for (const suffix of slots) {
-    const hit = load(base + suffix, key, entry, layout, locate)
+    const hit = load(base + suffix, key, entry, layout, locate, query === 'build' ? binary : null)
     // A self-hosted build can reproduce the seed exactly.
     if (hit) return {...hit, compilerHash, sameCompiler: binary.equals(hit.bytes)}
   }
@@ -73,8 +82,13 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     const {inputs, wasm, diagnostic, hosts} = JSON.parse(report)
     if (diagnostic !== undefined) throw new Error(diagnostic)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
-    publish(base + slots[0], encodeArtifact({key, inputs, hosts}, bytes))
-    return {bytes, inputs, compilerHash, hosts}
+    const sameCompiler = query === 'build' && bytes.equals(binary)
+    // Older readers miss on the distinct key instead of interpreting an empty command.
+    const record = sameCompiler
+      ? encodeArtifact({key: 'seed:' + key, inputs, hosts}, Buffer.alloc(0))
+      : encodeArtifact({key, inputs, hosts}, bytes)
+    publish(base + slots[0], record)
+    return {bytes, inputs, compilerHash, hosts, sameCompiler}
   }
   if (!compile) return {accept}
   const {seed, close, fail} = stageCompiler(compiler, binary)
