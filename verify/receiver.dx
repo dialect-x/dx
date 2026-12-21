@@ -194,7 +194,9 @@
     (predict route (render (bound allow)) (render "") calls (+ local-result (* 4 calls)) allow queries
       :paired (!= spelling 0) :reports reports)))
 
-(fn/private argument [(read bool/T)] text/T (if read "read" "local"))
+(fn/private argument [(read bool/T) (inline bool/T :default false)] text/T
+  (let name (if read "read" "local")
+    (if inline (text/format "(lambda [] (" name "))") name)))
 
 (fn/private reads [(first bool/T) (second bool/T)] i32/T
   (+ (if first 1 0) (if second 1 0)))
@@ -390,8 +392,8 @@
         (9 "(fn/private (use A) [(h A)] A (do (read) h))\n")
         (_ :when wrapper (helper-choice route right binder row))
         (_ ""))))
-    (job (lambda [(read bool/T)] (if (>= route 3) (text/format "(lambda [] (" (argument read) "))") (argument read))))
-    (call (text/format "(g " (job x) " " (job y) ")"))
+    (inline (>= route 3))
+    (call (text/format "(g " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
       (text/format prefix "(fn root [] i32/T" limit " (let h "
         (if (= route 5)
@@ -433,9 +435,7 @@
     (y (bit index 4))
     (again (bit index 5))
     (inline (bit index 6))
-    (job (lambda [(host bool/T)]
-      (if inline (text/format "(lambda [] (" (argument host) "))") (argument host))))
-    (call (text/format "(g " (job x) " " (job y) ")"))
+    (call (text/format "(g " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
       (text/format
         "(import/fn read \"env\" \"read\" [] i32/T)\n"
@@ -443,7 +443,7 @@
         "(fn/private keep [(seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
         "(lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
         "(fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g h "
-        (if again (text/format "(+ " call " (h " (job y) " " (job x) "))") call) ")))")))
+        (if again (text/format "(+ " call " (h " (argument y inline) " " (argument x inline) "))") call) ")))")))
     (count (if again 2 1))
     (hits (if again (reads x y) (if (if right y x) 1 0)))
     (type "(-> (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")]
@@ -465,11 +465,12 @@
     (y (bit index 4))
     (again (bit index 5))
     (named (bit index 6))
+    (inline (bit index 7))
     (make (lambda [(first bool/T)]
       (let test (if first "true" "false")
         (if named (text/format "(keep :seed " (argument seed) " :flag (do (local) " test "))")
           (text/format "(keep " test " " (argument seed) ")")))))
-    (args (text/format " " (argument x) " " (argument y) ")"))
+    (args (text/format " " (argument x inline) " " (argument y inline) ")"))
     (render (lambda [(limit text/T)]
       (text/format
         "(import/fn read \"env\" \"read\" [] i32/T)\n"
@@ -486,7 +487,7 @@
       (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Compares the effects of invoking one or both helpers selected by opposite captured flags.
-(fn captured-helpers [] (array/T Case) (array/init 128 captured-helper))
+(fn captured-helpers [] (array/T Case) (array/init 256 captured-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

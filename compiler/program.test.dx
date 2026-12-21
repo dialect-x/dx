@@ -11040,6 +11040,51 @@
       (denied "(do (tick) (lambda [x y] 2))" inline "root -> make -> tick -> env.tick")
       (denied skip "(do (tick) (lambda [] (read)))" "root -> tick -> env.tick"))))
 
+(test "opposite captured flags leave different inline inputs unread in the same caller"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] (lambda [x y] (if flag (x) (y)))) "
+      "(fn root [(signal bool/T)] i32/T :effects [] "
+      "  (let/* [(a (make true)) (b (make false)) (c (make signal))] BODY))"))
+    (run (lambda [(body text/T)]
+      (check (text/replace code "BODY" (text/replace body "CB" "(lambda [] (read))")) "")))
+    (denied (lambda [(body text/T) (reason text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (read "root -> read -> env.read")]
+    (and
+      (result/is-ok (run "(+ (a local CB) (b CB local))"))
+      (result/is-ok (run "(+ (b CB local) (a local CB))"))
+      (denied "(+ (a local CB) (b local CB))" read)
+      (denied "(+ (b CB local) (a CB local))" read)
+      (denied "(c local CB)" read)
+      (denied "(a local (do (tick) CB))" "root -> tick -> env.tick"))))
+
+(test "a known helper choice does not hide an earlier return or a nested unknown choice"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (type/alias Job (-> i32/T)) "
+      "(fn local [] i32/T 3) (fn ignore [(cb Job)] i32/T 8) "
+      "(fn make [(owner (-> Job i32/T)) (flag bool/T) (escape bool/T)] "
+      "  (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] BODY) "
+      "(fn root [(escape bool/T)] i32/T :effects [] "
+      "  (let h (make :flag true :escape escape :owner ignore) (h local (lambda [] (read)))))"))
+    (run (lambda [(body text/T)]
+      (check (text/replace code "BODY"
+        (text/replace (text/replace body "LEFT" "(lambda [x y] (owner x))") "RIGHT" "(lambda [x y] (owner y))")) "")))
+    (denied (lambda [(body text/T)]
+      (match (run body)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(if flag (return LEFT) RIGHT)"))
+      (result/is-ok (run "(if flag (if flag LEFT RIGHT) RIGHT)"))
+      (denied "(do (if escape (return RIGHT) ()) (if flag LEFT RIGHT))")
+      (denied "(if flag (if escape LEFT RIGHT) RIGHT)"))))
+
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [
     (code (text/format

@@ -238,14 +238,15 @@ With a flag supplied by the caller it keeps both targets unless it can prove the
 
 (fn/private fetch [] i32/T :effects []
   (let pick (prefer true)
-    (pick hit miss)))
+    (pick hit (lambda [] (miss)))))
 
 (test "a captured flag can rule out a host call"
   (= (fetch) 42))
 ```
 
 Changing `true` to `false` makes `fetch` call `miss` and requires permission to write.
-An inline callback that appears in a branch can still need permission for its body when the unread parameter check sees both branches.
+The checker can leave the inline callback unused because the captured parameter `first` is known to be true.
+Any setup that runs before creating the callback still needs permission.
 
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.

@@ -73,6 +73,8 @@ Use `combinedHelpers` to exercise returns in conditions and guards, including a 
 Use `plainHelpers` for returned lambdas without a written row and mutate the invocation of a captured closure to check that its effects still count.
 When a captured condition moves outside a lambda in the effect view, check captures in the original lambda and inspect the branch targets at invocation.
 Use `capturedHelpers` to check opposite flags with identical callback inputs.
+Branches lifted from one lambda can share parameter tokens even when they read different slots.
+Keep the unread parameter check for a selected branch local to the call so the other flag cannot reuse its result.
 For an unresolved alternative, pass a dynamic flag as well as both literals so that selecting the known branch cannot mask a missing target.
 Compare a named host function with an inline lambda containing the same call, including through a named relay.
 Use `demand/outside-row` for checked arrows, including the original parameter of a function that returns it directly under a plain arrow type.

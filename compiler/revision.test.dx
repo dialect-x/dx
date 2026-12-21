@@ -2353,7 +2353,11 @@
       "(type/alias Job (-> i32/T)) "
       "(fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
       "  (lambda [a b] (if flag (a) (b))))"))]
-    (proof-change gate "" before (text/replace before "(a) (b)" "(b) (a)") "root -> read -> env.read")))
+    (let after (text/replace before "(a) (b)" "(b) (a)")
+      (and
+        (proof-change gate "" before after "root -> read -> env.read")
+        (proof-change (text/replace gate "local read" "local (lambda [] (read))")
+          "" before after "root -> read -> env.read")))))
 
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [

@@ -3061,8 +3061,21 @@
         ((Some {token input projection (None)}) (and (! (get arg omitted)) (ref/same input token)))
         (_ false))))))
 
+; A bare parameter cannot exit the producer while choosing its result.
+; Inspect the chosen branch separately because its lambda can share parameter tokens with the other branch.
+(fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] body/Expr
+  (match (get expr op)
+    ((If {op (Local token)} yes no)
+      (match (resolve token)
+        ((Some arg)
+          (match (completed-condition scope (get arg value))
+            ((Some flag) (selected-helper scope (if flag yes no) resolve))
+            (_ expr)))
+        (_ expr)))
+    (_ expr)))
+
 ; A return inside setup, a condition or a guard can bypass the ordinary result.
-(fn/private helper-input [(view View) (expr body/Expr) (args (array/T body/Argument)) (slot i32/T)
+(fn/private helper-input [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument)) (slot i32/T)
   (relay bool/T) (follow bool/T)] demand/InputCheck
   (let tail (helper-tail expr (list/empty))
     (match (get tail op)
@@ -3080,7 +3093,8 @@
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
       ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) :when follow
-        (demand/returned-inputs expr slot (lambda [token] (returned-argument (get view checked) token args))))
+        (let resolve (lambda [(token reader/Form)] (returned-argument (get view checked) token args))
+          (demand/returned-inputs (selected-helper scope expr resolve) slot resolve)))
       (_ (variant _ Decided false)))))
 
 ; A read outside a copy or a call to another ignored slot prevents the proof.
@@ -3095,7 +3109,7 @@
         (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
             (match (get (get view checked) body)
-              ((Some expr) (helper-input view expr args slot relay follow))
+              ((Some expr) (helper-input scope view expr args slot relay follow))
               (_ (variant _ Decided false))))
           (_ (variant _ Decided false)))))
     ((Function item types)

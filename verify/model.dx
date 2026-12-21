@@ -273,7 +273,7 @@
         (change "(invoke search work calls actual indices)" "()"))
       (register "receiver" "generic-helper-rows" 60 rows skip-invocation)
       (register "receiver" "returned-helpers" 384 rows skip-invocation)
-      (register "receiver" "captured-helpers" 128 rows
+      (register "receiver" "captured-helpers" 256 rows
         (change "(same-indices (get entry indices) indices)" "true"))
       (register "receiver" "plain-helpers" 128 rows
         (change "(capture search work item expr types outer actual :indices indices)" "()"))

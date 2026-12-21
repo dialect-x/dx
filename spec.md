@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Use a known captured flag to recognize an unused inline callback on a returned helper.
-Check both flag values in the same caller and keep setup effects and unknown choices conservative.
+Attach test metadata and input paths to the module in a single allocation.
+Check section order, cache hits, diagnostics and the cost of a test edit.
 
 ## Bootstrap details
 
-The full [Wasm test runner](tests/run-wasm.sh) builds one [dX command](pkg/check-source.dx) for formatting and documentation checks.
-A source problem still reports formatting before documentation.
+The [effect checker](docs/spec/helper-positions.md) can prove an inline callback unused when a captured flag selects the other input of a returned helper.
+The proof follows each call separately and still checks the effects of preparing arguments.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
