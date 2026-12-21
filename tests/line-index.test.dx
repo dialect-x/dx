@@ -26,6 +26,22 @@
 (test "indexed locations agree with the reader at every UTF-16 boundary"
   (array/all (array/literal text/T "" "🙂" "a🙂🙂b" "🙂\r🙂\n🙂\r\n🙂" "\r\r\n\n" "🙂\r\n\r\n" "a\u0301\nβ\r末") agrees))
 
+(test "line starts count UTF-16 units and include empty lines"
+  (let/* [
+    (empty (line-index/create ""))
+    (index (line-index/create "🙂\r\n\rX\n"))
+    (starts (array/literal _ 0 4 5 7))]
+    (and
+      (= (line-index/size empty) 1)
+      (match (line-index/maybe-at empty 0) ((Some 0) true) (_ false))
+      (= (line-index/size index) (array/length starts))
+      (iter/all (iter/range 0 (line-index/size index)) (lambda [i]
+        (match (line-index/maybe-at index i)
+          ((Some at) (= at (array/get starts i)))
+          (_ false))))
+      (match (line-index/maybe-at index -1) ((None) true) (_ false))
+      (match (line-index/maybe-at index 4) ((None) true) (_ false)))))
+
 (test "editor boundaries reject split pairs and out-of-range offsets but accept isolated units"
   (let/* [
     (s (ref/cast text/T (u16-array/literal 56320 13 10 55296 56320 55296)))

@@ -84,6 +84,15 @@ $ ./dx eval --import std/vector --import std/iter '(vector/of-iter (iter/range 0
 (vector 0 1 2) : (vector/T i32/T)
 ```
 
+A [line index](../standard-library/source.md#source-positions) shows one zero-based UTF-16 start offset per slot.
+The first line starts at zero and a final line break starts an empty line.
+A supplementary character and a CRLF each occupy two units.
+
+```console
+$ ./dx eval --import std/line-index '(line-index/create "🙂\r\na\n")'
+(line-index 0 4 6) : line-index/T
+```
+
 A [sorted array](../standard-library/ordered.md#sorted-array-snapshots) shows one item per slot in snapshot order, including ties.
 The evaluator reads only the visible prefix without projecting keys or calling the comparator.
 
@@ -214,7 +223,7 @@ An isolated surrogate within that budget appears as a JSON escape.
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, sorted arrays, bags, bitsets, hash sets, hash maps, directed graphs, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present arrays, vectors, line indexes, sorted arrays, bags, bitsets, hash sets, hash maps, directed graphs, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh

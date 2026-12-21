@@ -60,6 +60,15 @@
     (_ (scan input 0 starts low))]
     (new T input (array/of-vector starts) (array/of-vector low) 1 0 0)))
 
+; Counts indexed lines, including the empty line after a final break.
+; An empty input has one line.
+(fn size [(index T)] i32/T :effects []
+  (array/length (get index starts)))
+
+; Returns the starting UTF-16 offset of a zero-based line or None if the line is out of range.
+(fn maybe-at [(index T) (line i32/T)] (option/T i32/T) :effects []
+  (array/maybe-get (get index starts) line))
+
 ; Nearby queries often reuse the preceding result or advance just one slot.
 ; Check both neighbors before falling back to binary search for an arbitrary offset.
 (fn/private upper [(items (array/T i32/T)) (key i32/T) (hint i32/T)] i32/T

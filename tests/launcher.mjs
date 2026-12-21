@@ -93,6 +93,7 @@ async function checkPreviews() {
   await checkEnumPreviews()
   checkRecordPreviews()
   await checkVectorPreviews()
+  checkLineIndexPreviews()
   checkBagPreviews()
   checkSortedArrayPreviews()
   await checkSnapshotPreviews()
@@ -536,6 +537,22 @@ function checkRangePreviews() {
     assert.equal(replies[5 + i].truncated, true)
     assert.equal(replies[5 + i].value, '['.repeat(14 + i) + '(range-map ' + suffix + ')' + ']'.repeat(14 + i))
   }
+}
+
+function checkLineIndexPreviews() {
+  const breaks = n => '(line-index/create (ref/cast text/T (u16-array/repeat 10 ' + n + ')))'
+  const input = ['(line-index/create "🙂\\r\\na\\n")', breaks(100000), '(array/repeat ' + breaks(13) + ' 2)',
+    '(ref/null line-index/T)', '(line-index/create "")'].join('\n')
+  const output = invoke(['eval', '--import', 'std/line-index', '--stdio'], {input})
+  const type = 'line-index/T'
+  assert.deepEqual(output.trimEnd().split('\n').map(line => JSON.parse(line)), [
+    {ok: true, type, length: 3, truncated: false, value: '(line-index 0 4 6)'},
+    {ok: true, type, length: 100001, truncated: true, value: '(line-index 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 … 99985 more)'},
+    {ok: true, type: '(array/T line-index/T)', length: 2, truncated: true,
+      value: '[(line-index 0 1 2 3 4 5 6 7 8 9 10 11 12 13) (line-index … 14 more)]'},
+    {ok: true, type: '(Nullable line-index/T)', value: 'null'},
+    {ok: true, type, length: 1, truncated: false, value: '(line-index 0)'},
+  ])
 }
 
 function checkBagPreviews() {

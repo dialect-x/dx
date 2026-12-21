@@ -17,6 +17,7 @@
     (and
       (= (get raw line) row)
       (= (get raw column) units)
+      (match (line-index/maybe-at index row) ((Some start) (= start (- at units))) (_ false))
       (bool/= (line-index/is-editor-boundary s at) (= back at))
       (match (line-index/maybe-utf16-offset index raw)
         ((Some offset) (and (= back at) (= offset at)))
@@ -37,6 +38,7 @@
     (newline (or (= unit 10) (= unit 13)))]
     (and
       (agrees s index at row units line column at)
+      (or (! end) (= (line-index/size index) line))
       (or (! (or newline end))
         (and
           (match (line-index/maybe-offset index line (+ column 1)) ((None) true) (_ false))

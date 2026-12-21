@@ -35,8 +35,8 @@ Check exact output and memory use when dense matches alternate with small replie
 
 ## Bootstrap details
 
-[Structural arrays](.claude/skills/dx/references/types/arrays.md) admit immutable elements holding abstract WasmGC data references.
-The [Wasm reader](.claude/skills/dx/references/wasm-reader/recursive-data.md) preserves the element heap and nullability across declared parents and module boundaries.
+[Interactive previews](.claude/skills/dx/references/commands/previews.md) show the UTF-16 start offsets of indexed lines within the shared display limit.
+[Line indexes](.claude/skills/dx/references/standard-library/source.md#source-positions) expose the line count and a checked start offset in constant time.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

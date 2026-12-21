@@ -49,7 +49,7 @@ All 299,593 strings through six units cover 2,054,353 offsets.
 
 At an editor boundary both the raw position and the diagnostic position must map back to the original offset.
 At each of the 113,685 split offsets the raw position has no editor inverse and the diagnostic position maps just past the pair.
-The cursor also checks the first column beyond each line.
+The cursor checks the indexed line start at every offset, the first column beyond each line and the final line count.
 Changing the inverse search to use strict comparison leaves the compiled boundary fixture byte-identical and fails the cursor test.
 The inverse and line calculations have bounded coverage only.
 

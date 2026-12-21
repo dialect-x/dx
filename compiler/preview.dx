@@ -115,6 +115,10 @@
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
+; Bitsets and line indexes expose integer positions without an item type parameter.
+(fn/private index-type [(layer signature/Type)] signature/Type
+  (signature/make (get layer source) (get layer token) "i32/T" (variant _ Builtin) (array/literal signature/Type)))
+
 ; Only the logical item type contributes to the preview.
 (fn/private sequence [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
   (item (option/T signature/Type) :optional)] (result/T Shape text/T)
@@ -252,6 +256,9 @@
         (sequence state layer depth "array" :item item))
       ({head (Named {owner "std/vector" token {value (Symbol "T")}}) args (:array item)}
         (sequence state layer depth "vector" :item item))
+      ({head (Named {owner "std/line-index" token {value (Symbol "T")} private false
+        form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
+        (sequence state layer depth "line-index" :item (index-type layer)))
       ({head (Named {owner "std/bag" token {value (Symbol "T")}}) args (:array item)}
         (sequence state layer depth "bag" :item item))
       ({head (Named {owner "std/sorted-array" token {value (Symbol "T")}}) args (:array item key)}
@@ -276,8 +283,7 @@
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner "std/bitset" token {value (Symbol "T")}})}
-        (let word (signature/make (get layer source) (get layer token) "i32/T" (variant _ Builtin) (array/literal signature/Type))
-          (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ word))))
+        (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ (index-type layer))))
       ({head (Named {owner "std/digraph" token {value (Symbol "T")}}) args (:array item)}
         (indexed state layer depth "digraph" (array/literal text/T) (array/literal _ item)))
       ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}

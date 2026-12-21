@@ -2,6 +2,10 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
+A [line index](../../std/line-index.dx) shows the UTF-16 start offset of each visible line.
+The evaluator reads the line count with `line-index/size` and spends one slot per call to `line-index/maybe-at`.
+It never reads the source text or the index’s lookup hints during display.
+
 [Evaluator previews](../../.claude/skills/dx/references/commands/previews.md) use `sorted-array/size` and `sorted-array/maybe-at` to read a sorted snapshot.
 Each visible item uses one of the 16 slots shared by the preview.
 

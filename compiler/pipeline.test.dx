@@ -3438,6 +3438,28 @@
         ((Ok (Compiled _ (Record 0 (:array {name "item" shape (Leaf "i32/T")})) _)) true)
         (_ false)))))
 
+(test "line index previews read public offsets through aliases and hide opaque lookalikes"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/line-index :as lines) (type/alias Index lines/T) "
+          "(fn get [] (Nullable Index) (ref/null Index))")))
+        ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+        ((:or "std/line-index.dx" "std/other.dx") (variant _ Ok (text/format
+          "(import std/option) (struct/opaque T [(hidden text/T)]) "
+          "(fn size [(a T)] i32/T 1) (fn maybe-at [(a T) (i i32/T)] (option/T i32/T) (variant _ Some 0))")))
+        (_ (trap)))))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/other") load (evaluation/cache))))]
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(Nullable std/line-index/T)" (Sequence "line-index" 0 (Leaf "i32/T")) {strings false})) true)
+        (_ false))
+      (match (evaluation/evaluate "(ref/null other/T)" :imports imports)
+        ((Err "cannot display evaluation result of type (Nullable other/T)") true)
+        (_ false)))))
+
 (test "bag previews use public accessors through an aliased transitive import"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

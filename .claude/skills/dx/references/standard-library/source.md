@@ -128,6 +128,10 @@ Formatting checks delimiter balance and quote termination but leaves escape vali
 
 For one column lookup, `(line-index/column-at source offset)` scans back to the start of the line and returns its one-based Unicode scalar column.
 For repeated queries on one text, build an index with `line-index/create` from [`std/line-index`](../../../../../std/line-index.dx).
+Use `line-index/size` to count lines, including the empty line after a final line break.
+Even empty text has one line.
+Use `(line-index/maybe-at index line)` to get the starting UTF-16 offset of a zero-based line or `None` for an out-of-range line.
+Both operations take constant time after indexing.
 Use `line-index/position` to convert a UTF-16 offset to a one-based line and Unicode scalar column.
 Use `line-index/maybe-offset` for the reverse operation.
 Use `line-index/utf16-position` for source maps, where lines and columns start at zero and columns count UTF-16 code units.
