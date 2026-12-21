@@ -47,6 +47,45 @@ Use `(command/complete parser words)` with the same version options to complete 
 The [shell protocol](completion.md) reserves `--dx-complete` at the process boundary.
 In a supplied array the same word follows ordinary option parsing.
 
+## Detect explicit inputs
+
+Wrap a parser with `command/when-supplied` to tell whether the caller supplied any of its arguments.
+A wrapped `(command/Parser A)` produces `(option/T A)`.
+With no explicit occurrences the result is `None` and the wrapped decoder does not run.
+A flag, an option or a positional word makes the result `Some`, even if the value equals its default.
+One occurrence of a repeatable input is enough.
+Other members of the group still receive their declared defaults.
+
+```dx
+(import std/command)
+(import std/duration)
+(import std/equal)
+(import std/pair)
+
+(test "a retry override includes the default for the omitted setting"
+  (let retry (command/when-supplied
+    (command/combine
+      (command/integer-or "attempts" 3 :min 1)
+      (command/duration-or "delay" (duration/of-milliseconds 100))
+      pair/make))
+    (and
+      (match (command/parse "fetch" "" retry (array/literal _))
+        ((Ok (Run (None))) true)
+        (_ false))
+      (match (command/parse "fetch" "" retry (array/literal _ "--attempts=3"))
+        ((Ok (Run (Some [3 delay]))) (equal/same delay (duration/of-milliseconds 100)))
+        (_ false)))))
+```
+
+Required inputs remain mandatory.
+The wrapper preserves validation, help and completion.
+Nested groups decide independently and `command/empty` has no inputs to supply.
+At the lower level `(argument/has-any args specs)` checks for explicit occurrences by declaration name.
+
+The [section reader](../../../../../pkg/section.dx) groups two filters with empty defaults.
+A fragment alone prints its Markdown.
+Passing `--search=` with the same fragment lists the headings in that section.
+
 ## Subcommands
 
 Combine a shared parser and an array of [subcommands](choices.md#subcommands) with `(command/dispatch name summary shared routes argv)`.

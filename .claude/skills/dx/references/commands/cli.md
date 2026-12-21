@@ -38,6 +38,7 @@ Its result becomes the combined parser's result, so you can nest combinations to
 | `command/required-choice` | A selected value from a required positional |
 | `command/rest-choices` | An array of selected positional values in argument order |
 | `command/empty` | `unit/T` with no arguments |
+| [`command/when-supplied`](supplied-arguments.md#detect-explicit-inputs) | `None` for an omitted group or `Some` with its decoded result |
 | `command/required` | `text/T` |
 | `(command/required-option "input" "i" "FILE")` | `text/T` from a required named option |
 | `(command/option-or "format" "csv" "f")` | `text/T` with a fallback of `"csv"` |

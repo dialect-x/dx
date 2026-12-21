@@ -225,6 +225,14 @@ try {
     assert.equal(part.status, 0, part.stderr)
     assert.equal(part.stdout, expected)
   }
+  for (const flag of ['--search=', '--contains=']) {
+    const scopedHeadings = section(outline, '#a-1', flag)
+    assert.equal(scopedHeadings.status, 0, scopedHeadings.stderr)
+    assert.equal(scopedHeadings.stdout, '6\t2\t#a-1\tA\n')
+  }
+  const sectionHelp = section(Buffer.from([0xff]), '--help')
+  assert.equal(sectionHelp.status, 0, sectionHelp.stderr)
+  assert.equal(sectionHelp.stdout.match(/\(default: ""\)/g)?.length, 2)
   const hits = section('# Straße\n## STRASSE\n# Straße\n', '--search', 'STRASSE')
   assert.equal(hits.status, 0, hits.stderr)
   assert.equal(hits.stdout, '1\t1\t#straße\tStraße\n2\t2\t#strasse\tSTRASSE\n3\t1\t#straße-1\tStraße\n')

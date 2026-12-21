@@ -20,6 +20,19 @@
         (! (argument/has opts "jobs"))))
     (_ false)))
 
+(test "group presence uses only explicit occurrences of its declared names"
+  (let/* [
+    (flag (argument/flag "verbose" "v"))
+    (jobs (argument/integer "jobs" "j" :fallback 4))
+    (input (argument/required "file"))
+    (specs (array/literal _ flag jobs input))]
+    (match (argument/parse "demo" "" specs (array/literal _ "file"))
+      ((Ok (Run opts))
+        (and (argument/has-any opts specs)
+          (! (argument/has-any opts (array/literal _ flag jobs)))
+          (! (argument/has-any opts (array/literal _)))))
+      (_ false))))
+
 (test "clustered flags and attached integer preserve the literal boundary"
   (match (argument/parse "demo" "" (options) (array/literal _ "-vvj3" "--" "--help"))
     ((Ok (Run opts))

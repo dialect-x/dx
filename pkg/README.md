@@ -51,6 +51,7 @@ Each heading owns its line and the original Markdown up to the next heading at a
 A match in a subsection lists only that subsection.
 Combine the filters to require both matches.
 Give a fragment as well to search just that heading and its subsections.
+An explicit `--search=` or `--contains=` still selects heading search and leaves that filter unrestricted.
 A search with no matches prints nothing and succeeds.
 Copy a fragment with or without the leading `#`.
 Quote a leading `#` in the shell so it reaches the command.

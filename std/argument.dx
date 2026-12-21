@@ -487,6 +487,11 @@
 ; Checks the explicit entries independently of defaults.
 (fn has [(args T) (name text/T)] bool/T (map/contains (get args entries) name))
 
+; Checks whether any declaration in a group has an explicit occurrence.
+; Matches by name and ignores fallback values.
+(fn has-any [(args T) (specs (array/T Spec))] bool/T :effects []
+  (array/any specs (lambda [spec] (has args (get spec name)))))
+
 ; Retrieves a single text argument.
 ; @returns the last supplied spelling or an available text fallback.
 (fn value [(args T) (name text/T)] (option/T text/T)

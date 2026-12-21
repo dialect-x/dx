@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a typed command distinguish an omitted group of options from explicit values equal to their defaults.
-Use this distinction in the section reader and keep its help, completion and diagnostics consistent.
+Move the remaining selector option checks into dX so host-assisted queries and directly streamed requests follow the same rules.
+Compare checked edits, saved sessions, diagnostics and installed startup cost.
 
 ## Bootstrap details
 
-The [command parser](.claude/skills/dx/references/commands/options.md) checks inclusive duration bounds on each supplied value and its default.
-The [time command](app/time.dx) rejects a negative limit before reading the clock or launching a child.
+[Typed parsers](.claude/skills/dx/references/commands/supplied-arguments.md#detect-explicit-inputs) can skip a group’s decoder until the caller supplies an argument.
+The [section reader](pkg/section.dx) distinguishes absent search filters from an explicit empty filter without looking up raw option names.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

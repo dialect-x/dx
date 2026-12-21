@@ -2,10 +2,11 @@
 ; Lists Markdown headings or reads one section from standard input.
 
 (import doc/link)
-(import std/argument)
 (import std/array)
 (import std/cli)
+(import std/command)
 (import std/option)
+(import std/pair)
 (import std/text)
 
 (fn/private list-headings [(headings (array/T link/Heading))] unit/T
@@ -22,28 +23,35 @@
 (fn/private missing [(name text/T)] unit/T
   (do (cli/eprintln (text/format "section: unknown heading #" name)) (cli/exit 1)))
 
-(fn/private show [(args argument/T) (source text/T)] unit/T
-  (let/* [
-    (name (option/map (argument/value args "fragment") fragment))
-    (term (argument/value args "search"))
-    (contains (argument/value args "contains"))]
-    (if (or (option/is-some term) (option/is-some contains))
-      (match (link/find-headings source (option/value-or term "") :within name :contains (option/value-or contains ""))
-        ((Some headings) (list-headings headings))
-        ((None) (missing (option/value-or name ""))))
-      (match name
-        ((None) (list-headings (link/outline source)))
-        ((Some id) (match (link/section source id)
-          ((Some part) (cli/print part))
-          ((None) (missing id))))))))
+(fn/private extract [(source text/T) (name (option/T text/T))] unit/T
+  (match name
+    ((None) (list-headings (link/outline source)))
+    ((Some id) (match (link/section source id)
+      ((Some part) (cli/print part))
+      ((None) (missing id))))))
+
+(fn/private show [(filters (option/T (pair/T text/T text/T))) (target (option/T text/T))] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (do (cli/eprintln "section: cannot read UTF-8 from stdin") (cli/exit 1)))
+    ((Ok source)
+      (let name (option/map target fragment)
+        (match filters
+          ((None) (extract source name))
+          ((Some [term contains])
+            (match (link/find-headings source term :within name :contains contains)
+              ((Some headings) (list-headings headings))
+              ((None) (missing (option/value-or name ""))))))))))
 
 ; Prints a heading outline or the original Markdown under a fragment, including its heading.
 (fn main [] unit/T
-  (let args (cli/parse "section" "List Markdown headings or print a section from stdin."
-    (array/literal _
-      (argument/option "search" :label "TERM" :help "Find titles and fragments on the page or in one section, ignoring case.")
-      (argument/option "contains" :label "TEXT" :help "Find headings whose own Markdown contains this text, ignoring case.")
-      (argument/optional "fragment" "Heading fragment such as #quick-start.")))
-    (match (cli/read-stdin-text)
-      ((Ok source) (show args source))
-      ((Err _) (do (cli/eprintln "section: cannot read UTF-8 from stdin") (cli/exit 1))))))
+  (cli/parse-as "section" "List Markdown headings or print a section from stdin.\nAn explicit empty filter still lists headings."
+    (command/combine
+      (command/when-supplied
+        (command/combine
+          (command/option-or "search" "" :label "TERM"
+            :help "Find titles and fragments on the page or in one section, ignoring case.")
+          (command/option-or "contains" "" :label "TEXT"
+            :help "Find headings whose own Markdown contains this text, ignoring case.")
+          pair/make))
+      (command/optional "fragment" "Heading fragment such as #quick-start.")
+      show)))

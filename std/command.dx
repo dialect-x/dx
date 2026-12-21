@@ -248,6 +248,16 @@
     ((Some specs) specs)
     ((None) (trap))))
 
+; Decodes a group only when the caller supplies at least one of its arguments.
+; Keeps required inputs mandatory and uses ordinary defaults for omitted members of a supplied group.
+; @returns None without running the decoder when the group has no explicit occurrences.
+(fn (when-supplied A) [(parser (Parser A))] (Parser (option/T A))
+  (new Parser (get parser specs)
+    (lambda [opts]
+      (if (argument/has-any opts (get parser specs))
+        (variant _ Some (apply (get parser decode) opts))
+        (variant _ None)))))
+
 ; Builds a value from two argument parsers.
 ; Merges their declarations and passes both decoded results to the constructor in order.
 (fn (combine A B C) [(left (Parser A)) (right (Parser B)) (make (-> A B C))] (Parser C)
