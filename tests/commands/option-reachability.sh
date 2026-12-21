@@ -14,7 +14,15 @@ for kind in flag duration required-duration optional-duration rest-durations dec
 (fn main [] unit/T
   (let _ (cli/parse-as "demo" "" (command/$kind "value")) ()))
 DX
-  "$dx" build "$kind.dx" --format wat -o "$kind.wat"
+  "$dx" build "$kind.dx" --source-map -o "$kind.wasm"
+  wasm-tools print "$kind.wasm" > "$kind.wat"
+  # The range writer belongs only to declarations that accept integers.
+  if grep -Fq '(func $std/argument/describe-integer ' "$kind.wat"; then
+    if [[ $kind != *integer* ]]; then echo "$kind retained integer range help" >&2; exit 1; fi
+  elif [[ $kind == *integer* ]]; then
+    echo "$kind lost integer range help" >&2
+    exit 1
+  fi
   if grep -Fq 'monotonic-clock' "$kind.wat"; then exit 1; fi
   # Match the overflow threshold exactly, excluding the default lower bound.
   if grep -Eq '(^|[ (])i32[.]const -214748364([ )]|$)' "$kind.wat"; then

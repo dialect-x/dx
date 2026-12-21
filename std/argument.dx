@@ -19,12 +19,16 @@
 ; Constrains the accepted durations in a command declaration.
 (struct/opaque DurationBounds [(min i64/T) (max i64/T) (describe (-> text/T :effects []))])
 
+; Keep lookup results independent of parsers and help callbacks.
+; Preserve the original option when a lookup returns it directly.
+(enum/private Fallback
+  (Absent) (Text (option/T text/T)) (Integer (option/T i32/T)) (Decimal f64/T) (Duration (option/T duration/T)))
+
+; A typed declaration carries its own parser and help writer so unused conversions can be removed.
 (enum/private Conversion
   (Text (option/T text/T))
-  (Integer i32/T i32/T (option/T i32/T) (FnRef T text/T text/T i32/T i32/T bool/T :effects []))
-  (Decimal (FnRef T text/T text/T bool/T :effects []) (option/T (Default f64/T)))
-  (Duration (-> T Spec text/T (result/T unit/T Error) :effects [])
-    (option/T duration/T) bool/T (-> text/Builder unit/T :effects [])))
+  (Typed Fallback bool/T (-> T Spec text/T (result/T unit/T Error) :effects [])
+    (-> text/Builder unit/T :effects [])))
 
 ; Declares one input to a command.
 ; Describes its syntax, validation rules and help text.
@@ -42,7 +46,7 @@
 (struct/opaque T [(entries (Occurrences text/T)) (mut numbers (option/T (Occurrences i32/T)))
   (mut decimals (option/T (Occurrences f64/T)))
   (mut durations (option/T (Occurrences duration/T)))
-  (fallbacks (map/T text/T Conversion))])
+  (fallbacks (map/T text/T Fallback))])
 
 ; Decides how to handle a single command invocation.
 ; Carries a decoded value of type A, help text or a version string.
@@ -104,8 +108,23 @@
   (help text/T :default "")] Spec
   (with (option name short label help) {repeatable true}))
 
+(fn/private describe-default [(out text/Builder) (value text/T)] unit/T
+  (text/append out (text/format " (default: " value ")")))
+
+(fn/private describe-integer [(out text/Builder) (min i32/T) (max i32/T) (fallback (option/T i32/T))] unit/T
+  (match fallback
+    ((None) (text/append out (text/format " (range: " min ".." max ")")))
+    ((Some value) (text/append out (text/format " (range: " min ".." max ", default: " value ")")))))
+
 (fn/private integer-rule [(min i32/T) (max i32/T) (fallback (option/T i32/T))] Conversion
-  (variant Conversion Integer min max fallback (ref/func record-integer)))
+  (let/* [
+    (saved (if (option/is-some fallback) (variant Fallback Integer fallback) (variant _ Absent)))
+    (valid (match fallback
+      ((Some n) (and (<= min n) (<= n max)))
+      ((None) (<= min max))))]
+    (variant _ Typed saved valid
+      (lambda [output spec arg] (record-integer output spec arg min max))
+      (lambda [out] (describe-integer out min max fallback)))))
 
 ; Validates a named count or index.
 ; Declares a signed integer option with inclusive bounds and an optional fallback.
@@ -137,7 +156,7 @@
   (match (last-typed (get args numbers) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Integer _ _ fallback _)) fallback)
+      ((Some (Integer value)) value)
       (_ (variant _ None))))))
 
 ; Reads a guaranteed integer after parsing.
@@ -165,19 +184,24 @@
     (items (try/option (map/get entries name)))]
     (vector/maybe-get items (- (vector/length items) 1))))
 
-(fn/private record-integer [(output T) (name text/T) (arg text/T) (min i32/T) (max i32/T)] bool/T
+(fn/private record-integer [(output T) (spec Spec) (arg text/T) (min i32/T) (max i32/T)] (result/T unit/T Error)
   (match (text/parse-i32 arg)
     ((Some n) :when (and (<= min n) (<= n max))
-      (do (set output numbers (record-typed (get output numbers) name n)) true))
-    (_ false)))
+      (variant _ Ok (set output numbers (record-typed (get output numbers) (get spec name) n))))
+    (_ (raise (variant _ InvalidInteger (label spec) arg min max)))))
 
-(fn/private record-decimal [(output T) (name text/T) (arg text/T)] bool/T
+(fn/private record-decimal [(output T) (spec Spec) (arg text/T)] (result/T unit/T Error)
   (match (f64/of-text arg)
-    ((Some n) (do (set output decimals (record-typed (get output decimals) name n)) true))
-    ((None) false)))
+    ((Some n) (variant _ Ok (set output decimals (record-typed (get output decimals) (get spec name) n))))
+    ((None) (raise (variant _ InvalidDecimal (label spec) arg)))))
 
 (fn/private decimal-rule [(fallback (option/T (Default f64/T)))] Conversion
-  (variant Conversion Decimal (ref/func record-decimal) fallback))
+  (match fallback
+    ((None) (variant _ Typed (variant _ Absent) true record-decimal (lambda [_] ())))
+    ((Some item)
+      (let n (get item value)
+        (variant _ Typed (variant _ Decimal n) (f64/is-finite n) record-decimal
+          (lambda [out] (describe-default out (apply (get item render) n))))))))
 
 ; Declares a named floating-point argument.
 ; Validates each supplied value as a decimal and optionally requires its presence.
@@ -209,7 +233,7 @@
   (match (last-typed (get args decimals) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Decimal _ (Some item))) (variant _ Some (get item value)))
+      ((Some (Decimal n)) (variant _ Some n))
       (_ (variant _ None))))))
 
 ; Reads a decimal guaranteed by the specification.
@@ -254,7 +278,7 @@
     (do (text/append out " (units: ns, us, ms, s)")
       (if (text/= description "") () (text/append out (text/format " (" description ")")))
       (match fallback
-        ((Some item) (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
+        ((Some item) (describe-default out (apply (get item render) (get item value))))
         ((None) ())))))
 
 ; Capture the same bounds for scanning and help without retaining either implementation in unrelated commands.
@@ -264,14 +288,15 @@
     (value (match fallback
       ((Some item) (variant (option/T duration/T) Some (get item value)))
       ((None) (variant _ None))))
+    (saved (if (option/is-some value) (variant Fallback Duration value) (variant _ Absent)))
     (valid (match bounds
       ((Some b) (match value
         ((Some n) (within b n))
         ((None) (i64/<= (get b min) (get b max)))))
       ((None) true)))]
-    (variant _ Duration
+    (variant _ Typed saved valid
       (lambda [output spec arg] (record-duration output spec arg bounds))
-      value valid (lambda [out] (describe-duration out bounds fallback)))))
+      (lambda [out] (describe-duration out bounds fallback)))))
 
 (fn/private default-duration-rule [(bounds (option/T DurationBounds)) (fallback duration/T)] Conversion
   (duration-rule bounds (new Default fallback (lambda [value] (text/of value)))))
@@ -308,7 +333,7 @@
   (match (last-typed (get args durations) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Duration _ fallback _ _)) fallback)
+      ((Some (Duration value)) value)
       (_ (variant _ None))))))
 
 ; Retrieves a guaranteed time interval.
@@ -531,15 +556,9 @@
       (if (text/= (get spec help) "") ()
         (text/append out (text/format "\n      " (get spec help))))
       (match (get spec conversion)
-        ((Duration _ _ _ write) (apply write out))
-        ((Decimal _ (Some item))
-          (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
+        ((Typed _ _ _ write) (apply write out))
         ((Text (Some fallback))
-          (text/append out (text/format " (default: " (if (text/= fallback "") "\"\"" fallback) ")")))
-        ((Integer min max fallback _)
-          (match fallback
-            ((None) (text/append out (text/format " (range: " min ".." max ")")))
-            ((Some value) (text/append out (text/format " (range: " min ".." max ", default: " value ")")))))
+          (describe-default out (if (text/= fallback "") "\"\"" fallback)))
         (_ ()))
       (if (> (array/length choices) 0)
         (text/append out (text/format " (choices: " (text/join choices ", ") ")"))
@@ -659,7 +678,7 @@
     ((Some index) (map/contains index value))
     ((None) true)))
 
-(fn/private register [(p Parser) (names (map/T text/T unit/T)) (spec Spec)] (result/T unit/T Error)
+(fn/private register [(p Parser) (names (map/T text/T Spec)) (spec Spec)] (result/T unit/T Error)
   (let/* [
     (name (get spec name))
     (kind (get spec kind))
@@ -688,17 +707,9 @@
       (match (get spec conversion)
         ((Text (Some value)) (or (get spec required) (! (accepts spec value))))
         ((Text (None)) false)
-        ((Integer min max fallback _)
-          (or (> min max) (> (array/length (get spec choices)) 0)
-            (match fallback
-              ((Some n) (or (get spec required) (< n min) (> n max)))
-              ((None) false))))
-        ((Duration _ _ valid _) (or (! valid) (> (array/length (get spec choices)) 0)))
-        ((Decimal _ fallback)
-          (or (> (array/length (get spec choices)) 0)
-            (match fallback
-              ((Some item) (! (f64/is-finite (get item value))))
-              ((None) false)))))
+        ((Typed fallback valid _ _)
+          (or (! valid) (> (array/length (get spec choices)) 0)
+            (match fallback ((Absent) false) (_ (get spec required))))))
       (and (! (named kind))
         (match (vector/maybe-get pos (- (vector/length pos) 1))
           ((Some previous)
@@ -710,7 +721,7 @@
           (_ false))))
       (raise (variant Error BadSpec name))
       (do
-        (map/put names name ())
+        (map/put names name spec)
         (if (named kind)
           (do (map/put opts (label spec) spec)
             (if (text/= short "") () (map/put opts alias spec)))
@@ -724,13 +735,7 @@
     (entries (get (get p output) entries))]
     (do
       (match (get spec conversion)
-        ((Duration store _ _ _) (try/result (apply store (get p output) spec arg)))
-        ((Decimal store _)
-          (if (apply store (get p output) name arg) ()
-            (raise (variant Error InvalidDecimal (label spec) arg))))
-        ((Integer min max _ store)
-          (if (apply store (get p output) name arg min max) ()
-            (raise (variant Error InvalidInteger (label spec) arg min max))))
+        ((Typed _ _ store _) (try/result (apply store (get p output) spec arg)))
         ((Text _) ()))
       (if (! (accepts spec arg))
         (raise (variant Error InvalidChoice (label spec) arg (array/clone choices)))
@@ -867,14 +872,17 @@
   (array/for-each specs
     (lambda [spec]
       (match (get spec conversion)
-        ((:or (Text (Some _)) (Integer _ _ (Some _) _) (Decimal _ (Some _)) (Duration _ (Some _) _ _))
-          (map/put (get output fallbacks) (get spec name) (get spec conversion)))
+        ((Text fallback) :when (option/is-some fallback)
+          (map/put (get output fallbacks) (get spec name) (variant _ Text fallback)))
+        ((Typed (Absent) _ _ _) ())
+        ((Typed fallback _ _ _) (map/put (get output fallbacks) (get spec name) fallback))
         (_ ())))))
 
 (fn/private prepare [(cursor i32/T) (scope Scope) (output T) (specs (array/T Spec)) (argv (array/T text/T))] (result/T Parser Error)
   (let/* [
     (p (new Parser cursor scope output (map/create) (vector/create) argv))
-    (names ((map/create text/T unit/T)))]
+    ; Share the option map specialization while checking names independently of their spelling.
+    (names ((map/create text/T Spec)))]
     (do
       (try/result (array/try-for-each specs
         (lambda [spec] (register p names spec))))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the generated code for typed command parsers by sharing option validation and help paths.
-Check the size of small standalone clients and the behavior of defaults, errors and repeated arguments.
+Keep local source queries to one Node startup on Linux when the launcher cannot use a cached compiler proof.
+Check the ordinary inspection commands and preserve diagnostics for invalid files.
 
 ## Bootstrap details
 
-Short [text formats](docs/spec/optimizer.md) share the copy code for two through four text operands.
-The caller still evaluates operands from left to right and validates the combined UTF-16 text.
+Each [typed option](.claude/skills/dx/references/commands/supplied-arguments.md) carries its own parser and help writer.
+Simple commands omit unused conversions and the table of defaults no longer retains parser callbacks.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

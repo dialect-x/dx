@@ -906,6 +906,24 @@
       (match (argument/parse "demo" "" (array/literal _ choice) (array/literal _))
         ((Err (BadSpec "x")) true) (_ false)))))
 
+(test "sibling commands can give the same name distinct typed defaults"
+  (let commands (array/literal _
+    (argument/command 1 "batch" "" (array/literal _ (argument/integer "limit" :fallback 4)))
+    (argument/command 2 "wait" "" (array/literal _ (argument/duration-or "limit" (duration/of-milliseconds 3)))))
+    (and
+      (match (argument/dispatch "demo" "" (array/literal _) commands (array/literal _ "batch"))
+        ((Ok (Selected 1 args))
+          (and (! (argument/has args "limit"))
+            (= (argument/expect-number args "limit") 4)
+            (option/is-none (argument/duration-value args "limit"))))
+        (_ false))
+      (match (argument/dispatch "demo" "" (array/literal _) commands (array/literal _ "wait"))
+        ((Ok (Selected 2 args))
+          (and (! (argument/has args "limit"))
+            (equal/same (argument/expect-duration args "limit") (duration/of-milliseconds 3))
+            (option/is-none (argument/number args "limit"))))
+        (_ false)))))
+
 (test "mixed conversions keep raw occurrences and typed defaults separate"
   (let specs (array/literal _
     (argument/integer "jobs" :fallback 3)
