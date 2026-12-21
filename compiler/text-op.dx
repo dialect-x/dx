@@ -122,18 +122,17 @@
           32 0 251 15 34 2 32 1 251 15 71   ; Save the length and compare lengths.
           4 64 65 0 15 11)))                ; Return false on mismatch.
       (append out (array/literal i32/T
-        3 64                               ; loop
-        32 3 32 2 70 4 64                  ; Check the shared limit.
-        (if prefix 32 65) (if prefix 3 1)  ; Return the index or true.
-        15 11 32 0 32 3))
+        32 2 4 64                          ; Skip the loop when the limit is zero.
+        3 64 32 0 32 3))                   ; Enter the loop with the left text and cursor.
       (array-op out 13 type)               ; array.get_u(left, index)
       (append out (array/literal i32/T 32 1 32 3))
       (array-op out 13 type)               ; array.get_u(right, index)
       (append out (array/literal i32/T
         71 4 64                            ; Check for a mismatch.
         (if prefix 32 65) (if prefix 3 0)  ; Return the index or false.
-        15 11 32 3 65 1 106 33 3 12 0     ; Increment the index and repeat.
-        11 0))                             ; end loop, unreachable
+        15 11 32 3 65 1 106 34 3           ; Increment the cursor.
+        32 2 71 13 0 11 11                 ; Repeat until the limit.
+        (if prefix 32 65) (if prefix 3 1))) ; Return the matched length or true.
       (binary/single-result
         (if prefix (array/literal binary/Value text text int) (array/literal binary/Value text text)) int
         (if prefix (array/literal binary/Value int) (array/literal binary/Value int int))

@@ -30,10 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of [text equality and common prefixes](compiler/text-op.dx) in emitted Wasm.
-Check empty strings, unpaired surrogates, long shared prefixes and first mismatches in test diagnostics.
+Reduce the startup cost of formatting several files in one invocation.
+Reuse the [dX formatter](tools/builtin/format.dx) and check diagnostics, unchanged inputs and file permissions before switching the launcher.
 
 ## Bootstrap details
+
+[Text equality and test diagnostics](compiler/text-op.dx) share a UTF-16 comparison loop.
+It skips empty inputs and stops at the first differing code unit or the common limit.
+[Equality](tests/text.test.dx) also checks identity and length before entering the loop.
 
 [UTF-8 encoding](std/utf8.dx) counts and copies complete groups of four ASCII code units at the start of a string.
 The remaining text is validated before the output is allocated and [invalid surrogates](tests/utf8-stream.test.dx) retain their original UTF-16 offsets.

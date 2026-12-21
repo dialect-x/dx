@@ -4,6 +4,21 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "text equality compares every UTF-16 unit and accepts distinct empty arrays"
+  (let/* [
+    (empty (ref/cast text/T (units/literal)))
+    (raw (ref/cast text/T (units/literal 55296 0 56320)))]
+    (and
+      (text/= empty "")
+      (! (text/= empty "a"))
+      (! (text/= "a" empty))
+      (text/= raw raw)
+      (text/= raw (ref/cast text/T (units/literal 55296 0 56320)))
+      (! (text/= raw (ref/cast text/T (units/literal 55297 0 56320))))
+      (! (text/= raw (ref/cast text/T (units/literal 55296 1 56320))))
+      (! (text/= raw (ref/cast text/T (units/literal 55296 0 56321))))
+      (! (text/= "a🙂" "a🙃")))))
+
 (test "line ends preserve UTF-16 offsets and stop on either half of CRLF"
   (let/* [
     (s "🙂\r\nx\ry\nz")
