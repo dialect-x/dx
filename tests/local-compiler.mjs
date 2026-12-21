@@ -1340,6 +1340,14 @@ async function checkCheckout(shim, jobs) {
     const outside = lookup(['type', sibling, '1', '5'], '--workspace', 'linked inputs/..')
     assert.equal(outside.status, 1)
     assert.match(outside.stderr, /inside the granted workspace/)
+    const invalidRoot = lookup(['type', sibling, '1', '5'], '--workspace', sample + '/..')
+    assert.equal(invalidRoot.status, 1)
+    assert.match(invalidRoot.stderr, /ENOTDIR/)
+    const parentDep = join(grant, 'selected.dx')
+    writeFileSync(parentDep, '(fn get [] i32/T 42)', {flag: 'wx'})
+    const parent = inspect(code, 'definition', '--workspace', 'linked inputs/..', '-', '--select', '(atom selected/get)')
+    assert.equal(parent.status, 0, parent.stderr)
+    assert.equal(JSON.parse(parent.stdout)[0].definition, parentDep + ':1:5')
     // The error belongs to the directory selected before the workspace link moved.
     writeFileSync(dep, '(fn bad [] unit/T false)')
     const moved = spawnSync(dx, ['type', '--compiler', local, '--workspace', 'linked inputs', '-', '1', '5'],

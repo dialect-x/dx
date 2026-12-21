@@ -677,10 +677,25 @@ list_input() {
   elif [[ $# != 1 || $1 != - ]]; then return 0
   fi
   # A write-only descriptor can still name a readable file.
-  IFS= read -r -n 0 probe 2>/dev/null || return 0
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    IFS= read -r -n 0 probe 2>/dev/null || return 0
+  fi
   [[ ! -d /dev/stdin && -f $compiler && -r $compiler &&
      ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
     stream_arguments "$filter" "$label" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
+  # Earlier Bash consumes the whole first line for -n 0.
+  # Save a single byte, including NUL, and let cat copy the rest unchanged.
+  if (( BASH_VERSINFO[0] < 5 )); then
+    if LC_ALL=C IFS= read -r -d '' -n 1 probe 2>"$work/read-error"; then
+      if [[ -z $probe ]]; then printf '\0'; else printf '%s' "$probe"; fi >"$work/source"
+      cat >>"$work/source"
+      exec <"$work/source"
+    elif [[ -s $work/read-error ]]; then
+      rm -rf -- "$work"
+      trap - EXIT
+      return 0
+    fi
+  fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?

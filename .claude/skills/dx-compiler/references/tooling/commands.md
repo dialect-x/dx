@@ -101,6 +101,10 @@ Check command import elimination with `command=true` or inspect the built comman
 Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
 Use `tests/run-wasm.sh scoped-file` for open, short write, close, rename and cleanup failures.
 Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
+Run `node tests/launcher.mjs --compiler FILE.wasm --listings` with the target Bash first on `PATH` to check a complete first line, empty input, an initial NUL and a write-only descriptor.
+Before Bash 5, `read -n 0` consumes the first line.
+Exercise `launcher`, `local-compiler`, `deps` and `dx-test` together when changing workspace handling.
+Pass the requested workspace unchanged to the filesystem so it follows a link before processing a subsequent `..` component.
 When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
 
 | Change | Focused command |

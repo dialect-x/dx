@@ -19,7 +19,7 @@ const standalone = await takeCommandCompiler(args)
 let workspace
 if (standalone && args[0] === '--workspace') {
   if (!args[1]) invalid()
-  workspace = resolve(args.splice(0, 2)[1])
+  workspace = args.splice(0, 2)[1]
 }
 const locked = args[0] === '--locked'
 if (locked) args.shift()

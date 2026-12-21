@@ -35,8 +35,8 @@ Keep the listing free of build-time evaluation and recheck every changed input b
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/effect-inference.md#records-returned-from-operands) can distinguish setup from invocation through nested immutable records.
-Each evaluated initializer still needs its own permissions, including both operands of an eager selection.
+An explicit workspace follows directory links before resolving parent components, including for tests and locked package checks.
+Unsaved test listings preserve the first line on Bash 3.2 and later, including when the source starts with a multibyte character.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

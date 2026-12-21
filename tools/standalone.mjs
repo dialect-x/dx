@@ -38,7 +38,8 @@ export async function checkoutCompiler() {
 /** Resolves a compiler workspace independently of the script's runtime grants. */
 export function sourceLayout(entry, workspace) {
   const dir = realpathSync(dirname(resolve(entry)))
-  const root = workspace ? realpathSync(workspace) : dir
+  // The platform resolves workspace links before parent components on every supported Node version.
+  const root = workspace ? realpathSync.native(workspace) : dir
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
   const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
@@ -54,7 +55,7 @@ export function withSourceLayout(entry, workspace, query, emptyRoot) {
   // The compiler expects two preopens even when only standard imports are available.
   const scratch = workspace || emptyRoot ? null : mkdtempSync(join(tmpdir(), 'dx-stdin-'))
   try {
-    const root = realpathSync(workspace || emptyRoot || scratch)
+    const root = workspace ? realpathSync.native(workspace) : realpathSync(emptyRoot || scratch)
     return query({stdin: true, root, file: '<stdin>'})
   } finally {
     if (scratch) rmdirSync(scratch)

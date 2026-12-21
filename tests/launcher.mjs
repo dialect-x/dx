@@ -16,8 +16,8 @@ import {workerData} from 'node:worker_threads'
 import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews'].includes(focus) || process.argv.length > 5) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache | --previews]')
+if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache | --previews | --listings]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const home = workerData?.home ?? mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
@@ -2615,6 +2615,9 @@ function checkTestListings() {
   const source = '(test "skip" true)\r\n(test "name🌸" [seed] (= seed seed))'
   assert.equal(list(source), '<stdin>:1:14 skip\n<stdin>:2:22 name🌸\n')
   assert.equal(list(source, ['--filter', '🌸']), '<stdin>:2:22 name🌸\n')
+  assert.equal(list('', [], 1), '<stdin>: empty source stream\n')
+  assert.equal(list('\0' + source, [], 1), '<stdin>:1:1: expected a declaration\n')
+  assert.equal(list('🌸' + source, [], 1), '<stdin>:1:1: expected a declaration\n')
   assert.equal(list(source, ['--filter', 'N"'], 1), 'No tests match "N\\""\n')
   assert.equal(list(source.replace('true', '1'), ['--filter', '🌸'], 1),
     '<stdin>:1:14: test expects bool/T, got i32/T\n')
@@ -2662,16 +2665,19 @@ function checkTestDescriptor() {
 
 async function checkDirect() {
   checkTestListings()
-  checkStreamLoading()
-  checkModuleHelp()
-  await checkSourcePreviews()
-  checkDataViews()
-  checkDirectoryListings()
-  await checkDirectTypes()
-  checkDirectBuilds()
-  checkDirectorySearch()
+  if (focus !== '--listings') {
+    checkStreamLoading()
+    checkModuleHelp()
+    await checkSourcePreviews()
+    checkDataViews()
+    checkDirectoryListings()
+    await checkDirectTypes()
+    checkDirectBuilds()
+    checkDirectorySearch()
+  }
   symlinkSync(process.execPath, join(bin, 'node'))
   checkTestDescriptor()
+  if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
   checkChangedBatch()
   checkSearchResume()

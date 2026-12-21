@@ -26,7 +26,7 @@ const paths = []
 const args = process.argv.slice(2)
 const options = {}
 if (args[0] === '--compiler' && args[1]) options.compiler = resolve(args.splice(0, 2)[1])
-if (args[0] === '--workspace' && args[1]) options.workspace = resolve(args.splice(0, 2)[1])
+if (args[0] === '--workspace' && args[1]) options.workspace = args.splice(0, 2)[1]
 for (let i = 0; i < args.length; i++) {
   const arg = args[i]
   if (arg === '--list') list = true

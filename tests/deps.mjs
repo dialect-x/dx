@@ -95,6 +95,15 @@ try {
   assert.equal(built.stdout, 'shared!\n')
   assert.match(invoke(0, 'test', ...granted, 'use.test.dx', 'guide.md'), /2 passed/)
   assert.match(invoke(1, 'test', ...compiler, 'use.test.dx'), /outside the granted directory/)
+  // Following the link before its parent grants both arms of the diamond.
+  const through = [...compiler, '--workspace', 'external/..']
+  assert.match(invoke(0, 'test', ...through, 'use.test.dx'), /1 passed/)
+  assert.match(invoke(1, 'fetch', ...through, '--locked', '../left'), /No direct Git dependencies in dx\.lib/)
+  // The two directories named left belong to different libraries.
+  const sibling = [...compiler, '--workspace', 'external/../left']
+  write('app/left/local.test.dx', '(test "local" true)')
+  assert.match(invoke(1, 'test', ...sibling, '--list', 'left/local.test.dx'), /inside the granted workspace/)
+  assert.match(invoke(1, 'fetch', ...sibling, '--locked', 'left'), /inside the granted workspace/)
   put('shared', '(library "common" (source "src"))')
   assert.match(invoke(1, 'test', ...granted, 'guide.md'), /not exposed by library 'common'/)
   put('shared', '(library "common" (source "src") (expose item))')
