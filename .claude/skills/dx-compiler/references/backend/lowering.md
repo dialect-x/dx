@@ -118,6 +118,9 @@ Resolve unchanged parameters by slot and evaluate the remaining arguments before
 Use [tail recursion tests](../../../../../tests/tail-recursion.test.dx) for argument exits, swaps, shadowed values and handler scope.
 Check the function marker, branch marker and annotated calls in [pipeline tests](../../../../../compiler/pipeline.test.dx).
 
+For [tail matches](../../../../../docs/spec/control-emission.md), compare the same arms at function exit and under pending arithmetic.
+After removing a result block, check each branch against its destination since the relative depth of a loop or outer label can change.
+
 A direct call through a closure parameter still needs the environment from that invocation.
 Exercise two different captures of the same literal in [the closure fixture](../../../../../tests/fixtures/closure-capture.dx).
 When forwarding a known code address, delay the final choice until all reachable bodies have been lowered.

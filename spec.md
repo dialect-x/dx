@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shrink [matches in tail position](docs/spec/control-emission.md) by returning directly from their arms.
-Keep result blocks where a later computation consumes the value and check branch targets across nested matches and handlers.
+Avoid emitting a second transfer when the last arm of a nested [tail match](docs/spec/control-emission.md) already exits.
+Keep the return after an arm that can finish normally and validate the Wasm control stack.
 
 ## Bootstrap details
+
+An ordinary [match in tail position](docs/spec/control-emission.md) can return a selected value directly.
+A wildcard arm can fall through to the caller without a shared result block.
 
 A [filtered test session](docs/spec/tests.md) can run in the current process when only excluded tests need WASI.
 Selections that still need WASI run in a child with closed stdin and captured output.
@@ -42,7 +45,7 @@ Repeated [unary aliases](.claude/skills/dx-compiler/references/lookup/declaratio
 Each application keeps its own argument, source position and declaration references.
 
 The [match emitter](docs/spec/control-emission.md) omits redundant branches after unconditional transfers.
-Arms that can finish normally still branch to the shared result.
+When a later computation needs the value, arms that can finish normally still branch to the shared result.
 
 Installed [library listings](docs/spec/launcher.md) use [dX](pkg/help.dx) to sort current module names without directory grants.
 Library searches and structured listings of the entire library still use the host reader.

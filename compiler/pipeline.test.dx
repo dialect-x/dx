@@ -2144,11 +2144,7 @@
       (match (wasm/defined-functions bytes)
         ((Ok (:array f))
           (array/any (instructions bytes f) (lambda [op]
-            (match op
-              ((Block _ body)
-                (list/any body (lambda [step]
-                  (match step ((I32Eqz) (! wide)) ((I64Eqz) wide) (_ false)))))
-              (_ false)))))
+            (match op ((I32Eqz) (! wide)) ((I64Eqz) wide) (_ false)))))
         (_ false))))
     (and (check "(:array)" "(array/T i32/T)" false)
       (check "0" "i32/T" false)
@@ -2214,13 +2210,20 @@
       (check "((Pair _ y) y)" 1)
       (check "((:or (Pair _ y) (Single y)) y)" 2))))
 
-(test "a match reads its subject from the parameter without making a copy"
-  (let bytes (output (editor "(fn f [(x i32/T)] i32/T (match x (3 6) (_ 8)))") false)
+(test "a tail match reads its parameter directly and pending arithmetic retains the join"
+  (let bytes (output (editor (text/format
+    "(fn tail [(x i32/T)] i32/T (match x (3 6) (_ 8)))\n"
+    "(fn pending [(x i32/T)] i32/T (+ 10 (match x (3 6) (_ 8))))")) false)
     (match (wasm/defined-functions bytes)
-      ((Ok (:array f))
-        (match (instructions bytes f)
-          ((:array (Block _ (Link (LocalGet 0) _)) :rest) true)
-          (_ false)))
+      ((Ok (:array tail pending))
+        (and
+          (match (instructions bytes tail)
+            ((:array (LocalGet 0) (I32Const 3) (I32Eq)
+              (If _ (Empty) (Link (I32Const 6) (Link (Return) (Empty))) (None)) (I32Const 8) (End)) true)
+            (_ false))
+          (match (instructions bytes pending)
+            ((:array (I32Const 10) (Block _ (Link (LocalGet 0) _)) (I32Add) (End)) true)
+            (_ false))))
       (_ false))))
 
 (test "ordered arms and jump tables fall through to the wildcard result"
@@ -2229,10 +2232,8 @@
       "(fn f [(x i32/T)] i32/T (match x " arms " (_ 17)))")) false)
       (match (wasm/defined-functions bytes)
         ((Ok (:array f))
-          (array/any (instructions bytes f) (lambda [op]
-            (match op
-              ((Block _ body) (match (list/reverse body) ((Link (I32Const 17) _) true) (_ false)))
-              (_ false)))))
+          (let steps (instructions bytes f)
+            (match (array/get steps (- (array/length steps) 2)) ((I32Const 17) true) (_ false))))
         (_ false))))
     (and (check "(1 10)") (check "(0 10) (2 12)") (check "(_ :when (< x 0) 4)"))))
 
@@ -2242,12 +2243,8 @@
       ((Ok (:array f))
         (array/any (instructions bytes f) (lambda [op]
           (match op
-            ((Block _ body)
-              (list/any body (lambda [branch]
-                (match branch
-                  ((If _ (Empty) steps (None))
-                    (list/any steps (lambda [step] (match step ((BrIf _ 0) true) (_ false)))))
-                  (_ false)))))
+            ((If _ (Empty) steps (None))
+              (list/any steps (lambda [step] (match step ((BrIf _ 0) true) (_ false)))))
             (_ false)))))
       (_ false))))
 
@@ -3688,18 +3685,14 @@
         (and
           (match (instructions bytes again)
             ((:array (Loop _ _ loop) (End))
-              (list/any loop (lambda [item]
-                (match item
-                  ((Block _ body)
-                    (list/any body (lambda [branch]
-                      (match branch
-                        ((If _ _ arm _)
-                          (match (array/of-list arm)
-                            ((:array (LocalGet _) (RefCast _) (StructGet _ 1)
-                              (LocalTee saved) (RefAsNonNull) (Call _ 0) (Drop)
-                              (LocalGet next) (RefAsNonNull) (LocalSet 0) (Br 2) :rest) (= saved next))
-                            (_ false)))
-                        (_ false)))))
+              (list/any loop (lambda [branch]
+                (match branch
+                  ((If _ _ arm _)
+                    (match (array/of-list arm)
+                      ((:array (LocalGet _) (RefCast _) (StructGet _ 1)
+                        (LocalTee saved) (RefAsNonNull) (Call _ 0) (Drop)
+                        (LocalGet next) (RefAsNonNull) (LocalSet 0) (Br 1) :rest) (= saved next))
+                      (_ false)))
                   (_ false)))))
             (_ false))
           (match (instructions bytes pending)

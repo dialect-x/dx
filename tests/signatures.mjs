@@ -2348,7 +2348,7 @@ function checkJumpTables() {
   const loop = compareEmission(`
 (fn f [(n i32/T)] i32/T
   (match n (1 41) (-1 0) (0 42) (_ (f (- n 2)))))`, [[100000], [99999]], {results: [42, 41]})
-  assert.match(listing(loop), /loop [\s\S]*br_table[\s\S]*local\.set 0\s+br 1\b/)
+  assert.match(listing(loop), /loop [\s\S]*br_table[\s\S]*local\.set 0\s+br 0\b/)
 
   const {pack} = textAdapter()
   const labels = '((:or "" "a" "bb" "ccc" "dddd" "eeeee" "ffffff" "ggggggg" "hhhhhhhh" "iiiiiiiii") 1)'

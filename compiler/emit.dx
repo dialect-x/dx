@@ -1063,8 +1063,12 @@
                 (variant _ Ok (vector/push out (if wide 88 77))))))))
       ((Or choices) (alternatives state index choices)))))
 
-; A falling-through arm needs a branch to the result block.
-; Keep multi-value joins intact unless the arm itself exits.
+; An ordinary tail match can return its payload directly to the caller.
+; Keep the join when a handler, inlined callback or native result conversion intervenes.
+(fn/private returns-directly [(state State) (tail bool/T) (results Results)] bool/T
+  (and tail (! (native-body state)) (< (get state depth) 0) (! (get state protected))
+    (= (array/length (get results slots)) 0)))
+
 (fn/private arm-result [(state State) (value body/Expr) (tail bool/T) (results Results) (depth i32/T)]
   (result/T unit/T signature/Error)
   (let out (get state out)
@@ -1073,10 +1077,10 @@
         (if (> (array/length (get results slots)) 1)
           (try/result (emit-results state value results :tail tail))
           (if (try/result (strict state value tail)) (return (variant _ Ok ())) ()))
-        (vector/push out 12)
-        (variant _ Ok (binary/unsigned out depth))))))
+        (if (returns-directly state tail results)
+          (variant _ Ok (exit state))
+          (do (vector/push out 12) (variant _ Ok (binary/unsigned out depth))))))))
 
-; Branch to the outer result block after a successful arm.
 ; A failed guard resumes at the next arm, never the next alternative.
 (fn/private arm [(state State) (index i32/T) (item body/Arm) (tail bool/T) (results Results)]
   (result/T unit/T signature/Error)
@@ -1650,14 +1654,17 @@
       (_ (do (try/result (expression state subject false))
         (try/result (store state (get subject type)))))))
     (choice (presence arms))
-    (inner (nested state))
+    ; A presence test still needs its typed if and an exiting match keeps its unreachable join.
+    (direct (and (returns-directly state tail results) (! (signature/exits type)) (option/is-none choice)))
+    (inner (if direct state (nested state)))
     (fallback (fallback-index arms))]
-    (do (match choice
-      ((Some _) (do (load out index) (vector/push out 209) (vector/push out 4)))
-      ((None) (vector/push out 2)))
-      (if (> (array/length (get results slots)) 1)
-        (binary/block-results (get (get state plan) heap) out (get results slots))
-        (binary/value out (try/result (layout state type))))
+    (do (if direct ()
+      (do (match choice
+        ((Some _) (do (load out index) (vector/push out 209) (vector/push out 4)))
+        ((None) (vector/push out 2)))
+        (if (> (array/length (get results slots)) 1)
+          (binary/block-results (get (get state plan) heap) out (get results slots))
+          (binary/value out (try/result (layout state type))))))
       (match choice
         ((Some {absent absent present present child child})
           (do (try/result (emit-results inner absent results :tail tail))
@@ -1682,7 +1689,7 @@
               ({op (Bind) form token} (vector/push (get state slots) (new Binding token index)))
               (_ ()))
             (try/result (emit-results inner (get item body) results :tail tail)))))
-      (variant _ Ok (vector/push out 11)))))
+      (variant _ Ok (if direct () (vector/push out 11))))))
 
 ; GC instructions take unsigned type indices.
 ; Reference types in signatures and block results use signed heap indices instead.

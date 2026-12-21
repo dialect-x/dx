@@ -16,7 +16,10 @@ The [emission checks](../../tests/signatures.mjs) exercise every index of a 257-
 
 A [match arm](../../tests/standalone/block.test.dx) that returns, throws or branches to a loop already leaves the current Wasm block.
 The emitter can omit the final branch to the shared result when the arm ends in such a transfer or a tail call.
-An arm that can fall through still needs the branch, including when a conditional returns on only one path.
+An ordinary match in tail position can return a selected value directly and let its wildcard result fall through to the caller.
+This removes the shared result block and lets the binary writer combine adjacent stores and loads of the same local.
+A match used in pending arithmetic or a native result conversion still needs its join.
+When a conditional returns on only one path, the other path must still deliver the arm value.
 An ordinary call to an imported procedure still supplies a dX unit value after the call.
 Wasm validation resumes at the end of a nested block.
 When all arms return and the block result differs from the function result, the [outer path](../../compiler/pipeline.test.dx) still needs `unreachable`.
