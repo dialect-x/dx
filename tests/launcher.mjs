@@ -2609,6 +2609,29 @@ function checkTestListings() {
     '<stdin>:1:14: test expects bool/T, got i32/T\n')
   const malformed = Buffer.concat([Buffer.alloc(4095, 32), Buffer.from([0xf0, 0x9f, 0x8c])])
   assert.equal(list(malformed, [], 1), '<stdin>: invalid UTF-8\n')
+
+  // The entry label survives library resolution while the source arrives on stdin.
+  const root = join(app, '.list')
+  mkdirSync(root)
+  try {
+    for (const name of ['app', 'provider']) mkdirSync(join(root, name))
+    write('.list/provider/dx.lib', '(library "numbers" (expose math))')
+    write('.list/provider/math.dx', '(fn two [] i32/T 2)')
+    write('.list/app/dx.lib', '(library "app" (depend n (path "../provider")))')
+    write('.list/app/local.dx', '(fn three [] i32/T 3)')
+    const file = './.list/app/calculation.test.dx'
+    const args = ['test', '--workspace', '.list', '--filter', 'sum', '--list', '--stdin-file', file]
+    const named = (input, status = 0) => invoke(args, {selected: '', input, status})
+    const code = '(import local)\n(import n/math)\n(test "sum" (= (+ (math/two) (local/three)) 5))'
+    assert.equal(named(code), file + ':3:13 sum\n')
+    assert.equal(existsSync(join(app, file)), false)
+    write(file, '(test "saved" true)')
+    assert.equal(named(code + '\n(test "skip" 1)', 1), join(app, file) + ':4:14: test expects bool/T, got i32/T\n')
+    assert.equal(named(malformed, 1), '<stdin>: invalid UTF-8\n')
+    assert.equal(readFileSync(join(app, file), 'utf8'), '(test "saved" true)')
+  } finally {
+    rmSync(root, {recursive: true})
+  }
 }
 
 // A write-only descriptor must report a read error even if the backing file is readable.
@@ -2621,6 +2644,9 @@ function checkTestDescriptor() {
   assert.equal(result.stdout, '')
   assert.match(result.stderr, /^<stdin>: Failed to read file <stdin>:/)
   assert.equal(readFileSync(path).length, 0)
+  const missing = invoke(['test', '--list', '--stdin-file', 'absent/unknown.dx'],
+    {selected: '', input: '(test "valid" true)', status: 1})
+  assert.match(missing, /^ENOENT: [^\n]+absent'\n$/)
 }
 
 async function checkDirect() {

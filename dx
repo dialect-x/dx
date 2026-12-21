@@ -157,7 +157,7 @@ fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
-if [[ $mode == test && ( $test_compiler != default || ${!#} != - ) ]]; then
+if [[ $mode == test && ( $test_compiler != default || ( ${!#} != - && ${@: -2:1} != --stdin-file ) ) ]]; then
   exec node "$repo/tools/test.mjs" "$@"
 fi
 # wasm-tools also validates text and components, so check the core binary prefix first.
@@ -503,7 +503,8 @@ relative_query() {
   [[ /$path/ != */../* && /$path/ != */./* && /$path/ != *//* ]] || return 1
   entry=${base%/}/$path
 }
-# Use the same import roots and compiler heap for a file inspection and a checked edit.
+# Inspections, checked edits and unsaved suites use the same import roots.
+# An unsaved suite can name a file that does not exist yet.
 inspection_file() {
   case $label in
     /*) entry=$label ;;
@@ -511,7 +512,7 @@ inspection_file() {
     *) entry=$PWD/${label#./} ;;
   esac
   dir=${entry%/*}
-  [[ -f $entry && ! -L $entry && $dir != *::* && $repo != *::* &&
+  [[ ( ${2-} == --test-block || ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
@@ -531,7 +532,7 @@ inspection_file() {
   elif [[ $dir -ef $repo/std ]]; then
     source=(--entry "std/${entry##*/}")
   fi
-  if large_inspection "$entry" 2>/dev/null; then
+  if [[ ${2-} != --test-block ]] && large_inspection "$entry" 2>/dev/null; then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }
@@ -655,24 +656,33 @@ print_diagnostic() {
 }
 # Unsaved listings never create or reuse a saved test artifact.
 list_input() {
-  local work root probe compiler=$repo/lib/dx.wasm filter= workspace= status=0
+  local work root probe compiler=$repo/lib/dx.wasm filter= workspace= status=0 label='<stdin>' dir entry
+  local -a source=()
   if [[ -z $local_seed ]]; then shift 2; fi
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  if [[ $# == 4 && $1 == --filter && $3 == --list ]]; then filter=$2
-  elif [[ $# == 4 && $1 == --list && $2 == --filter ]]; then filter=$3
-  elif [[ $# != 2 || $1 != --list ]]; then return 0
+  if [[ $# -ge 4 && $1 == --filter && $3 == --list ]]; then filter=$2; shift 3
+  elif [[ $# -ge 4 && $1 == --list && $2 == --filter ]]; then filter=$3; shift 3
+  elif [[ ${1-} == --list ]]; then shift
+  else return 0
+  fi
+  if [[ $# == 2 && $1 == --stdin-file && $2 == *.dx ]]; then
+    label=$2
+    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
+    source+=(--test-block)
+    workspace=$dir
+  elif [[ $# != 1 || $1 != - ]]; then return 0
   fi
   # A write-only descriptor can still name a readable file.
   IFS= read -r -n 0 probe 2>/dev/null || return 0
   [[ ! -d /dev/stdin && -f $compiler && -r $compiler &&
      ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
-    stream_arguments "$@" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
+    stream_arguments "$filter" "$label" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    test-list -- --display "$root" "$repo" "$filter" 2>"$work/error" || status=$?
+    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
   if [[ $status == 3 ]]; then cat "$work/error" >&2
-  else node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Standalone compiler exited with $status" < "$work/error"
+  else node "$repo/tools/standalone.mjs" --source-error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
   fi
   exit 1
 }

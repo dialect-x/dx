@@ -21,6 +21,7 @@ An anonymous suite can import standard modules and uses `--workspace DIR` as the
 For a library, use `--stdin-file FILE.dx` instead to give the suite a path under an existing directory.
 The runner uses that directory's `dx.lib` and the usual workspace grants.
 The file may be absent or contain a saved version.
+For example, `./dx test --workspace . --list --stdin-file app/check.test.dx` lists the tests you pipe in under their original file name.
 Neither mode writes the source or uses the saved test cache.
 Use explicit file paths for documentation examples.
 

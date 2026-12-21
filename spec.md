@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-List named unsaved suites directly in dX with `dx test --list --stdin-file FILE.dx`.
-Keep the original file label, resolve imports from its workspace and check the full input before filtering.
+Keep larger read-only file batches in dX for search, selection and formatting checks.
+Preserve output order, diagnostics and the total byte budget when choosing a path for multiple files.
 
 ## Bootstrap details
 
-The [text pool checker](verify/text-pool.md) verifies startup copies, a single data drop and dispatch to the user entry in validated Wasm.
-A separate solver check covers the writer’s UTF-16 byte arithmetic for all nonnegative signed 32-bit lengths and offsets.
+The [test launcher](docs/spec/tests.md) lists unsaved suites directly in dX, including named files with library dependencies.
+Listings preserve the caller’s file spelling and check the full input before filtering.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

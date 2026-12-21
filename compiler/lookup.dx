@@ -118,7 +118,16 @@
       (let data (try/result (read false path))
         (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
 
-(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (display-tests bool/T) (host (option/T compile-host/T))])
+(struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))])
+
+; Listings report decoding errors against the stream even when imports have a named entry.
+(fn/private stream-source [(input Input)] (result/T text/T text/T)
+  (result/map-error (compile-host/source (get input host)) (lambda [why]
+    (match why
+      ((InvalidUtf8 _) :when (option/is-some (get input test-label)) "<stdin>: invalid UTF-8")
+      (_ :when (get input block) "cannot read documentation block")
+      ((InvalidUtf8 at) (text/format "<stdin>: invalid UTF-8 at byte " at))
+      (_ "cannot read source")))))
 
 (fn/private program [(input Input) (files (option/T (vector/T InputFile)))
   (edit (option/T Edit) :default (variant _ None))
@@ -135,7 +144,7 @@
         (standard (get input standard))
         (block (match example
           ((None) :when (get input block)
-            (variant option/T Some (try/result (compile-host/source (get input host)) :map-error (lambda [_] "cannot read documentation block"))))
+            (variant option/T Some (try/result (stream-source input))))
           (_ example)))
         (resolver (if (get input library)
           (let libraries (try/result (libraries (path/parent path) files))
@@ -145,12 +154,8 @@
     ((None)
       (if (get input library) (raise "--library requires --entry")
         (if (and (get input standard) (! (get input separate))) (raise "--std requires --entry")
-          (match (compile-host/source (get input host))
-            ((Err (InvalidUtf8 _)) :when (get input display-tests) (raise "<stdin>: invalid UTF-8"))
-            ((Err (InvalidUtf8 at)) (raise (text/format "<stdin>: invalid UTF-8 at byte " at)))
-            ((Err _) (raise "cannot read source"))
-            ((Ok "") :when (get input separate) (raise "<stdin>: empty source stream"))
-            ((Ok code)
+          (let code (try/result (stream-source input))
+            (if (and (get input separate) (text/= code "")) (raise "<stdin>: empty source stream")
               (let entry (source/create "<stdin>" code)
                 (result/map-error (if (get input separate)
                   (source/single entry :read (lambda [file] (read true file)))
@@ -452,10 +457,10 @@
             (_ (array/map functions describe)))))))
       ((TestList)
         (let tests (try/result (suite/list input index) :map-error signature/format-error)
-          (variant _ Ok (variant _ Lines (if (get request display-tests)
-            (suite/display tests (option/value-or (get request entry) "<stdin>") test-filter)
-            (array/literal text/T
-              (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}")))))))
+          (variant _ Ok (variant _ Lines (match (get request test-label)
+            ((Some label) (suite/display tests label test-filter))
+            (_ (array/literal text/T
+              (text/format "{\"tests\":" (suite/listing tests) ",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
       ((Tests)
         (let/* [
           (bytes (try/result (suite/build input index (get request table) test-filter) :map-error signature/format-error))
@@ -932,9 +937,10 @@
   (match names
     ((:array "--filter" filter) :when (match query ((Tests) true) (_ false))
       (batch entry owner query (array/literal text/T) :test-filter filter))
-    ; Display roots only resolve diagnostics, leaving the granted directories unchanged.
-    ((:array "--display" root standard filter) :when (match query ((TestList) true) (_ false))
-      (let reply (batch (with entry {display-tests true}) owner query (array/literal text/T) :test-filter filter)
+    ; Only diagnostics use the resolved entry path.
+    ; Successful listings keep the caller's spelling, including a leading ./ or a subdirectory.
+    ((:array "--display" root standard label filter) :when (match query ((TestList) true) (_ false))
+      (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T) :test-filter filter)
         (do
           (match reply
             ((Ok (Lines (:array)))
@@ -1091,8 +1097,8 @@
           (command/option "entry" "e" "FILE" "Load this file and local imports or select a library directory for deps.")
           (command/flag "std" :help "Resolve std/ imports from the granted directory's std/ sources.")
           (command/flag "std-preopen" :help "Read std/ imports from a second WASI directory.")
-          (command/flag "test-block" :help "Read a documentation example on stdin with locations relative to --entry.")
-          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false false (variant _ None))))
+          (command/flag "test-block" :help "Read a test suite or documentation example on stdin with locations relative to --entry.")
+          (lambda [entry standard separate block] (new Input entry (or standard separate) separate block false false (variant _ None) (variant _ None))))
         (command/flag "library" :help "Resolve imports through dx.lib beside the entry.")
         (lambda [input enabled] (with input {library enabled})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")

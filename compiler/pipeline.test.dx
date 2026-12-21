@@ -111,6 +111,15 @@
           (= (array/length (suite/display rows "file" "A")) 0)))
       (_ false))))
 
+(test "an unsaved test listing preserves its caller's label independently of the entry path"
+  (let prepared (editor "(test \"skip\" true)\r\n(test \"sum\" false)")
+    (match (suite/list (get prepared graph) (get prepared index))
+      ((Ok rows)
+        (match (suite/display rows "./sub/my file.test.dx" "sum")
+          ((:array "./sub/my file.test.dx:2:13 sum") true)
+          (_ false)))
+      (_ false))))
+
 (test "empty and single-test runner modules use the same source ranges as listings"
   (let agrees (lambda [(code text/T)]
     (let/* [
