@@ -41,6 +41,9 @@ An extra field is diagnosed at its start.
 A missing field is diagnosed at the end of the row.
 The compiler checks the full table even if the program uses only one column.
 A table can contain up to 10,000 data rows, the limit on a single Wasm fixed array literal.
+The [mapper](../../compiler/content.dx) retains the header, the allowed rows and the first excess record to locate the limit error.
+The reader still checks the remaining input for syntax errors.
+A syntax error anywhere takes precedence over a missing header, then the row limit and finally the field counts.
 Use [streaming CSV](../../.claude/skills/dx/references/standard-library/markup.md#csv) for larger files or data that changes at runtime.
 
 ## Checking a table directly

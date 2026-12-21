@@ -534,6 +534,23 @@
       (reject "x,bad key" "1:3: invalid declaration name 'bad key'")
       (reject "x," "1:3: invalid declaration name ''"))))
 
+(test "CSV syntax, a missing header and the row limit take precedence over row width"
+  (let/* [
+    (rows (text/join (array/repeat "x\n" 10000) ""))
+    (table (text/format "id\r\n" rows))
+    (read (lambda [(input text/T)] (source/load "data.csv" (lambda [_] (variant _ Ok input)))))]
+    (and
+      (result/is-ok (read table))
+      (match (read (text/format table "y\nz\n\"🍋"))
+        ((Err (Content _ {at 20011 message "invalid CSV input"})) true)
+        (_ false))
+      (match (read (text/format "\n" rows "extra"))
+        ((Err (Content _ {at 0 message "expected a CSV header"})) true)
+        (_ false))
+      (match (read (text/format "id\nx,y\n" rows))
+        ((Err (Content _ {at 20005 message "CSV table exceeds 10000 data rows"})) true)
+        (_ false)))))
+
 (fn/private load-table [(client text/T) (input text/T) (cache source/Cache)] (result/T source/Program text/T)
   (result/map-error (source/load-entry "main.dx" (lambda [file]
     (match file

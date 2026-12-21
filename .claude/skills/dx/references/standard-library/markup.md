@@ -53,6 +53,11 @@ Use `(csv/read input)` for a complete document.
 It returns `(result/T (array/T csv/LocatedRow) i32/T)` and treats every record alike, including a header if present.
 A syntax error returns the zero-based UTF-16 offset of the first invalid code unit or the input length for an unterminated quote.
 
+Use `(csv/read-prefix input count)` to keep at most the first `count` records with their ranges.
+A nonpositive count keeps none.
+This checks the entire document for syntax errors, including records after the prefix.
+Use `csv/rows` with `iter/take` to stop reading once you have enough records.
+
 Each row has a `fields` array of `csv/LocatedField` values.
 Rows and fields use zero-based UTF-16 offsets from the start of the input.
 The half-open range `[start, end)` of a row includes its commas and excludes its record terminator.

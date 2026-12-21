@@ -148,22 +148,22 @@
 
 (impl iter/Cursor Cursor :params [E F] (type Item (result/T Row F)) (next next-row))
 
-(fn/private (read-rows E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
-  (syntax (-> Position i64/T F))] (iter/T (result/T Row F))
+(fn/private (cursor E F) [(chunks (iter/T (result/T text/T E))) (input (-> Position E F))
+  (syntax (-> Position i64/T F))] (Cursor E F)
   (let zero (i64/from-i32 0)
-    (iter/of-cursor (new (Cursor E F) chunks input syntax (text/builder) "" zero zero 0 false false))))
+    (new (Cursor E F) chunks input syntax (text/builder) "" zero zero 0 false false)))
 
 (fn/private offset [(_ Position) (at i64/T)] i64/T at)
 
 ; Parses CSV from successive text chunks.
 ; Yields whole records and reports syntax failures by zero-based UTF-16 offset from the start.
 (fn rows [(chunks (iter/T text/T))] (iter/T (result/T Row i64/T))
-  (read-rows (iter/map chunks (variant/fn (result/T text/T i64/T) Ok)) offset offset))
+  (iter/of-cursor (cursor (iter/map chunks (variant/fn (result/T text/T i64/T) Ok)) offset offset)))
 
 ; Parses CSV from a stream that can fail.
 ; Reports the current record and field on input or syntax errors and stops after the first failure.
 (fn (try-rows E) [(chunks (iter/T (result/T text/T E)))] (iter/T (result/T Row (ReadError E)))
-  (read-rows chunks (variant/fn (ReadError E) Input) (variant/fn (ReadError E) Syntax)))
+  (iter/of-cursor (cursor chunks (variant/fn (ReadError E) Input) (variant/fn (ReadError E) Syntax))))
 
 ; Pairs a decoded field with its half-open UTF-16 range in the input.
 ; The range includes any enclosing and doubled quotes and excludes separators.
@@ -206,19 +206,28 @@
       (= (text/code-unit-at input (+ end 1)) 10))
       (+ end 2) (+ end 1))))
 
-(fn/private collect [(input text/T) (source (iter/T (result/T Row i64/T)))
-  (start i32/T) (out (vector/T LocatedRow))] (result/T (array/T LocatedRow) i32/T)
-  (match (iter/next source)
+(fn/private collect [(input text/T) (source (Cursor i64/T i64/T))
+  (start i32/T) (out (vector/T LocatedRow)) (keep i32/T)] (result/T (array/T LocatedRow) i32/T)
+  (match (next-row source)
     ((None) (variant _ Ok (array/of-vector out)))
     ; A single input string bounds every streaming offset by its i32 length.
     ((Some (Err at)) (variant _ Err (i64/low-bits at)))
     ((Some (Ok row))
-      (let item (locate-row input start row)
-        (do (vector/push out item)
-          (collect input source (after-row input (get item end)) out))))))
+      ; The cursor reports absolute syntax offsets even after we stop locating rows.
+      (if (<= keep 0) (collect input source start out 0)
+        (let item (locate-row input start row)
+          (do (vector/push out item)
+            (collect input source (after-row input (get item end)) out (- keep 1))))))))
+
+; Validates a complete CSV document and keeps at most the first `count` records with their source ranges.
+; A nonpositive count retains no records.
+; A syntax error anywhere in the input returns its zero-based UTF-16 offset.
+(fn read-prefix [(input text/T) (count i32/T)] (result/T (array/T LocatedRow) i32/T)
+  (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
+    (collect input (cursor chunks offset offset) 0 (vector/create) count)))
 
 ; Reads a complete CSV document with source ranges for each record and field.
 ; Reports the first syntax error's zero-based UTF-16 offset, using the input length for an unterminated quote.
 (fn read [(input text/T)] (result/T (array/T LocatedRow) i32/T)
-  (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
-    (collect input (read-rows chunks offset offset) 0 (vector/create))))
+  ; Even a blank record consumes at least one code unit for its terminator.
+  (read-prefix input (text/code-unit-length input)))

@@ -101,6 +101,23 @@
         {fields (:array {value "🙂" start 4 end 6} {value "" start 7 end 7}) start 4 end 7})) true)
       (_ false))))
 
+(test "CSV prefixes count blank records and preserve multiline field ranges"
+  (let source "\r\n\"a\r\n🍋\",x\nextra,ignored\r\n"
+    (and
+      (match (csv/read-prefix source 2)
+        ((Ok (:array
+          {start 0 end 0 fields (:array)}
+          {start 2 end 11 fields (:array {start 2 end 9 value "a\r\n🍋"} {start 10 end 11 value "x"})})) true)
+        (_ false))
+      (match (csv/read-prefix source 0) ((Ok (:array)) true) (_ false))
+      (match (csv/read-prefix source -1) ((Ok (:array)) true) (_ false))
+      (match (csv/read-prefix source 4) ((Ok (:array _ _ {start 12 end 25})) true) (_ false)))))
+
+(test "CSV prefixes report the first syntax error even in discarded records"
+  (and
+    (match (csv/read-prefix "a\nok\n\"x\"bad\n\"" 1) ((Err 8) true) (_ false))
+    (match (csv/read-prefix "a\r\nx\r\n\"🍋" 0) ((Err 9) true) (_ false))))
+
 (test "CSV field ranges recover the original spelling while decoded values agree with the chunked reader"
   (let tokens (array/literal text/T "" " " "a" "🙂" "\"\"" "\"a\"" "\"a,\"\"🙂\"" "\"a\r\nb\"" "\"\"\"\"")
     (array/all tokens (lambda [left]

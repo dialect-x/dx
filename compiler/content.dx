@@ -394,13 +394,16 @@
 ; Maps a rectangular CSV table to one shared immutable text array per named column.
 (fn columns [(input text/T)] (result/T reader/Document Error)
   (let/* [
-    (rows (try/result (csv/read input) :map-error (lambda [at] (new Error at "invalid CSV input"))))
+    ; Keep the header, the permitted data rows and the first excess record for its start offset.
+    (excess 10001)
+    (rows (try/result (csv/read-prefix input (+ excess 1))
+      :map-error (lambda [at] (new Error at "invalid CSV input"))))
     (header (match rows
       ((:array {fields (:as (:array _ :rest) names)} :rest) names)
       (_ (raise (new Error 0 "expected a CSV header")))))
     (width (array/length header))
-    (_ (if (> (array/length rows) 10001)
-      (raise (new Error (get (array/get rows 10001) start) "CSV table exceeds 10000 data rows")) ()))
+    (_ (if (> (array/length rows) excess)
+      (raise (new Error (get (array/get rows excess) start) "CSV table exceeds 10000 data rows")) ()))
     (_ (try/result (verify rows width 1)))
     (names (array/map header (lambda [field]
       (new reader/Form (get field start) (get field end) (variant _ Symbol (get field value))))))

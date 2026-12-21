@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Bound the number of rows retained when importing an oversized CSV table.
-Keep the first syntax error and the original location of the row limit, including malformed input near the end.
+Check batches of UTF-16 edits against an independent dX model.
+Include changes that join line endings or surrogate pairs and compare the first invalid range.
 
 ## Bootstrap details
 
-The [editor](std/text-change.dx) can revise newly inserted text before copying the surrounding document once.
-Each change still uses the previous revision's UTF-16 coordinates and the first invalid range stops the batch.
+The [CSV mapper](docs/spec/csv-imports.md) keeps at most the header, 10,000 data rows and the first excess row.
+The [reader](std/csv.dx) still reports the first syntax error in the entire document.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
