@@ -17,6 +17,12 @@ The 64 pairs that invoke this closure use input zero as the witness.
 Replay removes the root’s tick bound and preserves the helper’s declaration.
 The mutation hides the forwarded target so a pure caller can reach the host.
 
+Run `node verify/effect.mjs --model forwardingSlots --mutate` for 384 programs and 768 executions.
+Move the callback from the middle to the last parameter of two generic helpers and back in the other half of the programs.
+Use labels in a different order and copy the callback in the closure and both helpers.
+Require identical Wasm for inferred and named rows with or without a copy of the captured result.
+The mutation drops a callback supplied after the first parameter and must expose a forbidden host call.
+
 ## Captured results and enum parameters
 
 Run `node verify/effect.mjs --model capturedResults --mutate` for 288 programs and 576 executions.

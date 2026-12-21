@@ -12763,6 +12763,52 @@
       (reject "(make read)" "(make (do (read) read))" "root -> read -> env.read")
       (reject ":effects [tick]" ":effects []" "root -> dep/invoke -> tick -> env.tick"))))
 
+(test "a moved callback can reach two generic helpers through a shadowed alias"
+  (let/* [
+    (dep (text/format
+      "(fn (use A B) [(x A) (f (-> A B :effects [(row E)]))] B :effects [(row E)] (f x))\n"
+      "(fn (relay A B) [(g (-> A B)) (x A)] B (let copy g (use :f copy :x x)))"))
+    (input (text/format
+      "(import dep)\n"
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T)\n"
+      "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
+      "(fn pure [(x i32/T)] i32/T (+ 1 x))\n"
+      "(fn save [(f (-> i32/T i32/T :effects [(row E)]))] (-> i32/T i32/T) :effects []\n"
+      "  (lambda [x] (let/* [(k f) (f pure)] (+ (dep/use x k) (dep/relay k x)))))\n"
+      "(fn root [] i32/T :effects [] (let/* [(a (save read)) (b (save pure))] (b 20)))"))
+    (reject (lambda [(app text/T) (helper text/T) (diagnostic text/T)]
+      (match (check app helper)
+        ((Err problem) (text/= (signature/format-error problem) diagnostic))
+        (_ false))))]
+    (and
+      (result/is-ok (check input dep))
+      (reject (text/replace input "(b 20)" "(a 20)") dep
+        "app.dx:7:19: cannot verify :effects []: root -> dep/use -> read -> env.read")
+      (reject (text/replace input "(save read)" "(save (do (tick) read))") dep
+        "app.dx:7:19: cannot verify :effects []: root -> tick -> env.tick")
+      (reject input (text/replace dep "(use :f copy :x x)" "(relay copy x)")
+        "app.dx:5:69: cannot verify :effects []: save -> dep/use -> indirect call"))))
+
+(test "a moved callback proof requires all data arguments in order and no helper setup"
+  (let/* [
+    (input (text/format
+      "(import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(fn (use A R) [(x A) (f (-> A A R)) (y A)] R (apply f x y)) "
+      "(fn (move A R) [(x A) (y A) (f (-> A A R))] R (let g f (use :y y :f g :x x))) "
+      "(fn save [(f (-> i32/T i32/T i32/T))] (-> i32/T i32/T i32/T) :effects [] "
+      "  (lambda [x y] (move :f f :y y :x x)))"))
+    (reject (lambda [(before text/T) (after text/T) (reason text/T)]
+      (match (check (text/replace input before after) "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (indirect "save -> move -> use -> indirect call")]
+    (and
+      (result/is-ok (check input ""))
+      (reject "(apply f x y)" "(apply f y x)" indirect)
+      (reject "(apply f x y)" "(apply f x x)" indirect)
+      (reject "(use :y y :f g :x x)" "(use :y x :f g :x y)" indirect)
+      (reject "(let g f" "(let g (do (tick) f)" "save -> move -> tick -> env.tick"))))
+
 (test "a capture must reach the invoked slot of every exact forwarder"
   (let/* [
     (input (text/format

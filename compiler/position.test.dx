@@ -2286,6 +2286,16 @@
         (at code 6 41 row false)
         (at code 5 5 "(-> (-> i32/T :effects [(row 0)]) (-> i32/T :effects [(row 0)]) :effects [])" false)))))
 
+(test "a moved callback retains its original row at repeated invocation"
+  (let code (text/format
+    "(fn (use A B) [(x A) (f (-> A B))] B (f x))\n"
+    "(fn (relay A B) [(g (-> A B)) (x A)] B (let copy g (use :f copy :x x)))\n"
+    "(fn save [(unused (-> i32/T i32/T)) (f (-> i32/T i32/T))] (-> i32/T i32/T)\n"
+    "  (lambda [x] (let/* [(k f) (f unused)] (+ (use x k) (relay k x)))))")
+    (at code 3 5
+      "(-> (-> i32/T i32/T) (-> i32/T i32/T :effects [(row 1)]) (-> i32/T i32/T :effects [(row 1)]) :effects [])"
+      false)))
+
 (test "a returned lambda keeps only the invoked callback row in its original slot"
   (let code (text/format
     "(fn invoke [(k (-> i32/T))] i32/T (k))\n"

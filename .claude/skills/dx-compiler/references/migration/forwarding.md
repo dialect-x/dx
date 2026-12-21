@@ -32,7 +32,9 @@ Check every initializer, including unread ones, because resolving only the final
 Check binder identities against `Argument.slot` at each call with `effect/forwards-inputs`.
 The argument array preserves evaluation order, so a labeled argument can occur at a different index.
 Mark a pending chain before following its next call and keep the cache local to the checked bodies.
-Run `node verify/effect.mjs --model deferredHelpers --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
+Work back from the final call and cache the invoked parameter slot of each helper in `Body.forwards`.
+Compare the remaining data arguments in declaration order after skipping the callback on each side.
+Run `node verify/effect.mjs --model deferredHelpers --model forwardingSlots --mutate` for execution and `node tests/check-session.mjs --compiler FILE.wasm --annotations` for edits that change only the helper body.
 Use `capturedEnums` to check that the selected tag and payload slot determine the deferred callback.
 Use `enumParameters` to check repeated invocations of one returned lambda.
 Use `delayedEnumArms` and `dispatchedEnumArms` for nested constructors on captures and invocation parameters respectively.

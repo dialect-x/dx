@@ -28,8 +28,10 @@ A mutable step or an unresolved alternative prevents the checker from reporting 
 A function can return a lambda directly and leave its host calls to the caller that invokes it.
 For this check the lambda must return supported data.
 It can [capture data and callbacks](../../verify/returned-callbacks.md#sequences-composition-and-choices) if it calls each captured callback directly or passes it to a helper that just invokes it.
-Such a helper must take the callback first and pass all remaining arguments through in order.
-A chain of these helpers must end in a call to the original callback.
+Each helper must take only required parameters and pass every data argument through in declaration order.
+The callback can occupy any parameter slot and move between slots as helpers call one another.
+Labels can change the written order of the arguments.
+Each chain must end in a call to the original callback.
 Calling through an immutable local copy keeps the original callback’s effects even after a new binding shadows its name.
 An unused callback or an unused local copy contributes no invocation effects.
 When the caller chooses an unused callback, evaluating the condition still counts at construction.

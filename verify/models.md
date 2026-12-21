@@ -117,6 +117,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Captured boolean guards](producers.md#captured-boolean-guards) | `capturedGuards` |
 | [Early exits, factories and wrappers](producers.md#early-exits-factories-and-wrappers) | `callbackExits`, `factories`, `projectedFields`, `recordExits`, `recordOperands`, `wrappers` |
 | [Deferred helpers](returned-callbacks.md#deferred-helpers) | `deferredHelpers` |
+| [Callback positions](returned-callbacks.md#deferred-helpers) | `forwardingSlots` |
 | [Captured results and enum parameters](returned-callbacks.md#captured-results-and-enum-parameters) | `capturedResults`, `capturedEnums`, `enumParameters` |
 | [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `comparatorRows`, `recursiveComparators`, `returningComparators`, `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |
 | [Result rows and identity functions](returned-callbacks.md#result-rows-and-identity-functions) | `resultRows`, `resultIdentity` |

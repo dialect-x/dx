@@ -217,6 +217,9 @@
       (register "enum-callback" "captured-enums" 512 rows trap-forwarding)
       (register "enum-callback" "deferred-helpers" 1536 rows
         (change "(variant _ Some argument)" "(variant _ Some (with argument {op (variant _ Trap)}))"))
+      (register "enum-callback" "forwarding-slots" 384 rows
+        (change "(variant _ Some argument)"
+          "(variant _ Some (if (= slot 0) argument (with argument {op (variant _ Trap)})))"))
       (register "enum-callback" "captured-results" 288 rows trap-forwarding)
       (register "error-exit" "matched-errors" 432 rows
         (change "(get local propagated)" "(list/take (get local propagated) 1)"))

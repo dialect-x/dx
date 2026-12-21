@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a [forwarded callback](docs/spec/forwarding.md) when helpers change its position among the arguments.
-Verify that the data arguments retain their order and that only invocation incurs the callback’s effects.
+Share a single [passive data segment](docs/spec/runtime.md) across text literals initialized at startup.
+Keep distinct array identities, user data indices, startup order and lazy test literals intact.
 
 ## Bootstrap details
 
-With the default compiler, `dx test --list -` can [list an unsaved suite](docs/spec/tests.md) in dX.
-The compiler checks the whole suite before filtering and prints test positions in declaration order.
+An [exact forwarding helper](docs/spec/forwarding.md) can move a captured callback to any parameter position.
+The effect checker verifies that each data argument keeps its place and counts the callback’s effects at invocation.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

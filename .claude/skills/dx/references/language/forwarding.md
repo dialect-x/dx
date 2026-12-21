@@ -33,8 +33,24 @@ For example, replacing `read` in `skipped` with `(do (read 0) read)` requires pe
 ## Forwarding a captured callback
 
 A returned closure can pass a captured callback through a chain of named helpers.
-Each helper passes every parameter to the next helper until the last one calls its first parameter with the remaining data arguments.
-Labels may change the written order as long as each argument still reaches its original slot.
+The callback can occupy any parameter slot, even if the next helper takes it in a different position.
+Each helper must have only required parameters and preserve the relative order of the data arguments.
+Labels may change the written order.
+The last helper must call the captured callback.
+
+```dx
+(fn/private (map-item A B) [(x A) (f (-> A B))] B (f x))
+
+(fn/private delay-item [(f (-> i32/T i32/T))] (-> i32/T i32/T) :effects []
+  (lambda [x] (map-item x f)))
+
+(test "a callback after the data argument runs only when the closure is called"
+  (let/* [
+    (unused (delay-item (lambda [x] (trap))))
+    (next (delay-item (lambda [x] (+ x 1))))]
+    (= (+ (next 19) (next 21)) 42)))
+```
+
 The closure and its helpers can use `let` or `let/*` to copy the callback and its arguments before the call.
 
 ```dx
@@ -62,7 +78,7 @@ Copying the captured result into `saved` preserves its case.
 When a closure matches a copy of its own argument, the checker uses the case passed at each invocation.
 A written contract is an upper bound, so callers must allow the promised case even if the current implementation ignores it.
 Setup before the lambda still counts toward construction.
-The checker stops tracking the chain if it loops, performs extra work or receives computed arguments.
+A cycle, extra setup inside a helper or a helper that changes the data arguments prevents this forwarding check.
 
 ## Passing a nullable callback
 

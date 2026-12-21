@@ -42,8 +42,9 @@ The [caseHelperRows verifier](../../verify/helper-rows.md#fixed-bounds-and-case-
 [Returned callback contracts](../../.claude/skills/dx/references/language/forwarding.md#forwarding-a-captured-callback) retain the selected result case across imports and edits.
 The [returnedCases verifier](../../verify/result-rows.md#calls-and-dependencies-by-case) checks both declaration and call-site types and replays both inputs for 56 programs.
 
-[Effect analysis](../../compiler/effect.dx) follows chains of forwarding helpers and caches the result for each original checked body.
+[Effect analysis](../../compiler/effect.dx) follows chains of forwarding helpers and caches the invoked parameter slot for each original checked body.
 The [deferredHelpers model](../../verify/returned-callbacks.md#deferred-helpers) compares direct and chained forwarding across 768 pairs of programs and replays both paths.
+The `forwardingSlots` model moves the callback between generic helpers in 384 more programs.
 
 [Type queries](../../compiler/position.test.dx) track independently bound result callbacks through matches, local aliases and returned closures.
 The [effect verifier](../../verify/result-rows.md#calls-and-dependencies-by-case) compares declarations with call sites and replays both paths.

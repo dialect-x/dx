@@ -75,7 +75,7 @@ The [dX error mapper models](error-mapper.dx) generate `inlineMappers`, `forward
 Their 336 programs check the inferred type and effect report for `make` separately from the calls and results of `root`.
 An eager mapper can invoke a local callback without reading the host, while a mapper with an empty effect report can return a callback that reads the host later.
 
-The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers` and `capturedResults`.
+The [dX enum callback models](enum-callback.dx) generate `enumResults`, `capturedEnums`, `enumParameters`, `deferredHelpers`, `forwardingSlots` and `capturedResults`.
 
 ## Helpers and transforms
 

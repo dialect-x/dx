@@ -1,5 +1,6 @@
 (import enum-callback :as sample)
 (import std/array)
+(import std/bool)
 (import std/iter)
 (import std/text)
 
@@ -126,6 +127,22 @@
 
 (test "a forwarded error or success keeps the selected callback through repeated calls"
   (closures (sample/deferred-helpers) 1536 512 192))
+
+(test "a forwarded callback moves in both directions between generic helpers"
+  (let cases (sample/forwarding-slots)
+    (and (closures cases 384 128 0)
+      (iter/all (iter/range 0 384) (lambda [i]
+        (let/* [
+          (item (array/get cases i))
+          (code (get item text))
+          (last "[(x A) (y B) (f (")
+          (middle "[(x A) (f (")]
+          (and
+            (text/contains code (text/format "(fn (forward A B R) " (if (< i 192) last middle)))
+            (text/contains code (text/format "(fn (relay A B R) " (if (< i 192) middle last)))
+            (text/contains code "(forward :y y :f saved :x x)")
+            (text/contains code "(relay :f saved :x x :y y)")
+            (bool/= (get item sameAsPrevious) (!= (i32/% i 4) 0)))))))))
 
 (test "only the root loses its tick bound when replaying paired helper declarations"
   (let cases (sample/deferred-helpers)

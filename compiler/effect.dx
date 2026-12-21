@@ -36,14 +36,15 @@
   (Absence body/Expr (option/T body/Expr)))
 (struct/private Relay [(call body/Expr) (item symbol/Definition) (types (array/T signature/Type)) (slot i32/T)])
 (enum/private InputUse (Unread) (DirectCalls) (Stored) (CapturedBy Relay bool/T) (Forwarded (list/T Relay) bool/T) (OtherUse))
-(type/alias/private Forwarder (-> symbol/Definition bool/T))
+; Returns the invoked parameter slot or -1 when the helper is not an exact forwarder.
+(type/alias/private Forwarder (-> symbol/Definition i32/T))
 (enum/private Passing (Same) (Data) (Indexed) (Full))
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
   (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
   (mut stored demand/Returned) (thrown (Nullable body/Expr))])
-(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
+(struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T i32/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
 (struct/private InputPath [(token reader/Form) (slot i32/T) (steps (list/T Step))])
@@ -1661,7 +1662,7 @@
   (option/T Known)
   (match (get value op)
     ((Lambda params {op (Call (:as {op (Function _ _)} target) args)})
-      :when (and (forwards-inputs params args 0)
+      :when (and (forwards-inputs params args)
         (array/all args (lambda [arg] (ref/is-null (get arg contract)))))
       (variant _ Some (variant _ Direct (targets bindings scope target))))
     ((Lambda _ _) (stored-target scope bindings value))
@@ -2789,7 +2790,7 @@
               ((Call {op (Local token)} args)
                 :when (array/any inputs (lambda [input] (ref/same token (get input token))))
                 (match (array/get kind 0)
-                  ((Same) :when (! (forwards-inputs params args 0)) (array/set kind 0 (variant _ Data)))
+                  ((Same) :when (! (forwards-inputs params args)) (array/set kind 0 (variant _ Data)))
                   (_ ())))
               (_ (array/set kind 0 (variant _ Full))))))
           (match (array/get kind 0)
@@ -2825,7 +2826,7 @@
       (variant _ Direct (single (variant _ CheckedHelper kept (list/empty)))))))
 
 ; A lambda returning data can capture data and callbacks used only for invocation.
-; An exact forwarder invokes its first parameter and passes the other arguments through.
+; An exact forwarder invokes the captured parameter and passes the other arguments through.
 ; Check its body against the actual inputs when it runs.
 ; Record unused callback slots for the argument walk when this proof succeeds.
 (fn/private composes [(checked body/Function) (forwards Forwarder) (unused (map/T i32/T InputUse))] bool/T
@@ -2845,7 +2846,7 @@
                       ((DirectCalls) true)
                       ((Forwarded edges _)
                         (list/all edges (lambda [edge]
-                          (and (= (get edge slot) 0) (apply forwards (get edge item))))))
+                          (= (get edge slot) (apply forwards (get edge item))))))
                       (_ false))
                     (function/row-data ctx (get input type))))))
                 (function/row-data ctx (get body type)))))
@@ -3865,15 +3866,20 @@
       (forwarding-result uses guarded parents :tail tail))))
 
 ; The call planner assigns each slot once, even when labels change evaluation order.
-; A relay preserves every slot, the final invocation drops the callback and the closure supplies it.
+; Compare the remaining parameters in order after removing the callback on each side.
+; A closure adds a captured callback and the final invocation drops it.
 (fn/private forwards-inputs [(params (array/T declaration/Parameter)) (args (array/T body/Argument))
-  (offset i32/T)] bool/T
-  (and (= (array/length params) (+ (array/length args) offset))
+  (source i32/T :default -1) (destination i32/T :default -1)] bool/T
+  (and (= (- (array/length params) (if (< source 0) 0 1))
+    (- (array/length args) (if (< destination 0) 0 1)))
     (array/all args (lambda [arg]
       (match arg
         ({slot slot omitted false value {op (Local input)}}
-          (let index (+ slot offset)
-            (or (< index 0) (ref/same input (get (array/get params index) token)))))
+          (or (= slot destination)
+            (let/* [
+              (rank (if (and (>= destination 0) (> slot destination)) (- slot 1) slot))
+              (index (if (and (>= source 0) (>= rank source)) (+ rank 1) rank))]
+              (ref/same input (get (array/get params index) token)))))
         (_ false))))))
 
 (type/alias/private Copies (map/T i32/T (list/T body/Binding)))
@@ -3916,36 +3922,48 @@
     ((Let _ _) (copied-op (map/create) expr))
     (_ (get expr op))))
 
-; Mark each pending helper false before following its only call so a cycle cannot certify itself.
+(struct/private ForwardStep [(entry Body) (args (array/T body/Argument))])
+
+; Mark each pending helper before following its only call so a cycle cannot certify itself.
 ; Only a call to the original callback proves the whole path, independent of specialization.
 (fn/private exact-forwarder [(index symbol/T) (cache Bodies) (resolve Resolver) (item symbol/Definition)
-  (pending (list/T Body))] bool/T
+  (pending (list/T ForwardStep))] i32/T
   (match (body-entry index cache item resolve)
     ((Ok entry)
       (match (get entry forwards)
-        ((Some known) (finish-forwarding pending known))
+        ((Some slot) (finish-forwarding pending slot))
         (_ (do
-          (set entry forwards (variant _ Some false))
+          (set entry forwards (variant _ Some -1))
           (match (get entry original)
-            ({signature {parameters (:as (:array {token binder} :rest) params)}
-              body (Some expr)}
+            ({signature {parameters (:as (:array _ :rest) params)} body (Some expr)}
               :when (array/all params (lambda [param] (match (get param presence) ((Required) true) (_ false))))
               (match (forwarding-op expr)
-                ((Call target args)
-                  (let path (list/prepend entry pending)
-                    (match (get target op)
-                      ((Local token) (finish-forwarding path (and (ref/same binder token) (forwards-inputs params args 1))))
-                      ((Function next _) :when (forwards-inputs params args 0)
-                        (exact-forwarder index cache resolve next path))
-                      (_ false))))
-                (_ false)))
-            (_ false))))))
-    (_ false)))
+                ((Call {op (Local token)} args) (forwarded-parameter entry args token -1 pending))
+                ((Call {op (Function next _)} args)
+                  :when (and (= (array/length args) (array/length params))
+                    (array/all args (lambda [arg] (match (get (get arg value) op) ((Local _) true) (_ false)))))
+                  (exact-forwarder index cache resolve next (list/prepend (new ForwardStep entry args) pending)))
+                (_ -1)))
+            (_ -1))))))
+    (_ -1)))
 
-(fn/private finish-forwarding [(path (list/T Body)) (known bool/T)] bool/T
-  (do
-    (if known (list/for-each path (lambda [entry] (set entry forwards (variant _ Some true)))) ())
-    known))
+; Cache the callback slot of each declaration, even when the next helper moves it.
+(fn/private forwarded-parameter [(entry Body) (args (array/T body/Argument)) (token reader/Form)
+  (destination i32/T) (pending (list/T ForwardStep))] i32/T
+  (let params (get (get (get entry original) signature) parameters)
+    (match (array/find-index params (lambda [param] (ref/same token (get param token))))
+      ((Some slot) :when (forwards-inputs params args slot destination)
+        (do (set entry forwards (variant _ Some slot))
+          (finish-forwarding pending slot)))
+      (_ -1))))
+
+(fn/private finish-forwarding [(path (list/T ForwardStep)) (slot i32/T)] i32/T
+  (match path
+    ((Link {entry entry args args} rest) :when (>= slot 0)
+      (match (array/find args (lambda [arg] (= (get arg slot) slot)))
+        ((Some {value {op (Local token)}}) (forwarded-parameter entry args token slot rest))
+        (_ -1)))
+    (_ slot)))
 
 ; A chain of field reads from a capture has no setup calls.
 ; Constructing an immutable record also keeps that property when every initializer does.
@@ -3963,20 +3981,20 @@
   (option/T body/Expr)
   (match (forwarding-op expr)
     ((Call {op (Function item _)} args)
-      :when (and (signature/row-value (get expr type)) (forwards-inputs params args -1))
-      (match (array/find args (lambda [arg] (= (get arg slot) 0)))
-        ((Some {value (:as {op (Local token)} argument)})
-          :when (and (callback-parameter (get argument type))
+      :when (and (signature/row-value (get expr type)) (= (array/length args) (+ 1 (array/length params))))
+      (match (array/find args (lambda [arg] (callback-parameter (get (get arg value) type))))
+        ((Some {slot slot value (:as {op (Local token)} argument)})
+          :when (and (forwards-inputs params args :destination slot)
             (array/all params (lambda [param]
               (and (! (ref/same token (get param token))) (signature/row-value (get param type)))))
-            (apply (get uses forwards) item))
+            (= slot (apply (get uses forwards) item)))
           (variant _ Some argument))
         (_ (variant _ None))))
     ((Call target args)
       :when (and (match (get target op)
         ((Function _ _) true)
         (_ (captured-local params target)))
-        (forwards-inputs params args 0))
+        (forwards-inputs params args))
       (variant _ Some target))
     (_ (variant _ None))))
 
@@ -4221,15 +4239,15 @@
     ; Keep computed indices inside the closure because evaluating them may invoke a host function.
     ((Call (:as {op (Primitive "array/get" (:array receiver {op (Int _)}))} target) args)
       :when (and (demand/callback-array (get receiver type)) (captured-path params receiver)
-        (forwards-inputs params args 0))
+        (forwards-inputs params args))
       (restore-result uses target parents))
     ; Requiring a captured callback to be present adds no host call of its own.
     ((Call (:as {op (Primitive "ref/require-non-null" (:array input))} target) args)
-      :when (and (captured-path params input) (forwards-inputs params args 0))
+      :when (and (captured-path params input) (forwards-inputs params args))
       (restore-result uses target parents))
     ; Preserve the receiver’s local aliases when the invocation reads a captured field.
     ((Call (:as {op (Get _ _ _)} target) args)
-      :when (and (captured-path params target :callback true) (forwards-inputs params args 0))
+      :when (and (captured-path params target :callback true) (forwards-inputs params args))
       (restore-result uses target parents))
     (_ (forwarding-body uses expr params original))))
 
@@ -4457,7 +4475,7 @@
         (let/* [
           (output (output-type sig types))
           (candidate (split-candidate (get sig result)))
-          (forwards (lambda [(helper symbol/Definition)] bool/T
+          (forwards (lambda [(helper symbol/Definition)] i32/T
             (exact-forwarder index cache resolve helper (list/empty))))
           (normalized (effect-body forwards original output candidate))
           (fresh (lambda [(checked body/Function) (split bool/T)] View

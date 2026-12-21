@@ -241,13 +241,22 @@
         (if relay "(relay :y y :f f :x x)" "(forward f x y)"))
       (new Forward "(apply f)" "(forward f)" (if relay "(relay f)" "(forward f)")))))
 
-(fn/private deferred-helper [(i i32/T)] Case
+(fn/private moved-helpers [(kind text/T) (reverse bool/T) (steps Forward)] text/T
   (let/* [
-    ; Four batches vary the argument list and the relay, then two repeat the relay through copies.
-    (copies (>= i 1152))
-    (index (if copies (- i 1152) i))
+    (callback (text/format "(f (" kind " A B R))"))
+    (middle (text/format "[(x A) " callback " (y B)]"))
+    (last (text/format "[(x A) (y B) " callback "]"))]
+    (text/format
+      "(fn (forward A B R) " (if reverse middle last) " R " (get steps invoke) ")\n"
+      "(fn (relay A B R) " (if reverse last middle) " R " (get steps relay) ")\n")))
+
+(fn/private deferred-helper [(i i32/T) (move bool/T)] Case
+  (let/* [
+    ; Moving the callback always uses two data arguments and copies at both helpers.
+    (copies (or move (>= i 1152)))
+    (index (if (and copies (! move)) (- i 1152) i))
     (group (i32// index (if copies 12 18)))
-    (data (bit group (if copies 4 5)))
+    (data (or move (bit group (if copies 4 5))))
     (relay (or copies (bit group 4)))
     (native (bit group 3))
     (error (bit group 2))
@@ -264,7 +273,8 @@
     (forward (forwarding data relay copies))
     (active (if error "Err" "Ok"))
     (inactive (if error "Ok" "Err"))
-    (body (text/format "(match task ((" active " f) " (get forward call) ") ((" inactive " _) 5))"))
+    (call (if move "(let saved f (relay :f saved :x x :y y))" (get forward call)))
+    (body (text/format "(match task ((" active " f) " call ") ((" inactive " _) 5))"))
     (capture (if copied (text/format "(let saved task (let task saved " body "))") body))
     (closure (text/format "(lambda [" (if data "x y" "") "] " capture ")"))
     (yes (text/format "(variant _ " active " " (callback native host) ")"))
@@ -277,8 +287,9 @@
       "(import/fn read \"env\" \"read\" [" (if data "i32/T i32/T" "") "] i32/T)\n"
       "(import/fn tick \"env\" \"tick\" [] i32/T)\n"
       "(fn local [" params "] i32/T " (if data "(- x y)" "3") ")\n"
-      "(fn forward " inputs " i32/T " (get forward invoke) ")"
-      (if relay (text/format "\n(fn relay " inputs " i32/T " (get forward relay) ")") "") "\n"
+      (if move (moved-helpers kind (bit group 4) forward)
+        (text/format "(fn forward " inputs " i32/T " (get forward invoke) ")"
+          (if relay (text/format "\n(fn relay " inputs " i32/T " (get forward relay) ")") "") "\n"))
       "(fn save [(task " task ")]\n"
       "  (-> " types ") :effects [" effects "] " (if setup (text/format "(do (tick) " closure ")") closure) ")\n"
       "(fn root [(flag bool/T)] i32/T :effects [tick] (let run (save " (argument mode yes no) ") " (calls count data) "))"))
@@ -289,4 +300,7 @@
     (closure-case source queries mode host setup count (or named copied))))
 
 ; Tracks each callback case through direct and relayed helpers with optional integer arguments.
-(fn deferred-helpers [] (array/T Case) (array/init 1536 deferred-helper))
+(fn deferred-helpers [] (array/T Case) (array/init 1536 (lambda [i] (deferred-helper i false))))
+
+; Moves the captured callback between the middle and last parameters of two generic helpers.
+(fn forwarding-slots [] (array/T Case) (array/init 384 (lambda [i] (deferred-helper i true))))
