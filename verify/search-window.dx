@@ -1,0 +1,162 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(type/alias/private Code (list/T wasm/Instruction))
+(struct/private Fill [(stop i32/T) (decrement i32/T) (mark i32/T)])
+(struct/private Step [(tail i32/T) (test i32/T) (empty i32/T) (short i32/T)])
+
+(fn/private word [(n i32/T)] text/T
+  (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
+
+; A match d units ahead aligns the last unit with needle[n - (d + 1)].
+; An arbitrary mask combined with this unit's bit covers any earlier or later additions.
+(fn/private query [(limit i32/T) (cap i32/T) (fill Fill) (step Step)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort W () (_ BitVec 32))\n"
+    "(define-sort B () (_ BitVec 64))\n"
+    "(define-fun one () W #x00000001)\n"
+    "(declare-const size W)\n"
+    "(declare-const n W)\n"
+    "(declare-const pos W)\n"
+    "(declare-const d W)\n"
+    "(declare-const unit (_ BitVec 16))\n"
+    "(declare-const bits B)\n"
+    "(assert (and (bvsge n #x00000002) (bvsge size n) (bvule pos (bvsub size n))))\n"
+    "(define-fun stride () W (ite (bvslt n " (word limit) ") n " (word cap) "))\n"
+    "(define-fun amount () B ((_ zero_extend 58) ((_ extract 5 0) unit)))\n"
+    "(define-fun mark () B (bvshl ((_ sign_extend 32) " (word (get fill mark)) ") amount))\n"
+    "(define-fun test () B (bvshl ((_ sign_extend 32) " (word (get step test)) ") amount))\n"
+    "(define-fun advance ((mask B)) W\n"
+    "  (ite (= (bvand mask test) ((_ sign_extend 32) " (word (get step empty)) ")) stride " (word (get step short)) "))\n"
+    "(define-fun last () W (bvadd pos (bvsub n " (word (get step tail)) ")))\n"
+    "(define-fun next () W (bvadd pos (advance bits)))\n"
+    "(define-fun k () W (bvadd d one))\n"
+    "(define-fun index () W (bvsub n k))\n"
+    "(assert (or (bvult stride #x00000002) (bvugt stride n)\n"
+    "  (distinct " (word (get fill stop)) " one) (bvuge last size) (distinct last (bvsub (bvadd pos n) one))\n"
+    "  (bvule next pos) (bvugt next (bvadd pos stride))\n"
+    "  (and (bvuge d one) (bvult d stride)\n"
+    "    (or (bvugt k stride) (distinct (bvsub k " (word (get fill decrement)) ") d) (bvuge index n)\n"
+    "      (distinct (bvadd (bvadd pos d) index) last)\n"
+    "      (bvugt (advance (bvor bits mark)) d)))))\n"
+    "(check-sat)"))
+
+; All proof inputs have been validated and contain only short, import-free functions.
+(fn/private body [(m fixture/Module) (index i32/T) (arity i32/T) (fill bool/T :default false)]
+  (option/T (array/T wasm/Instruction))
+  (let/* [
+    (f (try/option (array/maybe-get (get m functions) index)))
+    (sig (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
+    (if (and (= (list/length (get sig parameters)) arity)
+      (match (get sig parameters)
+        ((Link (Reference {nullable false heap (TypeIndex 0)}) (Link second _))
+          (if fill (match second ((Numeric (I32)) true) (_ false))
+            (match second ((Reference {nullable false heap (TypeIndex 0)}) true) (_ false))))
+        (_ false))
+      (= (list/length (get sig results)) 1)
+      (i32/less-unsigned (get (get f body) length) 512))
+      (let code (try/option (option/of-result (wasm/body-instructions (get m source) (get f body))))
+        (variant _ Some (array/of-list code)))
+      (variant _ None))))
+
+; Check the complete loop, including the back edge and the order of its local updates.
+(fn/private fill-step [(m fixture/Module) (index i32/T)] (option/T Fill)
+  (match (try/option (body m index 3 :fill true))
+    ((:array (Loop _ (Value (Numeric (I64))) block) (End))
+      (match (array/of-list block)
+        ((:array (LocalGet 1) (I32Const stop) (I32Eq)
+          (If _ (Value (Numeric (I64))) (Link (LocalGet 2) (Empty)) (Some add)))
+          (match (array/of-list add)
+            ((:array (LocalGet 0) (LocalGet 0) (ArrayLen) (LocalGet 1) (I32Sub) (ArrayGetU 0) (LocalSet 3)
+              (LocalGet 1) (I32Const decrement) (I32Sub)
+              (LocalGet 2) (I32Const mark) (I64ExtendI32S) (LocalGet 3) (I64ExtendI32S) (I64Shl) (I64Or)
+              (LocalSet 2) (LocalSet 1) (Br 1))
+              (variant _ Some (new Fill stop decrement mark)))
+            (_ (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Stop at the computed next position, before comparing the current candidate.
+(fn/private advance [(code Code)] (option/T Step)
+  (match (array/of-list code)
+    ((:array (LocalGet 0) (LocalGet 6) (LocalGet 9) (I32Const tail) (I32Sub) (I32Add) (ArrayGetU 0) (LocalSet 10)
+      (I32Const test) (I64ExtendI32S) (LocalGet 10) (I64ExtendI32S) (I64Shl) (LocalSet 11)
+      (LocalGet 6) (LocalGet 5) (LocalGet 11) (I64And) (I32Const empty) (I64ExtendI32S) (I64Eq)
+      (If _ (Value (Numeric (I32))) (Link (LocalGet 4) (Empty)) (Some (Link (I32Const short) (Empty))))
+      (I32Add) (LocalSet 12) :rest)
+      (variant _ Some (new Step tail test empty short)))
+    (_ (variant _ None))))
+
+(fn/private window-step [(m fixture/Module) (index i32/T)] (option/T Step)
+  (match (try/option (body m index 9))
+    ((:array (Loop _ (Value (Numeric (I32))) block) (End))
+      (match (array/of-list block)
+        ((:array (LocalGet 1) (ArrayLen) (LocalSet 9)
+          (LocalGet 6) (LocalGet 0) (ArrayLen) (LocalGet 9) (I32Sub) (I32GtU)
+          (If _ (Value (Numeric (I32))) (Link (I32Const -1) (Empty)) (Some code)))
+          (advance code))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Follow the same stride and mask from construction into the search loop.
+(fn/private setup [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index 4))
+    ((:array (LocalGet 1) (ArrayLen) (LocalSet 4)
+      (LocalGet 1) (I32Const 0) (ArrayGetU 0) (LocalSet 5)
+      (LocalGet 1) (LocalGet 4) (I32Const 1) (I32Sub) (ArrayGetU 0) (LocalSet 6)
+      (LocalGet 4) (I32Const limit) (I32LtS)
+      (If _ (Value (Numeric (I32))) (Link (LocalGet 4) (Empty)) (Some (Link (I32Const cap) (Empty))))
+      (LocalSet 7) (LocalGet 1) (LocalGet 7) (I32Const 0) (I64ExtendI32S) (Call _ fill) (LocalSet 8)
+      (LocalGet 0) (LocalGet 1) (LocalGet 3) (ArrayGetU 0)
+      (LocalGet 2) (LocalGet 3) (I32Const 1) (I32Add) (I32Add) (Call _ _) (LocalGet 3) (I32Sub) (LocalSet 9)
+      (LocalGet 0) (LocalGet 1) (LocalGet 5) (LocalGet 6) (LocalGet 7) (LocalGet 8) (LocalGet 9)
+      (LocalGet 2) (LocalGet 3) (I32Add) (LocalGet 2) (ReturnCall _ window) (End))
+      (variant _ Some (query limit cap (try/option (fill-step m fill)) (try/option (window-step m window)))))
+    (_ (variant _ None))))
+
+; The last alternative of locate follows the first rejected candidate.
+(fn/private fallback [(code Code) (depth i32/T)] (option/T i32/T)
+  (let items (array/of-list code)
+    (match items
+      ((:array (LocalGet 0) (LocalGet 1) (LocalGet 4) (LocalGet 5) (ReturnCall _ index)) (variant _ Some index))
+      (_ :when (> depth 0)
+        (match (array/maybe-get items (- (array/length items) 1))
+          ((Some (If _ _ _ (Some tail))) (fallback tail (- depth 1)))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+(fn/private locate [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index 2))
+    ((:array (LocalGet 1) (ArrayLen) (LocalTee 2) (I32Const 1) (I32Eq)
+      (If _ (Value (Numeric (I32))) _ (Some rest)) (End))
+      (setup m (try/option (fallback rest 4))))
+    (_ (variant _ None))))
+
+; Builds a counterexample query for the skip mask and next position in a validated search module.
+(fn counterexample [(source byte-array/T)] (option/T text/T)
+  (let m (try/option (fixture/read source))
+    (match (try/option (array/maybe-get (get (get m types) types) 0))
+      ({composite (Array {storage (I16)})}
+        (match (try/option (body m (get m entry) 2))
+          ((:array (LocalGet 0) (LocalGet 1) (ReturnCall _ contains) (End))
+            (match (try/option (body m contains 2))
+              ((:array (LocalGet 0) (LocalGet 1) (Call _ target) (I32Const 0) (I32GeS) (End))
+                (locate m target))
+              (_ (variant _ None))))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+; Prints the search window query for the validated Wasm module on stdin.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok source)
+      (match (counterexample source)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported search window") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read search window") (cli/exit 1)))))

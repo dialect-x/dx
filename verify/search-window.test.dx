@@ -1,0 +1,31 @@
+(import std/array)
+(import std/iter)
+(import std/text)
+(import std/u16-array :as units)
+
+; Exposes the standard search to the Wasm window verifier.
+(fn check [(source text/T) (needle text/T)] bool/T
+  (text/contains source needle))
+
+; The first candidate ends with 42 and fails.
+; The first matching head after that failure starts a window whose last unit is needle[n - 1 - d].
+; A skip beyond d would miss the only match.
+(fn/private aligned [(n i32/T) (d i32/T) (unit i32/T)] bool/T
+  (let/* [
+    ; With a two-unit pattern its first rejected ending needs its own slot.
+    (pos (if (= n 2) 2 1))
+    (offset (+ d pos))
+    (before (units/repeat 33 offset))
+    (pattern (units/repeat 42 n))
+    (_ (units/set pattern (- (- n 1) d) unit))
+    (_ (units/set before d 42))
+    (_ (units/set before pos (units/get pattern 0)))
+    (needle (ref/cast text/T pattern))
+    (source (text/join (array/literal text/T (ref/cast text/T before) needle) ""))]
+    (and (check source needle)
+      (match (text/index-of source needle) ((Some at) (= at offset)) (_ false)))))
+
+(test "a possible literal match survives each shorter window shift"
+  (array/all (array/literal _ 2 3 4 7 16 31 63 64 65 96 129 4096) (lambda [n]
+    (iter/all (iter/range 1 (if (< n 64) n 64)) (lambda [d]
+      (array/all (array/literal _ 0 1 63 64 106 55296 56320 65535) (lambda [unit] (aligned n d unit))))))))

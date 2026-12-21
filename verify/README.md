@@ -25,6 +25,7 @@ Use [generators and predictions](generators.md) to trace a case to its source an
 - Prove [UTF-16 editor boundary safety](editor-boundary.md) in emitted Wasm, test position round trips and compare [sequential edits](editor-boundary.md#sequential-editor-changes) with a model.
 - Prove [ASCII comparison](ascii-law.md) for every pair of UTF-16 units in a compiled client.
 - Check [UTF-16 validity](utf16-law.md) and the safety and progress of the emitted loop.
+- Prove that a [literal search window](search-window.md) advances without skipping a possible match.
 - Prove the [hexadecimal decoder](hex-law.md) preserves all 64 bits and distinguishes malformed input from overflow.
 - Prove [byte swapping and bit reversal](bit-order.md) for every 32-bit and 64-bit input.
 - Check the [list constructor laws](laws.md#list-constructor-laws), [option laws](laws.md#option-laws) and [result laws](laws.md#result-laws) against the library definitions.

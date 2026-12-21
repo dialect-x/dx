@@ -173,7 +173,7 @@ If the comparison fails at offset `k` in the needle, every later match needs a l
 Subtracting `k` from the next occurrence gives the first window worth checking.
 A 64-bit mask records up to 63 units immediately before the needle’s final unit.
 If the unit at the end of the current window is absent from the mask, the search can advance by the marked length plus one.
-Every shorter shift would place that unit inside the marked part of the needle.
+The [window proof](../../verify/search-window.md) checks that every shorter shift would place that unit inside the marked part of the needle.
 A collision in the low six bits only keeps extra candidates for exact comparison.
 Full comparisons in this window scan stay disjoint until the last possible start or a switch to linear prefix search.
 Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Verify that the emitted search loop advances without skipping a possible match.
-Check the window bounds, mask construction and replay witnesses on modified builds.
+Avoid scanning a file twice for a single atom query.
+Keep the existing literal filters for repeated searches, compound queries and edits.
 
 ## Bootstrap details
 
-[Literal search](docs/spec/selector.md) uses the first mismatch and a mask of recent needle units to skip impossible matches.
-Overlapping comparisons fall back to linear prefix search.
+The [search window proof](verify/search-window.md) checks that each mask iteration stays in bounds and that the compiled skip preserves possible matches.
+The driver replays the solver’s counterexamples against modified builds.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
