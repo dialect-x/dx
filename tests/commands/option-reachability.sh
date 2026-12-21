@@ -24,6 +24,12 @@ DX
     exit 1
   fi
   if grep -Fq 'monotonic-clock' "$kind.wat"; then exit 1; fi
+  grep -Fq '"wasi_snapshot_preview1" "args_get"' "$kind.wat"
+  grep -Fq '"wasi_snapshot_preview1" "args_sizes_get"' "$kind.wat"
+  if grep -Fq '"wasi_snapshot_preview1" "environ_' "$kind.wat"; then
+    echo "$kind retained environment access" >&2
+    exit 1
+  fi
   # Match the overflow threshold exactly, excluding the default lower bound.
   if grep -Eq '(^|[ (])i32[.]const -214748364([ )]|$)' "$kind.wat"; then
     case "$kind" in

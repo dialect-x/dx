@@ -725,8 +725,9 @@
       (do (copy-from-memory bytes at 0)
         (match (utf8/decode bytes) ((Ok s) s) ((Err _) (trap)))))))
 
-(fn/private strings [(environment bool/T)] (array/T text/T)
-  (if (!= (if environment (env-sizes 0 4) (args-sizes 0 4)) 0) (trap)
+; Pass just the reader matching the size request so each caller needs only its own WASI imports.
+(fn/private strings [(status i32/T) (fill (FnRef i32/T i32/T i32/T)) (skip i32/T)] (array/T text/T)
+  (if (!= status 0) (trap)
     (let/* [
       (count (memory/load-i32 scratch 0))
       (size (memory/load-i32 scratch 4))]
@@ -736,14 +737,14 @@
           (end (+ base size))]
           (if (or (< end base) (! (reserve end))) (trap)
             ; Some WASI hosts reject equal pointer and data addresses even for empty buffers.
-            (if (and (!= count 0) (!= (if environment (get-env 16 base) (get-args 16 base)) 0)) (trap)
-              (let skip (if (or environment (= count 0)) 0 1)
+            (if (= count 0) (array/literal _)
+              (if (!= (apply fill 16 base) 0) (trap)
                 (array/init (- count skip) (lambda [i]
                   (argument (memory/load-i32 scratch (+ 16 (* (+ i skip) 4))) base end)))))))))))
 
 ; Inspects the command line directly.
 ; @returns decoded arguments after the program name.
-(fn args [] (array/T text/T) (strings false))
+(fn args [] (array/T text/T) (strings (args-sizes 0 4) (ref/func get-args) :skip 1))
 
 (fn/private find-env [(entries (array/T text/T)) (name text/T) (i i32/T)] (option/T text/T)
   (if (= i (array/length entries)) (variant option/T None)
@@ -759,7 +760,7 @@
 ; @returns its text if present or `None` for a missing or invalid name.
 (fn env [(name text/T)] (option/T text/T)
   (if (or (= (text/code-unit-length name) 0) (text/contains name "=")) (variant option/T None)
-    (find-env (strings true) name 0)))
+    (find-env (strings (env-sizes 0 4) (ref/func get-env) :skip 0) name 0)))
 
 ; A completion request always exits before a command handler can run.
 (fn/private completion-words [(argv (array/T text/T))] (option/T (array/T text/T))

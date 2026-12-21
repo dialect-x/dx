@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep environment imports out of commands that read only arguments and argument imports out of environment readers.
-Check the emitted imports and inferred effect bounds for empty, nonempty and failing inputs.
+Keep proofs for unused fallback callbacks when a factory is called through an immutable alias or its result passes through an unbounded helper type.
+Check the binding and supplied slot and retain every reachable host call.
 
 ## Bootstrap details
 
-The [argument parser](std/argument.dx) builds choice indexes and completions directly from arrays.
-Suggestions stop at a second match and invalid values share one diagnostic formatter.
+[Command arguments and environment variables](std/cli.dx) each import only their own WASI reader and size query.
+The effect checker follows the selected reader through its native function reference.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

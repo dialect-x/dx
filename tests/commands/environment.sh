@@ -22,15 +22,42 @@ check_env() {
 printf 'missing\nmissing\nmissing\nmissing\nmissing\n--env\n' > expected-env
 check_env "$repo/dx" run environment.dx
 
+# Reading one granted variable must leave command line imports out of the module.
+cat > env-only.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T :effects [cli/env-sizes cli/get-env]
+  (match (cli/env "DX_SAMPLE") ((None) ()) (_ (trap))))
+DX
+"$repo/dx" build env-only.dx -o env-only.wasm
+wasm-tools print env-only.wasm > env-only.wat
+grep -Fq '"wasi_snapshot_preview1" "environ_get"' env-only.wat
+grep -Fq '"wasi_snapshot_preview1" "environ_sizes_get"' env-only.wat
+if grep -Fq '"wasi_snapshot_preview1" "args_' env-only.wat; then
+  echo 'Environment lookup retained argument access' >&2
+  exit 1
+fi
+
 # With zero entries the WASI pointer table and string buffer can have the same base.
 # The Node host rejects such a call even when both buffers have zero length.
 cat > empty.dx <<'DX'
 (import std/cli)
+(fn/private no-arguments [] bool/T :effects [cli/args-sizes cli/get-args]
+  (= (array/length (cli/args)) 0))
+
+(fn/private no-sample [] bool/T :effects [cli/env-sizes cli/get-env]
+  (match (cli/env "DX_SAMPLE") ((None) true) (_ false)))
+
 (fn main [] unit/T
-  (do
-    (match (cli/env "DX_SAMPLE") ((None) ()) (_ (trap)))
-    (if (= (array/length (cli/args)) 0) () (trap))))
+  (if (and (no-sample) (no-arguments)) () (trap)))
 DX
+# The indirect reader is still required by the effect bound even when the input can be empty.
+for reader in args env; do
+  sed "s/ cli\/get-$reader\]/]/" empty.dx > missing.dx
+  if "$repo/dx" check missing.dx > out 2> err; then exit 1; fi
+  grep -Fq "cannot verify :effects [cli/$reader-sizes]" err
+  grep -Fq "cli/get-$reader -> wasi_snapshot_preview1." err
+done
+
 "$repo/dx" build empty.dx -o empty.wasm
 node --disable-warning=ExperimentalWarning --input-type=module <<'NODE'
 import assert from 'node:assert/strict'
