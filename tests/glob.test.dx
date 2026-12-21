@@ -1,5 +1,6 @@
-(import std/glob :as pattern)
+(import std/bool)
 (import std/gen)
+(import std/glob :as pattern)
 (import std/text)
 
 (fn/private hit [(source text/T) (path text/T)] bool/T
@@ -70,10 +71,34 @@
     (low (text/slice-code-units "🙂" 1 2))]
     (and
       (! (hit "*" high))
+      (! (hit "*?" low))
+      (! (hit "?*" high))
       (! (hit "**" low))
       (! (hit "a/**/b" (text/join (array/literal _ "a/" high "/b") "")))
       (! (hit "**/*" (text/join (array/literal _ "x/" low "/end") "")))
       (hit "**/?" (text/join (array/literal _ "x/" high low) "")))))
+
+(test "recursive stars preserve empty components including the last one"
+  (and
+    (hit "**//**" "")
+    (! (hit "*/**/*" ""))
+    (hit "*/**/*" "/")
+    (hit "**//**" "a//b")
+    (! (hit "**//**" "a/b"))
+    (hit "/**/" "/")
+    (hit "a/**/" "a/b/")
+    (! (hit "a/**/" "a/b"))))
+
+(test "stars retry overlapping groups at component and scalar boundaries"
+  (and
+    (hit "**/a/b/**/z" "a/a/b/z")
+    (! (hit "**/a/b/**/z" "a/a/b"))
+    (hit "*a?b*x*" "a🙂a🙂b🙂x")
+    (! (hit "*a?b*x*" "a🙂a🙂🙂b🙂x"))
+    (hit "*\\?*\\*" "🙂?x*")
+    (hit "🙂*🙃" "🙂🙃")
+    (! (hit "🙂*🙃" "🙃🙂"))
+    (! (hit "𐀀" "𠀀"))))
 
 (test "repeated stars fail without enumerating wildcard assignments"
   (and
@@ -90,11 +115,15 @@
           (or (slow p s (+ i 1) j) (and (! end) (slow p s i (+ j 1))))
           (and (! end) (or (= c 63) (= c (text/code-unit-at s j))) (slow p s (+ i 1) (+ j 1))))))))
 
+; The same exhaustive choices apply to one-scalar components when each star becomes **.
 (test "short patterns agree with exhaustive matching" [seed]
   (let/* [
     (alphabet (array/literal _ "a" "b" "?" "*"))
     (word (lambda [(size i32/T)]
       (gen/map (gen/array (gen/map (gen/below size) (lambda [n] (array/get alphabet n))) 8)
         (lambda [xs] (text/join xs "")))))
-    ([p s] (gen/sample (gen/both (word 4) (word 2)) seed))]
-    (if (hit p s) (slow p s 0 0) (! (slow p s 0 0)))))
+    ([p s] (gen/sample (gen/both (word 4) (word 2)) seed))
+    (components (lambda [(t text/T)] (text/join (text/split t "") "/")))
+    (expected (slow p s 0 0))]
+    (and (bool/= (hit p s) expected)
+      (bool/= (hit (text/replace (components p) "*" "**") (components s)) expected))))

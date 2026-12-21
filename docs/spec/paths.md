@@ -17,7 +17,10 @@ The pure traversal accepts a supplied reader so the same code can be tested with
 [Path patterns](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns) compile once with `glob/try-compile`.
 An invalid escape or unpaired surrogate in a pattern reports the first offending UTF-16 offset.
 A path containing an unpaired surrogate never matches.
-The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
+The pure `glob/matches` function scans ranges of the path without copying components or allocating a row per match.
+At each level it checks the fixed suffix from the end, then scans forward up to the final star.
+On a mismatch it grows only the most recent star by one scalar or component.
+This uses constant extra space and can revisit a partial match between stars.
 The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
 
 [Semantic versions](../../.claude/skills/dx/references/standard-library/identity.md#semantic-versions) retain arbitrary-length decimal components and build metadata.

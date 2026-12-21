@@ -1,5 +1,4 @@
 (import std/array)
-(import std/iter)
 (import std/option)
 (import std/result)
 (import std/text)
@@ -8,7 +7,8 @@
 
 ; A star repeats at its own level, over either scalars or whole components.
 (enum/private (Step A) (Many) (Single A))
-(enum/private Atom (Any) (Literal i32/T))
+; Store both units of a supplementary literal to compare it without decoding each candidate.
+(enum/private Atom (Any) (Literal i32/T) (Pair i32/T i32/T))
 (type/alias/private Component (array/T (Step Atom)))
 
 ; Stores a compiled pattern for repeated case-sensitive path matches.
@@ -35,6 +35,8 @@
         (vector/push out (match scalar
           (42 (variant _ Many))
           (63 (variant _ Single (variant _ Any)))
+          ((:range 65536 1114111)
+            (variant _ Single (variant _ Pair (text/code-unit-at s at) (text/code-unit-at s (+ at 1)))))
           (_ (variant _ Single (variant _ Literal scalar)))))
         (parse s base (+ at (if (< scalar 65536) 1 2)) out)))))
 
@@ -54,47 +56,86 @@
             (variant _ Ok (+ base (+ 1 (text/code-unit-length s))))))))))]
     (variant _ Ok (new T (array/of-vector steps)))))
 
-; Row j records whether the first j steps match the input consumed so far.
-; Keep the old diagonal before overwriting each cell.
-(fn/private (advance A B) [(steps (array/T (Step A))) (row (array/T bool/T))
-  (item (option/T B)) (accept (-> A B bool/T)) (i i32/T) (diagonal bool/T)] unit/T
-  (if (= i (array/length steps)) ()
-    (let/* [
-      (next (+ i 1))
-      (above (array/get row next))
-      (hit (match (array/get steps i)
-        ((Many) (or above (array/get row i)))
-        ((Single atom)
-          (and diagonal (match item
-            ((None) false)
-            ((Some value) (apply accept atom value)))))))]
-      (do
-        (array/set row next hit)
-        (advance steps row item accept next above)))))
+; Both matchers walk half-open ranges of the original path, one item at a time.
+(trait/private Item
+  (next [text/T i32/T] i32/T :static)
+  (previous [text/T i32/T] i32/T :static)
+  (accept [Self text/T i32/T i32/T] bool/T))
 
-(fn/private (run A B) [(steps (array/T (Step A))) (items (iter/T B)) (accept (-> A B bool/T))] bool/T
-  (let row (array/repeat false (+ 1 (array/length steps)))
-    (do
-      (array/set row 0 true)
-      (advance steps row (variant _ None) accept 0 false)
-      (iter/for-each items (lambda [item]
-        (let start (array/get row 0)
-          (do
-            (array/set row 0 false)
-            (advance steps row (variant _ Some item) accept 0 start)))))
-      (array/get row (array/length steps)))))
+(impl Item Atom (next next-scalar) (previous previous-scalar) (accept accepts))
+(impl Item Component (next next-component) (previous previous-component) (accept component))
 
-(fn/private accepts [(atom Atom) (scalar i32/T)] bool/T
+; A virtual final slash preserves the last component, including an empty one.
+(fn/private next-component [(s text/T) (at i32/T)] i32/T
+  (if (or (= at (text/code-unit-length s)) (= 47 (text/code-unit-at s at))) (+ at 1)
+    (next-component s (+ at 1))))
+
+(fn/private previous-component [(s text/T) (after i32/T)] i32/T
+  (let at (- after 1)
+    (if (or (= at 0) (= 47 (text/code-unit-at s (- at 1)))) at
+      (previous-component s at))))
+
+; Count isolated units separately until a candidate match needs validation.
+(fn/private pair-at [(s text/T) (at i32/T)] bool/T
+  (and (>= at 0) (< (+ at 1) (text/code-unit-length s))
+    (match (text/code-unit-at s at)
+      ((:range 55296 56319)
+        (match (text/code-unit-at s (+ at 1))
+          ((:range 56320 57343) true)
+          (_ false)))
+      (_ false))))
+
+(fn/private next-scalar [(s text/T) (at i32/T)] i32/T
+  (+ at (if (pair-at s at) 2 1)))
+
+(fn/private previous-scalar [(s text/T) (after i32/T)] i32/T
+  (- after (if (pair-at s (- after 2)) 2 1)))
+
+; A star starts empty and grows by one item when the following steps fail.
+; Keep only the latest star because it can absorb any shift of an earlier match.
+; Before the first star, retry equals end so a mismatch stops immediately.
+(fn/private (prefix (A Item)) [(steps (array/T (Step A))) (s text/T)
+  (i i32/T) (stop i32/T) (at i32/T) (end i32/T) (restart i32/T) (retry i32/T)] bool/T
+  (if (= i stop) true
+    (match (array/get steps i)
+      ((Many)
+        (prefix steps s (+ i 1) stop at end (+ i 1) at))
+      ((Single value)
+        (and (< at end)
+          (let after (method/static Item next A s at)
+            (if (method Item accept value s at after)
+              (prefix steps s (+ i 1) stop after end restart retry)
+              (and (< retry end)
+                (let resume (method/static Item next A s retry)
+                  (prefix steps s restart stop resume end restart resume))))))))))
+
+; Match the fixed suffix just once from the end.
+; The final star absorbs the gap between the prefix and suffix.
+(fn/private (suffix (A Item)) [(steps (array/T (Step A))) (s text/T)
+  (n i32/T) (at i32/T) (end i32/T)] bool/T
+  (if (= n 0) (= at end)
+    (match (array/get steps (- n 1))
+      ((Many) (or (= n 1) (prefix steps s 0 (- n 1) at end 0 end)))
+      ((Single value)
+        (and (< at end)
+          (let start (method/static Item previous A s end)
+            (and (method Item accept value s start end)
+              (suffix steps s (- n 1) at start))))))))
+
+(fn/private accepts [(atom Atom) (s text/T) (at i32/T) (after i32/T)] bool/T
   (match atom
     ((Any) true)
-    ((Literal expected) (= scalar expected))))
+    ((Literal expected) (= expected (text/code-unit-at s at)))
+    ((Pair high low)
+      (and (= high (text/code-unit-at s at)) (= low (text/code-unit-at s (- after 1)))))))
 
-(fn/private component [(steps Component) (s text/T)] bool/T
-  (run steps (iter/of-text s) accepts))
+(fn/private component [(steps Component) (s text/T) (at i32/T) (after i32/T)] bool/T
+  (suffix steps s (array/length steps) at (- after 1)))
 
 ; Matches the entire path without normalizing separators or excluding hidden names.
 ; Returns false if the path contains an unpaired surrogate.
 (fn matches [(pattern T) (path text/T)] bool/T
-  (match (utf16/scalar-count (ref/cast u16-array/T path))
-    ((Err _) false)
-    ((Ok _) (run (get pattern steps) (iter/of-array (text/split path "/")) component))))
+  (let steps (get pattern steps)
+    ; A wildcard may skip arbitrary units, so validate the whole path on success.
+    (and (suffix steps path (array/length steps) 0 (+ (text/code-unit-length path) 1))
+      (result/is-ok (utf16/scalar-count (ref/cast u16-array/T path))))))
