@@ -3633,7 +3633,7 @@
             (match (map/get (get bindings aggregates) index)
               ((Some {abi-stable true storage (:or "byte-array" "u16-array") :writable}) (= (set/size writable) 0))
               (_ false)))
-          ((Gc ref _) :when (! (get layout is-array)) (internal-slot-type ref))
+          ((Gc ref _) (internal-slot-type ref))
           (_ false))))
       (match (get layout parent)
         ((Some base) (or (ref/same (get base visibility) (get layout visibility)) (get (get base visibility) castable)))

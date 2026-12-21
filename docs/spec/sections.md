@@ -44,7 +44,7 @@ An exact target still requires dynamic identity.
 For a dynamic check using a structural layout, the reader marks the target group and every group providing a parent with `:wasm/structural`.
 Every named member of those groups must be a record or declared array with [checked immutable storage](../../.claude/skills/dx/references/types/subtyping.md).
 The reader preserves a trailing compact marker only when no retained code or declaration needs its callback type, including through an equivalent group.
-A field containing an [abstract GC reference](record-types.md) retains its heap and nullability even in an unused sibling.
+A record field or array element containing an [abstract GC reference](record-types.md) retains its heap and nullability even in an unused sibling.
 A record field may reference a standalone immutable packed array, retaining its width, nullability and exactness.
 Writable fields and mutable packed arrays remain excluded from the structural layout.
 [Branch tests](../../tests/cli-recovery.mjs) distinguish a final record from its open parent and a separate root with the same fields.

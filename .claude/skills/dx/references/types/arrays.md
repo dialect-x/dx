@@ -10,18 +10,25 @@ Two declarations with matching layouts can still share the same Wasm heap type a
 
 Use `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)` to test an external array's layout with `(ref/test Bytes value)`.
 Place `:wasm/structural` after any `:wasm/open` and `:wasm/parent Base` options.
-The array must store immutable packed bytes, packed u16 values or elements of type `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
+The elements must be immutable.
+Use packed bytes, packed u16 values, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `v128/T` or an [abstract GC reference](subtyping.md) with either nullability.
 An array of `bool/T` cannot opt in because an arbitrary Wasm i32 is not necessarily a valid boolean.
 A structural child needs a structural parent.
 The declaration keeps its dX name for ordinary assignments.
-The [cast tests](../../../../../tests/reference-cast.test.dx) check parent casts, storage width and signed reads.
+The [cast tests](../../../../../tests/reference-cast.test.dx) check parent casts, reference types, storage width and signed reads.
 
 ```dx
-(array/type Values (immutable-array/T (Nullable any/T)) :wasm/open)
-(array/type Comparable (immutable-array/T (Nullable eq/T)) :wasm/parent Values)
+(array/type Values (immutable-array/T (Nullable any/T)) :wasm/open :wasm/structural)
+(array/type Comparable (immutable-array/T (Nullable eq/T)) :wasm/parent Values :wasm/structural)
 
 ; Widens an array without copying its elements.
 (fn widen [(items Comparable)] Values (as Values items))
+
+(test "a wider array view preserves the object and its null element"
+  (let items (array/type/new-default Comparable 1)
+    (and
+      (ref/same items (ref/cast Comparable (widen items)))
+      (ref/is-null (array/get (widen items) 0)))))
 ```
 
 A declared array can refer to itself, as in `(array/type Node (array/T (Nullable Node)) :wasm/open)`.

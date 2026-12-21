@@ -389,19 +389,30 @@
         ((Err (Expression (UnsupportedSignature))) true)
         (_ false)))))
 
-(test "a structural import preserves the heap and nullability of an abstract data field"
+(fn/private structural-slots [(declared bool/T)] bool/T
   (let/* [
+    ; An open array needs a declaration and cannot use a standalone array alias.
     (read (lambda [kind heap mutable]
-      (wasm/declaration (binary (byte-array/literal
-        1 11 2 95 1 kind heap mutable 96 0 1 100 0
-        2 7 1 1 109 1 102 0 1
-        7 5 1 1 102 0 0)) "f")))
-    (field (lambda [(kind i32/T) (heap i32/T) (ty text/T)]
+      (wasm/declaration (binary
+        (if declared
+          (byte-array/literal
+            1 12 2 80 0 94 kind heap mutable 96 0 1 100 0
+            2 7 1 1 109 1 102 0 1
+            7 5 1 1 102 0 0)
+          (byte-array/literal
+            1 11 2 95 1 kind heap mutable 96 0 1 100 0
+            2 7 1 1 109 1 102 0 1
+            7 5 1 1 102 0 0))) "f")))
+    (slot (lambda [(kind i32/T) (heap i32/T) (ty text/T)]
       (match (read kind heap 0)
-        ((Ok source) (text/contains source (text/format "[(field0 " ty ")] :wasm/structural")))
+        ((Ok source)
+          (text/contains source
+            (if declared
+              (text/format "(immutable-array/T " ty ") :wasm/open :wasm/structural")
+              (text/format "[(field0 " ty ")] :wasm/structural"))))
         (_ false))))
     (both (lambda [(heap i32/T) (ty text/T)]
-      (and (field 100 heap ty) (field 99 heap (text/format "(Nullable " ty ")"))
+      (and (slot 100 heap ty) (slot 99 heap (text/format "(Nullable " ty ")"))
         (match (read 99 heap 1) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))]
     (and
       (both 110 "any/T")
@@ -412,6 +423,12 @@
       (both 113 "none/T")
       (match (read 99 111 0) ((Err (Expression (UnsupportedSignature))) true) (_ false))
       (match (read 99 112 0) ((Err (Expression (UnsupportedSignature))) true) (_ false)))))
+
+(test "a structural import preserves the heap and nullability of an abstract data field"
+  (structural-slots false))
+
+(test "an open structural array import preserves the heap and nullability of each element"
+  (structural-slots true))
 
 (test "a structural import keeps the packed reference nullable and rejects either mutable slot"
   (let/* [

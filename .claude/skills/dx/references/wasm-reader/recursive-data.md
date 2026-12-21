@@ -106,7 +106,7 @@ A function import, indirect table call or native result list can use a [structur
 Every member of its recursion group and each parent group must meet the [structural storage rules](../types/subtyping.md).
 The reader marks the complete layout `:wasm/structural` and preserves field packing, parent links and member positions.
 Equivalent groups can share declarations, but equal-looking siblings remain distinct.
-A record field can hold an [abstract GC reference](../types/subtyping.md) with either nullability.
+A record field or array element can hold an [abstract GC reference](../types/subtyping.md) with either nullability.
 For example, the reader recovers `(field anyref)` as an immutable field of type `(Nullable any/T)`.
 A record field may reference a standalone final immutable array of packed bytes or 16-bit units.
 Recovery keeps the field's nullability and exactness and uses the corresponding immutable array alias.
@@ -114,6 +114,8 @@ A mutable field, any other reference field or a callback sibling other than an u
 [Descriptor groups](descriptors.md) still require numeric fields.
 A declared array retains its element type, packed width and read-only operations.
 For example, an open immutable byte array becomes `(array/type Bytes immutable-byte-array/T :wasm/open :wasm/structural)`.
+An open `(array eqref)` uses `(immutable-array/T (Nullable eq/T))` as its storage.
+A standalone final array can still use an ordinary array alias.
 Using a record or declared array directly does not give it a package identity inside a separate array or callback.
 A dynamic downcast to a record or declared array can use a checked immutable layout.
 A closed module can also recover certain [private record casts](groups.md#private-record-casts).

@@ -44,7 +44,7 @@ The [Wasm reader](../../std/wasm.dx) preserves unused compact identity markers a
 The [record checker](../../compiler/record.dx) and [Wasm reader](../../std/wasm.dx) preserve abstract GC references and immutable packed array references in [structural records](record-types.md).
 The [link tests](../../tests/gc-recovery.mjs) exchange records with recovered modules and reject a different field heap or packed width.
 
-The [Wasm reader](../../std/wasm.dx) can preserve declared arrays with immutable numeric storage across direct imports and indirect calls.
+The [Wasm reader](../../std/wasm.dx) preserves declared arrays of immutable numbers or abstract GC references across direct imports and indirect calls.
 [Recovery tests](../../tests/gc-recovery.mjs) check packed fields, parent groups and mismatched siblings across a call boundary.
 
 The [reader](../../std/wasm.dx) recovers direct record slots on imported functions and indirect calls when every member and parent group meets the [structural storage rules](../../.claude/skills/dx/references/types/subtyping.md).

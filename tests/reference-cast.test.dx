@@ -31,6 +31,24 @@
         (_ false))
       (ref/is-null (ref/cast (Nullable Bytes) (ref/null eq/T))))))
 
+(array/type/private Objects (immutable-array/T (Nullable any/T)) :wasm/open :wasm/structural)
+(array/type/private Required (immutable-array/T eq/T) :wasm/parent Objects :wasm/structural)
+(array/type/private Optional (immutable-array/T (Nullable eq/T)) :wasm/parent Objects :wasm/structural)
+(array/type/private Empty (immutable-array/T none/T) :wasm/structural)
+
+(test "a structural array child keeps its element identity on a wider read"
+  (let/* [
+    (row (new model/Row 42))
+    (value (eq/of-ref (array/type/literal Required (eq/of-ref row))))
+    (parent (ref/cast Objects value))
+    (item (array/get parent 0))]
+    (and
+      (ref/test Required value)
+      (! (ref/test Optional value))
+      (ref/same row (ref/cast model/Row item))
+      (ref/is-null (array/get (array/type/new-default Optional 1) 0))
+      (= (array/length (array/type/literal Empty)) 0))))
+
 (struct/private PacketValue [(value (Nullable any/T))] :wasm/structural)
 (struct/private Payload [(data (Nullable any/T))] :wasm/structural)
 (struct/private RequiredValue [(data any/T)] :wasm/structural)

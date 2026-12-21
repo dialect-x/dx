@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check immutable structural arrays of abstract WasmGC data references.
-Exercise element reads, declared parents and external module exchange while keeping mutable storage and unrelated heap types distinct.
+Reduce the cost of large replies in [search sessions](.claude/skills/dx/references/commands.md).
+Check exact output and memory use when dense matches alternate with small replies and traversal errors.
 
 ## Bootstrap details
 
-[Structural records](docs/spec/record-types.md) admit immutable fields holding abstract WasmGC data references.
-The [Wasm reader](.claude/skills/dx/references/wasm-reader/recursive-data.md) keeps the declared heap and nullability when it recovers the group.
+[Structural arrays](.claude/skills/dx/references/types/arrays.md) admit immutable elements holding abstract WasmGC data references.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/recursive-data.md) preserves the element heap and nullability across declared parents and module boundaries.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

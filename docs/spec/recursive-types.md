@@ -26,7 +26,7 @@ A group of [structural records and arrays](../../.claude/skills/dx/references/ty
 Every member and parent group must meet the same structural storage rules.
 The [link tests](../../tests/gc-recovery.mjs) exchange objects across independently compiled modules and check the effects of changing a sibling or parent.
 
-Declared [immutable numeric arrays](../../.claude/skills/dx/references/types/arrays.md) can opt into `:wasm/structural` checks alongside records.
+Declared [immutable arrays of numbers and abstract GC references](../../.claude/skills/dx/references/types/arrays.md) can opt into `:wasm/structural` checks alongside records.
 [Recovery tests](../../tests/gc-recovery.mjs) exchange arrays across modules and check storage width, parent identity and recursion group position.
 
 [Mixed recursion groups](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can pair a record with an open or derived native callback whose signature uses earlier types.

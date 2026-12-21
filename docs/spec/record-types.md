@@ -19,10 +19,11 @@ This anonymous slot preserves the group layout without introducing a callable ty
 Emitting it keeps full package markers for other nominal types in the module.
 All fields and elements must be immutable.
 They can hold `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T`.
-A record field can also hold an abstract GC reference or a standalone immutable packed array reference.
-The abstract heaps `any/T`, `eq/T`, `i31/T`, `structref`, `arrayref` and `none/T` support both nullable and non-null fields.
-A record with a non-null `none/T` field has no values.
-The declared heap and nullability contribute to the record’s identity even when the stored value has a narrower type.
+Record fields and array elements can also hold abstract GC references.
+The abstract heaps `any/T`, `eq/T`, `i31/T`, `structref`, `arrayref` and `none/T` support both nullabilities.
+A non-null `none/T` slot rules out any instance of a record and permits only an empty array.
+The declared heap and nullability contribute to runtime identity even when the stored value has a narrower type.
+A record field can also hold a standalone immutable packed array reference.
 Packed fields and array elements retain their storage widths.
 A structural child requires a structural parent.
 Distinct declarations retain their own dX types even when their layouts match.

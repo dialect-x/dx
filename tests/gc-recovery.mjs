@@ -2443,6 +2443,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkCastParents(compile, recover, recoverAll)
   checkStructuralGroups(compile, recover, recoverAll)
   checkStructuralArrays(compile, recover, recoverAll)
+  checkAbstractArrays(compile, recover, recoverAll)
   for (const type of [
     '(rec (type (struct (field (ref null 1)))) (type (struct)))',
     '(rec (type (struct)) (type (struct (field (ref null 0)))))',
@@ -3434,7 +3435,9 @@ function checkPackedRecords(compile, recover, recoverAll) {
     '(type $s (struct (field funcref)))',
     '(rec (type $s (struct (field i8))) (type (struct (field (mut i8)))))',
     '(rec (type $s (struct (field i8))) (type (array (mut i8))))',
-    '(rec (type $s (struct (field i8))) (type (array eqref)))',
+    '(rec (type $s (struct (field i8))) (type (array (mut eqref))))',
+    '(rec (type $s (struct (field i8))) (type (array externref)))',
+    '(rec (type $s (struct (field i8))) (type (array funcref)))',
     '(rec (type $s (struct (field i8))) (type (func)))',
     '(rec (type $base (sub (struct))) (type (struct (field externref)))) (type $s (sub final $base (struct (field i8))))',
   ]) {
@@ -4161,6 +4164,48 @@ function checkStructuralGroups(compile, recover, recoverAll) {
       assert.equal(use.cast(value), value)
       assert.equal(use.read(value), -1)
       assert.throws(() => use.read(null), WebAssembly.RuntimeError)
+    }
+  }
+}
+
+function checkAbstractArrays(compile, recover, recoverAll) {
+  const types = `(rec (type $shape (struct (field i8))) (type $items (array eqref)))
+    (type $root (sub (array anyref)))
+    (type $child (sub final $root (array (ref eq))))`
+  const producer = assemble(`(module ${types}
+    (type $other (sub final $root (array eqref)))
+    (func (export "make") (param i32) (result (ref $child))
+      local.get 0 ref.i31 array.new_fixed $child 1)
+    (func (export "other") (param i32) (result (ref $other))
+      local.get 0 ref.i31 array.new_fixed $other 1)
+    (func (export "shape") (result eqref) struct.new_default $shape)
+    (func (export "items") (result eqref) ref.null eq array.new_fixed $items 1)
+    (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $shape))
+    (func (export "read") (param eqref) (result eqref)
+      local.get 0 ref.cast (ref $items) i32.const 0 array.get $items))`)
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const selected = recover(producer, 'test')
+  assert.match(selected, /\(immutable-array\/T \(Nullable eq\/T\)\) :wasm\/structural/)
+  const {test} = load(compile(selected))
+  const providers = [load(producer), load(compile(recoverAll(producer)))]
+  for (const p of providers) {
+    assert.equal(test(p.shape()), 1)
+    assert.equal(test(p.items()), 0)
+    for (const q of providers) {
+      assert.equal(q.read(p.items()), null)
+      assert.throws(() => q.read(p.other(0)), WebAssembly.RuntimeError)
+    }
+  }
+  const client = assemble(`(module ${types}
+    (import "api" "make" (func $make (param i32) (result (ref $child))))
+    (func (export "read") (param i32) (result anyref)
+      local.get 0 call $make i32.const 0 array.get $root))`)
+  for (const bytes of [client, compile(recover(client, 'read')), compile(recoverAll(client))]) {
+    const module = new WebAssembly.Module(bytes)
+    for (const api of providers) {
+      const {read} = new WebAssembly.Instance(module, {api}).exports
+      for (const i of [-1073741824, 0, 1073741823]) assert.equal(read(i), i)
+      assert.throws(() => new WebAssembly.Instance(module, {api: {make: api.other}}), WebAssembly.LinkError)
     }
   }
 }
