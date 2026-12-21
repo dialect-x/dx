@@ -3063,7 +3063,7 @@
 
 ; A return inside setup, a condition or a guard can bypass the ordinary result.
 (fn/private helper-input [(view View) (expr body/Expr) (args (array/T body/Argument)) (slot i32/T)
-  (relay bool/T) (mixed bool/T) (follow bool/T)] demand/InputCheck
+  (relay bool/T) (follow bool/T)] demand/InputCheck
   (let tail (helper-tail expr (list/empty))
     (match (get tail op)
       ; A returned checked parameter can omit the row in the result type.
@@ -3072,15 +3072,15 @@
           (match (returned-argument (get view checked) token args)
             ((Some arg) :when follow (variant _ Follow (get arg value)))
             (_ (variant _ Decided false)))))
-      ; A captured dependency can consume a callback outside the local rows.
-      ((Lambda params value) :when (and mixed (or (ref/same tail expr) (no-early-exit expr)))
+      ; A plain result and a result with captured dependencies both need a proof from the body.
+      ((Lambda params value) :when (and follow (or (ref/same tail expr) (no-early-exit expr)))
         (variant _ Decided
           (match (get view unread-result)
             ((non-null check) (apply check slot))
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
       ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) :when follow
-        (demand/returned-inputs expr slot mixed (lambda [token] (returned-argument (get view checked) token args))))
+        (demand/returned-inputs expr slot (lambda [token] (returned-argument (get view checked) token args))))
       (_ (variant _ Decided false)))))
 
 ; A read outside a copy or a call to another ignored slot prevents the proof.
@@ -3089,14 +3089,13 @@
     ((Call {op (Function item types)} args)
       (let/* [
         (relay (array/any args demand/row-argument))
-        (mixed (demand/outside-mixed-row target slot))
-        (follow (or mixed (demand/unbounded-input target slot)))
+        (follow (or (demand/outside-mixed-row target slot) (demand/unbounded-input target slot)))
         (_ (if (or relay follow) () (return (variant _ Decided false))))
         (actual (array/map types (lambda [type] (specialize bindings type))))]
         (match (apply (get (get scope factory) lookup) item actual)
           ((Some view)
             (match (get (get view checked) body)
-              ((Some expr) (helper-input view expr args slot relay mixed follow))
+              ((Some expr) (helper-input view expr args slot relay follow))
               (_ (variant _ Decided false))))
           (_ (variant _ Decided false)))))
     ((Function item types)

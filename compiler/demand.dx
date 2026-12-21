@@ -577,9 +577,9 @@
           (every-target facts seen accept (list/prepend (array/get values (- (array/length values) 1)) rest)))
         (_ false)))))
 
-; Checks each returned lambda for an unread input when the result mixes captured and positional effects.
+; Checks each returned lambda for an unread input, including results without a written row.
 ; Continues the proof at the caller for each returned parameter, including those returned during setup.
-(fn returned-inputs [(body body/Expr) (slot i32/T) (mixed bool/T)
+(fn returned-inputs [(body body/Expr) (slot i32/T)
   (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
   (let/* [
     (targets (array/literal _ (list/prepend body (list/empty))))
@@ -597,7 +597,7 @@
       (variant InputCheck Decided
         (match (get expr op)
           ((Return _) true)
-          ((Lambda params _) :when mixed (unread-parameter bindings params slot))
+          ((Lambda params _) (unread-parameter bindings params slot))
           ((Local token)
             (match (resolve token)
               ((Some arg) (do (vector/push values (get arg value)) true))

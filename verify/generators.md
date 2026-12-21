@@ -41,8 +41,8 @@ In 128 programs the verifier repairs an incompatible contract before execution w
 Half of these repaired programs make no host calls.
 
 The same module generates 60 `genericHelperRows` and 1,504 `resultRows` programs.
-Its [returned-helper checks](returned-callbacks.md#rows-on-returned-helpers) include 384 `returnedHelpers` programs and 1,280 `combinedHelpers` programs.
-Each group compares equivalent contracts and checks how often the application reads from the host.
+Its [returned-helper checks](returned-callbacks.md#rows-on-returned-helpers) include 384 `returnedHelpers` programs, 1,280 `combinedHelpers` programs and 128 `plainHelpers` programs.
+These groups compare equivalent contracts or callback arguments and check how often the application reads from the host.
 The result cases also check that constructing a callback has an empty effect report, even when invoking it reads from the host.
 The [comparator cases](returned-callbacks.md#sequences-composition-and-choices) check delayed calls through `std/order`.
 

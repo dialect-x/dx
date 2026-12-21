@@ -203,6 +203,26 @@ When a returned helper also depends on a captured callback, the checker can stil
 If its producer chooses a lambda with `if`, `select` or `match`, every possible lambda must leave that same parameter unread.
 Passing the fallback to a captured callback keeps the fallback’s effects in the check.
 
+Even without an effect bound on the returned arrow, the checker can prove that an inline fallback stays unused.
+For example, constructing `cached` and calling its result both leave the host untouched.
+
+```dx
+(import std/cli)
+
+(fn/private cached [(value i32/T)] (-> (-> i32/T) i32/T) :effects []
+  (lambda [fallback] value))
+
+(fn/private lookup [] i32/T :effects []
+  (let read-value (cached 42)
+    (read-value (lambda [] (do (cli/println "miss") 0)))))
+
+(test "a cached value leaves its fallback unused"
+  (= (lookup) 42))
+```
+
+Moving the print before the lambda runs it while preparing the argument and requires permission to write.
+A read of `fallback` inside a nested closure also prevents this proof.
+
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.
 This also works when a local name refers to the factory or a wrapper returns the helper with an ordinary arrow type.

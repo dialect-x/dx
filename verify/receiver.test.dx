@@ -243,6 +243,35 @@
                   "bool/T (-> (-> i32/T) (-> i32/T :effects [(row 1)])")))
               (_ false)))))))))
 
+; Recover the call counts from the printed source independently of the generator's bit positions.
+(fn/private returned-calls [(item receiver/Case) (seen (set/T text/T)) (rows bool/T)] bool/T
+  (let/* [
+    (source (get item text))
+    (twice (text/contains source "(+ (g "))
+    (right (text/contains source "(do (seed) (y))"))
+    (plain (text/replace (text/replace source "(lambda [] (read))" "read") "(lambda [] (local))" "local"))
+    (x (text/contains plain "(g read "))
+    (y (or (text/contains plain "(g local read)") (text/contains plain "(g read read)")))
+    (selected (if right y x))
+    (setup (text/contains source "(use h)"))
+    (bonus (if (text/contains source "(choose false") 10 0))
+    (captured (or (text/contains source "(let h (keep read") (text/contains source "(maker read)")))
+    (seeds (if (or twice (text/contains source "(keep read false)")) 2 1))
+    (calls (+ (if setup 1 0) (if captured seeds 0)))
+    (first (if selected 1 0))
+    (second (if (and twice (if right x y)) 1 0))]
+    (and
+      (set/insert seen source)
+      (application item (+ calls (+ first second))
+        (+ bonus (+ (if twice 6 3) (* 4 (+ first second))))
+        (if (and setup (! captured) (! selected)) "root -> use -> read" "root -> read"))
+      (match (get item queries)
+        ((:array (:array "3 15" type)) :when rows
+          (text/contains type (if right "(call 0) (row 1)" "(call 0) (row 0)")))
+        ((:array (:array "3 13" type))
+          (and (! rows) (text/= type "(-> (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")))
+        (_ false)))))
+
 (test "a generic returned helper keeps captured reads separate from each selected input"
   (let/* [
     (cases (receiver/combined-helpers))
@@ -261,31 +290,17 @@
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(pick :right")))) 64)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(prepare h)")))) 64)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(use h)")))) 64)
-      (array/all cases (lambda [item]
-        (let/* [
-          (source (get item text))
-          (twice (text/contains source "(+ (g "))
-          (right (text/contains source "(do (seed) (y))"))
-          (plain (text/replace (text/replace source "(lambda [] (read))" "read") "(lambda [] (local))" "local"))
-          (x (text/contains plain "(g read "))
-          (y (or (text/contains plain "(g local read)") (text/contains plain "(g read read)")))
-          (selected (if right y x))
-          (setup (text/contains source "(use h)"))
-          (bonus (if (text/contains source "(choose false") 10 0))
-          (captured (or (text/contains source "(let h (keep read") (text/contains source "(maker read)")))
-          (seeds (if (or twice (text/contains source "(keep read false)")) 2 1))
-          (calls (+ (if setup 1 0) (if captured seeds 0)))
-          (first (if selected 1 0))
-          (second (if (and twice (if right x y)) 1 0))]
-          (and
-            (set/insert seen source)
-            (application item (+ calls (+ first second))
-              (+ bonus (+ (if twice 6 3) (* 4 (+ first second))))
-              (if (and setup (! captured) (! selected)) "root -> use -> read" "root -> read"))
-            (match (get item queries)
-              ((:array (:array "3 15" type))
-                (text/contains type (if right "(call 0) (row 1)" "(call 0) (row 0)")))
-              (_ false)))))))))
+      (array/all cases (lambda [item] (returned-calls item seen true))))))
+
+(test "a returned helper without a row treats named and inline arguments alike"
+  (let/* [
+    (cases (receiver/plain-helpers))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 128)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 52)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
+      (array/all cases (lambda [item] (returned-calls item seen false))))))
 
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [

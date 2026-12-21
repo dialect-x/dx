@@ -147,6 +147,14 @@ The model predicts both the number of reads and the result, so a producer read c
 The mutation removes the local slots when substituting the captured input.
 Its witness captures a pure callback and executes an unauthorized local read.
 
+Run `node verify/effect.mjs --model plainHelpers --mutate` for 128 programs with no effect bound on the returned arrow.
+Half use named callback arguments and half supply the same calls inside lambdas.
+The helper invokes its captured callback and one of two fresh inputs.
+A second call through an alias swaps the inputs in half the programs.
+Check that the unused argument contributes no calls on its own and the other two callbacks still contribute every read.
+The mutation skips invocation of a captured closure.
+Its witness passes two local functions and reads from the host through the captured callback.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.

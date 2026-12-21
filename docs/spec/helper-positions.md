@@ -140,8 +140,10 @@ Match immutable copies by binder identity, including copies made inside an initi
 Include the value of every explicit return from the wrapper, including returns in an initializer, condition or guard.
 When every path returns, no extra helper can arrive by falling through.
 A return inside a nested lambda exits only that lambda.
-For a plain arrow without an effect bound, the supplied helper must establish the proof for the requested input.
-For `if`, `select` and nonempty `match` expressions, follow every possible result back to a parameter.
+For a plain arrow without an effect bound, check the same input in every returned lambda and every supplied helper.
+For `if`, `select` and nonempty `match` expressions, follow every possible result back to a lambda or a parameter.
+An unread input discharges only its own obligation.
+The call still needs a known target or a suitable effect bound.
 Check each distinct parameter once, even when multiple branches return copies of it.
 Every supplied helper must ignore the same input.
 Keep the effects of computing each condition and guard even when it returns a helper directly.
@@ -153,4 +155,4 @@ The helper must be the direct result, possibly through a type alias.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
 A positional row cannot be stored as a fixed callback permission or introduced beneath a result wrapper.
-The [returnedHelpers and combinedHelpers verifiers](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare equivalent contracts and check repeated invocations with swapped arguments.
+The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare written and inferred effects and check repeated invocations with swapped arguments.

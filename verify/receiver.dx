@@ -423,6 +423,37 @@
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
 (fn combined-helpers [] (array/T Case) (array/init 1280 combined-helper))
 
+; The arrow has no written row, so the body alone identifies the input that stays unread.
+(fn/private plain-helper [(index i32/T)] Case
+  (let/* [
+    (allow (bit index 0))
+    (right (bit index 1))
+    (seed (bit index 2))
+    (x (bit index 3))
+    (y (bit index 4))
+    (again (bit index 5))
+    (inline (bit index 6))
+    (job (lambda [(host bool/T)]
+      (if inline (text/format "(lambda [] (" (argument host) "))") (argument host))))
+    (call (text/format "(g " (job x) " " (job y) ")"))
+    (render (lambda [(limit text/T)]
+      (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T)\n"
+        "(fn local [] i32/T 3)\n"
+        "(fn/private keep [(seed (-> i32/T))] (-> (-> i32/T) (-> i32/T) i32/T) :effects [] "
+        "(lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
+        "(fn root [] i32/T" limit " (let h (keep " (argument seed) ") (let g h "
+        (if again (text/format "(+ " call " (h " (job y) " " (job x) "))") call) ")))")))
+    (count (if again 2 1))
+    (hits (if again (reads x y) (if (if right y x) 1 0)))
+    (type "(-> (-> i32/T) (-> (-> i32/T) (-> i32/T) i32/T) :effects [])")]
+    (predict (variant _ Returned) (render (bound allow)) (render "")
+      (+ hits (if seed count 0)) (+ (* count 3) (* hits 4)) allow
+      (array/literal _ (query "3 13" type)) :reports (variant _ Some (new Reports "(effects)")))))
+
+; Compares named and inline callbacks passed to a returned helper without a row.
+(fn plain-helpers [] (array/T Case) (array/init 128 plain-helper))
+
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])
 

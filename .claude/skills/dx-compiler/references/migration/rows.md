@@ -70,6 +70,7 @@ Use `returnedHelpers` to check alias expansion and fresh substitution on the sec
 For returned choices, check both `demand/returned-inputs` and `effect/joins-returns`.
 The first proves which input stays unread and the second lets the target walk account for every exit.
 Use `combinedHelpers` to exercise returns in conditions and guards, including a generic wrapper with no fallthrough.
+Use `plainHelpers` for returned lambdas without a written row and mutate the invocation of a captured closure to check that its effects still count.
 Compare a named host function with an inline lambda containing the same call, including through a named relay.
 Use `demand/outside-row` for checked arrows, including the original parameter of a function that returns it directly under a plain arrow type.
 Distinguish callback positions from data and keep the argument’s setup and any other reads in the proof.

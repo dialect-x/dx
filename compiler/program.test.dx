@@ -10912,7 +10912,7 @@
     "(fn root [(h Job)] Job (pick true h))")
     (match (check code "")
       ((Ok (:array {body (Some expr)} {body (Some {op (Call _ (:array _ arg))})}))
-        (match (demand/returned-inputs expr 0 false (lambda [_] (variant _ Some arg)))
+        (match (demand/returned-inputs expr 0 (lambda [_] (variant _ Some arg)))
           ((Alternatives (:array value)) (ref/same value (get arg value)))
           (_ false)))
       (_ false))))
@@ -10971,6 +10971,34 @@
                 (denied choice "(make read)" read)
                 (denied choice "other" read))))
           (result/is-ok (run "(let _ (lambda [] (return last)) (if flag (return first) first))" "(use invoke)"))))))))
+
+(test "a plain returned helper can ignore a callback across aliases and early returns"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (type/alias Pick (-> Job Job i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T)] Pick BODY) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (make flag) (h local ARG)))"))
+    (run (lambda [(body text/T) (arg text/T)]
+      (check (text/replace (text/replace code "BODY" body) "ARG" arg) "")))
+    (inline "(lambda [] (read))")
+    (denied (lambda [(body text/T) (arg text/T) (reason text/T)]
+      (match (run body arg)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (skip "(lambda [x y] (x))")
+    (read "root -> read -> env.read")]
+    (and
+      (result/is-ok (run skip inline))
+      (result/is-ok (run "(lambda [x y] (let y x (y)))" inline))
+      (result/is-ok (run "(if flag (lambda [x y] 2) (lambda [x y] 3))" inline))
+      (result/is-ok (run "(do (if flag (return (lambda [x y] 0)) ()) (lambda [x y] 1))" inline))
+      (denied "(lambda [x y] (y))" inline read)
+      (denied "(lambda [x y] (let _ (lambda [] (y)) 4))" inline read)
+      (denied "(do (if flag (return (lambda [x y] (y))) ()) (lambda [x y] 1))" inline read)
+      (denied "(if flag (lambda [x y] 1) (lambda [x y] (read)))" inline "root -> make -> read -> env.read")
+      (denied "(do (tick) (lambda [x y] 2))" inline "root -> make -> tick -> env.tick")
+      (denied skip "(do (tick) (lambda [] (read)))" "root -> tick -> env.tick"))))
 
 (test "a mixed row defers an inline callback only when every returned lambda ignores its slot"
   (let/* [
