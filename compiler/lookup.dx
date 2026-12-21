@@ -507,6 +507,25 @@
 (fn/private encoded [(value text/T)] byte-array/T
   (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
 
+(fn/private advance [(at i32/T) (size i32/T)] i32/T
+  (if (> size (- 2147483647 at)) (trap) (+ at size)))
+
+; Only the surrounding JSON can contain characters outside ASCII.
+; Fill the Base64 field directly in the completed reply.
+(fn/private wasm-reply [(bytes byte-array/T) (suffix text/T :default "\"}")
+  (prefix text/T :default "{\"ok\":true,\"wasm\":\"")] byte-array/T
+  (let/* [
+    (before (encoded prefix))
+    (after (encoded suffix))
+    (start (byte-array/length before))
+    (end (advance start (base64/encoded-length bytes)))
+    (out (byte-array/create (advance end (byte-array/length after))))]
+    (do
+      (byte-array/copy out 0 before 0 start)
+      (base64/encode-into bytes out start)
+      (byte-array/copy out end after 0 (byte-array/length after))
+      out)))
+
 (fn/private watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
   (if (and (get entry separate) (text/starts-with path "std/"))
     (new Watched 4 (text/slice path 4 (text/code-unit-length path)) saved)
@@ -600,15 +619,15 @@
       (_ (do (set reads covered false) (read (get (get cache input) separate) path))))))
 
 ; Save the bytes sent over the line protocol so a repeated reply needs no UTF-8 conversion.
-(fn/private inspect [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
-  (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T InputFile) (result/T text/T text/T)))
-  (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
+(fn/private inspect-bytes [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
+  (kind Query) (name text/T) (reads (option/T PreviewReads))
+  (run (-> pipeline/Prepared (array/T InputFile) (result/T byte-array/T text/T)))] (result/T byte-array/T text/T)
   (let/* [
     (state (try/result (snapshot cache kind name :overlay overlay)))
     (_ (match (map/get (get state answers) line)
       ((Some answer) (return (variant _ Ok answer)))
       (_ ())))
-    (answer (encoded (try/result (apply run (get state prepared) (get state files)))))]
+    (answer (try/result (apply run (get state prepared) (get state files))))]
     (do
       (match reads
         ((Some {covered false}) (return (variant _ Ok answer)))
@@ -617,18 +636,23 @@
       (map/put (get state answers) line answer)
       (variant _ Ok answer))))
 
+(fn/private inspect [(cache SessionCache) (overlay (option/T text/T)) (line text/T)
+  (kind Query) (name text/T) (run (-> pipeline/Prepared (array/T InputFile) (result/T text/T text/T)))
+  (reads (option/T PreviewReads) :optional)] (result/T byte-array/T text/T)
+  (inspect-bytes cache overlay line kind name reads
+    (lambda [prepared files] (result/map (apply run prepared files) encoded))))
+
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
 (fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))]
   (result/T byte-array/T text/T)
-  (inspect cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) ""
+  (inspect-bytes cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
     (lambda [prepared files]
       (let/* [
         (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
         (present (array/filter files (lambda [file] (match (get file content) ((Some _) true) (_ false)))))
         (paths (array/map present (lambda [file] (json/quote (get file path)))))]
-        (variant _ Ok (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes)
-          "\",\"sources\":[" (text/join paths ",") "]}"))))))
+        (variant _ Ok (wasm-reply bytes (text/format "\",\"sources\":[" (text/join paths ",") "]}")))))))
 
 ; Compare bytes before decoding and keep only files read for this request.
 ; Both paths reject symlinks even if the target has identical contents.
@@ -727,15 +751,15 @@
       (expression (try/result (json/read-string (match selection ((Some fields) (get fields second)) (_ payload)))
         :map-error (lambda [_] "expected a JSON string containing one expression")))
       (value (try/result (evaluation/evaluate expression :type-only type-only :imports imports)))]
-      (variant _ Ok (encoded (match value
-        ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
-        ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
-        ((Typed type) (session-type type))
+      (variant _ Ok (match value
+        ((Empty) (encoded "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}"))
+        ((Incomplete message) (encoded (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}")))
+        ((Typed type) (encoded (session-type type)))
         ((Compiled type shape module)
-          (text/format "{\"ok\":true,\"type\":" (json/quote type)
+          (wasm-reply (get module bytes) :prefix (text/format "{\"ok\":true,\"type\":" (json/quote type)
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
             (if (get module strings) (text-reader cache) "")
-            ",\"wasm\":\"" (base64/encode (get module bytes)) "\"}"))))))
+            ",\"wasm\":\""))))))
     (match (text/split line " ")
       ((:array "patch" _ :rest)
         (let reads (new PreviewReads true)
@@ -812,7 +836,7 @@
           (data (try/result (suite/prepared (get state prepared)
             (compile-host/evaluator (get (get cache input) host)) filter)))
           (bytes (try/result (test-module data (get state files))))]
-          (variant _ Ok (encoded (text/format "{\"ok\":true,\"wasm\":\"" (base64/encode bytes) "\"}")))))
+          (variant _ Ok (wasm-reply bytes))))
       ((:array "build") (build-reply cache false))
       ((:array "module") (build-reply cache true))
       ((:array "check")

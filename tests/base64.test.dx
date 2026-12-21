@@ -1,4 +1,5 @@
 (import std/base64 :as b64)
+(import std/text)
 (import std/utf8)
 
 (fn/private vector [(plain text/T) (encoded text/T)] bool/T
@@ -15,6 +16,27 @@
     (vector "foo" "Zm9v") (vector "foob" "Zm9vYg==")
     (vector "fooba" "Zm9vYmE=") (vector "foobar" "Zm9vYmFy")
     (text/= (b64/encode (byte-array/literal 251 255 255)) "+///")))
+
+(test "Base64 writes padded ASCII into the selected range"
+  (let check (lambda [(data byte-array/T) (encoded text/T)]
+    (let/* [
+      (count (b64/encoded-length data))
+      (out (byte-array/repeat 33 (+ count 2)))
+      (_ (b64/encode-into data out 1))]
+      (and (= count (text/code-unit-length encoded))
+        (match (utf8/decode out) ((Ok text) (text/= text (text/format "!" encoded "!"))) (_ false)))))
+    (and (check (byte-array/literal) "")
+      (check (byte-array/literal 102) "Zg==")
+      (check (byte-array/literal 102 111) "Zm8=")
+      (check (byte-array/literal 251 255 255 102) "+///Zg=="))))
+
+(test "empty Base64 output fits at the end of a buffer or in its own input"
+  (let/* [
+    (empty (byte-array/literal))
+    (out (byte-array/literal 93))
+    (_ (b64/encode-into empty empty 0))
+    (_ (b64/encode-into empty out 1))]
+    (and (= (b64/encoded-length empty) 0) (= (byte-array/get out 0) 93))))
 
 (test "Base64 rejects non-alphabet characters at the first UTF-16 offset"
   (and

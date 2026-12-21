@@ -28,6 +28,8 @@ export function checkBase64(compile) {
 (fn read [(b byte-array/T) (i i32/T)] i32/T (byte-array/get b i))
 (fn size [(b byte-array/T)] i32/T (byte-array/length b))
 (fn encode [(b byte-array/T)] text/T (codec/encode b))
+(fn encoded-length [(b byte-array/T)] i32/T (codec/encoded-length b))
+(fn encode-into [(b byte-array/T) (out byte-array/T) (at i32/T)] unit/T (codec/encode-into b out at))
 (fn length [(s text/T)] i32/T (text/code-unit-length s))
 (fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
 (fn units [(n i32/T)] (array/T i32/T) (array/new-default i32/T n))
@@ -92,6 +94,11 @@ export function checkBase64(compile) {
     if (input.length > 256) {
       assert.deepEqual(stream(expected.match(/.{1,997}/g)), [input, null])
     }
+    assert.equal(api['encoded-length'](bytes), expected.length)
+    const packed = api.buffer(expected.length + 1)
+    api['encode-into'](bytes, packed, 1)
+    assert.equal(api.read(packed, 0), 0)
+    for (let i = 0; i < expected.length; i++) assert.equal(api.read(packed, i + 1), expected.charCodeAt(i))
     const encoded = api.encode(bytes)
     assert.equal(api.length(encoded), expected.length)
     for (let i = 0; i < expected.length; i++) assert.equal(api['unit-at'](encoded, i), expected.charCodeAt(i))
@@ -102,6 +109,14 @@ export function checkBase64(compile) {
   for (let i = 0; i < 256; i++) check(Buffer.from([i]))
   for (const n of [0, 2, 3, 4, 255, 256, 257, 65537]) {
     check(Buffer.from(Array.from({length: n}, (_, i) => (73 * i + 19) & 255)))
+  }
+  const input = api.buffer(4)
+  const out = api.buffer(8)
+  assert.throws(() => api['encode-into'](input, input, 0), WebAssembly.RuntimeError)
+  assert.throws(() => api['encode-into'](api.buffer(0), out, 9), WebAssembly.RuntimeError)
+  for (const offset of [-0x80000000, -1, 1, 0x7fffffff]) {
+    assert.throws(() => api['encode-into'](input, out, offset), WebAssembly.RuntimeError)
+    for (let i = 0; i < api.size(out); i++) assert.equal(api.read(out, i), 0)
   }
   // Node accepts noncanonical forms.
   // Only a spelling that survives decoding and re-encoding unchanged is valid for the strict codec.

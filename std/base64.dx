@@ -9,12 +9,17 @@
   (UnexpectedEnd i64/T)
   (NonzeroBits i64/T))
 
+(fn/private encoding-size [(size i32/T)] i32/T
+  (let groups (i32/div-unsigned (+ size 2) 3)
+    (if (> groups (i32/>>> 2147483647 2)) (trap) (* 4 groups))))
+
+(fn/private digits [] text/T "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
+
 ; Every output unit is ASCII and the private array becomes immutable when the last group is complete.
-(fn/private encode-groups [(data byte-array/T) (at i32/T) (end i32/T) (out u16-array/T) (pos i32/T)] text/T
+(fn/private encode-groups [(alphabet text/T) (data byte-array/T) (at i32/T) (end i32/T) (out u16-array/T) (pos i32/T)] text/T
   (let remaining (- end at)
     (if (<= remaining 0) (ref/cast text/T out)
       (let/* [
-        (alphabet "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/")
         (a (byte-array/get data at))
         (b (if (> remaining 1) (byte-array/get data (+ at 1)) 0))
         (c (if (> remaining 2) (byte-array/get data (+ at 2)) 0))
@@ -24,11 +29,41 @@
           (u16-array/set out (+ pos 1) (text/code-unit-at alphabet (i32/& (i32/>>> word 12) 63)))
           (u16-array/set out (+ pos 2) (if (> remaining 1) (text/code-unit-at alphabet (i32/& (i32/>>> word 6) 63)) 61))
           (u16-array/set out (+ pos 3) (if (> remaining 2) (text/code-unit-at alphabet (i32/& word 63)) 61))
-          (encode-groups data (+ at 3) end out (+ pos 4)))))))
+          (encode-groups alphabet data (+ at 3) end out (+ pos 4)))))))
 
 (fn/private encode-prefix [(data byte-array/T) (end i32/T)] text/T
-  (let groups (i32/div-unsigned (+ end 2) 3)
-    (encode-groups data 0 end (u16-array/repeat 0 (* 4 groups)) 0)))
+  (encode-groups (digits) data 0 end (u16-array/repeat 0 (encoding-size end)) 0))
+
+; Full triples contain neither padding nor partial reads.
+; Only the final one or two bytes need the padded text path.
+(fn/private write-bytes [(alphabet text/T) (data byte-array/T) (at i32/T) (end i32/T) (out byte-array/T) (pos i32/T)] unit/T
+  (if (< (- end at) 3)
+    (if (= at end) ()
+      (let tail (encode-groups alphabet data at end (u16-array/repeat 0 4) 0)
+        (do
+          (byte-array/set out pos (text/code-unit-at tail 0))
+          (byte-array/set out (+ pos 1) (text/code-unit-at tail 1))
+          (byte-array/set out (+ pos 2) (text/code-unit-at tail 2))
+          (byte-array/set out (+ pos 3) (text/code-unit-at tail 3)))))
+    (let/* [
+      (word (i32/| (i32/<< (byte-array/get data at) 16)
+        (i32/| (i32/<< (byte-array/get data (+ at 1)) 8) (byte-array/get data (+ at 2)))))]
+      (do
+        (byte-array/set out pos (text/code-unit-at alphabet (i32/>>> word 18)))
+        (byte-array/set out (+ pos 1) (text/code-unit-at alphabet (i32/& (i32/>>> word 12) 63)))
+        (byte-array/set out (+ pos 2) (text/code-unit-at alphabet (i32/& (i32/>>> word 6) 63)))
+        (byte-array/set out (+ pos 3) (text/code-unit-at alphabet (i32/& word 63)))
+        (write-bytes alphabet data (+ at 3) end out (+ pos 4))))))
+
+; Counts the bytes required by the padded ASCII representation.
+; Traps if the size exceeds the signed i32 range.
+(fn encoded-length [(data byte-array/T)] i32/T (encoding-size (byte-array/length data)))
+
+; Writes the standard padded ASCII representation at a byte offset.
+; Traps before writing if the complete encoding does not fit.
+(fn encode-into [(data byte-array/T) (out byte-array/T) (at i32/T)] unit/T
+  (if (or (< at 0) (> at (- (byte-array/length out) (encoded-length data)))) (trap)
+    (write-bytes (digits) data 0 (byte-array/length data) out at)))
 
 ; Sends bytes through a text channel.
 ; Encodes the buffer with the standard Base64 alphabet and padding.

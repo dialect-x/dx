@@ -6,11 +6,24 @@
 
 `base64/encode` converts `byte-array/T` to text using the standard alphabet with `+` and `/`.
 It pads the final group with `=` as needed and adds no line breaks.
+For a byte destination, reserve `(base64/encoded-length data)` bytes and call `(base64/encode-into data out offset)`.
+It writes the same ASCII digits and padding, trapping before the first write if the offset is negative or the complete range does not fit.
+The size calculation traps if the encoded length exceeds the signed i32 range.
 `base64/decode` returns `(result/T byte-array/T base64/Error)`.
 It requires canonical padding and rejects whitespace, the URL-safe alphabet and nonzero unused bits.
 
 ```dx
 (import std/base64)
+(import std/utf8)
+
+(test "Base64 fills a quoted field"
+  (let/* [
+    (data (byte-array/literal 0 255))
+    (out (byte-array/repeat 34 (+ 2 (base64/encoded-length data))))
+    (_ (base64/encode-into data out 1))]
+    (match (utf8/decode out)
+      ((Ok field) (text/= field "\"AP8=\""))
+      (_ false))))
 
 (test "binary data survives Base64"
   (let encoded (base64/encode (byte-array/literal 0 255))
