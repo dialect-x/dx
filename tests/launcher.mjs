@@ -1342,7 +1342,8 @@ function checkScriptEdits() {
   withScriptCache((blockNode, cache) => {
     const tool = join(bin, 'wasm-tools')
     symlinkSync(resolve(validator.stdout.trim()), tool)
-    linkTool('mv')
+    const tools = ['grep', 'mkdir', 'mv']
+    for (const name of tools) linkTool(name)
     try {
       const script = join(cache, 'answer')
       const library = join(cache, 'reader')
@@ -1366,9 +1367,25 @@ function checkScriptEdits() {
         build(library, '--module')
         return new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.read()
       }
+      // A previous host build can have a module record without a direct proof.
+      const previous = join(cache, 'previous.dx')
+      writeFileSync(previous, '(fn value [] i32/T 42)', {flag: 'wx'})
+      const recorded = ['build', '--module', previous, '-o', output]
+      assert.equal(invoke([...recorded, '--format', 'wat'], {selected: join(checkout, 'lib/dx.wasm')}), '')
+      blockNode()
+      assert.equal(invoke(recorded, {selected: '', status: 91}), 'node fallback\n')
+      // An explicit compiler may predate the input reports needed for a direct first build.
+      assert.equal(invoke(['build', '--module', library, '-o', output], {status: 91}), 'node fallback\n')
       assert.equal(execute(), '42\na b --help\n')
       assert.equal(moduleValue(), 42)
-      blockNode()
+      assert.equal(build('main.dx', '--workspace', app), '')
+      const saved = readFileSync(output)
+      assert.ok(WebAssembly.validate(saved))
+      const broken = join(cache, 'broken.dx')
+      writeFileSync(broken, '(fn bad [] i32/T unknown)', {flag: 'wx'})
+      assert.equal(invoke(['build', '--module', broken, '-o', output], {selected: '', status: 1}),
+        broken + ":1:18: unbound name 'unknown'\n")
+      assert.deepEqual(readFileSync(output), saved)
       writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
       utimesSync(script + '.dx', 1, 1)
       assert.equal(execute(), '43\na b --help\n')
@@ -1381,12 +1398,18 @@ function checkScriptEdits() {
       assert.equal(build(script), '')
       assert.ok(WebAssembly.validate(readFileSync(output)))
       assert.equal(execute(), '45\na b --help\n')
+      // The compiler must detect a host requirement even when the entry does not mention it.
+      const indirect = join(cache, 'indirect.dx')
+      writeFileSync(indirect, source, {flag: 'wx'})
+      writeFileSync(script + '.dx', '(import std/clock) (fn get [] i32/T (do (clock/now) 43))')
+      assert.equal(invoke(['run', indirect], {selected: '', status: 91}), 'node fallback\n')
+      writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
       // A newly reachable clock import requires the host to check the grant.
       const timed = source.replace('(import std/text)', '(import std/text) (import std/clock)')
       writeFileSync(script, timed.replace('(do', '(do (clock/now)'))
       assert.equal(invoke(['run', script], {selected: '', status: 91}), 'node fallback\n')
     } finally {
-      rmSync(join(bin, 'mv'))
+      for (const name of tools) rmSync(join(bin, name))
       rmSync(tool)
     }
   })

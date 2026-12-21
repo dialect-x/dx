@@ -80,9 +80,7 @@ shift
 # A prebuilt module goes directly to the restricted linker.
 prebuilt=0
 local_seed=
-if [[ $mode == check ]]; then check_compiler=explicit; fi
-if [[ $mode == eval ]]; then eval_compiler=explicit; fi
-if [[ $mode == test ]]; then test_compiler=explicit; fi
+compiler_choice=explicit
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -107,9 +105,7 @@ case $mode in
         echo 'Missing lib/dx.wasm. Run node tools/seed.mjs in the dX checkout or supply --compiler FILE.wasm.' >&2
         exit 2
       elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
-        if [[ $mode == check ]]; then check_compiler=default; fi
-        if [[ $mode == eval ]]; then eval_compiler=default; fi
-        if [[ $mode == test ]]; then test_compiler=default; fi
+        compiler_choice=default
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
@@ -161,7 +157,7 @@ fi
 # Keep probable saved hits on the runner's verified cache path.
 # A newer timestamp can justify checking for an edit, never accepting a cache hit.
 test_listing() {
-  [[ $test_compiler == default ]] || return 1
+  [[ $compiler_choice == default ]] || return 1
   workspace= filter= label='<stdin>'
   if [[ -z $local_seed ]]; then shift 2; fi
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
@@ -696,7 +692,7 @@ print_diagnostic() {
   printf '%s' "$part"
 }
 # A possible match or a read error needs the host.
-test_excludes() {
+file_excludes() {
   local status=0
   LC_ALL=C grep -aFq -- "$@" || status=$?
   [[ $status == 1 ]]
@@ -717,11 +713,11 @@ list_saved() (
   umask 077
   mkdir -p -- "$cache" && work=$(mktemp -d "$cache/.list.XXXXXXXX") || exit 1
   trap 'rm -r -- "$work" </dev/null' EXIT
-  cp -- "$entry" "$work/source" && test_excludes '@example' "$work/source" || exit 1
+  cp -- "$entry" "$work/source" && file_excludes '@example' "$work/source" || exit 1
   if [[ -e $record || -L $record ]]; then
     # Even a timestamp-only edit can reuse a full module.
     [[ -f $record && ! -L $record ]] && cp -l -- "$record" "$work/old" &&
-      sum=$(sha256sum < "$work/source") && test_excludes "${sum%% *}" "$work/old" || exit 1
+      sum=$(sha256sum < "$work/source") && file_excludes "${sum%% *}" "$work/old" || exit 1
   fi
   if [[ -z $local_seed ]] || ! cached_checkout "$work/dx.wasm" --capture; then
     if [[ -n $local_seed ]]; then compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null) || exit 1; fi
@@ -827,7 +823,7 @@ expression_type() {
   done
   [[ -n $type && $# == 1 && $1 != -h ]] || return 0
   # Only the matching compiler can consume stdin without a version probe.
-  [[ $1 != --* || ( $1 == --stdio && $eval_compiler == default && ! -d /dev/stdin ) ]] || return 0
+  [[ $1 != --* || ( $1 == --stdio && $compiler_choice == default && ! -d /dev/stdin ) ]] || return 0
   if (( ${#imports[@]} )); then
     # Linked entry points can resolve the bundled library from another installation.
     [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
@@ -1131,11 +1127,11 @@ if [[ $mode == check ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
 fi
-# Refresh an edited loose file against a private copy of its compiler.
+# Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
-  local work query=check-inputs result=inputs name=${entry##*/} first_check=
+  local work query=check-inputs result=inputs name=${entry##*/} first_proof=
   local -a args=("${plain_compiler[@]}")
   case $name in
     *.dx|*.json|*.csv) ;;
@@ -1144,13 +1140,13 @@ refresh_file() (
     *)
       [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || exit 2
       if [[ $mode == check ]]; then
-        [[ $check_compiler == default ]] || exit 2
+        [[ $compiler_choice == default ]] || exit 2
       elif [[ -z $local_seed ]]; then
         [[ $standalone == "$repo/lib/dx.wasm" && ! -f $repo/tools/bootstrap.mjs ]] || exit 2
       fi ;;
   esac
   [[ $name != -* && -f $entry && ! -L $entry && $cache == /* &&
-     ( -d $cache || ( $mode == check && $check_compiler == default ) ) &&
+     ( -d $cache || $compiler_choice == default ) &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
      ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
      $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
@@ -1158,20 +1154,28 @@ refresh_file() (
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
-  # Only a bundled or verified checkout command can start a new check record directly.
-  if [[ $mode == check && $check_compiler == default && ! -e $base.inputs ]]; then
-    # A workspace check or nested import can already have a host record.
-    # Match the unescaped check key in cachedCompilation and leave validation to the host.
-    [[ $entry != *[\"[:cntrl:]]* ]] || exit 2
-    key=$(printf '["%s","check",[]]' "$entry" | sha256sum) || exit 2
-    [[ ! -e ${cache%/*}/dx-modules-v2/${key%% *}.bin ]] || exit 2
-    first_check=1
+  # Only a bundled or verified checkout command can start a fresh record directly.
+  if [[ $compiler_choice == default && ! -e $base.inputs ]]; then
+    # Keep the host lookup when a previous build may already have a record.
+    # Commands use the entry key below, while checks and modules use a JSON key.
+    if [[ $mode != run ]]; then
+      [[ $entry != *[\"[:cntrl:]]* ]] || exit 2
+      key=$(printf '["%s","%s",[]]' "$entry" "$mode" | sha256sum) || exit 2
+      [[ ! -e ${cache%/*}/dx-modules-v2/${key%% *}.bin &&
+         ! -e ${cache%/*}/dx-modules-v2/${key%% *}.seed.bin ]] || exit 2
+    fi
+    first_proof=1
   fi
-  [[ ( -n $first_check || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
+  [[ ( -n $first_proof || -f $base.inputs ) && ! -L $base.inputs && -f $standalone && -r $standalone ]] &&
     (cd -P -- "$dir" && [[ $PWD == "$dir" ]] && cd -P -- "$repo" && [[ $PWD == "$repo" ]]) &&
     type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
+    # Avoid compiling twice when the entry likely needs a host or a build-time evaluator.
+    # The compiler still decides whether a direct result can be used.
+    if [[ -n $first_proof && $name != *.json && $name != *.csv ]]; then
+      file_excludes $'(compile\n(import/fn\nstd/clock\nstd/tcp\nstd/process' "$entry" 2>/dev/null || exit 2
+    fi
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
       # Let the ordinary runner verify that artifact instead of compiling again.
@@ -1183,7 +1187,7 @@ refresh_file() (
     result=command.wasm
   fi
   umask 077
-  if [[ -n $first_check && ! -d $cache ]]; then
+  if [[ -n $first_proof && ! -d $cache ]]; then
     [[ $cache != */../* && ( -z $local_seed || -d ${cache%/*}/dx-run-v1 ) ]] &&
       mkdir -p -- "$cache" 2>/dev/null || exit 2
   fi
@@ -1217,7 +1221,7 @@ refresh_file() (
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || :
-    elif [[ -n $first_check ]]; then
+    elif [[ -n $first_proof ]]; then
       exit 2
     fi
     exit 0

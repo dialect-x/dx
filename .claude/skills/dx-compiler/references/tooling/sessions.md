@@ -15,7 +15,9 @@ When measuring checkout startup, compare a seed that reproduces itself with one 
 Keep a verified digest with the bytes it describes and check for changes again before publishing results compiled from a file path.
 The [launcher tests](../../../../../tests/local-compiler.mjs) restore modification times after changing a compiler and a source file.
 
-On Linux a loose file with a previous record can use `check-inputs`, `build-inputs` or `module-inputs` with `-- --proof ROOT REPO CHECKSUMS` after an edit.
+On Linux a loose file can use `check-inputs`, `build-inputs` or `module-inputs` with `-- --proof ROOT REPO CHECKSUMS`.
+To measure a first build, unset `DX_COMPILER` and use the installed command or a verified checkout with a new entry path.
+Check for a host record in `dx-standalone-v2` or `dx-modules-v2` before attributing a hit to the launcher.
 The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
 The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
 For a plain command or module the compiler emits the binary on stdout and its digest and record on stderr.
@@ -86,6 +88,9 @@ Add `--wasm` for edits in a library-heavy tool or `--payments` for a script with
 After changing local imports in `tools/wasm-to-dx.dx` or `app/json-total.dx`, run the matching workload and check that its temporary project includes each dependency.
 Use `--large` to edit an imported compiler file while checking `lookup.dx`.
 Compare invalid edits separately from unchanged diagnostics and repairs.
+
+When probing compiler sessions with `DX_SCALAR_HOST=session`, a build or test can issue `DXSCALAR1` requests before returning its JSON reply.
+Follow [the session host](../../../../../tools/standalone-session.mjs) and start a fresh list of scalar answers for each public request.
 
 For Wasmtime guest sampling, build the command with `--source-map` to retain function names.
 Keep the profile in a private system temporary directory and check its size before parsing.

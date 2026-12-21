@@ -123,15 +123,17 @@ The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
 The [native runner](../../tools/native-command.c) receives the current permissions on every invocation.
 
-With `sha256sum` and `wasm-tools` on Linux an edited loose script can return directly to the dX compiler after a prior plain run.
-This includes extensionless scripts run or built with the installed command or a verified checkout compiler.
+With `sha256sum` and `wasm-tools` on Linux, the installed command or a verified checkout compiler can build a new loose command or module directly.
+This includes extensionless scripts with a shebang.
+An explicit compiler uses the host for the first build because older commands may lack input reports.
+The host also checks existing build records and handles build-time evaluation.
 A command and a module use separate records even when both come from the same script.
 The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.
 If an edit makes a custom host necessary, the launcher hands the file back to the host, which can compile it again before checking grants.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
 On Linux a [plain Wasm build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
-The [launcher tests](../../tests/launcher.mjs) check separate binaries, backdated edits and damaged outputs.
+The [launcher tests](../../tests/launcher.mjs) check first builds, separate binaries, backdated edits and damaged outputs.
 [Compiler selection tests](../../tests/local-compiler.mjs) require the standard directory on a cache hit and reject text in place of binary Wasm.
 
 The [dX compiler](../../compiler/lookup.dx) can refresh a loose module after an edit without starting Node.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the default Linux compiler build a new loose command or module without starting Node.
-Keep existing host records, build-time evaluation and custom host checks working.
+Validate UTF-16 text from external programs or slices without copying it.
+Share the scan with callers that need the offset of the first malformed code unit.
 
 ## Bootstrap details
 
-On Linux [the launcher](docs/spec/launcher.md) can reuse loose builds inside a workspace and from a project subdirectory.
-It checks the requested workspace before reusing the compiled command or module.
+On Linux [the launcher](docs/spec/launcher.md#loose-scripts) can send a new loose command or module directly to the default dX compiler.
+It consults the host for an existing host record, build-time evaluation or a command with custom imports.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
