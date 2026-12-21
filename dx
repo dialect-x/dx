@@ -1060,7 +1060,13 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local work query=check-inputs result=inputs name=${entry##*/} first_check=
   local -a args=("${plain_compiler[@]}")
-  [[ ( $entry == *.dx || $entry == *.json || $entry == *.csv ) && ${entry##*/} != -* && -f $entry && ! -L $entry && $cache == /* &&
+  case $name in
+    *.dx|*.json|*.csv) ;;
+    *.*) exit 2 ;;
+    # Keep script checks with an explicitly selected compiler on the host path.
+    *) [[ $mode == check && $check_compiler == default && -d $repo/std && -r $repo/std && -x $repo/std ]] || exit 2 ;;
+  esac
+  [[ $name != -* && -f $entry && ! -L $entry && $cache == /* &&
      ( -d $cache || ( $mode == check && $check_compiler == default ) ) &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
      ! -e $dir/dx.lib && ! -L $dir/dx.lib &&

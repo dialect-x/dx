@@ -1235,6 +1235,26 @@ function checkWarmInputs(mode) {
       for (const tool of ['mkdir', 'mv']) linkTool(tool)
       try {
         assert.equal(invoke(args, {selected: '', cold: true}), '')
+        // A script and its same-stem import must invalidate the check independently.
+        const folder = mkdtempSync(join(cache, 'loose script '))
+        const script = join(folder, 'probe')
+        const source = '#!/usr/bin/env dx\n(import probe)\n(fn main [] i32/T (probe/value))'
+        const verify = (status = 0) => invoke(['check', '--workspace', cache, script], {selected: '', status})
+        writeFileSync(script, source, {flag: 'wx'})
+        writeFileSync(script + '.dx', '(fn value [] i32/T 42)', {flag: 'wx'})
+        assert.equal(verify(), '')
+        writeFileSync(script + '.dx', '(fn value [] i32/T 4x)')
+        utimesSync(script + '.dx', 1, 1)
+        assert.equal(verify(1), script + ".dx:1:20: unbound name '4x'\n")
+        writeFileSync(script + '.dx', '(fn value [] i32/T 43)')
+        assert.equal(verify(), '')
+        writeFileSync(script, source.replace('#!', ';!'))
+        utimesSync(script, 1, 1)
+        assert.equal(verify(1), 'expected a relative path to a .dx, .json or .csv file or script: probe\n')
+        writeFileSync(script, source)
+        utimesSync(script, 1, 1)
+        writeFileSync(join(folder, 'dx.lib'), '(library "app")', {flag: 'wx'})
+        assert.equal(verify(91), 'node fallback\n')
         const name = join(cache, 'nul.dx')
         writeFileSync(name, '(fn bad [] i32/T missing\0name)', {flag: 'wx'})
         assert.equal(invoke(['check', name], {selected: '', cold: true, status: 1}),

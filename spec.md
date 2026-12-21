@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Refresh saved checks for extensionless scripts directly in dX when a script or dependency changes.
-Preserve diagnostics, grants and fallback behavior for older compilers.
+Refresh a previous run or Wasm build of a loose script after editing the script or its imports.
+Compare guest arguments, directory grants, diagnostics and output bytes with a fresh build.
 
 ## Bootstrap details
 
-The checker [follows returned helpers](docs/spec/helper-positions.md) through `if`, `select` and `match` when every alternative ignores the same callback.
-It still checks conditions, guards and argument setup.
+The Linux [launcher](docs/spec/launch-cache.md) can check an extensionless script and refresh its saved inputs directly with the default dX compiler.
+The script and a `.dx` import of the same name invalidate the saved check independently.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

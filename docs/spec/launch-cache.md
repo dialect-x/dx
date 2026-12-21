@@ -90,9 +90,11 @@ The [directory tests](../../tests/commands/directory.sh) change the grant betwee
 Keep the 50 ms goal open and preserve compiler and source invalidation.
 
 On Linux with `sha256sum`, repeated checks and runs of loose files can skip Node startup.
+For a loose extensionless script the default bundled or verified checkout compiler can also handle the first check and subsequent edits directly.
 The launcher hashes the compiler or checkout seed and every recorded input.
 A newer timestamp can reject a saved check or run but cannot establish a cache hit.
 The [launcher checks](../../tests/launcher.mjs) block Node on a cache hit and require a fresh check or build after an input changes.
+They exercise independent edits to a script and its same-stem import, a missing interpreter marker and the addition of a library manifest.
 The [checkout checks](../../tests/local-compiler.mjs) cover changes to the compiler’s own dependencies.
 
 Within the installation’s standard directory, only a one-shot `dx check` of a regular `std/NAME.dx` file can skip Node this way.
