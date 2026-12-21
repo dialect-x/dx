@@ -47,6 +47,8 @@ See the [packed array tests](../../../../../tests/standalone/u16-array.test.dx) 
 
 Import `std/utf16` to convert between text and mutable `u16-array/T` buffers.
 The [UTF-16 tests](../../../../../tests/standalone/utf16.test.dx) cover valid pairs, isolated surrogates and independent copies.
+For a [decoder test](../../../../../verify/hex.test.dx) that must supply any code unit, use `(ref/cast text/T (u16-array/literal unit))` in the fixture.
+`text/from-code-units` would trap on an isolated surrogate before calling the decoder.
 
 Use `utf16/is-well-formed` when you only need to know whether text contains an unpaired surrogate.
 It scans without allocating and accepts empty text.

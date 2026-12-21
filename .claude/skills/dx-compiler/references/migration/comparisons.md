@@ -22,6 +22,9 @@ The [text prefix checker](../../../../../verify/text-prefix.md) tests both and r
 After changing UTF-16 validation or the shape of its emitted loop, run `tests/commands.sh utf16-law` to check the instruction sequence.
 Run `bash verify/utf16-law.sh` with Z3 to [check one iteration](../../../../../verify/utf16-law.md) and replay the solver’s inputs against both the original and changed Wasm.
 
+For `hex/read-u64` or its emitted shifts and digit tests, run `tests/commands.sh hex-law`.
+Run `bash verify/hex-law.sh` with Z3 to check the [64-bit update and overflow proof](../../../../../verify/hex-law.md).
+
 After changing startup literals, run `tests/commands.sh text-pool` to check the compiled initializer and its negative cases.
 Run `bash verify/text-pool.sh` with Z3 to [check the writer’s arithmetic](../../../../../verify/text-pool.md) and verify the compiler and adapter themselves.
 

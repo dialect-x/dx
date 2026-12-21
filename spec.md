@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Verify the compiled hexadecimal integer decoder against the ASCII digit ranges and unsigned 64-bit arithmetic.
-Check index safety, progress and the distinction between malformed input and overflow and replay failures on altered Wasm.
+Track the effects of inline callbacks captured by lambdas that a producer chooses with `select`.
+Account for evaluation of both operands and the condition at construction while checking calls through the chosen closure at invocation.
 
 ## Bootstrap details
 
-The [revision planner](docs/spec/revisions.md) keeps independent checks when the cases of a plain enum change under the same header.
-It rechecks the declaring file and all importers and falls back to full preparation for explicit implementations or recursive groups in affected namespaces.
+The [hexadecimal decoder proof](verify/hex-law.md) checks the emitted digit tests, safe indexing and unsigned 64-bit updates against 68-bit arithmetic.
+The executable checks distinguish malformed input from overflow and replay counterexamples on changed Wasm.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

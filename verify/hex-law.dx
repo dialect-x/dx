@@ -1,0 +1,186 @@
+(import integer/fixture :as fixture)
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(type/alias/private Code (list/T wasm/Instruction))
+
+(fn/private word [(n i32/T)] text/T
+  (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
+
+; Wasm uses only the low six bits of an i64 shift count.
+(fn/private shift [(n i32/T)] text/T
+  (text/format "(_ bv" (i32/& n 63) " 64)"))
+
+; Compare the emitted updates with a 68-bit multiply and add that cannot wrap.
+(fn/private query [(digit text/T) (left i32/T) (right i32/T)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort W () (_ BitVec 32))\n"
+    "(define-sort D () (_ BitVec 64))\n"
+    "(declare-const n W)\n(declare-const i W)\n"
+    "(declare-const bits D)\n(declare-const overflow Bool)\n"
+    "(declare-const unit (_ BitVec 16))\n"
+    "(define-fun c () W ((_ zero_extend 16) unit))\n"
+    "(define-fun zero () W #x00000000)\n"
+    "(assert (bvsge n zero))\n"
+    "(define-fun start () Bool (bvult i n))\n"
+    "(define-fun next () W (bvadd i #x00000001))\n"
+    "(define-fun actual () W " digit ")\n"
+    "(define-fun expected () W\n"
+    "  (ite (and (bvuge unit #x0030) (bvule unit #x0039)) (bvsub c #x00000030)\n"
+    "  (ite (and (bvuge unit #x0041) (bvule unit #x0046)) (bvsub c #x00000037)\n"
+    "  (ite (and (bvuge unit #x0061) (bvule unit #x0066)) (bvsub c #x00000057)\n"
+    "       #xffffffff))))\n"
+    "(define-fun wide () (_ BitVec 68)\n"
+    "  (bvadd (bvmul ((_ zero_extend 4) bits) (_ bv16 68)) ((_ zero_extend 36) expected)))\n"
+    "(define-fun value () D (bvor (bvshl bits " (shift left) ") ((_ sign_extend 32) actual)))\n"
+    "(define-fun lost () Bool (or overflow (distinct (bvlshr bits " (shift right) ") (_ bv0 64))))\n"
+    "(assert (or (xor start (and (bvsge i zero) (bvslt i n)))\n"
+    "  (and start (or (bvule next i) (bvugt next n)\n"
+    "    (xor (bvslt actual zero) (= expected #xffffffff))\n"
+    "    (and (distinct expected #xffffffff)\n"
+    "      (or (distinct actual expected) (distinct value ((_ extract 63 0) wide))\n"
+    "          (xor lost (or overflow (distinct ((_ extract 67 64) wide) #x0)))))))))\n"
+    "(check-sat)"))
+
+; A success has tag zero and an i64 payload.
+; An error has tag one and a separate tag for malformed input or overflow.
+(fn/private layout [(types wasm/TypeSection)] bool/T
+  (match (get types types)
+    ((:array
+      {composite (Array {storage (I16)})}
+      {composite (Struct (Link {storage (Value (Numeric (I32))) mutable false} (Empty)))}
+      _ _
+      {composite (Struct (Link {storage (Value (Numeric (I32))) mutable false} (Empty)))}
+      {supertype (Some 4) composite (Struct (Link {storage (Value (Numeric (I32))) mutable false}
+        (Link {storage (Value (Numeric (I64))) mutable false} (Empty))))}
+      {supertype (Some 4) composite (Struct (Link {storage (Value (Numeric (I32))) mutable false}
+        (Link {storage (Value (Reference {nullable false heap (TypeIndex 1)})) mutable false} (Empty))))}
+      :rest) true)
+    (_ false)))
+
+(enum/private Role (Entry) (Scan) (Digit))
+
+; Check all parameters because a tail call may discard unused operands.
+(fn/private accepts [(role Role) (signature wasm/FunctionType)] bool/T
+  (match signature
+    ({parameters (Link (Numeric (I32)) (Empty)) results (Link (Numeric (I32)) (Empty))}
+      (match role ((Digit) true) (_ false)))
+    ({parameters (Link (Reference {nullable false heap (TypeIndex 0)}) (Link (Numeric (I32)) rest))
+      results (Link (Reference {nullable false heap (TypeIndex 4)}) (Empty))}
+      (match role
+        ((Entry) (match rest ((Empty) true) (_ false)))
+        ((Scan) (match rest ((Link (Numeric (I64)) (Link (Numeric (I32)) (Empty))) true) (_ false)))
+        (_ false)))
+    (_ false)))
+
+(fn/private body [(m fixture/Module) (index i32/T) (role Role)] (option/T (array/T wasm/Instruction))
+  (let/* [
+    (f (try/option (array/maybe-get (get m functions) index)))
+    (signature (try/option (option/of-result (wasm/function-type-at (get m types) (get f type-index)))))]
+    (if (and (accepts role signature) (i32/less-unsigned (get (get f body) length) 256))
+      (let code (try/option (option/of-result (wasm/body-instructions (get m source) (get f body))))
+        (variant _ Some (array/of-list code)))
+      (variant _ None))))
+
+; Each range tests the unsigned distance to a base and returns a difference on success.
+(fn/private arm [(base i32/T) (width i32/T) (yes Code) (no text/T)] (option/T text/T)
+  (match (array/of-list yes)
+    ((:array (LocalGet 0) (I32Const bias) (I32Sub) (Return))
+      (variant _ Some (text/format "(ite (bvule (bvsub c " (word base) ") " (word width)
+        ") (bvsub c " (word bias) ") " no ")")))
+    (_ (variant _ None))))
+
+(fn/private digit [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index (variant _ Digit)))
+    ((:array
+      (LocalGet 0) (I32Const a) (I32Sub) (I32Const x) (I32LeU) (If _ (Empty) first (None))
+      (LocalGet 0) (I32Const b) (I32Sub) (I32Const y) (I32LeU) (If _ (Empty) second (None))
+      (LocalGet 0) (I32Const c) (I32Sub) (I32Const z) (I32LeU) (If _ (Empty) third (None))
+      (I32Const other) (End))
+      (arm a x first (try/option (arm b y second (try/option (arm c z third (word other)))))))
+    (_ (variant _ None))))
+
+(fn/private malformed [(code Code)] bool/T
+  (match (array/of-list code)
+    ((:array (I32Const 1) (StructNewDefault 1) (StructNew 6) (Return)) true)
+    (_ false)))
+
+; Only the end of the input may commit an overflow error.
+(fn/private finish [(code Code)] bool/T
+  (match (array/of-list code)
+    ((:array (LocalGet 3) (If _ (Value (Reference {nullable false heap (TypeIndex 4)})) lost (Some ok)))
+      (and
+        (match (array/of-list lost)
+          ((:array (I32Const 1) (I32Const 1) (StructNew 1) (StructNew 6) (Return)) true)
+          (_ false))
+        (match (array/of-list ok) ((:array (I32Const 0) (LocalGet 2) (StructNew 5)) true) (_ false))))
+    (_ false)))
+
+; Compute all three new values before replacing the old locals.
+(fn/private step [(code Code) (value text/T)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 1) (I32Const 1) (I32Add)
+      (LocalGet 2) (I32Const left) (I64ExtendI32S) (I64Shl)
+      (LocalGet 4) (I64ExtendI32S) (I64Or)
+      (LocalGet 3) (If _ (Value (Numeric (I32))) (Link (I32Const 1) (Empty)) (Some test))
+      (LocalSet 3) (LocalSet 2) (LocalSet 1) (Br 2))
+      (match (array/of-list test)
+        ((:array (LocalGet 2) (I32Const right) (I64ExtendI32S) (I64ShrU) (I64Eqz) (I32Eqz))
+          (variant _ Some (query value left right)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private read-unit [(m fixture/Module) (code Code)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 0) (LocalGet 1) (ArrayGetU 0) (Call _ target)
+      (LocalTee 4) (I32Const 0) (I32LtS)
+      (If _ (Value (Reference {nullable false heap (TypeIndex 4)})) invalid (Some valid)))
+      :when (malformed invalid)
+      (step valid (try/option (digit m target))))
+    (_ (variant _ None))))
+
+(fn/private scan [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index (variant _ Scan)))
+    ((:array (Loop _ (Value (Reference {nullable false heap (TypeIndex 4)})) instructions) (End))
+      (match (array/of-list instructions)
+        ((:array (LocalGet 1) (LocalGet 0) (ArrayLen) (I32Eq)
+          (If _ (Value (Reference {nullable false heap (TypeIndex 4)})) done (Some read)))
+          :when (finish done)
+          (read-unit m read))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private decoder [(m fixture/Module) (index i32/T)] (option/T text/T)
+  (match (try/option (body m index (variant _ Entry)))
+    ((:array (LocalGet 1) (LocalGet 0) (ArrayLen) (I32LtU)
+      (If _ (Value (Reference {nullable false heap (TypeIndex 4)})) start (Some invalid)) (End))
+      :when (malformed invalid)
+      (match (array/of-list start)
+        ((:array (LocalGet 0) (LocalGet 1) (I32Const 0) (I64ExtendI32S) (I32Const 0) (ReturnCall _ target))
+          (scan m target))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Produces a counterexample query for a validated hexadecimal decoder module.
+; Rejects unsupported signatures, layouts and instruction sequences.
+(fn counterexample [(source byte-array/T)] (option/T text/T)
+  (let m (try/option (fixture/read source))
+    (if (layout (get m types))
+      (match (try/option (body m (get m entry) (variant _ Entry)))
+        ((:array (LocalGet 0) (LocalGet 1) (ReturnCall _ target) (End)) (decoder m target))
+        (_ (variant _ None)))
+      (variant _ None))))
+
+; Prints an SMT query for the compiled unsigned hexadecimal decoder.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok source)
+      (match (counterexample source)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported hexadecimal decoder") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read hexadecimal decoder") (cli/exit 1)))))
