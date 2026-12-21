@@ -142,10 +142,18 @@
     (dependencies (match imports
       ((Some sources) (option/map (get (get sources cache) previous) (lambda [snapshot] (get snapshot dependencies))))
       (_ (variant _ None))))
+    ; Call target predictions live in this pass's index and must be recorded again for later emissions.
+    (check (lambda []
+      (let answer (graph/check (get prepared graph) index :dependencies dependencies)
+        (do
+          (match imports
+            ((Some sources) :when (symbol/has-predictions index) (set (get sources cache) previous (variant _ None)))
+            (_ ()))
+          answer))))
     ; Type queries still check the entire body, including the host bound.
     (_ (if type-only
       (do
-        (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report)
+        (try/result (check) :map-error report)
         (return (variant _ Ok (variant _ Typed (signature/render-type (get sig result)))))) ()))
     (plan (match planned
       ((Some ready) ready)
@@ -153,7 +161,7 @@
     (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
       (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
     (type (get plan type))
-    (checked (try/result (graph/check (get prepared graph) index :dependencies dependencies) :map-error report))
+    (checked (try/result (check) :map-error report))
     (exports ((vector/create graph/Export)))]
     (do
       (vector/push exports (new graph/Export "value"
@@ -161,5 +169,10 @@
       (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
         (variant _ Ok (vector/push exports (new graph/Export label
           (try/result (pipeline/export-target index owner (text/format prefix label))) false))))))
-      (let bytes (try/result (emit/module owner index checked (array/of-vector exports)) :map-error report)
+      ; Read checked library bodies without retaining new expressions or local demand analyses.
+      (let/* [
+        (reuse (match dependencies
+          ((Some _) (variant _ Some (graph/dependency-cache dependencies)))
+          (_ dependencies)))
+        (bytes (try/result (emit/module owner index checked (array/of-vector exports) :dependencies reuse) :map-error report))]
         (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings))))))))

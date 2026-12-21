@@ -88,8 +88,10 @@ The evaluator displays standard options as `(Some value)` or `(None)`, including
 Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some "../b") : (std/option/T text/T)`.
 A present payload costs one preview slot and an absent option never reads its payload.
 
-A resident evaluator reuses the expanded standard library and checked function bodies for effect analysis while the imports and dependency contents stay unchanged.
+A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.
 Each request checks the expression and its host effect bound afresh.
+When emitting a value, the compiler can reuse standard library bodies already checked for that proof.
+A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
 
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.

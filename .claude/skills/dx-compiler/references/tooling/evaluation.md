@@ -18,8 +18,10 @@ Validate transitive names before loading them and reuse the session document cac
 Keep byte comparisons and reads on the same descriptor with symlink following disabled.
 The evaluator reuses one prepared graph only when the import list and every dependency still match.
 Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
-Reuse checked dependency bodies for effect analysis only.
 Run the proof for each expression because callback arguments can change the permitted calls.
+Give emission a read-only view of the checked standard bodies so it cannot retain further expressions or demand analyses.
+Discard the snapshot whenever a check records call target predictions, including in type queries and failed checks.
+Compare the emitted Wasm across requests because missing hints can leave the displayed value unchanged.
 Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
 Keep the default session free of directory grants.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.

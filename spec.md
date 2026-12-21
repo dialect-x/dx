@@ -35,8 +35,8 @@ Preserve file-only access for existing callers and compare replies after edits, 
 
 ## Bootstrap details
 
-An immutable field of a [structural Wasm record](docs/spec/record-types.md) can hold another structural record, an anonymous native callback without an effect bound or a byte array.
-The [Wasm reader](docs/spec/sections.md) follows references to earlier structural record groups.
+The [resident evaluator](docs/spec/evaluator.md) reuses checked standard library bodies during emission while imports and their sources remain unchanged.
+A check that records call target predictions invalidates the snapshot so later evaluations regenerate the hints.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
