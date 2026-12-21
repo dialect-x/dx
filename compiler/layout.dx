@@ -51,17 +51,19 @@
     ({name label} (pair/make "" label))))
 
 ; Nested applications can share the same head and immediate argument heads at every level.
-; Follow the first compound argument to separate those chains without visiting their whole tree.
-(fn/private chain-key [(args (array/T signature/Type)) (slot i32/T) (code i32/T)] i32/T
-  (if (= slot (array/length args)) code
+; Follow the first compound argument and mix in its final type without hashing each intermediate type.
+(fn/private chain-key [(args (array/T signature/Type)) (slot i32/T) (code i32/T) (last (Nullable signature/Type))] i32/T
+  (if (= slot (array/length args))
+    (match last ((non-null item) (+ (* code 31) (signature/type-key item))) (null code))
     (match (signature/underlying (array/get args slot))
-      ({native-id null args (:as (:array _ :rest) nested)} (chain-key nested 0 (+ code 1)))
-      (_ (chain-key args (+ slot 1) code)))))
+      ((:as {native-id null args (:as (:array _ :rest) nested)} part)
+        (chain-key nested 0 (+ code 1) (ref/nullable part)))
+      (_ (chain-key args (+ slot 1) code last)))))
 
 (fn/private layout-key [(type signature/Type)] i32/T
   (let code (signature/type-key type)
     (match (signature/underlying type)
-      ({native-id null :args} (chain-key args 0 code))
+      ({native-id null :args} (chain-key args 0 code (ref/null signature/Type)))
       (_ code))))
 
 ; Only the type key is shared within a bucket.

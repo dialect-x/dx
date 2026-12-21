@@ -913,7 +913,8 @@
 ; Follows outer aliases and substitutions until the head is concrete or a variable.
 (fn underlying [(type Type)] Type
   (match (get type head)
-    ((:or (Alias _ value) (Substitution value)) (underlying value))
+    ((Alias _ value) (underlying value))
+    ((Substitution value) (underlying value))
     (_ type)))
 
 ; Resolves the named function type supplied by `:wasm/type`.

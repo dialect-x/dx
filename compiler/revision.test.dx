@@ -87,6 +87,30 @@
       (same "(stable/id 200)" true)
       (match (build "(stable/id 1)") ((Ok bytes) (equal/same first bytes)) (_ false)))))
 
+(test "nested layouts distinguish same-offset declarations and preserve aliases across edits"
+  (let/* [
+    (cache (build/cache))
+    (cell "(struct Cell [(value i32/T)])")
+    (build (lambda [(input text/T) (other text/T)]
+      (let graph (source/load "app.dx" (lambda [path]
+        (variant _ Ok (match path
+          ("app.dx" (text/format
+            "(import item :as a) (import item :as b) (import other :as c) "
+            "(type/alias Buckets (array/T (array/T a/Cell))) "
+            "(fn first [(x " input ")] i32/T (get (array/get (array/get x 0) 0) value)) "
+            "(fn read [(x (array/T (array/T a/Cell)))] i32/T (first x)) "
+            "(fn peer [(x (array/T (array/T c/Cell)))] i32/T (get (array/get (array/get x 0) 0) value))"))
+          ("item.dx" cell)
+          ("other.dx" other)
+          (_ (trap))))))
+        (build/module cache (match graph ((Ok value) value) (_ (trap)))))))
+    (expected (build "(array/T (array/T a/Cell))" cell))]
+    (and
+      (result/is-ok expected)
+      (equal/same expected (build "(array/T (array/T b/Cell))" (text/format "; shifted\n" cell)))
+      (! (result/is-ok (build "(array/T (array/T c/Cell))" cell)))
+      (equal/same expected (build "Buckets" cell)))))
+
 (test "module edits retain the call target metadata of an unchanged dependency"
   (let/* [
     (cache (build/cache))

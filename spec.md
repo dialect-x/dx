@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated comparisons of nested types during self-compilation.
-Check that type aliases and edits to imported declarations still select the right Wasm layout.
+Check deeply nested type annotations without exhausting the host stack.
+Keep source positions and callback bounds intact and diagnose invalid inner types at their written locations.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/row-polymorphism.md#static-method-effects) follows callbacks returned by a nullary static method through its selected implementation.
-It checks the work of creating the callback separately from the work of invoking it.
+[Wasm layout](compiler/layout.dx) lookups distinguish nested types by their depth and last compound argument.
+A matching key still requires a full type comparison.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
