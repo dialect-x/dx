@@ -1,0 +1,91 @@
+(import source-shape)
+(import std/array)
+(import std/cli)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/text)
+(import variant-law :as law)
+
+; Direct imports and unshadowed operators preserve the meanings used in the model.
+(fn/private supported [(form reader/Form)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol "import")} {value (Symbol name)}))
+      (or (text/= name "line-map")
+        (and (text/starts-with name "std/") (! (text/contains (text/slice-code-units name 4 (text/code-unit-length name)) "/")))))
+    ((Group 40 (:array {value (Symbol (:or "fn" "fn/private"))} {value (Symbol name)} :rest))
+      (match name
+        ((:or "+" "*" "=" "<" "<=" "if" "do" "get" "let" "trap") false)
+        (_ (! (text/contains name "/")))))
+    ((Group 40 (:array {value (Symbol (:or "struct" "struct/private" "struct/opaque" "enum" "enum/private"
+      "type/alias/private"))} :rest)) true)
+    (_ false)))
+
+(fn/private literal [(holes (map/T text/T reader/Form)) (name text/T)] (option/T i32/T)
+  (let n (try/option (reader/maybe-i32-literal (try/option (map/get holes name))))
+    (if (>= n 0) (variant _ Some n) (variant _ None))))
+
+; The widened sum cannot wrap for nonnegative signed i32 inputs.
+; Probe the running byte offset at an arbitrary iteration i, including the last write.
+(fn/private query [(width i32/T) (guard text/T) (step i32/T) (shift i32/T)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort I () (_ BitVec 32))\n"
+    "(define-sort W () (_ BitVec 64))\n"
+    "(declare-const at I)\n(declare-const n I)\n(declare-const i I)\n"
+    "(declare-const unit (_ BitVec 16))\n"
+    "(define-fun wide ((x I)) W ((_ zero_extend 32) x))\n"
+    "(define-fun exact ((k I)) W (bvadd (wide at) (bvmul (wide k) (_ bv2 64))))\n"
+    "(define-fun fits () Bool (bvule (exact n) (_ bv2147483647 64)))\n"
+    "(define-fun end () I (bvadd at (bvmul n (_ bv" width " 32))))\n"
+    "(define-fun stop () Bool (" guard " end at))\n"
+    "(define-fun carry ((k I)) I (bvadd at (bvshl k (_ bv1 32))))\n"
+    "(define-fun next () I (bvadd (carry i) (_ bv" step " 32)))\n"
+    "(define-fun high () I (bvlshr ((_ zero_extend 16) unit) (_ bv" (i32/& shift 31) " 32)))\n"
+    "(assert (and (bvsge at #x00000000) (bvsge n #x00000000)))\n"
+    "(assert (not (and (= (not stop) fits)\n"
+    "  (=> fits (and (= (wide end) (exact n)) (= (wide (carry n)) (exact n))\n"
+    "    (=> (bvult i n) (and (= (wide (carry i)) (exact i))\n"
+    "      (= (wide (bvadd (carry i) #x00000001)) (bvadd (exact i) (_ bv1 64)))\n"
+    "      (bvult (wide (bvadd (carry i) #x00000001)) (exact n))\n"
+    "      (= (wide (bvadd i #x00000001)) (bvadd (wide i) (_ bv1 64)))\n"
+    "      (= (wide next) (exact (bvadd i #x00000001)))\n"
+    "      (= (concat ((_ extract 7 0) high) ((_ extract 7 0) unit)) unit))))))))\n"
+    "(check-sat)"))
+
+; Extracts the actual size guard and byte writes from a type-checked binary writer.
+; Returns a Z3 query for any mismatch, or None for an unsupported implementation.
+(fn counterexample [(source text/T)] (option/T text/T)
+  (let/* [
+    (forms (try/option (option/of-result (reader/read-roots source))))
+    (holes ((map/create text/T reader/Form)))
+    (check (lambda [(pattern text/T)] (source-shape/accepts forms holes pattern)))
+    (_ (if (and (array/all forms supported)
+      (option/is-some (option/of-result (law/direct-import forms "std/text")))
+      (option/is-some (option/of-result (law/direct-import forms "std/byte-array")))
+      (check "(struct/private Segment [(slot i32/T) (text text/T)])")
+      (check (text/format "(fn/private after-literal [(at i32/T) (literal Segment)] i32/T "
+        "(advance at (* :width (text/code-unit-length (get literal text)))))"))
+      (check (text/format "(fn/private advance [(at i32/T) (count i32/T)] i32/T "
+        "(let end (+ at count) (if (:guard end at) (trap) end)))"))
+      (check (text/format "(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T "
+        "(if (= i (text/code-unit-length s)) at (let unit (text/code-unit-at s i) "
+        "(do (byte-array/set out at unit) (byte-array/set out (+ at 1) (i32/>>> unit :shift)) "
+        "(append-text out (+ at :step) s (+ i 1))))))")))
+      () (return (variant _ None))))
+    (guard (match (get (try/option (map/get holes "guard")) value)
+      ((Symbol "<") "bvslt")
+      ((Symbol "<=") "bvsle")
+      ((Symbol "i32/less-unsigned") "bvult")
+      (_ (return (variant _ None)))))]
+    (variant _ Some (query (try/option (literal holes "width")) guard
+      (try/option (literal holes "step")) (try/option (literal holes "shift"))))))
+
+; Prints the text writer proof obligation for the module supplied on standard input.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok source)
+      (match (counterexample source)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported text writer") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read text writer") (cli/exit 1)))))

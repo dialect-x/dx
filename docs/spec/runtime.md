@@ -32,6 +32,7 @@ The reader’s `location` and `diagnostic` functions exercise this path with Uni
 Ordinary modules and commands share equal literals through one immutable global holding a non-null array allocated by `array.new_default`.
 The module initializer fills each array with `array.init_data` from one shared passive segment of little-endian UTF-16 bytes.
 It drops the segment once after the last copy and before calling the user start function.
+The [text pool checker](../../verify/text-pool.md) verifies this sequence in emitted modules and checks the writer’s byte arithmetic.
 A mutable global initialized from a literal holds its own reference to the shared array.
 
 The test runner creates a fresh instance for each case.

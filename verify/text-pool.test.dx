@@ -1,0 +1,66 @@
+(import std/array)
+(import std/byte-array)
+(import text-pool)
+
+; Two arrays hold A and a surrogate pair after a user segment.
+; The user startup function is imported at index zero.
+(fn/private inline [(offset i32/T :default 2) (units i32/T :default 2) (slot i32/T :default 1)
+  (segment i32/T :default 1) (release i32/T :default 1) (storage i32/T :default 119)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 7 2 94 storage 1 96 0 0
+    2 12 1 3 101 110 118 4 98 111 111 116 0 1
+    3 2 1 1
+    6 19 2 100 0 0 65 1 251 7 0 11 100 0 0 65 2 251 7 0 11
+    8 1 1
+    12 1 2
+    10 33 1 31 0
+    35 0 65 0 65 0 65 1 251 18 0 1
+    35 slot 65 0 65 offset 65 units 251 18 0 segment
+    252 9 release 16 0 11
+    11 12 2 1 1 116 1 6 65 0 61 216 66 222)))
+
+(test "inline copies partition the final passive segment in bytes and count packed units"
+  (and (text-pool/verified (inline) 0)
+    (! (text-pool/verified (inline :offset 1) 0))
+    (! (text-pool/verified (inline :offset 4) 0))
+    (! (text-pool/verified (inline :units 1) 0))
+    (! (text-pool/verified (inline :slot 0) 0))
+    (! (text-pool/verified (inline :segment 0) 0))
+    (! (text-pool/verified (inline :storage 120) 0))))
+
+(test "the expected user entry runs only after the private data drop"
+  (let early (inline)
+    (do
+      (byte-array/copy early 91 (byte-array/literal 16 0 252 9 1) 0 5)
+      (and (! (text-pool/verified early 0))
+        (! (text-pool/verified (inline)))
+        (! (text-pool/verified (inline) 1))
+        (! (text-pool/verified (inline :release 0) 0))))))
+
+; A two-call instance of the helper checks the same step without requiring eight arrays.
+(fn/private shared [(first i32/T :default 1) (last i32/T :default 1) (shift i32/T :default 1)
+  (advance i32/T :default 106) (parameter i32/T :default 100)] byte-array/T
+  (byte-array/of-array (array/literal _
+    0 97 115 109 1 0 0 0
+    1 14 3 94 119 1 96 0 0 96 2 127 parameter 0 1 127
+    3 3 2 1 2
+    6 19 2 100 0 0 65 first 251 7 0 11 100 0 0 65 last 251 7 0 11
+    8 1 0
+    12 1 1
+    10 45 2
+    16 0 65 0 35 0 16 1 35 1 16 1 26 252 9 0 11
+    26 0 32 1 65 0 32 0 32 1 251 15 251 18 0 0
+    32 0 32 1 251 15 65 shift 116 advance 11
+    11 7 1 1 4 0 216 255 255)))
+
+(test "every helper call advances by exactly the allocated array length in bytes"
+  (and (text-pool/verified (shared))
+    (text-pool/verified (shared :first 0 :last 2))
+    (text-pool/verified (shared :first 2 :last 0))
+    (! (text-pool/verified (shared :last 0)))
+    (! (text-pool/verified (shared :last 2)))
+    (! (text-pool/verified (shared :parameter 99)))
+    (! (text-pool/verified (shared :shift 0)))
+    (! (text-pool/verified (shared :shift 2)))
+    (! (text-pool/verified (shared :advance 107)))))

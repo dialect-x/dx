@@ -1,0 +1,36 @@
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/reader)
+(import std/text)
+(import variant-law :as law)
+
+; Match symbol names, literal spellings and delimited forms exactly.
+; Keywords other than the default parameter marker capture one expression.
+(fn/private captures [(holes (map/T text/T reader/Form)) (pattern reader/Form) (form reader/Form)] bool/T
+  (match (pair/make (get pattern value) (get form value))
+    ({first (Keyword "default")} (match (get form value) ((Keyword "default") true) (_ false)))
+    ({first (Keyword name)}
+      (and (! (map/contains holes name)) (do (map/put holes name form) true)))
+    ({first (Symbol x) second (Symbol y)} (text/= x y))
+    ({first (Number x _) second (Number y _)} (text/= x y))
+    ({first (Text "") second (Text "")} true)
+    ({first (Group d xs) second (Group e ys)}
+      (and (= d e) (= (array/length xs) (array/length ys))
+        (iter/all (iter/range 0 (array/length xs))
+          (lambda [i] (captures holes (array/get xs i) (array/get ys i))))))
+    (_ false)))
+
+; Matches one declaration against a pattern and binds its capture names once.
+; A failed match can leave partial captures, so discard the map on failure.
+(fn accepts [(forms (array/T reader/Form)) (holes (map/T text/T reader/Form)) (source text/T)] bool/T
+  (match (reader/read-one source)
+    ((Ok (Some (:as {value (Group 40 (:array {value (Symbol kind)} {value (Symbol name)} :rest))} pattern)))
+      (let other (if (text/= kind "fn") "fn/private" "fn")
+        (match (law/declarations forms kind name)
+          ((:array form) (and (= (array/length (law/declarations forms other name)) 0)
+            (captures holes pattern form)))
+          (_ false))))
+    (_ false)))

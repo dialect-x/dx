@@ -35,6 +35,7 @@ groups.set('compile-evaluator', [process.execPath, 'tests/compile-evaluator.mjs'
 groups.set('compile-transport', [process.execPath, 'tests/compile-transport.mjs', command])
 groups.set('list-law', ['bash', 'tests/commands/list-law.sh'])
 groups.set('array-law', ['bash', 'tests/commands/array-law.sh'])
+groups.set('text-pool', ['bash', 'verify/text-pool.sh', '--check'])
 groups.set('command-references', [process.execPath, 'tests/command-reachability.mjs'])
 const wasi = [process.execPath, '--disable-warning=ExperimentalWarning']
 const signatures = [...wasi, 'tests/signatures.mjs', '--compiler', command]

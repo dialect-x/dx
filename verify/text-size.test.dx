@@ -1,0 +1,29 @@
+(import std/option)
+(import std/text)
+(import text-size)
+
+(fn/private writer [(width text/T :default "2") (more text/T :default "")] text/T
+  (text/format
+    "(import std/text) (import std/byte-array) "
+    "(struct/private Segment [(slot i32/T) (text text/T)]) "
+    "(fn/private advance [(at i32/T) (count i32/T)] i32/T "
+    "(let end (+ at count) (if (< end at) (trap) end))) "
+    "(fn/private after-literal [(at i32/T) (literal Segment)] i32/T "
+    "(advance at (* " width " (text/code-unit-length (get literal text))))) "
+    "(fn/private append-text [(out byte-array/T) (at i32/T) (s text/T) (i i32/T :default 0)] i32/T "
+    "(if (= i (text/code-unit-length s)) at (let unit (text/code-unit-at s i) "
+    "(do (byte-array/set out at unit) (byte-array/set out (+ at 1) (i32/>>> unit 8)) "
+    "(append-text out (+ at 2) s (+ i 1)))))) " more))
+
+(test "the measured width comes from the writer while the widened specification stays fixed"
+  (match (text-size/counterexample (writer "1"))
+    ((Some script) (and (text/contains script "(bvmul n (_ bv1 32))")
+      (text/contains script "(bvmul (wide k) (_ bv2 64))")))
+    (_ false)))
+
+(test "unsupported operands and shadowed arithmetic leave the size law unproved"
+  (and
+    (option/is-some (text-size/counterexample (writer)))
+    (! (option/is-some (text-size/counterexample (writer "(+ 1 1)"))))
+    (! (option/is-some (text-size/counterexample (writer :more "(fn/private + [(x i32/T) (y i32/T)] i32/T x)"))))
+    (! (option/is-some (text-size/counterexample (writer :more "(import std/text :as t)"))))))

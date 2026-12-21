@@ -1,0 +1,181 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/leb128)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/vector)
+(import std/wasm)
+
+; Only the literal declarations and data headers need a private decoder.
+(struct/private Cursor [(source byte-array/T) (mut at i32/T) (limit i32/T)])
+(struct/private Literal [(slot i32/T) (type i32/T) (units i32/T)])
+(struct/private Pool [(index i32/T) (size i32/T)])
+(type/alias/private Code (list/T wasm/Instruction))
+
+(fn/private open [(source byte-array/T) (sections (list/T wasm/Section)) (id i32/T)] (option/T Cursor)
+  (let part (try/option (list/find sections (lambda [s] (= (get s id) id))))
+    (variant _ Some (new Cursor source (get part payload-offset) (+ (get part payload-offset) (get part length))))))
+
+(fn/private byte [(c Cursor)] i32/T
+  (let at (get c at)
+    (if (= at (get c limit)) -1
+      (do (set c at (+ at 1)) (byte-array/get (get c source) at)))))
+
+; A validated nonnegative i32 constant also has a valid signed 33-bit encoding.
+(fn/private number [(c Cursor) (signed bool/T :default false)] (option/T i32/T)
+  (let n (if signed
+    (let item (try/option (option/of-result (leb128/read-s33 (get c source) (get c at) (get c limit))))
+      (do (set c at (get item end)) (i64/low-bits (get item value))))
+    (let item (try/option (option/of-result (leb128/read-u32 (get c source) (get c at) (get c limit))))
+      (do (set c at (get item end)) (get item value))))
+    (if (< n 0) (variant _ None) (variant _ Some n))))
+
+(fn/private single [(c Cursor)] (option/T i32/T)
+  (let n (try/option (number c))
+    (if (= (get c at) (get c limit)) (variant _ Some n) (variant _ None))))
+
+; Earlier user segments may also initialize a memory at a nonnegative i32 constant offset.
+(fn/private header [(c Cursor) (last bool/T)] (option/T unit/T)
+  (let flag (byte c)
+    (if (= flag 1) (variant _ Some ())
+      (if (or last (and (!= flag 0) (!= flag 2))) (variant _ None)
+        (do
+          (if (= flag 2) (do (try/option (number c)) ()) ())
+          (if (!= (byte c) 65) (return (variant _ None)) ())
+          (try/option (number c true))
+          (if (= (byte c) 11) (variant _ Some ()) (variant _ None)))))))
+
+; Only the final passive segment supplies eager literals.
+(fn/private pool [(c Cursor) (count i32/T) (i i32/T :default 0)] (option/T Pool)
+  (if (= count 0) (variant _ None)
+    (let/* [
+      (_ (try/option (header c (= (+ i 1) count))))
+      (size (try/option (number c)))
+      (left (- (get c limit) (get c at)))]
+      (if (= (+ i 1) count)
+        (if (= size left) (variant _ Some (new Pool i size)) (variant _ None))
+        (if (> size left) (variant _ None)
+          (do (set c at (+ (get c at) size)) (pool c count (+ i 1))))))))
+
+; Every accepted destination is a fresh immutable reference to a mutable packed i16 array.
+(fn/private globals [(c Cursor) (types wasm/TypeSection) (count i32/T) (out (vector/T Literal))
+  (i i32/T :default 0)] (option/T (array/T Literal))
+  (if (= i count)
+    (if (and (= (get c at) (get c limit)) (> (vector/length out) 0))
+      (variant _ Some (array/of-vector out)) (variant _ None))
+    (let/* [
+      (_ (if (!= (byte c) 100) (return (variant _ None)) ()))
+      (type (try/option (number c true)))
+      (_ (if (!= (byte c) 0) (return (variant _ None)) ()))
+      (_ (match (byte c)
+        (210 (do (try/option (number c)) ()))
+        (65
+          (let n (try/option (number c true))
+            (match (try/option (array/maybe-get (get types types) type))
+              ({composite (Array {mutable true storage (I16)})}
+                :when (and (= (byte c) 251) (= (try/option (number c)) 7) (= (try/option (number c)) type))
+                (vector/push out (new Literal i type n)))
+              (_ (return (variant _ None))))))
+        (_ (return (variant _ None)))))]
+      (if (= (byte c) 11) (globals c types count out (+ i 1)) (variant _ None)))))
+
+(fn/private body [(source byte-array/T) (functions (array/T wasm/DefinedFunction)) (index i32/T)] (option/T Code)
+  (let f (try/option (array/maybe-get functions index))
+    (option/of-result (wasm/body-instructions source (get f body)))))
+
+; A defaulted local must never stand in for the incoming array or offset.
+(fn/private signature [(types wasm/TypeSection) (f wasm/DefinedFunction) (type i32/T)] bool/T
+  (match (wasm/function-type-at types (get f type-index))
+    ((Ok {parameters (Link (Numeric (I32)) (Link (Reference {nullable false heap (TypeIndex input)}) (Empty)))
+      results (Link (Numeric (I32)) (Empty))}) (= input type))
+    (_ false)))
+
+; Wasm validation and these exact operands make the helper a copy followed by offset + 2 * length.
+(fn/private helper [(code Code) (type i32/T) (data i32/T)] bool/T
+  (match code
+    ((Link (LocalGet 1) (Link (I32Const 0) (Link (LocalGet 0) (Link (LocalGet 1)
+      (Link (ArrayLen) (Link (ArrayInitData t d) tail))))))
+      (and (= type t) (= data d)
+        (match tail
+          ((Link (LocalGet 0) (Link (LocalGet 1) (Link (ArrayLen) (Link (I32Const 1)
+            (Link (I32Shl) (Link (I32Add) (Link (End) (Empty)))))))) true)
+          (_ false))))
+    (_ false)))
+
+; Require exactly one drop and either no further action or a call to the specified user entry.
+(fn/private finish [(code Code) (pool Pool) (user i32/T)] bool/T
+  (match code
+    ((Link (DataDrop data) rest) :when (= data (get pool index))
+      (match rest
+        ((Link (End) (Empty)) (= user -1))
+        ((Link (Call _ entry) (:or (Link (End) (Empty)) (Link (Drop) (Link (End) (Empty))))) (= entry user))
+        (_ false)))
+    (_ false)))
+
+; Each successful step consumes one whole array from the remaining bytes.
+(fn/private copies [(items (array/T Literal)) (pool Pool) (code Code) (fill i32/T) (user i32/T)
+  (i i32/T :default 0) (offset i32/T :default 0)] bool/T
+  (if (= i (array/length items))
+    (and (= offset (get pool size))
+      (if (< fill 0) (finish code pool user)
+        (match code ((Link (Drop) rest) (finish rest pool user)) (_ false))))
+    (let/* [
+      (item (array/get items i))
+      (n (get item units))
+      (_ (if (> n (i32/>>> (- (get pool size) offset) 1)) (return false) ()))
+      (rest (match code
+        ((Link (GlobalGet index) rest) :when (= index (get item slot)) rest)
+        (_ (return false))))
+      (next (match rest
+        ((Link (Call _ target) tail) :when (and (= target fill) (= (get item type) (get (array/get items 0) type))) tail)
+        ((Link (I32Const 0) (Link (I32Const at) (Link (I32Const length) (Link (ArrayInitData type data) tail))))
+          :when (and (< fill 0) (= type (get item type)) (= data (get pool index)) (= at offset) (= length n)) tail)
+        (_ (return false))))]
+      (copies items pool next fill user (+ i 1) (+ offset (* 2 n))))))
+
+(fn/private prove [(source byte-array/T) (user i32/T)] (option/T bool/T)
+  (let/* [
+    (parts (try/option (option/of-result (wasm/sections source))))
+    (imports (try/option (option/of-result (wasm/imports source))))
+    (_ (if (list/all imports (lambda [item]
+      (match (get item descriptor) ((:or (Function _) (ExactFunction _)) true) (_ false))))
+      () (return (variant _ None))))
+    (base (list/length imports))
+    (types (try/option (option/of-result (wasm/type-section source))))
+    (functions (try/option (option/of-result (wasm/defined-functions source))))
+    (fields (try/option (open source parts 6)))
+    (items (try/option (globals fields types (try/option (number fields)) (vector/create))))
+    (start (try/option (single (try/option (open source parts 8)))))
+    (count (try/option (single (try/option (open source parts 12)))))
+    (data (try/option (open source parts 11)))
+    (_ (if (!= (try/option (number data)) count) (return (variant _ None)) ()))
+    (segment (try/option (pool data count)))
+    (init (try/option (body source functions (- start base))))]
+    (variant _ Some (and (!= user start)
+      (match init
+        ((Link (I32Const 0) (:as (Link (GlobalGet _) (Link (Call _ fill) _)) rest))
+          (let/* [
+            (index (- fill base))
+            (type (get (array/get items 0) type))]
+            (and (!= user fill)
+              (signature types (try/option (array/maybe-get functions index)) type)
+              (helper (try/option (body source functions index)) type (get segment index))
+              (copies items segment rest fill user))))
+        (_ (copies items segment init -1 user)))))))
+
+; Checks the eager text initialization prefix in a validated Wasm module.
+; @param user Expected absolute function index of user startup or minus one for no user startup.
+(fn verified [(source byte-array/T) (user i32/T :default -1)] bool/T
+  (option/value-or (prove source user) false))
+
+; Checks a validated Wasm module supplied on standard input.
+(fn main [] unit/T
+  (let user (match (cli/args)
+    ((:array) -1)
+    ((:array "--start" n) (option/value-or (text/parse-i32 n) -2))
+    (_ -2))
+    (match (cli/read-stdin-bytes 8388608)
+      ((Ok bytes) :when (and (>= user -1) (verified bytes user)) (cli/println "text pool verified"))
+      (_ (do (cli/eprintln "text pool not verified") (cli/exit 1))))))

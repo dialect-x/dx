@@ -19,6 +19,9 @@ When modeling a [library law](../../../../../verify/README.md#library-laws-and-i
 Test a well-typed local operator and an import alias with unchanged call syntax.
 The [text prefix checker](../../../../../verify/text-prefix.md) tests both and replays counterexamples in Wasm.
 
+After changing startup literals, run `tests/commands.sh text-pool` to check the compiled initializer and its negative cases.
+Run `bash verify/text-pool.sh` with Z3 to [check the writer’s arithmetic](../../../../../verify/text-pool.md) and verify the compiler and adapter themselves.
+
 For syntax that should erase, compare the emitted bytes with an explicit equivalent and execute one version against an independent expected result.
 Pair a valid annotation with an invalid operand so stripping syntax too early cannot bypass validation.
 Run one group per invocation of `tests/signatures.mjs`, such as `--bindings` for constructor specialization or `--globals` for constant folding.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Verify the byte offsets and lengths used to initialize packed text from the shared segment.
-Cover empty strings, surrogate pairs and the switch from inline copies to a shared function.
+List named unsaved suites directly in dX with `dx test --list --stdin-file FILE.dx`.
+Keep the original file label, resolve imports from its workspace and check the full input before filtering.
 
 ## Bootstrap details
 
-The [binary writer](docs/spec/runtime.md) packs startup text literals into one passive data segment.
-The initializer fills distinct arrays and drops the segment before user startup.
+The [text pool checker](verify/text-pool.md) verifies startup copies, a single data drop and dispatch to the user entry in validated Wasm.
+A separate solver check covers the writer’s UTF-16 byte arithmetic for all nonnegative signed 32-bit lengths and offsets.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
