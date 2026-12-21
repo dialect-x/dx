@@ -143,6 +143,8 @@ Comparisons inside `or` or `!` can fail without making the test fail, so they ne
 The [test compiler](../../compiler/text-op.dx) shares the text equality loop with a prefix reader for failed comparisons.
 The [writer](../../compiler/binary.dx) emits one set of text readers per test module that captures text.
 The [runner](../../tools/test-runtime.mjs) asks Wasm for the matching UTF-16 length, adjusts the offset to a scalar boundary and reads only nearby excerpts.
+It keeps a surrogate pair together if either operand contains a pair across the difference.
+An isolated unit at the difference or an excerpt edge counts as one unit.
 Validation failures still include the complete report.
 
 The [clean bootstrap](../../tests/bootstrap.mjs) builds the standalone adapter while the first example warms the launcher.

@@ -40,14 +40,18 @@ function textDifference(exports, actual, expected) {
   if (at === length(actual) && at === length(expected)) {
     return '\n  both values display as ' + excerpt(actual)
   }
-  // A pair of supplementary scalars can share just their high surrogate.
-  if (at && (unit(actual, at - 1) & 0xfc00) === 0xd800) at--
+  function splitsPair(value, i) {
+    return i > 0 && i < length(value) &&
+      (unit(value, i - 1) & 0xfc00) === 0xd800 && (unit(value, i) & 0xfc00) === 0xdc00
+  }
+  // A common high surrogate may start a pair in just one operand.
+  if (splitsPair(actual, at) || splitsPair(expected, at)) at--
   function excerpt(value) {
     const size = length(value)
     let start = Math.max(0, at - 80)
-    if (start && (unit(value, start) & 0xfc00) === 0xdc00) start--
+    if (splitsPair(value, start)) start--
     let end = Math.min(size, at + 80)
-    if (end < size && (unit(value, end) & 0xfc00) === 0xdc00) end++
+    if (splitsPair(value, end)) end++
     const text = readText(exports, value, start, end)
     return (start ? '…' : '') + JSON.stringify(text) + (end < size ? '…' : '')
   }

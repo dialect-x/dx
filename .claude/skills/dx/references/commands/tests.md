@@ -77,7 +77,9 @@ For example, `(test "sum" (= (+ 20 21) 42))` reports
 ```
 
 Text failures show quoted excerpts around the first difference and its zero-based UTF-16 offset, adjusted to the start of the differing Unicode scalar.
-If one string is a prefix of the other, the offset is the end of the shorter string.
+A surrogate pair stays together if either operand contains a pair across the difference.
+An unpaired unit counts as one character.
+If the shorter text ends at a character boundary in both strings and is a prefix of the longer text, the offset is the end of the shorter text.
 
 The runner shows comparison details for the test result and for the first false operand of a final `and`.
 This works through nested `and` expressions and the final values of `let`, `let/*` and `do`.

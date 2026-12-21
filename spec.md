@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Report the first differing character accurately when a failed text comparison contains unpaired UTF-16 units.
-Keep valid surrogate pairs together at both edges of the excerpt without extending it for unrelated units.
+Resolve editor ranges without building a complete line index for each change.
+Preserve ordered edits, UTF-16 and CRLF boundaries and the first invalid change even when a later step replaces the whole file.
 
 ## Bootstrap details
 
-A [named structural query](docs/spec/selector.md) can parse just the enclosing matches while validating the entire source.
-The [reader](std/reader.dx) retains the original UTF-16 offsets and switches to a full scan for dense or ambiguous input.
+The [test runner](.claude/skills/dx/references/commands/tests.md) keeps whole surrogate pairs in failed text comparisons.
+A lone UTF-16 unit no longer shifts the reported difference or extends the quoted excerpt.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
