@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse a resident compiler for repeated test listings after a saved edit.
-Keep full validation, matching diagnostics and the fallback for an explicit compiler without listing support.
+Follow a callback returned by a static method with data arguments through direct calls, references and aliases.
+Check the argument and factory effects separately from invoking the callback.
 
 ## Bootstrap details
 
-Unsaved tests in this checkout’s compiler directory use the [compiler heap](docs/spec/launch-cache.md) when memory permits.
-The test runner and the direct Linux listing command keep their smaller settings under memory pressure.
+A [saved test session](docs/spec/tests.md) can keep checked dependencies for both listings and execution.
+Listing still checks unselected tests and skips Wasm emission and build-time evaluation.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

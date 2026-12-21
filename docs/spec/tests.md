@@ -26,14 +26,18 @@ A session can reuse the last verified record and its decoded Wasm module when th
 After a successful cache write the next request can reuse the compiled module while reading the test names and ranges from disk.
 It retains no test results or guest instances.
 
-On an execution miss the [session](../../tools/standalone-session.mjs) can keep one compiler alive for later edits.
+On a test or listing miss the [session](../../tools/standalone-session.mjs) can keep one compiler alive for later edits.
 Changing the compiler image, heap or granted directories starts another worker.
-A list miss and a run under the low-memory fallback use a single invocation.
+The worker can retain the [compiler heap](launch-cache.md) even if the client only lists tests.
+Low-memory runs and documentation blocks use a separate invocation.
+An older explicit compiler that lacks the session request can still handle `test-list` as a standalone command.
 
 The [compiler](../../compiler/suite.dx) can keep one checked baseline for suites with at most 4,194,304 UTF-16 source units.
 Replacing a test declaration rechecks its file and all importers while allowing reuse in independent dependencies.
 An unsupported edit falls back to a fresh check.
-The compiler rechecks every test and emits a complete suite before filtering so a later unfiltered run can reuse the same module.
+The compiler rechecks every test before applying the filter.
+A `test-list` request returns all names, ranges and input digests without emitting Wasm or running build-time computations.
+Execution emits a complete suite so later unfiltered runs and listings can reuse the same artifact.
 
 For a partial selection from a suite importing WASI, the [test compiler](../../tools/test-compiler.mjs) requests a second table with only the selected roots.
 The [compiler session](../../compiler/lookup.dx) accepts the filter as a JSON string after `tests --filter` so spaces and line breaks stay inside one request.

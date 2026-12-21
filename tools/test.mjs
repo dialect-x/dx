@@ -65,7 +65,7 @@ if (session) {
   options.lastCompiler = {}
   const {protocolLines, standaloneSession} = await import('./standalone-session.mjs')
   let worker, previous
-  options.compileSuite = async ({compiler, workspace, digest}, {entry, heap, selection}) => {
+  options.compileSuite = async ({compiler, workspace, digest}, {entry, heap, selection, list}) => {
     // A compiler can be replaced in place while a test session is open.
     const identity = JSON.stringify([compiler, digest, entry, heap])
     if (identity !== previous) {
@@ -73,9 +73,12 @@ if (session) {
       worker = standaloneSession(compiler, entry, workspace, {heap})
       previous = identity
     }
-    const reply = await worker.request(selection ? 'tests --filter ' + JSON.stringify(selection) : 'tests')
+    const query = list ? 'test-list' : selection ? 'tests --filter ' + JSON.stringify(selection) : 'tests'
+    const reply = await worker.request(query)
+    // An explicit compiler can support standalone listings while declining this session request.
+    if (!reply.ok && list && /^expected check, (?:check-source JSON, )?build, module, bindings, [^:]+ or --select QUERY$/.test(reply.diagnostic)) return
     if (!reply.ok) throw new Error(reply.diagnostic)
-    return Buffer.from(reply.wasm, 'base64')
+    return list ? reply : Buffer.from(reply.wasm, 'base64')
   }
   try {
     for await (const line of protocolLines(process.stdin)) {

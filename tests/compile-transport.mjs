@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {answerScalar, compilerArgs, sourceLayout} from '../tools/standalone.mjs'
+import {answerScalar, compilerArgs, compileStandalone, sourceLayout} from '../tools/standalone.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 
 const compiler = process.argv[2]
@@ -96,9 +96,14 @@ try {
     assert.match((await session.build(true)).diagnostic, /compile-time expression trapped/)
     assert.equal((await session.check()).ok, true)
     writeFileSync(entry, failing + '(test "call 42" (= (answer) 42))\n(test "other" true)\n')
-    const [full, selected, live] = await Promise.all([
-      session.request('tests'), session.request('tests --filter "call 42"'), session.check(),
+    // A listing checks the tests without evaluating the trapping computation during emission.
+    const report = JSON.parse(compileStandalone(compiler, entry, 'test-list'))
+    const [before, full, selected, after, live] = await Promise.all([
+      session.request('test-list'), session.request('tests'), session.request('tests --filter "call 42"'),
+      session.request('test-list'), session.check(),
     ])
+    assert.deepEqual(before, {ok: true, ...report})
+    assert.deepEqual(after, before)
     assert.match(full.diagnostic, /^value "α"\.dx:1:\d+: compile-time expression trapped/)
     assert.deepEqual(selected, full)
     assert.equal(live.ok, true)

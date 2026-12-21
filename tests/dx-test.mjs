@@ -130,6 +130,23 @@ async function checkCachedSession(compiler, entry) {
   utimesSync(selected, 1, 1)
   assert.ok((await load()).module === next.module)
   assert.deepEqual(readFileSync(compiler), original)
+  // Cache hits skip the worker.
+  // An older worker can decline a listing miss and let the standalone compiler answer it.
+  const requests = []
+  options.compileSuite = async (_, {list}) => { requests.push(list) }
+  assert.equal((await load(true)).module, null)
+  assert.deepEqual(requests, [])
+  rmSync(path)
+  for (let i = 0; i < 2; i++) {
+    const listing = await load(true)
+    assert.equal(listing.module, null)
+    assert.deepEqual(listing.tests, metadata.tests)
+    assert.deepEqual(requests, [true])
+  }
+  assert.equal(readArtifact(path).bytes.length, 0)
+  delete options.compileSuite
+  assert.ok((await load()).module instanceof WebAssembly.Module)
+  assert.deepEqual(readArtifact(path).bytes, bytes)
 }
 
 function checkInput() {
@@ -210,11 +227,26 @@ async function checkSession() {
       '(do (memory/store-i32 heap 0 1) (global/set n (+ (global/get n) 1)) ' +
       '(and (= seen 0) (= (+ (math/two) (global/get n)) 3)))))\n' +
       '(test "hidden" true)'
+    const saved = join(env.DX_CACHE_DIR, 'dx-tests-v4', basename(cache(file)))
     write(file, source)
     await check(0, 'list')
+    const listing = readArtifact(saved)
+    assert.equal(listing.bytes.length, 0)
+    assert.deepEqual(listing, readArtifact(cache(file)))
+    assert.deepEqual(listing.metadata.tests.map(([name]) => name), ['focus λ', 'hidden'])
+    // The same path and timestamp must not hide a renamed test or a repaired body.
+    for (const [code, status] of [[source.replace('focus', 'other'), 1], [source.replace('true', 'oops'), 1], [source, 0]]) {
+      write(file, code)
+      utimesSync(join(cwd, file), 1, 1)
+      await check(status, 'list')
+    }
     await check(0)
+    const module = readArtifact(saved)
+    assert.ok(module.bytes.length > 0)
+    assert.deepEqual(module, readArtifact(cache(file)))
     await check(0)
     await check(0, 'list')
+    assert.deepEqual(readArtifact(saved), module)
     await check(0)
     edit(2, 3)
     await check(1)
@@ -230,7 +262,6 @@ async function checkSession() {
     // Changing a dependency must update a staged value even with a backdated edit.
     write(file, source.replace('(math/two)', '(i32/reinterpret-f32 (compile (f32/from-bits (math/two))))'))
     await check(0)
-    const saved = join(env.DX_CACHE_DIR, 'dx-tests-v4', basename(cache(file)))
     const complete = readArtifact(saved)
     assert.deepEqual(complete.metadata.tests.map(([name]) => name), ['focus λ', 'hidden'])
     assert.deepEqual(complete, readArtifact(cache(file)))

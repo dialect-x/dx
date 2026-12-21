@@ -796,6 +796,12 @@
             (lambda [prepared _]
               (let answers (try/result (pipeline/query-offsets prepared (offsets parts 2) definition))
                 (variant _ Ok (text/format "{\"ok\":true," (json/quote (text/format mode "s")) ":" answers "}")))))))
+      ((:array "test-list")
+        (let state (try/result (snapshot cache (variant _ TestList) ""))
+          (suite/prepared-list (get state prepared) (lambda [tests]
+            (let inputs (try/result (input-report (get state files)))
+              (variant _ Ok (encoded (text/format
+                "{\"ok\":true,\"tests\":" (suite/listing tests) ",\"inputs\":" inputs "}"))))))))
       ((:or (:array "tests") (:array "tests" "--filter" _ :rest))
         (let/* [
           (filter (if (text/= line "tests") ""

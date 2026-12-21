@@ -188,6 +188,27 @@
         (_ false))
       (match (emit-source "42" "pure") ((Err _) true) (_ false)))))
 
+(test "a saved listing checks hidden tests and preserves the complete table across a run"
+  (let/* [
+    (code (lambda [(second text/T)] (text/format
+      "(test \"focus 🙂\" true)\r\n(test \"hidden\" " second ")")))
+    (prepared (editor (code "false")))
+    (list (lambda [] (suite/prepared-list prepared (lambda [tests]
+      (match (utf8/encode (suite/listing tests))
+        ((Ok bytes) (variant _ Ok bytes))
+        (_ (trap)))))))
+    (before (list))]
+    (and
+      (match (suite/prepared prepared (variant _ None))
+        ((Ok bytes)
+          (match (wasm/custom-sections bytes "dx.test-list")
+            ((Ok (:array rows)) (and (equal/same before (variant _ Ok rows)) (equal/same (list) before)))
+            (_ false)))
+        (_ false))
+      (match (suite/prepared-list (editor (code "42")) (lambda [_] (trap)))
+        ((Err _) true)
+        (_ false)))))
+
 (test "a saved suite can alternate complete and filtered tables after checking hidden tests"
   (let/* [
     (source (lambda [(other text/T)] (text/format

@@ -57,7 +57,8 @@ async function cached(artifact, entry, standalone, list, source, layout, matches
 // Both queries supply the diagnostic coordinates and a half-open UTF-16 range for the expression.
 function decodeSuite(list, bytes) {
   const module = list ? null : new WebAssembly.Module(bytes)
-  const report = list ? JSON.parse(decoder.decode(bytes)) : null
+  // The session already decoded the JSON reply and its source digests.
+  const report = list ? (Buffer.isBuffer(bytes) ? JSON.parse(decoder.decode(bytes)) : bytes) : null
   const table = !list && WebAssembly.Module.customSections(module, 'dx.test-list')[0]
   const rows = list ? report.tests : table && JSON.parse(decoder.decode(table))
   if (!Array.isArray(rows)) throw new Error('Invalid test listing. Rebuild the standalone compiler from this checkout.')
@@ -120,15 +121,16 @@ function standaloneSuite({digest, lastSuite}, {entry, list, path, layout, source
       if (publish(path, record) && lastSuite && module) Object.assign(lastSuite, {record, artifact: {module}})
     }
   }
-  return {module, tests, source, moduleBytes: bytes.length}
+  return {module, tests, source, moduleBytes: list ? 0 : bytes.length}
 }
 
 // Each invocation gets only the original entry's workspace and standard library grants.
-function compile(standalone, group) {
+async function compile(standalone, group) {
   const {compiler, compileSuite, lowMemory} = standalone
   const {layout, list, block, heap} = group[0]
-  if (compileSuite && !lowMemory && !list && !block && group.length === 1) {
-    return compileSuite(standalone, group[0])
+  if (compileSuite && !lowMemory && !block && group.length === 1) {
+    const result = await compileSuite(standalone, group[0])
+    if (result !== undefined) return result
   }
   const names = group.length === 1 ? [] : ['--batch', ...group.slice(1).map(job => job.layout.file)]
   if (group[0].selection) names.unshift('--filter', group[0].selection)
@@ -176,7 +178,7 @@ async function compileGroup(standalone, group) {
   const current = () => verified ??= hash(readFileSync(standalone.compiler)) === standalone.digest
   for (const [i, job] of group.entries()) {
     const result = results[i]
-    try { job.finish(Buffer.isBuffer(result) ? standaloneSuite(standalone, job, result, current) : result) }
+    try { job.finish(result.error === undefined ? standaloneSuite(standalone, job, result, current) : result) }
     catch (error) { job.finish({error: error.message}) }
   }
 }

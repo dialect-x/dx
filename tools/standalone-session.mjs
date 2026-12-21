@@ -111,7 +111,7 @@ export function displaySessionReply(line, reply, layout) {
     reply.sources = reply.sources.map(file => definitionPath(file, layout))
   }
   // A test group uses the compiler's relative names on both fresh and resident errors.
-  if (reply.diagnostic && !testRequest(line)) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
+  if (reply.diagnostic && line !== 'test-list' && !testRequest(line)) reply.diagnostic = sourceDiagnostic(reply.diagnostic, layout)
   return reply
 }
 

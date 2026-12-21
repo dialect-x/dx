@@ -178,9 +178,12 @@ An unknown request returns status 2.
 Close stdin to end the session.
 
 The [command test](../../../../../tests/dx-test.mjs) shows how a client can change a library with `dx select --write`, rerun the same filter and repair the edit.
-After a save the [compiler](../../../../../docs/spec/tests.md) can reuse checked dependencies in the same session.
-The runner still validates every input and creates fresh test instances.
-Close unused sessions to release their compiler heaps.
+After a save, `list` and `test` can reuse dependencies checked by the [compiler](../../../../../docs/spec/tests.md) in that session.
+Both commands check the entire suite, including tests outside the filter.
+A listing returns names and locations without emitting a module.
+Each run creates fresh test instances.
+Close unused sessions to release the compiler heap even if you only requested listings.
+Under memory pressure the runner can use a separate compiler process for each cache miss.
 If only excluded tests need WASI, the selected tests can run in the session.
 A selection that still imports WASI runs in a separate process with closed stdin so its output stays inside the reply.
 
