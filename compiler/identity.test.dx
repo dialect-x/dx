@@ -1,10 +1,23 @@
+(import declaration)
 (import function)
 (import identity)
+(import signature)
 (import source)
 (import symbol)
 (import trait)
 (import std/array)
+(import std/iter)
 (import std/text)
+
+(fn/private check [(library text/T) (entry text/T)] declaration/Function
+  (let/* [
+    (graph (match (source/load "main.dx" (lambda [path]
+      (variant _ Ok (if (text/= path "main.dx") entry library))) :standard true)
+      ((Ok input) input) (_ (trap))))
+    (owner (get graph entry))
+    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))
+    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))]
+    (match (function/check index item) ((Ok checked) checked) (_ (trap)))))
 
 (test "standard owner separators apply to nested records, enums, function types and continuations"
   (let/* [
@@ -13,13 +26,8 @@
     (entry (text/format "(import std/μ :as s) (import μ :as u) "
       "(fn f [(a s/T) (b u/T) (c (u/B s/T)) (d (u/B s/E)) "
       "(e (u/B s/F)) (g (s/B u/K)) (h (s/B s/K))] unit/T ())"))
-    (graph (match (source/load "main.dx" (lambda [path]
-      (variant _ Ok (if (text/= path "main.dx") entry library))) :standard true)
-      ((Ok input) input) (_ (trap))))
-    (owner (get graph entry))
-    (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))
-    (item (match (symbol/lookup index owner (variant _ Function) "f") ((Ok found) found) (_ (trap))))
-    (sig (match (function/check index item) ((Ok checked) checked) (_ (trap))))
+    (sig (check library entry))
+    (owner (get (get sig definition) owner))
     (bytes (lambda [(i i32/T)] (identity/marker owner (get (array/get (get sig parameters) i) type))))]
     ; Each μ contributes the UTF-8 bytes 206 and 188.
     (and
@@ -30,3 +38,35 @@
       (match (bytes 4) ((:array 206 188 255 66 255 41 206 188 253 70 254) true) (_ false))
       (match (bytes 5) ((:array 206 188 253 66 255 42 206 188 255 75 254) true) (_ false))
       (match (bytes 6) ((:array 206 188 253 66 255 42 206 188 253 75 254) true) (_ false)))))
+
+(fn/private nest [(shell signature/Type) (inner signature/Type) (last signature/Type) (depth i32/T)] signature/Type
+  (if (= depth 0) inner
+    (nest shell (with shell {args (array/literal _ inner last)}) last (- depth 1))))
+
+(test "deep markers resume later arguments and discard the whole identity on a late local type"
+  (let/* [
+    (sig (check "(struct (T A B) [])" (text/format "(import std/p) (struct Local []) (type/alias N i32/T) "
+      "(fn f [(x (p/T N bool/T)) (y (FnRef N bool/T)) (z Local)] unit/T ())")))
+    (owner (get (get sig definition) owner))
+    (parameter (lambda [(i i32/T)] (get (array/get (get sig parameters) i) type)))
+    (pair (parameter 0))
+    (first (array/get (get pair args) 0))
+    (flag (array/get (get pair args) 1))
+    (depth 20000)
+    (deep (nest pair first flag depth))
+    (record (identity/marker owner deep))
+    (callback (identity/marker owner (nest (parameter 1) first flag depth)))]
+    ; Each record contributes its qualified name, an argument separator and a second argument.
+    ; Only the nested records have an opening tag and a terminator.
+    (and
+      (= (array/length record) (- (* 7 depth) 1))
+      (match record ((:array 112 253 84 255 34 112 253 84 255 :rest) true) (_ false))
+      (= (array/get record (- (* 5 depth) 1)) 0)
+      (= (array/get record (- (array/length record) 1)) 5)
+      (= (array/length callback) (+ (* 3 depth) 1))
+      (= (array/get callback depth) 0)
+      (iter/all (iter/range 0 depth) (lambda [i]
+        (let j (+ depth (+ 1 (* 2 i)))
+          (and (= (array/get callback i) 37)
+            (= (array/get callback j) 5) (= (array/get callback (+ j 1)) 254)))))
+      (= (array/length (identity/marker owner (nest pair deep (parameter 2) 1))) 0))))

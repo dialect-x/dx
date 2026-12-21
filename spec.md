@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Generate nominal type identity markers for deeply nested public signatures without recursive stack growth.
-Preserve the exact marker bytes and module interface for existing types.
+Write the type section of large modules without retaining a second copy of all marker signatures.
+Check the emitted bytes, the order of hint callbacks and peak memory on nested public types.
 
 ## Bootstrap details
 
-The [generic field checker](compiler/growth.dx) follows parameter flow with an explicit stack.
-It retains declaration order when several fields expose an expanding cycle.
+The [nominal identity encoder](compiler/identity.dx) keeps pending arguments and terminators in explicit frames.
+The [ABI tests](compiler/identity.test.dx) cover deep applications and late arguments that suppress an identity.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

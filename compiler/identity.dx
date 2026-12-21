@@ -57,8 +57,24 @@
       (vector/push out (if standard 253 255))
       (component out name))))
 
+; Only a named application or function signature has a pending argument list.
+; A top-level name has no terminator.
+(struct/private Frame [(args (array/T signature/Type)) (mut next i32/T) (close bool/T) (rest (Nullable Frame))])
+
+(fn/private resume [(out (vector/T i32/T)) (entry text/T) (pending (Nullable Frame))] bool/T
+  (match pending
+    (null true)
+    ((non-null frame)
+      (let i (get frame next)
+        (if (= i (array/length (get frame args)))
+          (do (if (get frame close) (vector/push out 254) ())
+            (resume out entry (get frame rest)))
+          (do (set frame next (+ i 1))
+            (encode out entry (signature/underlying (array/get (get frame args) i)) true pending)))))))
+
 ; A nested application always has an argument separator and an explicit terminator.
-(fn/private encode [(out (vector/T i32/T)) (entry text/T) (type signature/Type) (nested bool/T)] bool/T
+(fn/private encode [(out (vector/T i32/T)) (entry text/T) (type signature/Type) (nested bool/T)
+  (pending (Nullable Frame))] bool/T
   (let args (get type args)
     (match type
       ({head (Named {owner owner token {value (Symbol name)}})}
@@ -66,30 +82,28 @@
           (do (if nested (vector/push out (if (variant/is-enum type) 35 34)) ())
             (qualified out owner name)
             (if (or nested (> (array/length args) 0)) (vector/push out 255) ())
-            (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
-              (do (if nested (vector/push out 254) ()) valid)))))
+            (resume out entry (ref/nullable (new Frame args 0 nested pending))))))
       ; Named callbacks and continuations have no type arguments and can refer back to their declarations.
       ({native-id (non-null {owner owner token {value (Symbol name)}})}
         (if (or (text/= owner entry) (text/= owner "")) false
           (do (vector/push out (if (text/= (get type name) "FnRef") 41 42))
             (qualified out owner name)
             (vector/push out 254)
-            true)))
+            (resume out entry pending))))
       ({head (Builtin) name "Nullable" args (:array item)}
-        (do (vector/push out 32) (encode out entry (signature/underlying item) true)))
+        (do (vector/push out 32) (encode out entry (signature/underlying item) true pending)))
       ({head (Builtin) name ":wasm/exact" args (:array item)}
-        (do (vector/push out 43) (encode out entry (signature/underlying item) true)))
+        (do (vector/push out 43) (encode out entry (signature/underlying item) true pending)))
       ({head (Builtin) name "immutable-array/T" args (:array item)}
-        (do (vector/push out 40) (encode out entry (signature/underlying item) true)))
+        (do (vector/push out 40) (encode out entry (signature/underlying item) true pending)))
       ({head (Builtin) name "array/T" args (:array item)}
-        (do (vector/push out 33) (encode out entry (signature/underlying item) true)))
+        (do (vector/push out 33) (encode out entry (signature/underlying item) true pending)))
       ({head (Builtin) name (:or "->" "FnRef" "cont/T" "[values]")}
         (do (vector/push out (match (get type name) ("FnRef" 37) ("cont/T" 38) ("[values]" 39) (_ 36)))
-          (let valid (array/all args (lambda [arg] (encode out entry (signature/underlying arg) true)))
-            (do (vector/push out 254) valid))))
+          (resume out entry (ref/nullable (new Frame args 0 true pending)))))
       ({head (Builtin) name name}
         (let code (type-code name)
-          (if (< code 0) false (do (vector/push out code) true))))
+          (if (< code 0) false (do (vector/push out code) (resume out entry pending)))))
       (_ false))))
 
 ; Distinguishes imported nominal types across Wasm modules.
@@ -100,5 +114,5 @@
     (let/* [
       (local (if (module/mapped entry) "" entry))
       (out ((vector/create i32/T)))]
-      (if (encode out local (signature/underlying type) false)
+      (if (encode out local (signature/underlying type) false (ref/null Frame))
         (array/of-vector out) (array/literal i32/T)))))

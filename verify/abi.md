@@ -22,12 +22,14 @@ Every other owner keeps its complete path and separator `0xff`.
 For example, `std/line-index` and `line-index` both contribute the bytes of `line-index` but have distinct separators.
 Neither separator nor the nested argument terminator `0xfe` can occur in UTF-8.
 The same encoding applies to owners inside type arguments, including named functions and continuations.
-The [identity tests](../compiler/identity.test.dx) check the exact bytes of nested declarations with non-ASCII owners.
+The encoder keeps pending arguments and terminators in explicit frames so deep applications do not exhaust the Wasm call stack.
+The [identity tests](../compiler/identity.test.dx) check non-ASCII owners, 20,000 nested applications and a late local argument that suppresses the entire marker.
 
 For separately linkable types each byte maps to four parameter types using two bits per parameter.
 Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
 This preserves every input byte and bounds each marker signature at 128 parameters.
 It adds no instance field.
+Each retained specialization has its own marker, so a chain of nested nominal types can require a quadratic number of marker bytes.
 
 The v0.2.0 compiler used `0xff` and the complete path for every owner.
 When upgrading one side of a Wasm boundary, recompile any v0.2.0 peer that shares a type containing a standard nominal marker.
