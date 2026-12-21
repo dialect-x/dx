@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid scanning a file twice for a single atom query.
-Keep the existing literal filters for repeated searches, compound queries and edits.
+Reduce the cost of rebuilding a focused test suite in the self-hosted compiler.
+Measure repeated edits and preserve specialization choices and emitted bytes.
 
 ## Bootstrap details
 
-The [search window proof](verify/search-window.md) checks that each mask iteration stays in bounds and that the compiled skip preserves possible matches.
-The driver replays the solver’s counterexamples against modified builds.
+The [selector](docs/spec/selector.md) finds a single atom during source validation.
+Repeated queries still use literal filters and reuse the document index.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

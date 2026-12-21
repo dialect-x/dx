@@ -214,7 +214,7 @@
     ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
     (_
       (let/* [
-        (groups (selector/required-token-groups (get request action)))
+        (groups (selector/required-token-groups (get request action) :single-use true))
         (found (match label
           (_ :when (= (array/length roots) 0) (select-file mode label request groups (variant _ None)))
           ("directory" (repository/directories roots (walk mode request groups)))

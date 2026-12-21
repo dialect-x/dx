@@ -26,6 +26,8 @@ A minimum width computed from the delimiters and leaves rules out short candidat
 
 For a single atom query on an uncached input, [the reader](../../std/reader.dx) records the starts of matching tokens during validation.
 It decodes the spelling once and returns a separate form for each occurrence in source order.
+A single command goes straight to this scan because even a missing substring would require validation.
+A session keeps literal filters to avoid parsing or indexing an input until a query can match.
 An ambiguous field label needs the ordinary parser to distinguish a keyword from an invalid shorthand.
 A syntax error anywhere in the source still rejects the query.
 

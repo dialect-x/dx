@@ -1066,11 +1066,14 @@
 ; Short choices can contribute several groups for a single selector or edit clause.
 ; A validated document can be skipped only when every group lacks at least one token.
 ; A file listing has no groups and an empty group requires examining every document.
-(fn required-token-groups [(action Action)] (array/T (array/T text/T))
+; @param single-use Allows a fresh atom scan to check syntax and find matches in one pass.
+(fn required-token-groups [(action Action) (single-use bool/T :default false)] (array/T (array/T text/T))
   (let out ((vector/create (array/T text/T)))
     (do
       (match action
         ((Files) ())
+        ((Select {steps (:array {pattern (Atom _)}) scope (None) projection (Whole)}) :when single-use
+          (vector/push out (array/literal text/T)))
         ((Select query) (add-groups out query))
         ((Replace rules) (array/for-each rules (lambda [rule]
           (if (needs-validation rule) (vector/push out (array/literal text/T))

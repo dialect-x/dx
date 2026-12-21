@@ -711,6 +711,21 @@
     (match (requirements "(patch (remove (atom x) :expect 0) (replace (form fn name) other) (remove (atom z) :expect 1))")
       ((:array (:array "x") (:array "fn" "name") (:array)) true) (_ false))))
 
+(test "a single atom scan can skip its literal filter while other queries and edits keep theirs"
+  (let single (lambda [expr]
+    (match (selector/try-parse-request expr)
+      ((Ok {:action}) (selector/required-token-groups action :single-use true))
+      (_ (trap))))
+    (and
+      (match (requirements "(atom x)") ((:array (:array "x")) true) (_ false))
+      (match (single "(atom x)") ((:array (:array)) true) (_ false))
+      (match (single "(exact 0x2a)") ((:array (:array)) true) (_ false))
+      (match (single "(inside (file \"a.dx\") (atom x))") ((:array (:array)) true) (_ false))
+      (match (single "(any (atom x) (atom y))") ((:array (:array "x") (:array "y")) true) (_ false))
+      (match (single "(form x)") ((:array (:array "x")) true) (_ false))
+      (match (single "(inside (form f) (atom x))") ((:array (:array "f" "x")) true) (_ false))
+      (match (single "(remove (atom x))") ((:array (:array "x")) true) (_ false)))))
+
 (test "short alternatives keep distinct names and preserve unrestricted choices"
   (and
     (match (requirements "(any (form fn/private first) (form fn/private last))")

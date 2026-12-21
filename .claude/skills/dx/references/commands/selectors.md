@@ -41,6 +41,8 @@ For a batch of inputs, `selector/required-token` gives a literal substring that 
 An empty token permits every input.
 Use `selector/required-tokens` to check both the head and the written name before matching a declaration.
 For a parsed request, `selector/required-token-groups` takes its action and returns groups of literal substrings.
+When calling `selector/try-select-source` once per file, pass `:single-use true` to `selector/required-token-groups` so a single atom scan can handle misses during validation.
+Keep the default for cached inputs.
 A short `any` can supply several groups for one selector or edit clause.
 For example, `(any (form fn first) (form fn last))` can skip a file containing other functions when neither name occurs.
 Use `(selector/may-match groups (lambda [word] (text/contains source word)))` to test those groups against the current source.
