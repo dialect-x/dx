@@ -100,16 +100,14 @@
     (_ (if (operands entry base n) () (return (variant _ None))))
     (code (if (> base 0) entry
       (match (array/of-list (get entry rest))
-        ((:array (Call _ join) (ReturnCall _ validate) (End))
-          :when (and (= (arity m join) n) (= (arity m validate) 1))
+        ((:array (ReturnCall _ join) (End)) :when (= (arity m join) n)
           (try/option (body m join)))
         (_ (return (variant _ None))))))
     (cursor (+ base n))
     (merge (try/option (measure code base cursor)))
     (offset (try/option (fill code base cursor)))]
     (match (array/of-list (get code rest))
-      ((:array (End)) :when (= base 0) (variant _ Some (new Rule merge offset)))
-      ((:array (ReturnCall _ validate) (End)) :when (and (> base 0) (= (arity m validate) 1))
+      ((:array (ReturnCall _ validate) (End)) :when (= (arity m validate) 1)
         (variant _ Some (new Rule merge offset)))
       (_ (variant _ None)))))
 

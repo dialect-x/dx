@@ -48,6 +48,7 @@ reject_format() {
 reject_format 3 lost-sign 's/^    i32\.or$/    i32.xor/'
 reject_format 2 wrong-offset '/^    local\.tee 3$/,/^    array\.copy /s/^    local\.get 0$/    local.get 1/'
 reject_format 3 wrong-direction 's/^    i32\.sub$/    i32.add/'
+reject_format 3 missing-validation '/^    array\.copy /,$ { /^    return_call [0-9][0-9]*$/d; }'
 reject_format 2 wrong-source '/^    local\.tee 3$/,/^    array\.copy /s/^    local\.get 1$/    local.get 0/'
 
 for id in lost-sign wrong-offset; do

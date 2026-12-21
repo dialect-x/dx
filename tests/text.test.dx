@@ -13,10 +13,16 @@
       (if (= (units/get storage 0) before) (do (units/set storage 0 after) part) (trap))))
     (pair (text/format (step 65 66 left) (step 66 67 "") (step 67 55357 right)))
     (joined (text/format left right))
+    (first (text/format left "" "" "" right))
+    (_ (units/set storage 0 66))
+    (again (text/format left "" "" "" (step 66 55357 right)))
     (_ (units/set storage 0 66))]
     (and
       (text/= pair "🙂")
       (text/= joined pair)
+      (text/= first joined)
+      (text/= again joined)
+      (! (ref/same first again))
       (text/= (text/format left "" pair left) "B🙂B")
       (text/= (text/format pair left -42 "!" true) "🙂B-42!true")
       (text/= (text/format -42 pair left) "-42🙂B"))))

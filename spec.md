@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the code generated for repeated mixed `text/format` calls.
-Measure the self-hosted compiler and small clients, checking that evaluation order and decimal formatting stay intact.
+Reduce the runtime cost of validating the text produced by `text/format`.
+Check loops with short and long operands, surrogate pairs split across fragments and unpaired input through host aliases.
 
 ## Bootstrap details
 
-The [single-atom selector](docs/spec/selector.md) compares the first UTF-16 unit during validation.
-It checks the remaining spelling only when that unit matches and still reports syntax errors after the last match.
+Repeated [text formats](docs/spec/optimizer.md) with five through sixteen text arguments can share a helper when they include a literal.
+The helper tail-calls UTF-16 validation after copying all fragments, including pairs split between arguments.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

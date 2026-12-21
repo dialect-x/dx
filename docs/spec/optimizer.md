@@ -65,9 +65,14 @@ WasmGC layout lookup groups concrete types by the resolved constructor and the c
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
 The [emitter](../../compiler/emit.dx) uses one overflow check for all fragments of a `text/format` expression.
-For two through four text operands it shares the length checks and copies in one private helper per arity.
-The caller evaluates each operand from left to right and validates the joined text after the copy so a surrogate pair can span fragments.
-A single text operand keeps its identity and wider or mixed formats stay inline.
+Formats of two through four text operands share the length checks and copies in one private helper per arity.
+For five through sixteen text operands, the compiler keeps the first call with a text literal inline and shares subsequent calls of that arity with a text literal.
+A single site therefore avoids the extra call.
+Each join allocates fresh storage and copies the actual array contents even for literal operands.
+The caller evaluates the operands from left to right and can tail-call the helper.
+The helper tail-calls the UTF-16 validator after the last copy so a surrogate pair can span fragments.
+A single text operand keeps its identity.
+Mixed formats, fully dynamic formats with more than four operands and formats with more than sixteen operands stay inline.
 When a format starts with two text values, the first copy starts at zero and the second starts at the length of the first.
 The [emission tests](../../tests/signatures.mjs) exercise both the signed length limit and a sum that wraps back to zero.
 

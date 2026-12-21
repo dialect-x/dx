@@ -1965,8 +1965,8 @@
     (do (fill-text state type target cursor parts (array/length parts))
       (load out target))))
 
-; Short text-only formats share the same length checks and copies by arity.
-; Keep the final validation in the caller to preserve tail calls and stack depth.
+; Text-only formats share the same length checks and copies by arity.
+; The shared helper validates the fresh copy before returning it.
 (fn/private join-slot [(state State) (type i32/T) (count i32/T)] i32/T
   (let/* [
     (plan (get state plan))
@@ -1978,6 +1978,7 @@
         (body (initial-state plan (get state origin) (get state source) (get state bindings) (vector/create) count))
         (parts (array/init count (lambda [i] (new Fragment i (variant _ None)))))
         (_ (join-text body type parts))
+        (_ (call body (variant _ Validate) true))
         (text (variant binary/Value Ref type))
         (code (binary/single-result (array/repeat text count) text
           (array/of-vector (get body locals)) (array/of-vector (get body out))))
@@ -1987,27 +1988,39 @@
           (array/set slots count index)
           index)))))
 
+; Keep longer dynamic formats and the first call with a literal at each arity inline.
+; The first such call changes its slot from unused (-1) to pending (-2).
+; Later calls share a helper without changing when the caller reads each literal.
+(fn/private shared-format [(slots (array/T i32/T)) (args (array/T body/Expr))] bool/T
+  (let count (array/length args)
+    (match count
+      ((:range 1 4) true)
+      (_ :when (! (array/any args (lambda [arg] (match (get arg op) ((Text _) true) (_ false))))) false)
+      (_ :when (= (array/get slots count) -1) (do (array/set slots count -2) false))
+      (_ true))))
+
 (fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (type (binary/text-type (get (get state plan) heap)))
     (count (array/length args))
     (is-text (lambda [(arg body/Expr)] (text/= (get (concrete state (get arg type)) name) "text/T")))
-    (validate (if (and (> count 0) (< count (array/length (get (get state plan) format-slots))) (array/all args is-text))
+    (slots (get (get state plan) format-slots))]
+    (if (and (> count 0) (< count (array/length slots)) (array/all args is-text) (shared-format slots args))
       (do
         (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
         ; One text operand is already the result, including any unpaired code units.
-        (if (= count 1) false
-          (do
-            (call-op state false)
-            (binary/function-index out (join-slot state type count))
-            true)))
+        (variant _ Ok
+          (if (= count 1) false
+            (let jump (call-op state tail)
+              (do (binary/function-index out (join-slot state type count)) jump)))))
       (let parts (try/result (array/try-map args (lambda [arg] (fragment state arg type))))
-        (match parts
-          ((:array) (do (literal state "") false))
-          ((:array {slot index decimal (None)}) (do (load out index) false))
-          (_ (do (join-text state type parts) (array/any args is-text)))))))]
-    (variant _ Ok (if validate (queued-call state (variant _ Validate) tail) false))))
+        (variant _ Ok
+          (match parts
+            ((:array) (do (literal state "") false))
+            ((:array {slot index decimal (None)}) (do (load out index) false))
+            (_ (do (join-text state type parts)
+              (if (array/any args is-text) (queued-call state (variant _ Validate) tail) false)))))))))
 
 (fn/private text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
   (result/T bool/T signature/Error)
@@ -4722,7 +4735,7 @@
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (if suite (variant _ Some (vector/create)) (variant _ None))
-      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 5)))
+      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]

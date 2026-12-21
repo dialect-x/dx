@@ -34,12 +34,14 @@ The checker requires each subtraction to update the cursor and each copy to read
 The last two destinations in reverse order use the first length and zero directly.
 Z3 checks that the second destination plus its length reaches the exact end of the two-fragment prefix.
 The copies therefore partition the fresh array in argument order, including empty fragments and repeated references.
+Both the inline body and the shared helper finish with a tail call to a function that takes and returns one string.
+The checker requires that transfer and its signature but does not verify the body of the UTF-16 validator.
 
 The original query must return `unsat`.
 Replacing OR with XOR loses an earlier overflow for lengths [2147483647, 1, 0].
 Reading the second length as the second destination gives offset two instead of one for lengths [1, 2].
 Both changes must give `sat` at those specific steps.
-The checker also rejects a reversed subtraction or a different source reference.
+The checker also rejects a reversed subtraction, a different source reference or a missing transfer to validation.
 
 ## Scope
 
