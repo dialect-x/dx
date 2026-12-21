@@ -158,10 +158,10 @@ Each worker starts with its own one-slot [subscription](../.claude/skills/dx/ref
 Use it with trusted local clients because anyone who can reach the port can read, acknowledge or cancel either subscription.
 
 ```sh
-./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 7 --timeout 30000
+./dx run --allow-listen 127.0.0.1:9000 app/change-feed.dx 9000 --count 8 --timeout 30000
 ```
 
-Once the server prints `listening on 127.0.0.1:9000`, run these seven requests in another terminal.
+Once the server prints `listening on 127.0.0.1:9000`, run these eight requests in another terminal.
 
 ```sh
 feed_url=http://127.0.0.1:9000
@@ -172,7 +172,8 @@ change_feed_request --data-raw src/first.dx "$feed_url/changes"
 change_feed_request "$feed_url/lint"
 change_feed_request --request POST --header 'Change-Id: /lint/1' "$feed_url/lint"
 change_feed_request --data-raw src/second.dx "$feed_url/changes"
-change_feed_request --request DELETE "$feed_url/test"
+change_feed_request "$feed_url/test"
+change_feed_request --request DELETE --header 'Change-Id: /test/1' "$feed_url/test"
 change_feed_request --data-raw src/second.dx "$feed_url/changes"
 change_feed_request "$feed_url/lint"
 ```
@@ -180,15 +181,17 @@ change_feed_request "$feed_url/lint"
 The first publication returns 202 and the linter reads `src/first.dx`.
 It acknowledges the change by sending the `Change-Id` header from that response.
 The second publication returns 503 because the test worker has yet to acknowledge the first change.
-After the supervisor cancels that worker, the watcher retries and the linter reads `src/second.dx`.
-The server exits after the seventh request.
+The test worker reads its pending change and cancels its subscription with that delivery’s identifier.
+The watcher retries and the linter reads `src/second.dx`.
+The server exits after the eighth request.
 
 | Request | Result |
 | --- | --- |
 | `POST /changes` | 202 queues the label for every active worker while 503 rejects it for all if any queue is full or no workers are active. |
 | `GET /lint` or `GET /test` | 200 returns the pending label and its `Change-Id`, 204 means empty and 404 means canceled. |
 | `POST /lint` or `POST /test` | 204 removes the delivery matching `Change-Id`, 409 means no match and 404 means canceled. |
-| `DELETE /lint` or `DELETE /test` | 204 discards the subscription and any queued label. |
+| `DELETE /lint` or `DELETE /test` with `Change-Id` | 204 cancels the subscription holding that delivery, 409 means no match and 404 means canceled. |
+| `DELETE /lint` or `DELETE /test` without `Change-Id` | 204 cancels the current subscription unconditionally, including its queued label, or leaves it absent. |
 | `PUT /lint` or `PUT /test` | 204 joins for future changes or preserves the current subscription and its backlog. |
 
 Send a nonempty UTF-8 label of at most 1,024 bytes to `/changes` and leave worker request bodies empty.
@@ -197,10 +200,14 @@ The publisher owns retries after a 503 response.
 
 A worker can repeat a GET after a lost reply.
 The same label and identifier stay queued until acknowledgement or cancellation.
-After processing the label, send exactly one nonempty `Change-Id` header back to the same worker endpoint.
-Missing, empty or repeated headers return 400.
-A stale acknowledgement cannot consume the next change, even if the label repeats or a worker rejoins.
+Send the `Change-Id` back to the same endpoint with POST to acknowledge the label or DELETE to leave instead.
+For active subscriptions, an empty or repeated header returns 400 and POST requires the header.
+A stale identifier cannot discard a newer delivery.
 Identifiers are local to the running feed and can repeat after a restart.
+
+If the reply to a DELETE with `Change-Id` is lost, retry with the same identifier.
+A canceled worker returns 404 and a rejoined worker returns 409, even with an empty queue or a repeated label.
+Reserve DELETE without `Change-Id` for a supervisor that intends to remove whichever subscription is current.
 
 An incomplete request leaves the queues unchanged.
 A complete request commits before the server sends its reply.

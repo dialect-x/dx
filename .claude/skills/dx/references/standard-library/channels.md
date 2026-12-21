@@ -123,6 +123,7 @@ These operations use an ordered array of queues, so publishing and receiving tak
 The caller supplies scheduling and retry policy.
 The [loopback change feed](../../../../../app/README.md#relay-file-changes-to-local-workers) uses `peek` to serve repeated reads after a lost reply.
 The publisher gets HTTP 503 until each worker acknowledges the event or cancels its subscription.
+A worker echoes its delivery’s `Change-Id` when canceling so a delayed retry cannot remove a replacement subscription.
 
 ```dx
 (import std/broadcast :as bus)

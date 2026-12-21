@@ -281,24 +281,31 @@ try {
   const changes = [
     ['POST', '/changes', 202, {input: 'src/🙂.dx'}],
     ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
-    ['DELETE', '/test', 204],
+    ['GET', '/test', 200, {expected: 'src/🙂.dx', id: '/test/1'}],
+    ['DELETE', '/test', 204, {id: '/test/1'}],
+    ['DELETE', '/test', 404, {id: '/test/1'}],
     ['POST', '/changes', 503, {input: 'next.dx'}],
     ['GET', '/lint', 200, {expected: 'src/🙂.dx', id: '/lint/1'}],
     ['POST', '/lint', 204, {id: '/lint/1'}],
     ['POST', '/changes', 202, {input: 'next.dx'}],
     ['PUT', '/test', 204],
+    ['DELETE', '/test', 409, {id: '/test/1'}],
     ['GET', '/test', 204],
     ['POST', '/lint', 409, {id: '/lint/1'}],
     ['GET', '/lint', 200, {expected: 'next.dx', id: '/lint/2'}],
     ['POST', '/lint', 204, {id: '/lint/2'}],
     ['GET', '/lint', 204],
+    ['POST', '/changes', 202, {input: 'src/🙂.dx'}],
+    ['DELETE', '/test', 409, {id: '/test/1'}],
+    ['GET', '/test', 200, {expected: 'src/🙂.dx', id: '/test/3'}],
+    ['DELETE', '/test', 204],
   ]
   const feed = start('./dx', ['run', ...grant, 'app/change-feed.dx', port, '--count', String(changes.length + 1)])
   await feed.ready(ready)
   const partial = 'POST /changes HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nabc'
   assert.match((await exchange(port, partial)).toString(), /^HTTP\/1\.1 400 /)
   for (const [method, path, status, {input = '', expected = '', id} = {}] of changes) {
-    const headers = id && method === 'POST' ? {'Change-Id': id} : {}
+    const headers = id && method !== 'GET' ? {'Change-Id': id} : {}
     const reply = await checkHttp(port, method, path, Buffer.from(input), status, Buffer.from(expected), headers)
     assert.equal(reply['cache-control'], 'no-store')
     assert.equal(reply['change-id'], method === 'GET' ? id : undefined)

@@ -3,7 +3,7 @@
 [Specification](../../spec.md) · [Services and data](index.md#services-and-data) · [Glossary](../glossary.md)
 
 [Channels](../../std/channel.dx) and [broadcast subscriptions](../../std/broadcast.dx) offer `peek` to inspect the next item without removing it.
-The [change feed](../../app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements even when a worker rejoins and the label repeats.
+The [change feed](../../app/shared/change-feed.dx) uses this to retry deliveries and rejects stale acknowledgements and cancellations carrying a `Change-Id` even when a worker rejoins and the label repeats.
 The [loopback tests](../../tests/listener.mjs) check that reading a label keeps the publisher blocked until the worker confirms it.
 
 The [Node supervisor](../../app/supervise.mjs) honors shared signals even when a prior listener stops event propagation.
@@ -13,7 +13,8 @@ The [dX supervisor](../../app/supervise.dx) checks the deadline when claiming a 
 The [host adapter](../../app/supervise.mjs) arms the timer before the first claim and clears it even if registration triggers cancellation.
 
 The [loopback change feed](../../app/README.md#relay-file-changes-to-local-workers) keeps each delivery queued through repeated reads.
-A worker acknowledges its current `Change-Id` or cancels its subscription before the publisher can refill that slot.
+A worker sends its current `Change-Id` with POST to acknowledge the change or DELETE to cancel the subscription.
+A supervisor can cancel unconditionally by omitting that header on DELETE.
 The [handler tests](../../app/change-feed.test.dx) cover lost replies, stale acknowledgements and rejoining without replay.
 The [listener checks](../../tests/listener.mjs) drive the same state across independent HTTP connections.
 

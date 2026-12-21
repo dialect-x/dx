@@ -35,8 +35,9 @@
         (_ false)))
     (_ false)))
 
-(fn/private confirm [(feed change-feed/T) (path text/T) (id text/T) (status i32/T)] bool/T
-  (expect feed "POST" path status :headers (array/literal _ (new http/Header "change-id" id))))
+(fn/private confirm [(feed change-feed/T) (path text/T) (id text/T) (status i32/T)
+  (method text/T :default "POST")] bool/T
+  (expect feed method path status :headers (array/literal _ (new http/Header "change-id" id))))
 
 (test "a slow test worker blocks all delivery until cancellation and a publisher retry"
   (let feed (change-feed/create)
@@ -133,3 +134,42 @@
         (new http/Header "Change-Id" "/lint/1") (new http/Header "change-ID" "/lint/1")))
       (expect feed "GET" "/lint" 200 :output "file.dx" :id "/lint/1")
       (expect feed "GET" "/test" 200 :output "file.dx" :id "/test/1"))))
+
+(test "a delayed cancellation cannot remove a later subscription with the same label"
+  (let/* [
+    (feed (change-feed/create))
+    (expired (array/literal _ (new http/Header "Change-Id" "/lint/1")))]
+    (and
+      (expect feed "DELETE" "/test" 204)
+      (expect feed "POST" "/changes" 202 :input (bytes "same"))
+      (expect feed "GET" "/lint" 200 :output "same" :id "/lint/1")
+      (expect feed "DELETE" "/lint" 204 :headers expired)
+      (expect feed "DELETE" "/lint" 404 :headers expired)
+      (expect feed "GET" "/lint" 404)
+      (expect feed "PUT" "/lint" 204)
+      (expect feed "DELETE" "/lint" 409 :headers expired)
+      (expect feed "GET" "/lint" 204)
+      (expect feed "POST" "/changes" 202 :input (bytes "same"))
+      (expect feed "DELETE" "/lint" 409 :headers expired)
+      (expect feed "POST" "/changes" 503 :input (bytes "later"))
+      (expect feed "GET" "/lint" 200 :output "same" :id "/lint/2")
+      (confirm feed "/lint" "/lint/2" 204)
+      (expect feed "GET" "/lint" 204))))
+
+(test "only an exact cancellation releases the blocked publisher and preserves the other worker"
+  (let feed (change-feed/create)
+    (and
+      (expect feed "POST" "/changes" 202 :input (bytes "first"))
+      (confirm feed "/test" "" 400 :method "DELETE")
+      (confirm feed "/test" "/lint/1" 409 :method "DELETE")
+      (expect feed "DELETE" "/test" 400 :headers (array/literal _
+        (new http/Header "Change-Id" "/test/1") (new http/Header "change-ID" "/test/1")))
+      (expect feed "DELETE" "/test" 400 :input (bytes "x")
+        :headers (array/literal _ (new http/Header "Change-Id" "/test/1")))
+      (expect feed "GET" "/test" 200 :output "first" :id "/test/1")
+      (confirm feed "/lint" "/lint/1" 204)
+      (expect feed "POST" "/changes" 503 :input (bytes "later"))
+      (confirm feed "/test" "/test/1" 204 :method "DELETE")
+      (expect feed "POST" "/changes" 202 :input (bytes "later"))
+      (expect feed "GET" "/test" 404)
+      (expect feed "GET" "/lint" 200 :output "later" :id "/lint/2"))))

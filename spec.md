@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a [change feed worker](app/README.md#relay-file-changes-to-local-workers) cancel only the delivery it received.
-Check delayed retries after a worker rejoins and retain unconditional cancellation for the supervisor.
+Infer [generic function references](.claude/skills/dx/references/types/partial.md) from partial local annotations and sibling arguments.
+Check that a written binding has one signature and that missing evidence terminates with a useful diagnostic.
 
 ## Bootstrap details
+
+A [change feed worker](app/README.md#relay-file-changes-to-local-workers) can send its `Change-Id` with DELETE to cancel the matching subscription.
+A delayed request cannot remove a replacement subscription during the same run.
 
 A [saved test session](docs/spec/tests.md) can keep up to 8 MiB of verified compiler inputs and compare their contents on later requests.
 It rereads the files under the current grants and creates fresh test instances.
