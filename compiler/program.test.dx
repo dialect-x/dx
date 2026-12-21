@@ -10972,6 +10972,46 @@
                 (denied choice "other" read))))
           (result/is-ok (run "(let _ (lambda [] (return last)) (if flag (return first) first))" "(use invoke)"))))))))
 
+(test "matching a captured enum keeps an invocation for each reachable case"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (enum Mode (First) (Last)) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn choose [(mode Mode)] (-> Job Job i32/T) :effects [] "
+      "  (lambda [x y] (match mode ((First) (x)) ((Last) (y))))) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let h (choose MODE) (h local read)))"))
+    (run (lambda [(mode text/T)] (check (text/replace code "MODE" mode) "")))
+    (denied (lambda [(mode text/T)]
+      (match (run mode)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))]
+    (and
+      (result/is-ok (run "(variant Mode First)"))
+      (denied "(variant Mode Last)")
+      (denied "(if flag (variant Mode First) (variant Mode Last))"))))
+
+(test "a captured flag selects a callback after setup and an unknown flag retains both targets"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) "
+      "(fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] (lambda [x y] (if flag (x) (y)))) "
+      "(fn root [(signal bool/T)] i32/T :effects [GRANT] (let h (make CHOICE) (h local read)))"))
+    (run (lambda [(test text/T) (grant text/T)]
+      (check (text/replace (text/replace code "CHOICE" test) "GRANT" grant) "")))
+    (denied (lambda [(choice text/T) (reason text/T)]
+      (match (run choice "")
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (run "true" ""))
+      (result/is-ok (run "(! false)" ""))
+      (result/is-ok (run "(do (tick) true)" "tick"))
+      (denied "(do (tick) true)" "root -> tick -> env.tick")
+      (denied "false" "root -> read -> env.read")
+      (denied "signal" "root -> read -> env.read")
+      (result/is-ok (run "signal" "read")))))
+
 (test "a plain returned helper can ignore a callback across aliases and early returns"
   (let/* [
     (code (text/format
@@ -12599,16 +12639,41 @@
       (deny "(lambda [] (load))" "(do (load) (lambda [] (load)))" eager)
       (deny "] (-> i32/T) " "] (-> i32/T :effects []) " "returned callback must be host-independent"))))
 
+; A dynamic choice must include both the known callback and the untracked array element.
+(fn/private callback-choice [(source text/T) (known bool/T) (reads bool/T)] bool/T
+  (let/* [
+    (render (lambda [(choice text/T) (bound text/T)]
+      (text/replace (text/replace source "CHOICE" choice) "BOUND" bound)))
+    (hit (if known "true" "false"))
+    (miss (if known "false" "true"))
+    (grant (if reads ":effects [read]" ":effects []"))
+    (imported (if reads "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))" ""))
+    (unknown "\n  (unresolved \"indirect call\" (path \"run\"))")
+    (denied (lambda [(choice text/T)]
+      (match (check (render choice grant) "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false))))]
+    (and
+      (text/= (report-effects (render hit "") "run") (text/format "(effects" imported ")"))
+      (text/= (report-effects (render miss "") "run") (text/format "(effects" unknown ")"))
+      (text/= (report-effects (render "signal" "") "run") (text/format "(effects" imported unknown ")"))
+      (result/is-ok (check (render hit grant) ""))
+      (if reads
+        (match (check (render hit ":effects []") "")
+          ((Err {message message}) (text/contains message "run -> read -> env.read"))
+          (_ false))
+        true)
+      (denied miss)
+      (denied "signal"))))
+
 (test "a nullable result keeps an unresolved alternative on invocation"
   (let source (text/format
     "(fn local [] i32/T 1) "
     "(fn make [(p bool/T) (xs (array/T (-> i32/T)))] (Nullable (-> i32/T)) "
     "  (if p (ref/nullable (lambda [] (local))) (ref/nullable (array/get xs 0)))) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
-    "(apply (ref/require-non-null (make true xs))))")
-    (and
-      (text/contains (report-effects source "run") "(unresolved \"indirect call\"")
-      (! (result/is-ok (check (text/replace source "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+    "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND "
+    "(apply (ref/require-non-null (make CHOICE xs))))")
+    (callback-choice source true false)))
 
 (test "a forwarded host function runs only on invocation and unknown callbacks stay unresolved"
   (let input (text/format
@@ -12658,10 +12723,8 @@
     "(fn local [] i32/T 1) "
     "(fn choose [(flag bool/T) (xs (array/T (-> i32/T)))] (-> i32/T) "
     "  (if flag (lambda [] (local)) (array/get xs 0))) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (choose true xs)))")
-    (and
-      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
-      (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+    "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND (apply (choose CHOICE xs)))")
+    (callback-choice input true false)))
 
 (test "unconditional callback exits keep setup and ignore later values without hiding type errors"
   (let/* [
@@ -12721,10 +12784,8 @@
     "(fn local [] i32/T 1) "
     "(fn choose [(flag bool/T) (xs (array/T (-> i32/T)))] (-> i32/T) "
     "  (do (if flag (return (array/get xs 0)) ()) (lambda [] (local)))) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (choose false xs)))")
-    (and
-      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
-      (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+    "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND (apply (choose CHOICE xs)))")
+    (callback-choice input false false)))
 
 (test "initializer returns preserve earlier bindings and setup after multiple guards"
   (let input (text/format
@@ -12750,10 +12811,8 @@
     "(fn local [] i32/T 1) "
     "(fn choose [(flag bool/T) (xs (array/T (-> i32/T)))] (-> i32/T) "
     "  (let h (if flag (return (array/get xs 0)) local) (lambda [] (h)))) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T (apply (choose false xs)))")
-    (and
-      (text/contains (report-effects input "run") "(unresolved \"indirect call\"")
-      (! (result/is-ok (check (text/replace input "i32/T (apply" "i32/T :effects [] (apply") ""))))))
+    "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND (apply (choose CHOICE xs)))")
+    (callback-choice input false false)))
 
 (test "initializer returns inside nested lambdas do not exit the factory"
   (let input (text/format
@@ -14345,16 +14404,9 @@
     "(fn choose [(flag bool/T) (f (-> i32/T)) (xs (array/T (-> i32/T)))] (option/T (-> i32/T)) "
     "  (if flag (variant _ Some (lambda [] (f))) (variant _ Some (array/get xs 0)))) "
     "(fn discard [(xs (array/T (-> i32/T)))] i32/T :effects [] (let _ (choose true read xs) 0)) "
-    "(fn run [(xs (array/T (-> i32/T)))] i32/T "
-    "  (match (choose true read xs) ((Some h) (h)) ((None) 0)))")
-    (and
-      (result/is-ok (check input ""))
-      (text/= (report-effects input "run") (text/format
-        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
-        "\n  (unresolved \"indirect call\" (path \"run\")))"))
-      (match (check (text/replace input "(match (choose" ":effects [read] (match (choose") "")
-        ((Err {message message}) (text/contains message "run -> indirect call"))
-        (_ false)))))
+    "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND "
+    "  (match (choose CHOICE read xs) ((Some h) (h)) ((None) 0)))")
+    (callback-choice input true true)))
 
 (test "saved closure aliases distinguish shadowing and calls before return"
   (let input (text/format
@@ -14819,12 +14871,8 @@
     "  (if flag (variant _ Ok (lambda [] (f))) "
     "    (variant _ Ok (array/get (array/literal (-> i32/T) f) 0)))) "
     "(fn discard [] i32/T :effects [] (let _ (make true read) 0)) "
-    "(fn run [] i32/T (match (make true read) ((Ok h) (h)) ((Err n) n)))")
-    (and
-      (result/is-ok (check input ""))
-      (text/= (report-effects input "run") (text/format
-        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
-        "\n  (unresolved \"indirect call\" (path \"run\")))")))))
+    "(fn run [(signal bool/T)] i32/T BOUND (match (make CHOICE read) ((Ok h) (h)) ((Err n) n)))")
+    (callback-choice input true true)))
 
 (test "forwarding a data error preserves its nested case through a callback factory"
   (let/* [
@@ -14959,15 +15007,8 @@
     "(fn relay [(flag bool/T) (f (-> i32/T))] (result/T (-> i32/T) i32/T) "
     "  (variant _ Ok (try/result (make flag f)))) "
     "(fn discard [] i32/T :effects [] (let _ (relay true read) 0)) "
-    "(fn run [] i32/T (match (relay true read) ((Ok h) (h)) ((Err n) n)))")
-    (and
-      (result/is-ok (check input ""))
-      (text/= (report-effects input "run") (text/format
-        "(effects\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))"
-        "\n  (unresolved \"indirect call\" (path \"run\")))"))
-      (match (check (text/replace input "(match (relay" ":effects [read] (match (relay") "")
-        ((Err {message message}) (text/contains message "run -> indirect call"))
-        (_ false)))))
+    "(fn run [(signal bool/T)] i32/T BOUND (match (relay CHOICE read) ((Ok h) (h)) ((Err n) n)))")
+    (callback-choice input true true)))
 
 (test "match guards retain their own effects and early exits when they rule out the body"
   (let/* [

@@ -302,6 +302,33 @@
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
       (array/all cases (lambda [item] (returned-calls item seen false))))))
 
+(test "returned closures keep separate callback targets for opposite flags in the same caller"
+  (let/* [
+    (cases (receiver/captured-helpers))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 128)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(keep :seed ")))) 64)
+      (array/all cases (lambda [item]
+        (let/* [
+          (source (get item text))
+          (both (text/contains source "(+ (a "))
+          (left (or both (text/contains source "(a (keep true")
+            (text/contains source "(b (keep :seed read :flag (do (local) false")
+            (text/contains source "(b (keep :seed local :flag (do (local) false")))
+          (right (or both (! left)))
+          (x (and left (text/contains source "(a read ")))
+          (y (and right (or (text/contains source "(a read read)") (text/contains source "(a local read)"))))
+          (seed (and left (or (text/contains source "true read)") (text/contains source ":seed read"))))
+          (calls (+ (if x 1 0) (if y 1 0)))]
+          (and
+            (set/insert seen source)
+            (application item (+ calls (if seed 1 0)) (+ (if both 6 3) (* 4 calls)) "root -> read")
+            (match (get item queries)
+              ((:array (:array "3 13" type)) (text/starts-with type "(-> bool/T (-> i32/T)"))
+              (_ false)))))))))
+
 (test "discarding a generic result skips its read even when a second use shares the alias"
   (let/* [
     (seen ((set/create text/T)))

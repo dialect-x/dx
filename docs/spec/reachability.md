@@ -12,6 +12,13 @@ The [effect checker](../../compiler/effect.dx) follows negated constants in guar
 The [command optimizer](../../compiler/fold.dx) keeps setup and earlier exits when it removes an unreachable arm.
 A [guard model](../../verify/pattern.dx) compares 256 programs with their execution on both inputs.
 
+When a function chooses which callback to return, the checker can use a known Boolean argument to follow the selected branch.
+The same rule applies when a returned lambda branches on a captured flag.
+A match on a captured enum can similarly narrow the calls to those in reachable cases.
+The call still accounts for the effects of computing that flag.
+If its value is unknown, join both alternatives and retain unresolved calls alongside known imports.
+The [capturedHelpers model](../../verify/returned-callbacks.md#rows-on-returned-helpers) checks two uses of the same producer with opposite flags.
+
 The [effect checker](../../compiler/effect.dx) excludes impossible nested cases even when an earlier pattern or guard is undecided.
 For example, a factory returning `None` or `Some (Some x)` never enters a `Some None` arm.
 The [nestedCases model](../../verify/patterns.md#record-arms-and-partial-patterns) compares guard calls, setup, early returns and callback invocations against emitted Wasm.

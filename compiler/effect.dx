@@ -1725,8 +1725,8 @@
 
 ; Only a completed condition can deliver one of the two callback values.
 ; Earlier exits bypass the choice and the ordinary walk checks their effects separately.
-(fn/private completed-condition [(test body/Expr)] (option/T bool/T)
-  (match (body/boolean-tail test)
+(fn/private completed-condition [(scope Scope) (test body/Expr)] (option/T bool/T)
+  (match (guard-tail (ref/nullable scope) test)
     ((:or (Immediate flag) (AfterSetup flag)) (variant _ Some flag))
     ((Dynamic) (variant _ None))))
 
@@ -1887,7 +1887,7 @@
     ((Descriptor _ {op (NewDescribed _ descriptor)}) (descend bindings scope descriptor stack))
     ((If test yes no) :when (and (signature/callable (get value type))
       (match stack ((non-null (:or (Restore _ _ _ _ _ _) (Branches _ _ _ _))) true) (_ false)))
-      (match (completed-condition test)
+      (match (completed-condition scope test)
         ((Some take) (descend bindings scope (if take yes no) stack))
         (_ (branches bindings scope (array/literal body/Expr yes no) stack))))
     ((:or (If test yes no) (Primitive "select" (:array yes no test))) :when (aggregate-result bindings value)
@@ -1896,7 +1896,7 @@
           (option/map (known-index scope count) (lambda [n] (< n limit))))
         ((If {op (Call target _)} _ _)
           (predicate-result scope (targets bindings scope target)))
-        (_ (completed-condition test)))
+        (_ (completed-condition scope test)))
         (match choice
           ((Some take) (descend bindings scope (if take yes no) stack))
           (_ (branches bindings scope (array/literal _ yes no) stack)))))
@@ -2338,7 +2338,7 @@
       (callable-targets (known-value bindings scope expr)))
     ; Eager selection evaluates both values even when only one can supply the target.
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
-      (match (completed-condition test)
+      (match (completed-condition scope test)
         ((Some flag) (return (collect-targets bindings scope (if flag yes no) pending)))
         (_ (return (collect-targets bindings scope yes (ref/nullable (variant TargetChoice Right no pending)))))))
     ; The ordinary walk checks the input, guards and intermediate expressions independently.
@@ -4774,7 +4774,11 @@
           (fresh (lambda [(checked body/Function) (split bool/T)] View
             (let/* [
               (inputs ((map/create i32/T InputUse)))
-              (composed (composes checked forwards inputs))
+              ; Lifting a captured condition above a lambda changes only the effect view.
+              ; Check its captures in the original lambda and keep the branch targets for invocation.
+              (composed (composes (match (get checked body)
+                ((Some {op (:or (If _ _ _) (Match _ _))}) original)
+                (_ checked)) forwards inputs))
               (unused (> (map/size inputs) 0))
               ; Flattening would charge every callback, including the unused ones.
               (relay (if (and composed (! unused)) (relay-kind checked types) (variant _ Full)))

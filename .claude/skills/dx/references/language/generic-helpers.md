@@ -223,6 +223,30 @@ For example, constructing `cached` and calling its result both leave the host un
 Moving the print before the lambda runs it while preparing the argument and requires permission to write.
 A read of `fallback` inside a nested closure also prevents this proof.
 
+A captured flag can also decide which callback a returned helper invokes.
+With a known flag the checker follows the selected target.
+With a flag supplied by the caller it keeps both targets unless it can prove the value.
+
+```dx
+(import std/cli)
+
+(fn/private prefer [(first bool/T)] (-> (-> i32/T) (-> i32/T) i32/T) :effects []
+  (lambda [x y] (if first (x) (y))))
+
+(fn/private hit [] i32/T 42)
+(fn/private miss [] i32/T (do (cli/println "miss") 0))
+
+(fn/private fetch [] i32/T :effects []
+  (let pick (prefer true)
+    (pick hit miss)))
+
+(test "a captured flag can rule out a host call"
+  (= (fetch) 42))
+```
+
+Changing `true` to `false` makes `fetch` call `miss` and requires permission to write.
+An inline callback that appears in a branch can still need permission for its body when the unread parameter check sees both branches.
+
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.
 If `(pass choose)` returns the helper unchanged, its unused fallback can still be an inline callback.
 This also works when a local name refers to the factory or a wrapper returns the helper with an ordinary arrow type.

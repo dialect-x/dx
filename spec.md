@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track which callback a returned helper invokes when it branches on a captured value.
-Keep all reachable targets and check that returning a helper alone does not run either branch.
+Run the repository formatting and documentation checks together in dX at the start of a full Wasm test run.
+Preserve diagnostic order and check the cost with an empty test cache.
 
 ## Bootstrap details
 
-The checker can defer an unused callback on a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) even when the arrow has no written effect bound.
-The [plainHelpers model](verify/returned-callbacks.md#rows-on-returned-helpers) compares named and inline callbacks across repeated calls.
+The effect checker can follow [known flags and captured enum cases](docs/spec/reachability.md) when a function returns a callback.
+Unknown choices keep all possible calls and computing a flag still contributes its own effects.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

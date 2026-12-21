@@ -2344,6 +2344,17 @@
       "(fn use [(k Handle)] i32/T (k (lambda [] 2) (lambda [] 40)))"))]
     (proof-change gate "" before (text/replace before "[tick]" "[read]") "assign -> both -> provider/read -> env.read")))
 
+(test "swapping calls inside an imported returned helper rechecks a captured flag"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (let h (provider/make true) (h local read)))"))
+    (before (text/format
+      "(type/alias Job (-> i32/T)) "
+      "(fn make [(flag bool/T)] (-> Job Job i32/T) :effects [] "
+      "  (lambda [a b] (if flag (a) (b))))"))]
+    (proof-change gate "" before (text/replace before "(a) (b)" "(b) (a)") "root -> read -> env.read")))
+
 (test "editing only a returned helper row invalidates callers even if the helper ignores both inputs"
   (let/* [
     (gate (text/format

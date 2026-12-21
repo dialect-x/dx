@@ -155,6 +155,14 @@ Check that the unused argument contributes no calls on its own and the other two
 The mutation skips invocation of a captured closure.
 Its witness passes two local functions and reads from the host through the captured callback.
 
+Run `node verify/effect.mjs --model capturedHelpers --mutate` for 128 programs in which two helpers close over opposite flags.
+Both capture the same callback and receive the same pair of arguments.
+The first branch invokes the captured callback before the left input and the second invokes only the right input.
+Compare positional arguments with reversed named arguments that compute the flag after setup.
+Call one or both helpers and check the exact result, import path and number of reads.
+The mutation ignores the flag when looking up a previous result.
+Its witness incorrectly reuses the first closure’s targets and misses a read on the second call.
+
 ## Result rows and identity functions
 
 Run `node verify/effect.mjs --model resultRows --mutate` for 1,504 programs with declared and inferred callback dependencies.
