@@ -381,10 +381,13 @@
     ((Builtin) (signature/array-heap (get type name)))
     (_ false)))
 
-(fn/private data-reference [(type signature/Type)] bool/T
+(fn/private abstract-data-heap [(type signature/Type)] bool/T
   (match type
     ({head (Builtin) name (:or "any/T" "eq/T" "i31/T" "none/T" "structref" "arrayref")} true)
-    (_ (or (array-reference type) (signature/named-array type) (is-record type)))))
+    (_ false)))
+
+(fn/private data-reference [(type signature/Type)] bool/T
+  (or (abstract-data-heap type) (array-reference type) (signature/named-array type) (is-record type)))
 
 (fn/private field-reference [(type signature/Type)] bool/T
   (match type
@@ -525,7 +528,14 @@
   (source source/Source) (use reader/Form) (data-only bool/T :default false)] (result/T (array/T declaration/Field) signature/Error)
   (checked-fields ctx owner type source use false data-only (variant _ None) (try/result (ancestors ctx type))))
 
-; Structural fields can expose numbers or an immutable packed array without a nominal identity.
+; An abstract field exposes only its declared heap and nullability after a structural cast.
+(fn/private structural-slot [(slot declaration/Field) (is-array bool/T)] bool/T
+  (and (! (get slot mutable))
+    (match (signature/ordinary-reference (field-heap (get slot type)))
+      ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} true)
+      ({head (Builtin) name (:or "immutable-byte-array/T" "immutable-u16-array/T")} (! is-array))
+      ((:as _ heap) (and (! is-array) (abstract-data-heap heap))))))
+
 ; Every parent contributes to the runtime type even when the child has no additional fields.
 (fn/private check-layout [(ctx signature/Context) (item symbol/Definition) (type signature/Type)
   (slots (array/T declaration/Field)) (data-only bool/T) (bases (list/T signature/Type))] (result/T unit/T signature/Error)
@@ -533,13 +543,10 @@
     (do
       (if structural
         (try/result (array/try-for-each slots (lambda [slot]
-          (match (signature/ordinary-reference (field-heap (get slot type)))
-            ({head (Builtin) name (:or "i32/T" "i64/T" "f32/T" "f64/T" "v128/T")} :when (! (get slot mutable)) (variant _ Ok ()))
-            ({head (Builtin) name (:or "immutable-byte-array/T" "immutable-u16-array/T")}
-              :when (and (! (get slot mutable)) (! (signature/named-array type))) (variant _ Ok ()))
-            (_ (raise (signature/problem (get item source) (get slot token)
+          (if (structural-slot slot (signature/named-array type)) (variant _ Ok ())
+            (raise (signature/problem (get item source) (get slot token)
               (if (signature/named-array type) "a structural array requires immutable numeric elements"
-                "a structural record requires immutable fields holding numbers or immutable packed arrays"))))))))
+                "a structural record requires immutable fields holding numbers, abstract GC references or immutable packed arrays")))))))
         ())
       (match bases
         ((Link base rest)

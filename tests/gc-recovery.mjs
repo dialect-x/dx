@@ -2430,6 +2430,7 @@ export function checkNumericRecords(compile, {recover, recoverAll}) {
   checkArrayGroups(compile, recover, recoverAll)
   checkPackedRecords(compile, recover, recoverAll)
   checkPackedFields(compile, recover, recoverAll)
+  checkAbstractFields(compile, recover, recoverAll)
   checkCompactMarkers(compile, recover, recoverAll)
   checkPrivateCasts(compile, recover, recoverAll)
   checkPrivateChunks(compile, recover, recoverAll)
@@ -3428,12 +3429,14 @@ function checkPackedRecords(compile, recover, recoverAll) {
   }
   for (const types of [
     '(type $s (struct (field (mut i8))))',
-    '(type $s (struct (field anyref)))',
+    '(type $s (struct (field (mut anyref))))',
+    '(type $s (struct (field externref)))',
+    '(type $s (struct (field funcref)))',
     '(rec (type $s (struct (field i8))) (type (struct (field (mut i8)))))',
     '(rec (type $s (struct (field i8))) (type (array (mut i8))))',
     '(rec (type $s (struct (field i8))) (type (array eqref)))',
     '(rec (type $s (struct (field i8))) (type (func)))',
-    '(rec (type $base (sub (struct))) (type (struct (field anyref)))) (type $s (sub final $base (struct (field i8))))',
+    '(rec (type $base (sub (struct))) (type (struct (field externref)))) (type $s (sub final $base (struct (field i8))))',
   ]) {
     const raw = assemble(`(module ${types}
       (func (export "test") (param eqref) (result i32) local.get 0 ref.test (ref $s))
@@ -3461,6 +3464,40 @@ function checkPackedRecords(compile, recover, recoverAll) {
       (func (export "bad") (result i32) struct.new_default 0 ${op} 0 0))`)
     assert.equal(WebAssembly.validate(invalid), false)
     assert.equal(recover(invalid, 'bad'), 'invalid')
+  }
+}
+
+function checkAbstractFields(compile, recover, recoverAll) {
+  const original = assemble(`(module
+    (type $base (sub (struct (field anyref))))
+    (type $leaf (sub final $base (struct (field (ref eq)))))
+    (type $other (struct (field eqref)))
+    (func (export "wrap") (param externref) (result (ref eq))
+      local.get 0 any.convert_extern struct.new $base)
+    (func (export "leaf") (param i32) (result (ref eq))
+      local.get 0 ref.i31 struct.new $leaf)
+    (func (export "other") (result (ref eq)) ref.null eq struct.new $other)
+    (func (export "read") (param (ref eq)) (result externref)
+      local.get 0 ref.cast (ref $base) struct.get $base 0 extern.convert_any)
+    (func (export "is") (param eqref) (result i32) local.get 0 ref.test (ref $leaf)))`)
+  const load = bytes => new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  const rebuilt = compile(recoverAll(original))
+  const versions = [original, rebuilt, compile(recoverAll(rebuilt))].map(load)
+  const selected = load(compile(recover(original, 'read')))
+  for (const make of versions) {
+    const leaf = make.leaf(42)
+    const other = make.other()
+    for (const use of [selected, ...versions]) {
+      for (const value of [null, {}, 'abc']) assert.equal(use.read(make.wrap(value)), value)
+      assert.equal(use.read(leaf), 42)
+      assert.throws(() => use.read(other), WebAssembly.RuntimeError)
+    }
+    for (const use of versions) {
+      assert.equal(use.is(null), 0)
+      assert.equal(use.is(make.wrap(42)), 0)
+      assert.equal(use.is(other), 0)
+      assert.equal(use.is(leaf), 1)
+    }
   }
 }
 
@@ -4091,8 +4128,9 @@ function checkPrivateNumericArrays(compile, recover, recoverAll) {
 }
 
 function checkStructuralGroups(compile, recover, recoverAll) {
-  const types = (parent = '$left', width = 'i16') => `(rec
-      (type $left (sub (struct (field i8)))) (type $right (sub (struct (field i8)))))
+  const types = (parent = '$left', width = 'i16', sibling = 'anyref') => `(rec
+      (type $left (sub (struct (field i8)))) (type $right (sub (struct (field i8))))
+      (type (struct (field ${sibling}))))
     (rec (type $child (sub final ${parent} (struct (field i8)))) (type (struct (field ${width}))))`
   const original = assemble(`(module ${types()}
     (func (export "make") (param i32) (result (ref $child)) local.get 0 struct.new $child)
@@ -4105,9 +4143,9 @@ function checkStructuralGroups(compile, recover, recoverAll) {
   const client = group => assemble(`(module ${group}
     (import "api" "make" (func (param i32) (result (ref $child)))))`)
   const expected = client(types())
-  const changed = [client(types('$right')), client(types('$left', 'i8'))]
+  const changed = [client(types('$right')), client(types('$left', 'i8')), client(types('$left', 'i16', 'eqref'))]
   const selected = recover(original, 'read')
-  assert.equal(selected.match(/:wasm\/structural/g)?.length, 4)
+  assert.equal(selected.match(/:wasm\/structural/g)?.length, 5)
   const read = load(compile(selected)).read
   const rebuilt = compile(recoverAll(original))
   const copies = [load(original), load(rebuilt), load(compile(recoverAll(rebuilt)))]

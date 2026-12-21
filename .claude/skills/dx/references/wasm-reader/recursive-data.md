@@ -106,6 +106,8 @@ A function import, indirect table call or native result list can use a [structur
 Every member of its recursion group and each parent group must meet the [structural storage rules](../types/subtyping.md).
 The reader marks the complete layout `:wasm/structural` and preserves field packing, parent links and member positions.
 Equivalent groups can share declarations, but equal-looking siblings remain distinct.
+A record field can hold an [abstract GC reference](../types/subtyping.md) with either nullability.
+For example, the reader recovers `(field anyref)` as an immutable field of type `(Nullable any/T)`.
 A record field may reference a standalone final immutable array of packed bytes or 16-bit units.
 Recovery keeps the field's nullability and exactness and uses the corresponding immutable array alias.
 A mutable field, any other reference field or a callback sibling other than an unused [compact marker](../types/recursion.md#compact-identity-markers) prevents this conversion for the whole group.

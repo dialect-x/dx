@@ -6,8 +6,7 @@ A [continuation](../../.claude/skills/dx/references/wasm-reader/recursive-callba
 The reader counts each unreferenced continuation against the signature expansion limit and checks each shared layout once.
 The [execution tests](../../tests/continuation-recovery.mjs) recover a four-member group twice and exercise both transfers.
 
-The [record checker](../../compiler/record.dx) accepts `:wasm/structural` on concrete records and declared arrays with immutable numeric storage.
-Record fields may also hold immutable references to `immutable-byte-array/T` or `immutable-u16-array/T`.
+The [record checker](../../compiler/record.dx) accepts `:wasm/structural` on concrete records and declared arrays that meet the [immutable storage rules](record-types.md).
 [Cast tests](../../tests/reference-cast.test.dx) exercise direct layout checks, nulls, subtyping and distinct source names.
 
 The [Wasm reader](../../.claude/skills/dx/references/wasm-reader/groups.md#functions-with-records-and-arrays) preserves functions grouped with records and arrays in any order.

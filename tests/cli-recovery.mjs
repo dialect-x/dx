@@ -883,8 +883,8 @@ for (const [body, position] of [
     }
   }
 }
-// A writable or reference field still requires a nominal child.
-for (const heap of ['(struct (field (mut i32)))', '(struct (field anyref))', '(array (mut i32))']) {
+// A writable field or an external reference still requires a nominal child.
+for (const heap of ['(struct (field (mut i32)))', '(struct (field externref))', '(array (mut i32))']) {
   const input = `(module (type $base (sub ${heap})) (type $leaf (sub final $base ${heap}))
     (func (export "parent") (param (ref null $base)) (result (ref $leaf))
       local.get 0 br_on_cast 0 anyref (ref $leaf) unreachable)
@@ -932,6 +932,10 @@ for (const heap of ['(struct (field (mut i32)))', '(struct (field anyref))', '(a
     (func (export "widen") (param eqref) (result anyref) local.get 0)
     (func (export "box") (param anyref) (result anyref)
       local.get 0 struct.new $box struct.get $box 0)
+    (func (export "wrap") (param anyref) (result (ref eq))
+      local.get 0 br_on_cast 0 anyref (ref eq) struct.new $box)
+    (func (export "unwrap") (param (ref eq)) (result anyref)
+      local.get 0 br_on_cast_fail 0 (ref eq) (ref $box) struct.get $box 0)
     (func (export "values") (result (ref $xs))
       i32.const 0 i32.const 2 array.new_elem $xs $values)
     (func (export "read") (param (ref $xs) i32) (result anyref)
@@ -955,6 +959,10 @@ for (const heap of ['(struct (field (mut i32)))', '(struct (field anyref))', '(a
       for (const x of [null, 42, xs, {}, 'abc', true]) {
         assert.equal(use.id(x), x)
         assert.equal(use.box(x), x)
+        const wrapped = make.wrap(x)
+        assert.equal(use.isEq(wrapped), 1)
+        if (x === xs || x === 42) assert.equal(wrapped, x)
+        assert.equal(use.unwrap(wrapped), x)
         assert.equal(use.save(x), x)
         assert.equal(use.isNull(x), Number(x === null))
         assert.equal(use.isEq(x), Number(x === xs || x === 42))

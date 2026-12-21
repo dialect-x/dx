@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Support immutable abstract WasmGC data references in structural records.
-Check both nullabilities, declared parents and field access across recovered and independently compiled modules.
+Check immutable structural arrays of abstract WasmGC data references.
+Exercise element reads, declared parents and external module exchange while keeping mutable storage and unrelated heap types distinct.
 
 ## Bootstrap details
 
-The [literal scanner](docs/spec/selector.md) filters sixteen possible starts and counts line endings in the same pass.
-The [dX scan tests](tools/search.test.dx) compare byte ranges and line numbers at vector and page boundaries.
+[Structural records](docs/spec/record-types.md) admit immutable fields holding abstract WasmGC data references.
+The [Wasm reader](.claude/skills/dx/references/wasm-reader/recursive-data.md) keeps the declared heap and nullability when it recovers the group.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

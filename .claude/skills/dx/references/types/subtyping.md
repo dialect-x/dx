@@ -22,6 +22,9 @@ A group of records can also carry a [compact identity marker](recursion.md#compa
 The entire group and the position of the record within it determine the runtime type.
 Every field must be immutable.
 Numeric fields accept `i32/T`, `i64/T`, `f32/T`, `f64/T` or `v128/T` and retain any packed width.
+A record field can hold an [abstract GC reference](../../../../../docs/spec/record-types.md), as in `(struct Box [(value (Nullable any/T))] :wasm/structural)`.
+Reading `value` yields `(Nullable any/T)` even if the box contains a byte array.
+Use `:is` to bind a concrete array type before indexing it.
 A record field can also hold `immutable-byte-array/T` or `immutable-u16-array/T`, including nullable and exact references.
 The reference and the packed elements must both be read-only.
 This excludes `text/T` because its Wasm storage is a mutable array of 16-bit units.

@@ -5962,14 +5962,16 @@ export function checkFunctionInterface(compile, work) {
         assert.equal(invoke(), undefined)
       }
     }
-    const nullable = assemble(`(module
-      (type $struct (struct))
-      (func (export "run") (result i32 (ref null $struct)) i32.const 42 ref.null $struct))`)
-    for (const bytes of [nullable, compile(recover(nullable, 'run'))]) {
-      assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), [42, null])
+    for (const field of ['', '(field anyref)']) {
+      const nullable = assemble(`(module
+        (type $struct (struct ${field}))
+        (func (export "run") (result i32 (ref null $struct)) i32.const 42 ref.null $struct))`)
+      for (const bytes of [nullable, compile(recover(nullable, 'run'))]) {
+        assert.deepEqual(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.run(), [42, null])
+      }
     }
     const unsupported = assemble(`(module
-      (type $struct (struct (field anyref)))
+      (type $struct (struct (field externref)))
       (func (export "run") (result i32 (ref null $struct)) unreachable))`)
     execFileSync('wasm-tools', ['validate'], {input: unsupported})
     assert.equal(recover(unsupported, 'run'), 'signature')

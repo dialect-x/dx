@@ -31,6 +31,28 @@
         (_ false))
       (ref/is-null (ref/cast (Nullable Bytes) (ref/null eq/T))))))
 
+(struct/private PacketValue [(value (Nullable any/T))] :wasm/structural)
+(struct/private Payload [(data (Nullable any/T))] :wasm/structural)
+(struct/private RequiredValue [(data any/T)] :wasm/structural)
+(struct/private EqualityValue [(data (Nullable eq/T))] :wasm/structural)
+
+(test "structural fields preserve the abstract heap and nullability across a cast"
+  (let/* [
+    (bytes (byte-array/literal 41))
+    (empty (eq/of-ref (new PacketValue (ref/null any/T))))
+    (value (eq/of-ref (new PacketValue (ref/nullable (any/of-ref bytes)))))]
+    (and
+      (! (ref/test RequiredValue value))
+      (! (ref/test EqualityValue value))
+      (ref/is-null (get (ref/cast Payload empty) data))
+      (match value
+        ((:is Payload row)
+          (let view (ref/cast byte-array/T (get row data))
+            (do
+              (byte-array/set view 0 42)
+              (and (ref/same view bytes) (= (byte-array/get bytes 0) 42)))))
+        (_ false)))))
+
 (struct/private Packet [(data immutable-byte-array/T) (units (Nullable immutable-u16-array/T))] :wasm/structural)
 (struct/private HeaderBytes [(body immutable-byte-array/T) (words (Nullable immutable-u16-array/T))] :wasm/structural)
 
