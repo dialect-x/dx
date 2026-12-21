@@ -3080,7 +3080,7 @@
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
       ((:or (If _ _ _) (Match _ _) (Primitive "select" _)) :when (and follow (no-early-exit expr))
-        (demand/returned-inputs expr (lambda [token] (returned-argument (get view checked) token args))))
+        (demand/returned-inputs expr slot mixed (lambda [token] (returned-argument (get view checked) token args))))
       (_ (variant _ Decided false)))))
 
 ; A read outside a copy or a call to another ignored slot prevents the proof.

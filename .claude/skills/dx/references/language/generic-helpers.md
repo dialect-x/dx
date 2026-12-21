@@ -200,6 +200,7 @@ With `choose` typed as `(-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])`, th
 Passing `(do (read) (lambda [] 0))` as the fallback still needs permission for `read` because setup runs before the call.
 The same callback passed as the first argument contributes its effects even if the helper ignores it.
 When a returned helper also depends on a captured callback, the checker can still defer a fallback that its lambda never reads.
+If its producer chooses a lambda with `if`, `select` or `match`, every possible lambda must leave that same parameter unread.
 Passing the fallback to a captured callback keeps the fallback’s effects in the check.
 
 A generic identity such as `(fn (pass A) [(value A)] A value)` preserves this result.

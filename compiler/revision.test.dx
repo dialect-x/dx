@@ -2394,10 +2394,13 @@
       "(type/alias Job (-> i32/T)) "
       "(fn make [(owner (-> Job i32/T))] (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [] "
       "  (lambda [x y] (owner x)))"))
-    (run (lambda [(factory text/T)]
-      (proof-change (text/replace gate "FACTORY" factory) "" before
-        (text/replace before "owner x" "owner y") "root -> read -> env.read")))]
-    (and (run "(provider/make ignore)") (run "(let make provider/make (erase (make ignore)))"))))
+    (choice (text/replace before "(lambda [x y] (owner x))"
+      "(if true (lambda [x y] (x)) (lambda [x y] (owner x)))"))
+    (run (lambda [(factory text/T) (body text/T)]
+      (proof-change (text/replace gate "FACTORY" factory) "" body
+        (text/replace body "owner x" "owner y") "root -> read -> env.read")))]
+    (array/all (array/literal text/T before choice) (lambda [body]
+      (and (run "(provider/make ignore)" body) (run "(let make provider/make (erase (make ignore)))" body))))))
 
 (test "an inline callback outside a checked row is rechecked when an imported relay changes"
   (let/* [

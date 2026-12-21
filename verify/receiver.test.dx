@@ -248,9 +248,10 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 832)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 324)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 640)
+      (= (array/length cases) 1024)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 396)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 832)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(seed) (seed)")))) 192)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose true")))) 96)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose false")))) 96)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(maker build)")))) 64)
@@ -270,8 +271,9 @@
           (selected (if right y x))
           (setup (text/contains source "(use h)"))
           (bonus (if (text/contains source "(choose false") 10 0))
-          (captured (or (text/contains source "(let h (keep read)") (text/contains source "(maker read)")))
-          (calls (+ (if setup 1 0) (if captured (if twice 2 1) 0)))
+          (captured (or (text/contains source "(let h (keep read") (text/contains source "(maker read)")))
+          (seeds (if (or twice (text/contains source "(keep read false)")) 2 1))
+          (calls (+ (if setup 1 0) (if captured seeds 0)))
           (first (if selected 1 0))
           (second (if (and twice (if right x y)) 1 0))]
           (and

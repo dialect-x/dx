@@ -128,9 +128,11 @@ When both scopes use slot zero, `dx type` marks a local binder inside the return
 On an arrow with both kinds of dependencies it displays `(call 0)` for the producer’s first parameter and `(row 0)` for the helper’s first input.
 Write the producer’s parameter name in source.
 An input outside the local rows can still reach a captured callback through an argument or shared mutable state.
-For a named producer returning a lambda directly, defer an ordinary inline callback outside the local rows if the lambda never reads that parameter.
-The lambda can follow setup in `let` or `do` if no earlier return can bypass it.
-Check each target of an immutable alias or choice and count reads inside nested closures.
+A named producer can return a lambda directly or choose between lambdas with `if`, `select` or `match`.
+Defer an ordinary inline callback outside the local rows only if every returned lambda leaves that parameter unread.
+Count reads inside nested closures and follow immutable aliases by binder identity.
+The lambdas can follow setup in `let` or `do` if no earlier return can bypass them.
+The producer still accounts for the effects of conditions, guards and setup.
 Resolve a producer called through a chain of immutable bindings to the named function.
 When a wrapper returns a parameter, follow the argument supplied for that parameter.
 Trace the final value back through `let` bindings and the last expression of a `do`.

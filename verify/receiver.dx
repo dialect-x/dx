@@ -340,6 +340,18 @@
       (11 "(let result (select first last flag) result)")
       (_ "(match flag (true :when (> (local) 0) first) (_ last))")) ")\n"))
 
+; Invokes the captured callback twice on the second path so a host trace distinguishes the lambdas.
+(fn/private helper-body [(route i32/T) (right bool/T)] text/T
+  (let/* [
+    (pick (if right "(y)" "(x)"))
+    (once (text/format "(lambda [x y] (do (seed) " pick "))"))
+    (twice (text/format "(lambda [x y] (do (seed) (seed) " pick "))"))]
+    (match route
+      (13 (text/format "(if flag " once " " twice ")"))
+      (14 (text/format "(select " once " " twice " flag)"))
+      (15 (text/format "(match flag (true :when (> (local) 0) " once ") (_ " twice "))"))
+      (_ once))))
+
 ; The captured callback runs before the selected input on each invocation.
 ; Only the input callback supplies the result of the generic helper.
 (fn/private combined-helper [(index i32/T)] Case
@@ -353,14 +365,16 @@
     (y (bit i 4))
     (route (i32// i 32))
     (again (= route 1))
+    (choose (>= route 13))
     (slot (if right "(row 1)" "(row 0)"))
     (binder (if named "(row E)" ""))
     (row (text/format "(call seed) " (if named binder slot)))
     (prefix (text/format
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n"
-      "(fn/private (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))] "
-      (policy-type "A" right binder row) " :effects [] (lambda [x y] (do (seed) " (if right "(y)" "(x)") ")))\n"
+      "(fn/private (keep A) [(seed (-> A" (if named " :effects [(row E)]" "") "))"
+      (if choose " (flag bool/T)" "") "] " (policy-type "A" right binder row)
+      " :effects [] " (helper-body route right) ")\n"
       (match route
         ((:or 2 6) "(fn/private (erase A) [(h (-> (-> A) (-> A) A))] (-> (-> A) (-> A) A) h)\n")
         (4 "(fn/private (carry A) [(value A)] A value)\n")
@@ -377,7 +391,7 @@
       (text/format prefix "(fn root [] i32/T" limit " (let h "
         (if (= route 5)
           (text/format "(let/* [(build keep) (maker build)] (maker " (argument seed) "))")
-          (text/format "(keep " (argument seed) ")"))
+          (text/format "(keep " (argument seed) (if choose (if x " true" " false") "") ")"))
         " (let g " (match route
           ((:or 2 6) "(erase h)")
           (4 "(carry h)")
@@ -390,9 +404,10 @@
     (count (if again 2 1))
     (hits (if again (reads x y) (if (if right y x) 1 0)))
     (setup (= route 9))
-    (bonus (if (and (>= route 10) (! x)) 10 0))
-    (calls (+ (if setup 1 0) (+ hits (if seed count 0))))
-    (type (text/format "(-> (-> A :effects [(row 0)]) "
+    (bonus (if (and (>= route 10) (! choose) (! x)) 10 0))
+    (seeds (if (and choose (! x)) 2 count))
+    (calls (+ (if setup 1 0) (+ hits (if seed seeds 0))))
+    (type (text/format "(-> (-> A :effects [(row 0)]) " (if choose "bool/T " "")
       (policy-type "A" right slot (text/format "(call 0) " slot)) " :effects [])"))]
     ; A direct read by either callback has a shorter path than the same read during setup.
     (predict (if (and setup (! seed) (= hits 0)) (variant _ Direct) (variant _ Returned))
@@ -401,7 +416,7 @@
       (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 832 combined-helper))
+(fn combined-helpers [] (array/T Case) (array/init 1024 combined-helper))
 
 ; A factory can require a non-null result even when its body builds a nullable reference.
 (struct/private Factory [(body text/T) (nullable bool/T) (uses-option bool/T)])

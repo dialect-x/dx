@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check which callbacks a function can ignore when it returns a choice of lambdas.
-Keep the effects of conditions, guards, captured callbacks and any fallback that a branch reads.
+Infer the type of a returned local when it is the final expression of a `do` block.
+Keep the earlier expressions in order and respect shadowing and written type annotations.
 
 ## Bootstrap details
 
-The [edit model](verify/editor-boundary.md#sequential-editor-changes) checks 770,732 pairs and triples of UTF-16 changes.
-It rebuilds the document after each step and compares the resulting text or the index of the first invalid change.
+A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can depend on both a captured callback and its own input.
+When its producer chooses between lambdas, the effect checker can defer a fallback that every lambda leaves unread.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

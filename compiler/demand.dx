@@ -577,22 +577,25 @@
           (every-target facts seen accept (list/prepend (array/get values (- (array/length values) 1)) rest)))
         (_ false)))))
 
-; Finds all parameters a wrapper can return and resumes the proof on their actual arguments.
-; Only immutable copies, sequences and choices can preserve a parameter here.
-(fn returned-inputs [(body body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
+; Checks each returned lambda for an unread input when the result mixes captured and positional effects.
+; Continues the proof at the caller for each returned parameter.
+(fn returned-inputs [(body body/Expr) (slot i32/T) (mixed bool/T)
+  (resolve (-> reader/Form (option/T body/Argument)))] InputCheck
   (let/* [
+    (bindings (input-facts (helper-facts body)))
     (values ((vector/create body/Expr)))
     (accept (lambda [(expr body/Expr)]
       (variant InputCheck Decided
         (match (get expr op)
+          ((Lambda params _) :when mixed (unread-parameter bindings params slot))
           ((Local token)
             (match (resolve token)
               ((Some arg) (do (vector/push values (get arg value)) true))
               (_ false)))
           (_ false)))))]
-    (if (and (every-target (input-facts (helper-facts body)) (new T (map/create) false false)
-      accept (list/prepend body (list/empty))) (> (vector/length values) 0))
-      (variant _ Alternatives (array/of-vector values))
+    (if (every-target bindings (new T (map/create) false false) accept (list/prepend body (list/empty)))
+      (if (= (vector/length values) 0) (variant _ Decided true)
+        (variant _ Alternatives (array/of-vector values)))
       (variant _ Decided false))))
 
 ; Only defer scalar helpers when every alternative uses a parameter to select a callback.

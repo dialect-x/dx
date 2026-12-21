@@ -10855,7 +10855,7 @@
     "(fn root [(h Job)] Job (pick true h))")
     (match (check code "")
       ((Ok (:array {body (Some expr)} {body (Some {op (Call _ (:array _ arg))})}))
-        (match (demand/returned-inputs expr (lambda [_] (variant _ Some arg)))
+        (match (demand/returned-inputs expr 0 false (lambda [_] (variant _ Some arg)))
           ((Alternatives (:array value)) (ref/same value (get arg value)))
           (_ false)))
       (_ false))))
@@ -10927,6 +10927,34 @@
       (denied "(apply (make read) local CB)" "root -> read -> env.read")
       (denied "(let saved CB (do (h local saved) (saved)))" "root -> read -> env.read")
       (denied "(let g (if flag h (pass invoke)) (g local CB))" "root -> read -> env.read"))))
+
+(test "every returned lambda must leave the same mixed row input unread"
+  (let/* [
+    (code (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Job (-> i32/T)) (fn local [] i32/T 3) (fn ignore [(cb Job)] i32/T 8) "
+      "(fn make [(owner (-> Job i32/T)) (flag bool/T)] "
+      "  (-> Job Job i32/T :effects [(call owner) (row 0)]) :effects [tick] BODY) "
+      "(fn root [(flag bool/T)] i32/T :effects [GRANT] "
+      "  (let h (make ignore flag) (h local (lambda [] (read)))))"))
+    (run (lambda [(choice text/T) (arg text/T) (grant text/T)]
+      (let body (text/replace (text/replace choice "LEFT" "(lambda [x y] (owner x))") "RIGHT"
+        (text/format "(lambda [x y] (let run (lambda [] (owner " arg ")) (run)))"))
+        (check (text/replace (text/replace code "BODY" body) "GRANT" grant) ""))))
+    (denied (lambda [(choice text/T) (arg text/T) (grant text/T) (reason text/T)]
+      (match (run choice arg grant)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))
+    (guard "(match flag (true :when (> (tick) 0) LEFT) (_ RIGHT))")
+    (read "root -> read -> env.read")]
+    (and
+      (array/all (array/literal text/T guard
+        "(let saved RIGHT (if flag LEFT saved))"
+        "(select RIGHT LEFT flag)")
+        (lambda [choice]
+          (and (result/is-ok (run choice "x" "tick")) (denied choice "y" "tick" read))))
+      (denied guard "x" "" "root -> make -> tick -> env.tick")
+      (denied "(if (do (if flag (return RIGHT) ()) flag) LEFT LEFT)" "y" "tick" read))))
 
 (test "setup before a mixed row lambda runs even when the fallback is unread"
   (let/* [
