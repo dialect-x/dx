@@ -820,6 +820,69 @@
               (array/literal _ (duration/of-milliseconds 1) (duration/of-milliseconds -1000))))))
       (_ false))))
 
+(test "duration bounds compare exact ticks and describe both inclusive endpoints"
+  (let/* [
+    (low (duration/of-milliseconds -1))
+    (high (duration/of-milliseconds 2))
+    (bounds (argument/duration-bounds :min low :max high))
+    (specs (array/literal _ (argument/duration-or "wait" high "w" :bounds bounds)))]
+    (and
+      (text/contains (argument/help "demo" "" specs)
+        "(units: ns, us, ms, s) (between -1 ms and 2 ms inclusive) (default: 2 ms)")
+      (match (argument/parse "demo" "" specs (array/literal _))
+        ((Ok (Run args))
+          (and (! (argument/has args "wait"))
+            (equal/same (argument/expect-duration args "wait") high)))
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "--wait=2000us" "-w-0.001s"))
+        ((Ok (Run args))
+          (equal/same (argument/duration-values args "wait") (array/literal _ high low)))
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "-w2000001ns" "-w1ms"))
+        ((Err (:as (DurationOutOfRange "--wait" "2000001ns" _) error))
+          (text/= (argument/diagnostic "demo" error)
+            "demo: invalid --wait '2000001ns', expected between -1 ms and 2 ms inclusive\nTry 'demo --help' for usage."))
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "--wait=-1000001ns"))
+        ((Err (DurationOutOfRange "--wait" "-1000001ns" _)) true)
+        (_ false)))))
+
+(test "duration bounds reject invalid declarations before help and explicit values"
+  (let/* [
+    (low (duration/of-milliseconds 1))
+    (high (duration/of-milliseconds 2))
+    (bad (lambda [(spec argument/Spec)]
+      (match (argument/parse "demo" "" (array/literal _ spec) (array/literal _ "--help" "--wait=1ms"))
+        ((Err (BadSpec "wait")) true)
+        (_ false))))]
+    (and
+      (bad (argument/required-duration "wait" :bounds (argument/duration-bounds :min high :max low)))
+      (bad (argument/duration-or "wait" low :bounds (argument/duration-bounds :min high)))
+      (bad (argument/optional-duration-or "wait" high :bounds (argument/duration-bounds :max low))))))
+
+(test "duration bounds include both signed limits and distinguish invalid syntax from a range error"
+  (let/* [
+    (low (duration/of-nanoseconds (i64/literal "-9223372036854775808")))
+    (high (duration/of-nanoseconds (i64/literal "9223372036854775807")))
+    (specs (array/literal _
+      (argument/required-duration "first" :bounds (argument/duration-bounds :max low))
+      (argument/rest-durations "more" :bounds (argument/duration-bounds :min high))))]
+    (and
+      (match (argument/parse "demo" "" specs (array/literal _ "--" "-9223372036.854775808s" "9223372036854775807ns"))
+        ((Ok (Run args))
+          (and (equal/same (argument/expect-duration args "first") low)
+            (equal/same (argument/expect-duration args "more") high)))
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "--" "-9223372036854775809ns"))
+        ((Err (InvalidDuration "first" _)) true)
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "--" "-9223372036854775808ns" "9223372036.854775808s"))
+        ((Err (InvalidDuration "more" _)) true)
+        (_ false))
+      (match (argument/parse "demo" "" specs (array/literal _ "0ns"))
+        ((Err (DurationOutOfRange "first" _ "at most -9223372036.854775808 s")) true)
+        (_ false)))))
+
 (test "duration declarations reject empty labels and text choices"
   (let/* [
     (empty (argument/duration "x" :label ""))

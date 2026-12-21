@@ -77,6 +77,13 @@ A required list cannot follow an optional positional.
 Options may appear between values.
 Put negative numbers after `--`.
 
+Define `limits` with `(command/duration-bounds :min (duration/of-milliseconds 0))` to reject negative durations.
+Use `:max` for an upper limit or set both endpoints.
+Pass the same inclusive limits to any named or positional duration declaration.
+For example, `(command/duration-or "delay" (duration/of-milliseconds 50) :bounds limits)` defaults to 50 ms.
+Help shows the limits and any default in the units used by [duration display](../standard-library/time.md#durations-and-monotonic-time).
+See [duration validation](options.md) for the order of errors.
+
 The compiler checks handler argument types.
 The `argument` parser validates the entire command before running any handler.
 Help, completion and usage errors exit before decoding.

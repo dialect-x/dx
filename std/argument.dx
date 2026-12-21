@@ -16,11 +16,15 @@
 ; Conversion is independent of that position, so named and positional integers share a single rule.
 (enum/private Kind (Flag) (VersionOption text/T) (Option text/T) (Required) (Optional) (Rest))
 
+; Constrains the accepted durations in a command declaration.
+(struct/opaque DurationBounds [(min i64/T) (max i64/T) (describe (-> text/T :effects []))])
+
 (enum/private Conversion
   (Text (option/T text/T))
   (Integer i32/T i32/T (option/T i32/T) (FnRef T text/T text/T i32/T i32/T bool/T :effects []))
   (Decimal (FnRef T text/T text/T bool/T :effects []) (option/T (Default f64/T)))
-  (Duration (FnRef T text/T text/T bool/T :effects []) (option/T (Default duration/T))))
+  (Duration (-> T Spec text/T (result/T unit/T Error) :effects [])
+    (option/T duration/T) bool/T (-> text/Builder unit/T :effects [])))
 
 ; Declares one input to a command.
 ; Describes its syntax, validation rules and help text.
@@ -66,6 +70,7 @@
   (UnexpectedArgument text/T)
   (InvalidDecimal text/T text/T)
   (InvalidDuration text/T text/T)
+  (DurationOutOfRange text/T text/T text/T)
   (InvalidInteger text/T text/T i32/T i32/T)
   (InvalidChoice text/T text/T (array/T text/T)))
 
@@ -213,35 +218,84 @@
 (fn expect-decimal [(args T) (name text/T)] f64/T
   (match (decimal-value args name) ((Some item) item) ((None) (trap))))
 
-(fn/private record-duration [(output T) (name text/T) (arg text/T)] bool/T
+; Declares inclusive limits on durations.
+; Reversed limits and defaults outside them invalidate the declaration.
+(fn duration-bounds [(min (option/T duration/T) :optional) (max (option/T duration/T) :optional)] DurationBounds
+  (new DurationBounds
+    (match min ((Some value) (duration/nanoseconds value)) (_ (i64/literal "-9223372036854775808")))
+    (match max ((Some value) (duration/nanoseconds value)) (_ (i64/literal "9223372036854775807")))
+    (lambda []
+      (match min
+        ((Some low) (match max
+          ((Some high) (text/format "between " low " and " high " inclusive"))
+          ((None) (text/format "at least " low))))
+        ((None) (match max
+          ((Some high) (text/format "at most " high))
+          ((None) "")))))))
+
+; Compare signed ticks directly to avoid overflow at the endpoints.
+(fn/private within [(bounds DurationBounds) (n duration/T)] bool/T
+  (let ticks (duration/nanoseconds n)
+    (and (i64/<= (get bounds min) ticks) (i64/<= ticks (get bounds max)))))
+
+(fn/private record-duration [(output T) (spec Spec) (arg text/T) (bounds (option/T DurationBounds))]
+  (result/T unit/T Error)
   (match (duration/parse arg)
-    ((Some n) (do (set output durations (record-typed (get output durations) name n)) true))
-    ((None) false)))
+    ((None) (raise (variant _ InvalidDuration (label spec) arg)))
+    ((Some n)
+      (match bounds
+        ((Some b) :when (! (within b n))
+          (raise (variant _ DurationOutOfRange (label spec) arg (apply (get b describe)))))
+        (_ (variant _ Ok (set output durations (record-typed (get output durations) (get spec name) n))))))))
 
-(fn/private duration-rule [] Conversion
-  (variant Conversion Duration (ref/func record-duration) (variant _ None)))
+(fn/private describe-duration [(out text/Builder) (bounds (option/T DurationBounds))
+  (fallback (option/T (Default duration/T)))] unit/T
+  (let description (match bounds ((Some b) (apply (get b describe))) (_ ""))
+    (do (text/append out " (units: ns, us, ms, s)")
+      (if (text/= description "") () (text/append out (text/format " (" description ")")))
+      (match fallback
+        ((Some item) (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
+        ((None) ())))))
 
-(fn/private default-duration-rule [(fallback duration/T)] Conversion
-  (let item (new Default fallback (lambda [value] (text/of value)))
-    (variant Conversion Duration (ref/func record-duration) (variant _ Some item))))
+; Capture the same bounds for scanning and help without retaining either implementation in unrelated commands.
+(fn/private duration-rule [(bounds (option/T DurationBounds))
+  (fallback (option/T (Default duration/T)) :optional)] Conversion
+  (let/* [
+    (value (match fallback
+      ((Some item) (variant (option/T duration/T) Some (get item value)))
+      ((None) (variant _ None))))
+    (valid (match bounds
+      ((Some b) (match value
+        ((Some n) (within b n))
+        ((None) (i64/<= (get b min) (get b max)))))
+      ((None) true)))]
+    (variant _ Duration
+      (lambda [output spec arg] (record-duration output spec arg bounds))
+      value valid (lambda [out] (describe-duration out bounds fallback)))))
+
+(fn/private default-duration-rule [(bounds (option/T DurationBounds)) (fallback duration/T)] Conversion
+  (duration-rule bounds (new Default fallback (lambda [value] (text/of value)))))
 
 ; Declares a named time interval.
 ; Validates a duration with a unit suffix and optionally requires the option.
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Option label) conversion (duration-rule) :required :name :short :help}))
+  (help text/T :default "") (required bool/T :default false)
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Option label) conversion (duration-rule bounds) :required :name :short :help}))
 
 ; Provides a default timeout or interval.
 ; Uses the fallback duration when the named option is absent.
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "")] Spec
-  (new Spec {kind (variant Kind Option label) conversion (default-duration-rule fallback) :name :short :help}))
+  (help text/T :default "")
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Option label) conversion (default-duration-rule bounds fallback) :name :short :help}))
 
 ; Accepts multiple intervals under one option name.
 ; Validates each occurrence and optionally requires at least one.
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "") (required bool/T :default false)] Spec
-  (with (duration name short label help required) {repeatable true}))
+  (help text/T :default "") (required bool/T :default false)
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (with (apply duration name short label help required bounds) {repeatable true}))
 
 ; Reads a sequence of explicit time intervals.
 ; @returns parsed durations in input order excluding defaults.
@@ -254,7 +308,7 @@
   (match (last-typed (get args durations) name)
     ((Some item) (variant _ Some item))
     ((None) (match (map/get (get args fallbacks) name)
-      ((Some (Duration _ (Some item))) (variant _ Some (get item value)))
+      ((Some (Duration _ fallback _ _)) fallback)
       (_ (variant _ None))))))
 
 ; Retrieves a guaranteed time interval.
@@ -270,23 +324,27 @@
 
 ; Requires a positional time interval.
 ; Validates the argument as a duration with a unit suffix.
-(fn required-duration [(name text/T) (help text/T :default "")] Spec
-  (new Spec {kind (variant Kind Required) conversion (duration-rule) :name :help}))
+(fn required-duration [(name text/T) (help text/T :default "")
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Required) conversion (duration-rule bounds) :name :help}))
 
 ; Allows a trailing interval to be omitted.
 ; Validates a supplied duration and leaves a missing position empty.
-(fn optional-duration [(name text/T) (help text/T :default "")] Spec
-  (new Spec {kind (variant Kind Optional) conversion (duration-rule) :name :help}))
+(fn optional-duration [(name text/T) (help text/T :default "")
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Optional) conversion (duration-rule bounds) :name :help}))
 
 ; Supplies a default positional interval.
 ; Uses the fallback duration when the argument is absent.
-(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] Spec
-  (new Spec {kind (variant Kind Optional) conversion (default-duration-rule fallback) :name :help}))
+(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Optional) conversion (default-duration-rule bounds fallback) :name :help}))
 
 ; Accepts a trailing sequence of intervals.
 ; Parses every remaining positional as a duration and optionally requires one or more.
-(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] Spec
-  (new Spec {kind (variant Kind Rest) conversion (duration-rule) :name :help :required}))
+(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)
+  (bounds (option/T DurationBounds) :optional)] Spec
+  (new Spec {kind (variant Kind Rest) conversion (duration-rule bounds) :name :help :required}))
 
 ; Requires a positional decimal number.
 ; Rejects a missing or malformed floating-point argument.
@@ -468,11 +526,7 @@
       (if (text/= (get spec help) "") ()
         (text/append out (text/format "\n      " (get spec help))))
       (match (get spec conversion)
-        ((Duration _ fallback)
-          (do (text/append out " (units: ns, us, ms, s)")
-            (match fallback
-              ((Some item) (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
-              ((None) ()))))
+        ((Duration _ _ _ write) (apply write out))
         ((Decimal _ (Some item))
           (text/append out (text/format " (default: " (apply (get item render) (get item value)) ")")))
         ((Text (Some fallback))
@@ -571,6 +625,8 @@
     ((UnexpectedArgument arg) (text/format "unexpected argument '" arg "'"))
     ((InvalidDuration key arg)
       (text/format "invalid " key " '" arg "', expected a duration in ns, us, ms or s"))
+    ((DurationOutOfRange key arg bounds)
+      (text/format "invalid " key " '" arg "', expected " bounds))
     ((InvalidDecimal key arg)
       (text/format "invalid " key " '" arg "', expected a finite decimal"))
     ((InvalidInteger key arg min max)
@@ -632,7 +688,7 @@
             (match fallback
               ((Some n) (or (get spec required) (< n min) (> n max)))
               ((None) false))))
-        ((Duration _ _) (> (array/length (get spec choices)) 0))
+        ((Duration _ _ valid _) (or (! valid) (> (array/length (get spec choices)) 0)))
         ((Decimal _ fallback)
           (or (> (array/length (get spec choices)) 0)
             (match fallback
@@ -663,9 +719,7 @@
     (entries (get (get p output) entries))]
     (do
       (match (get spec conversion)
-        ((Duration store _)
-          (if (apply store (get p output) name arg) ()
-            (raise (variant Error InvalidDuration (label spec) arg))))
+        ((Duration store _ _ _) (try/result (apply store (get p output) spec arg)))
         ((Decimal store _)
           (if (apply store (get p output) name arg) ()
             (raise (variant Error InvalidDecimal (label spec) arg))))
@@ -808,7 +862,7 @@
   (array/for-each specs
     (lambda [spec]
       (match (get spec conversion)
-        ((:or (Text (Some _)) (Integer _ _ (Some _) _) (Decimal _ (Some _)) (Duration _ (Some _)))
+        ((:or (Text (Some _)) (Integer _ _ (Some _) _) (Decimal _ (Some _)) (Duration _ (Some _) _ _))
           (map/put (get output fallbacks) (get spec name) (get spec conversion)))
         (_ ())))))
 

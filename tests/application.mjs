@@ -69,7 +69,9 @@ function checkClock(files, cwd) {
 // Inspect higher exit codes directly and verify the request bytes before returning each child status.
 function checkProcess(module, cwd) {
   const {WASI} = process.getBuiltinModule('node:wasi')
-  for (const [code, status, message] of [
+  for (const [code, status, message, limits = ['--max', '1ms'], expected = ['clock', 'run', 'clock']] of [
+    // An invalid limit stops before the first clock read even when another limit follows.
+    [0, 2, "time: invalid --max '-1ns', expected at least 0 ns\nTry 'time --help' for usage.\n", ['-m-1ns', '--max=1ms'], []],
     [17, 17, '2.5 ms\n'],
     [256 + 15, 143, '2.5 ms\n'],
     [-1, 2, 'requires --allow-run /example\n'],
@@ -79,7 +81,7 @@ function checkProcess(module, cwd) {
     const fd = openSync(path, 'wx')
     const stdout = openSync(path + '.out', 'wx')
     try {
-      const host = new WASI({version: 'preview1', args: ['time', '--max', '1ms', '/example', '🙂'],
+      const host = new WASI({version: 'preview1', args: ['time', ...limits, '/example', '🙂'],
         stdout, stderr: fd, returnOnExit: true})
       const events = []
       const guest = new WebAssembly.Instance(module, {
@@ -100,7 +102,7 @@ function checkProcess(module, cwd) {
         },
       })
       assert.equal(host.start(guest), status)
-      assert.deepEqual(events, ['clock', 'run', 'clock'])
+      assert.deepEqual(events, expected)
     } finally {
       closeSync(fd)
       closeSync(stdout)

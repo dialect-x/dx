@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let command declarations put inclusive limits on typed duration arguments and defaults.
-Keep help, error reporting and validation consistent and apply the rule before starting the timed command.
+Let a typed command distinguish an omitted group of options from explicit values equal to their defaults.
+Use this distinction in the section reader and keep its help, completion and diagnostics consistent.
 
 ## Bootstrap details
 
-A [callback relay](.claude/skills/dx-compiler/references/migration/forwarding.md) can share one analysis of parameter reads across its arguments.
-The checker resolves copies by binder identity and inspects nested captures only when needed.
+The [command parser](.claude/skills/dx/references/commands/options.md) checks inclusive duration bounds on each supplied value and its default.
+The [time command](app/time.dx) rejects a negative limit before reading the clock or launching a child.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

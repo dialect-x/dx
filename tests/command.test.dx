@@ -1,5 +1,6 @@
 (import std/argument)
 (import std/command)
+(import std/duration)
 (import std/equal)
 (import std/result)
 (import std/text)
@@ -70,6 +71,32 @@
         ((Err (UnknownOption key _)) (text/= key "--dx-complete"))
         (_ false))
       (= (array/get trace 0) 0))))
+
+(test "a bounded shared duration stops at the first invalid occurrence before decoding"
+  (let/* [
+    (trace (array/literal _ 0))
+    (bounds (command/duration-bounds :min (duration/of-milliseconds 0)))
+    (shared (watch trace 1 (command/durations "wait" "w" :bounds bounds)))
+    (commands (array/literal (command/Route (array/T duration/T) i32/T)
+      (command/subcommand "go" "" (command/optional-duration-or "step" (duration/of-milliseconds 1) :bounds bounds)
+        (lambda [xs n] (step trace 2 (+ (array/length xs) (i64/low-bits (duration/milliseconds n))))))))]
+    (and
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "-w-1ns" "go" "--wait=1s"))
+        ((Err (DurationOutOfRange "--wait" "-1ns" "at least 0 ns")) true)
+        (_ false))
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "-w2ms" "go" "--wait=-1ns" "--help"))
+        ((Err (InCommand "go" (DurationOutOfRange "--wait" "-1ns" _))) true)
+        (_ false))
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "go" "--" "-1ns"))
+        ((Err (InCommand "go" (DurationOutOfRange "step" "-1ns" _))) true)
+        (_ false))
+      (equal/same (command/complete shared (array/literal _ "--wait=-1ns" "--w")) (array/literal text/T))
+      (equal/same (command/complete shared (array/literal _ "--wait=0ns" "--w")) (array/literal _ "--wait"))
+      (= (array/get trace 0) 0)
+      (match (command/dispatch "demo" "" shared commands (array/literal _ "-w0ns" "go" "--wait=1ms"))
+        ((Ok (Run 3)) true)
+        (_ false))
+      (= (array/get trace 0) 12))))
 
 (test "empty typed groups still contribute their decoded values"
   (let empty (command/empty)

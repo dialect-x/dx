@@ -7,37 +7,33 @@
 (import std/text)
 
 (fn/private run [(limit (option/T duration/T)) (program text/T) (arguments (array/T text/T))] unit/T
-  (do
-    (match limit
-      ((Some max) :when (i64/< (duration/nanoseconds max) (i64/from-i32 0))
-        (do (cli/eprintln "time: --max must be nonnegative") (cli/exit 2)))
-      (_ ()))
-    (let/* [
-      (start (clock/now))
-      (outcome (process/run program arguments))
-      (elapsed (clock/since start))]
-      (match outcome
-        ((Ok status)
-          (do
-            (cli/eprintln elapsed)
-            (match status
-              ((Exited 0)
-                (match limit
-                  ((Some max) :when (i64/> (duration/nanoseconds elapsed) (duration/nanoseconds max))
-                    (do (cli/eprintln (text/format "time: exceeded " max)) (cli/exit 1)))
-                  (_ ())))
-              ((Exited code) (cli/exit code))
-              ((Signaled signal) (cli/exit (+ 128 signal))))))
-        ((Err (Denied))
-          (do (cli/eprintln (text/format "requires --allow-run " program)) (cli/exit 2)))
-        ((Err _) (do (cli/eprintln "cannot launch child") (cli/exit 2)))))))
+  (let/* [
+    (start (clock/now))
+    (outcome (process/run program arguments))
+    (elapsed (clock/since start))]
+    (match outcome
+      ((Ok status)
+        (do
+          (cli/eprintln elapsed)
+          (match status
+            ((Exited 0)
+              (match limit
+                ((Some max) :when (i64/> (duration/nanoseconds elapsed) (duration/nanoseconds max))
+                  (do (cli/eprintln (text/format "time: exceeded " max)) (cli/exit 1)))
+                (_ ())))
+            ((Exited code) (cli/exit code))
+            ((Signaled signal) (cli/exit (+ 128 signal))))))
+      ((Err (Denied))
+        (do (cli/eprintln (text/format "requires --allow-run " program)) (cli/exit 2)))
+      ((Err _) (do (cli/eprintln "cannot launch child") (cli/exit 2))))))
 
 ; Measures a granted command.
 ; Reports elapsed time on stderr and optionally fails a successful run that exceeds the limit.
 (fn main [] unit/T
   (cli/parse-as "time" "Run a granted executable and report elapsed time on stderr."
     (command/combine3
-      (command/duration "max" "m" :help "Fail after a successful run longer than this duration.")
+      (command/duration "max" "m" :bounds (command/duration-bounds :min (duration/of-milliseconds 0))
+        :help "Fail after a successful run longer than this duration.")
       (command/required "program" "Absolute executable path.")
       (command/rest "arguments" "Use -- before the program to pass options.")
       run)))

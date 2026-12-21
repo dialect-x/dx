@@ -50,6 +50,10 @@ The [text tests](../../tests/text.test.dx) cover mixed spaces and tabs, non-ASCI
 `text/Display` and `duration/parse` round-trip signed nanoseconds exactly using `ns`, `us`, `ms` and `s`.
 The [timing command](../../app/time.dx) measures a child process and checks an optional `--max` threshold after it exits.
 [Named and positional durations](../../.claude/skills/dx/references/commands/cli.md) support required, optional, defaulted and repeated values without importing a clock.
+Optional [duration bounds](../../.claude/skills/dx/references/commands/options.md) compare signed nanoseconds inclusively.
+Registration rejects reversed endpoints and out-of-range defaults.
+The first invalid occurrence stops parsing even if a later option would replace it.
+The timing command uses a lower bound of zero before reading the clock or starting the child.
 Scripts and native builds use an explicit [clock grant](../../.claude/skills/dx/references/commands/grants.md#monotonic-clock).
 
 [CLI argument conversion](../../bench/size.md#cli-argument-conversion) is independent of argument position.

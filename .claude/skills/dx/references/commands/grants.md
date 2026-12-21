@@ -68,7 +68,9 @@ The optional `--max` or `-m` checks elapsed time after the child finishes.
 It never interrupts the child.
 A successful run that exceeds the limit exits 1.
 Child failures keep their exit status.
-Negative or malformed limits exit 2 before launching the child.
+The parser checks every limit before reading the clock or launching the child.
+For example, `--max=-1ns --max=1s` exits 2 at the first limit.
+Among valid limits the last one wins.
 
 Portable builds carry the import without permissions.
 The [restricted runner](grants.md) accepts the scalar `now` operation from the [WASI monotonic clock interface](https://github.com/WebAssembly/wasi-clocks/blob/v0.2.0/wit/monotonic-clock.wit).

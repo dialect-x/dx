@@ -47,9 +47,16 @@ Duration options display `DURATION` by default.
 Help lists the units `ns`, `us`, `ms` and `s` for both options and positionals.
 Every occurrence must pass [duration/parse](../standard-library/time.md#durations-and-monotonic-time), including overridden values.
 The parser accepts signed durations such as `-1.25ms`.
-It returns `(InvalidDuration key raw)` for invalid input.
+Malformed input, excess precision and signed nanosecond overflow return `(InvalidDuration key raw)`.
 Defaults do not count as occurrences.
 Parsing requires no clock grant.
+
+Use `:bounds (argument/duration-bounds :min low :max high)` on any duration input.
+Each endpoint has type `duration/T` and comparisons include equality.
+Omit either endpoint to leave that side unrestricted.
+Reversed bounds or a fallback outside the range give `BadSpec` when the parser registers the declaration.
+An explicit value outside the range gives `(DurationOutOfRange key raw description)`, where `description` is the same limit text shown in help.
+Parsing stops at the first invalid occurrence, even when a later value would be valid.
 
 Decimal options display `DECIMAL` by default.
 The parser checks every occurrence with [`f64/of-text`](../numerics/scalars.md#floating-point-values), including values later overridden.

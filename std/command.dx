@@ -27,25 +27,38 @@
 (fn required [(name text/T) (help text/T :default "")] (Parser text/T)
   (field (argument/required name help) (lambda [opts] (argument/expect-value opts name))))
 
+; Declares inclusive duration limits for a named or positional argument.
+; Checks the fallback and every supplied value against the same limits.
+(fn duration-bounds [(min (option/T duration/T) :optional) (max (option/T duration/T) :optional)] argument/DurationBounds
+  (apply argument/duration-bounds min max))
+
 ; Requires a duration at a fixed argument position.
 ; Parses the positional argument as a duration with a unit suffix.
-(fn required-duration [(name text/T) (help text/T :default "")] (Parser duration/T)
-  (field (argument/required-duration name help) (lambda [opts] (argument/expect-duration opts name))))
+(fn required-duration [(name text/T) (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
+  (field (apply argument/required-duration name help bounds)
+    (lambda [opts] (argument/expect-duration opts name))))
 
 ; Allows a duration at an optional argument position.
 ; Parses a duration with a unit suffix when present and returns None otherwise.
-(fn optional-duration [(name text/T) (help text/T :default "")] (Parser (option/T duration/T))
-  (field (argument/optional-duration name help) (lambda [opts] (argument/duration-value opts name))))
+(fn optional-duration [(name text/T) (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser (option/T duration/T))
+  (field (apply argument/optional-duration name help bounds)
+    (lambda [opts] (argument/duration-value opts name))))
 
 ; Gives an optional positional duration a default.
 ; Parses a duration with a unit suffix when present and returns the fallback otherwise.
-(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")] (Parser duration/T)
-  (field (argument/optional-duration-or name fallback help) (lambda [opts] (argument/expect-duration opts name))))
+(fn optional-duration-or [(name text/T) (fallback duration/T) (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
+  (field (apply argument/optional-duration-or name fallback help bounds)
+    (lambda [opts] (argument/expect-duration opts name))))
 
 ; Collects trailing duration arguments in order.
 ; Parses each argument as a duration with a unit suffix and optionally requires at least one.
-(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
-  (field (argument/rest-durations name help required) (lambda [opts] (argument/duration-values opts name))))
+(fn rest-durations [(name text/T) (help text/T :default "") (required bool/T :default false)
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser (array/T duration/T))
+  (field (apply argument/rest-durations name help required bounds)
+    (lambda [opts] (argument/duration-values opts name))))
 
 ; Requires a decimal at a fixed argument position.
 ; Parses the positional argument as an f64/T value.
@@ -144,28 +157,33 @@
 ; Accepts a duration through a named option.
 ; Parses a duration with a unit suffix when supplied and returns None otherwise.
 (fn duration [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "")] (Parser (option/T duration/T))
-  (field (argument/duration name short label help) (lambda [opts] (argument/duration-value opts name))))
+  (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser (option/T duration/T))
+  (field (apply argument/duration name short label help false bounds)
+    (lambda [opts] (argument/duration-value opts name))))
 
 ; Gives a named duration option a default.
 ; Parses a duration with a unit suffix when supplied and returns the fallback otherwise.
 (fn duration-or [(name text/T) (fallback duration/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "")] (Parser duration/T)
-  (field (argument/duration-or name fallback short label help)
+  (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
+  (field (apply argument/duration-or name fallback short label help bounds)
     (lambda [opts] (argument/expect-duration opts name))))
 
 ; Collects repeated uses of a named duration option.
 ; Parses each value as a duration with a unit suffix in argument order.
 (fn durations [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "") (required bool/T :default false)] (Parser (array/T duration/T))
-  (field (argument/durations name short label help required)
+  (help text/T :default "") (required bool/T :default false)
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser (array/T duration/T))
+  (field (apply argument/durations name short label help required bounds)
     (lambda [opts] (argument/duration-values opts name))))
 
 ; Requires a duration through a named option.
 ; Parses a duration with a unit suffix and rejects a missing option.
 (fn required-duration-option [(name text/T) (short text/T :default "") (label text/T :default "DURATION")
-  (help text/T :default "")] (Parser duration/T)
-  (field (argument/duration name short label help :required true)
+  (help text/T :default "")
+  (bounds (option/T argument/DurationBounds) :optional)] (Parser duration/T)
+  (field (apply argument/duration name short label help true bounds)
     (lambda [opts] (argument/expect-duration opts name))))
 
 ; Accepts a decimal through a named option.

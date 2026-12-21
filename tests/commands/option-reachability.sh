@@ -48,6 +48,7 @@ done
 # A typed parser in a plain module needs no process imports.
 cat > supplied.dx <<'DX'
 (import std/command)
+(import std/duration)
 
 ; Decodes a fixed argument list without a process or a host call.
 (fn answer [] i32/T :effects []
@@ -56,11 +57,22 @@ cat > supplied.dx <<'DX'
     (match (command/parse "sample" "" parser (array/literal _ "--count=41" "--add"))
       ((Ok (Run n)) n)
       (_ -1))))
+
+; Validates and decodes a default interval without a clock or process import.
+(fn delay [] i32/T :effects []
+  (let/* [
+    (limit (duration/of-milliseconds 42))
+    (parser (command/duration-or "delay" limit :bounds (command/duration-bounds :max limit)))]
+    (match (command/parse "sample" "" parser (array/literal _))
+      ((Ok (Run value)) (i64/low-bits (duration/milliseconds value)))
+      (_ -1))))
 DX
 "$dx" build --module supplied.dx -o supplied.wasm
 wasm-tools print supplied.wasm > supplied.wat
 if grep -F '(import ' supplied.wat; then exit 1; fi
 wasmtime run --invoke answer supplied.wasm > out 2> err || { cat err >&2; exit 1; }
+grep -Fxq 42 out
+wasmtime run --invoke delay supplied.wasm > out 2> err || { cat err >&2; exit 1; }
 grep -Fxq 42 out
 
 # The host bound must still include the user callback.
