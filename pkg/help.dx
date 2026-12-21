@@ -3,16 +3,69 @@
 
 (import catalog)
 (import std/array)
+(import std/ascii)
 (import std/cli)
+(import std/directory)
 (import std/json)
+(import std/option)
+(import std/result)
 (import std/text)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
 
-; Lists module names or reads one source with its built-in examples.
+(fn/private (required Value Error) [(input (result/T Value Error))] Value
+  (match input
+    ((Ok value) value)
+    (_ (do (cli/exit 4) (trap)))))
+
+; Keep unusual module names with the host's URL resolver.
+(fn/private ordinary [(name text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length name)) (> i 0)
+    (let c (text/code-unit-at name i)
+      (and (or (and (>= c 97) (<= c 122)) (and (> i 0) (or (= c 45) (ascii/is-digit c))))
+        (ordinary name (+ i 1))))))
+
+(fn/private module-name [(entry directory/Entry)] (option/T text/T)
+  (let path (get entry name)
+    (if (or (! (text/ends-with path ".dx")) (text/ends-with path ".test.dx")) (variant _ None)
+      (let name (text/slice path 0 (- (text/code-unit-length path) 3))
+        (match (get entry kind)
+          ((File) :when (ordinary name 0) (variant _ Some name))
+          (_ (do (cli/exit 4) (trap))))))))
+
+; Read numbered examples in the distributor's order up to the first gap.
+(fn/private operations [(page catalog/Page) (examples (array/T directory/Entry)) (name text/T) (index i32/T)] unit/T
+  (let path (text/format name "-" index ".dx")
+    (match (array/find examples (lambda [entry] (text/= (get entry name) path)))
+      ((Some {kind (File)})
+        (do
+          (catalog/operations page (required (cli/read-file-text-at 4 path :follow false)))
+          (operations page examples name (+ index 1))))
+      ((None) ())
+      (_ (cli/exit 4)))))
+
+; Read all pages before printing so a host retry cannot duplicate earlier matches.
+(fn/private library [(structured bool/T) (term text/T)] unit/T
+  (let/* [
+    (modules (array/filter-map (required (cli/read-directory ".")) module-name))
+    (examples (required (cli/read-directory-at 4 ".")))
+    (_ (array/sort modules))
+    (answers (array/filter-map modules (lambda [name]
+      (let/* [
+        (source (required (cli/read-file-text (text/format name ".dx") :follow false)))
+        (page (catalog/catalog source (text/format "std/" name) "" term structured false))
+        (_ (operations page examples name 0))
+        (output (catalog/render page))]
+        (if (text/= output "") (variant _ None) (variant _ Some output))))))]
+    (if (and (! (text/= term "")) (= (array/length answers) 0))
+      (fail (text/format "No standard library documentation matches " term "."))
+      (array/for-each answers cli/println))))
+
+; Lists modules, searches the installed library or reads one source with its built-in examples.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "library" format term) (library (text/= format "sexp") term))
     ((:array "names" :rest modules)
       (do
         (array/sort modules)

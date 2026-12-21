@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Run installed library searches and structured standard library help in dX.
-Keep the existing output order, error messages and fallback for unavailable or unusual inputs.
+Use WasmGC default initialization for the first empty enum case when its representation is a single zero tag.
+Preserve fresh allocation, nominal identity, casts and the behavior of every other case.
 
 ## Bootstrap details
 
-The [editor](std/text-change.dx) resolves each change in order and can resume at the preceding edit instead of rebuilding a complete line index.
-[Editor boundaries](.claude/skills/dx/references/standard-library/source.md#source-positions) keep CRLF and surrogate pairs intact.
+[Installed help](docs/spec/launcher.md) reads the standard library and built-in examples in dX for searches and structured listings.
+The [documentation reader](docs/spec/documentation.md) skips private bodies and the host fallback finishes writing diagnostics before exit.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

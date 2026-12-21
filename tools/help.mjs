@@ -13,7 +13,7 @@ const modules = libraryTopic && readdirSync(root).filter(isModuleFile)
 
 function fail(message) {
   console.error(message)
-  process.exit(2)
+  process.exitCode = 2
 }
 
 let catalog
@@ -30,9 +30,9 @@ function library(name, symbol, term) {
 }
 
 function showLibrary(name, symbol) {
-  if (!modules.includes(name)) fail('Unknown module std/' + name + '. Try dx help std.')
+  if (!modules.includes(name)) return fail('Unknown module std/' + name + '. Try dx help std.')
   const text = library(name, symbol)
-  if (!text) fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
+  if (!text) return fail('Unknown symbol ' + symbol + '. Try dx help std/' + name + '.')
   console.log(text)
 }
 
@@ -40,21 +40,21 @@ function showFile(path, symbol) {
   try {
     const source = readFile(path === '-' ? 0 : path)
     const text = catalog(source, path === '-' ? '<stdin>' : path, {sexp, symbol, local: true})
-    if (!text) fail('Unknown symbol ' + symbol + '. Try dx help --file ' + JSON.stringify(path) + '.')
+    if (!text) return fail('Unknown symbol ' + symbol + '. Try dx help --file ' + JSON.stringify(path) + '.')
     console.log(text)
   } catch (error) {
-    if (error instanceof SourceError) fail(error.message)
+    if (error instanceof SourceError) return fail(error.message)
     throw error
   }
 }
 
 function help() {
   if (topic === '--file') {
-    if (!arg || topics.length > 3 || member === '') fail('Usage: dx help [--sexp] --file FILE [SYMBOL]')
+    if (!arg || topics.length > 3 || member === '') return fail('Usage: dx help [--sexp] --file FILE [SYMBOL]')
     return showFile(arg, member)
   }
   if (sexp && topic !== 'std' && !topic?.startsWith('std/') && topic !== '--search') {
-    fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}')
+    return fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}')
   }
   if (topic === '--search' && arg && topics.length === 2) {
     let matched = false
@@ -64,7 +64,7 @@ function help() {
       matched = true
       console.log(text)
     }
-    if (!matched) fail('No standard library documentation matches ' + arg + '.')
+    if (!matched) return fail('No standard library documentation matches ' + arg + '.')
     return
   }
   if (topic === 'std' && topics.length === 1) {

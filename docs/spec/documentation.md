@@ -36,6 +36,7 @@ The [launcher checks](../../tests/launcher.mjs) compare both complete S-expressi
 
 Use `(comment/fields source start :limit 3)` to read a function's head, name and parameter list.
 The [documentation checker](../../pkg/documentation/check.dx) uses this after scanning complete top-level forms to avoid reading each function body twice.
+The [signature reader](../../pkg/documentation/declaration.dx) uses the same approach to skip private bodies and opaque layouts.
 A limited read validates only the requested fields.
 The [field tests](../../tests/comment.test.dx) distinguish an unfinished field from an unread suffix.
 

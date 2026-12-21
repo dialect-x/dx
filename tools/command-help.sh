@@ -38,12 +38,22 @@ if [[ $1 == usage ]]; then
   return
 fi
 
-# Read one requested source on stdin without granting the guest a directory.
+# Only installed library queries that need every module receive directory grants.
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
   local -a examples=()
   shopt -u nocasematch
   if [[ $1 == --sexp ]]; then format=sexp; shift; fi
+  if [[ ( $# == 2 && $1 == --search && -n $2 ) || ( $# == 1 && $1 == std && $format == sexp ) ]]; then
+    [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
+    for path in "$repo/std" "$repo/tools/operation"; do
+      [[ -d $path && ! -L $path && -r $path && -x $path ]] || return 0
+    done
+    "${plain_compiler[@]}" --dir "$repo/std::std" --dir "$repo/tools/operation::operation" \
+      "$repo/lib/help.wasm" library "$format" "${2-}" </dev/null || status=$?
+    if [[ $status != 4 ]]; then exit "$status"; fi
+    return 0
+  fi
   if [[ $# == 1 && $1 == std && $format == plain && $- != *f* ]]; then
     local GLOBIGNORE=
     shopt -u failglob nocaseglob

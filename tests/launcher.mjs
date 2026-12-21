@@ -1721,10 +1721,18 @@ function checkModuleHelp() {
   try {
     for (const source of ['sample-entry.dx', 'sample.dx', 'sample.test.dx']) {
       const path = join(library, source)
-      writeFileSync(path, '', {flag: 'wx'})
+      writeFileSync(path, '; Sample.\n; More about 🌿ΟΣ.\n(fn mark [] unit/T ())\n', {flag: 'wx'})
       added.push(path)
     }
-    assert.equal(invoke(['help', 'std'], options), list([...names, 'sample', 'sample-entry']))
+    const all = [...names, 'sample', 'sample-entry'].sort()
+    assert.equal(invoke(['help', 'std'], options), list(all))
+    const catalog = invoke(['help', '--sexp', 'std'], options)
+    assert.deepEqual([...catalog.matchAll(/^\(module "std\/(.+)"$/gm)].map(match => match[1]), all)
+    assert.equal(invoke(['help', '--search', '🌿ος'], options),
+      'std/sample/mark  Sample.\nstd/sample-entry/mark  Sample.\n')
+    assert.equal(invoke(['help', '--search', '🌿οσ'], {...options, status: 2}),
+      'No standard library documentation matches 🌿οσ.\n')
+    assert.match(invoke(['help', '--sexp', '--search', 'std/array/get'], options), /\(builtin \(array\/get /)
   } finally {
     for (const path of added) rmSync(path)
   }
@@ -1751,6 +1759,17 @@ function checkCatalog() {
   const missing = join(work, 'missing.wasm')
   const expected = execFileSync(join(repo, 'dx'), help, {encoding: 'utf8', env: {...env, DX_COMPILER: missing}})
   assert.equal(invoke(help, {selected: missing}), expected)
+  // A malformed final source retries through the host without repeating a matched page.
+  const search = ['help', '--search', 'std/array/get']
+  const earlier = invoke(search, {selected: missing})
+  const late = join(checkout, 'std/zzz.dx')
+  const source = Buffer.concat([Buffer.from('; std/array/get '), Buffer.from([0xff]), Buffer.from('\n(fn hit [] unit/T ())')])
+  writeFileSync(late, source, {flag: 'wx'})
+  try {
+    assert.equal(invoke(search, {selected: missing}), earlier + 'std/zzz/hit  std/array/get \ufffd\n')
+  } finally {
+    rmSync(late)
+  }
 }
 
 // A single stream must not depend on the directory and batch helpers.

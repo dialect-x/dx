@@ -61,6 +61,16 @@ assert.match(evaluation, /Pair fields.*variant payloads.*16-slot budget/)
 const modules = readdirSync(join(root, 'std')).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.map(name => 'std/' + name))
+// Hold a host diagnostic in the pipe until the module returns to the event loop.
+const delayed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+  process.stderr.cork()
+  await import(process.argv[1])
+  process.stderr.uncork()
+`, pathToFileURL(join(root, 'tools/help.mjs')).href, '--search', 'missing-dx-help-term'], {encoding: 'utf8'})
+assert.equal(delayed.status, 2)
+assert.equal(delayed.stdout, '')
+assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
+
 const array = run(['help', 'std/array'])
 assert.match(array, /\(fn \(map A B\)/)
 assert.doesNotMatch(array.split('Built-in operations')[0], /copy-range|fn\/private|\(array\/get /)

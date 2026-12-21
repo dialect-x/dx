@@ -41,6 +41,18 @@
       (text/= (get (array/get entries 1) signature) "(enum/opaque (Key T))")
       (= (get (array/get entries 1) line) 1))))
 
+(test "only complete forms contribute a signature even when their layout stays hidden"
+  (let source (text/format
+    "(fn/private skip [] unit/T ())\r\n"
+    "(struct/opaque ; type follows\n (Key T) [(payload T)]) ; Public.\n"
+    "(enum/opaque Broken (Nested)]\n(fn hidden [] i32/T 0)")
+    (match (declaration/entries source)
+      ((:array entry)
+        (and (text/= (get entry signature) "(struct/opaque (Key T))")
+          (text/= (get entry tail) "Public.")
+          (= (get entry line) 2)))
+      (_ false))))
+
 (test "memory declarations and native result imports retain their full types"
   (let entries (declaration/entries (text/format
     "(memory buffer 1 2) (export \"memory\" (memory buffer))\n"

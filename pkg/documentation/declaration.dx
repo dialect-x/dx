@@ -24,30 +24,31 @@
         ((Some first) first)
         (_ (new comment/Field at at))))))
 
-(fn/private visible [(kind text/T) (size i32/T)] i32/T
-  (match kind
-    ("fn" (if (>= size 4) (- size 1) 0))
-    ((:or "struct/opaque" "enum/opaque") 2)
-    ((:or "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory") size)
-    (_ 0)))
-
 (fn/private collect [(s text/T) (cursor location/T) (form comment/Declaration) (out (vector/T T))] unit/T
   (let/* [
     (at (get form start))
-    (fields (comment/fields s at))]
-    (if (< (array/length fields) 2) ()
-      (let count (visible (value s (array/get fields 0)) (array/length fields))
-        (if (= count 0) ()
-          (let/* [
-            (name (symbol s (array/get fields 1)))
-            (items (array/init count (lambda [i] (value s (array/get fields i)))))
-            (signature (text/format "(" (text/join items " ") ")"))
-            (leading (get form leading))
-            (markdown (match leading ((Some b) (get b markdown)) (_ "")))
-            (doc-line (+ 1 (location/offset cursor (match leading ((Some b) (get b start)) (_ at)))))
-            (line (+ 1 (location/offset cursor at)))
-            (tail (match (get form tail) ((Some b) (get b markdown)) (_ "")))]
-            (vector/push out (new T (value s name) signature at (get name start) line markdown doc-line tail))))))))
+    ; The enclosing form is complete, so decide visibility before reading its body again.
+    (kind (match (comment/fields s at :limit 1)
+      ((:array head) (value s head))
+      (_ (return ()))))
+    (fields (match kind
+      ((:or "struct/opaque" "enum/opaque") (comment/fields s at :limit 2))
+      ((:or "fn" "struct" "enum" "type/alias" "trait" "trait/view" "import/fn" "import/values" "memory")
+        (comment/fields s at))
+      (_ (return ()))))
+    (size (array/length fields))
+    (count (if (text/= kind "fn") (if (>= size 4) (- size 1) 0) size))]
+    (if (< count 2) ()
+      (let/* [
+        (name (symbol s (array/get fields 1)))
+        (items (array/init count (lambda [i] (value s (array/get fields i)))))
+        (signature (text/format "(" (text/join items " ") ")"))
+        (leading (get form leading))
+        (markdown (match leading ((Some b) (get b markdown)) (_ "")))
+        (doc-line (+ 1 (location/offset cursor (match leading ((Some b) (get b start)) (_ at)))))
+        (line (+ 1 (location/offset cursor at)))
+        (tail (match (get form tail) ((Some b) (get b markdown)) (_ "")))]
+        (vector/push out (new T (value s name) signature at (get name start) line markdown doc-line tail))))))
 
 ; Lists public functions, host imports, memories, data types, aliases and traits in source order.
 ; Reads complete top-level forms without type checking or following imports.
