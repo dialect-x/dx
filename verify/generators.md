@@ -53,10 +53,11 @@ Each pair must emit identical Wasm and preserve the calls and results on both in
 
 ## Factories and callback results
 
-The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits`, `recordExits` and `recordOperands`.
+The [dX factory models](factory.dx) generate `returns`, `factories`, `wrappers`, `callbackExits`, `recordExits`, `recordOperands` and `projectedFields`.
 They check 169 programs with two independent callback choices or a closure that travels through the host.
 Another 192 programs distinguish callback exits from code that cannot run and 180 follow records through early returns.
-The last 150 move the return into a computed operand and execute both input values.
+A further 210 move the return into a computed operand and execute both input values.
+The 240 field copies and record choices test both orders of selecting a record and reading its callback.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 
 The [captured guard model](captured-guard.dx) reuses the factory predictions for two calls to one producer.

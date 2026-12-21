@@ -106,11 +106,16 @@ Store an argument directly or through a forwarding lambda and compare both flag 
 The root invokes the callback, passes the record to a helper or discards it.
 Replacing an early return with the continuation must expose a forbidden call on the selected input.
 
-Run `node verify/effect.mjs --model recordOperands --mutate` for 150 programs with [a return inside an operand](../docs/spec/effect-inference.md#records-returned-from-operands).
-The five forms cover addition, a sequence, a scalar field initializer, a call argument and a callback field initializer.
+Run `node verify/effect.mjs --model recordOperands --mutate` for 210 programs with [a return inside an operand](../docs/spec/effect-inference.md#records-returned-from-operands).
+The seven forms cover addition, a sequence, a scalar field initializer, a call argument and three ways of filling a callback field.
 Check both input values and distinguish a read during setup from a read through a returned callback.
 The mutation drops the early values from the join while preserving the information that their lambdas are stored.
 It must expose a missed call when the consumer invokes the earlier field.
+
+Run `node verify/effect.mjs --model projectedFields --mutate` for 240 programs that [copy callback fields](../docs/spec/effect-inference.md#copying-callback-fields) or choose between records.
+Compare selecting a field before and after an `if` or `select`, including an extra copy on just one branch.
+The mutation forgets a stored callback when checking the receiver of a field read.
+A witness must call that callback through the copy.
 
 Run `node verify/effect.mjs --model wrappers --mutate` for 72 more programs where the outer factory calls an inner factory.
 Vary which factory captures a callback, invokes it eagerly or returns early.

@@ -72,28 +72,33 @@
         ({expected false path (None) runs (:array {calls 0 result 126})} true)
         (_ false)))))
 
+(fn/private record-shapes [(items (array/T factory/Case)) (groups i32/T)] bool/T
+  (and
+    (= (array/length items) (* groups 30))
+    (= (array/length (array/filter items (lambda [item] (get item expected)))) (* groups 18))
+    (array/all (array/init groups (lambda [n] (* n 30))) (lambda [start]
+      (and
+        (match (array/get items (+ start 7))
+          ({expected false path (None) runs (:array {calls 0 result 0} {calls 0 result 0})} true)
+          (_ false))
+        (match (array/get items (+ start 9))
+          ({input 1 path (Some (:array "root" "invoke" "read"))
+            runs (:array {calls 0 result 42} {calls 1 result 7})} true)
+          (_ false))
+        (match (array/get items (+ start 17))
+          ({input 0 path (Some (:array "root" "read"))
+            runs (:array {calls 1 result 7} {calls 0 result 42})} true)
+          (_ false))
+        (match (array/get items (+ start 25))
+          ({path (Some (:array "root" "make" "read"))
+            runs (:array {calls 1 result 0} {calls 1 result 0})} true)
+          (_ false)))))))
+
 (test "each operand shape distinguishes setup from a discarded or invoked callback"
-  (let items (factory/record-operands)
-    (and
-      (= (array/length items) 150)
-      (= (array/length (array/filter items (lambda [item] (get item expected)))) 90)
-      (array/all (array/init 5 (lambda [n] (* n 30))) (lambda [start]
-        (and
-          (match (array/get items (+ start 7))
-            ({expected false path (None) runs (:array {calls 0 result 0} {calls 0 result 0})} true)
-            (_ false))
-          (match (array/get items (+ start 9))
-            ({input 1 path (Some (:array "root" "invoke" "read"))
-              runs (:array {calls 0 result 42} {calls 1 result 7})} true)
-            (_ false))
-          (match (array/get items (+ start 17))
-            ({input 0 path (Some (:array "root" "read"))
-              runs (:array {calls 1 result 7} {calls 0 result 42})} true)
-            (_ false))
-          (match (array/get items (+ start 25))
-            ({path (Some (:array "root" "make" "read"))
-              runs (:array {calls 1 result 0} {calls 1 result 0})} true)
-            (_ false))))))))
+  (record-shapes (factory/record-operands) 7))
+
+(test "copying callback fields before or after a choice preserves only the selected call"
+  (record-shapes (factory/projected-fields) 8))
 
 (test "a callback exit witness selects a flag that reaches the denied import"
   (let items (factory/callback-exits)

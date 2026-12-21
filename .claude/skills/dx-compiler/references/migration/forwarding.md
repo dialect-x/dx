@@ -48,7 +48,10 @@ Preserve the original record constructor when it has no early return.
 The stored lambda accounts for captured inputs while the checker decides which arguments it can defer.
 When testing returns inside operands, compare a discarded record, direct invocation and invocation through a helper.
 Mutate the join separately from the construction walk so charging a stored callback during setup cannot hide a missing invocation.
-Run `node verify/effect.mjs --model factories --model wrappers --model recordExits --model recordOperands --mutate` and the stored lambda cases in `compiler/program.test.dx` after changing this analysis.
+Use the same expression identities in the construction walk and the target summary.
+Check both orders of selecting a record and copying its callback.
+Include a wide record when changing how the checker identifies stored sites so a linear scan for every field is visible.
+Run `node verify/effect.mjs --model factories --model wrappers --model recordExits --model recordOperands --model projectedFields --mutate` and the stored lambda cases in `compiler/program.test.dx` after changing this analysis.
 For a match with early exits, join the continuing values before analyzing the suffix.
 Test successive multi-arm choices to catch accidental expansion of every possible path.
 Compare host call counts for both inputs to distinguish strict `select` from conditional setup in `if` and `match`.

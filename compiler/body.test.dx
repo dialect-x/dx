@@ -1260,6 +1260,20 @@
             (and (text/= (trace false) expected) (text/= (trace true) expected)))))
       (_ false))))
 
+(test "a factory defers only stored callbacks even when generated expressions share a form"
+  (let index (index-of "(fn f [] (-> i32/T) (lambda [] 42))")
+    (match (body/check index (signature index "f"))
+      ((Ok first)
+        (let/* [
+          (second (with first {form (get first form)}))
+          (absent (with first {form (get first form)}))
+          (one (demand/store (variant _ Empty) first))
+          (both (demand/store one second))]
+          (and (demand/delivered one first) (! (demand/delivered one second))
+            (demand/delivered both first) (demand/delivered both second)
+            (! (demand/delivered both absent)))))
+      (_ false))))
+
 (test "generated bindings sharing a position retain independent reads"
   (let index (index-of "(fn f [(x i32/T)] i32/T x)")
     (match (body/check index (signature index "f"))

@@ -41,7 +41,8 @@
 (struct/private View [(forwards Forwarder) (types (array/T signature/Type)) (checked body/Function) (output signature/Type)
   (split bool/T) (dispatch bool/T) (composed bool/T) (relay Passing) (getter bool/T) (mut eligible (option/T bool/T))
   (mut propagated (list/T Exit)) (inputs (map/T i32/T InputUse))
-  (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr)) (thrown (Nullable body/Expr))])
+  (mut eager (option/T demand/Eager)) (mut explicit-returns (list/T body/Expr))
+  (mut stored demand/Returned) (thrown (Nullable body/Expr))])
 (struct/private Body [(original body/Function) (mut views (list/T View)) (mut forwards (option/T bool/T))])
 (type/alias/private Bodies (map/T Key Body))
 (type/alias/private Step signature/Step)
@@ -92,7 +93,7 @@
 (struct/private Returned [(site body/Expr) (value (option/T Known))])
 (struct/private Scope [(context signature/Context) (aliases (map/T i32/T (list/T Alias))) (factory Factories)
   (calls (map/T i32/T (list/T Returned))) (indices (map/T i32/T (list/T BoundIndex))) (outer (option/T Scope))
-  (project (option/T (-> body/Expr body/Expr))) (key i32/T)])
+  (project (option/T (-> body/Expr body/Expr))) (key i32/T) (stored demand/Returned)])
 (struct/private Work [(origin instance/T) (callbacks Callbacks) (indices Indices) (derived (option/T derivation/T))
   (closures (list/T body/Expr))])
 (type/alias/private Visits (map/T i32/T (list/T Work)))
@@ -294,7 +295,7 @@
     (_ (match-choices source choices 0 false (variant _ Some kept)))
     (choices (if (= (vector/length kept) 0) choices (array/of-vector kept)))
     (scopes (array/map choices (lambda [choice]
-      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project) (get scope key))
+      (let local (new Scope (get scope context) (map/create) (get scope factory) (map/create) (get scope indices) (variant _ None) (get scope project) (get scope key) (variant _ Empty))
         (do (project local (get choice pattern) source) local)))))
     (seen ((vector/create Merge)))]
     (array/for-each parameters (lambda [param]
@@ -462,8 +463,8 @@
 
 (fn/private environment [(ctx signature/Context) (factory Factories) (parameters (array/T declaration/Parameter)) (args Callbacks)
   (project (option/T (-> body/Expr body/Expr)) :default (variant _ None))
-  (indices Indices :default (variant _ Empty)) (key i32/T :default 0)] Scope
-  (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project key)
+  (indices Indices :default (variant _ Empty)) (key i32/T :default 0) (stored demand/Returned :default (variant _ Empty))] Scope
+  (let scope (new Scope ctx (map/create) factory (map/create) (map/create) (variant _ None) project key stored)
     (do
       (list/for-each indices (lambda [item]
         (bind-index scope (get (array/get parameters (get item slot)) token) (get item value))))
@@ -1072,7 +1073,7 @@
             (inputs (new Summary expr types args indices (variant _ None)))
             (next (ref/nullable (variant Parent Restore bindings scope bucket inputs results stack)))
             (local (environment (get sig body-context) active (get sig parameters) args
-              :project (fallback-view view) :indices indices :key (get bucket second)))
+              :project (fallback-view view) :indices indices :key (get bucket second) :stored (get view stored)))
             (continuation (match (reachable-exits inner local call)
               ((Empty) next)
               ((:as _ failures) (ref/nullable (variant Parent Exits (specialize inner (get sig result)) failures next)))))]
@@ -1344,7 +1345,7 @@
   (Element body/Expr (Nullable Parent))
   (Branches (array/T body/Expr) i32/T (option/T Known) (Nullable Parent))
   (CaseSlot signature/Type declaration/Case (array/T body/Expr) i32/T Callbacks (Nullable Parent))
-  (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field) (Nullable Parent)))
+  (RecordField signature/Type (array/T body/Initializer) i32/T (list/T Field) bool/T (Nullable Parent)))
 
 (fn/private merge-result [(prior (option/T Known)) (value (option/T Known))] (option/T Known)
   (match prior
@@ -1617,12 +1618,12 @@
           (list/prepend (new Callback i child) slots))
         (_ slots))
         (payloads bindings scope type item args (+ i 1) next rest)))
-    ((non-null (RecordField type items i entries rest))
+    ((non-null (RecordField type items i entries stored rest))
       (let next (match value
         ((Some child) :when (! (repeats child type))
           (list/prepend (new Field (get (array/get items i) field) child) entries))
         (_ entries))
-        (fields bindings scope type items (+ i 1) next rest)))))
+        (fields bindings scope type items (+ i 1) next stored rest)))))
 
 (fn/private payloads [(bindings inference/T) (scope Scope) (type signature/Type) (item declaration/Case)
   (args (array/T body/Expr)) (i i32/T) (slots Callbacks) (stack (Nullable Parent))] (option/T Known)
@@ -1672,32 +1673,19 @@
       (stored-value scope bindings (array/get steps (- (array/length steps) 1)) fallback))
     (_ fallback)))
 
-; The last choice in a factory with explicit returns is its original body.
-; Ordinary branches inside the factory do not own that continuation.
-(fn/private returned-fields [(stack (Nullable Parent)) (items (array/T body/Initializer))] bool/T
-  (let same (lambda [(expr body/Expr)]
-    (match (get (body/result-tail expr) op) ((New saved) (ref/same saved items)) (_ false)))
-    (match stack
-      ((non-null (Restore _ _ _ {expr expr} _ _)) (same expr))
-      ((non-null (Branches choices next _ (non-null (Restore _ _ _ {expr expr} _ _))))
-        (and (ref/same expr (array/get choices (- (array/length choices) 1)))
-          (same (array/get choices (- next 1)))))
-      (_ false))))
-
 ; Mutable fields cannot supply stable targets but the ordinary walk still checks their initializers.
 (fn/private fields [(bindings inference/T) (scope Scope) (type signature/Type)
-  (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stack (Nullable Parent))] (option/T Known)
+  (items (array/T body/Initializer)) (i i32/T) (entries (list/T Field)) (stored bool/T) (stack (Nullable Parent))] (option/T Known)
   (if (= i (array/length items))
     (resume-value bindings scope stack (match entries
       ((Empty) (variant _ None))
       (_ (aggregate type (variant _ Record entries)))))
     (let item (array/get items i)
       (if (get (get item field) mutable)
-        (fields bindings scope type items (+ i 1) entries stack)
-        (let next (ref/nullable (variant Parent RecordField type items i entries stack))
-          (if (and (! (get (get item field) checked))
-            (match (get (get item value) op) ((Lambda _ _) true) (_ false))
-            (returned-fields stack items))
+        (fields bindings scope type items (+ i 1) entries stored stack)
+        (let next (ref/nullable (variant Parent RecordField type items i entries stored stack))
+          (if (and stored (! (get (get item field) checked))
+            (match (get (get item value) op) ((Lambda _ _) true) (_ false)))
             (resume-value bindings scope next (stored-target scope bindings (get item value)))
             (descend bindings scope (get item value) next)))))))
 
@@ -1896,7 +1884,9 @@
       (do (learn bindings scope entries) (sequence-tail bindings scope value result stack)))
     ((Do steps) :when (and (> (array/length steps) 0) (aggregate-result bindings value))
       (sequence-tail bindings scope value (array/get steps (- (array/length steps) 1)) stack))
-    ((:or (New items) (NewDescribed items _)) (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty) stack))
+    ((:or (New items) (NewDescribed items _))
+      (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty)
+        (demand/delivered (get scope stored) value) stack))
     ((Present child) :when (tagged-option (get value type))
       (supplied-option bindings scope value "Some" (array/literal _ child) stack))
     ((Absent) :when (tagged-option (get value type))
@@ -2157,7 +2147,7 @@
 (fn/private summarize-arm [(bindings inference/T) (outer Scope) (tokens (array/T reader/Form))
   (arm body/Arm)] ArmResult
   (let/* [
-    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project) (get outer key)))
+    (scope (new Scope (get outer context) (map/create) (get outer factory) (map/create) (map/create) (variant _ Some outer) (get outer project) (get outer key) (variant _ Empty)))
     (pattern (get arm pattern))
     (base (array/length tokens))
     (extended (match (get pattern op)
@@ -2230,7 +2220,7 @@
     ((Lambda params body)
       :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
-        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key)))
+        (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key) (variant _ Empty)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
             (param (array/get params slot))
@@ -2288,6 +2278,7 @@
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _)) (list/empty))
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
+    ((Lambda _ _) :when (demand/delivered (get scope stored) expr) (stored-lambda scope bindings expr))
     ((Lambda _ _)
       (match (local-alias scope (get expr form))
         ((Some {value (Direct (:as (Link (Captured saved _ _) _) delayed))}) :when (ref/same saved expr)
@@ -3285,7 +3276,7 @@
 (fn/private inspect-local [(index symbol/T) (search Search) (work Work) (bindings inference/T)
   (scope Scope) (expr body/Expr) (helpers bool/T) (nested bool/T)
   (view (option/T View) :default (variant _ None))
-  (returned (list/T body/Expr) :default (variant _ Empty))
+  (returned demand/Returned :default (variant _ Empty))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   ; Re-entering the same declaration can create a fresh closure on every recursive edge.
   (let/* [
@@ -3314,7 +3305,7 @@
 (fn/private inspect-body [(index symbol/T) (search Search) (work Work) (bindings inference/T) (ctx signature/Context)
   (expr body/Expr) (parameters (array/T declaration/Parameter)) (producer bool/T :default false) (eager bool/T :default false)
   (helpers (option/T View) :default (variant _ None))
-  (returned (list/T body/Expr) :default (variant _ Empty))
+  (returned demand/Returned :default (variant _ Empty))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))] unit/T
   (let/* [
     (factory (get search factory))
@@ -4479,7 +4470,7 @@
               ; The eager walk must classify every slot afresh if the proof failed partway.
               (cache (if (and unused (! composed)) (map/create) inputs))]
               (new View forwards types checked output split (dispatcher checked output) composed
-                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) (list/empty) (direct-throw original)))))
+                relay (wraps-getter checked) (variant _ None) (list/empty) cache (variant _ None) (list/empty) (variant _ Empty) (direct-throw original)))))
           ; Accept the rewritten body only when the factory can account for every exit.
           (view (if candidate
             (match (get normalized body)
@@ -4601,6 +4592,30 @@
         (propagation/is-result result) (optional-callback result))
         (variant _ Some view) (variant _ None)))))
 
+; Follow the result only through immutable fields of fresh records.
+; The ordinary walk still accounts for tests, prefixes and every other initializer.
+(fn/private stored-sites [(pending (list/T body/Expr)) (out demand/Returned)] demand/Returned
+  (match pending
+    ((Empty) out)
+    ((Link value rest)
+      (let tail (body/result-tail value)
+        (match (get tail op)
+          ((Lambda _ _) (stored-sites rest (demand/store out tail)))
+          ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+            (stored-sites (list/prepend yes (list/prepend no rest)) out))
+          ((Get base _ {mutable false checked false})
+            (stored-sites (list/prepend base rest) out))
+          ; Direct lambdas share one constructor entry regardless of record width.
+          ((New items)
+            (let next (array/fold items rest (lambda [stack item]
+              (match item
+                ({value {op (Lambda _ _)}} stack)
+                ({field {mutable false checked false} value child} :when (callable (get child type))
+                  (list/prepend child stack))
+                (_ stack))))
+              (stored-sites next (demand/store out tail))))
+          (_ (stored-sites rest out)))))))
+
 ; Cache the early-exit check alongside the body it inspected.
 (fn/private factory-body [(view View)] (option/T View)
   (let/* [
@@ -4611,7 +4626,13 @@
           (or (signature/bounded result)
             (collect-exits view expr))))
         (_ false))
-        (do (set view eligible (variant _ Some ok)) ok)))))]
+        (do
+          (set view eligible (variant _ Some ok))
+          (match (get item body)
+            ((Some expr) :when (and ok (record/is-record (signature/underlying (get view output))))
+              (set view stored (stored-sites (list/prepend expr (get view explicit-returns)) (variant _ Empty))))
+            (_ ()))
+          ok)))))]
     (if eligible (variant _ Some view) (variant _ None))))
 
 (fn/private projects-errors [(view View)] bool/T
@@ -4648,16 +4669,14 @@
     (_ false)))
 
 ; Defer a stored lambda only when the target walk can account for the same return.
-(fn/private returned-values [(view View) (expr body/Expr) (origin instance/T)] (list/T body/Expr)
+(fn/private returned-values [(view View) (expr body/Expr) (origin instance/T)] demand/Returned
   (match (body/result-tail expr)
     ((:as {op (Variant _ _ _)} tail)
       :when (and (ordinary-case tail) (! (reentered origin (get origin target)))
-        (match (factory-body view) ((Some _) true) (_ false))) (list/prepend tail (list/empty)))
-    ((:as {op (New _)} tail) :when (match (factory-body view) ((Some _) true) (_ false))
-      (list/prepend tail (get view explicit-returns)))
+        (match (factory-body view) ((Some _) true) (_ false))) (variant _ One tail))
     (_ :when (and (record/is-record (signature/underlying (get view output)))
-      (match (factory-body view) ((Some _) true) (_ false))) (get view explicit-returns))
-    (_ (list/empty))))
+      (match (factory-body view) ((Some _) true) (_ false))) (get view stored))
+    (_ (variant _ Empty))))
 
 (fn/private inspect-function [(index symbol/T) (cache Bodies) (search Search) (work Work)
   (root symbol/Definition)

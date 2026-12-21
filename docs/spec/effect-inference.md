@@ -97,3 +97,29 @@ The callback body runs only when the field is invoked.
 
 The [model checks](../../verify/producers.md#early-exits-factories-and-wrappers) execute both paths with and without a consumer.
 A mutable field can change after construction, so it cannot supply the same guarantee.
+
+## Copying callback fields
+
+Reading an immutable callback field from a fresh record copies the function.
+It does not invoke the function.
+The checker follows the copy through a choice between fields or between whole records.
+
+```dx
+(struct Clock [(now (-> i32/T))])
+
+(fn/private copy-clock [(fixed bool/T) (read (-> i32/T))] Clock :effects []
+  (new Clock
+    (get (if fixed
+      (new Clock (lambda [] 42))
+      (new Clock (lambda [] (read)))) now)))
+
+(test "a copied clock calls the selected source"
+  (and
+    (= (apply (get (copy-clock true (lambda [] 17)) now)) 42)
+    (= (apply (get (copy-clock false (lambda [] 17)) now)) 17)))
+```
+
+Calling `copy-clock` cannot itself call `read`.
+Calling the returned `now` can.
+Every initializer still runs when constructing its record.
+An `if` evaluates just one branch while `select` evaluates both values.

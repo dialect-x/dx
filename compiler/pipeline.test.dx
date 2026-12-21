@@ -1280,6 +1280,36 @@
         ((Err error) (text/contains error "cannot verify :effects []: run -> visit -> visit -> read -> env.read"))
         (_ false)))))
 
+(test "field projections check other initializers and only invoke the selected immutable callback"
+  (let/* [
+    (check (lambda [body consumer effects]
+      (pipeline/check (editor (text/format
+        "(import/fn read \"env\" \"read\" [] i32/T) (import/fn write \"env\" \"write\" [] i32/T) "
+        "(struct Target [(run (-> i32/T))]) (struct Mutable [(mut run (-> i32/T))]) "
+        "(struct Source [(other (-> i32/T)) (run (-> i32/T)) (timestamp i32/T)]) "
+        "(fn make [(flag bool/T) (f (-> i32/T))] Target (new Target " body ")) "
+        "(fn root [(flag bool/T)] i32/T :effects " effects " " consumer ")")))))
+    (denied (lambda [body consumer effects path]
+      (match (check body consumer effects)
+        ((Err message) (text/contains message (text/format "root -> " path)))
+        (_ false))))
+    (drop "(do (make flag read) 0)")
+    (call "(apply (get (make flag read) run))")
+    (chosen "(get (new Source (lambda [] (read)) (if flag (lambda [] (f)) (lambda [] 0)) (write)) run)")
+    (early "(get (new Source (lambda [] (read)) (lambda [] 0) (if flag (return (new Target (lambda [] (f)))) (write))) run)")
+    (eager "(get (select (new Source (lambda [] (read)) (lambda [] 17) (write)) (new Source (lambda [] 0) (lambda [] 1) 2) false) run)")]
+    (and
+      (result/is-ok (check chosen drop "[write]"))
+      (result/is-ok (check early drop "[write]"))
+      (result/is-ok (check eager call "[write]"))
+      (denied chosen drop "[]" "make -> write -> env.write")
+      (denied eager call "[]" "make -> write -> env.write")
+      (denied chosen call "[write]" "read -> env.read")
+      (denied early call "[write]" "read -> env.read")
+      (denied "(get (new Source (lambda [] 17) (let use f (lambda [] (use))) (write)) run)" call "[write]" "read -> env.read")
+      (denied "(get (new Mutable (lambda [] (f))) run)" drop "[]" "make -> read -> env.read")
+      (denied "(do (apply (get (new Target (lambda [] (f))) run)) (lambda [] 0))" drop "[]" "make -> read -> env.read"))))
+
 (test "a returned callback keeps captured factory flags separate on recursive visits"
   (let/* [
     (program (lambda [flag body bound]

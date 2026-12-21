@@ -178,6 +178,16 @@
     (8 (text/format "(let _ (new Cell (if flag (return " yes ") 42)) " no ")"))
     (9 (text/format "(let _ (id (if flag 42 (return " no "))) " yes ")"))
     (10 (text/format "(new Hooks (if flag (return " yes ") g))"))
+    (11 (text/format "(new Hooks (if flag (return " yes ") (get " no " run)))"))
+    (12 (text/format "(new Hooks (get (new Hooks (if flag (get " yes " run) (return " no "))) run))"))
+    (13 (text/format "(new Hooks (if flag (get " yes " run) (get " no " run)))"))
+    (14 (text/format "(new Hooks (select (get " yes " run) (get " no " run) flag))"))
+    (15 (text/format "(new Hooks (get (if flag " yes " " no ") run))"))
+    (16 (text/format "(new Hooks (get (new Hooks (get (select " yes " " no " flag) run)) run))"))
+    (17 (text/format "(if flag " yes " " no ")"))
+    (18 (text/format "(select " yes " " no " flag)"))
+    (19 (text/format "(if flag (new Hooks (get " yes " run)) " no ")"))
+    (20 (text/format "(select " yes " (new Hooks (get " no " run)) flag)"))
     (_ (trap))))
 
 (fn/private stored [(target text/T) (closure bool/T)] text/T
@@ -216,4 +226,8 @@
 
 ; Exercises returns from arithmetic, sequences, constructors and call operands on both paths.
 (fn record-operands [] (array/T Case)
-  (array/init 150 (lambda [i] (record-choice (+ 180 i)))))
+  (array/init 210 (lambda [i] (record-choice (+ 180 i)))))
+
+; Copies callbacks through fresh record fields before discarding or calling the result.
+(fn projected-fields [] (array/T Case)
+  (array/init 240 (lambda [i] (record-choice (+ 390 i)))))

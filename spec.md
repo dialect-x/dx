@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow an immutable callback projected from a new record directly into another returned record.
-Keep construction effects visible and charge the callback only when invoked.
+Avoid building a prefix table for literal text searches that succeed on the first possible ending or have no possible ending.
+Check overlapping matches, ordinary compiler requests and the size of standalone search functions.
 
 ## Bootstrap details
+
+The effect checker follows [callback copies through fresh records](docs/spec/effect-inference.md#copying-callback-fields).
+A choice can come before or after the field read, and only an invocation incurs the stored callback’s effects.
 
 A [stored callback](docs/spec/effect-inference.md) can use a known boolean argument from its factory when checking a guard.
 The checker still accounts for guard setup, runtime choices and both operands of `select`.

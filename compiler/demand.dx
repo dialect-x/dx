@@ -756,12 +756,39 @@
       (array/init (+ i 1) (lambda [j] (array/get steps j))))
     (_ steps)))
 
-(fn/private delivered [(values (list/T body/Expr)) (expr body/Expr)] bool/T
-  (match values
-    ((Empty) false)
-    ((Link value rest) (or (ref/same value expr) (delivered rest expr)))))
+; Tracks stored callback bodies and returned constructors by expression identity.
+(enum Returned (Empty) (One body/Expr) (Many T))
 
-(fn/private inspect-steps [(returned (list/T body/Expr)) (live T) (steps Steps) (visit (-> body/Expr unit/T))
+; Adds a returned value and builds an index only when another site needs it.
+(fn store [(sites Returned) (expr body/Expr)] Returned
+  (match sites
+    ((Empty) (variant _ One expr))
+    ((One first)
+      (let index (new T (map/create) false false)
+        (do
+          (insert index (get first form) (variant _ Some first) false)
+          (insert index (get expr form) (variant _ Some expr) false)
+          (variant _ Many index))))
+    ((Many index)
+      (do (insert index (get expr form) (variant _ Some expr) false) sites))))
+
+; Generated expressions can share a source position.
+(fn/private at-site [(bucket (Nullable Entry)) (expr body/Expr)] bool/T
+  (match bucket
+    (null false)
+    ((non-null item)
+      (match (get item target)
+        ((Some value) :when (ref/same value expr) true)
+        (_ (at-site (get item prior) expr))))))
+
+; Checks whether a factory returns this constructor or stores this callback.
+(fn delivered [(sites Returned) (expr body/Expr)] bool/T
+  (match sites
+    ((Empty) false)
+    ((One value) (ref/same value expr))
+    ((Many index) (at-site (map/get-or (get index entries) (get (get expr form) start) (ref/null Entry)) expr))))
+
+(fn/private inspect-steps [(returned Returned) (live T) (steps Steps) (visit (-> body/Expr unit/T))
   (nested bool/T) (defer-fields bool/T) (delay (-> body/Expr body/Argument bool/T))
   (fallback (option/T (-> body/Expr body/Expr))) (refine-match (option/T (-> body/Expr body/Expr)))
   (condition (-> body/Expr body/BooleanTail)) (until-exit bool/T)] unit/T
@@ -796,7 +823,7 @@
               ((Text _) rest)
               ((:or (Do steps) (Interrupted _ steps)) :when until-exit
                 (array/fold (sequence-prefix steps) rest (lambda [stack step] (need step stack))))
-              ((Lambda _ _) :when (or (! nested) (and defer-fields (! ordinary)) (deferred live expr)) rest)
+              ((Lambda _ _) :when (or (! nested) (and defer-fields (or (! ordinary) (delivered returned expr))) (deferred live expr)) rest)
               ((:or (Present inner) (Variant _ {name "Some"} (:array inner)))
                 :when (and defer-fields (! ordinary)
                   (stored-callback (get expr type)))
@@ -888,13 +915,14 @@
 ; Pass false for nested to stay within the current return destination.
 ; Set until-exit only when collecting reachable returns through a checked sequence.
 ; Use defer-fields only for invocation analysis after collecting all callback obligations.
+; Supply returned to defer the exact callback bodies tracked by the factory.
 ; Supply condition to resolve immutable guards in the current invocation.
 ; Supply helpers to inspect nonescaping helpers separately and identify unread parameters.
 ; Only invocation analysis may skip unreachable match arms, loop bodies or short-circuit operands.
 (fn inspect [(expr body/Expr) (visit (-> body/Expr unit/T)) (nested bool/T :default true)
   (defer-fields bool/T :default false) (forwarders bool/T :default false)
   (delay (option/T (-> body/Expr body/Argument bool/T)) :default (variant _ None))
-  (returned (list/T body/Expr) :default (variant _ Empty))
+  (returned Returned :default (variant _ Empty))
   (helpers (option/T Helpers) :default (variant _ None))
   (fallback (option/T (-> body/Expr body/Expr)) :default (variant _ None))
   (refine-match (option/T (-> body/Expr body/Expr)) :default (variant _ None))

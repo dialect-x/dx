@@ -64,6 +64,9 @@
     (factory (variant (option/T Support) Some (new Support "factory.dx" "tests/fixtures/result-factory.dx")))
     (ignore-arguments (change "(_ (need (get arg value) stack))" "(_ stack)" :file "demand"))
     (invert-case (change "(same-case tag item)" "(! (same-case tag item))"))
+    (forget-stored-field
+      (change "(stored-target scope bindings (get item value))"
+        "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
     (omit-explicit-returns
       (change "(branches inner local (exits inner local expr :reachable true) continuation)"
         "(descend inner local expr continuation)"))
@@ -138,9 +141,7 @@
       (register "list-callback" "list-reverse" 72 rows
         (change "(variant _ Direct (mapped-targets items actual))" "(variant _ Direct (list/empty))"))
       (register "list-callback" "list-tails" 68 rows invert-case)
-      (register "iterator-pull" "lazy-pulls" 80 rows
-        (change "(stored-target scope bindings (get item value))"
-          "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
+      (register "iterator-pull" "lazy-pulls" 80 rows forget-stored-field)
       (register "result-mapper" "case-mappers" 216 rows invert-case)
       (register "result-mapper" "fallible-mappers" 144 rows invert-case)
       (register "result-mapper" "mapped-callbacks" 288 rows
@@ -447,7 +448,10 @@
       (register "contract" "contracts" 48 run skip-argument-proof)
       (register "captured-guard" "captured-guards" 288 run
         (change "(same-indices (get entry indices) indices)" "true"))
-      (register "factory" "record-operands" 150 run omit-explicit-returns)
+      (register "factory" "record-operands" 210 run omit-explicit-returns)
+      (register "factory" "projected-fields" 240 run
+        (change "(demand/delivered (get scope stored) value) stack)"
+          "(and (demand/delivered (get scope stored) value) (match stack ((non-null (Read _ _ _)) false) (_ true))) stack)"))
       (register "factory" "record-exits" 180 run
         (change "(variant body/Op If condition yes (continue-arm parent i no rest))"
           "(variant body/Op If condition rest (continue-arm parent i no rest))"))
@@ -486,9 +490,7 @@
         (change "(same-field (get entry field) (get member field))"
           "(! (same-field (get entry field) (get member field)))"))
       (register "factory" "wrappers" 72 run (change "(same-callbacks (get entry args) args)" "true"))
-      (register "factory" "factories" 48 run
-        (change "(stored-target scope bindings (get item value))"
-          "(variant _ Some (variant _ Direct (single (variant _ Closure))))"))
+      (register "factory" "factories" 48 run forget-stored-field)
       (register "contract" "indexed-grants" 48 run
         (change "(new Run (- i 1) unknown)" "(new Run (- i 1) (single target))"))
       (register "projection" "indexed-inputs" 128 run
