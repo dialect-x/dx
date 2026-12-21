@@ -346,6 +346,12 @@
       (register "delivery" "caught-cases" 64 run skip-payloads)
       (register "delivery" "caught-option-fields" 32 run
         (change "(direct-payloads (list/prepend value rest))" "(direct-payloads rest)"))
+      (register "delivery" "payload-bindings" 96 run
+        (change "(direct-payloads (array/fold entries (list/prepend result rest)\n            (lambda [work entry] (list/prepend (get entry value) work))))"
+          "(direct-payloads (list/prepend result rest))"))
+      (register "delivery" "payload-steps" 96 run
+        (change "(direct-payloads (array/fold steps rest (lambda [work step] (list/prepend step work))))"
+          "(direct-payloads rest)"))
       (register "delivery" "scalar-throws" 256 run
         (change "(direct-payloads (array/fold operands rest (lambda [work operand] (list/prepend operand work))))"
           "(direct-payloads rest)"))

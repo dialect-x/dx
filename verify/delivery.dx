@@ -62,6 +62,40 @@
     (text/format "(select " yes " " no " " test ")")
     (text/format "(if " test " " yes " " no ")")))
 
+; Input zero reaches the second branch and input one may throw before reaching the first.
+(fn/private retry-case [(saved bool/T) (caught text/T) (first bool/T) (last bool/T) (interrupted bool/T)] Case
+  (let/* [
+    (source (text/format
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(tag retry [(FnRef i32/T) i32/T])\n"
+      "(fn/private local [] i32/T 3)\n"
+      "(fn/private stop [(i i32/T)] i32/T (if (= i 1) (throw retry (ref/func read) 0) i))\n"
+      "(fn root [(i i32/T)] i32/T :effects [] " (invoke saved caught) ")"))
+    (active (or first interrupted))]
+    (forecast source interrupted (if active 1 0) (array/literal _ last active))))
+
+(fn/private payload-setup [(binding bool/T) (n i32/T)] Case
+  (let/* [
+    (mode (i32/>>> n 5))
+    (saved (bit n 4))
+    (capture (bit n 3))
+    (left (bit n 1))
+    (right (bit n 0))
+    (first (if (= mode 1) "(stop i)" "i"))
+    (last (if (= mode 2) "(stop i)" "i"))
+    (callback (choice (bit n 2) "(= i 1)" (payload (variant _ Callback) left) (payload (variant _ Callback) right)))
+    (value (if binding
+      (text/format "(let/* [(before " first ") (selected " callback ") (after " last ")] selected)")
+      (text/format "(do " first " " last " " callback ")")))
+    (caught (text/format "(try (throw retry " value " 0) " (arm capture saved "retry" "act _") ")"))]
+    (retry-case saved caught left right (!= mode 0))))
+
+; Checks the first and last initializer around a saved callback in a throw operand.
+(fn payload-bindings [] (array/T Case) (array/init 96 (lambda [i] (payload-setup true i))))
+
+; Checks each discarded step before a throw operand yields a callback.
+(fn payload-steps [] (array/T Case) (array/init 96 (lambda [i] (payload-setup false i))))
+
 (enum/private ScalarInput (Plain) (First) (Last) (Extra))
 
 ; Each helper returns its input at zero and delivers a host callback at one.
@@ -84,16 +118,8 @@
       (0 (text/format "(if " test " " (send-value yes) " " (send-value no) ")"))
       (1 (text/format "(match i (_ :when " test " " (send-value yes) ") (_ " (send-value no) "))"))
       (_ (send-value (choice (= form 3) test yes no)))))
-    (caught (text/format "(try " body " " (arm capture saved "retry" "act _") ")"))
-    (source (text/format
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(tag retry [(FnRef i32/T) i32/T])\n"
-      "(fn/private local [] i32/T 3)\n"
-      "(fn/private stop [(i i32/T)] i32/T (if (= i 1) (throw retry (ref/func read) 0) i))\n"
-      "(fn root [(i i32/T)] i32/T :effects [] " (invoke saved caught) ")"))
-    (interrupted (match mode ((Plain) false) (_ true)))
-    (active (or first interrupted))]
-    (forecast source interrupted (if active 1 0) (array/literal _ last active))))
+    (caught (text/format "(try " body " " (arm capture saved "retry" "act _") ")"))]
+    (retry-case saved caught first last (match mode ((Plain) false) (_ true)))))
 
 ; Exercises arithmetic predicates and discarded operands with and without an earlier throw.
 (fn scalar-throws [] (array/T Case)

@@ -28,7 +28,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Logical operands and negation](control-flow.md#logical-operands-and-negation) | `operandGuards`, `logicalGuards`, `negatedGuards` |
 | [Guard setup, rejection and fallback](control-flow.md#guard-setup-rejection-and-fallback) | `setupGuards`, `rejectedGuards`, `catchAllGuards` |
 | [Callbacks in caught payloads](exceptions.md#callbacks-in-caught-payloads) | `caughtCallbacks`, `caughtRecords`, `caughtCases`, `caughtOptionFields` |
-| [Throws in expressions and branches](exceptions.md#throws-in-expressions-and-branches) | `scalarThrows`, `choiceThrows`, `leftThrows`, `rightThrows`, `conditionalThrows`, `interruptedThrows` |
+| [Throws in expressions and branches](exceptions.md#throws-in-expressions-and-branches) | `payloadBindings`, `payloadSteps`, `scalarThrows`, `choiceThrows`, `leftThrows`, `rightThrows`, `conditionalThrows`, `interruptedThrows` |
 | [Private helper throws](exceptions.md#private-helper-throws) | `helperThrows`, `earlierThrows` |
 | [Enclosing handlers](exceptions.md#enclosing-handlers) | `nestedThrows`, `competingThrows` |
 | [Throws in matches, bindings and sequences](exceptions.md#throws-in-matches-bindings-and-sequences) | `matchedThrows`, `throwingSubjects`, `throwingGuards`, `bindingThrows`, `sequenceThrows` |

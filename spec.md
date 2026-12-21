@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Track callback targets through sequences and local bindings in exception payloads.
-Check every earlier step for a competing throw and compare both catch forms with executed Wasm.
+Reuse one dX search process for a stream of literal queries over the same paths.
+Compare each reply with a fresh invocation after edits and measure the time to the first result and subsequent results.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/reachability.md) checks setup when a producer constructs a callback, even if the caller never invokes it.
-The [returned helper models](verify/returned-callbacks.md#rows-on-returned-helpers) count those host calls separately from calls made by the selected lambda.
+[Exception handlers](docs/spec/host-effects.md) can follow callbacks through local bindings and sequences inside a throw operand.
+The [payload checks](verify/exceptions.md#throws-in-expressions-and-branches) include discarded steps and unused initializers that could throw the same tag first.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

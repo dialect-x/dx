@@ -26,6 +26,7 @@ When a protected expression always exits, only explicit returns and handlers can
 The invocation check follows each operand through the first guaranteed exit in a sequence or interrupted call.
 Later returns cannot reach the caller, though their declared callback contracts still apply.
 It checks the operands of each scalar instruction even when a handler ignores the result.
+When a throw operand supplies a callback through a `do`, `let` or `let/*`, the checker includes every step, binding initializer and result in the [check for earlier throws](../../verify/exceptions.md#throws-in-expressions-and-branches).
 A Wasm trap bypasses the handler while a call in an operand can deliver a different callback.
 An immutable array read retains the selected slot for a known index and combines the possible callbacks in a known array otherwise.
 The checker includes both the index and any array initializers when checking for earlier throws.

@@ -25,6 +25,9 @@ Test an erased argument, a typed local and a constant initializer because they s
 For a direct `throw`, match the declaration of the caught tag and map each payload position to the handler binder at the same index.
 The final `catch/ref` binder holds the exception.
 Check every operand before using a known callback because evaluating another argument could throw the same tag first.
+For a `let` or `let/*` inside an operand, include the body and every initializer, even those after the binding that supplies the result.
+Check every step of a `do` for the same reason.
+Run `node verify/effect.mjs --model payloadBindings --model payloadSteps --mutate` to exercise both kinds of earlier delivery.
 Check every enum payload and record initializer for the same reason, including omitted or supplied option fields, mutable fields and fields the handler ignores.
 Bind the known value of the entire operand so handler patterns project immutable fields just like local patterns.
 For an operand that reads a field, check the entire receiver, including initializers for unselected fields.

@@ -6,6 +6,8 @@ Use a typed callback in an exception payload with `(tag retry [(FnRef i32/T i32/
 After `(throw retry (ref/func step))`, a matching arm such as `(catch retry [resume] (resume 41))` can invoke the callback directly.
 The effect checker follows the reference through `catch` and `catch/ref` when the protected expression is a direct throw and the operands are simple values such as literals, local variables and function references.
 The checker also follows immutable fields and enum payloads constructed from these values, including optional fields.
+A payload can bind its callback locally, as in `(throw retry (let f (ref/func step) f))`.
+In a `do`, `let` or `let/*`, a discarded step or unused initializer that might throw first can leave the callback unresolved.
 An operand can read a callback through nested fields, as in `(throw retry (get (get request job) work))`.
 The receiver must also be safe to evaluate before the throw.
 The checker can follow arithmetic and comparisons such as `(if (= n 0) (throw retry a) (throw retry b))`.

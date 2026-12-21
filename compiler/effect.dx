@@ -1950,6 +1950,11 @@
         ; Only one callback is delivered, but an earlier throw can arise from any operand.
         ((:or (If test yes no) (Primitive "select" (:array yes no test)))
           (direct-payloads (list/prepend test (list/prepend yes (list/prepend no rest)))))
+        ; A discarded step or any initializer can throw before the final value is ready.
+        ((Do steps) (direct-payloads (array/fold steps rest (lambda [work step] (list/prepend step work)))))
+        ((Let entries result)
+          (direct-payloads (array/fold entries (list/prepend result rest)
+            (lambda [work entry] (list/prepend (get entry value) work)))))
         ; A field read can deliver an earlier exception only while evaluating its receiver.
         ((Get receiver _ _) (direct-payloads (list/prepend receiver rest)))
         ((:or (Present value) (Primitive "ref/nullable" (:array value))) (direct-payloads (list/prepend value rest)))

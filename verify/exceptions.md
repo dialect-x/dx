@@ -20,6 +20,12 @@ The mutations skip checking an enum argument or an optional initializer that can
 
 ## Throws in expressions and branches
 
+Run `node verify/effect.mjs --model payloadBindings --model payloadSteps --mutate` for 192 programs and 384 executions.
+Each operand delivers a callback through a local binding or a sequence.
+Input zero reaches the ordinary result.
+On input one the first or last initializer or a discarded step can throw the same tag with another callback.
+Each mutation skips part of the operand and must allow a host call through that earlier delivery.
+
 Run `node verify/effect.mjs --model scalarThrows --mutate` for 256 programs and 512 executions.
 The predicate of an `if`, a match guard or a selected payload compares two integers.
 A call in either operand or the discarded quotient can throw the same tag with a different callback.

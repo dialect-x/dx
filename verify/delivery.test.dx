@@ -50,6 +50,11 @@
     (matrix (delivery/caught-cases) 1 32 16 16)
     (matrix (delivery/caught-option-fields) 1 16 8 8)))
 
+(test "a discarded step or initializer can replace the callback in a throw operand"
+  (and
+    (matrix (delivery/payload-bindings) 2 8 24 64)
+    (matrix (delivery/payload-steps) 2 8 24 64)))
+
 (test "arithmetic can be interrupted on either side or in a discarded operand"
   (matrix (delivery/scalar-throws) 2 16 48 192))
 

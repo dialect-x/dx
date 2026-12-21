@@ -3254,6 +3254,7 @@
 (test "local and imported tags enforce payload signatures even after an exit"
   (and
     (rejects "(tag x [bool/T])" 9 "invalid tag value type bool/T")
+    (rejects "(tag x [(-> i32/T)])" 9 "invalid tag value type (-> i32/T)")
     (rejects "(import/tag x \"p\" \"f\" [unit/T])" 24 "invalid tag value type unit/T")
     (rejects "(tag x [i32/T i64/T]) (fn f [] i32/T (throw x (return 1) 3))"
       58 "argument 2 of 'throw' expects i64/T, got i32/T")

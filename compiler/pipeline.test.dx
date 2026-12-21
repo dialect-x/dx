@@ -948,6 +948,31 @@
         ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
         (_ false)))))
 
+(test "a private throw preserves local callback aliases until a binding or step can throw first"
+  (let/* [
+    (source (text/format
+      "(import/fn sample \"env\" \"sample\" [] i32/T) "
+      "(struct Job [(work (FnRef i32/T))]) (tag pass [Job]) (fn local [] i32/T 42) "
+      "(fn supply [] i32/T (throw pass (new Job (ref/func sample)))) "
+      "(fn/private send [(n i32/T)] (FnRef i32/T) (throw pass (new Job BODY))) "
+      "(fn run [(n i32/T)] i32/T :effects [] "
+      "  (let saved (try (send n) (catch/ref pass [{work f} e] f)) (saved)))"))
+    (run (lambda [(body text/T)] (pipeline/check (editor (text/replace source "BODY" body)))))
+    (unknown (lambda [(body text/T)]
+      (match (run body)
+        ((Err message) (text/contains message "cannot verify :effects []: run -> indirect call"))
+        (_ false))))]
+    (and
+      (match (run "(let/* [(f (ref/func local)) (g f)] (do (+ n 1) g))")
+        ((Ok _) true)
+        (_ false))
+      (match (run "(do n (let f (ref/func sample) f))")
+        ((Err message) (text/contains message "run -> sample -> env.sample"))
+        (_ false))
+      (unknown "(let/* [(f (ref/func local)) (after (supply))] f)")
+      (unknown "(let f (ref/func local) (do (supply) f))")
+      (unknown "(do (supply) (ref/func local))"))))
+
 (test "a handler keeps the projected callback row of a saved record"
   (let/* [
     (prepared (editor (text/format
