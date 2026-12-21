@@ -117,9 +117,10 @@ Compare selecting a field before and after an `if` or `select`, including an ext
 The mutation forgets a stored callback when checking the receiver of a field read.
 A witness must call that callback through the copy.
 
-Run `node verify/effect.mjs --model nestedFields --mutate` for 48 programs returning a callback inside one or two enclosing records.
+Run `node verify/effect.mjs --model nestedFields --mutate` for 96 programs returning a callback inside one or two enclosing records.
 Compare discarding the result with invoking the field directly or through a helper.
-Each pair of runs distinguishes the branch selected by `if` from the two operands evaluated by `select`.
+Each pair of runs distinguishes the branch selected by `if` or `match` from the two operands evaluated by `select`.
+A sequence of local copies must preserve the selected callback and its initializer.
 Check the factory’s own effect report and the caller’s path to the host.
 The mutation forgets a nested callback and must let a forbidden `read` execute through the helper.
 

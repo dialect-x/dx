@@ -103,8 +103,8 @@
 (test "discarded nested callbacks have no invocation path but select evaluates both operands"
   (let items (factory/nested-fields)
     (and
-      (= (array/length items) 48)
-      (= (array/length (array/filter items (lambda [item] (get item expected)))) 40)
+      (= (array/length items) 96)
+      (= (array/length (array/filter items (lambda [item] (get item expected)))) 80)
       (match (array/get items 0)
         ({expected false reports (Some reports) runs (:array {calls 0 result 0} {calls 0 result 0})}
           (text/= (map/get-or reports "make" "") "(effects)"))
@@ -116,9 +116,24 @@
       (match (array/get items 6)
         ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 0} {calls 0 result 0})} true)
         (_ false))
-      (match (array/get items 18)
+      (match (array/get items 30)
         ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 0} {calls 1 result 0})} true)
         (_ false)))))
+
+(test "nested immutable copies and match arms execute only the selected initializer"
+  (let items (factory/nested-fields)
+    (array/all (array/literal i32/T 48 72) (lambda [start]
+      (and
+        (text/contains (get (array/get items start) text) (if (= start 48) "(match flag" "(copy task)"))
+        (match (array/get items start)
+          ({expected false path (None) runs (:array {calls 0 result 0} {calls 0 result 0})} true)
+          (_ false))
+        (match (array/get items (+ start 5))
+          ({input 1 path (Some (:array "root" "read")) runs (:array {calls 0 result 42} {calls 1 result 7})} true)
+          (_ false))
+        (match (array/get items (+ start 6))
+          ({path (Some (:array "root" "make" "read")) runs (:array {calls 1 result 0} {calls 0 result 0})} true)
+          (_ false)))))))
 
 (test "a callback exit witness selects a flag that reaches the denied import"
   (let items (factory/callback-exits)

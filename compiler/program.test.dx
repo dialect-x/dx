@@ -6872,6 +6872,36 @@
         ((Err {message "cannot verify :effects [tick]: root -> read -> env.read"}) true)
         (_ false)))))
 
+(test "copies and match arms keep setup separate from a nested immutable callback"
+  (let/* [
+    (head (text/format
+      "(import/fn read \"env\" \"read\" [i32/T] i32/T) (import/fn tick \"env\" \"tick\" [i32/T] i32/T) "
+      "(import/fn gate \"env\" \"gate\" [i32/T] bool/T) "
+      "(struct Task [(run (-> i32/T))]) (struct Outer [(inner Task)]) "))
+    (program (lambda [(child text/T)] (text/format head
+      "(fn make [(n i32/T)] Outer (new Outer " child ")) "
+      "(fn root [(n i32/T)] i32/T :effects [tick gate] (let x (make n) 0))")))
+    (task "(new Task (lambda [] (read n)))")
+    (copies (program (text/format "(let/* [(n (tick n)) (x " task ") (copy x) (x copy)] x)")))
+    (branch (program (text/format "(match (tick n) (_ :when (gate n) " task ") (_ (new Task (lambda [] n))))")))
+    (eager (program (text/format "(let/* [(x " task ") (y (apply (get x run))) (copy x)] copy)")))]
+    (and
+      (array/all (array/literal text/T copies branch) (lambda [source]
+        (and
+          (result/is-ok (check source ""))
+          (match (check (text/replace source "[tick gate]" "[gate]") "")
+            ((Err {message "cannot verify :effects [gate]: root -> make -> tick -> env.tick"}) true)
+            (_ false))
+          (match (check (text/replace source "(make n) 0" "(make n) (apply (get (get x inner) run))") "")
+            ((Err {message "cannot verify :effects [tick gate]: root -> read -> env.read"}) true)
+            (_ false)))))
+      (match (check (text/replace branch "[tick gate]" "[tick]") "")
+        ((Err {message "cannot verify :effects [tick]: root -> make -> gate -> env.gate"}) true)
+        (_ false))
+      (match (check eager "")
+        ((Err {message "cannot verify :effects [tick gate]: root -> make -> read -> env.read"}) true)
+        (_ false)))))
+
 (test "an immutable child in one branch cannot hide a mutable callback source in the other"
   (array/all (array/literal text/T "(get x next) (new Task (lambda [] 1))" "(new Task (lambda [] 1)) (get x next)")
     (lambda [branches]

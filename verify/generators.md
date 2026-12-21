@@ -62,7 +62,7 @@ They check 169 programs with two independent callback choices or a closure that 
 Another 192 programs distinguish callback exits from code that cannot run and 180 follow records through early returns.
 A further 210 move the return into a computed operand and execute both input values.
 The 240 field copies and record choices test both orders of selecting a record and reading its callback.
-Another 48 programs distinguish a read in a nested initializer from one in its stored callback.
+Another 96 programs distinguish a read in a nested initializer from one in its stored callback, including copies and match arms.
 The [tests](factory.test.dx) distinguish reads in each constructor and at invocation.
 
 The [captured guard model](captured-guard.dx) reuses the factory predictions for two calls to one producer.

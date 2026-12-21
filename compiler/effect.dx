@@ -4732,30 +4732,45 @@
         (propagation/is-result result) (optional-callback result))
         (variant _ Some view) (variant _ None)))))
 
+; Walk back only through consecutive copies returned without any intervening use.
+(fn/private copied-tail [(entries (array/T body/Binding)) (i i32/T) (result body/Expr)] body/Expr
+  (match (get result op)
+    ((Local token) :when (>= i 0)
+      (let entry (array/get entries i)
+        (if (ref/same token (get entry token))
+          (copied-tail entries (- i 1) (get entry value))
+          result)))
+    (_ result)))
+
 ; Follow the result only through immutable fields of fresh records.
 ; The ordinary walk still accounts for tests, prefixes and every other initializer.
 (fn/private stored-sites [(pending (list/T body/Expr)) (out demand/Returned)] demand/Returned
   (match pending
     ((Empty) out)
-    ((Link value rest)
-      (let tail (body/result-tail value)
-        (match (get tail op)
-          ((Lambda _ _) (stored-sites rest (demand/store out tail)))
-          ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
-            (stored-sites (list/prepend yes (list/prepend no rest)) out))
-          ((Get base _ {mutable false checked false})
-            (stored-sites (list/prepend base rest) out))
-          ; Direct lambdas share one constructor entry regardless of record width.
-          ((New items)
-            (let next (array/fold items rest (lambda [stack item]
-              (match item
-                ({value {op (Lambda _ _)}} stack)
-                ({field {mutable false checked false} value child}
-                  :when (or (callable (get child type)) (record/is-record (signature/underlying (get child type))))
-                  (list/prepend child stack))
-                (_ stack))))
-              (stored-sites next (demand/store out tail))))
-          (_ (stored-sites rest out)))))))
+    ((Link tail rest)
+      (match (get tail op)
+        ((Let entries result)
+          (stored-sites (list/prepend (copied-tail entries (- (array/length entries) 1) result) rest) out))
+        ((Do steps) :when (> (array/length steps) 0)
+          (stored-sites (list/prepend (array/get steps (- (array/length steps) 1)) rest) out))
+        ((Lambda _ _) (stored-sites rest (demand/store out tail)))
+        ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+          (stored-sites (list/prepend yes (list/prepend no rest)) out))
+        ((Match _ arms)
+          (stored-sites (array/fold arms rest (lambda [stack arm] (list/prepend (get arm body) stack))) out))
+        ((Get base _ {mutable false checked false})
+          (stored-sites (list/prepend base rest) out))
+        ; Direct lambdas share one constructor entry regardless of record width.
+        ((New items)
+          (let next (array/fold items rest (lambda [stack item]
+            (match item
+              ({value {op (Lambda _ _)}} stack)
+              ({field {mutable false checked false} value child}
+                :when (or (callable (get child type)) (record/is-record (signature/underlying (get child type))))
+                (list/prepend child stack))
+              (_ stack))))
+            (stored-sites next (demand/store out tail))))
+        (_ (stored-sites rest out))))))
 
 ; Cache the early-exit check alongside the body it inspected.
 (fn/private factory-body [(view View)] (option/T View)

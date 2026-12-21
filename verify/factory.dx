@@ -239,13 +239,17 @@
     (choice (i32// i 3))
     (first (bit choice 0))
     (setup (bit choice 1))
-    (eager (bit choice 2))
-    (deep (! (bit choice 3)))
+    (deep (! (bit choice 2)))
+    (shape (i32// i 24))
     (local (stored "local" true))
     (host (if setup (text/format "(do (read) " local ")") (stored "f" true)))
     (yes (if first host local))
     (no (if first local host))
-    (picked (if eager (text/format "(select " yes " " no " flag)") (text/format "(if flag " yes " " no ")")))
+    (picked (match shape
+      (0 (text/format "(if flag " yes " " no ")"))
+      (1 (text/format "(select " yes " " no " flag)"))
+      (2 (text/format "(match flag (true " yes ") (_ " no "))"))
+      (_ (text/format "(let/* [(task (if flag " yes " " no ")) (copy task)] copy)"))))
     (child (if deep (text/format "(new Wrapper " picked ")") picked))
     (call (if deep "(apply (get (get (get x inner) hooks) run))" "(apply (get (get x inner) run))"))
     (source (text/format "(import/fn read \"env\" \"read\" [] i32/T)\n(fn local [] i32/T 42)\n"
@@ -259,7 +263,7 @@
       (let/* [
         (selected (bool/= first flag))
         (invoked (and (! setup) selected (!= use 0)))
-        (called (or invoked (and setup (or eager selected))))]
+        (called (or invoked (and setup (or (= shape 1) selected))))]
         (new Run (if called 1 0) (if (= use 0) 0 (if invoked 7 42)) false (if flag 1 0)))))
     (reports ((map/create text/T text/T)))
     (_ (map/put reports "make" (if setup "(effects\n  (import/fn \"env\" \"read\" (path \"make\" \"read\")))" "(effects)")))]
@@ -267,4 +271,4 @@
 
 ; Distinguishes eager setup from reading a callback through one or two immutable containers.
 (fn nested-fields [] (array/T Case)
-  (array/init 48 nested-field))
+  (array/init 96 nested-field))

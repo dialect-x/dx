@@ -2293,6 +2293,21 @@
       (proof-change (text/replace gate ":effects []" ":effects [provider/fetch]") "" provider
         (text/replace provider "do (local)" "do (fetch)") "make -> fetch -> env.read"))))
 
+(test "a nested immutable match rechecks its guard and a callback returned through a local"
+  (let/* [
+    (gate "(import provider) (fn use [(n i32/T)] i32/T :effects [] (apply (get (get (provider/make n) inner) run)))")
+    (provider (text/format
+      "(import/fn fetch \"env\" \"read\" [] i32/T) (fn local [] i32/T 42) "
+      "(struct Hooks [(run (-> i32/T))]) (struct Outer [(inner Hooks)]) "
+      "(fn make [(n i32/T)] Outer :effects [] (new Outer (match n "
+      "  (_ :when (= (local) n) (let h (new Hooks (lambda [] (local))) h)) "
+      "  (_ (new Hooks local)))))"))]
+    (and
+      (proof-change gate "" provider (text/replace provider "[] (local)" "[] (fetch)")
+        "use -> provider/fetch -> env.read")
+      (proof-change (text/replace gate ":effects []" ":effects [provider/fetch]") "" provider
+        (text/replace provider "= (local)" "= (fetch)") "make -> fetch -> env.read"))))
+
 (test "an imported static method rechecks the captured argument and the returned callback separately"
   (let/* [
     (gate "(import provider) (fn use [] i32/T :effects [] (apply ((provider/fetch i32/T))))")

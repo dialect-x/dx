@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the effects of a stored callback separate from record construction through local copies and match arms.
-Check the match subject, each guard and every evaluated initializer even when the result is discarded.
+Reuse enum payload information when laying out Wasm types and avoid encoding ASCII type names twice.
+Check that recursive types, Unicode names and standard library imports keep their exact identities.
 
 ## Bootstrap details
 
-The [ASCII comparisons](.claude/skills/dx/references/standard-library/unicode.md) now test prefixes and suffixes without converting whole strings.
-The formatter uses `ascii/ends-with-ignore-case` for Markdown labels.
+The [effect checker](docs/spec/effect-inference.md#records-returned-from-operands) keeps stored callbacks separate from setup through match arms and consecutive local copies.
+Match subjects, guards and every evaluated initializer still need their own permissions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

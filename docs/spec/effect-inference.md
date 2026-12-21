@@ -80,8 +80,10 @@ Setup runs when the factory is called.
 The callback body runs only when the field is invoked.
 
 A factory can also store the callback inside another freshly constructed record.
-The checker follows the nested constructors through immutable fields.
-Discarding the outer record still counts host calls in every evaluated initializer.
+The checker follows the nested constructors through immutable fields and the result of each reachable `match` arm.
+A `let` can return its binding unchanged.
+When `let/*` returns its last binding, the checker also follows consecutive copies of the immediately preceding binding.
+Discarding the outer record still counts host calls in every evaluated initializer, match subject and guard.
 
 ```dx
 (struct Cell [(n i32/T)])
