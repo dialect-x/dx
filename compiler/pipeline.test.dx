@@ -2176,6 +2176,36 @@
       (check "Item" "(Pair x 1)" 0)
       (check "Item" "(Pair 2 1)" 1))))
 
+(test "single-use field predicates consume the projected operand without a temporary"
+  (let bytes (output (editor (text/format
+    "(enum Flag (On) (Off)) "
+    "(struct Row [(s text/T) (f Flag) (b bool/T) (n i32/T) (p (Nullable text/T))]) "
+    "(fn test-row [(r Row)] i32/T (match r ({s \"ok\" f (On) b true n 4 p null} 1) (_ 2))) "
+    "(fn test-array [(xs (array/T i32/T))] i32/T (match xs ((:array 1 2) 1) (_ 2)))")) false)
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array row items :rest))
+        (and
+          (match (wasm/body-locals bytes (get row body)) ((Ok {count 0}) true) (_ false))
+          (match (wasm/body-locals bytes (get items body)) ((Ok {count 0}) true) (_ false))))
+      (_ false))))
+
+(test "projected references stay non-null until a binding must cross a conditional"
+  (let/* [
+    (bytes (output (editor (text/format
+      "(struct Point [(x i32/T)]) (struct Box [(p Point)]) (enum Row (Item text/T i32/T) (Missing)) "
+      "(fn nested [(b Box)] i32/T (match b ({p {x 1}} 1) (_ 2))) "
+      "(fn flat [(r Row)] text/T (match r ((Item s _) s) (_ \"\"))) "
+      "(fn alias [(r Row)] text/T (match r ((Item (:as \"x\" s) 2) s) (_ \"\"))) "
+      "(fn delayed [(r Row)] text/T (match r ((Item s 2) s) (_ \"\")))")) false))
+    (slot (lambda [(item wasm/DefinedFunction) (nullable bool/T)]
+      (match (wasm/body-locals bytes (get item body))
+        ((Ok {groups (Link {count 1 type (Reference {nullable actual})} (Empty))}) (if nullable actual (! actual)))
+        (_ false))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array nested flat alias delayed :rest))
+        (and (slot nested false) (slot flat false) (slot alias true) (slot delayed true)))
+      (_ false))))
+
 (fn/private payload-casts [(total i32/T) (op wasm/Instruction)] i32/T
   (match op
     ((Block _ body) (list/fold body total payload-casts))
@@ -3704,8 +3734,8 @@
                   ((If _ _ arm _)
                     (match (array/of-list arm)
                       ((:array (LocalGet _) (RefCast _) (StructGet _ 1)
-                        (LocalTee saved) (RefAsNonNull) (Call _ 0) (Drop)
-                        (LocalGet next) (RefAsNonNull) (LocalSet 0) (Br 1) :rest) (= saved next))
+                        (LocalTee saved) (Call _ 0) (Drop)
+                        (LocalGet next) (LocalSet 0) (Br 1) :rest) (= saved next))
                       (_ false)))
                   (_ false)))))
             (_ false))

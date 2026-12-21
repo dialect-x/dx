@@ -223,6 +223,19 @@
     (= (apply (reader (variant _ Payload (new Box 42) (i64/literal "1")))) 42)
     (= (apply (reader (variant _ Abort))) -1)))
 
+(test "a guard keeps its captured payload while the next arm rereads a changed array"
+  (let/* [
+    (old (new Box 1))
+    (fresh (new Box 42))
+    (items (array/literal Message (variant _ Payload old (i64/literal "7")) (variant _ Skip)))]
+    (match items
+      ((:array (Payload box _) (Skip)) :when (do
+        (array/set items 0 (variant _ Payload fresh (i64/literal "8")))
+        (! (ref/same box old))) false)
+      ((:array (Payload (:as {n 42} box) (i64/literal "8")) (Skip))
+        (ref/same (apply (lambda [] box)) fresh))
+      (_ false))))
+
 (fn/private later [(item (Nullable Message))] (-> i32/T)
   (match item
     (null (lambda [] -2))

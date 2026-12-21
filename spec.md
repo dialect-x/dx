@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce redundant null checks and temporary locals in [pattern matching](docs/spec/control-emission.md).
-Check field projections, trap behavior and generated code size across the compiler and example programs.
+Investigate redundant copies when [pattern alternatives](.claude/skills/dx-compiler/references/lookup/match.md) select the same bindings from different fields.
+Check reordered names, guards, captured values and failed casts against the current compiler.
 
 ## Bootstrap details
+
+[Pattern matching](docs/spec/control-emission.md) tests simple projected values on the Wasm stack.
+Selected arms retain non-null reference types while bindings that cross conditionals use defaultable locals.
 
 The default [expression type stream](.claude/skills/dx/references/commands/evaluate.md) runs in dX and rechecks imported files for each request.
 The [UTF-8 reader](.claude/skills/dx/references/standard-library/encoding.md) preserves incomplete scalars across reads and replaces malformed sequences.

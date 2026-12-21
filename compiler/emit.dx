@@ -762,7 +762,8 @@
 ; Visit all selected fields in order, even when an earlier field did not match.
 ; Enum payload indices follow the tag and require a cast before every field load.
 (fn/private project-parts [(state State) (index i32/T) (target i32/T) (opcode i32/T)
-  (parts (array/T declaration/Pattern)) (i i32/T) (tested bool/T)] (result/T bool/T signature/Error)
+  (parts (array/T declaration/Pattern)) (i i32/T) (tested bool/T) (selected bool/T :default false)]
+  (result/T bool/T signature/Error)
   (if (= i (array/length parts)) (variant _ Ok tested)
     (let/* [
       (out (get state out))
@@ -775,8 +776,8 @@
               (gc out 2 target)
               (binary/unsigned out (+ i 1)))
             (do (constant out i) (gc out opcode target)))
-          (try/result (project-field state part tested))))))]
-      (project-parts state index target opcode parts (+ i 1) next))))
+          (try/result (project-field state part tested :selected selected))))))]
+      (project-parts state index target opcode parts (+ i 1) next :selected selected))))
 
 ; Test the length before loading any elements.
 ; All element predicates are pure and each binding captures its value before the guard runs.
@@ -853,20 +854,31 @@
         ())
       (variant _ Ok false))))
 
-; A direct binding captures the field before the guard without changing the accumulated test.
-; The first predicate provides the test result directly.
-(fn/private project-field [(state State) (part declaration/Pattern) (tested bool/T)] (result/T bool/T signature/Error)
+; A selected arm initializes its bindings before any use.
+; A binding or alias saved inside a predicate can still be read after the conditional ends.
+(fn/private project-field [(state State) (part declaration/Pattern) (tested bool/T) (selected bool/T :default false)]
+  (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (type (try/result (layout state (get part type))))
-    (index (save state (conditional type)))]
-    (match (get part op)
-      ((Bind)
-        (do (vector/push (get state slots) (new Binding (get part form) index))
-          (variant _ Ok tested)))
-      (_ (do (try/result (predicate state index part))
-        (if tested (vector/push out 113) ())
-        (variant _ Ok true))))))
+    (op (get part op))]
+    (do
+      (match op
+        ((Bind)
+          (let index (save state (if selected type (conditional type)))
+            (do (vector/push (get state slots) (new Binding (get part form) index))
+              (return (variant _ Ok tested)))))
+        ; A literal or a case without fields consumes its operand just once.
+        ((:or (Text _) (Bool _) (Interval _ _ _) (Null)) (test-literal state op))
+        ((Case _ item _ (:array)) (test-tag out (try/result (enum-group state (get part type))) item))
+        (_
+          ; A nested predicate can inspect its own temporary without exposing the slot to the arm.
+          (let local (match op
+            ((:or (Case _ _ _ _) (Record _ _) (Array _ _) (Or _)) type)
+            (_ (conditional type)))
+            (try/result (predicate state (save state local) part)))))
+      (if tested (vector/push out 113) ())
+      (variant _ Ok true))))
 
 ; Alternatives may bind the same name to different positions.
 ; Copy the first successful choice's values into shared locals.
@@ -925,18 +937,16 @@
         (cast out false (variant _ Ref target))
         (vector/push out 26)
         false)
-      (try/result (project-parts state index target 2 parts 0 false))))]
+      (try/result (project-parts state index target 2 parts 0 false :selected (! test)))))]
     (variant _ Ok (if (and test (! tested)) (constant out 1) ()))))
 
 (fn/private flat-fields [(fields (array/T declaration/Pattern))] bool/T
   (array/all fields (lambda [field] (match (get field op) ((:or (Bind) (Wildcard)) true) (_ false)))))
 
-(fn/private test-tag [(state State) (index i32/T) (group binary/Enum) (item declaration/Case)] unit/T
-  (let out (get state out)
-    (do (read-slot state index)
-      (gc out 2 (get group base))
-      (binary/unsigned out 0)
-      (equal-constant out (get item index)))))
+(fn/private test-tag [(out (vector/T i32/T)) (group binary/Enum) (item declaration/Case)] unit/T
+  (do (gc out 2 (get group base))
+    (binary/unsigned out 0)
+    (equal-constant out (get item index))))
 
 ; A matching tag proves a flat pattern, but the payload cast can still trap.
 ; Project bindings inside the successful branch without materializing a second boolean.
@@ -946,7 +956,8 @@
     (match (get part op)
       ((Case _ item _ fields) :when (and (> (array/length fields) 0) (flat-fields fields))
         (let group (try/result (enum-group state (get part type)))
-          (do (test-tag state index group item)
+          (do (read-slot state index)
+            (test-tag out group item)
             (vector/push out 4)
             (vector/push out 64)
             (project-case state index (binary/case-type group (get item index)) fields))))
@@ -961,7 +972,8 @@
   (let/* [
     (out (get state out))
     (group (try/result (enum-group state type)))]
-    (do (test-tag state index group item)
+    (do (read-slot state index)
+      (test-tag out group item)
       (if (= (array/length parts) 0) (variant _ Ok ())
         (let target (binary/case-type group (get item index))
           (do (vector/push out 4)
@@ -1002,6 +1014,28 @@
         ((ExactRef i _) (binary/exact-heap out i))
         (_ (trap))))))
 
+; Tests the projected value already on top of the operand stack.
+(fn/private test-literal [(state State) (op declaration/PatternOp)] unit/T
+  (let out (get state out)
+    (match op
+      ((Null) (vector/push out 209))
+      ((Text value) (do (literal state value) (call state (variant _ Equal) false)))
+      ((Bool value) (if value () (vector/push out 69)))
+      ((Interval low high wide)
+        ; Wrapping subtraction maps the signed interval to [0, high-low].
+        (let emit-bound (lambda [(n i64/T)] unit/T
+          (if wide (do (vector/push out 66) (binary/signed64 out n))
+            (constant out (i64/low-bits n))))
+          (do
+            (if (and (i64/is-zero low) (i64/is-zero high))
+              (return (vector/push out (if wide 80 69))) ())
+            (emit-bound low)
+            (if (i64/= low high) (vector/push out (if wide 81 70))
+              (do (vector/push out (if wide 125 107))
+                (emit-bound (i64/- high low))
+                (vector/push out (if wide 88 77)))))))
+      (_ (trap)))))
+
 (fn/private predicate [(state State) (index i32/T) (pattern declaration/Pattern)] (result/T unit/T signature/Error)
   (let out (get state out)
     (match (get pattern op)
@@ -1041,26 +1075,8 @@
       ((Alias inner token)
         (do (vector/push (get state slots) (new Binding token index))
           (predicate state index inner)))
-      ((Text value)
-        (do (read-slot state index)
-          (literal state value)
-          (variant _ Ok (call state (variant _ Equal) false))))
-      ((Bool value)
-        (do (read-slot state index)
-          (variant _ Ok (if value () (vector/push out 69)))))
-      ((Interval low high wide)
-        ; Wrapping subtraction maps the signed interval to [0, high-low].
-        (let emit-bound (lambda [(n i64/T)] unit/T
-          (if wide (do (vector/push out 66) (binary/signed64 out n))
-            (constant out (i64/low-bits n))))
-          (do (read-slot state index)
-            (if (and (i64/is-zero low) (i64/is-zero high))
-              (return (variant _ Ok (vector/push out (if wide 80 69)))) ())
-            (emit-bound low)
-            (if (i64/= low high) (variant _ Ok (vector/push out (if wide 81 70)))
-              (do (vector/push out (if wide 125 107))
-                (emit-bound (i64/- high low))
-                (variant _ Ok (vector/push out (if wide 88 77))))))))
+      ((:as (:or (Text _) (Bool _) (Interval _ _ _)) op)
+        (do (read-slot state index) (variant _ Ok (test-literal state op))))
       ((Or choices) (alternatives state index choices)))))
 
 ; An ordinary tail match can return its payload directly to the caller.

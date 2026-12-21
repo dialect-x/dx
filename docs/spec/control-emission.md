@@ -68,6 +68,11 @@ Direct bindings save their field before the guard runs without testing the saved
 When every field binds a name or ignores its value, the tag selects the branch that reads the payload.
 An alternative with bindings can use the same branch to initialize its shared locals.
 
+The [emitter](../../compiler/emit.dx) tests a projected literal, integer interval or case without payloads directly on the Wasm stack.
+A flat arm can keep a non-null reference local because the selected branch initializes it before the guard or body can read it.
+A nested test can likewise keep a non-null temporary for its own use.
+A binding or alias that crosses a conditional still needs defaultable storage and a non-null check when read as a required reference.
+
 ## Boolean matches
 
 A match on `true` and `false` lowers to a single conditional in either arm order when both guards are absent or folded away.
