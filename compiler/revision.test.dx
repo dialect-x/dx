@@ -178,6 +178,22 @@
       (match (revision/plan before after) ((Some {edits (None)}) true) (_ false))
       (rechecks-cycle before after))))
 
+(test "adding and removing tests rechecks the import cycle and retains independent bodies"
+  (let/* [
+    (helper "(fn helper [] i32/T 1)")
+    (check "(test \"value\" (= (helper) 1))")
+    (base (graph helper))
+    (around (lambda [(with-test source/Program)]
+      (and
+        (match (revision/plan base with-test) ((Some {edits (None)}) true) (_ false))
+        (match (revision/plan with-test base) ((Some {edits (None)}) true) (_ false))
+        (rechecks-cycle base with-test)
+        (rechecks-cycle with-test base))))]
+    (and
+      (around (graph (text/format check " " helper)))
+      (around (graph (text/format helper " " check)))
+      (option/is-none (revision/plan base (graph (text/format helper " " check " (struct R [])")))))))
+
 (test "a shared test checks its shorthand again after an adjacent declaration changes"
   (let/* [
     (documents (source/cache))
@@ -603,7 +619,7 @@
         (graph "(fn/private next [] i32/T 2) (struct Token []) (fn helper [] i32/T (next))"))
       (rejects old (graph "(fn/private helper [] i32/T 2) (struct Token [])"))
       (rejects old (graph "(fn/private helper [] i32/T 2) (import/fn side \"env\" \"side\" [] i32/T)"))
-      (rejects old (graph "(fn/private helper [] i32/T 2) (test \"extra\" true)"))
+      (ordinary old (graph "(fn/private helper [] i32/T 2) (test \"extra\" true)"))
       (rejects (graph "(struct A []) (struct B []) (fn helper [] i32/T 1)")
         (graph "(struct B []) (fn extra [] i32/T 0) (struct A []) (fn helper [] i32/T 2)"))
       (rejects old (graph "(struct Helper [])"))
@@ -820,6 +836,23 @@
           (match (pipeline/verify fresh) ((Err expected) (text/= issue expected)) (_ false))))
         (_ false))
       (! (complete edited)))))
+
+(test "new tests report invalid bodies and duplicate names before a repair"
+  (let/* [
+    (history (pipeline/history))
+    (base "(fn run [] i32/T (keep/keep))\n(test \"keep\" true)\n")
+    (verify (lambda [(extra text/T)]
+      (pipeline/verify (callback-edit history (text/format base extra) "pure"))))]
+    (and
+      (result/is-ok (verify ""))
+      (match (verify "(test \"other\" missing)")
+        ((Err "app.dx:3:15: unbound name 'missing'") true)
+        (_ false))
+      (match (verify "(test \"keep\" true)")
+        ((Err "app.dx:3:2: duplicate test 'keep'") true)
+        (_ false))
+      (result/is-ok (verify "(test \"other\" (= 1 (run)))"))
+      (result/is-ok (verify "")))))
 
 (test "fresh builds use planned declarations before checking an edit"
   (let/* [

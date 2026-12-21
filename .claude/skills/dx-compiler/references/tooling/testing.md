@@ -10,6 +10,10 @@ For resident sessions, compare edits on both sides of a size threshold and repea
 Record the actual heap in the engine arguments and sample the combined resident memory of concurrent workers.
 Check the direct launcher and standalone helper with both a visible parent limit and an unrestricted host.
 
+If one request slows down in a resident session, compare the whole edit and repair cycle.
+On Wasmtime 48 with the copying collector, trace a separate run with `WASMTIME_LOG=wasmtime::runtime::vm::gc::enabled::copying=trace wasmtime run -D logging=y` before the usual flags.
+Match `Begin copying collection` and `End copying collection` on stderr to request timestamps to see whether collection moved between steps.
+
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../../bench/tests.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
 On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.

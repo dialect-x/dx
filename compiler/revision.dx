@@ -148,7 +148,7 @@
 
 (fn/private fixed-forms [(forms (array/T reader/Form))] (array/T reader/Form)
   (array/filter forms (lambda [form]
-    (match (function-body form) ((None) (! (type-alias form))) (_ false)))))
+    (and (! (test-form form)) (! (type-alias form)) (option/is-none (function-body form))))))
 
 (fn/private same-forms [(left (array/T reader/Form)) (old text/T) (right (array/T reader/Form)) (next text/T)
   (changes Changes)] bool/T
@@ -225,9 +225,9 @@
             (_ false))))))))
 
 ; Selects the previous units whose complete import closure remains unchanged.
-; Free functions and type aliases can change, appear or disappear between unchanged declarations.
+; Free functions, type aliases and tests can change, appear or disappear between unchanged declarations.
 ; Fields can change in a plain record with an unchanged name and visibility outside explicit recursive groups.
-; A changed type, function header or inferred result disables isolated checking for the entire revision.
+; A changed test, type, function header or inferred result disables isolated checking for the entire revision.
 ; Returns no plan when global implementations can expose an affected namespace outside that closure.
 (fn plan [(before source/Program) (after source/Program)] (option/T Plan)
   (let/* [

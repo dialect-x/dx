@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Retain independent checked dependencies when a test is added or removed during a resident session.
-Check edits outside the selected filter, compare diagnostics with clean runs and measure the time to repair a failed edit.
+Verify the emitted UTF-16 editor boundary predicate for every signed offset and nonnegative text length.
+Check for invalid reads as well as wrong answers and compare cursor positions with a separate bounded model.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helper-positions.md#rows-on-returned-helpers) follows immutable names for a factory and helpers returned unchanged through a plain arrow type.
-It checks setup and each reachable callback while allowing an unused fallback to remain pure.
+[Resident edits](docs/spec/revisions.md) keep independent checked dependencies when a test is added or removed.
+The checker revisits the edited file and its importers even when the test is outside the selected filter.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

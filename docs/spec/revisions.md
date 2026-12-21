@@ -37,7 +37,8 @@ The [planner](../../compiler/revision.dx) checks the current entry and every dep
 The [revision tests](../../compiler/revision.test.dx) check both import orders when a function is added or removed in a cycle.
 A failed insertion must leave the last successful revision available for repairs.
 
-The [resident checker](../../compiler/revision.dx) can retain independent dependencies when free functions or type aliases are added, removed or replaced.
+The [resident checker](../../compiler/revision.dx) can retain independent dependencies when free functions, type aliases or tests are added, removed or replaced.
+A [test edit](../../compiler/revision.test.dx) rechecks the declaring file and its importers even when the test falls outside the selected filter.
 The [program checker](../../compiler/program.dx) finds earlier bodies by namespace and confirms each declaration by identity.
 The [editor](../../compiler/pipeline.dx) checks all affected callers and can verify later body edits against the new headers.
 
