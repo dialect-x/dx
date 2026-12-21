@@ -644,10 +644,16 @@
             (map/put current path item)
             (variant _ Ok (get item text))))))))
 
+(fn/private session-failure [(message text/T)] text/T
+  (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
+
+(fn/private session-type [(type text/T)] text/T
+  (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
+
 (fn/private session-answer [(reply (result/T byte-array/T text/T))] byte-array/T
   (match reply
     ((Ok bytes) bytes)
-    ((Err message) (encoded (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))
+    ((Err message) (encoded (session-failure message)))))
 
 ; Preserve the original bytes of every successful query and diagnostic.
 (fn/private inspected [(cache SessionCache) (request session-request/Inspection)] (result/T byte-array/T text/T)
@@ -716,7 +722,7 @@
       (variant _ Ok (encoded (match value
         ((Empty) "{\"ok\":false,\"empty\":true,\"diagnostic\":\"expected one expression\"}")
         ((Incomplete message) (text/format "{\"ok\":false,\"incomplete\":true,\"diagnostic\":" (json/quote message) "}"))
-        ((Typed type) (text/format "{\"ok\":true,\"type\":" (json/quote type) "}"))
+        ((Typed type) (session-type type))
         ((Compiled type shape module)
           (text/format "{\"ok\":true,\"type\":" (json/quote type)
             ",\"shape\":" (preview/encode shape) ",\"limit\":" (preview/limit)
@@ -995,17 +1001,36 @@
         (_ (trap))))
     (_ (cli/exit 2))))
 
+; A fresh loader validates each standard file before the expression reuses checked imports.
+(fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
+  (evaluation/type source :imports (try/result (evaluation-imports cache modules))))
+
+; Match the interactive host’s UTF-8 replacement and CR, LF and CRLF handling.
+(fn/private expression-types [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
+  (let cache (fresh-session entry (lambda [name] name))
+    (if (text/= source "--stdio")
+      (let/* [
+        (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
+        (output (cli/stdout))]
+        (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
+          (let/* [
+            (expression (try/result row :map-error (lambda [_] "cannot read evaluation input")))
+            (reply (match (expression-type cache modules expression)
+              ((Ok type) (session-type type))
+              ((Err message) (session-failure message))))]
+            (result/map-error (cli/write-chunk output (encoded (text/format reply "\n")))
+              (lambda [_] "cannot write evaluation reply"))))))
+      (variant _ Ok (cli/println (try/result (expression-type cache modules source)))))))
+
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((Inspection) (inspection entry names))
     ((EvaluationType)
       (match names
         ((:array expression :rest modules)
-          (let cache (fresh-session entry (lambda [name] name))
-            (match (result/and-then (evaluation-imports cache modules)
-              (lambda [imports] (evaluation/type expression :imports imports)))
-              ((Ok type) (cli/println type))
-              ((Err message) (do (cli/eprintln message) (cli/exit 3))))))
+          (match (expression-types entry expression modules)
+            ((Ok _) ())
+            ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
         (_ (cli/exit 2))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))
       (! (get entry block)) (match owner ((None) true) (_ false)))

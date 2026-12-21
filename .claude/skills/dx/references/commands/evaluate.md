@@ -42,6 +42,9 @@ $ ./dx eval --import std/path --import std/option '(option/value-or (path/maybe-
 
 Use `./dx eval --type --stdio` for one JSON reply per input line.
 A successful type query returns only `ok` and `type`, for example `{"ok":true,"type":"i32/T"}`.
+Each line is independent, including an empty line or an unfinished expression.
+LF, CR and CRLF end a request and the final line can omit the terminator.
+The reader replaces malformed UTF-8 with U+FFFD and preserves an initial byte order mark.
 
 Quote the whole expression for the shell.
 A failed evaluation writes its diagnostic to stderr and exits with status 1.

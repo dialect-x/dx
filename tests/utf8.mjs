@@ -156,6 +156,15 @@ export function checkStreamingUtf8(compile) {
 (import std/pair)
 (fn make [] utf8/Decoder (utf8/decoder))
 (fn lossy [(b byte-array/T)] text/T (utf8/decode-lossy b))
+(fn split [(head byte-array/T) (tail byte-array/T)] text/T
+  (let/* [
+    (parts (iter/of-array (array/literal byte-array/T head tail)))
+    (eof (byte-array/repeat 0 0))
+    (chunks (utf8/read-lossy-chunks (lambda [] (result/T byte-array/T i32/T)
+      (variant _ Ok (option/value-or (iter/next parts) eof)))))]
+    (match (iter/fold-results chunks "" (lambda [out part] (text/format out part)))
+      ((Ok s) s)
+      (_ (trap)))))
 (fn/private feed [(d utf8/Decoder) (b byte-array/T)] (pair/T i64/T text/T)
   (match (utf8/decode-chunk d b)
     ((Ok s) (pair/make (i64/from-i32 -1) s))
@@ -169,6 +178,15 @@ export function checkStreamingUtf8(compile) {
   const text = s => Array.from({length: api['length-of'](s)}, (_, i) =>
     String.fromCharCode(api['unit-at'](s, i))).join('')
   const lossy = new TextDecoder('utf-8', {ignoreBOM: true})
+  function checkLossy(raw, packed, label) {
+    const expected = lossy.decode(raw)
+    assert.equal(text(api.lossy(packed)), expected, label)
+    for (let i = 1; i < raw.length; i++) {
+      const head = toBytes(api, raw.subarray(0, i))
+      const tail = toBytes(api, raw.subarray(i))
+      assert.equal(text(api.split(head, tail)), expected, `${label} split at ${i}`)
+    }
+  }
   // Compare the earliest rejection with a strict streaming decoder before signaling EOF.
   function checkPrefix(bytes) {
     const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
@@ -183,7 +201,7 @@ export function checkStreamingUtf8(compile) {
     const packed = toBytes(api, bytes)
     const [status, part] = api.feed(state, packed)
     const label = bytes.map(b => b.toString(16)).join(' ')
-    assert.equal(text(api.lossy(packed)), lossy.decode(raw), label)
+    checkLossy(raw, packed, label)
     assert.equal(status, expected === undefined ? 0n : -1n, label)
     assert.equal(text(part), expected ?? '', label)
     assert.equal(api.finish(state), expected ? -1n : 0n, label)
@@ -198,7 +216,7 @@ export function checkStreamingUtf8(compile) {
   for (const prefix of [[0xe0, 0xa0], [0xed, 0x9f], [0xf0, 0x90], [0xf4, 0x8f], [0xf0, 0x90, 0x80], [0xf4, 0x8f, 0xbf]]) {
     for (let byte = 0; byte <= 255; byte++) {
       const raw = Uint8Array.of(...prefix, byte, 65)
-      assert.equal(text(api.lossy(toBytes(api, raw))), lossy.decode(raw), raw.join(' '))
+      checkLossy(raw, toBytes(api, raw), raw.join(' '))
     }
   }
   // Try every partition of each character, including one-byte chunks.

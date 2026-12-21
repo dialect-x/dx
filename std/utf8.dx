@@ -178,17 +178,19 @@
             (units/set out (+ i 1) (+ 56320 (i32/& payload 1023)))
             (replace-errors data (+ at 4) end out (+ i 2))))))))
 
-; Decodes UTF-8 and replaces each maximal subpart of an ill-formed sequence with one U+FFFD.
-; Preserves a leading byte order mark and never consumes a valid following scalar as part of an error.
-(fn decode-lossy [(data byte-array/T)] text/T
+(fn/private lossy-prefix [(data byte-array/T) (size i32/T)] text/T
   (let/* [
-    (size (byte-array/length data))
     (out (units/repeat 0 size))
     (length (replace-errors data 0 size out 0))]
     (if (= size length) (ref/cast text/T out)
       (let trimmed (units/repeat 0 length)
         (do (units/copy trimmed 0 out 0 length)
           (ref/cast text/T trimmed))))))
+
+; Decodes UTF-8 and replaces each maximal subpart of an ill-formed sequence with one U+FFFD.
+; Preserves a leading byte order mark and never consumes a valid following scalar as part of an error.
+(fn decode-lossy [(data byte-array/T)] text/T
+  (lossy-prefix data (byte-array/length data)))
 
 ; Base locates the pending prefix, the next chunk, or the first error.
 
@@ -231,19 +233,20 @@
                   (do (byte-array/copy tail 0 data at n) (set d pending tail))) ())
               (variant result/T Ok (decode-valid data 0 at size)))))))))
 
+(fn/private with-prefix [(pending byte-array/T) (chunk byte-array/T)] byte-array/T
+  (let n (byte-array/length pending)
+    (if (= n 0) chunk
+      (let combined (byte-array/repeat 0 (+ n (byte-array/length chunk)))
+        (do (byte-array/copy combined 0 pending 0 n)
+          (byte-array/copy combined n chunk 0 (byte-array/length chunk))
+          combined)))))
+
 ; Feeds one byte fragment to a UTF-8 decoder.
 ; Retains any incomplete sequence for the next chunk.
 ; @returns complete scalars.
 (fn decode-chunk [(d Decoder) (chunk byte-array/T)] (result/T text/T ChunkError)
   (if (get d failed) (variant result/T Err (new ChunkError (get d base) ""))
-    (let/* [
-      (pending (get d pending))
-      (n (byte-array/length pending))]
-      (if (= n 0) (stream-prefix d chunk 0 0)
-        (let combined (byte-array/repeat 0 (+ n (byte-array/length chunk)))
-          (do (byte-array/copy combined 0 pending 0 n)
-            (byte-array/copy combined n chunk 0 (byte-array/length chunk))
-            (stream-prefix d combined 0 0)))))))
+    (stream-prefix d (with-prefix (get d pending) chunk) 0 0)))
 
 ; Detects truncated UTF-8 at end of input.
 ; Reports the absolute offset of an incomplete sequence or previous error.
@@ -295,6 +298,47 @@
 ; Yields text lazily and treats an empty read as the end of the stream.
 (fn (read-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T (ReadError E)))
   (iter/of-cursor (new (Stream E) read (decoder) (variant State Reading))))
+
+; An unfinished scalar can start only in the last three bytes.
+; Keep a suffix only when its bytes could still begin a valid scalar.
+(fn/private complete-end [(data byte-array/T) (size i32/T) (n i32/T)] i32/T
+  (if (or (> n size) (> n 3)) size
+    (let/* [
+      (at (- size n))
+      (lead (byte-array/get data at))]
+      (if (and (>= lead 128) (< lead 192)) (complete-end data size (+ n 1))
+        (if (= (multibyte data at size lead) -2) at size)))))
+
+(struct/private (LossyStream E) [(read (-> (result/T byte-array/T E))) (mut pending (Nullable byte-array/T))])
+
+(fn/private (pull-lossy E) [(s (LossyStream E))] (option/T (result/T text/T E))
+  (match (get s pending)
+    (null (variant _ None))
+    ((non-null pending)
+      (match (apply (get s read))
+        ((Err error) (do (set s pending (ref/null byte-array/T)) (variant _ Some (variant _ Err error))))
+        ((Ok bytes) :when (= (byte-array/length bytes) 0)
+          (do
+            (set s pending (ref/null byte-array/T))
+            (if (= (byte-array/length pending) 0) (variant _ None) (variant _ Some (variant _ Ok "\ufffd")))))
+        ((Ok bytes)
+          (let/* [
+            (data (with-prefix pending bytes))
+            (size (byte-array/length data))
+            (end (complete-end data size 1))
+            (n (- size end))]
+            (do
+              (if (or (!= n 0) (!= (byte-array/length pending) 0))
+                (let tail (byte-array/repeat 0 n)
+                  (do (byte-array/copy tail 0 data end n) (set s pending (ref/nullable tail)))) ())
+              (if (= end 0) (pull-lossy s) (variant _ Some (variant _ Ok (lossy-prefix data end)))))))))))
+
+(impl iter/Cursor LossyStream :params [E] (type Item (result/T text/T E)) (next pull-lossy))
+
+; Decodes a byte reader lazily with the same replacements as `decode-lossy` across buffer boundaries.
+; An empty read ends the stream and a reader error stops it without completing a pending scalar.
+(fn (read-lossy-chunks E) [(read (-> (result/T byte-array/T E)))] (iter/T (result/T text/T E))
+  (iter/of-cursor (new (LossyStream E) read (ref/nullable (byte-array/repeat 0 0)))))
 
 (fn/private (read-next E) [(source (iter/T (result/T byte-array/T E)))] (result/T byte-array/T E)
   (match (iter/next source)

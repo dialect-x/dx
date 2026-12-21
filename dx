@@ -78,6 +78,7 @@ shift
 prebuilt=0
 local_seed=
 if [[ $mode == check ]]; then check_compiler=explicit; fi
+if [[ $mode == eval ]]; then eval_compiler=explicit; fi
 if [[ $mode == run && ( $1 == *.wasm || $1 == --allow-wasi* || $1 == --deny-wasi* || $1 == --allow-ffi* || $1 == --deny-ffi* ) ]]; then
   prebuilt=1
 fi
@@ -103,6 +104,7 @@ case $mode in
         exit 2
       elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
         if [[ $mode == check ]]; then check_compiler=default; fi
+        if [[ $mode == eval ]]; then eval_compiler=default; fi
         # A distribution already contains the final command and only the editing parser.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
@@ -620,8 +622,10 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   inspection_forms "$mode"
   exec node "$repo/tools/type.mjs" "$mode" "${forms[@]}" "$@"
 fi
-# Only complete type requests can bypass the session host.
+# Type-only requests need no execution host.
 expression_type() {
+  # Match the session host’s case-sensitive options even when Bash inherits nocasematch.
+  shopt -u nocasematch
   local compiler type= status=0 work LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
@@ -641,7 +645,9 @@ expression_type() {
     esac
     shift
   done
-  [[ -n $type && $# == 1 && $1 != --* && $1 != -h ]] || return 0
+  [[ -n $type && $# == 1 && $1 != -h ]] || return 0
+  # Only the matching compiler can consume stdin without a version probe.
+  [[ $1 != --* || ( $1 == --stdio && $eval_compiler == default && ! -d /dev/stdin ) ]] || return 0
   if (( ${#imports[@]} )); then
     # Linked entry points can resolve the bundled library from another installation.
     [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
@@ -654,8 +660,14 @@ expression_type() {
   work=$(mktemp -d 2>/dev/null) || return 0
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then checkout_for_query; fi
-  "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
-    ${standard[@]+"${standard[@]}"} eval-type -- "$1" ${imports[@]+"${imports[@]}"} </dev/null 2>"$work/error" || status=$?
+  local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
+    ${standard[@]+"${standard[@]}"} eval-type -- "$1" ${imports[@]+"${imports[@]}"})
+  if [[ $1 == --stdio ]]; then
+    "${run[@]}" || status=$?
+    if [[ $status == 3 ]]; then status=1; fi
+    exit "$status"
+  fi
+  "${run[@]}" </dev/null 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
   if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
   # An older selected compiler may only support the session protocol.

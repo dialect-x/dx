@@ -108,9 +108,12 @@ Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [`./dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
 With explicit imports the compiler receives only the bundled standard library directory.
-The launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
+For `eval --type --stdio` with the default compiler, the launcher can pass the input stream directly to the compiler.
+The compiler reads independent expressions with `utf8/read-lossy-chunks` and `text/try-lines` and reports one JSON answer per line.
+An explicitly selected compiler retains the existing host protocol so a version check never consumes input.
+In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.
-The launcher keeps `--stdio` requests independent and treats an open group as a failed request.
+The evaluator keeps `--stdio` requests independent and treats an open group as a failed request.
 The compiler checks one form under `:effects []` with an inferred private result and returns its type.
 Only value requests also return Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.

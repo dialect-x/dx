@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Handle repeated [expression type queries](.claude/skills/dx/references/commands/evaluate.md) in dX.
-Compare `dx eval --type --stdio` responses, diagnostics and latency for piped expressions and interactive requests.
+Reduce redundant null checks and temporary locals in [pattern matching](docs/spec/control-emission.md).
+Check field projections, trap behavior and generated code size across the compiler and example programs.
 
 ## Bootstrap details
+
+The default [expression type stream](.claude/skills/dx/references/commands/evaluate.md) runs in dX and rechecks imported files for each request.
+The [UTF-8 reader](.claude/skills/dx/references/standard-library/encoding.md) preserves incomplete scalars across reads and replaces malformed sequences.
 
 The [flow checker](docs/spec/bindings.md) follows a checked `:as` alias around an entire `if/let` pattern.
 It keeps projections and bindings inside alternatives unresolved.

@@ -238,3 +238,10 @@ A truncated final scalar reports its starting offset.
 A source failure yields `Io` with the original error, even during a split scalar.
 After an error or EOF, further pulls return `None` without reading.
 See the [stream tests](../../../../../tests/utf8-stream.test.dx).
+
+Use `(utf8/read-lossy-chunks read)` to replace malformed input while reading the same callback.
+It returns `(iter/T (result/T text/T E))` and preserves the source error unchanged.
+Split scalars decode as if the bytes were supplied together to `utf8/decode-lossy`.
+An incomplete final scalar produces one replacement character at EOF.
+A source failure ends the stream immediately, including when a scalar is incomplete.
+Wrap the chunks in `text/try-lines` to read lines without splitting a scalar or a CRLF pair across buffers.

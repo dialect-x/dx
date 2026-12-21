@@ -4,6 +4,7 @@
 (import std/u16-array :as units)
 (import std/utf8)
 
+; Represents one byte chunk or a failure supplied by the test reader.
 (type/alias Block (result/T byte-array/T text/T))
 
 (test "UTF-8 sizing rejects unpaired surrogates at their original code unit offsets"
@@ -98,3 +99,47 @@
     (text/= (utf8/decode-lossy (byte-array/literal 224 159 128 237 160 128)) "������")
     (text/= (utf8/decode-lossy (byte-array/literal 240 143 191 191 244 144 128 128)) "��������")
     (text/= (utf8/decode-lossy (byte-array/literal 255 240 144 240 159 153 130 194)) "��🙂�")))
+
+(fn/private lossy [(source (iter/T Block))] (iter/T (result/T text/T text/T))
+  (utf8/read-lossy-chunks (lambda []
+    (match (iter/next source)
+      ((Some block) block)
+      (_ (variant Block Ok (byte-array/repeat 0 0)))))))
+
+(test "lossy UTF-8 streams preserve a split byte order mark and a split supplementary scalar"
+  (let parts (lossy (iter/of-array (array/literal Block
+    (variant _ Ok (byte-array/literal 239))
+    (variant _ Ok (byte-array/literal 187 191 240 159))
+    (variant _ Ok (byte-array/literal 153))
+    (variant _ Ok (byte-array/literal 130 65)))))
+    (and
+      (match (iter/next parts) ((Some (Ok "\ufeff")) true) (_ false))
+      (match (iter/next parts) ((Some (Ok "🙂A")) true) (_ false))
+      (match (iter/next parts) ((None) true) (_ false)))))
+
+(test "lossy UTF-8 streams preserve a newline after an invalid prefix and flush truncation once"
+  (let/* [
+    (source (iter/of-array (array/literal Block
+      (variant _ Ok (byte-array/literal 226 130))
+      (variant _ Ok (byte-array/literal 10 237 160 128 240 144 128))
+      (variant _ Ok (byte-array/repeat 0 0))
+      (variant _ Err "unread"))))
+    (parts (lossy source))]
+    (and
+      (match (iter/next parts) ((Some (Ok "�\n���")) true) (_ false))
+      (match (iter/next parts) ((Some (Ok "�")) true) (_ false))
+      (match (iter/next parts) ((None) true) (_ false))
+      (match (iter/next source) ((Some (Err "unread")) true) (_ false)))))
+
+(test "lossy UTF-8 streams stop on a source error during a split scalar"
+  (let/* [
+    (source (iter/of-array (array/literal Block
+      (variant _ Ok (byte-array/literal 65 194))
+      (variant _ Err "offline")
+      (variant _ Ok (byte-array/literal 162)))))
+    (parts (lossy source))]
+    (and
+      (match (iter/next parts) ((Some (Ok "A")) true) (_ false))
+      (match (iter/next parts) ((Some (Err "offline")) true) (_ false))
+      (match (iter/next parts) ((None) true) (_ false))
+      (match (iter/next source) ((Some (Ok (:bytes 162))) true) (_ false)))))

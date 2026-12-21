@@ -989,7 +989,7 @@ function checkDirectBuilds() {
   }
 }
 
-function checkDirectTypes() {
+async function checkDirectTypes() {
   const args = ['eval', '--type']
   assert.equal(invoke([...args, '(lambda [(x i32/T)]\n  (i32// x 0))'], {selected: ''}), '(-> i32/T i32/T)\n')
   const flags = ['--import', 'std/option', '--type', '--import', 'std/path']
@@ -999,9 +999,32 @@ function checkDirectTypes() {
   assert.equal(invoke([...args, '\n('], {status: 1}), '<eval>:2:1: unclosed delimiter, expected )\n')
   assert.equal(invoke([...args, '%s'], {status: 1}), "<eval>:1:1: unbound name '%s'\n")
   const file = join(checkout, 'std/format-name.dx')
-  writeFileSync(file, '(struct %s [(n i32/T)]) (fn make [] %s (new %s 1))', {flag: 'wx'})
+  const source = name => `(struct ${name} [(n i32/T)]) (fn make [] ${name} (new ${name} 1))`
+  writeFileSync(file, source('%s'), {flag: 'wx'})
   try {
-    assert.equal(invoke([...args, '--import', 'std/format-name', '(format-name/make)']), 'format-name/%s\n')
+    utimesSync(file, 123456789, 123456789)
+    const query = [...args, '--import', 'std/format-name']
+    assert.equal(invoke([...query, '(format-name/make)']), 'format-name/%s\n')
+    const child = spawn(dx, [...query, '--stdio'], {cwd: app, env: {...env, DX_COMPILER: ''}, timeout: 15000})
+    const closed = once(child, 'close')
+    const replies = protocolLines(child.stdout)
+    try {
+      child.stdin.write('(format-name/make)\r')
+      assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true, type: 'format-name/%s'})
+      writeFileSync(file, source('%d'))
+      utimesSync(file, 123456789, 123456789)
+      child.stdin.end(Buffer.concat([Buffer.from('\n(format-name/make)\r\n(\r'), Buffer.from([226, 130, 10]), Buffer.from('true')]))
+      assert.deepEqual(await Array.fromAsync(replies, line => JSON.parse(line)), [
+        {ok: true, type: 'format-name/%d'},
+        {ok: false, diagnostic: '<eval>:1:1: unclosed delimiter, expected )'},
+        {ok: false, diagnostic: "<eval>:1:1: unbound name '�'"},
+        {ok: true, type: 'bool/T'},
+      ])
+      assert.deepEqual(await closed, [0, null])
+    } finally {
+      child.stdin.end()
+      await closed
+    }
   } finally {
     rmSync(file)
   }
@@ -1016,6 +1039,14 @@ function checkExpressionTypes() {
   const invalid = '(+ 1\n false)'
   assert.equal(invoke([...args, invalid], {status: 1}), invoke(['eval', invalid], {status: 1}))
   assert.match(invoke([...args, '--timeout', '50', '1'], {status: 2}), /Usage: dx eval/)
+  for (const flags of [['--type', '--STDIO'], ['--TYPE', '--stdio']]) {
+    const invalid = spawnSync('bash', ['-O', 'nocasematch', dx, 'eval', ...flags], {
+      cwd: app, env: {...env, DX_COMPILER: ''}, input: 'true\n', encoding: 'utf8',
+    })
+    assert.equal(invalid.status, 2, invalid.stderr)
+    assert.equal(invalid.stdout, '')
+    assert.match(invalid.stderr, /^Usage: dx eval/)
+  }
   const input = ['(while true ())', '(', '', '(if false unknown 42)', fn, '(ref/null eq/T)'].join('\n')
   const replies = invoke([...args, '--stdio'], {input, timeout: 15000})
   assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)), [
@@ -2556,7 +2587,7 @@ async function checkDirect() {
   await checkSourcePreviews()
   checkDataViews()
   checkDirectoryListings()
-  checkDirectTypes()
+  await checkDirectTypes()
   checkDirectBuilds()
   checkDirectorySearch()
   symlinkSync(process.execPath, join(bin, 'node'))
