@@ -65,6 +65,10 @@ WasmGC layout lookup groups concrete types by the resolved constructor and the c
 Full type equality distinguishes collisions, including nested specializations with the same outer arguments.
 
 The [emitter](../../compiler/emit.dx) uses one overflow check for all fragments of a `text/format` expression.
+For two through four text operands it shares the length checks and copies in one private helper per arity.
+The caller evaluates each operand from left to right and validates the joined text after the copy so a surrogate pair can span fragments.
+A single text operand keeps its identity and wider or mixed formats stay inline.
+When a format starts with two text values, the first copy starts at zero and the second starts at the length of the first.
 The [emission tests](../../tests/signatures.mjs) exercise both the signed length limit and a sum that wraps back to zero.
 
 The [emitter](../../compiler/emit.dx) stores an ordinary single-element array literal in a Wasm local when every live use directly reads or writes index zero in the same function.

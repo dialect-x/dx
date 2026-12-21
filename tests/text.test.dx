@@ -4,6 +4,23 @@
 (import std/text)
 (import std/u16-array :as units)
 
+(test "formatting copies text after evaluating every operand and validates the joined result"
+  (let/* [
+    (storage (units/literal 65))
+    (left (ref/cast text/T storage))
+    (right (ref/cast text/T (units/literal 56898)))
+    (step (lambda [(before i32/T) (after i32/T) (part text/T)] text/T
+      (if (= (units/get storage 0) before) (do (units/set storage 0 after) part) (trap))))
+    (pair (text/format (step 65 66 left) (step 66 67 "") (step 67 55357 right)))
+    (joined (text/format left right))
+    (_ (units/set storage 0 66))]
+    (and
+      (text/= pair "🙂")
+      (text/= joined pair)
+      (text/= (text/format left "" pair left) "B🙂B")
+      (text/= (text/format pair left -42 "!" true) "🙂B-42!true")
+      (text/= (text/format -42 pair left) "-42🙂B"))))
+
 (test "text equality compares every UTF-16 unit and accepts distinct empty arrays"
   (let/* [
     (empty (ref/cast text/T (units/literal)))

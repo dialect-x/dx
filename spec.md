@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Share repeated text formatting code in small programs and the compiler.
-Preserve argument order and UTF-16 validation, then compare code size, runtime and single-call overhead.
+Reduce the generated code for typed command parsers by sharing option validation and help paths.
+Check the size of small standalone clients and the behavior of defaults, errors and repeated arguments.
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can combine a captured callback with a fresh input.
-In `:effects [(call save) (row 0)]`, each invocation includes the producer’s `save` and the helper’s first argument.
+Short [text formats](docs/spec/optimizer.md) share the copy code for two through four text operands.
+The caller still evaluates operands from left to right and validates the combined UTF-16 text.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

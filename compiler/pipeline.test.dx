@@ -2166,6 +2166,49 @@
     ((Ok items) (array/of-list items))
     (_ (trap))))
 
+(test "short text formats share copies by arity and validate the whole result at each caller"
+  (let/* [
+    (files (adapter/files))
+    (_ (adapter/put files "std/text.dx" ""))
+    (_ (adapter/put files "app.dx" (text/format
+      "(import std/text)\n"
+      "(fn pair [(x text/T) (y text/T)] text/T (text/format x y))\n"
+      "(fn size [(x text/T) (y text/T)] i32/T (text/code-unit-length (text/format y x)))\n"
+      "(fn triple [(x text/T)] text/T (text/format x x x))\n"
+      "(fn one [(x text/T)] text/T (text/format x))\n"
+      "(fn four [(x text/T)] text/T (text/format x x x x))\n"
+      "(fn five [(x text/T)] text/T (text/format x x x x x))")))
+    (bytes (match (adapter/compile-module "app.dx" (adapter/loader files (adapter/files)) true)
+      ((Ok output) output)
+      (_ (trap))))
+    (ops (lambda [(item wasm/DefinedFunction)] (instructions bytes item)))
+    (copies (lambda [(item wasm/DefinedFunction) (n i32/T)] bool/T
+      (let body (ops item)
+        (and
+          (= n (array/length (array/filter body (lambda [op] (match op ((ArrayCopy _ _) true) (_ false))))))
+          (= (- n 2) (array/length (array/filter body (lambda [op] (match op ((I32Sub) true) (_ false))))))))))]
+    (match (wasm/defined-functions bytes)
+      ((Ok (:array pair size triple one four five two-parts _ three-parts four-parts))
+        (and
+          (match (ops pair)
+            ((:array (LocalGet 0) (LocalGet 1) (Call _ 6) (ReturnCall _ 7) (End)) true)
+            (_ false))
+          (match (ops size)
+            ((:array (LocalGet 1) (LocalGet 0) (Call _ 6) (Call _ 7) (ArrayLen) (End)) true)
+            (_ false))
+          (match (ops triple)
+            ((:array (LocalGet 0) (LocalGet 0) (LocalGet 0) (Call _ 8) (ReturnCall _ 7) (End)) true)
+            (_ false))
+          (match (ops four)
+            ((:array (LocalGet 0) (LocalGet 0) (LocalGet 0) (LocalGet 0) (Call _ 9) (ReturnCall _ 7) (End)) true)
+            (_ false))
+          (copies two-parts 2)
+          (copies three-parts 3)
+          (copies four-parts 4)
+          (copies five 5)
+          (match (ops one) ((:array (LocalGet 0) (End)) true) (_ false))))
+      (_ false))))
+
 (test "emitting a local read reaches the next operand and rejects a different binder at the same offset"
   (let/* [
     (prepared (editor "(fn read [(x i32/T)] i32/T (+ x x))"))

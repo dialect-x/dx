@@ -62,7 +62,9 @@
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
   (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (pending-calls (vector/T PendingCall))
-  (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))])
+  (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))
+  ; Index the shared helpers by the number of text operands.
+  (format-slots (array/T i32/T))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
@@ -1934,18 +1936,27 @@
       (part (array/get parts (- remaining 1)))
       (slot (get part slot))]
       (do (load out target)
-        (load out cursor)
-        (load out slot)
         (match (get part decimal)
           ((Some wide)
-            (do (call state (variant _ WriteDecimal wide) false)
-              (binary/local-set out cursor)))
+            (do (load out cursor)
+              (load out slot)
+              (call state (variant _ WriteDecimal wide) false)
+              (if (= remaining 1) (vector/push out 26) (binary/local-set out cursor))))
           ((None)
-            (do (vector/push out 251)
-              (vector/push out 15)
-              (vector/push out 107)
-              (vector/push out 34)
-              (binary/unsigned out cursor)
+            (do
+              ; A leading text fragment starts at zero and already carries the next offset.
+              (match remaining
+                (1 (constant out 0))
+                (2 :when (option/is-none (get (array/get parts 0) decimal))
+                  (fragment-length state (array/get parts 0)))
+                (_
+                  (do (load out cursor)
+                    (load out slot)
+                    (vector/push out 251)
+                    (vector/push out 15)
+                    (vector/push out 107)
+                    (vector/push out 34)
+                    (binary/unsigned out cursor))))
               (load out slot)
               (constant out 0)
               (load out slot)
@@ -1955,23 +1966,59 @@
               (binary/unsigned out type))))
         (fill-text state type target cursor parts (- remaining 1))))))
 
+(fn/private join-text [(state State) (type i32/T) (parts (array/T Fragment))] unit/T
+  (let/* [
+    (out (get state out))
+    (cursor (measure state parts))
+    (_ (load out cursor))
+    (_ (gc out 7 type))
+    (target (save state (variant _ Ref type)))]
+    (do (fill-text state type target cursor parts (array/length parts))
+      (load out target))))
+
+; Short text-only formats share the same length checks and copies by arity.
+; Keep the final validation in the caller to preserve tail calls and stack depth.
+(fn/private join-slot [(state State) (type i32/T) (count i32/T)] i32/T
+  (let/* [
+    (plan (get state plan))
+    (slots (get plan format-slots))
+    (known (array/get slots count))]
+    (if (>= known 0) known
+      (let/* [
+        (queue (get plan queue))
+        (body (initial-state plan (get state origin) (get state source) (get state bindings) (vector/create) count))
+        (parts (array/init count (lambda [i] (new Fragment i (variant _ None)))))
+        (_ (join-text body type parts))
+        (text (variant binary/Value Ref type))
+        (code (binary/single-result (array/repeat text count) text
+          (array/of-vector (get body locals)) (array/of-vector (get body out))))
+        (index (vector/length queue))]
+        (do
+          (vector/push queue (variant _ Callback code "text/format"))
+          (array/set slots count index)
+          index)))))
+
 (fn/private format-text [(state State) (args (array/T body/Expr)) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (out (get state out))
     (type (binary/text-type (get (get state plan) heap)))
-    (parts (try/result (array/try-map args (lambda [arg] (fragment state arg type)))))]
-    (match parts
-      ((:array) (do (literal state "") (variant _ Ok false)))
-      ((:array {slot index decimal (None)}) (do (load out index) (variant _ Ok false)))
-      (_ (let/* [
-        (cursor (measure state parts))
-        (_ (load out cursor))
-        (_ (gc out 7 type))
-        (target (save state (variant _ Ref type)))]
-        (do (fill-text state type target cursor parts (array/length parts))
-          (load out target)
-          (variant _ Ok (if (array/any args (lambda [arg] (text/= (get (concrete state (get arg type)) name) "text/T")))
-            (queued-call state (variant _ Validate) tail) false))))))))
+    (count (array/length args))
+    (is-text (lambda [(arg body/Expr)] (text/= (get (concrete state (get arg type)) name) "text/T")))
+    (validate (if (and (> count 0) (< count (array/length (get (get state plan) format-slots))) (array/all args is-text))
+      (do
+        (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+        ; One text operand is already the result, including any unpaired code units.
+        (if (= count 1) false
+          (do
+            (call-op state false)
+            (binary/function-index out (join-slot state type count))
+            true)))
+      (let parts (try/result (array/try-map args (lambda [arg] (fragment state arg type))))
+        (match parts
+          ((:array) (do (literal state "") false))
+          ((:array {slot index decimal (None)}) (do (load out index) false))
+          (_ (do (join-text state type parts) (array/any args is-text)))))))]
+    (variant _ Ok (if validate (queued-call state (variant _ Validate) tail) false))))
 
 (fn/private text-operation [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr)) (tail bool/T)]
   (result/T bool/T signature/Error)
@@ -4675,7 +4722,7 @@
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (if suite (variant _ Some (vector/create)) (variant _ None))
-      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode)))
+      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 5)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]
