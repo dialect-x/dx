@@ -51,12 +51,15 @@ function directoryPrefix(path) {
   return (path.startsWith('/') ? '/' : '') + (parts.length ? parts.join('/') + '/' : '')
 }
 
+const sourceFile = path => /\.(dx|sexp)$/.test(path) || basename(path) === 'dx.lib'
+
 /**
  * Enumerates structural query candidates in sorted directory order.
  * Skips hidden entries, build output and installed Node dependencies.
+ * @param all Includes every visible file for metadata or an explicitly named data view.
  * @param after Relative path components of the last file already printed for a directory query.
  */
-export function* files(paths, file, metadata, after) {
+export function* files(paths, file, all, after) {
   function* visit(path, directory, nested, boundary) {
     if (directory) {
       const entries = readdirSync(path, {withFileTypes: true})
@@ -74,7 +77,7 @@ export function* files(paths, file, metadata, after) {
         if (entry.isDirectory() || entry.isFile()) yield* visit(prefix + entry.name, entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
-        (!nested || metadata || basename(path) === 'dx.lib' || /\.(dx|sexp)$/.test(path) || (file && viewKind(file)))) {
+        (!nested || all || sourceFile(path))) {
       yield path
     }
   }
@@ -82,23 +85,6 @@ export function* files(paths, file, metadata, after) {
     yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false, after)
     after = undefined
   }
-}
-
-function viewKind(path) {
-  if (path.endsWith('.json')) return 'JSON'
-  if (path.endsWith('.csv')) return 'CSV'
-  if (path.endsWith('.md')) return 'Markdown'
-}
-
-function document(session, path, raw, skipped, store) {
-  const view = viewKind(path) ? session.dataDocument(path, raw) : null
-  const source = view?.source ?? raw
-  const miss = skipped(source)
-  const roots = view?.roots ?? session.document(path, source, !store || miss)
-  if (miss && !view) session.validate(roots)
-  const item = {label: view ? path + '#sexp' : path, source, roots, units: source.length + (view ? raw.length : 0)}
-  store?.(item)
-  return miss ? null : item
 }
 
 /**
@@ -145,13 +131,14 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
       if (old?.bytes === bytes) return request.skipped(old.source, old.roots) ? null : old
       const raw = decoder.decode(bytes)
       if (old) remove(path)
-      return document(session, path, raw, request.skipped, item => {
-        // Eviction on overflow would discard every hit on the next ordered scan.
-        if (entries.size < maxFiles && size + item.units <= maxUnits) {
-          entries.set(path, {...item, bytes})
-          size += item.units
-        }
-      })
+      // Overflow uses a single scan and leaves earlier cache entries in place.
+      const room = entries.size < maxFiles ? maxUnits - size : -1
+      const item = session.document(path, raw, {groups: request.groups, room})
+      if (item?.units >= 0) {
+        entries.set(path, {...item, bytes})
+        size += item.units
+      }
+      return item?.skip ? null : item
     }
     execute(session, request, paths, {cached}, match => matches.push(match))
     // Only a completed scan can tell us which paths have disappeared from its scope.
@@ -187,14 +174,15 @@ export function run(args, session, print, after) {
 }
 
 function execute(session, request, paths, {mode = 'details', batch, write, check, workspace, cached, after}, emit, flush) {
-  const {patch, file, metadata, skipped} = request
+  const {patch, file, metadata} = request
   const revised = mode === 'source'
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
     throw new Error('Expected one regular file or -')
   }
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
-  for (const path of files(paths, file, metadata, after)) {
+  const all = metadata || (file !== undefined && !!session.viewKind(file))
+  for (const path of files(paths, file, all, after)) {
     count += scan(path)
     // Publish this file before the next input can block or fail.
     flush?.()
@@ -206,9 +194,10 @@ function execute(session, request, paths, {mode = 'details', batch, write, check
       emit(mode === 'forms' ? JSON.stringify(path) : mode === 'details' ? {path} : path)
       return 1
     }
-    const adapted = viewKind(path)
-    if (adapted && patch) throw new Error(adapted + ' views are read-only')
-    const input = cached ? cached(path) : document(session, path, sourceText(path === '-' ? 0 : path), skipped)
+    const adapted = patch && !sourceFile(path) && session.viewKind(path)
+    if (adapted) throw new Error(adapted + ' views are read-only')
+    const input = cached ? cached(path) : session.document(path, sourceText(path === '-' ? 0 : path),
+      {groups: request.groups, room: -1})
     if (!input) return 0
     const {source} = input
     if (mode === 'spans') return session.spans(request, input, batch, emit)

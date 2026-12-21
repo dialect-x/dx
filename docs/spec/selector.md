@@ -32,8 +32,10 @@ Dense matches, ambiguous fields and `with` groups that can depend on an enclosin
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
 The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
-This applies to source streams and directory entries.
-JSON queries match generated forms whose names may be absent from the original bytes.
+Both use `selector/try-skip-source` to validate an input that the structural query can skip.
+The reader applies this check to the generated forms of JSON, CSV and Markdown views because their names can be absent from the original bytes.
+The session counts the original and converted text against its [cache limits](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) before building a reusable document.
+A source beyond either limit still goes through the ordinary single-query matcher.
 A single-step `any` with two or three alternatives can check their mandatory spellings separately.
 Larger choices and nested scopes use shared requirements to bound the number of source scans.
 A patch can skip a document only when every alternative of every clause lacks a required token.

@@ -11,8 +11,12 @@ Validate UTF-16 after the last page of each field because a surrogate pair can c
 The adapter returns written forms in closing order for syntax inspection.
 For source queries it retains opaque WasmGC references to a compiled `selector/Request` and an indexed document.
 Use `query-info` for the optional file scope, literal groups, listing flag and patch flag.
-Pass the groups and current source to `may-match` after converting any JSON, CSV or Markdown view.
-The host supplies native substring search through `reader.contains`.
+Pass the groups and remaining UTF-16 cache capacity to `document` with the current source and label.
+It returns the document handle, optional generated view, retained unit count and skip flag.
+A count of -1 selects the single-query reader without retaining the document.
+The host supplies native substring search through `reader.contains` on ordinary text.
+The dX reader checks a new JSON, CSV or Markdown view after conversion.
+On a byte-identical cache hit, pass the groups and current text to `may-match` with the document handle and request.
 Detailed hits carry the rendered replacement for each edit.
 Check a file-scoped patch against both the selector library and the installed command after changing request handling.
 The reader renders complete `--spans` records in batches.

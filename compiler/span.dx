@@ -37,13 +37,18 @@
       (raise (if project (text/format label ": unpaired UTF-16 surrogate at offset " at)
         (reader/diagnostic label source at "unpaired UTF-16 surrogate"))))))
 
-(struct/private File [(label text/T) (source text/T)])
+(struct/private File [(label text/T) (source text/T) (project bool/T)])
 
-(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (project bool/T :default false)] (result/T File text/T)
+(fn/private file [(data transfer/TextInput) (name transfer/TextInput) (views bool/T :default false)] (result/T File text/T)
   (let/* [
     (label (try/result (checked (transfer/seal-text name) "<label>")))
+    (project (and views (option/is-some (selector/view-kind label))))
     (source (try/result (checked (transfer/seal-text data) label project)))]
-    (variant _ Ok (new File label source))))
+    (variant _ Ok (new File label source project))))
+
+; Identifies an explicit data view before the host opens the file for a patch.
+(fn view-kind [(name transfer/TextInput)] text/T
+  (option/value-or (selector/view-kind (transfer/seal-text name)) ""))
 
 ; Each range occupies eight bytes of the shared 64 KiB page.
 ; Nested forms can overlap, so transfer each pair of offsets and keep the original source.
@@ -174,22 +179,6 @@
 (struct/opaque Document [(path text/T) (label text/T) (source text/T)
   (mut tree Tree) (mut lines (option/T line-index/T))])
 
-(fn/private parse [(path text/T) (source text/T) (project bool/T :default false)] (result/T Document text/T)
-  (let/* [
-    (label (if project (text/format path "#sexp") path))
-    (tree (try/result (selector/try-read label source)))]
-    (variant _ Ok (new Document path label source (variant _ Parsed tree) (variant _ None)))))
-
-; Reads one document for reuse across queries.
-(fn document [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
-  (let {:label :source} (try/result (file data name))
-    (parse label source)))
-
-; Checks the input text before a one-shot query or a syntax check for a skipped file.
-(fn input [(data transfer/TextInput) (name transfer/TextInput)] (result/T Document text/T)
-  (let {:label :source} (try/result (file data name))
-    (variant _ Ok (new Document label label source (variant _ Single) (variant _ None)))))
-
 ; Retains the tree on the first query that can match a previously skipped source.
 (fn/private tree [(doc Document)] (result/T selector/Document text/T)
   (match (get doc tree)
@@ -202,16 +191,39 @@
     ((Single) (selector/try-select-source plan (get doc label) (get doc source)))
     (_ (selector/try-select-forms plan (try/result (tree doc))))))
 
-; Converts JSON, CSV or Markdown to a read-only selector document within the UTF-8 output budget.
-(fn data-document [(data transfer/TextInput) (name transfer/TextInput) (limit i32/T)] (result/T Document text/T)
-  (let/* [
-    ({:label :source} (try/result (file data name :project true)))
-    (view (try/result (selector/try-data-view label source :limit limit)))]
-    (parse label view :project true)))
+(type/alias/private Groups (array/T (array/T text/T)))
+(struct/private Input [(doc Document) (view (Nullable text/T)) (units i32/T) (skip bool/T)])
 
-; Shares the exact text used to compute match offsets.
-(fn document-source [(value (result/T Document text/T))] text/T
-  (match value ((Ok doc) (get doc source)) (_ (trap))))
+; A cached view accounts for the original text and the generated text with its final newline.
+; Keep the host's native substring search on the original source.
+(fn/private prepare-input [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
+  (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T Input text/T)
+  (let/* [
+    ({label path source raw :project} (try/result (file data name :views true)))
+    (label (if project (text/format path "#sexp") path))
+    (source (if project (try/result (selector/try-data-view path raw :limit limit)) raw))
+    (size (+ (text/code-unit-length source) (if project (+ 1 (text/code-unit-length raw)) 0)))
+    (skip (match groups
+      (null false)
+      ((non-null words) (try/result (if project (selector/try-skip-source words label source)
+        (selector/try-skip-source words label source :contains (lambda [word] (contains original word))))))))
+    (state (match skip
+      (true (variant Tree Checked))
+      (_ :when (> size room) (variant Tree Single))
+      (_ (variant Tree Parsed (try/result (selector/try-read label source))))))]
+    (variant _ Ok (new Input (new Document path label source state (variant _ None))
+      (if project (ref/nullable source) (ref/null text/T)) (if (<= size room) size -1) skip))))
+
+(fn/private document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
+  (groups (Nullable Groups)) (room i32/T) (limit i32/T)]
+  (pair/T (result/T Document text/T) (pair/T (Nullable text/T) (pair/T i32/T bool/T)))
+  (match (prepare-input data name original groups room limit)
+    ((Err error) (pair/make (variant _ Err error) (pair/make (ref/null text/T) (pair/make -1 false))))
+    ((Ok {:doc :view :units :skip})
+      (pair/make (variant _ Ok doc) (pair/make view (pair/make units skip))))))
+
+; Returns the document, optional view, retained unit count or -1 and whether the query can skip it.
+(export/values "document" document)
 
 (fn/private lines [(doc Document)] line-index/T
   (match (get doc lines)
@@ -223,8 +235,6 @@
 ; Returns the query diagnostic or an empty string on success.
 (fn query-error [(value (result/T selector/Request text/T))] text/T
   (match value ((Err error) error) (_ "")))
-
-(type/alias/private Groups (array/T (array/T text/T)))
 
 (fn/private query-info [(value (result/T selector/Request text/T))]
   (pair/T (Nullable text/T) (pair/T Groups (pair/T bool/T bool/T)))
@@ -254,15 +264,6 @@
 ; Returns the source diagnostic or an empty string on success.
 (fn document-error [(value (result/T Document text/T))] text/T
   (match value ((Err error) error) (_ "")))
-
-; Checks a skipped source without retaining its forms.
-(fn validate [(value (result/T Document text/T))] text/T
-  (match value
-    ((Ok (:as {tree (Single) :label :source} doc))
-      (match (reader/try-validate source)
-        ((Err error) (reader/format-error label source error))
-        (_ (do (set doc tree (variant _ Checked)) ""))))
-    (_ (document-error value))))
 
 ; Retains the original ranges and the quoted file prefix for a span listing.
 (struct/opaque Spans [(prefix text/T) (forms (array/T reader/Form))])

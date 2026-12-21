@@ -56,7 +56,7 @@ export function standaloneReader(compiler) {
     check(api['query-error'](plan))
     const [name, groups, metadata, patch] = api['query-info'](plan)
     const skipped = (text, roots = null) => !api['may-match'](groups, text, roots, plan)
-    return {plan, file: name === null ? undefined : decode(name), metadata, patch, skipped}
+    return {plan, file: name === null ? undefined : decode(name), metadata, patch, skipped, groups}
   }
   function edit(operation, label, source) {
     const result = operation(load(source), load(label))
@@ -90,11 +90,6 @@ export function standaloneReader(compiler) {
     repair(label, source, edits = false) {
       return edit(edits ? api['repair-edits'] : api.repair, label, source)
     },
-    dataDocument(label, source, maxBytes = 64 * 1024 * 1024) {
-      const roots = api['data-document'](load(source), load(label), maxBytes)
-      check(api['document-error'](roots))
-      return {roots, source: decode(api['document-source'](roots)) + '\n'}
-    },
     compileRequest(source) {
       return request(api.query(load(source)))
     },
@@ -106,13 +101,19 @@ export function standaloneReader(compiler) {
     sessionPaths(paths) {
       check(api['session-paths'](paths, paths.length))
     },
-    validate(doc) {
-      check(api.validate(doc))
+    viewKind(label) {
+      return decode(api['view-kind'](load(label)))
     },
-    document(label, source, deferred = false) {
-      const doc = (deferred ? api.input : api.document)(load(source), load(label))
-      check(api['document-error'](doc))
-      return doc
+    document(label, source, {groups = null, room = 0x7fffffff, limit = 64 * 1024 * 1024} = {}) {
+      const [roots, projected, units, skip] = api.document(load(source), load(label), source,
+        groups, Math.min(room, 0x7fffffff), limit)
+      check(api['document-error'](roots))
+      if (skip && units < 0) return null
+      if (projected !== null) {
+        source = decode(projected) + '\n'
+        label += '#sexp'
+      }
+      return {label, source, roots, units, skip}
     },
     spans({plan}, {roots}, batch, emit) {
       const view = api.spans(plan, roots)

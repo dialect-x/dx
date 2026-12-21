@@ -50,7 +50,9 @@ Use `(selector/may-match groups (lambda [word] (text/contains source word)))` to
 When `(selector/prefer-index doc action)` is true, run the structural query on the indexed document without scanning the source for literals.
 Skip an input only if every group lacks at least one token.
 A positive `:expect` gives an empty group so the reader can report a count mismatch even when nothing matches.
-Use `reader/try-validate` before skipping a file to report the same syntax errors as `reader/read` without retaining its forms.
+Use `(selector/try-skip-source groups label source)` to check the literals and validate the syntax of a skipped input.
+On `(Ok false)`, run the selector to check the source and find matches.
+Use `selector/view-kind` to recognize an explicit data file and check its generated S-expression for literals.
 The library supports structural selectors and [table queries](search.md).
 All three selection functions return `Err` when a table query encounters a missing or ambiguous schema, an unknown field or a malformed row.
 File filters remain a command operation.
@@ -95,5 +97,6 @@ The session compares all bytes before reusing a validated source or parsed tree.
 Unchanged files skip UTF-8 decoding and a same-length edit or a repaired file takes effect immediately.
 The cache retains at most 1,024 paths and 8,388,608 UTF-16 code units, counting both input and converted text for JSON, CSV and Markdown views.
 Files beyond either limit still participate without evicting earlier entries in the scan.
+The reader handles these files as single queries and builds an index only when the query needs one.
 A completed scan releases paths that disappeared from its scope.
 Restart the process to pick up changes to the compiler or reader.

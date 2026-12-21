@@ -51,7 +51,8 @@ try {
     const page = new DataView(api.memory.buffer)
     page.setUint16(0, 97, true)
     for (const field of [input, name]) api['copy-units'](field, 0, 1)
-    const parsed = api.document(input, name)
+    const [parsed, view, units, skip] = api.document(input, name, 'a', null, 1, 0)
+    assert.deepEqual([view, units, skip], [null, 1, 0])
     assert.equal(api.units(api['document-error'](parsed)), 0)
     page.setUint16(0, 41, true)
     for (const field of [input, name]) {
@@ -100,16 +101,16 @@ try {
   for (const read of [() => compiler.compileRequest(invalid), () => compiler.command(['--json', invalid, 'a.dx'])]) {
     assert.throws(read, {name: 'Error', message: '<selector>:1:21: unpaired UTF-16 surrogate'})
   }
-  assert.throws(() => compiler.dataDocument('input.json', '"🙂\udfff"'),
+  assert.throws(() => compiler.document('input.json', '"🙂\udfff"'),
     {name: 'Error', message: 'input.json: unpaired UTF-16 surrogate at offset 3'})
-  assert.throws(() => compiler.dataDocument('\ud800', 'null'),
+  assert.throws(() => compiler.document('\ud800', 'null'),
     {name: 'Error', message: '<label>:1:1: unpaired UTF-16 surrogate'})
 
   // Split a valid pair at the edge of a transfer page in both input and output.
   const prefix = ';'.padEnd(32767, '.') + '🙂\r\n'
   const label = 'p'.repeat(32767) + '𐐷.dx'
   const source = prefix + '(λ x)'
-  const roots = compiler.document(label, source)
+  const {roots} = compiler.document(label, source)
   const offset = prefix.length
   assert.deepEqual(compiler.form_ranges(label, source),
     [[offset + 1, offset + 2], [offset + 3, offset + 4], [offset, offset + 5]])
@@ -136,7 +137,7 @@ try {
   assert.equal(filter.skipped(word), false)
   assert.equal(filter.skipped(word.slice(1)), true)
   assert.equal(filter.skipped(source, roots), false)
-  const fresh = compiler.document(label, source)
+  const {roots: fresh} = compiler.document(label, source)
   assert.equal(filter.skipped(source, fresh), true)
   assert.equal(compiler.compileRequest('(replace (atom absent) x)').skipped(source, roots), true)
   assert.equal(compiler.matches(filter, {source, label, roots}, false, 'details').count, 0)
@@ -147,7 +148,7 @@ try {
   // Exercise both sides of the slicing threshold inside one overlapping match.
   const inner = [511, 512, 513].map(size => '(f ' + 'x'.repeat(size - 4) + ')')
   const original = '(outer ' + inner.join(' ') + ')'
-  const document = {source: original, roots: compiler.document('p', original)}
+  const document = compiler.document('p', original)
   const listing = compiler.matches(compiler.compileRequest('(form)'), document, false, 'preview', true)
   const chunks = []
   assert.equal(listing.render(chunk => chunks.push(chunk)), 4)

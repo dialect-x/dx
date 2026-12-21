@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let the dX [selector](docs/spec/selector.md) decide when a repeated query needs a parsed document.
-Check generated views, syntax errors and live edits at the session cache limits.
+Share the selector's document preparation and reuse decisions between dX callers and the live reader.
+Check identical matches and diagnostics across plain source, generated views and changed files before moving more of the session into dX.
 
 ## Bootstrap details
 
-[Search sessions](.claude/skills/dx/references/commands/search.md#search-sessions) buffer escaped UTF-8 rows in reusable linear memory.
-The [matcher](tools/search.dx) validates output a page at a time after every file succeeds.
+The dX [selector](docs/spec/selector.md) validates skipped inputs and defers indexing until a query can match.
+[Selector sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) count original and generated text toward the cache limit.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

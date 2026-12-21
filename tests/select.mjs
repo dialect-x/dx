@@ -415,7 +415,7 @@ function checkSourceOutput() {
 function checkReplacementTransfer() {
   const label = 'transfer.dx'
   const source = '(f x x y z x)'
-  const input = {label, source, roots: session.document(label, source)}
+  const input = session.document(label, source)
   // Split a surrogate pair across transfer pages and interleave edits without host-side replacement metadata.
   const wide = '"'.padEnd(32767, 'a') + '🙂"'
   const {plan} = session.compileRequest('(patch (replace (atom x) ' + wide + ') (remove (atom y)) (replace (atom z) x))')
@@ -454,7 +454,7 @@ async function checkProjections() {
   assert.deepEqual(seen, lines(file))
 
   const chunks = []
-  const input = {roots: session.document(name, source)}
+  const input = session.document(name, source)
   const request = session.compileRequest('(form f)')
   assert.equal(session.spans(request, input, true, chunk => chunks.push(chunk)), rows.length)
   assert.ok(chunks.length > 1 && chunks.every(chunk => chunk.length <= 32768))
@@ -537,10 +537,11 @@ function checkCache(limits) {
   const files = ['a.dx', 'b.dx', 'c.dx'].map(name => join(root, name))
   const reads = []
   const deferred = []
-  const scan = selectionSession({...session, document(label, source, skip) {
+  const scan = selectionSession({...session, document(label, source, options) {
     reads.push(label)
-    if (skip) deferred.push(label)
-    return session.document(label, source, skip)
+    const item = session.document(label, source, options)
+    if (item?.skip) deferred.push(label)
+    return item
   }}, [root], limits)
   const query = '(atom x)'
   try {
@@ -570,6 +571,38 @@ function checkCache(limits) {
     assert.deepEqual(reads, [files[0]])
   } finally {
     rmSync(root, {recursive: true, force: true})
+  }
+}
+
+function checkViewCache() {
+  const file = join(dir, 'budget.json')
+  const source = '{"k":"🙂"}'
+  const view = '(object (field "k" "🙂"))\n'
+  const units = view.length + source.length
+  const reads = []
+  const reader = {...session, document(...args) {
+    const item = session.document(...args)
+    reads.push(item && [item.units, !!item.skip])
+    return item
+  }}
+  writeFileSync(file, source, {flag: 'wx'})
+  try {
+    for (const maxUnits of [units - 1, units]) {
+      const select = selectionSession(reader, [file], {maxUnits})
+      assert.deepEqual(select('(form absent)'), [])
+      const [field] = select('(form field "k")')
+      assert.equal(field.path, file + '#sexp')
+      assert.equal(field.text, view.slice(field.start, field.end))
+      assert.equal(field.text, '(field "k" "🙂")')
+      assert.deepEqual(reads.splice(0), maxUnits === units ? [[units, true]] : [null, [-1, false]])
+      writeFileSync(file, '{"k":')
+      assert.throws(() => select('(form absent)'), /budget\.json: invalid JSON/)
+      writeFileSync(file, source)
+      assert.deepEqual(select('(form field "k")'), [field])
+      assert.deepEqual(reads.splice(0), [[maxUnits === units ? units : -1, false]])
+    }
+  } finally {
+    rmSync(file)
   }
 }
 
@@ -691,6 +724,7 @@ try {
   assert.equal(build.status, 0, build.stderr)
   checkCache({maxFiles: 2})
   checkCache({maxUnits: 6})
+  checkViewCache()
   await checkSession()
   checkReplacementTransfer()
   await checkProjections()
@@ -775,9 +809,9 @@ try {
   assert.deepEqual(query('(form f)').map(hit => hit.name), ['g', 'k', undefined, undefined, undefined, undefined, '🙂'])
   {
     const calls = []
-    const traced = {...session, document(label, source) {
+    const traced = {...session, document(label, source, options) {
       calls.push(label)
-      return session.document(label, source)
+      return session.document(label, source, options)
     }}
     const result = []
     run(['--forms', '(inside (file "code.dx") (form f) (atom g))', path], traced, line => result.push(line))
@@ -794,21 +828,20 @@ try {
   for (const [input, rendered] of [['"🙂"', '"🙂"'], ['"⽇"', '"⽇"'], ['"\\u00e9"', '"é"'],
     ['null', '(nil)'], ['[true,1.00]', '(array (bool "true") (number "1.00"))']]) {
     const limit = Buffer.byteLength(rendered) + 1
-    assert.equal(session.dataDocument('value.json', input, limit).source, rendered + '\n')
-    assert.throws(() => session.dataDocument('value.json', input, limit - 1),
+    assert.equal(session.document('value.json', input, {limit}).source, rendered + '\n')
+    assert.throws(() => session.document('value.json', input, {limit: limit - 1}),
       {message: 'value.json: JSON view exceeds output limit'})
   }
-  assert.throws(() => session.dataDocument('value.json', '["🙂",]', 1),
+  assert.throws(() => session.document('value.json', '["🙂",]', {limit: 1}),
     {message: 'value.json: invalid JSON at UTF-16 offset 6'})
   {
     const file = join(dir, 'value.json')
     let conversions = 0
     const select = selectionSession({
       ...session,
-      document() { assert.fail('The JSON reader already parsed this document') },
-      dataDocument(label, source) {
+      document(label, source, options) {
         conversions++
-        return session.dataDocument(label, source)
+        return session.document(label, source, options)
       },
     }, [file])
     assert.equal(select('(form number)')[0].path, file + '#sexp')
@@ -835,8 +868,8 @@ try {
     const body = "(fence \"dx\" \"3\" \"(trap)\\n\")"
     const query = '(inside (form heading "Read this 🍋") (form fence "dx"))'
     const limit = Buffer.byteLength(view) + 1
-    assert.equal(session.dataDocument(file, source, limit).source, view + '\n')
-    assert.throws(() => session.dataDocument(file, source, limit - 1), /handbook\.md: Markdown view exceeds output limit/)
+    assert.equal(session.document(file, source, {limit}).source, view + '\n')
+    assert.throws(() => session.document(file, source, {limit: limit - 1}), /handbook\.md: Markdown view exceeds output limit/)
     writeFileSync(file, source, {flag: 'wx'})
     const select = selectionSession(session, [file])
     const [hit] = select(query)
@@ -863,8 +896,8 @@ try {
     const source = 'id,name\r\n0012,"a,b"\r\n'
     const view = '(csv (row "id" "name") (row "0012" "a,b"))'
     const limit = Buffer.byteLength(view) + 1
-    assert.equal(session.dataDocument(file, source, limit).source, view + '\n')
-    assert.throws(() => session.dataDocument(file, source, limit - 1), /values\.csv: CSV view exceeds output limit/)
+    assert.equal(session.document(file, source, {limit}).source, view + '\n')
+    assert.throws(() => session.document(file, source, {limit: limit - 1}), /values\.csv: CSV view exceeds output limit/)
     writeFileSync(file, source, {flag: 'wx'})
     const select = selectionSession(session, [file])
     const query = '(column (where (rows csv) id "0012") name)'

@@ -237,14 +237,33 @@
   (let view (try/result rendered :map-error (lambda [message] (text/format label ": " message)))
     (if (fits view limit) (variant _ Ok view) (raise (text/format label ": " kind " view exceeds output limit")))))
 
+(enum/private Format (Json) (Csv) (Markdown))
+
+(fn/private data-format [(label text/T)] (option/T Format)
+  (match label
+    (_ :when (text/ends-with label ".json") (variant _ Some (variant _ Json)))
+    (_ :when (text/ends-with label ".csv") (variant _ Some (variant _ Csv)))
+    (_ :when (text/ends-with label ".md") (variant _ Some (variant _ Markdown)))
+    (_ (variant _ None))))
+
+(fn/private format-name [(kind Format)] text/T
+  (match kind ((Json) "JSON") ((Csv) "CSV") ((Markdown) "Markdown")))
+
+; Returns the display name of the read-only data view selected by a lowercase file extension.
+(fn view-kind [(label text/T)] (option/T text/T)
+  (option/map (data-format label) format-name))
+
 ; Produces a read-only S-expression for a path ending in lowercase .json, .csv or .md.
 ; Reports errors against the original label and returns the view without the trailing newline.
 ; @param limit Maximum UTF-8 byte count including one final newline.
 (fn try-data-view [(label text/T) (source text/T) (limit i32/T :default 67108864)] (result/T text/T text/T)
-  (match label
-    (_ :when (text/ends-with label ".json") (limited label "JSON" (sexp/json-view source) limit))
-    (_ :when (text/ends-with label ".csv") (limited label "CSV" (sexp/csv-view source) limit))
-    (_ :when (text/ends-with label ".md") (limited label "Markdown" (variant _ Ok (sexp/markdown-view source)) limit))
+  (match (data-format label)
+    ((Some kind)
+      (limited label (format-name kind)
+        (match kind
+          ((Json) (sexp/json-view source))
+          ((Csv) (sexp/csv-view source))
+          ((Markdown) (variant _ Ok (sexp/markdown-view source)))) limit))
     (_ (raise (text/format label ": expected a .json, .csv or .md file")))))
 
 ; Compiles a structural query over written forms.
@@ -1085,6 +1104,19 @@
 ; A possible match still needs a structural query and a miss still needs syntax validation.
 (fn may-match [(groups (array/T (array/T text/T))) (contains (-> text/T bool/T))] bool/T
   (array/any groups (lambda [words] (array/all words contains))))
+
+; Checks whether missing literals rule out every alternative and validates a skipped source.
+; A possible match still needs a structural query to check its syntax.
+; @param contains Tests a literal against this same source using a host search when supplied.
+(fn try-skip-source [(groups (array/T (array/T text/T))) (label text/T) (source text/T)
+  (contains (option/T (-> text/T bool/T)) :optional)] (result/T bool/T text/T)
+  (let test (match contains
+    ((Some check) check)
+    (_ (lambda [(word text/T)] bool/T (text/contains source word))))
+    (if (may-match groups test) (variant _ Ok false)
+      (match (reader/try-validate source)
+        ((Err error) (raise (reader/format-error label source error)))
+        (_ (variant _ Ok true))))))
 
 (fn/private file-name [(items (array/T reader/Form))] (result/T (option/T text/T) text/T)
   (match items

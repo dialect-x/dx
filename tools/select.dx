@@ -130,34 +130,32 @@
           true)))))
 
 (fn/private projected [(name text/T)] bool/T
-  (or (text/ends-with name ".json") (text/ends-with name ".csv") (text/ends-with name ".md")))
+  (option/is-some (selector/view-kind name)))
 
 (fn/private read-only [(name text/T)] unit/T
-  (fail (match name
-    (_ :when (text/ends-with name ".md") "Markdown views are read-only")
-    (_ :when (text/ends-with name ".csv") "CSV views are read-only")
-    (_ "JSON views are read-only"))))
+  (match (selector/view-kind name)
+    ((Some kind) (fail (text/format kind " views are read-only")))
+    (_ (trap))))
 
-; Keep the original path on plain listings and label offsets in the generated view.
-(fn/private list-data [(mode text/T) (label text/T) (source text/T) (query selector/T)] bool/T
-  (match (selector/try-data-view label source)
+(fn/private scan-source [(mode text/T) (label text/T) (source text/T) (action selector/Action)
+  (groups (array/T (array/T text/T)))] bool/T
+  (match (selector/try-skip-source groups label source)
     ((Err message) (do (fail message) false))
-    ((Ok view)
-      (list-matches mode (if (text/= mode "list") label (text/format label "#sexp")) view query))))
+    ((Ok true) false)
+    (_ (match action
+      ((Select query) (list-matches mode label source query))
+      ((Replace rules) (preview mode label source rules))
+      ((Files) (trap))))))
 
+; Filter the generated text so literals introduced by a data view remain visible.
 (fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
   (groups (array/T (array/T text/T)))] bool/T
-  (match action
-    ((Select query) :when (projected label) (list-data mode label source query))
-    ; A patch can match if any clause has all its required words.
-    ; A miss still reports the first syntax error in the source.
-    (_ :when (! (selector/may-match groups (lambda [word] (text/contains source word))))
-      (match (reader/try-validate source)
-        ((Err error) (do (fail (reader/format-error label source error)) false))
-        (_ false)))
-    ((Select query) (list-matches mode label source query))
-    ((Replace rules) (preview mode label source rules))
-    ((Files) (trap))))
+  (if (projected label)
+    (match (selector/try-data-view label source)
+      ((Err message) (do (fail message) false))
+      ((Ok view)
+        (scan-source mode (if (text/= mode "list") label (text/format label "#sexp")) view action groups)))
+    (scan-source mode label source action groups)))
 
 (fn/private included [(label text/T) (filter (option/T text/T))] bool/T
   (match filter

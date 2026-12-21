@@ -761,6 +761,32 @@
     (selector/may-match (requirements "(remove (atom absent) :expect 1)") (lambda [_] (trap)))
     (! (selector/may-match (requirements "(file)") (lambda [_] (trap))))))
 
+(test "view detection uses only lowercase file extensions"
+  (and
+    (match (selector/view-kind "src/data.json") ((Some "JSON") true) (_ false))
+    (match (selector/view-kind ".csv") ((Some "CSV") true) (_ false))
+    (match (selector/view-kind "a.json.md") ((Some "Markdown") true) (_ false))
+    (match (selector/view-kind "data.JSON") ((None) true) (_ false))
+    (match (selector/view-kind "data.csv/sample.dx") ((None) true) (_ false))))
+
+(test "skipping a source reports the first reader error"
+  (let/* [
+    (groups (requirements "(form field)"))
+    (invalid "(other ]")
+    (view (match (selector/try-data-view "input.json" "{\"k\":1}") ((Ok s) s) (_ (trap))))]
+    (and
+      (match (selector/try-skip-source groups "sample.dx" "(other)") ((Ok true) true) (_ false))
+      (match (selector/try-skip-source groups "input.json#sexp" view) ((Ok false) true) (_ false))
+      (match (selector/try-skip-source groups "sample.dx" "(field)" :contains
+        (lambda [word] (if (text/= word "field") true (trap))))
+        ((Ok false) true) (_ false))
+      (match (selector/try-read "broken.dx" invalid)
+        ((Err expected)
+          (match (selector/try-skip-source groups "broken.dx" invalid)
+            ((Err actual) (text/= actual expected))
+            (_ false)))
+        (_ false)))))
+
 (test "Markdown queries visit only the fences inside the requested section"
   (let/* [
     (source "# Examples\n### Nested\n~~~dx\n(trap)\n~~~\n# Elsewhere\n~~~dx\n(ok)\n~~~")
