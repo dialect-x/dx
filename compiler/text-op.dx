@@ -13,13 +13,6 @@
     (vector/push out opcode)
     (binary/unsigned out type)))
 
-; Both callers use single-byte local indices.
-(fn/private check-unit [(out (vector/T i32/T)) (unit i32/T) (pending i32/T)] unit/T
-  (append out (array/literal i32/T
-    32 pending 32 unit 65 10 118 65 55 70 71   ; pending != (unit >>> 10 == 55)
-    4 64 0 11                                  ; trap on missing or unexpected low surrogate
-    32 unit 65 10 118 65 54 70 33 pending)))   ; pending = (unit >>> 10 == 54)
-
 ; Parameters 0..2 hold source, start, end.
 ; Locals 3..6 hold the result, the source index, the current code unit and the pending high surrogate flag.
 (fn/private copy [(source i32/T) (target i32/T) (packed bool/T)] binary/Function
@@ -46,8 +39,10 @@
         (do (append out (array/literal i32/T 32 5 65))
           (binary/signed out 65535)
           (append out (array/literal i32/T 75 4 64 0 11)))) ; trap if unit > 65535, unsigned
-      (check-unit out 5 6)
       (append out (array/literal i32/T
+        32 6 32 5 65 10 118 65 55 70 71   ; Compare the pending flag with the low surrogate tag.
+        4 64 0 11                          ; Trap on a missing or unexpected low surrogate.
+        32 5 65 10 118 65 54 70 33 6      ; Mark a high surrogate for the next unit.
         32 3 32 4 32 1 107 32 5))         ; result, index - start, unit
       (array-op out 14 target)             ; array.set
       (append out (array/literal i32/T
@@ -138,8 +133,13 @@
         (if prefix (array/literal binary/Value int) (array/literal binary/Value int int))
         (array/of-vector out)))))
 
-; Checks a complete formatted string.
-; Validates the joined units across fragment boundaries and returns the same array.
+; Decrements the remaining length before loading the last unchecked unit.
+(fn/private previous-unit [(out (vector/T i32/T)) (type i32/T)] unit/T
+  (do (append out (array/literal i32/T 32 0 32 1 65 1 107 34 1))
+    (array-op out 13 type)))
+
+; Checks the joined UTF-16 units across fragment boundaries and returns the same array.
+; Scan backwards so the remaining length also serves as the loop condition.
 (fn validate [(heap binary/Heap)] binary/Function
   (let/* [
     (type (binary/text-type heap))
@@ -148,17 +148,19 @@
     (out ((vector/create i32/T)))]
     (do
       (append out (array/literal i32/T
-        2 64 3 64                          ; block, loop
-        32 1 32 0 251 15 70 13 1          ; exit when index reaches length
-        32 0 32 1))
-      (array-op out 13 type)
-      (append out (array/literal i32/T 33 2))
-      (check-unit out 2 3)
+        2 64 32 0 251 15 34 1 69 13 0     ; Skip the loop for an empty result.
+        3 64))                              ; Start a loop with at least one unit.
+      (previous-unit out type)
       (append out (array/literal i32/T
-        32 1 65 1 106 33 1 12 0 11 11     ; increment index and repeat
-        32 3 4 64 0 11 32 0))             ; reject a trailing high surrogate
+        34 2 65 11 118 65 27 70 4 64      ; Only surrogates have the top five bits 11011.
+        32 2 65 10 118 65 55 71           ; This must be a low surrogate.
+        32 1 69 114 4 64 0 11))           ; Trap on a high surrogate or missing predecessor.
+      (previous-unit out type)
+      (append out (array/literal i32/T
+        65 10 118 65 54 71 4 64 0 11      ; Require a high surrogate just before it.
+        11 32 1 13 0 11 11 32 0))         ; Repeat while units remain and return the input.
       (binary/single-result (array/literal binary/Value text) text
-        (array/literal binary/Value int int int) (array/of-vector out)))))
+        (array/literal binary/Value int int) (array/of-vector out)))))
 
 ; Test the full quotient before branching because a wide quotient can have zero low bits.
 (fn/private divide-ten [(out (vector/T i32/T)) (wide bool/T) (slot i32/T)] unit/T

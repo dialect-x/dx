@@ -507,7 +507,11 @@ function checkFormatting(min, max, pack, read) {
     {results: [`${min}:false()${min}`, `${max}:true()${max}`, '0:true()0']})
   const joined = compare('(fn f [(s text/T) (t text/T)] text/T (text/format s t))',
     [[pack(''), pack('')], [pack('hello'), pack('🙂')], [pack('\ud83d'), pack('\ude42')]],
-    {results: ['', 'hello🙂', '🙂'], traps: [[pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')]]})
+    {results: ['', 'hello🙂', '🙂'], traps: [
+      [pack('\ud800'), pack('a')], [pack(''), pack('\udc00')], [pack('x'), pack('\ud800')],
+      [pack('\udfff'), pack('🙂')], [pack('a'), pack('\udfff')], [pack('\udc00'), pack('\udc00')],
+      [pack('\ud800\udbff'), pack('\udfff')], [pack('🙂'), pack('\udc00')],
+    ]})
   assert.doesNotMatch(listing(joined), /i32\.(div_s|rem_s)/)
   // Reusing one fragment reaches the signed limit and wraps a full 32-bit sum with small inputs.
   const repeated = compare(`(fn f [(n i32/T)] text/T

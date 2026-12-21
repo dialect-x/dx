@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the runtime cost of validating the text produced by `text/format`.
-Check loops with short and long operands, surrogate pairs split across fragments and unpaired input through host aliases.
+Allow a producer to name a whole optional, nullable or result wrapper of helpers with a type alias.
+Check the same callback rows as the expanded spelling and keep the restrictions on storage and parameters.
 
 ## Bootstrap details
 
-Repeated [text formats](docs/spec/optimizer.md) with five through sixteen text arguments can share a helper when they include a literal.
-The helper tail-calls UTF-16 validation after copying all fragments, including pairs split between arguments.
+The [text format proof](verify/text-format.md#checking-the-joined-text) now covers the emitted UTF-16 loop.
+It checks each read, validates surrogate pairs spanning two fragments and proves progress on each accepted step.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

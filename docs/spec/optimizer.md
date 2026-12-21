@@ -70,7 +70,9 @@ For five through sixteen text operands, the compiler keeps the first call with a
 A single site therefore avoids the extra call.
 Each join allocates fresh storage and copies the actual array contents even for literal operands.
 The caller evaluates the operands from left to right and can tail-call the helper.
-The helper tail-calls the UTF-16 validator after the last copy so a surrogate pair can span fragments.
+The helper tail-calls the [UTF-16 validator](../../compiler/text-op.dx) after the last copy so a surrogate pair can span fragments.
+The validator counts down from the result length and consumes a matching pair in one iteration.
+It checks for a preceding unit before reading the high surrogate.
 A single text operand keeps its identity.
 Mixed formats, fully dynamic formats with more than four operands and formats with more than sixteen operands stay inline.
 When a format starts with two text values, the first copy starts at zero and the second starts at the length of the first.

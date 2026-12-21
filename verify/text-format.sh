@@ -24,14 +24,19 @@ for n in 2 3 4 130; do
   } | ./dx build --module - -o "$work/$n.wasm"
 done
 
-# Shared and inline joins must reduce to the same arithmetic obligation.
+# Shared and inline joins must give the same arithmetic and UTF-16 obligations.
 for id in 2 3 4 inline 130; do
   wasm-tools validate "$work/$id.wasm"
   "${runtime[@]}" < "$work/$id.wasm" | cmp - <(printf 'text format verified\n')
   "${runtime[@]}" --query < "$work/$id.wasm" > "$work/$id.smt2"
-  if [[ $id != 2 ]]; then cmp "$work/2.smt2" "$work/$id.smt2"; fi
+  "${runtime[@]}" --validation-query < "$work/$id.wasm" > "$work/$id-units.smt2"
+  if [[ $id != 2 ]]; then
+    cmp "$work/2.smt2" "$work/$id.smt2"
+    cmp "$work/2-units.smt2" "$work/$id-units.smt2"
+  fi
 done
 grep -Fx '(check-sat)' "$work/2.smt2" >/dev/null
+grep -Fx '(check-sat)' "$work/2-units.smt2" >/dev/null
 printf 'Verified shared and inline text formats\n'
 
 # Each control must still be well-typed Wasm.
@@ -51,10 +56,21 @@ reject_format 3 wrong-direction 's/^    i32\.sub$/    i32.add/'
 reject_format 3 missing-validation '/^    array\.copy /,$ { /^    return_call [0-9][0-9]*$/d; }'
 reject_format 2 wrong-source '/^    local\.tee 3$/,/^    array\.copy /s/^    local\.get 1$/    local.get 0/'
 
+# The second array read must keep the guard against a missing predecessor.
+reject_format 2 unguarded '/^ *i32\.const 55$/,/^ *unreachable$/s/i32\.or$/i32.and/'
+reject_format 2 wrong-class 's/i32\.const 27$/i32.const 26/'
+reject_format 2 wrong-low 's/i32\.const 55$/i32.const 54/'
+reject_format 2 wrong-high 's/i32\.const 54$/i32.const 55/'
+
 for id in lost-sign wrong-offset; do
   "${runtime[@]}" --query < "$work/$id.wasm" > "$work/$id.smt2"
   grep -Fx '(check-sat)' "$work/$id.smt2" >/dev/null
   if cmp -s "$work/2.smt2" "$work/$id.smt2"; then exit 1; fi
+done
+for id in wrong-class wrong-low wrong-high; do
+  "${runtime[@]}" --validation-query < "$work/$id.wasm" > "$work/$id.smt2"
+  grep -Fx '(check-sat)' "$work/$id.smt2" >/dev/null
+  if cmp -s "$work/2-units.smt2" "$work/$id.smt2"; then exit 1; fi
 done
 if $check; then exit 0; fi
 
@@ -72,3 +88,10 @@ prove_format inline unsat ''
 # Prefixes from lengths [2147483647, 1, 0] lose the sign on the third step with XOR.
 prove_format lost-sign sat '(assert (and (= flags #xffffffff) (= at #x80000000) (= n #x00000000)))'
 prove_format wrong-offset sat '(assert (and (= flags #x00000001) (= at #x00000001) (= n #x00000002)))'
+
+prove_format 2-units unsat ''
+# A changed prefix admits a lone high surrogate and swapped tags reject the first valid pair.
+prove_format wrong-class sat '(assert (and (= remaining one) (= a #xd800)))'
+for id in wrong-low wrong-high; do
+  prove_format "$id" sat '(assert (and (= remaining (_ bv2 32)) (= a #xdc00) (= b #xd800)))'
+done

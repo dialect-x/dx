@@ -1,4 +1,4 @@
-# Text format lengths and offsets
+# Text format lengths, offsets and validation
 
 [Verification](README.md) · [Library proofs](../docs/spec/proofs.md) · [Optimizer](../docs/spec/optimizer.md)
 
@@ -35,7 +35,6 @@ The last two destinations in reverse order use the first length and zero directl
 Z3 checks that the second destination plus its length reaches the exact end of the two-fragment prefix.
 The copies therefore partition the fresh array in argument order, including empty fragments and repeated references.
 Both the inline body and the shared helper finish with a tail call to a function that takes and returns one string.
-The checker requires that transfer and its signature but does not verify the body of the UTF-16 validator.
 
 The original query must return `unsat`.
 Replacing OR with XOR loses an earlier overflow for lengths [2147483647, 1, 0].
@@ -43,10 +42,35 @@ Reading the second length as the second destination gives offset two instead of 
 Both changes must give `sat` at those specific steps.
 The checker also rejects a reversed subtraction, a different source reference or a missing transfer to validation.
 
+## Checking the joined text
+
+The [validation checker](format-validation.dx) follows the tail call to the UTF-16 loop.
+It requires a guard that returns the original array immediately for empty input.
+At every subsequent iteration a nonempty prefix remains to be checked.
+The suffix after it consists entirely of complete Unicode scalar values.
+
+The loop reads the final unit of the prefix.
+Only a surrogate needs a second read.
+Before reading, the code requires both a low surrogate and a unit before it.
+That unit must be a high surrogate.
+
+The second query uses a positive 32-bit prefix length and arbitrary 16-bit values at its last two positions.
+For a one-unit input the second value is unconstrained and the code must skip the second read.
+Z3 checks each index before use and compares the emitted prefix tests with the inclusive ranges U+D800 through U+DBFF and U+DC00 through U+DFFF.
+Every accepted step consumes one complete scalar and strictly decreases the remaining length.
+Induction therefore reaches the empty prefix exactly for well-formed input.
+The matched exit returns the same array.
+
+A changed five-bit prefix admits a lone high surrogate.
+Changing either six-bit tag rejects the pair U+D800 U+DC00.
+The driver requires these counterexamples and separately rejects a broken guard on the second read.
+
 ## Scope
 
 The arithmetic proof covers every allowed input length at each matched step.
 The dX test separately compares 1,024 combinations of five short fragments against forward joining.
 The argument trusts Wasm validation, the instruction decoder, the checker and Z3.
-It assumes successful allocation for fitting lengths and ends before final UTF-16 validation.
+It assumes successful allocation for fitting lengths.
+The validation proof concerns the fresh output array from the first length read to the final return.
+It does not cover the conversion of non-text operands or code outside the matched helpers.
 The [emission tests](../tests/signatures.mjs) cover operand effects, mixed formatting, surrogate boundaries and long lists of repeated operands.

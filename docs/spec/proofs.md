@@ -18,7 +18,7 @@ The [editor boundary proof](../../verify/editor-boundary.md) checks both the ret
 A separate cursor model tests the raw and diagnostic positions through six code units.
 The [edit model](../../verify/editor-boundary.md#sequential-editor-changes) checks the resulting text and first invalid index for bounded pairs and triples of changes.
 
-The [text format proof](../../verify/text-format.md) checks overflow detection and reverse copy offsets in shared and inline Wasm for text operands.
+The [text format proof](../../verify/text-format.md) checks overflow detection, reverse copy offsets and UTF-16 validation in shared and inline Wasm for text operands.
 
 The [array proof](../../verify/array-law.md) checks the Wasm emitted for `array/prepend`.
 It tracks a fresh allocation and a bulk copy to prove that the first slot holds the supplied item and all remaining slots preserve the input order.

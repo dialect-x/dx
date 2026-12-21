@@ -1,10 +1,20 @@
 (import std/array)
 (import std/iter)
 (import std/text)
+(import std/u16-array :as units)
 
 ; Exposes one inline format to the instruction checker.
 (fn check [(a text/T) (b text/T) (c text/T) (d text/T) (e text/T)] text/T
   (text/format a b c d e))
+
+(test "adjacent surrogate pairs can cross empty fragments at either end of the surrogate range"
+  (let/* [
+    (first (ref/cast text/T (units/literal 55295 55296)))
+    (mid (ref/cast text/T (units/literal 56320 56319)))
+    (last (ref/cast text/T (units/literal 57343 57344)))
+    (expected (ref/cast text/T (units/literal 55295 55296 56320 56319 57343 57344)))]
+    (and (text/= (check first "" mid "" last) expected)
+      (text/= (text/format first mid last) expected))))
 
 (test "reverse copies agree with forward joining for every combination of five short fragments"
   (let pieces (array/literal text/T "" "\u0000" "ab" "🙂x")

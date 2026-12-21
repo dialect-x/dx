@@ -35,7 +35,9 @@ After changing startup literals, run `tests/commands.sh text-pool` to check the 
 Run `bash verify/text-pool.sh` with Z3 to [check the writer’s arithmetic](../../../../../verify/text-pool.md) and verify the compiler and adapter themselves.
 
 After changing `text/format` emission, run `tests/commands.sh text-format text-emission` for shared and inline copies, operand effects and UTF-16 validation.
-Run `bash verify/text-format.sh` with Z3 to [check length overflow and copy offsets](../../../../../verify/text-format.md) against the emitted instructions.
+Run `bash verify/text-format.sh` with Z3 to [check length overflow, copy offsets and the UTF-16 loop](../../../../../verify/text-format.md) against the emitted instructions.
+Measure a single format and a second occurrence of the same arity, since repeated calls with literals can use a shared helper.
+Include inputs that split a surrogate pair between fragments and an unpaired unit before a valid suffix.
 
 For syntax that should erase, compare the emitted bytes with an explicit equivalent and execute one version against an independent expected result.
 Pair a valid annotation with an invalid operand so stripping syntax too early cannot bypass validation.

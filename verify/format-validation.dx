@@ -1,0 +1,68 @@
+(import std/array)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+; Records the upper bits tested by the emitted reverse scan.
+(struct/opaque T [(surrogate i32/T) (low i32/T) (high i32/T)])
+
+(type/alias/private Code (list/T wasm/Instruction))
+
+; A surrogate must be low and the preceding unit must exist before the second load.
+(fn/private pair [(ops Code) (surrogate i32/T)] (option/T T)
+  (match (array/of-list ops)
+    ((:array (LocalGet 2) (I32Const 10) (I32ShrU) (I32Const low) (I32Ne)
+      (LocalGet 1) (I32Eqz) (I32Or)
+      (If _ (Empty) (Link (Unreachable) (Empty)) (None))
+      (LocalGet 0) (LocalGet 1) (I32Const 1) (I32Sub) (LocalTee 1) (ArrayGetU 0)
+      (I32Const 10) (I32ShrU) (I32Const high) (I32Ne)
+      (If _ (Empty) (Link (Unreachable) (Empty)) (None)))
+      (variant _ Some (new T surrogate low high)))
+    (_ (variant _ None))))
+
+(fn/private step [(ops Code)] (option/T T)
+  (match (array/of-list ops)
+    ((:array (LocalGet 0) (LocalGet 1) (I32Const 1) (I32Sub) (LocalTee 1) (ArrayGetU 0)
+      (LocalTee 2) (I32Const 11) (I32ShrU) (I32Const surrogate) (I32Eq)
+      (If _ (Empty) check (None)) (LocalGet 1) (BrIf _ 0))
+      (pair check surrogate))
+    (_ (variant _ None))))
+
+; Checks that the validator skips an empty array, counts down and returns the same input.
+(fn read [(ops (list/T wasm/Instruction))] (option/T T)
+  (match (array/of-list ops)
+    ((:array (Block (Empty) body) (LocalGet 0) (End))
+      (match (array/of-list body)
+        ((:array (LocalGet 0) (ArrayLen) (LocalTee 1) (I32Eqz) (BrIf _ 0) (Loop _ (Empty) loop))
+          (step loop))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Checks the five-bit surrogate prefix and both six-bit tags without a solver.
+(fn expected [(tags T)] bool/T
+  (and (= (get tags surrogate) 27) (= (get tags low) 55) (= (get tags high) 54)))
+
+(fn/private word [(value i32/T)] text/T
+  (text/format "(_ bv" (i64/from-i32-unsigned value) " 32)"))
+
+; Asks for an unsafe read, a wrong rejection or a step that fails to consume one scalar.
+(fn query [(tags T)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort W () (_ BitVec 32))\n(define-sort U () (_ BitVec 16))\n"
+    "(declare-const remaining W)\n(declare-const a U)\n(declare-const b U)\n"
+    "(define-fun zero () W #x00000000)\n(define-fun one () W #x00000001)\n"
+    "(assert (bvugt remaining zero))\n"
+    "(define-fun last () W (bvsub remaining one))\n(define-fun prior () W (bvsub last one))\n"
+    "(define-fun tag ((u U)) W (bvlshr ((_ zero_extend 16) u) (_ bv10 32)))\n"
+    "(define-fun check () Bool (= (bvlshr ((_ zero_extend 16) a) (_ bv11 32)) " (word (get tags surrogate)) "))\n"
+    "(define-fun peek () Bool (and check (= (tag a) " (word (get tags low)) ") (distinct last zero)))\n"
+    "(define-fun error () Bool (and check (or (not peek) (distinct (tag b) " (word (get tags high)) "))))\n"
+    "(define-fun next () W (ite peek prior last))\n"
+    "(define-fun pair () Bool (and (bvugt remaining one) (bvuge a #xdc00) (bvule a #xdfff)"
+    " (bvuge b #xd800) (bvule b #xdbff)))\n"
+    "(define-fun unpaired () Bool (and (bvuge a #xd800) (bvule a #xdfff) (not pair)))\n"
+    "(assert (or (bvuge last remaining) (and peek (bvuge prior last)) (xor error unpaired)\n"
+    "  (and (not error) (or (bvuge next remaining) (xor peek pair)))))\n"
+    "(check-sat)"))

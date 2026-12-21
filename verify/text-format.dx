@@ -1,3 +1,4 @@
+(import format-validation :as validation)
 (import integer/fixture :as fixture)
 (import std/array)
 (import std/cli)
@@ -8,7 +9,7 @@
 (import std/wasm)
 
 (struct/private Code [(mut rest (list/T wasm/Instruction))])
-(struct/private Rule [(merge text/T) (second text/T)])
+(struct/private Rule [(merge text/T) (second text/T) (tags validation/T)])
 
 ; Short reads fail the following exact array pattern.
 (fn/private take [(code Code) (n i32/T)] (array/T wasm/Instruction)
@@ -108,7 +109,8 @@
     (offset (try/option (fill code base cursor)))]
     (match (array/of-list (get code rest))
       ((:array (ReturnCall _ validate) (End)) :when (= (arity m validate) 1)
-        (variant _ Some (new Rule merge offset)))
+        (let final (try/option (body m validate))
+          (variant _ Some (new Rule merge offset (try/option (validation/read (get final rest)))))))
       (_ (variant _ None)))))
 
 ; An arbitrary previous prefix fits exactly unless the accumulated sign is already set.
@@ -130,11 +132,19 @@
     "    (= (bvsub end n) at) (= (bvadd (wide second) (wide n)) exact))))))\n"
     "(check-sat)"))
 
-; Checks the text-only join in a validated fixture and optionally emits its proof obligation.
+(fn/private report [(rule Rule)] (option/T text/T)
+  (let/* [
+    (tags (get rule tags))
+    (copies (and (text/= (get rule merge) "bvor") (text/= (get rule second) "at")))]
+    (match (cli/args)
+      ((:array) :when (and copies (validation/expected tags)) (variant _ Some "text format verified"))
+      ((:array "--query") :when (validation/expected tags) (variant _ Some (query rule)))
+      ((:array "--validation-query") :when copies (variant _ Some (validation/query tags)))
+      (_ (variant _ None)))))
+
+; Checks the text-only join in a validated fixture and optionally emits the requested proof obligation.
 (fn main [] unit/T
   (let rule (match (cli/read-stdin-bytes 1048576) ((Ok bytes) (extract bytes)) (_ (variant _ None)))
-    (match rule
-      ((Some found) :when (match (cli/args) ((:array "--query") true) (_ false)) (cli/println (query found)))
-      ((Some {merge "bvor" second "at"}) :when (= (array/length (cli/args)) 0)
-        (cli/println "text format verified"))
+    (match (option/and-then rule report)
+      ((Some found) (cli/println found))
       (_ (do (cli/eprintln "text format not verified") (cli/exit 1))))))

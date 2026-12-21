@@ -20,7 +20,7 @@ Use [generators and predictions](generators.md) to trace a case to its source an
 ## Library laws and integer proofs
 
 - Verify [eager text initialization](text-pool.md) in emitted Wasm and prove the writer’s UTF-16 byte arithmetic.
-- Prove [text format lengths and offsets](text-format.md) for shared and inline copies in emitted Wasm.
+- Prove [text format lengths, copy offsets and UTF-16 validation](text-format.md) for shared and inline joins in emitted Wasm.
 - Verify [array prepending](array-law.md) against the instructions in compiled clients.
 - Prove [UTF-16 editor boundary safety](editor-boundary.md) in emitted Wasm, test position round trips and compare [sequential edits](editor-boundary.md#sequential-editor-changes) with a model.
 - Prove [ASCII comparison](ascii-law.md) for every pair of UTF-16 units in a compiled client.
