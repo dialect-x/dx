@@ -21,6 +21,7 @@ Run `tests/commands.sh decimal-options` to check parsing, completion, help and t
 ## Numeric operations and recovery
 
 The compiler supports [scalar operators](../../.claude/skills/dx/references/numerics.md), integer bit counts and zero tests.
+The `std/i32` and `std/i64` modules implement [byte swaps and bit reversal](../../.claude/skills/dx/references/numerics/scalars.md#byte-order-and-bit-order).
 The standalone compiler lowers named and symbolic forms such as `i64/mul` and `i64/*` to the same operation.
 It supports `f32/from-f64`, `f64/from-f32` and exact binary64 word construction and extraction.
 The compiler supports native wide arithmetic with `std/pair`.

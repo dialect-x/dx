@@ -1,4 +1,13 @@
+(import std/i32)
 (import std/option)
+
+; Reverses the order of the eight bytes, preserving the bits within each byte.
+(fn swap-bytes [(word i64/T)] i64/T
+  (i64/from-bits (i32/swap-bytes (i64/low-bits word)) (i32/swap-bytes (i64/high-bits word))))
+
+; Reverses all 64 bits, exchanging the sign bit and the least significant bit.
+(fn reverse-bits [(word i64/T)] i64/T
+  (i64/from-bits (i32/reverse-bits (i64/low-bits word)) (i32/reverse-bits (i64/high-bits word))))
 
 ; Truncates a binary64 value toward zero in the signed 64-bit range.
 ; @returns `None` for nonfinite inputs or an out-of-range integer.

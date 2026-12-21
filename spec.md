@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Add byte swapping and bit reversal for both integer widths and use them where they improve real callers.
-Compare the DEFLATE writer with independent encoders and decoders and measure the cost of each operation in a standalone build.
+Verify byte swapping and bit reversal over the generated Wasm for both integer widths.
+Use dX to check the destination of each input bit and reject unsupported instructions or data-dependent shifts.
 
 ## Bootstrap details
 
-The [module tests and packaged tools](docs/spec/emission.md) build sibling entries with one compiler process per group.
-Each entry checks a fresh graph and returns a framed binary or diagnostic without invoking a compile-time evaluator.
+The [integer modules](.claude/skills/dx/references/numerics/scalars.md#byte-order-and-bit-order) swap bytes and reverse bits in 32-bit and 64-bit words.
+The [DEFLATE writer](std/deflate.dx) reverses a whole Huffman code before placing it above the pending bits.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -28,6 +28,26 @@ Binary operands must both have the named width.
 All return `bool/T`.
 The short forms `=` and `<` retain their i32 meanings.
 
+## Byte order and bit order
+
+Import `std/i32` or `std/i64` to reorder a word without allocating a byte buffer.
+`swap-bytes` reverses the order of the bytes while keeping the bits within each byte in place.
+`reverse-bits` reverses every bit position across the whole word.
+Both preserve the word width and restore the original value when applied twice.
+
+```dx
+(import std/i32)
+(import std/i64)
+
+(test "the low byte and the low bit move to different positions"
+  (and
+    (= (i32/swap-bytes 1) 0x01000000)
+    (= (i32/reverse-bits 1) 0x80000000)
+    (i64/= (i64/swap-bytes (i64/literal "0x1234")) (i64/literal "0x3412000000000000"))))
+```
+
+For a field already in a byte buffer, choose the appropriate [little-endian or big-endian reader](../standard-library/bytes.md).
+
 ## Floating-point values
 
 Import `std/f32` or `std/f64` to read decimal text.

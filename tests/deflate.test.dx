@@ -156,6 +156,12 @@
     (stored-size 65536 10)
     (stored-size 131070 10)))
 
+(test "DEFLATE reverses only the Huffman codes across partial bytes"
+  ; The repeated four-byte string adds a length and a distance after both literal widths.
+  (match (raw/encode (bytes "0000018f90ff018f90ff03") 10)
+    ((Ok output) (text/= (hex/encode output) "636060ec9ff01f849901"))
+    (_ false)))
+
 ; With 10 framing bits and 9 per literal, 22 literals fit exactly in 26 bytes.
 (test "DEFLATE writer favors stored bytes when fixed encoding ties after padding"
   (let/* [

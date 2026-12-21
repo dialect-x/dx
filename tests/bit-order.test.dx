@@ -1,0 +1,43 @@
+(import std/byte-array)
+(import std/i32)
+(import std/i64)
+
+(test "byte swaps preserve bits within each byte across the sign bit"
+  (and
+    (= (i32/swap-bytes 0x80AB00EF) 0xEF00AB80)
+    (i64/= (i64/swap-bytes (i64/literal "0x0123456789ABCDEF")) (i64/literal "0xEFCDAB8967452301"))))
+
+(test "bit reversals also exchange positions inside each byte"
+  (and
+    (= (i32/reverse-bits 0x01234567) 0xE6A2C480)
+    (i64/= (i64/reverse-bits (i64/literal "0x0123456789ABCDEF")) (i64/literal "0xF7B3D591E6A2C480"))))
+
+(fn/private one-bit [(index i32/T)] i64/T
+  (i64/<< (i64/from-i32 1) (i64/from-i32 index)))
+
+; A byte swap flips the bits of the byte index and preserves the three low bits of the position.
+(fn/private positions [(i i32/T)] bool/T
+  (if (= i 64) true
+    (let word (one-bit i)
+      (and
+        (i64/= (i64/reverse-bits word) (one-bit (- 63 i)))
+        (i64/= (i64/swap-bytes word) (one-bit (i32/^ i 56)))
+        (or (>= i 32)
+          (and
+            (= (i32/reverse-bits (i64/low-bits word)) (i32/<< 1 (- 31 i)))
+            (= (i32/swap-bytes (i64/low-bits word)) (i32/<< 1 (i32/^ i 24)))))
+        (positions (+ i 1))))))
+
+(test "single bits move to their exact positions in both word widths"
+  (positions 0))
+
+(test "swapping a word agrees with changing the byte order of its field"
+  (let/* [
+    (data (byte-array/create 9))
+    (word (i64/literal "0x80FF01234567009A"))]
+    (and
+      (byte-array/write-i64-le data 1 word)
+      (= (byte-array/get-i32-be data 1) (i32/swap-bytes (i64/low-bits word)))
+      (match (byte-array/read-i64-be data 1)
+        ((Some n) (i64/= n (i64/swap-bytes word)))
+        (_ false)))))

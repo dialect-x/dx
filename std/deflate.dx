@@ -1,5 +1,6 @@
 (import std/array)
 (import std/byte-array)
+(import std/i32)
 (import std/result)
 
 ; Distinguishes invalid bounds, truncated input, malformed blocks and output exhaustion.
@@ -336,10 +337,11 @@
     (n (get w pending))]
     (drain w (i32/| (get w word) (i32/<< low n)) (+ n width))))
 
-; Only Huffman codes travel most significant bit first.
-(fn/private reverse-code [(value i32/T) (width i32/T) (acc i32/T)] i32/T
-  (if (= width 0) acc
-    (reverse-code (i32/>>> value 1) (- width 1) (+ (* acc 2) (i32/& value 1)))))
+; A Huffman code fits in its given width and travels most significant bit first.
+; One shift places the reversed code just above the pending bits.
+(fn/private put-code [(w Writer) (value i32/T) (width i32/T)] (result/T unit/T Error)
+  (let n (+ width (get w pending))
+    (drain w (i32/| (get w word) (i32/>>> (i32/reverse-bits value) (- 32 n))) n)))
 
 (fn/private put-symbol [(w Writer) (s i32/T)] (result/T unit/T Error)
   (let/* [
@@ -349,7 +351,7 @@
       ((:range 144 255) (+ s 256))
       ((:range 256 279) (- s 256))
       (_ (- s 88))))]
-    (put-bits w (reverse-code code width 0) width)))
+    (put-code w code width)))
 
 ; Each extra bit doubles the range of four length codes or two distance codes.
 (fn/private put-match [(w Writer) (length i32/T) (distance i32/T)] (result/T unit/T Error)
@@ -363,7 +365,7 @@
     (do
       (try/result (put-symbol w lc))
       (try/result (put-bits w n nl))
-      (try/result (put-bits w (reverse-code dc 5 0) 5))
+      (try/result (put-code w dc 5))
       (put-bits w d nd))))
 
 (struct/private History [(data byte-array/T) (heads (array/T i32/T)) (links (array/T i32/T))])
