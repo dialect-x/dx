@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Fold constant bit conversions into a single Wasm literal when the operands are known.
-Check exact signed zeros, NaN payloads and the code emitted for dynamic operands.
+Reuse unchanged dependencies when a [test session](docs/spec/tests.md) compiles a changed test.
+Keep complete test modules, match fresh diagnostics and invalidate reused results after a dependency or compiler replacement.
 
 ## Bootstrap details
+
+The [Wasm emitter](compiler/emit.dx) writes literal bit constructions, word extractions and reinterpretations as typed constants.
+[Dynamic operands](tests/standalone/literal.test.dx) still run once in source order.
 
 On Linux the [formatter](docs/spec/formatting.md) can update a small batch of dX and Markdown files with one [dX command](tools/preview.dx).
 It checks every file before sending revisions to the launcher.

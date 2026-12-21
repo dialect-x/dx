@@ -2068,6 +2068,23 @@
             (result/is-ok (emit-read checked)))))
       (_ false))))
 
+(test "literal bit conversions emit the same module as typed constants"
+  (let same (lambda [(type text/T) (value text/T) (literal text/T)]
+    (let bytes (lambda [(expr text/T)] (output (editor (text/format "(fn f [] " type " " expr ")")) false))
+      (equal/same (bytes value) (bytes literal))))
+    (and
+      (same "i64/T" "(i64/from-bits 2097152 1)" "(i64/literal \"9007199254740993\")")
+      (same "i64/T" "(i64/from-bits -1 -1)" "(i64/literal \"-1\")")
+      (same "f64/T" "(f64/from-bits -2147483648 0)" "(f64/literal -0)")
+      (same "f64/T" "(f64/reinterpret-i64 (i64/literal \"-9223372036854775808\"))" "(f64/literal -0)")
+      (same "f32/T" "(f32/from-bits (as i32/T -2147483648))" "(f32/literal \"-0\")")
+      (same "i32/T" "(i32/reinterpret-f32 (f32/literal \"-0\"))" "-2147483648")
+      (same "i64/T" "(i64/reinterpret-f64 (f64/literal -0))" "(i64/literal \"-9223372036854775808\")")
+      (same "i32/T" "(i64/low-bits (i64/literal \"9007199254740993\"))" "1")
+      (same "i32/T" "(i64/high-bits (i64/literal \"9007199254740993\"))" "2097152")
+      (same "i32/T" "(f64/low-bits (f64/literal 1.0000000000000002))" "1")
+      (same "i32/T" "(f64/high-bits (f64/literal -0))" "-2147483648"))))
+
 (test "integer equality with a literal zero emits the unary zero test at both widths"
   (let emit-source (lambda [(expressions text/T)]
     (output (editor (text/format "(fn f [(x i32/T) (y i64/T)] bool/T " expressions ")")) false))

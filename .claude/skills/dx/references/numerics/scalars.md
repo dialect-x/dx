@@ -181,6 +181,8 @@ Leading zeros are allowed.
 Values outside −2⁶³ through 2⁶³−1 and malformed literals raise `InvalidI64Literal`.
 Construct an arbitrary bit pattern with `(i64/from-bits high low)` using two i32 operands.
 Both `i64/high-bits` and `i64/low-bits` return an i32.
+With literal operands, the [emitter](../../../../../compiler/emit.dx) can write a single constant for a bit construction, reinterpretation or word extraction.
+It preserves the [exact bit pattern](../../../../../tests/standalone/literal.test.dx) and evaluates dynamic words once in source order.
 JavaScript hosts pass native Wasm i64 values as BigInt.
 
 - `i64/from-i32` sign-extends one i32 operand.

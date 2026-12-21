@@ -27,6 +27,23 @@
   (fn last [(v vector/T :default (vector/literal [0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 255]))] i32/T
     (i8x16/extract-lane-unsigned v 15)))
 
+(test "bit conversions preserve signaling NaNs and evaluate dynamic words once in order"
+  (let/* [
+    (count (array/literal i32/T 0))
+    (read (lambda []
+      (let n (+ 1 (array/get count 0))
+        (do (array/set count 0 n) n))))
+    (pair (i64/from-bits (read) (read)))
+    (mixed (w/from-bits -1048576 (read)))]
+    (and
+      (= (i32/reinterpret-f32 (f32/from-bits 2139095041)) 2139095041)
+      (i64/= (i64/reinterpret-f64 (w/from-bits 2146435072 7)) (i64/from-bits 2146435072 7))
+      (= (i64/high-bits pair) 1)
+      (= (i64/low-bits pair) 2)
+      (= (w/high-bits mixed) -1048576)
+      (= (w/low-bits mixed) 3)
+      (= (array/get count 0) 3))))
+
 (test "the declaration resolves aliases in omitted values and wide pattern alternatives"
   (and
     (= (sample/classify) 1)

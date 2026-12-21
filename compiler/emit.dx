@@ -682,6 +682,28 @@
 (fn/private constant [(out (vector/T i32/T)) (n i32/T)] unit/T
   (do (vector/push out 65) (binary/signed out n)))
 
+(fn/private single-constant [(out (vector/T i32/T)) (bits i32/T)] unit/T
+  (do (vector/push out 67) (word out bits)))
+
+(fn/private wide-constant [(out (vector/T i32/T)) (bits i64/T) (floating bool/T)] unit/T
+  (if floating
+    (do (vector/push out 68)
+      (word out (i64/low-bits bits))
+      (word out (i64/high-bits bits)))
+    (do (vector/push out 66) (binary/signed64 out bits))))
+
+; Use the checked operand's bits directly for the four Wasm reinterpret instructions.
+; A conversion through a host float could change a NaN payload.
+(fn/private reinterpret-constant [(out (vector/T i32/T)) (arg body/Expr)] bool/T
+  (do
+    (match (get arg op)
+      ((Int n) (single-constant out n))
+      ((Int64 n) (wide-constant out n true))
+      ((Float32 n) (constant out n))
+      ((Float64 n) (wide-constant out n false))
+      (_ (return false)))
+    true))
+
 (fn/private equal-constant [(out (vector/T i32/T)) (value i32/T)] unit/T
   (if (= value 0) (vector/push out 69)
     (do (constant out value) (vector/push out 70))))
@@ -3402,12 +3424,9 @@
       ((Vector128 bytes)
         (do (vector/push out 253) (vector/push out 12)
           (variant _ Ok (array/for-each bytes (lambda [byte] (vector/push out byte))))))
-      ((Float32 bits) (do (vector/push out 67) (variant _ Ok (word out bits))))
-      ((Float64 bits)
-        (do (vector/push out 68)
-          (word out (i64/low-bits bits))
-          (variant _ Ok (word out (i64/high-bits bits)))))
-      ((Int64 n) (do (vector/push out 66) (variant _ Ok (binary/signed64 out n))))
+      ((Float32 bits) (variant _ Ok (single-constant out bits)))
+      ((Float64 bits) (variant _ Ok (wide-constant out bits true)))
+      ((Int64 n) (variant _ Ok (wide-constant out n false)))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (return (read-binding state token (get expr type))))
       ((Unit) (variant _ Ok (binary/unit out)))
@@ -3499,20 +3518,29 @@
             (try/result (memory/access (get (get state plan) memories) (get (get state plan) symbols) item op out))
             (if bounds (restore state) ())
             (variant _ Ok (if (get (get op operation) store) (binary/unit out) ())))))
-      ((Primitive (:as (:or "i64/from-bits" "f64/from-bits") name) (:array high low))
-        (do (try/result (expression state high false))
-          (vector/push out 173)
-          (vector/push out 66) (vector/push out 32) (vector/push out 134)
-          (try/result (expression state low false))
-          (vector/push out 173)
-          (vector/push out 132)
-          (variant _ Ok (if (text/= name "f64/from-bits") (vector/push out 191) ()))))
+      ((Primitive (:as (:or "i64/from-bits" "f64/from-bits") name) args)
+        (let floating (text/= name "f64/from-bits")
+          (match args
+            ((:array {op (Int high)} {op (Int low)})
+              (variant _ Ok (wide-constant out (i64/from-bits high low) floating)))
+            ((:array high low)
+              (do (try/result (expression state high false))
+                (vector/push out 173)
+                (vector/push out 66) (vector/push out 32) (vector/push out 134)
+                (try/result (expression state low false))
+                (vector/push out 173)
+                (vector/push out 132)
+                (variant _ Ok (if floating (vector/push out 191) ()))))
+            (_ (trap)))))
       ((Primitive (:as (:or "i64/high-bits" "i64/low-bits" "f64/high-bits" "f64/low-bits") name) (:array arg))
-        (do (try/result (expression state arg false))
-          (if (text/starts-with name "f64/") (vector/push out 189) ())
-          (if (text/ends-with name "/high-bits")
-            (do (vector/push out 66) (vector/push out 32) (vector/push out 136)) ())
-          (variant _ Ok (vector/push out 167))))
+        (let high (text/ends-with name "/high-bits")
+          (match (get arg op)
+            ((:or (Int64 bits) (Float64 bits))
+              (variant _ Ok (constant out (if high (i64/high-bits bits) (i64/low-bits bits)))))
+            (_ (do (try/result (expression state arg false))
+              (if (text/starts-with name "f64/") (vector/push out 189) ())
+              (if high (do (vector/push out 66) (vector/push out 32) (vector/push out 136)) ())
+              (variant _ Ok (vector/push out 167)))))))
       ((Primitive "text/format" args) (format-text state args tail))
       ((Primitive "select" args)
         (do
@@ -3599,6 +3627,8 @@
       ((Primitive name args)
         (let op (scalar-op/opcode name)
           (do (match op
+            ((Some (:or 188 189 190 191)) :when (reinterpret-constant out (array/get args 0))
+              (return (variant _ Ok false)))
             ((Some code) :when (= (array/length args) 2)
               (return (scalar-pair state (get expr form) code
                 (array/get args 0) (array/get args 1) (variant _ Done))))
