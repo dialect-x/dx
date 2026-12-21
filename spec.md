@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten the edit and test cycle for compiler effect changes.
-Compare focused and complete runs while preserving discovered cases, diagnostics and test ordering within each suite.
+Let a returned helper in either case of a standard result use its own callback positions.
+Check that matching and error propagation keep the two cases and their captures separate.
 
 ## Bootstrap details
 
-A [returned helper](.claude/skills/dx/references/language/returned-helpers.md) can bind fresh callback rows through consecutive standard options and a nullable reference.
-The checker keeps captured and invocation effects separate after matching or propagating the option.
+In the [program tests](compiler/program.test.dx), private helpers precede the test cases.
+Editing a test can then leave every ordinary declaration at its original source location for [reuse in a session](docs/spec/tests.md).
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

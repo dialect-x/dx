@@ -6,6 +6,11 @@ When a dX test imports compiler modules, `DX_COMPILER` selects the command build
 The test itself exercises the imported sources in that checkout.
 To compare checker revisions, run the same standalone input through both commands or load both [in-memory adapters](../../../../../docs/guide/embedding.md) and compare their replies.
 
+For repeated edits to a large suite, run `./dx test --stdio --filter TEXT FILE.test.dx` and send `test` after each save.
+Keep private helpers above the tests as in [the program suite](../../../../../compiler/program.test.dx).
+Changing the length of an earlier test would shift a later helper and prevent the [checker](../../../../../compiler/test-case.dx) from reusing any checked test bodies.
+Compare insertions, type errors and repairs as well as same-width edits.
+
 When a compiler suite slows down sharply, compare [heap sizes](../../../../../bench/heap.md#compiler-heap-sizing) with the same command and input before changing the checker.
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.

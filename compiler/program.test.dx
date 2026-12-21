@@ -39,13 +39,6 @@
     (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
-(test "module declaration names remain available as fields, parameters and public namespace functions"
-  (result/is-ok (check (text/format
-    "(struct Item [(start i32/T) (data i32/T)]) "
-    "(namespace api (fn start [(data i32/T)] i32/T data) (fn data [(start i32/T)] i32/T start)) "
-    "(fn compute [] i32/T (let point (new Item 17 25) "
-    "  (+ (api/start (get point data)) (api/data (get point start)))))") "")))
-
 (fn/private callback-program [(body text/T)] text/T
   (let aliases (array/init 14 (lambda [i]
     (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))")))
@@ -53,6 +46,214 @@
 
 (fn/private nested-callback [(result text/T)] text/T
   (callback-program (text/format "(fn echo [(x (L14 i32/T))] " result " x)")))
+
+(fn/private item-error [(expression text/T) (expected text/T)] bool/T
+  (let/* [
+    (lib (text/format
+      "(trait Source (type Item))\n"
+      "(impl Source array/T :params [A] (type Item A))\n"
+      "(fn (accept E (T (Source (Item E)))) [(xs T) (v E)] unit/T ())\n"
+      "(fn (accept-first E (T (Source (Item E)))) [(v E) (xs T)] unit/T ())\n"
+      "(fn (make E (T (Source (Item E)))) [(v E)] T (trap))\n"
+      "(fn (head E (T (Source (Item (array/T E))))) [(x T)] E (trap))\n"
+      "(fn (same E (T (Source (Item (-> E E))))) [(x T)] unit/T ())"))
+    (code (text/format "(import dep :as d)\n(fn run [] unit/T\n  " expression ")"))]
+    (match (check code lib)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
+      (_ false))))
+
+(fn/private projected-error [(kind text/T) (args text/T) (expected text/T)] bool/T
+  (let code (text/format
+    "(struct Box [(n i32/T)])\n"
+    "(trait Read (type Item))\n"
+    "(impl Read i32/T (type Item structref))\n"
+    "(fn (take (T Read)) [(x (" kind " (type/of Read Item T))) (r T)] unit/T ())\n"
+    "(fn f [(xs (array/T Box))] unit/T\n"
+    "  (take " args "))")
+    (match (check code "")
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:6:" expected)))
+      (_ false))))
+
+(fn/private projection-error [(code text/T) (expected text/T)] bool/T
+  (let dep (text/format
+    "(trait Read (type Item))\n"
+    "(trait First :extends Read)\n"
+    "(impl Read array/T :params [E] (type Item E))\n"
+    "(impl First array/T)")
+    (match (check (text/format "(import dep :as r)\n" code) dep)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" expected)))
+      (_ false))))
+
+(fn/private pattern-diagnostic [(type text/T) (arms text/T)] text/T
+  (match (check (text/format "(fn f [(x " type ")] i32/T (match x " arms "))") "")
+    ((Err {message reason}) reason)
+    (_ "")))
+
+; Each slot forwards an argument, wraps it once or resets to a scalar.
+; With three slots, a dependency path longer than three edges must revisit a slot.
+; Starting from equal scalar depths, only a cycle with a wrapper can still increase a depth on step four.
+(fn/private specialization-agrees [(choices (array/T text/T)) (slots (array/T i32/T))] bool/T
+  (let/* [
+    (advance (lambda [(depths (array/T i32/T))]
+      (array/map slots (lambda [op]
+        (if (= op 6) 0
+          (if (< op 3) (array/get depths op) (+ 1 (array/get depths (- op 3)))))))))
+    (third (advance (advance (advance (array/repeat 0 3)))))
+    (fourth (advance third))
+    (stable (array/all (array/literal i32/T 0 1 2) (lambda [i] (= (array/get third i) (array/get fourth i)))))
+    (args (text/join (array/map slots (lambda [op] (array/get choices op))) " "))
+    (code (text/format
+      "(fn (step A B C) [(x A) (y B) (z C)] i32/T (step " args "))\n"
+      "(fn (repeat T) [(x T)] i32/T (step x x x))\n"
+      "(fn go [] i32/T (repeat true))"))]
+    (match (check code "")
+      ((Ok _) stable)
+      ((Err {message "expanding generic call is unsupported"}) (! stable))
+      (_ false))))
+
+(fn/private recursive [(item text/T)] (result/T (array/T body/Function) signature/Error)
+  (check (text/format "(import std/equal :as e) "
+    "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "
+    "(enum (Branch X Y) (End X) (More (Root X Y)) :derive [e/Eq]) "
+    "(fn same [(x (Root " item " unit/T))] bool/T (e/same x x))") ""))
+
+(fn/private discarded-descriptor-effects [(op text/T)] bool/T
+  (let run (lambda [(effects text/T)]
+    (check (text/format
+      "(struct A [] :wasm/descriptor D :wasm/structural) (struct D [] :wasm/structural) (wasm/rec [A D]) "
+      "(import/fn first \"env\" \"first\" [] i32/T) (import/fn second \"env\" \"second\" [] i32/T) "
+      "(fn root [(x any/T) (d D)] i32/T :effects [" effects "] "
+      "(do (" op " A (do (first) x) :wasm/descriptor (do (second) d)) 0))") ""))
+    (and (result/is-ok (run "first second"))
+      (match (run "first")
+        ((Err {message reason}) (text/contains reason "root -> second -> env.second"))
+        (_ false))
+      (match (run "second")
+        ((Err {message reason}) (text/contains reason "root -> first -> env.first"))
+        (_ false)))))
+
+(fn/private rejects-declaration [(decl text/T) (name text/T) (detail text/T)] bool/T
+  (match (check "(import dep) (fn f [] unit/T ())" decl)
+    ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})
+      (and (text/= name token) (text/contains message detail)))
+    (_ false)))
+
+(fn/private item-visibility [(visibility text/T) (receiver text/T) (item text/T)] text/T
+  (text/format
+    "(struct/private Hidden [])\n"
+    "(struct/opaque Open [])\n"
+    "(struct (Box A) [(x A)])\n"
+    "(type/alias/private Alias i32/T)\n"
+    "(type/alias/private Secret Hidden)\n"
+    "(" visibility " Source (type Item))\n"
+    "(impl Source " receiver " (type Item " item "))"))
+
+(fn/private program-error [(code text/T) (message text/T) (dependency text/T :default "")] bool/T
+  (match (check code dependency)
+    ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
+    (_ false)))
+
+(fn/private sibling-error [(input text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
+    "(fn answer [(flag bool/T)] i32/T\n  (let step (lambda [n] (+ n 1))\n"
+    "    (through " input " step)))") message))
+
+(fn/private lambda-error [(expression text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n"
+    "(fn f [] unit/T (let g (lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]\n"
+    "  " expression ") ()))") message))
+
+(fn/private exit-error [(body text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n(import std/option :as o)\n"
+    "(fn main [] unit/T (let f (lambda [(bad bool/T)]\n  " body ") ()))") message))
+
+(fn/private callback-array-error [(body text/T) (message text/T)] bool/T
+  (program-error (text/format
+    "(import std/result :as r)\n(fn run [] unit/T\n"
+    "  (let actions (array/literal (-> i32/T (r/T _ _))\n"
+    "    (lambda [n] (variant r/T Ok n))\n"
+    "    (lambda " body ")) ()))") message))
+
+(fn/private bad-parameter [(column text/T) (name text/T)] text/T
+  (text/format "1:" column ": invalid type parameter '" name "'. Choose an unqualified name that is not reserved"))
+
+(fn/private factory-error [(call text/T) (expected text/T) (header text/T :default "call [] m/Box")] bool/T
+  (let/* [
+    (lib (text/format
+      "(trait Make (make [i32/T] Self :static) (read [Self] i32/T))\n"
+      "(struct Box [(value i32/T)])\n"
+      "(fn make [(n i32/T)] Box (new Box n))\n"
+      "(fn read [(b Box)] i32/T (get b value))\n"
+      "(impl Make Box (make make) (read read))"))
+    (code (text/format "(import dep :as m)\n(fn " header "\n  " call ")"))]
+    (match (check code lib)
+      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
+      (_ false))))
+
+(fn/private report-effects [(code text/T) (name text/T)] text/T
+  (let/* [
+    (input (load-program code ""))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
+    (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
+    (root (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap))))]
+    (match (effect/reports index items (get input entry) (array/literal _ root) program/check-definition)
+      ((Ok (:array answer)) answer)
+      (_ (trap)))))
+
+(fn/private imported-result [(dep text/T)] bool/T
+  (let/* [
+    (prefix (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn local [] i32/T 42) (fn root [] i32/T :effects "))
+    (run (lambda [(body text/T)] (check (text/format prefix body ")") dep)))
+    (bad (lambda [(body text/T) (reason text/T)] bool/T
+      (match (apply run body)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (apply run "[] (let _ (api/keep read) (apply (api/keep local)))"))
+      (result/is-ok (apply run "[] (let _ (api/both read read) (apply (api/keep local)))"))
+      (result/is-ok (apply run "[api/tick read] (apply (api/both read local))"))
+      (apply bad "[] (apply ((api/keep i32/T) read))" "root -> read -> env.read")
+      (apply bad "[api/tick] (apply (api/both local read))" "root -> read -> env.read")
+      (apply bad "[api/tick] (apply (api/both read local))" "root -> read -> env.read")
+      (apply bad "[read] (apply (api/both local local))" "root -> api/tick -> env.tick"))))
+
+; A dynamic choice must include both the known callback and the untracked array element.
+(fn/private callback-choice [(source text/T) (known bool/T) (reads bool/T)] bool/T
+  (let/* [
+    (render (lambda [(choice text/T) (bound text/T)]
+      (text/replace (text/replace source "CHOICE" choice) "BOUND" bound)))
+    (hit (if known "true" "false"))
+    (miss (if known "false" "true"))
+    (grant (if reads ":effects [read]" ":effects []"))
+    (imported (if reads "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))" ""))
+    (unknown "\n  (unresolved \"indirect call\" (path \"run\"))")
+    (denied (lambda [(choice text/T)]
+      (match (check (render choice grant) "")
+        ((Err {message message}) (text/contains message "run -> indirect call"))
+        (_ false))))]
+    (and
+      (text/= (report-effects (render hit "") "run") (text/format "(effects" imported ")"))
+      (text/= (report-effects (render miss "") "run") (text/format "(effects" unknown ")"))
+      (text/= (report-effects (render "signal" "") "run") (text/format "(effects" imported unknown ")"))
+      (result/is-ok (check (render hit grant) ""))
+      (if reads
+        (match (check (render hit ":effects []") "")
+          ((Err {message message}) (text/contains message "run -> read -> env.read"))
+          (_ false))
+        true)
+      (denied miss)
+      (denied "signal"))))
+
+(test "module declaration names remain available as fields, parameters and public namespace functions"
+  (result/is-ok (check (text/format
+    "(struct Item [(start i32/T) (data i32/T)]) "
+    "(namespace api (fn start [(data i32/T)] i32/T data) (fn data [(start i32/T)] i32/T start)) "
+    "(fn compute [] i32/T (let point (new Item 17 25) "
+    "  (+ (api/start (get point data)) (api/data (get point start)))))") "")))
 
 (test "inference reports the bad operand after a deeply nested projected input"
   (match (check (callback-program (text/format
@@ -118,21 +319,6 @@
       (accepts "trait/private" "trait" "struct/private")
       (accepts "trait" "trait" "struct"))))
 
-(fn/private item-error [(expression text/T) (expected text/T)] bool/T
-  (let/* [
-    (lib (text/format
-      "(trait Source (type Item))\n"
-      "(impl Source array/T :params [A] (type Item A))\n"
-      "(fn (accept E (T (Source (Item E)))) [(xs T) (v E)] unit/T ())\n"
-      "(fn (accept-first E (T (Source (Item E)))) [(v E) (xs T)] unit/T ())\n"
-      "(fn (make E (T (Source (Item E)))) [(v E)] T (trap))\n"
-      "(fn (head E (T (Source (Item (array/T E))))) [(x T)] E (trap))\n"
-      "(fn (same E (T (Source (Item (-> E E))))) [(x T)] unit/T ())"))
-    (code (text/format "(import dep :as d)\n(fn run [] unit/T\n  " expression ")"))]
-    (match (check code lib)
-      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
-      (_ false))))
-
 (test "a receiver fixes its item before the next argument with or without a result hint"
   (let mismatch "argument 2 of 'd/accept' expects bool/T, got i32/T"
     (and
@@ -194,18 +380,6 @@
       "9: expected 'Item' of 'd/Source' to be (array/T bool/T), got (array/T i32/T)")
     (item-error "(d/same (array/literal _ (lambda [(n i32/T)] bool/T true)))"
       "4: expected 'Item' of 'd/Source' to be (-> E E), got (-> i32/T bool/T)")))
-
-(fn/private projected-error [(kind text/T) (args text/T) (expected text/T)] bool/T
-  (let code (text/format
-    "(struct Box [(n i32/T)])\n"
-    "(trait Read (type Item))\n"
-    "(impl Read i32/T (type Item structref))\n"
-    "(fn (take (T Read)) [(x (" kind " (type/of Read Item T))) (r T)] unit/T ())\n"
-    "(fn f [(xs (array/T Box))] unit/T\n"
-    "  (take " args "))")
-    (match (check code "")
-      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:6:" expected)))
-      (_ false))))
 
 (test "projected elements and callback results blame the conflicting expression in either order"
   (and
@@ -297,16 +471,6 @@
       "(trait Read (type Item) (get [Self] Item)) "
       "(impl Read i32/T (type Item bool/T) (get bad)) (fn bad [(x i32/T)] i32/T x)")
       "1:85: 'bad' cannot implement 'get' of trait 'Read': expected result bool/T, got i32/T")))
-
-(fn/private projection-error [(code text/T) (expected text/T)] bool/T
-  (let dep (text/format
-    "(trait Read (type Item))\n"
-    "(trait First :extends Read)\n"
-    "(impl Read array/T :params [E] (type Item E))\n"
-    "(impl First array/T)")
-    (match (check (text/format "(import dep :as r)\n" code) dep)
-      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" expected)))
-      (_ false))))
 
 (test "inherited projections require a receiver and cannot infer it from an item"
   (and
@@ -1072,11 +1236,6 @@
     (! (result/is-ok (check "(fn copy [(xs u16-array/T) (ys byte-array/T)] unit/T (u16-array/copy xs 0 ys 0 0))" "")))
     (! (result/is-ok (check "(fn copy [(xs byte-array/T) (ys u16-array/T)] unit/T (byte-array/copy xs 0 ys 0 0))" "")))))
 
-(fn/private pattern-diagnostic [(type text/T) (arms text/T)] text/T
-  (match (check (text/format "(fn f [(x " type ")] i32/T (match x " arms "))") "")
-    ((Err {message reason}) reason)
-    (_ "")))
-
 (test "missing record cases retain constructor syntax and complete the original match"
   (let/* [
     (prefix (text/format "(enum K (A) (B) (C bool/T i32/T)) (struct R [(kind K) (flag bool/T)]) "
@@ -1531,28 +1690,6 @@
       "(fn run [] i32/T (step true 3))") "")))
     (and (stable "0") (stable "(new Row 0)"))))
 
-; Each slot forwards an argument, wraps it once or resets to a scalar.
-; With three slots, a dependency path longer than three edges must revisit a slot.
-; Starting from equal scalar depths, only a cycle with a wrapper can still increase a depth on step four.
-(fn/private specialization-agrees [(choices (array/T text/T)) (slots (array/T i32/T))] bool/T
-  (let/* [
-    (advance (lambda [(depths (array/T i32/T))]
-      (array/map slots (lambda [op]
-        (if (= op 6) 0
-          (if (< op 3) (array/get depths op) (+ 1 (array/get depths (- op 3)))))))))
-    (third (advance (advance (advance (array/repeat 0 3)))))
-    (fourth (advance third))
-    (stable (array/all (array/literal i32/T 0 1 2) (lambda [i] (= (array/get third i) (array/get fourth i)))))
-    (args (text/join (array/map slots (lambda [op] (array/get choices op))) " "))
-    (code (text/format
-      "(fn (step A B C) [(x A) (y B) (z C)] i32/T (step " args "))\n"
-      "(fn (repeat T) [(x T)] i32/T (step x x x))\n"
-      "(fn go [] i32/T (repeat true))"))]
-    (match (check code "")
-      ((Ok _) stable)
-      ((Err {message "expanding generic call is unsupported"}) (! stable))
-      (_ false))))
-
 (test "all 343 three-slot specializations agree with independent array depth simulation"
   (let/* [
     (choices (array/literal text/T "x" "y" "z" "(array/literal A x)" "(array/literal B y)" "(array/literal C z)" "0"))
@@ -1743,12 +1880,6 @@
     (text/format "(type/alias (Root A) (Node A)) "
       "(struct (Node T) [(children (Children T))]) "
       "(enum (Children X) (Leaf X) (Branch (Root X)))"))))
-
-(fn/private recursive [(item text/T)] (result/T (array/T body/Function) signature/Error)
-  (check (text/format "(import std/equal :as e) "
-    "(struct (Root T Tag) [(next (Branch T Tag))] :derive [e/Eq]) "
-    "(enum (Branch X Y) (End X) (More (Root X Y)) :derive [e/Eq]) "
-    "(fn same [(x (Root " item " unit/T))] bool/T (e/same x x))") ""))
 
 (test "a forward recursive derivation needs only the stored parameter"
   (and (result/is-ok (recursive "bool/T"))
@@ -2643,21 +2774,6 @@
       (! (valid "D" "A" "bool/T"))
       (! (valid "any/T" "D" "bool/T")))))
 
-(fn/private discarded-descriptor-effects [(op text/T)] bool/T
-  (let run (lambda [(effects text/T)]
-    (check (text/format
-      "(struct A [] :wasm/descriptor D :wasm/structural) (struct D [] :wasm/structural) (wasm/rec [A D]) "
-      "(import/fn first \"env\" \"first\" [] i32/T) (import/fn second \"env\" \"second\" [] i32/T) "
-      "(fn root [(x any/T) (d D)] i32/T :effects [" effects "] "
-      "(do (" op " A (do (first) x) :wasm/descriptor (do (second) d)) 0))") ""))
-    (and (result/is-ok (run "first second"))
-      (match (run "first")
-        ((Err {message reason}) (text/contains reason "root -> second -> env.second"))
-        (_ false))
-      (match (run "second")
-        ((Err {message reason}) (text/contains reason "root -> first -> env.first"))
-        (_ false)))))
-
 (test "a discarded descriptor cast retains both operand effects"
   (discarded-descriptor-effects "ref/cast"))
 
@@ -2805,22 +2921,6 @@
     "(struct A [] :wasm/open) (struct (B T) [(x T)] :wasm/parent A)")
     (lambda [decl] (! (result/is-ok (check "(import dep)" decl))))))
 
-(fn/private rejects-declaration [(decl text/T) (name text/T) (detail text/T)] bool/T
-  (match (check "(import dep) (fn f [] unit/T ())" decl)
-    ((Err {source {path "dep.dx"} token {value (Symbol token)} message message})
-      (and (text/= name token) (text/contains message detail)))
-    (_ false)))
-
-(fn/private item-visibility [(visibility text/T) (receiver text/T) (item text/T)] text/T
-  (text/format
-    "(struct/private Hidden [])\n"
-    "(struct/opaque Open [])\n"
-    "(struct (Box A) [(x A)])\n"
-    "(type/alias/private Alias i32/T)\n"
-    "(type/alias/private Secret Hidden)\n"
-    "(" visibility " Source (type Item))\n"
-    "(impl Source " receiver " (type Item " item "))"))
-
 (test "public implementations reject private associated types even without a caller"
   (and
     (array/all (array/literal _ "i32/T" "Open" "Alias" "(array/T i32/T)" "array/T :params [A]")
@@ -2885,11 +2985,6 @@
     "(trait T (type Self))" "(trait T (type _))" "(trait T (type A/B))" "(trait T (read [Self]))"
     "(trait T (read [Self] Self) extra)" "(trait T (type Item) ((read Item) [Self] Item))")
     (lambda [decl] (match (check decl "") ((Err _) true) (_ false)))))
-
-(fn/private program-error [(code text/T) (message text/T) (dependency text/T :default "")] bool/T
-  (match (check code dependency)
-    ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:" message)))
-    (_ false)))
 
 (test "suggestions count Unicode edits and suppress ties"
   (and
@@ -3014,12 +3109,6 @@
     "    (+ (count f) (flag :step g))))")
     "7:30: argument :step of 'flag' expects (-> bool/T i32/T), got (-> i32/T i32/T)"))
 
-(fn/private sibling-error [(input text/T) (message text/T)] bool/T
-  (program-error (text/format
-    "(fn (through A B) [(value A) (step (-> A B))] B (step value))\n"
-    "(fn answer [(flag bool/T)] i32/T\n  (let step (lambda [n] (+ n 1))\n"
-    "    (through " input " step)))") message))
-
 (test "a malformed sibling reports its own error before a missing callback input"
   (and
     (sibling-error "(if 0 41 false)" "4:18: argument 1 of 'if' expects bool/T, got i32/T")
@@ -3097,12 +3186,6 @@
       (invalid ":a x" "3:28: 'k/choose': missing required argument :b")
       (invalid ":b x :a" "3:42: 'k/choose': missing value for :a"))))
 
-(fn/private lambda-error [(expression text/T) (message text/T)] bool/T
-  (program-error (text/format
-    "(import std/result :as r)\n"
-    "(fn f [] unit/T (let g (lambda [(x (r/T i32/T text/T)) (y (r/T i32/T bool/T))]\n"
-    "  " expression ") ()))") message))
-
 (test "inferred errors follow the first propagation in either order"
   (and
     (lambda-error "(do (try/result x) (variant r/T Ok (try/result y)))"
@@ -3120,11 +3203,6 @@
 (test "a complete result overrides earlier propagation evidence"
   (lambda-error "(do (try/result x) (variant (r/T i32/T bool/T) Ok (try/result y)))"
     "3:19: 'try/result' cannot propagate text/T because this lambda returns errors of type bool/T"))
-
-(fn/private exit-error [(body text/T) (message text/T)] bool/T
-  (program-error (text/format
-    "(import std/result :as r)\n(import std/option :as o)\n"
-    "(fn main [] unit/T (let f (lambda [(bad bool/T)]\n  " body ") ()))") message))
 
 (test "unresolved exits identify the constructor that still needs a type"
   (and
@@ -3153,13 +3231,6 @@
     "(import std/option :as o)\n(fn main [] unit/T (let f (lambda [(v (o/T i32/T))]\n"
     "  (let n (try/option v) n)) ()))")
     "3:11: 'try/option' requires a function or lambda returning o/T, got i32/T"))
-
-(fn/private callback-array-error [(body text/T) (message text/T)] bool/T
-  (program-error (text/format
-    "(import std/result :as r)\n(fn run [] unit/T\n"
-    "  (let actions (array/literal (-> i32/T (r/T _ _))\n"
-    "    (lambda [n] (variant r/T Ok n))\n"
-    "    (lambda " body ")) ()))") message))
 
 (test "callback arrays distinguish a conflicting payload from a missing error type"
   (and
@@ -3300,9 +3371,6 @@
       (reject "(variant d/Packet Items false)" "34: argument 1 of 'Items' expects (array/T A), got bool/T")
       (reject "(new d/Batch {items (trap)})" "15: cannot infer type argument 'A' for 'd/Batch'")
       (reject "(new d/Batch {items n})" "15: cannot infer type argument 'A' for 'd/Batch'"))))
-
-(fn/private bad-parameter [(column text/T) (name text/T)] text/T
-  (text/format "1:" column ": invalid type parameter '" name "'. Choose an unqualified name that is not reserved"))
 
 (test "generic declarations cannot hide primitive or qualified types"
   (and
@@ -3490,19 +3558,6 @@
               (match (check (code ty) "")
                 ((Err problem) (text/= (get problem message) (text/format "'Item' requires " ty " to implement Endo")))
                 (_ false))))))))))
-
-(fn/private factory-error [(call text/T) (expected text/T) (header text/T :default "call [] m/Box")] bool/T
-  (let/* [
-    (lib (text/format
-      "(trait Make (make [i32/T] Self :static) (read [Self] i32/T))\n"
-      "(struct Box [(value i32/T)])\n"
-      "(fn make [(n i32/T)] Box (new Box n))\n"
-      "(fn read [(b Box)] i32/T (get b value))\n"
-      "(impl Make Box (make make) (read read))"))
-    (code (text/format "(import dep :as m)\n(fn " header "\n  " call ")"))]
-    (match (check code lib)
-      ((Err problem) (text/= (signature/format-error problem) (text/format "app.dx:3:" expected)))
-      (_ false))))
 
 (test "a wrong call form takes priority over missing receiver evidence"
   (and
@@ -6043,16 +6098,6 @@
     (match (check "(fn run [(f (-> i32/T))] i32/T :effects [(call f 1)] 1)" "")
       ((Err {message "expected Ok or Err in a callback parameter permission"}) true)
       (_ false))))
-
-(fn/private report-effects [(code text/T) (name text/T)] text/T
-  (let/* [
-    (input (load-program code ""))
-    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
-    (items (match (program/check input index) ((Ok value) (get value functions)) (_ (trap))))
-    (root (match (symbol/lookup index (get input entry) (variant _ Function) name) ((Ok item) item) (_ (trap))))]
-    (match (effect/reports index items (get input entry) (array/literal _ root) program/check-definition)
-      ((Ok (:array answer)) answer)
-      (_ (trap)))))
 
 (test "a static method result keeps the caller's callback bounds and its own setup effect separate"
   (let/* [
@@ -12719,24 +12764,6 @@
       (apply bad "(apply (api/use (lambda [g] (do (return read) (g))) safe))" "root -> indirect call")
       (apply bad "(apply (api/use (lambda [g] (do (read) (g))) safe))" "exceeds its permitted effects"))))
 
-(fn/private imported-result [(dep text/T)] bool/T
-  (let/* [
-    (prefix (text/format "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) "
-      "(fn local [] i32/T 42) (fn root [] i32/T :effects "))
-    (run (lambda [(body text/T)] (check (text/format prefix body ")") dep)))
-    (bad (lambda [(body text/T) (reason text/T)] bool/T
-      (match (apply run body)
-        ((Err {message message}) (text/contains message reason))
-        (_ false))))]
-    (and
-      (result/is-ok (apply run "[] (let _ (api/keep read) (apply (api/keep local)))"))
-      (result/is-ok (apply run "[] (let _ (api/both read read) (apply (api/keep local)))"))
-      (result/is-ok (apply run "[api/tick read] (apply (api/both read local))"))
-      (apply bad "[] (apply ((api/keep i32/T) read))" "root -> read -> env.read")
-      (apply bad "[api/tick] (apply (api/both local read))" "root -> read -> env.read")
-      (apply bad "[api/tick] (apply (api/both read local))" "root -> read -> env.read")
-      (apply bad "[read] (apply (api/both local local))" "root -> api/tick -> env.tick"))))
-
 (test "host rows specialize a declared result across imports and combine fixed permissions"
   (imported-result (text/format
     "(import/fn tick \"env\" \"tick\" [] i32/T) "
@@ -13070,33 +13097,6 @@
       (deny "(do (ready) run)" "(do (ready) (apply (ref/require-non-null saved)) run)" eager)
       (deny "(lambda [] (load))" "(do (load) (lambda [] (load)))" eager)
       (deny "] (-> i32/T) " "] (-> i32/T :effects []) " "returned callback must be host-independent"))))
-
-; A dynamic choice must include both the known callback and the untracked array element.
-(fn/private callback-choice [(source text/T) (known bool/T) (reads bool/T)] bool/T
-  (let/* [
-    (render (lambda [(choice text/T) (bound text/T)]
-      (text/replace (text/replace source "CHOICE" choice) "BOUND" bound)))
-    (hit (if known "true" "false"))
-    (miss (if known "false" "true"))
-    (grant (if reads ":effects [read]" ":effects []"))
-    (imported (if reads "\n  (import/fn \"env\" \"read\" (path \"run\" \"read\"))" ""))
-    (unknown "\n  (unresolved \"indirect call\" (path \"run\"))")
-    (denied (lambda [(choice text/T)]
-      (match (check (render choice grant) "")
-        ((Err {message message}) (text/contains message "run -> indirect call"))
-        (_ false))))]
-    (and
-      (text/= (report-effects (render hit "") "run") (text/format "(effects" imported ")"))
-      (text/= (report-effects (render miss "") "run") (text/format "(effects" unknown ")"))
-      (text/= (report-effects (render "signal" "") "run") (text/format "(effects" imported unknown ")"))
-      (result/is-ok (check (render hit grant) ""))
-      (if reads
-        (match (check (render hit ":effects []") "")
-          ((Err {message message}) (text/contains message "run -> read -> env.read"))
-          (_ false))
-        true)
-      (denied miss)
-      (denied "signal"))))
 
 (test "a nullable result keeps an unresolved alternative on invocation"
   (let source (text/format
