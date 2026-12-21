@@ -22,7 +22,7 @@ Use [generators and predictions](generators.md) to trace a case to its source an
 - Verify [eager text initialization](text-pool.md) in emitted Wasm and prove the writer’s UTF-16 byte arithmetic.
 - Prove [text format lengths and offsets](text-format.md) for shared and inline copies in emitted Wasm.
 - Verify [array prepending](array-law.md) against the instructions in compiled clients.
-- Prove [UTF-16 editor boundary safety](editor-boundary.md) in emitted Wasm and test line and column round trips.
+- Prove [UTF-16 editor boundary safety](editor-boundary.md) in emitted Wasm, test position round trips and compare [sequential edits](editor-boundary.md#sequential-editor-changes) with a model.
 - Prove [ASCII comparison](ascii-law.md) for every pair of UTF-16 units in a compiled client.
 - Check the [list constructor laws](laws.md#list-constructor-laws), [option laws](laws.md#option-laws) and [result laws](laws.md#result-laws) against the library definitions.
 - Prove that [text prefixes](text-prefix.md) and [builder prefixes](builder-prefix.md) use safe indices and preserve as much text as the UTF-16 budget permits.

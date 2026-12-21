@@ -1,0 +1,79 @@
+(import std/array)
+(import std/equal)
+(import std/iter)
+(import std/line-index)
+(import std/result)
+(import std/text)
+(import std/text-change :as change)
+
+; Find each endpoint independently by walking complete symbols from the first row.
+(fn/private locate [(s text/T) (p line-index/Position) (at i32/T) (row i32/T) (column i32/T)] i32/T
+  (if (and (= row (get p line)) (= column (get p column))) at
+    (if (= at (text/code-unit-length s)) -1
+      (let/* [
+        (a (text/code-unit-at s at))
+        (b (if (< (+ at 1) (text/code-unit-length s)) (text/code-unit-at s (+ at 1)) -1))
+        (newline (or (= a 13) (= a 10)))
+        (pair (or (and (= a 13) (= b 10)) (and (= (i32/>>> a 10) 54) (= (i32/>>> b 10) 55))))
+        (width (if pair 2 1))]
+        (locate s p (+ at width) (if newline (+ row 1) row) (if newline 0 (+ column width)))))))
+
+; Rebuild the whole text after each valid range, preserving isolated units at the joins.
+(fn/private model [(s text/T) (batch (array/T change/T)) (i i32/T)] (result/T text/T i32/T)
+  (if (= i (array/length batch)) (variant _ Ok s)
+    (match (array/get batch i)
+      ((Replace value) (model value batch (+ i 1)))
+      ((Edit start end value)
+        (let/* [
+          (a (locate s start 0 0 0))
+          (b (locate s end 0 0 0))]
+          (if (or (< a 0) (< b a)) (variant _ Err i)
+            (let/* [
+              (prefix (text/slice-code-units s 0 a))
+              (suffix (text/slice-code-units s b (text/code-unit-length s)))]
+              (model (text/join (array/literal _ prefix value suffix) "") batch (+ i 1)))))))))
+
+(fn/private agrees [(s text/T) (batch (array/T change/T))] bool/T
+  (equal/same (model s batch 0) (change/try-apply s batch)))
+
+(fn/private alphabet [] (array/T text/T)
+  (array/literal _ "x" "\r" "\n"
+    (ref/cast text/T (u16-array/literal 55296))
+    (ref/cast text/T (u16-array/literal 57343))))
+
+(fn/private words [(prefix text/T) (left i32/T) (visit (-> text/T bool/T))] bool/T
+  (and (visit prefix)
+    (or (= left 0)
+      (array/all (alphabet) (lambda [unit]
+        (words (text/join (array/literal _ prefix unit) "") (- left 1) visit))))))
+
+; Every position in a text of n units has row + column at most n.
+(fn/private positions [(n i32/T) (visit (-> line-index/Position bool/T))] bool/T
+  (iter/all (iter/range 0 (+ n 1)) (lambda [row]
+    (iter/all (iter/range 0 (+ (- n row) 1)) (lambda [col]
+      (visit (new line-index/Position row col)))))))
+
+(fn/private changes [(n i32/T) (value text/T) (visit (-> change/T bool/T))] bool/T
+  (and (visit (variant _ Replace value))
+    (positions n (lambda [a]
+      (positions n (lambda [b] (visit (variant _ Edit a b value))))))))
+
+(test "sequential UTF-16 ranges match complete splices and report the first invalid edit"
+  (words "" 2 (lambda [s]
+    (words "" 1 (lambda [value]
+      (changes 2 value (lambda [first]
+        (changes 3 "!" (lambda [second]
+          (agrees s (array/literal _ first second)))))))))))
+
+(test "removing a separator inside an insertion changes the following editor boundaries"
+  (array/all (alphabet) (lambda [left]
+    (array/all (alphabet) (lambda [right]
+      (let/* [
+        (at (new line-index/Position 0 1))
+        (insert (variant change/T Edit at at (text/join (array/literal _ left "-" right ".") "")))
+        (newline (or (text/= left "\r") (text/= left "\n")))
+        (a (if newline (new line-index/Position 1 0) (new line-index/Position 0 2)))
+        (b (new line-index/Position (get a line) (+ (get a column) 1)))
+        (join (variant change/T Edit a b ""))]
+        (changes 9 "!" (lambda [last]
+          (agrees "[tail]" (array/literal _ insert join last))))))))))

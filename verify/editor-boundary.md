@@ -2,7 +2,7 @@
 
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md#utf-16-offset)
 
-Run `tests/commands.sh editor-boundary` for the [cursor model](editor-boundary.test.dx), query generation and executable witnesses.
+Run `tests/commands.sh editor-boundary` for the [cursor model](editor-boundary.test.dx), [edit model](#sequential-editor-changes), query generation and executable witnesses.
 Run `bash verify/editor-boundary.sh` with Z3 to solve the queries as well.
 
 ## Boundary safety
@@ -52,3 +52,29 @@ At each of the 113,685 split offsets the raw position has no editor inverse and 
 The cursor also checks the first column beyond each line.
 Changing the inverse search to use strict comparison leaves the compiled boundary fixture byte-identical and fails the cursor test.
 The inverse and line calculations have bounded coverage only.
+
+## Sequential editor changes
+
+Run `./dx test verify/text-change.test.dx` for the [edit model](text-change.test.dx) alone.
+It compares [`text-change/try-apply`](../std/text-change.dx) with a fresh scan from the beginning of the current text for each endpoint.
+It recognizes surrogate pairs by the top six bits of each unit, combines CRLF and rebuilds each edit from raw UTF-16 slices.
+It compares the final units on success and the first invalid change index on failure.
+
+For a bound `n`, take every nonnegative row and column with sum at most `n`.
+This includes every valid position in any text of at most `n` UTF-16 units.
+Use every ordered pair of these positions, including reversed and invalid ranges, plus a whole-document replacement.
+
+- **Pairs** start with all 31 strings through two units over `x`, CR, LF, D800 and DFFF.
+  The first change uses bound 2 and inserts the empty string or one alphabet unit.
+  The second uses bound 3 and inserts `!`.
+  This gives 695,082 batches with 7,778 successes, 579,336 errors at index 0 and 107,968 at index 1.
+- **Triples** insert `a-b.` after the opening bracket of `[tail]`, choosing each of `a` and `b` from the alphabet.
+  Deleting the hyphen can create CRLF or a surrogate pair inside the insertion.
+  The third change uses bound 9 and inserts `!`.
+  This gives 75,650 batches with 1,380 successes and 74,270 errors at index 2.
+
+The driver changes the splice guard to omit D800.
+Starting with DFFF followed by `x`, insert D800 at column 0 to make column 1 split a pair.
+The next insertion at that column must fail at index 1.
+The edit model catches the changed guard without a solver.
+Larger documents, other values and longer batches lie outside this bounded comparison.

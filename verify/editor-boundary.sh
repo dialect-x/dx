@@ -10,7 +10,8 @@ DX_COMPILER=${DX_COMPILER:-$(node tools/local-compiler.mjs)}
 export DX_COMPILER DX_CACHE_DIR="$work/cache"
 client=verify/editor-boundary.test.dx
 runtime=(wasmtime run -W gc=y,function-references=y,tail-call=y)
-./dx test "$client"
+edits=verify/text-change.test.dx
+./dx test "$client" "$edits"
 ./dx build verify/editor-boundary.dx -o "$work/law.wasm"
 
 build_boundary() {
@@ -77,12 +78,24 @@ check_witness pair 56319 57343 1 '(replace (inside (form fn/private paired-low) 
 check_witness crlf 13 10 1 '(replace (inside (form fn is-editor-boundary) (atom 10)) 13 :expect 1)'
 check_witness negative 13 10 -1 '(replace (inside (form fn is-editor-boundary) (atom i32/less-unsigned)) < :expect 1)'
 
+reject_editor_test() {
+  local label=$1 status=0
+  shift
+  ./dx test "$@" > "$work/$label.log" 2>&1 || status=$?
+  [[ $status == 1 ]]
+  grep -Fq '(returned false)' "$work/$label.log"
+  grep -Fxq '0 passed, 1 failed, 0 file errors' "$work/$label.log"
+}
+
 # The inverse search is absent from the boundary fixture and must fail the separate cursor model.
 mutate_boundary inverse '(replace (inside (form fn/private extra-units) (atom <=)) < :expect 1)'
 cmp "$work/original.wasm" "$work/inverse.wasm"
-status=0
-./dx test "$work/inverse/client.test.dx" > "$work/inverse.log" 2>&1 || status=$?
-[[ $status == 1 ]]
-grep -Fq '(returned false)' "$work/inverse.log"
-grep -Fxq '0 passed, 1 failed, 0 file errors' "$work/inverse.log"
+reject_editor_test inverse "$work/inverse/client.test.dx"
 echo 'Detected an inverse-only change in the cursor model'
+
+# Let the smallest high surrogate incorrectly pass the splice guard.
+./dx select --check --source '(replace (inside (form fn/private can-join) (atom 55296)) 55297 :expect 1)' \
+  std/text-change.dx > "$work/text-change.dx"
+./dx select --source '(replace (atom std/text-change) text-change :expect 1)' "$edits" > "$work/edits.test.dx"
+reject_editor_test edits --filter 'sequential UTF-16' "$work/edits.test.dx"
+echo 'Detected a missed surrogate join in the edit model'

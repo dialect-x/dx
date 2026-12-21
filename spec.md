@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Check batches of UTF-16 edits against an independent dX model.
-Include changes that join line endings or surrogate pairs and compare the first invalid range.
+Check which callbacks a function can ignore when it returns a choice of lambdas.
+Keep the effects of conditions, guards, captured callbacks and any fallback that a branch reads.
 
 ## Bootstrap details
 
-The [CSV mapper](docs/spec/csv-imports.md) keeps at most the header, 10,000 data rows and the first excess row.
-The [reader](std/csv.dx) still reports the first syntax error in the entire document.
+The [edit model](verify/editor-boundary.md#sequential-editor-changes) checks 770,732 pairs and triples of UTF-16 changes.
+It rebuilds the document after each step and compares the resulting text or the index of the first invalid change.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

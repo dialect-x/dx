@@ -12,6 +12,7 @@ The [ASCII comparison proof](../../verify/ascii-law.md) checks the emitted one-u
 
 The [editor boundary proof](../../verify/editor-boundary.md) checks both the returned value and the safety of each UTF-16 read for every signed offset.
 A separate cursor model tests the raw and diagnostic positions through six code units.
+The [edit model](../../verify/editor-boundary.md#sequential-editor-changes) checks the resulting text and first invalid index for bounded pairs and triples of changes.
 
 The [text format proof](../../verify/text-format.md) checks overflow detection and reverse copy offsets in shared and inline Wasm for text operands.
 
