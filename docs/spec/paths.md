@@ -15,6 +15,8 @@ It uses `path/extension` for the final suffix and `map/entries` for a snapshot i
 The pure traversal accepts a supplied reader so the same code can be tested without filesystem access.
 
 [Path patterns](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns) compile once with `glob/try-compile`.
+An invalid escape or unpaired surrogate in a pattern reports the first offending UTF-16 offset.
+A path containing an unpaired surrogate never matches.
 The pure `glob/matches` function uses one row of prefix matches at each level to avoid recursive wildcard backtracking.
 The [file finder](../../tools/find-files.dx) accepts `--glob` alongside suffix filters and applies `--first` after both.
 

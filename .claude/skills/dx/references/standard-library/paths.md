@@ -66,6 +66,9 @@ Keep normalization, directory traversal and hidden-file rules in the caller.
 
 Other characters are literal.
 An unsupported or trailing backslash gives `(Err (InvalidEscape offset))` at the zero-based UTF-16 position of the backslash.
+An unpaired surrogate gives `(Err (InvalidText offset))` at its UTF-16 position.
+The first error wins, so a backslash followed by an unpaired surrogate is an invalid escape.
+A path with an unpaired surrogate never matches, even under `**`.
 
 ```dx
 (import std/glob)

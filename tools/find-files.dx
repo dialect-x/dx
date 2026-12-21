@@ -26,6 +26,10 @@
             (do
               (cli/eprintln (text/format "find-files: invalid glob escape at offset " at))
               (cli/exit 2)))
+          ((Err (InvalidText at))
+            (do
+              (cli/eprintln (text/format "find-files: unpaired surrogate in glob at offset " at))
+              (cli/exit 2)))
           ((Ok pattern)
             (list-files first (iter/filter files (lambda [step]
               (match step

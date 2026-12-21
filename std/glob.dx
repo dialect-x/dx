@@ -3,6 +3,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/utf16)
 (import std/vector)
 
 ; A star repeats at its own level, over either scalars or whole components.
@@ -13,13 +14,15 @@
 ; Stores a compiled pattern for repeated case-sensitive path matches.
 (struct/opaque T [(steps (array/T (Step Component)))])
 
-; Identifies an invalid backslash escape by its zero-based UTF-16 offset.
-(enum Error (InvalidEscape i32/T))
+; Identifies an invalid escape or unpaired surrogate by its zero-based UTF-16 offset.
+(enum Error (InvalidEscape i32/T) (InvalidText i32/T))
 
 (fn/private parse [(s text/T) (base i32/T) (at i32/T) (out (vector/T (Step Atom)))]
   (result/T (Step Component) Error)
   (match (text/scalar-at s at)
-    ((None) (variant _ Ok (variant _ Single (array/of-vector out))))
+    ((None)
+      (if (= at (text/code-unit-length s)) (variant _ Ok (variant _ Single (array/of-vector out)))
+        (raise (variant _ InvalidText (+ base at)))))
     ((Some 92)
       (match (text/scalar-at s (+ at 1))
         ((Some (:or 42 63 92))
@@ -37,6 +40,7 @@
 
 ; Compiles a slash-separated pattern with ?, * and whole-component ** wildcards.
 ; A backslash quotes a question mark, star or backslash.
+; Reports the first invalid escape or unpaired surrogate.
 (fn try-compile [(source text/T)] (result/T T Error)
   (let/* [
     (steps ((vector/create (Step Component))))
@@ -89,5 +93,8 @@
   (run steps (iter/of-text s) accepts))
 
 ; Matches the entire path without normalizing separators or excluding hidden names.
+; Returns false if the path contains an unpaired surrogate.
 (fn matches [(pattern T) (path text/T)] bool/T
-  (run (get pattern steps) (iter/of-array (text/split path "/")) component))
+  (match (utf16/scalar-count (ref/cast u16-array/T path))
+    ((Err _) false)
+    ((Ok _) (run (get pattern steps) (iter/of-array (text/split path "/")) component))))

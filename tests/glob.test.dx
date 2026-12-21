@@ -47,6 +47,34 @@
     (match (pattern/try-compile "a\\") ((Err (InvalidEscape 1)) true) (_ false))
     (match (pattern/try-compile "a\\/b") ((Err (InvalidEscape 1)) true) (_ false))))
 
+(test "an unpaired surrogate never truncates a glob to a matching prefix"
+  (let/* [
+    (high (text/slice-code-units "🙂" 0 1))
+    (low (text/slice-code-units "🙂" 1 2))
+    (rejects (lambda [(s text/T) (offset i32/T)]
+      (match (pattern/try-compile s)
+        ((Err (InvalidText at)) (= at offset))
+        (_ false))))]
+    (and
+      (rejects (text/join (array/literal _ "*" high ".dx") "") 1)
+      (rejects (text/join (array/literal _ "🙂//" low "/a") "") 4)
+      (rejects (text/slice-code-units "a/🙂" 0 3) 2)
+      (rejects low 0)
+      (match (pattern/try-compile (text/join (array/literal _ "🙂/\\" high) ""))
+        ((Err (InvalidEscape 3)) true)
+        (_ false)))))
+
+(test "a glob rejects malformed path text even under a recursive wildcard"
+  (let/* [
+    (high (text/slice-code-units "🙂" 0 1))
+    (low (text/slice-code-units "🙂" 1 2))]
+    (and
+      (! (hit "*" high))
+      (! (hit "**" low))
+      (! (hit "a/**/b" (text/join (array/literal _ "a/" high "/b") "")))
+      (! (hit "**/*" (text/join (array/literal _ "x/" low "/end") "")))
+      (hit "**/?" (text/join (array/literal _ "x/" high low) "")))))
+
 (test "repeated stars fail without enumerating wildcard assignments"
   (and
     (hit "**/**" "")

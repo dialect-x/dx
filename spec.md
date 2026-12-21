@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reject malformed UTF-16 in path patterns before matching.
-Make malformed paths fail to match consistently for component and recursive wildcards.
+Reuse checked tests across edits to one saved suite.
+Recheck changed test bodies and invalidate reuse when declarations, dependencies or source positions change.
 
 ## Bootstrap details
 
-On Linux the [test launcher](docs/spec/tests.md) can list an edited dX file with the standalone compiler.
-It checks every test before filtering and preserves the runner's saved listing format.
+[Path patterns](docs/spec/paths.md) report the UTF-16 offset of an unpaired surrogate.
+A malformed path fails to match even when a recursive wildcard could consume it.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
