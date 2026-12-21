@@ -1,0 +1,57 @@
+# Returning a helper in a result case
+
+[Language and host effects](../language.md) · [Returning a helper](returned-helpers.md) · [Result cases](result-cases.md)
+
+Use `result/T` when success and failure return helpers with different permissions.
+Here a cache hit can use the first callback and a cache miss can use the second.
+The caller supplies both callbacks when it invokes the selected helper.
+
+```dx
+(import std/result)
+
+(type/alias/private Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]))
+(type/alias/private Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))
+
+(fn/private lookup [(present bool/T)] (result/T Hit Miss) :effects []
+  (if present
+    (variant _ Ok (lambda [cached fetch] (cached)))
+    (variant _ Err (lambda [cached fetch] (fetch)))))
+
+(fn/private open [(present bool/T)] (result/T Hit Miss) :effects []
+  (let hit (try/result (lookup present))
+    (variant _ Ok hit)))
+
+(fn/private read [] i32/T :effects [] 42)
+
+(fn/private unused [] i32/T :effects [] (trap))
+
+(test "a hit reads the cached value"
+  (match (open true)
+    ((Ok hit) (= (hit read unused) 42))
+    (_ false)))
+
+(test "a miss propagates the fetch helper"
+  (match (open false)
+    ((Err miss) (= (miss unused read) 42))
+    (_ false)))
+```
+
+The `try/result` in `open` forwards the error helper without invoking it.
+Each branch of the match has the permission of its own arrow.
+Swapping the two callback calls in `lookup` would fail the check at the producer.
+
+## Choosing the scopes
+
+Count callback positions from zero inside each arrow.
+The two helpers can have different numbers of inputs.
+A named row such as `E` can mean a different input on each side.
+Use [an explicit capture](returned-helpers.md#captured-callbacks) such as `(call seed)` to name a parameter of the producer.
+A capture on one arrow grants no permission to the other.
+
+The other case can carry data or another bounded callback.
+Write the result wrapper on the function and give the individual arrows aliases if useful.
+An option can wrap the result or a helper in one of its cases.
+For example, in `(result/T Hit (option/T (Nullable Miss)))` match `(Err (Some (non-null miss)))` before calling `miss`.
+
+A [stored callback](callback-bounds.md) in a record or enum still needs fixed permissions.
+A helper requiring a checked callback from its caller still belongs in a checked parameter.

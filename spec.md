@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Let a returned helper in either case of a standard result use its own callback positions.
-Check that matching and error propagation keep the two cases and their captures separate.
+Speed up single-atom source queries without changing what the reader accepts.
+Compare exact spans and diagnostics with a full parse, including shorthand fields, unusual UTF-16 input and missing delimiters.
 
 ## Bootstrap details
 
-In the [program tests](compiler/program.test.dx), private helpers precede the test cases.
-Editing a test can then leave every ordinary declaration at its original source location for [reuse in a session](docs/spec/tests.md).
+[Returned result helpers](.claude/skills/dx/references/language/result-helpers.md) can bind different callback positions in `Ok` and `Err`.
+The checker verifies each arrow with its own inputs and captures, including when `try/result` forwards an error.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -712,11 +712,11 @@
     (_ (trap))))
 
 ; A nullable reference or result case can hold a direct callback contract.
-; Only a function return can delegate to parameters in the enclosing signature.
-; A returned helper can also bind its own positions after narrowing.
+; A producer supplies its parameters even when it takes no arguments.
+; Only its return arrow can delegate to those parameters or bind fresh positions.
 (fn/private callback-payload [(ctx signature/Context) (site reader/Form) (holes (option/T signature/Holes))
   (parameters (option/T (array/T declaration/Parameter))) (wrapper text/T :default "a standard result")
-  (options bool/T :default false) (allow-rows bool/T :default false)]
+  (options bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (get site value)
     ((Group 40 (:array {value (Symbol "Nullable")} _)) :when options
@@ -728,19 +728,19 @@
         (inner (try/result (callback-payload ctx leaf holes parameters :options true)))]
         (variant _ Ok (get (try/result (restore-layers ctx layers inner leaf false)) second))))
     (_ (let type (if (> (signature/callback-bound site) 0)
-      (try/result (callback-type (signature/index ctx) ctx site :parameters parameters))
+      (try/result (contract-type (signature/index ctx) ctx site :parameters parameters))
       (try/result (outer-alias ctx site holes)))
       (match (if options (signature/payload-permissions type) (get type permissions))
         (null :when (! (signature/bounded type)) (variant _ Ok type))
         ((non-null {slots (:array)}) (variant _ Ok type))
-        ((non-null _) :when allow-rows (variant _ Ok type))
+        ((non-null _) :when (option/is-some parameters) (variant _ Ok type))
         (_ (raise (signature/error ctx site (text/format "expected a direct callback contract in " wrapper)))))))))
 
 ; A checked boundary can enforce each result case beneath consecutive standard options.
 (fn/private checked-alias [(ctx signature/Context) (written reader/Form)
   (holes (option/T signature/Holes) :default (variant _ None))
   (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
-  (mixed bool/T :default false) (receiver bool/T :default false) (helper-result bool/T :default false)]
+  (mixed bool/T :default false) (receiver bool/T :default false)]
   (result/T signature/Type signature/Error)
   (match (get written value)
     ((Group 40 (:array (:as {value (Symbol kind)} head) success failure))
@@ -760,18 +760,17 @@
         ([leaf layers] (option-layers ctx child (list/prepend written (list/empty))))
         (payload (if (> (signature/callback-bound leaf) 0)
           (try/result (callback-type (signature/index ctx) ctx leaf))
-          ; An option preserves a helper result but a result case still needs a fixed permission.
-          (try/result (checked-alias ctx leaf holes parameters :mixed mixed :helper-result helper-result))))
+          ; Keep both success and error payloads in the producer’s scope.
+          (try/result (checked-alias ctx leaf holes parameters :mixed mixed))))
         ; Only a returned helper may bind rows at the eventual call.
         (_ (match (signature/permissions payload)
-          ((non-null {slots (:array) :calls})
-            :when (or (= (array/length calls) 0) (match parameters ((Some _) true) (_ false))) ())
-          ((non-null _) :when helper-result ())
-          ((non-null _) (raise (signature/error ctx leaf "expected a fixed callback contract inside a standard option")))
+          ((non-null {slots (:array) calls (:array)}) ())
+          ((non-null _) :when (option/is-none parameters)
+            (raise (signature/error ctx leaf "expected a fixed callback contract inside a standard option")))
           (_ ())))]
         (variant _ Ok (get (try/result (restore-layers ctx layers payload leaf false)) second))))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} head) child))
-      (let payload (try/result (callback-payload ctx child holes parameters "Nullable" :allow-rows helper-result))
+      (let payload (try/result (callback-payload ctx child holes parameters "Nullable"))
         (signature/callback-wrapper ctx head "Nullable" (array/literal signature/Type payload))))
     (_ (outer-alias ctx written holes receiver))))
 
@@ -1145,7 +1144,7 @@
   (result/T signature/Constructor signature/Error)
   (let/* [
     (holes (if infer (variant option/T Some (new signature/Holes "_" (vector/create))) (variant _ None)))
-    (type (try/result (checked-alias ctx written holes (variant _ Some inputs) :helper-result true)))
+    (type (try/result (checked-alias ctx written holes (variant _ Some inputs))))
     (variables (match holes
       ((Some open) (array/map (array/of-vector (get open slots)) (lambda [slot] (get slot token))))
       (_ (array/literal reader/Form))))]

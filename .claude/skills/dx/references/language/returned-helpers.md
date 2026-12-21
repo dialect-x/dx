@@ -46,7 +46,8 @@ The `null` branch has its own effects.
 ```
 
 If the reference is known to be present, `ref/require-non-null` keeps the same contract and traps on null.
-A helper with callback positions cannot serve as a fixed permission in a field or a result case.
+A [returned result case](result-helpers.md) can carry the same helper.
+A stored field still needs fixed permissions.
 
 ## An optional helper
 

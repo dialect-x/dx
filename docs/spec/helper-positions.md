@@ -167,5 +167,11 @@ When a match binds the non-null helper or `ref/require-non-null` narrows it, ins
 Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.
 A receiver requiring checked inputs cannot be returned.
-A positional row cannot be stored as a fixed callback permission or introduced inside a `std/result` case.
+A positional row cannot serve as a fixed permission in storage.
+
+Each [returned result case](../../.claude/skills/dx/references/language/result-helpers.md) can carry its own helper beneath consecutive options and a nullable reference.
+Check the local positions against the inputs of that case’s arrow.
+A producer can grant different captures to each case.
+Check early errors from `try/result` against the error helper’s bound, including errors produced by a mapper.
+The other case must carry data or a bounded callback.
 The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare written and inferred effects and check repeated invocations with swapped arguments.

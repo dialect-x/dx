@@ -434,8 +434,9 @@
       (variant _ Direct (array/fold imports (helper-inputs bound) (lambda [items item]
         (list/prepend (variant Target Named item (array/literal signature/Type)) items)))))))
 
-; Associates a checked callback bound with its result case or an empty tag for a direct or optional callback.
-(struct Contract [(tag text/T) (permissions signature/Effects)])
+; Pairs each bound with its own payload so local positions select inputs of that callback.
+; An empty tag denotes a direct or optional callback.
+(struct Contract [(tag text/T) (payload signature/Type) (permissions signature/Effects)])
 
 ; Lists the separate obligations on a checked boundary in success and error order.
 (fn contracts-of [(type signature/Type)] (array/T Contract)
@@ -444,13 +445,13 @@
       (let error (signature/payload-permissions failure)
         (match (signature/payload-permissions success)
           ((non-null ok) (match error
-            ((non-null err) (array/literal Contract (new Contract "Ok" ok) (new Contract "Err" err)))
-            (_ (array/literal Contract (new Contract "Ok" ok)))))
+            ((non-null err) (array/literal Contract (new Contract "Ok" success ok) (new Contract "Err" failure err)))
+            (_ (array/literal Contract (new Contract "Ok" success ok)))))
           (_ (match error
-            ((non-null err) (array/literal Contract (new Contract "Err" err)))
+            ((non-null err) (array/literal Contract (new Contract "Err" failure err)))
             (_ (array/literal Contract)))))))
     (_ (match (signature/permissions type)
-      ((non-null bound) (array/literal Contract (new Contract "" bound)))
+      ((non-null bound) (array/literal Contract (new Contract "" type bound)))
       (_ (array/literal Contract))))))
 
 ; Preserve the tag when a bounded result flows into a match or another early return.
@@ -5642,11 +5643,13 @@
 
 ; Prove only the selected payload so one case cannot authorize its sibling.
 (fn/private prove-case [(index symbol/T) (cache Bodies) (resolve Resolver) (root symbol/Definition)
-  (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (permissions signature/Effects) (label text/T)
-  (failure (option/T Exit)) (tag text/T)]
+  (scope Scope) (bindings inference/T) (value body/Expr) (contract signature/Type) (obligation Contract) (label text/T)
+  (failure (option/T Exit))]
   (result/T unit/T signature/Error)
   (let/* [
     (site (get value form))
+    (tag (get obligation tag))
+    (permissions (get obligation permissions))
     (allowed (get permissions imports))
     (slots (get permissions slots))
     (fixed (signature/effect-entries index (get root owner) allowed))
@@ -5672,7 +5675,7 @@
               (resume-value bindings scope stack (aggregate contract (variant _ Choices (list/empty)))))))
           tag)
         (targets bindings scope value))
-        (try/result (proof-inputs (get scope context) contract permissions)))
+        (try/result (proof-inputs (get scope context) (get obligation payload) permissions)))
       (result/map-error (finish index cache root search resolve) (lambda [issue]
         (signature/problem (get root source) site
           (text/format label
@@ -5723,7 +5726,7 @@
             (try/result (array/try-for-each ordered (lambda [entry]
               (array/try-for-each (contracts-of (get entry type)) (lambda [bound]
                 (prove-case index cache resolve (get sig definition) scope bindings (get entry argument)
-                  (get entry type) (get bound permissions) (get entry label) (variant _ None) (get bound tag))))))))
+                  (get entry type) bound (get entry label) (variant _ None))))))))
           ; Each return case gets its own grants and local bindings.
           (array/try-for-each (contracts-of (get sig result)) (lambda [bound]
             (let/* [
@@ -5737,7 +5740,7 @@
               (values (exits bindings inner expr :errors errors))
               (verify (lambda [(value body/Expr) (failure (option/T Exit))] (result/T unit/T signature/Error)
                 (prove-case index cache resolve (get sig definition) inner bindings value (get sig result)
-                  allowed "returned callback" failure tag)))
+                  bound "returned callback" failure)))
               (_ (match errors
                 ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
                   (let site (match exit ((:or (Propagate value _ _) (Fallback value _) (Absence value _)) value))

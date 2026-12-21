@@ -55,7 +55,8 @@ An import in the alias always refers to the declaration visible where the alias 
 Another namespace can forward the contract with `(type/alias (T A) (api/Helper A))`.
 Use `dx type` on the alias name to inspect the expanded arrow and `dx definition` to find the declaration.
 
-Use helper contracts with callback positions on checked parameters or on [direct, nullable and optional results](returned-helpers.md).
+Use helper contracts with callback positions on checked parameters or [returned helpers](returned-helpers.md).
+A [returned result](result-helpers.md) can bind different positions in its two cases.
 A typed local binding can use the same alias for a parameter or narrow the permissions of the original function.
 An alias for a [result or standard option](callback-bounds.md) can declare fixed permissions.
 Write a dependency on an enclosing parameter directly in the function’s return type.

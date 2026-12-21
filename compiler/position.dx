@@ -244,7 +244,7 @@
 
 ; A returned helper can use the same slot number as its producer.
 ; Mark its binders inside the returned arrow to distinguish the two scopes.
-(fn/private helper-result [(type signature/Type)] signature/Type
+(fn/private helper-payload [(type signature/Type)] signature/Type
   (match (default/row-leaf type)
     ((:as {head (Builtin) name "->" :args permissions (non-null {slots (:as (:array _ :rest) slots)})} arrow)
       (let marked (array/clone args)
@@ -256,6 +256,16 @@
                 (with-row input (slot-bound slot)))))))
           (default/with-row-leaf type (with arrow {args marked})))))
     (_ type)))
+
+(fn/private helper-result [(type signature/Type)] signature/Type
+  (match (propagation/parts (default/row-leaf type))
+    ((Some {type base :success :failure})
+      (let/* [
+        (ok (helper-payload success))
+        (err (helper-payload failure))]
+        (if (and (ref/same ok success) (ref/same err failure)) type
+          (default/with-row-leaf type (with base {args (array/literal _ ok err)})))))
+    (_ (helper-payload type))))
 
 ; A row variable belongs to one argument position in this arrow.
 ; Repeated calls of a parameter share it even when the source names are shadowed.

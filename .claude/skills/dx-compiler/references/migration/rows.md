@@ -70,6 +70,9 @@ Use `returnedHelpers` to check alias expansion and fresh substitution on the sec
 Run `nullableHelpers` to check the same rows after narrowing a nullable result and to exercise effects on the null path.
 Use `optionalHelpers` for consecutive standard options and a nullable payload.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
+For `resultHelpers`, preserve each payload in `effect/Contract` and pass it to `proof-inputs`.
+Use the whole result for early exits and the selected arrow for callback positions.
+Exercise a helper with three inputs in the error case to catch accidental indexing into the two outer payloads.
 For returned choices, check both `demand/returned-inputs` and `effect/joins-returns`.
 The first proves which input stays unread and the second lets the target walk account for every exit.
 Use `combinedHelpers` to exercise returns in conditions and guards, including a generic wrapper with no fallthrough.

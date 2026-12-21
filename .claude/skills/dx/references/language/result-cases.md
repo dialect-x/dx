@@ -88,6 +88,7 @@ On a named function, use the row names bound by its parameters.
 ## Checking a helper against one result case
 
 A helper parameter can promise to invoke only the callback in a particular case.
+For a factory that returns either of two helpers, see [returning a helper in a result case](result-helpers.md).
 The names inside its arrow belong to that arrow.
 
 ```dx

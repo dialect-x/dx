@@ -275,6 +275,8 @@
       (register "receiver" "returned-helpers" 384 rows skip-invocation)
       (register "receiver" "nullable-helpers" 384 rows skip-invocation)
       (register "receiver" "optional-helpers" 392 rows skip-invocation)
+      (register "receiver" "result-helpers" 512 rows
+        (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "captured-helpers" 256 rows
         (change "(same-indices (get entry indices) indices)" "true"))
       (register "receiver" "chosen-helpers" 512 rows
@@ -438,7 +440,7 @@
       (register "result-producer" "optional-case-producers" 360 run
         (change "(function/callback-arms inner)" "(propagation/callback-result inner)"))
       (register "result-producer" "paired-producers" 192 run
-        (change "(new Contract \"Ok\" ok) (new Contract \"Err\" err)" "(new Contract \"Ok\" ok)"))
+        (change "(new Contract \"Ok\" success ok) (new Contract \"Err\" failure err)" "(new Contract \"Ok\" success ok)"))
       (register "result-producer" "result-producers" 128 run
         (change "(errors (if (text/= tag \"Err\")" "(errors (if false") :support factory)
       (register "producer" "optional-producers" 432 run skip-verification)

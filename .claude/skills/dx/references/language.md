@@ -33,6 +33,7 @@
 - [Separate permissions for result cases](language/result-cases.md)
 - [Combining callback permissions and sharing rows](language/shared-rows.md)
 - [Generic helper contracts](language/generic-helpers.md) and [returning a helper](language/returned-helpers.md), including [nullable](language/returned-helpers.md#a-nullable-helper) and [optional](language/returned-helpers.md#an-optional-helper) results
+- [Returning different helpers in the success and error cases of a result](language/result-helpers.md)
 
 ## Following effects through values
 

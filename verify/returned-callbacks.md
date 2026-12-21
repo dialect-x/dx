@@ -144,6 +144,13 @@ The 168 fallback programs distinguish `None`, `Some None` and `Some null`.
 A fallback can call the host without invoking the captured callback.
 The mutation omits the second invocation’s host read from the checker’s prediction.
 
+Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
+The success and error helpers select opposite invocation arguments.
+Compare numeric positions and local binders with the same name in both arrows.
+Check direct matches, a relay through `try/result`, nested optional and nullable payloads and two invocations that swap the arguments.
+The mutation uses the success contract for both cases.
+Its first witness invokes a forbidden read through the second input of the error helper.
+
 Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,280 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.

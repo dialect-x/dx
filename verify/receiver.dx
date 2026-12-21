@@ -440,6 +440,71 @@
 ; Checks local and captured rows through consecutive options, including a final nullable helper.
 (fn optional-helpers [] (array/T Case) (array/init 392 optional-helper))
 
+; Each arm closes over a different callback and selects the opposite input at invocation.
+; The two spellings give each arrow its own scope even when both name the row E.
+(fn/private result-helper [(index i32/T)] Case
+  (let/* [
+    (route (i32// index 128))
+    (i (i32/% index 128))
+    (spelling (i32/% i 2))
+    (ok (bit i 2))
+    (reverse (bit i 3))
+    (read-left (bit i 4))
+    (upper (bit i 5))
+    (lower (bit i 6))
+    (relay (= route 1))
+    (nested (= route 2))
+    (twice (= route 3))
+    (payload (lambda [(success bool/T) (display bool/T)]
+      (let/* [
+        (right (if success reverse (! reverse)))
+        (slot (if right "(row 1)" "(row 0)"))
+        (capture (if success (if display "1" "upper") (if display "2" "lower")))
+        (binder (if display slot (if (= spelling 0) "" "(row E)")))
+        (row (if (or display (= spelling 0)) slot "(row E)"))
+        (arrow (policy-type "i32/T" right binder (text/format "(call " capture ") " row)))]
+        (if nested (text/format "(o/T (Nullable " arrow "))") arrow))))
+    (output (lambda [(display bool/T)]
+      (let pair (text/format "(r/T " (payload true display) " " (payload false display) ")")
+        (if nested (text/format "(o/T " pair ")") pair))))
+    (arm (lambda [(success bool/T)]
+      (let/* [
+        (right (if success reverse (! reverse)))
+        (capture (if success "upper" "lower"))
+        (task (text/format "(lambda [x y] (+ (" capture ") " (if right "(y)" "(x)") "))"))
+        (value (if nested (text/format "(variant _ Some (ref/nullable " task "))") task))
+        (pair (text/format "(variant _ " (if success "Ok" "Err") " " value ")"))]
+        (if nested (text/format "(variant _ Some " pair ")") pair))))
+    (header (text/format " [(flag bool/T) (upper (-> i32/T)) (lower (-> i32/T))] " (output false) " :effects [] "))
+    (prefix (text/format
+      "(import std/result :as r)\n"
+      "(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn/private keep" header "(do (if flag (return " (arm true) ") ()) " (arm false) "))"
+      (if relay (text/format "\n(fn/private relay" header
+        "(let g (try/result (keep flag upper lower)) (variant _ Ok g)))") "")))
+    (left (argument read-left))
+    (other (argument (! read-left)))
+    (call (text/format "(h " left " " other ")"))
+    (run (if twice (text/format "(let g h (+ " call " (g " other " " left ")))") call))
+    (arm-name (if ok "Ok" "Err"))
+    (pattern (if nested (text/format "(Some (" arm-name " (Some (non-null h))))")
+      (text/format "(" arm-name " h)")))
+    (body (text/format " (match (" (if relay "relay" "keep") " " ok " " (argument upper) " " (argument lower)
+      ") (" pattern " " run ") (_ 0))"))
+    (uses (if twice 2 1))
+    (right (if ok reverse (! reverse)))
+    (reads (or twice (if right (! read-left) read-left)))
+    (calls (+ (if (if ok upper lower) uses 0) (if reads 1 0)))
+    (type (text/format "(-> bool/T (-> i32/T :effects [(row 1)]) (-> i32/T :effects [(row 2)]) "
+      (output true) " :effects [])"))]
+    (application (variant _ Returned) prefix body (bit i 1) calls (* uses 6)
+      (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks result case permissions independently of the capture and invocation in the other case.
+(fn result-helpers [] (array/T Case) (array/init 512 result-helper))
+
 ; The second helper uses the same callbacks and adds ten so the result identifies the branch.
 (fn/private helper-choice [(route i32/T) (right bool/T) (binder text/T) (row text/T)] text/T
   (text/format

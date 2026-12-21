@@ -1565,6 +1565,19 @@
       "(-> (-> i32/T :effects [(row 0)]) (o/T (o/T (Nullable "
       "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(call 0) (row 0)])))) :effects [])"))))
 
+(test "each result case displays its own helper row under optional wrappers"
+  (let/* [
+    (query (wrapper-query (text/format
+      "(import std/result :as r) (import std/option :as o)\n"
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)]))\n"
+      "(fn keep [(seed (-> i32/T))] "
+      "(o/T (r/T (Nullable Run) (o/T (-> (-> i32/T) (-> i32/T :effects [(row E)]) i32/T "
+      ":effects [(call seed) (row E)])))) :effects [] (variant _ None))")))
+    (first "(-> (-> i32/T :effects [(row 0)]) i32/T :effects [(row 0)])")
+    (second "(-> (-> i32/T) (-> i32/T :effects [(row 1)]) i32/T :effects [(call 0) (row 1)])")]
+    (text/= (query 3 5) (text/format
+      "(-> (-> i32/T :effects [(row 0)]) (o/T (r/T (Nullable " first ") (o/T " second "))) :effects [])"))))
+
 (test "queries preserve separate case permissions in an optional result alias"
   (let/* [
     (type "(o/T (o/T (r/T (-> i32/T :effects [read]) (FnRef i32/T :effects []))))")

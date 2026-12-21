@@ -11667,7 +11667,7 @@
       (fixed "(enum Work (Task (Nullable Run)))")
       (fixed "(fn use [(job (Nullable Run))] i32/T 0)")
       (fixed "(struct WorkItem [(job (option/T (Nullable Run)))])")
-      (fixed "(fn use [] (result/T (Nullable Run) i32/T) (variant _ Err 1))")
+      (fixed "(fn use [(job (result/T (Nullable Run) i32/T))] i32/T 0)")
       (reject "(fn bad [] (Nullable (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])) (ref/null _))"
         "a receiver with checked inputs requires a checked parameter")
       (reject "(fn bad [] (Nullable (-> (-> i32/T) i32/T :effects [])) (make))"
@@ -11715,12 +11715,79 @@
       (fixed "(fn store [(job (option/T Run))] i32/T 0)")
       (fixed "(struct Box [(task (option/T Run))])")
       (fixed "(enum Command (RunJob (option/T (option/T Run))))")
-      (bad "(fn bad [] (result/T (option/T Run) i32/T) (variant _ Err 0))"
+      (bad "(fn bad [(job (result/T (option/T Run) i32/T))] i32/T 0)"
         "expected a direct callback contract in a standard result")
       (bad "(fn bad [] (option/T (-> (-> i32/T :effects []) (-> i32/T) i32/T :effects [(row 1)])) (variant _ None))"
         "a receiver with checked inputs requires a checked parameter")
       (bad "(enum (Other T) (Empty) (Value T)) (fn bad [] (Other Run) (variant _ Empty))"
         "a callback contract alias requires a checked parameter"))))
+
+(test "returned result helpers prove the selected inputs of arrows with different arities"
+  (let/* [
+    (provider (text/format
+      "(import std/result :as r) "
+      "(type/alias (First A) (-> (-> A) (-> A) A :effects [(row 0)])) "
+      "(type/alias Last (-> (-> i32/T) (-> i32/T) (-> i32/T) i32/T :effects [(row 2)])) "
+      "(fn make [(flag bool/T)] (r/T (First i32/T) Last) :effects [] "
+      "  (if flag (variant _ Ok (lambda [a b] (a))) (variant _ Err (lambda [x y z] (z)))))"))
+    (caller (text/format
+      "(import dep) (import std/result) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn relay [(flag bool/T)] (result/T (dep/First i32/T) dep/Last) :effects [] "
+      "  (let task (try/result (dep/make flag)) (variant _ Ok task))) "
+      "(fn run [(flag bool/T)] i32/T :effects [] "
+      "  (match (relay flag) ((Ok f) (f local read)) ((Err g) (g read read local))))"))
+    (bad (lambda [code owner reason]
+      (match (check code owner)
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check caller provider))
+      (bad caller (text/replace provider "(a)" "(b)") "make -> indirect call")
+      (bad caller (text/replace provider "(z)" "(x)") "make -> indirect call")
+      (bad (text/replace caller "(f local read)" "(f read local)") provider "run -> read -> env.read")
+      (bad (text/replace caller "(g read read local)" "(g local read read)") provider "run -> read -> env.read")
+      (bad (text/replace caller "(dep/make flag)" "(dep/make flag) :map-error (lambda [_] (lambda [x y z] (x)))")
+        provider "relay -> indirect call"))))
+
+(test "a result helper separates its case row from a capture and a row on its argument"
+  (let/* [
+    (source (text/format
+      "(import std/result :as r) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Job (-> i32/T)) "
+      "(fn make [(x Job) (y Job)] (r/T i32/T (-> (r/T Job Job) i32/T :effects [(call x) (row 0 Err)])) "
+      "  :effects [] (variant _ Err (lambda [v] (+ (x) (match v ((Ok _) 0) ((Err task) (task))))))) "
+      "(fn root [] i32/T :effects [] "
+      "  (match (make local read) ((Ok n) n) ((Err h) (h (variant _ Ok read)))))"))
+    (bad (lambda [part value reason]
+      (match (check (text/replace source part value) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check source ""))
+      (bad "(x)" "(y)" "make -> indirect call")
+      (bad "row 0 Err" "row 0 Ok" "make -> indirect call")
+      (bad "make local read" "make read local" "root -> read -> env.read")
+      (bad "variant _ Ok read" "variant _ Err read" "root -> read -> env.read"))))
+
+(test "returned result helper contracts do not turn into storage or receiver permissions"
+  (let/* [
+    (prefix (text/format
+      "(import std/result :as r) "
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(type/alias Fixed (-> i32/T :effects [])) "))
+    (reject (lambda [extra reason]
+      (match (check (text/format prefix extra) "")
+        ((Err {:message}) (text/contains message reason))
+        (_ false))))
+    (fixed (lambda [extra] (reject extra "expected a direct callback contract in a standard result")))]
+    (and
+      (fixed "(struct Box [(task (r/T Fixed Run))])")
+      (fixed "(enum Work (Task (r/T Run Fixed)))")
+      (fixed "(fn use [(job (r/T Run Run))] i32/T 0)")
+      (reject "(fn make [] (r/T Run (-> Fixed (-> i32/T) i32/T :effects [(row 1)])) (variant _ Ok (lambda [f] (f))))"
+        "a receiver with checked inputs requires a checked parameter")
+      (reject "(fn make [] (r/T Run (-> i32/T)) (variant _ Ok (lambda [f] (f))))"
+        "the opposite result case must carry data or a bounded callback"))))
 
 (test "returned helpers preserve case permissions and cannot acquire checked inputs"
   (let/* [

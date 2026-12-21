@@ -2350,6 +2350,7 @@
       ("extension.dx" (variant _ Ok extension))
       ("provider.dx" (variant _ Ok provider))
       ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+      ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
       ("std/equal.dx" (variant _ Ok "(trait Eq (equal [Self Self] bool/T))"))
       (_ (variant _ Err path)))) :standard true)
     ((Ok graph) graph)
@@ -2522,6 +2523,22 @@
       "(fn make [] (option/T (Nullable Run)) :effects [] "
       "  (variant _ Some (ref/nullable (lambda [a b] 3))))"))]
     (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")))
+
+(test "changing either returned case row invalidates calls across an imported result"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (match (provider/make flag) ((Ok f) (f local read)) ((Err g) (g read local))))"))
+    (before (text/format
+      "(import std/result) "
+      "(type/alias Left (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(type/alias Right (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(fn make [(flag bool/T)] (result/T Left Right) :effects [] "
+      "  (if flag (variant _ Ok (lambda [a b] 3)) (variant _ Err (lambda [a b] 7))))"))]
+    (and
+      (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read")
+      (proof-change gate "" before (text/replace before "row 1" "row 0") "root -> read -> env.read"))))
 
 (test "editing either scope of a combined helper row rechecks the imported result"
   (let/* [
