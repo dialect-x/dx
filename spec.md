@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Read big-endian 32-bit fields directly from their four bytes.
-Check unaligned offsets, signed results and short inputs and measure the change in standalone Wasm size.
+Follow helper choices returned from conditions, guards and setup.
+Require every exit of the wrapper to ignore the same callback and keep checking the effects of the surrounding code.
 
 ## Bootstrap details
 
-The [test compiler](docs/spec/runtime.md) records delayed text reads as references to a global or a cached literal.
-It writes the final instructions directly and shares the UTF-16 writer with ordinary modules.
+[Big-endian 32-bit loads](std/byte-array.dx) read four bytes directly.
+Checked readers still return `None` for a short buffer and the direct load traps.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

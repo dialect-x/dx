@@ -39,6 +39,14 @@
       (match (byte-array/read-i32-be data 3) ((None) true) (_ false))
       (match (byte-array/read-i32-be data 2147483647) ((None) true) (_ false)))))
 
+(test "big-endian loads keep each byte in its own lane"
+  (let data (byte-array/literal 255 1 35 69 103 137 171 205 239)
+    (and (= (byte-array/get-i32-be data 1) 19088743)
+      (= (byte-array/get-i32-be data 5) -1985229329)
+      (match (byte-array/read-i64-be data 1)
+        ((Some word) (i64/= word (i64/from-bits 19088743 -1985229329)))
+        (_ false)))))
+
 (fn/private classify [(data byte-array/T)] i32/T
   (match data
     ((:bytes) -1)

@@ -125,7 +125,8 @@
 
 ; Loads a signed 32-bit big-endian field at a byte offset and traps if four bytes do not fit.
 (fn get-i32-be [(data byte-array/T) (offset i32/T)] i32/T
-  (i32/| (u16-be data (+ offset 2)) (i32/<< (u16-be data offset) 16)))
+  (i32/| (i32/| (byte-array/get data (+ offset 3)) (i32/<< (byte-array/get data (+ offset 2)) 8))
+    (i32/| (i32/<< (byte-array/get data (+ offset 1)) 16) (i32/<< (byte-array/get data offset) 24))))
 
 ; Inspects a big-endian signed 32-bit field.
 ; Reads 4 bytes at the offset or returns None if the field does not fit.
