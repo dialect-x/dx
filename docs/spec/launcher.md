@@ -37,6 +37,12 @@ Large project checks, inspections and builds share a [compiler heap setting](../
 The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
+Installed `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
+The [dX help command](../../pkg/help.dx) reads one source on stdin without directory grants.
+The launcher supplies the same built-in examples as the host reader when the request names a standard module.
+Library-wide queries and source checkout help keep using the host.
+Help never needs a compiler rebuild.
+
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.
 On Linux, `dx fmt` can use the same command to update a single regular file or a [small batch](formatting.md).
 The launcher checks the output lengths and compares each source with its open file before writing through the original descriptors.

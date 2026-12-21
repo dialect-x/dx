@@ -37,6 +37,50 @@ if [[ $1 == usage ]]; then
     'An explicit --compiler takes precedence.' >&2
   return
 fi
+
+# Read one requested source on stdin without granting the guest a directory.
+module_help() {
+  local LC_ALL=C format=plain kind name symbol path i=0 status=0
+  local -a examples=()
+  shopt -u nocasematch
+  if [[ $1 == --sexp ]]; then format=sexp; shift; fi
+  case ${1-} in
+    --file)
+      [[ ( $# == 2 || ( $# == 3 && -n $3 ) ) && -n $2 ]] || return 0
+      kind=file name=$2 path=$2 symbol=${3-}
+      if [[ $path == - ]]; then
+        [[ ! -d /dev/stdin ]] || return 0
+        exec "${plain_compiler[@]}" "$repo/lib/help.wasm" "$format" file - "$symbol"
+      fi ;;
+    std|std/*)
+      if [[ $1 == std ]]; then
+        [[ $# == 2 || $# == 3 ]] || return 0
+        name=$2 symbol=${3-}
+      elif [[ $# == 1 && $1 =~ ^std/([^/]+)/([!-~]+)$ ]]; then
+        name=${BASH_REMATCH[1]} symbol=${BASH_REMATCH[2]}
+      elif (( $# <= 2 )); then name=${1#std/} symbol=${2-}
+      else return 0; fi
+      [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || return 0
+      # Keep separate example modules in the order prepared by the distributor.
+      path=$repo/tools/operation/$name
+      while [[ -f $path-$i.dx ]]; do
+        examples[i]=$(<"$path-$i.dx") || return 0
+        i=$((i + 1))
+      done
+      path=$repo/std/$name.dx
+      kind=module name=std/$name ;;
+    *) return 0 ;;
+  esac
+  [[ -f $path && -r $path ]] && { exec 3<"$path"; } 2>/dev/null || return 0
+  "${plain_compiler[@]}" "$repo/lib/help.wasm" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
+  exec 3<&-
+  if [[ $status != 4 ]]; then exit "$status"; fi
+}
+if [[ $1 == module ]]; then
+  shift
+  module_help "$@"
+  return
+fi
 shift
 
 # Use one summary per command for both the overview and the command page.

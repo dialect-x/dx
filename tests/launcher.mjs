@@ -1660,6 +1660,27 @@ function checkShebang() {
   }
 }
 
+// Exercise installed module help before Node joins the path.
+function checkModuleHelp() {
+  const file = 'array.dx'
+  const input = '; 🦊 Keeps the value.\r\n(fn keep [] i32/T 42)\n'
+  const options = {selected: join(work, 'missing.wasm'), input}
+  write(file, input)
+  try {
+    assert.equal(invoke(['help', '--file', file, 'keep'], options), '(fn keep [] i32/T)\n\n🦊 Keeps the value.\n')
+    assert.match(invoke(['help', '--sexp', '--file', '-'], options), /\(location 2 23 27\)/)
+    assert.equal(invoke(['help', '--file', file, 'get'], {...options, status: 2}),
+      'Unknown symbol get. Try dx help --file "array.dx".\n')
+    assert.equal(invoke(['help', '--file', '-'], {...options, input: Buffer.from([0xff]), status: 2}),
+      '<stdin>: invalid UTF-8\n')
+    assert.match(invoke(['help', 'std/array/set'], options), /Built-in operation \(no import required\)/)
+    assert.match(invoke(['help', '--sexp', 'std/f64//'], options), /\(builtin \(f64\/\/ left right\)/)
+    assert.match(invoke(['help', 'std/text', 'format'], options), /requires .*import std\/text/)
+  } finally {
+    rmSync(join(app, file))
+  }
+}
+
 function checkCatalog() {
   // Compare all source signatures, summaries and built-ins without running a compiler.
   const help = ['help', '--sexp', 'std']
@@ -2460,7 +2481,7 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'trace.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
@@ -2514,6 +2535,7 @@ async function checkLauncher() {
 
 async function checkDirect() {
   checkStreamLoading()
+  checkModuleHelp()
   await checkSourcePreviews()
   checkDataViews()
   checkDirectoryListings()

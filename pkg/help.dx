@@ -1,0 +1,32 @@
+; @module
+; Shows documentation for one module sent by the launcher.
+
+(import catalog)
+(import std/array)
+(import std/cli)
+(import std/json)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 2)))
+
+; Reads only the named module on stdin and includes any built-in examples from the bundle.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array format kind path symbol :rest examples)
+      (let/* [
+        (local (text/= kind "file"))
+        (name (if (text/= path "-") "<stdin>" path))]
+        (match (cli/read-stdin-text)
+          ((Ok source)
+            (let/* [
+              (page (catalog/catalog source name symbol "" (text/= format "sexp") local))
+              (_ (array/for-each examples (lambda [example] (catalog/operations page example))))
+              (output (catalog/render page))]
+              (if (text/= output "")
+                (fail (text/format "Unknown symbol " symbol ". Try dx help "
+                  (if local (text/format "--file " (json/quote path)) name) "."))
+                (cli/println output))))
+          ((Err (InvalidUtf8 _)) :when local (fail (text/format name ": invalid UTF-8")))
+          (_ (cli/exit 4)))))
+    (_ (cli/exit 4))))

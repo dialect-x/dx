@@ -46,10 +46,23 @@ if [[ ${1-} == upgrade ]]; then
   fi
 fi
 if [[ $# == 2 && $1 == fix && ( $2 == -h || $2 == --help ) ]]; then set -- help fix; fi
+wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
+plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
+# Leave arguments outside the host's UTF-8 character classes to the original reader.
+stream_arguments() {
+  if [[ $OSTYPE == darwin* ]]; then local LC_ALL=en_US.UTF-8 2>/dev/null
+  else local LC_ALL=C.UTF-8 2>/dev/null
+  fi
+  [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]
+}
 if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
-    std|std/*|--file|--search|--sexp) exec node "$repo/tools/help.mjs" "$@" ;;
+    std|std/*|--file|--search|--sexp)
+      if [[ -f $repo/lib/help.wasm ]] && type -P wasmtime >/dev/null && stream_arguments "$@"; then
+        source "$repo/tools/command-help.sh" module "$@"
+      fi
+      exec node "$repo/tools/help.mjs" "$@" ;;
   esac
   source "$repo/tools/command-help.sh" help "$@"
   exit
@@ -103,13 +116,6 @@ case $mode in
       fi
     fi ;;
 esac
-# Leave arguments outside the host's UTF-8 character classes to the original reader.
-stream_arguments() {
-  if [[ $OSTYPE == darwin* ]]; then local LC_ALL=en_US.UTF-8 2>/dev/null
-  else local LC_ALL=C.UTF-8 2>/dev/null
-  fi
-  [[ "$*" =~ ^[[:print:][:cntrl:]]*$ ]]
-}
 # Keep path errors, WAT assembly and unusual argument bytes with the host reader.
 if [[ $mode == recover ]]; then
   reader=$repo/tools/recover.dx
@@ -146,8 +152,6 @@ if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
 if [[ $mode == test ]]; then exec node "$repo/tools/test.mjs" "$@"; fi
-wasm_runner=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y)
-plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size=134217728)
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
   local LC_ALL=C prefix

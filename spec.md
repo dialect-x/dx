@@ -30,10 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Show a single installed module or source file with `dx help` using the [dX catalog](pkg/catalog.dx).
-Keep the examples and diagnostics identical, preserve offline checkout help and avoid granting access to source directories.
+Use the [dX catalog](pkg/catalog.dx) for installed library searches and full listings.
+Read the current documentation in module order without granting write access or emitting partial output on fallback.
 
 ## Bootstrap details
+
+Installed [module and file help](docs/spec/launcher.md) can run the [dX catalog](pkg/help.dx) without Node.
+The launcher sends one source on stdin without granting directory access.
 
 A [nullable callback inside a result](.claude/skills/dx/references/language/fixed-inputs.md#a-nullable-result-payload) keeps the permissions of its own arm.
 The [verifier](verify/helper-rows.md#fixed-bounds-and-case-dependencies) exercises both cases with closures and native references.
