@@ -170,6 +170,20 @@
       (and (text/= key "--fomrat") (text/= hint "--format")))
     (_ false)))
 
+(test "a two-letter option leaves a single three-letter correction"
+  (let specs (array/literal _ (argument/flag "ax") (argument/flag "abc") (argument/flag "abcd"))
+    (match (argument/parse "demo" "" specs (array/literal _ "--ab"))
+      ((Err (UnknownOption "--ab" (Some "--abc"))) true)
+      (_ false))))
+
+(test "attached choice completion preserves matching declarations on both sides of a miss"
+  (let mode (argument/one-of (argument/option "mode") (array/literal _ "off" "auto" "on" "only"))
+    (and
+      (equal/same (argument/complete (array/literal _ mode) (array/literal _ "--mode=o"))
+        (array/literal _ "--mode=off" "--mode=on" "--mode=only"))
+      (equal/same (argument/complete (array/literal _ mode) (array/literal _ "--mode" "on"))
+        (array/literal _ "on" "only")))))
+
 (test "equally close options leave the correction empty"
   (let specs (array/literal _ (argument/flag "color") (argument/flag "colon"))
     (match (argument/parse "demo" "" specs (array/literal _ "--colot"))

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the code that a standalone command needs for argument parsing and help.
-Compare diagnostics, suggestions and stripped Wasm on small programs and the full example suite.
+Keep environment imports out of commands that read only arguments and argument imports out of environment readers.
+Check the emitted imports and inferred effect bounds for empty, nonempty and failing inputs.
 
 ## Bootstrap details
 
-The [directory walkers](.claude/skills/dx/references/commands/search.md) keep parent components in displayed paths.
-Search and structural queries reopen the same file even when a directory link changes the meaning of `..`.
+The [argument parser](std/argument.dx) builds choice indexes and completions directly from arrays.
+Suggestions stop at a second match and invalid values share one diagnostic formatter.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

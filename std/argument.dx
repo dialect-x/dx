@@ -1,7 +1,6 @@
 (import std/array)
 (import std/duration)
 (import std/f64)
-(import std/iter)
 (import std/map)
 (import std/option)
 (import std/pair)
@@ -425,8 +424,7 @@
 (fn/private indexed [(spec Spec) (choices (array/T text/T))] Spec
   (let index ((map/create text/T i32/T))
     (do
-      (iter/for-each (iter/enumerate (iter/of-array choices))
-        (lambda [entry] (map/put index (get entry second) (get entry first))))
+      (array/fold choices 0 (lambda [i word] (do (map/put index word i) (+ i 1))))
       (with spec {:choices index (variant option/T Some index)}))))
 
 ; Restricts an argument to a set of words.
@@ -608,20 +606,16 @@
           (array/for-each shared (lambda [spec] (describe out spec)))))
       (text/of-builder out))))
 
-(fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)] (option/T text/T)
-  (let/* [
-    (n (text/code-unit-length key))
-    (matches (iter/filter (iter/of-array names)
-      (lambda [name]
-        (let m (text/code-unit-length name)
-          (and (>= n (+ prefix 2)) (>= m (+ prefix 3))
-            (text/one-edit-apart key name))))))]
-    (match (iter/next matches)
-      ((Some name)
-        (match (iter/next matches)
-          ((None) (variant option/T Some name))
-          (_ (variant option/T None))))
-      (_ (variant option/T None)))))
+; Stop on a second match because the correction must be unique.
+(fn/private correction [(key text/T) (names (array/T text/T)) (prefix i32/T)
+  (at i32/T :default 0) (hint (option/T text/T) :default (variant _ None))] (option/T text/T)
+  (if (or (< (text/code-unit-length key) (+ prefix 2)) (= at (array/length names))) hint
+    (let name (array/get names at)
+      (if (and (>= (text/code-unit-length name) (+ prefix 3)) (text/one-edit-apart key name))
+        (match hint
+          ((Some _) (variant _ None))
+          ((None) (correction key names prefix (+ at 1) (variant _ Some name))))
+        (correction key names prefix (+ at 1) hint)))))
 
 (fn/private unknown [(kind text/T) (key text/T) (hint (option/T text/T))] text/T
   (let message (text/format "unknown " kind " '" key "'")
@@ -636,6 +630,9 @@
     ((InCommand key cause) (diagnostic (text/format name " " key) cause))
     (_ (text/format name ": " (error-message error) "\nTry '" name " --help' for usage."))))
 
+(fn/private invalid-value [(key text/T) (arg text/T) (expected text/T)] text/T
+  (text/format "invalid " key " '" arg "', expected " expected))
+
 (fn/private error-message [(error Error)] text/T
   (match error
     ((UnknownCommand key hint) (unknown "command" key hint))
@@ -647,16 +644,13 @@
     ((UnexpectedValue key) (text/format key " does not take a value"))
     ((MissingArgument key) (text/format "missing argument <" key ">"))
     ((UnexpectedArgument arg) (text/format "unexpected argument '" arg "'"))
-    ((InvalidDuration key arg)
-      (text/format "invalid " key " '" arg "', expected a duration in ns, us, ms or s"))
-    ((DurationOutOfRange key arg bounds)
-      (text/format "invalid " key " '" arg "', expected " bounds))
-    ((InvalidDecimal key arg)
-      (text/format "invalid " key " '" arg "', expected a finite decimal"))
+    ((InvalidDuration key arg) (invalid-value key arg "a duration in ns, us, ms or s"))
+    ((DurationOutOfRange key arg bounds) (invalid-value key arg bounds))
+    ((InvalidDecimal key arg) (invalid-value key arg "a finite decimal"))
     ((InvalidInteger key arg min max)
-      (text/format "invalid " key " '" arg "', expected an integer in " min ".." max))
+      (invalid-value key arg (text/format "an integer in " min ".." max)))
     ((InvalidChoice key arg choices)
-      (text/format "invalid " key " '" arg "', expected one of " (text/join choices ", ")))))
+      (invalid-value key arg (text/format "one of " (text/join choices ", "))))))
 
 (enum/private Scope (Root (array/T text/T)) (Single) (Child (map/T text/T Spec)))
 (enum/private Stop (Complete) (ShowHelp) (ShowVersion text/T) (CommandAt i32/T bool/T) (Suggestions (array/T text/T)))
@@ -810,9 +804,11 @@
                     (take-value p spec attached next pos)))))))))))
 
 (fn/private suggest [(choices (array/T text/T)) (prefix text/T) (base text/T)] (result/T Stop Error)
-  (let matches (iter/filter (iter/of-array choices) (lambda [word] (text/starts-with word prefix)))
-    (variant result/T Ok (variant Stop Suggestions
-      (array/of-iter (iter/map matches (lambda [word] (text/format base word))))))))
+  (variant _ Ok (variant Stop Suggestions
+    (array/filter-map choices (lambda [word] (option/T text/T)
+      (if (text/starts-with word prefix)
+        (variant _ Some (text/format base word))
+        (variant _ None)))))))
 
 (fn/private option-names [(p Parser)] (array/T text/T)
   (let names ((vector/create text/T))
