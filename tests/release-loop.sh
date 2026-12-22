@@ -191,6 +191,8 @@ DX
   ln "${modules[0]}" saved-example
   expect "$expected" dx test documented.dx
   [[ saved-example -ef ${modules[0]} ]]
+  expect $'ok guide.md · guide\nok documented.dx · answer\nok documented.dx · ordinary\n3 passed, 0 failed, 0 file errors' dx test guide.md documented.dx
+  expect $'ok documented.dx · ordinary\n1 passed, 0 failed, 0 file errors' dx test --filter ordinary documented.dx guide.md
   dx build documented.dx -o documented.wasm
   sed 's/(yes))/missing)/' documented.dx > changed.dx
   touch -r documented.dx changed.dx

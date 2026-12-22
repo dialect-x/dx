@@ -188,7 +188,7 @@ test_discovery() {
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
   if [[ $compiler_choice == default && $has_page == 1 ]]; then
     for path in "${test_roots[@]}"; do
-      [[ ( $path == *.[mM][dD] || ( $list == 1 && $path == *.dx ) ) && $path != -* && -f $path && ! -L $path ]] || return 1
+      [[ ( $path == *.[mM][dD] || $path == *.dx ) && $path != -* && -f $path && ! -L $path ]] || return 1
     done
     label=${test_roots[0]} unsaved=page test_workspace=
     if (( list )); then listing=page; fi
@@ -241,7 +241,7 @@ focused_test() {
   [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo"
 }
 if [[ $mode == test ]] && ! test_listing "$@"; then
-  discover=0 listing=run
+  discover=0 listing=run page_stamp=
   if ! focused_test "$@" && ! test_discovery "$@"; then exec node "$repo/tools/test.mjs" "$@"; fi
   test_args=("$@")
   if [[ $listing == run ]]; then set -- "$label"; fi
@@ -271,6 +271,8 @@ verify_inputs() {
       fi
       printf '%s  %s\n' "$page_digest" "$2"
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
+    elif [[ $mode == test && -n $page_stamp ]]; then
+      sha256sum - && printf '%s\n' "$page_stamp" && sha256sum "${@:2}"
     else sha256sum - "$@"
     fi
   } | sha256sum) || return 1
@@ -1787,7 +1789,6 @@ run_focused_test() (
   if [[ -z $page_block ]]; then
     if [[ -n $target ]]; then mkdir -- "$target" || exit 2; fi
     if ! file_excludes '@example' "$work/source"; then
-      local page_stamp=
       expand_module_examples || exit 2
     fi
   fi
@@ -1805,7 +1806,7 @@ run_focused_test() (
     if [[ -n $page_snapshot ]]; then
       image=$session_image
       snapshot=$page_snapshot
-    elif [[ -n $page_block && -n $page_stamp ]]; then
+    elif [[ -n $page_stamp ]]; then
       image=$test_compiler snapshot=$page_stamp
     elif [[ -n $local_seed ]]; then
       prepare_checkout "$work/dx.wasm" --capture || exit $?
@@ -1823,7 +1824,7 @@ run_focused_test() (
       source+=(--test-block)
     else
       "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
-        "$work/dx.wasm" --std-preopen "${source[@]}" --test-block tests -- --table \
+        "$image" --std-preopen "${source[@]}" --test-block tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
     fi
     if [[ -n $page_block || $status == 4 ]]; then
@@ -1986,6 +1987,7 @@ stage_siblings() {
   local -a source=() names=() dirs=() fields=()
   page_cache_ready || return 1
   for label in "${test_roots[@]}"; do
+    [[ $label != *.dx ]] || return 1
     case $label in
       /*) entry=$label ;;
       ../*) return 1 ;;
@@ -2021,7 +2023,19 @@ stage_page() (
     prepare_page --staged
     exit $?
   fi
-  mkdir -- "$stage" && extract_page "$stage" && prepare_page || exit 2
+  mkdir -- "$stage" || exit 2
+  if [[ $label == *.dx ]]; then
+    # A module contributes one suite with its expanded examples as the diagnostic source.
+    count=1
+    if run_focused_test "$stage/0" 2>"$stage/log"; then
+      mv -- "$stage/0/source" "$stage/input" || exit 2
+    elif [[ $? == 1 && -s $stage/log ]]; then
+      mv -- "$stage/log" "$stage/0/error" || exit 2
+    else exit 2
+    fi
+  else
+    extract_page "$stage" && prepare_page || exit 2
+  fi
   printf '%s' "$count" >"$stage/count" || exit 2
 )
 append_suites() {
@@ -2030,7 +2044,7 @@ append_suites() {
     if [[ ! -f $stage/$k/error ]]; then suites+=("$stage/$k"); fi
   done
 }
-# Preflight modules from every page together before executing any test.
+# Preflight every module and Markdown fence together before executing any test.
 run_pages() {
   local count=${1-} stage=$work session_image=$work/dx.wasm limit snapshot
   local -a suites=() report=()

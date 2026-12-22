@@ -97,7 +97,7 @@ function sourceExamples() {
   compareAt(directory, 1, module)
 }
 
-function mixedListings() {
+function mixedInputs() {
   const project = mkdtempSync(join(cwd, 'mixed '))
   const page = 'docs/guide.MD'
   const module = 'sample.dx'
@@ -118,6 +118,34 @@ function mixedListings() {
   list(0, 'empty.md', module)
   list(1, 'broken.dx', page)
   list(1, page, 'broken.dx')
+  const run = (status, ...args) => compareAt(project, status, ...args)
+  create('plain.dx', '(test "plain" true)')
+  const folder = join(cache, 'dx-test-v1')
+  mkdirSync(folder, {recursive: true})
+  const prior = new Set(readdirSync(folder))
+  run(0, '--jobs', '1', page, module, 'plain.dx', './' + page)
+  const fresh = readdirSync(folder).filter(name => name.endsWith('.wasm') && !prior.has(name))
+  assert.equal(fresh.length, 3)
+  const identities = () => fresh.map(name => statSync(join(folder, name)).ino)
+  const first = identities()
+  run(0, '--jobs', '2', module, page, 'plain.dx', './' + module)
+  assert.deepEqual(identities(), first)
+  run(0, '--filter', 'example', page, module)
+  run(0, '--filter', 'page', module, page)
+  run(1, '--filter', 'absent', page, module)
+  run(0, 'empty.md', module)
+  run(1, 'broken.dx', page)
+  run(1, page, 'broken.dx')
+  create('failure.dx', '(test "failure" false)')
+  run(1, 'failure.dx', page, module)
+  writeFileSync(join(project, 'leaf.dx'), '(fn sample [] bool/T false)')
+  utimesSync(join(project, 'leaf.dx'), 1, 1)
+  run(1, page, module)
+  create('errors.md', '~~~dx\n(test "bad" missing)\n~~~\n~~~dx\n(test "bad2" missing)\n~~~\n')
+  run(1, 'broken.dx', 'errors.md', page, module)
+  create('foreign.dx', '(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
+  const redirected = spawnSync(launcher, ['test', page, 'foreign.dx'], {cwd: project, env: blocked, encoding: 'utf8'})
+  assert.deepEqual([redirected.status, redirected.stdout, redirected.stderr], [45, '', ''])
 }
 
 function checkoutPages() {
@@ -636,7 +664,7 @@ try {
   filteredDiscovery()
   cachedDiscovery()
   sourceExamples()
-  mixedListings()
+  mixedInputs()
   checkoutPages()
   console.log('Native focused tests matched the general runner')
 } finally {
