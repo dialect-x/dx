@@ -72,7 +72,9 @@ Source code cannot address this table.
 User tables and exported failure readers still require full markers.
 Local numbering also requires that the module import no globals, tags or tables and pass no references across function imports.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
-A local function export keeps full markers if it has a preassigned signature or its encoded parameter and result types match an interned recursive signature.
+A local scalar export with an assigned signature permits local numbering when the signature has only scalar slots, no parent, no other declared group members and no reference marker.
+Fixed boolean and unit markers do not depend on local type numbers.
+Without an assigned signature, a match between the encoded function type and an interned recursive signature keeps full markers.
 An unrelated recursive function type can stay private.
 An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
 [Command checks](../../tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.

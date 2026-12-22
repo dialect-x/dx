@@ -470,7 +470,7 @@
           (_ false)))
       (_ false))))
 
-(test "the generated test table keeps imported record identities local"
+(test "direct and table test exports keep imported record identities local"
   (let/* [
     (code (text/format "(namespace shapes :as m (struct Example [(flag bool/T)])) "
       "(fn/private read [(x m/Example)] bool/T (get x flag)) "
@@ -486,7 +486,7 @@
                 (_ false)))))
             (_ (trap))))
         (_ (trap)))))]
-    (and (wide false) (! (wide true)))))
+    (and (! (wide false)) (! (wide true)))))
 
 (test "the runner table follows active tables without changing standalone test exports"
   (let/* [

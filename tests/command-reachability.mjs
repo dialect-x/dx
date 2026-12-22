@@ -280,6 +280,21 @@ function checkCommandMarkers(build) {
   assert.deepEqual(isolated('other'), internal)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(internal)).exports.answer(42), 42)
 
+  // Boolean and unit signatures carry fixed markers even when exported under several names.
+  const marked = owner => build(`(namespace ${owner} :as data (struct Cell [(n i32/T)]))
+(fn/type Predicate (FnRef i32/T bool/T))
+(fn/private positive [(cell data/Cell)] bool/T (> (get cell n) 0))
+(fn check [(x i32/T)] bool/T :wasm/type Predicate (positive (new data/Cell x)))
+(fn verify [] unit/T (if (check 1) () (trap)))
+(export "test" check)
+(export "again" check)`, true)
+  const flags = marked('first')
+  assert.deepEqual(marked('other'), flags)
+  const predicates = new WebAssembly.Instance(new WebAssembly.Module(flags)).exports
+  assert.equal(predicates.test(0), 0)
+  assert.equal(predicates.again(1), 1)
+  assert.equal(predicates.verify(), 0)
+
   // The scalar callback, its child and a second group all depend on the companion record.
   // Two modules declare the same type names and layouts under different owners.
   const group = `(struct Cell [(n i32/T)])

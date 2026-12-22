@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Determine whether scalar exports with preassigned signatures can also use private type markers.
-Cover boolean and unit results, native callbacks, subtyping, aliases and explicitly recursive groups.
-Preserve externally observable identity for typed imports and exports and measure standalone module size.
+Measure where a native focused test spends time after an edit to a large suite.
+Separate discovery, compilation and execution costs and compare a small suite on the same host.
+Reduce the largest repeatable cost while preserving diagnostics, test selection and recovery after a failing edit.
 
 ## Bootstrap details
 
@@ -250,7 +250,7 @@ The [layout resolver](docs/spec/specialization.md) reuses keys for nested built-
 The [line index](docs/spec/embedding.md) shares row lookup across coordinate systems and skips surrogate searches at line starts and in documents without pairs.
 [Resident sessions](docs/spec/sessions.md) reuse declaration lists across edits and compare unchanged files in chunks of up to 65,520 bytes.
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
-The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables and unrelated recursive callback signatures.
+The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables and scalar exports with self-contained signatures, including boolean and unit results.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -684,6 +684,25 @@
       (check true (array/literal _) 1)
       (check false (array/literal _ 97) 2))))
 
+(test "assigned scalar aliases require a self-contained signature even when the body declares scalar results"
+  (let/* [
+    (word (array/literal binary/Value (variant _ I32)))
+    (width (lambda [(parts (array/T binary/Value)) (marker (array/T i32/T))]
+      (let/* [
+        (heap (marked-heap))
+        (signature (binary/next-index heap))
+        (shape (variant binary/Shape Native 0 parts false (variant _ None)))
+        (_ (binary/group heap (array/literal _ (new binary/Member {:shape :marker}))))
+        (_ (binary/declare-function heap 0 signature))
+        (local (variant binary/FunctionSlot Local 0))
+        (items (array/literal _ (scalar 0 0 (array/literal _ 65 0))))]
+        (parameter-count (binary/module (array/literal _ "first" "second") items heap
+          :indices-by-name (array/literal _ local local))))))]
+    (and (= (apply width word (array/literal _ 126)) 2)
+      (= (apply width word (array/literal _ 125)) 2)
+      (= (apply width word (binary/identity-reference 0)) 128)
+      (= (apply width (array/literal _ (variant _ Nullable 0)) (array/literal _)) 128))))
+
 (test "a scalar import or export exposes the siblings of its assigned or interned function type"
   (let/* [
     (none (array/literal binary/Value))

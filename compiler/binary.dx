@@ -104,6 +104,7 @@
   (mut grouped i32/T)
   (referenced-imports (set/T i32/T))
   (linked-signatures (set/T i32/T))
+  (isolated-signatures (set/T i32/T))
   (callbacks (map/T i32/T Callback))
   (scalar-signatures (map/T text/T i32/T))
   (native-signatures (map/T text/T i32/T))
@@ -114,7 +115,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) false 0 (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -460,9 +461,11 @@
                 ; An explicit sibling could occupy the same position as a local marker.
                 (do (if (and (> (array/length members) 1) (= count (array/length parts)) (array/all parts scalar))
                   (set heap fixed-markers true) ())
-                  ; An import of this callback also exposes its siblings and parent types.
-                  (if (or (> (array/length members) 1) (match parent ((Some _) true) (_ false)))
-                    (set/insert (get heap linked-signatures) (next-index heap)) false)
+                  ; Only scalar callback markers are independent of local type numbering.
+                  (if (or (> (array/length members) 1) (match parent ((Some _) true) (_ false))
+                    (match (get item marker) ((:array -2 _) true) (_ false)))
+                    (set/insert (get heap linked-signatures) (next-index heap))
+                    (and (array/all parts scalar) (set/insert (get heap isolated-signatures) (next-index heap))))
                   (write-subtype out open parent)
                   (vector/push out 96)
                   (unsigned out count)
@@ -521,7 +524,10 @@
 
 ; Interns a standalone function type without a recursive group or identity markers.
 (fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
-  (type-index (get heap indices) (get heap entries) (function-type params results)))
+  (let index (type-index (get heap indices) (get heap entries) (function-type params results))
+    (do (and (array/all params scalar) (array/all results scalar)
+      (set/insert (get heap isolated-signatures) index))
+      index)))
 
 ; Registers a host tag with its declared function type before numbering local tags.
 (fn import-tag [(heap Heap) (owner text/T) (name text/T) (type i32/T)] unit/T
@@ -1301,7 +1307,7 @@
             (let item (array/get items i)
               (and (array/all (get item results) scalar) (array/all (get item parameters) scalar)
                 (match (map/get (get heap callbacks) i)
-                  ((Some code) (! (set/contains (get heap linked-signatures) (get code signature))))
+                  ((Some code) (set/contains (get heap isolated-signatures) (get code signature)))
                   (_ false)))))
           (_ false)))))
     (_ false)))
@@ -1314,11 +1320,12 @@
     (let index (- (apply slot (- count 1)) base)
       (if (or (< index 0)
         (let item (array/get items index)
-          (and (! (map/contains (get heap callbacks) index))
-            (array/all (get item results) scalar) (array/all (get item parameters) scalar)
-            (or (= (map/size (get heap native-signatures)) 0)
-              (let key (function-type (get item parameters) (get item results))
-                (! (map/contains (get heap native-signatures) (text/from-code-units key 0 (array/length key)))))))))
+          (and (array/all (get item results) scalar) (array/all (get item parameters) scalar)
+            (match (map/get (get heap callbacks) index)
+              ((Some code) (set/contains (get heap isolated-signatures) (get code signature)))
+              (_ (or (= (map/size (get heap native-signatures)) 0)
+                (let key (function-type (get item parameters) (get item results))
+                  (! (map/contains (get heap native-signatures) (text/from-code-units key 0 (array/length key)))))))))))
         (scalar-exports heap items base (- count 1) slot) false))))
 
 ; Assign the same local number to each occurrence of the exact same chunk.
