@@ -30,8 +30,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reuse constructor counts on shared type inputs while preserving the distinct occurrences used by recursive growth checks.
-Compare repeated constructor counts on wide, deep and branching types.
+Measure repeated constructor counting across layout requests for deep shared alias graphs.
+Retain suitable counts across requests from the same layout without reusing a subtotal from a depleted budget.
 
 ## Bootstrap details
 
@@ -45,6 +45,9 @@ Wide function signatures match their projected slots in order, with a bounded se
 
 The closed-type check remembers completed branches of shared type aliases during emission.
 It still follows aliases to find variables and associated types in later slots.
+
+Constructor counts reuse completed subtrees within a branching input.
+Each occurrence spends its full budget, including arguments behind a named native type during growth checks.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

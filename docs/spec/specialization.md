@@ -27,6 +27,8 @@ The [emitter](../../compiler/emit.dx) can use a type directly for layout and ins
 The [closed type check](../../compiler/instance.dx) follows aliases and inspects every argument.
 A bounded direct walk handles small types.
 For larger branching inputs, it remembers completed checks by type identity so a shared alias need only be checked once while its result remains available.
+Constructor counts also reuse completed subtotals when several arguments share one type.
+Each occurrence contributes its full count and spends the same budget as an independently written type.
 Method dispatch and generic calls still substitute arguments before testing for growth.
 This preserves the difference between a receiver forwarded by the caller and a fixed receiver created in the method body.
 The [layout resolver](../../compiler/layout.dx) follows dependencies that directly use a type argument while keeping its descendants shared.

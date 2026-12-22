@@ -1431,34 +1431,81 @@
 (fn compound-limit [] i32/T 65536)
 
 ; Count resolved constructors, ignoring the written inputs of aliases.
-; For equality a named native declaration determines every slot, even when its slots are absent here.
-(fn/private count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T) (opaque bool/T)] i32/T
+; Return -2 when the branch budget calls for a cached walk.
+(fn/private count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T)
+  (opaque bool/T) (branches i32/T)] i32/T
   (if (= i (array/length args))
     (if (= size 0) n
-      (count-compounds work (get (array/get (get work slots) (- size 1)) args) 0 (- size 1) n opaque))
+      (count-compounds work (get (array/get (get work slots) (- size 1)) args) 0 (- size 1) n opaque branches))
     (let/* [
       (part (underlying (array/get args i)))
       (next (+ i 1))]
       (match part
-        ({args (:array)} (count-compounds work args next size n opaque))
-        ({native-id (non-null _)} :when opaque (count-compounds work args next size n opaque))
-        ; Stop measuring a shared alias graph before its expanded tree can dominate a cheap exact check.
+        ({args (:array)} (count-compounds work args next size n opaque branches))
+        ({native-id (non-null _)} :when opaque (count-compounds work args next size n opaque branches))
         (_ :when (>= n (compound-limit)) -1)
-        (_ :when (= next (array/length args)) (count-compounds work (get part args) 0 size (+ n 1) opaque))
+        (_ :when (= next (array/length args)) (count-compounds work (get part args) 0 size (+ n 1) opaque branches))
+        (_ :when (= branches 0) -2)
         (_ (let slots (get work slots)
           (do
             (if (< size (array/length slots)) (array/set slots size part)
               (let more (array/repeat part (+ 1 (* size 2)))
                 (do (array/copy more 0 slots 0 size) (set work slots more))))
-            (count-compounds work args next (+ size 1) (+ n 1) opaque))))))))
+            (count-compounds work args next (+ size 1) (+ n 1) opaque (- branches 1)))))))))
+
+(struct/private CompoundCount [(type Type) (total i32/T)])
+(type/alias/private CompoundCounts (array/T (Nullable CompoundCount)))
+(struct/private CompoundFrame [(type Type) (slot i32/T) (mut next i32/T) (mut total i32/T)
+  (rest (Nullable CompoundFrame))])
+
+; Count each occurrence while reusing its completed subtree total.
+(fn/private count-resume [(memo CompoundCounts) (opaque bool/T) (pending (Nullable CompoundFrame))
+  (child i32/T) (remaining i32/T)] i32/T
+  (match pending
+    (null child)
+    ((non-null item)
+      (let/* [
+        (type (get item type))
+        (total (+ (get item total) child))
+        (i (get item next))
+        (args (get type args))]
+        (if (= i (array/length args))
+          (do
+            (array/set memo (get item slot) (ref/nullable (new CompoundCount type total)))
+            (count-resume memo opaque (get item rest) total remaining))
+          (do
+            (set item next (+ i 1))
+            (set item total total)
+            (count-shared memo opaque (underlying (array/get args i)) pending remaining)))))))
+
+; Spend the budget on each entered constructor or the full size of a cached subtree.
+; Only completed totals reach the memo, since a depleted budget also includes earlier occurrences.
+(fn/private count-shared [(memo CompoundCounts) (opaque bool/T) (type Type)
+  (pending (Nullable CompoundFrame)) (remaining i32/T)] i32/T
+  (match type
+    ({args (:array)} (count-resume memo opaque pending 0 remaining))
+    ({native-id (non-null _)} :when opaque (count-resume memo opaque pending 0 remaining))
+    (_ :when (= remaining 0) -1)
+    (_ (let slot (i32/& (+ (* 31 (get (get type token) start)) (array/length (get type args)))
+      (- (array/length memo) 1))
+      (match (array/get memo slot)
+        ((non-null {type cached total count}) :when (ref/same cached type)
+          (if (> count remaining) -1 (count-resume memo opaque pending count (- remaining count))))
+        (_ (count-resume memo opaque (ref/nullable (new CompoundFrame type slot 0 1 pending)) 0
+          (- remaining 1))))))))
 
 ; Counts visible constructors with type arguments, returning -1 above 65,536 occurrences.
 ; The growth check also inspects slots behind named native declarations.
 (fn compound-count [(work TypeStack) (input Type) (native bool/T :default false)] i32/T
-  (match (underlying input)
-    ({native-id (non-null _)} :when (! native) 0)
-    ({args (:array)} 0)
-    ({args args} (count-compounds work args 0 0 1 (! native)))))
+  (let base (underlying input)
+    (match base
+      ({native-id (non-null _)} :when (! native) 0)
+      ({args (:array)} 0)
+      ({args args}
+        (let n (count-compounds work args 0 0 1 (! native) 64)
+          (if (= n -2) (count-shared (array/new-default (Nullable CompoundCount) 256) (! native)
+            base (ref/null CompoundFrame) (compound-limit))
+            n))))))
 
 ; Keeps one resolved application and the constructor counts needed for repeated comparisons.
 (struct/opaque Specialization [(type Type) (size i32/T) (slots (array/T i32/T))])

@@ -782,6 +782,22 @@
           (signature/expanding (specialize extra) (specialize (nest-input extra x 1))))))
     (_ false)))
 
+(test "shared constructor counts preserve multiplicity and native visibility at the limit"
+  (match (check "(fn/type F (FnRef i32/T)) (fn f [(callback F) (n i32/T)] unit/T ())")
+    ((Ok {parameters (:array {type callback} {type n})})
+      (let/* [
+        (work (signature/type-stack))
+        (native (with (signature/underlying callback) {args (array/literal signature/Type n)}))
+        (shared (double-input native 15))
+        (full (nest-input shared n 1))
+        (extra (nest-input full n 1))]
+        (and
+          (= (signature/compound-count work shared :native true) 65535)
+          (= (signature/compound-count work full :native true) 65536)
+          (= (signature/compound-count work extra :native true) -1)
+          (= (signature/compound-count work extra) 32769))))
+    (_ false)))
+
 (test "only the forwarded argument counts as growth after substitution"
   (match (check "(fn (f T) [] (-> (array/T T) (array/T i32/T)) (trap))")
     ((Ok {variables binders result (:as {args (:array _ {args (:array item)})} callback)})
