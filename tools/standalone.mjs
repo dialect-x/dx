@@ -303,16 +303,16 @@ export function componentSnapshot(compiler, entry, layout) {
 }
 
 /** Compiles a tool with its declared exports or an ordered list of requested functions. */
-export function toolModule(compiler, entry, names, heap) {
+export function toolModule(compiler, entry, names, heap, options) {
   const query = names === undefined ? 'module' : 'emit'
-  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes)
+  return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes, options)
 }
 
 /** Loads a current tool module without launching the compiler. */
-export function preparedToolModule(compiler, entry, digest) {
+export function preparedToolModule(compiler, entry, digest, options) {
   const checkout = digest === undefined ? undefined : {digest}
   const artifact = cached(compiler, entry, sourceLayout(entry), 'module', [], {prepared: true, checkout})
-  if (artifact?.bytes) return new WebAssembly.Module(artifact.bytes)
+  if (artifact?.bytes) return new WebAssembly.Module(artifact.bytes, options)
 }
 
 /** Explains a protocol mismatch without silently replacing the caller's chosen compiler. */

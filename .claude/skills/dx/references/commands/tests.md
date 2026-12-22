@@ -6,6 +6,7 @@ Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE 
 With no paths the runner searches the working directory.
 It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
 Installed distributions use a bundled dX module for traversal.
+The Node host passes filenames through the [WebAssembly string builtins](https://www.w3.org/TR/wasm-js-api/Overview.html) and preserves their UTF-16 ordering.
 Prepare the same walker for a source checkout with `node tools/seed.mjs --prepare`.
 Directory tests reuse the prepared module while its inputs match and use the host walker on a cache miss.
 An explicit source file can have any name.

@@ -3,28 +3,39 @@
 (import std/directory)
 (import std/iter)
 (import std/result)
-(import std/transfer)
 (import std/vector)
 
-; Supplies the regular files and directories reported by the host for a relative path.
-(import/fn list-directory "discovery" "list" [text/T (vector/T directory/Entry)] unit/T)
-; Receives the next suite path in discovery order.
-(import/fn visit-file "discovery" "visit" [text/T] unit/T)
+; Counts the UTF-16 code units in a host filename.
+(import/fn host-length "wasm:js-string" "length" [(Nullable extern/T)] i32/T)
+; Copies a host filename into a fresh, packed array.
+(import/fn copy-host-units "wasm:js-string" "intoCharCodeArray" [(Nullable extern/T) (Nullable u16-array/T) i32/T] i32/T)
+; Creates a host string from a path's UTF-16 code units.
+(import/fn host-string "wasm:js-string" "fromCharCodeArray" [(Nullable text/T) i32/T i32/T] extern/T)
 
-; Exposes only the discovery and transfer interface.
+; Supplies the regular files and directories reported by the host for a relative path.
+(import/fn list-directory "discovery" "list" [extern/T (vector/T directory/Entry)] unit/T)
+; Receives the next suite path in discovery order.
+(import/fn visit-file "discovery" "visit" [extern/T] unit/T)
+
+; Exposes only the discovery interface.
 (module/exports explicit)
 
 (export "discover" discover) ; Enumerates the selected directory.
 (export "add-entry" add-entry) ; Accepts a child from the host.
-(export "memory" (memory transfer/page)) ; Shares a transfer page for paths.
-(export "text-buffer" transfer/text-buffer) ; Allocates a complete path.
-(export "copy-units" transfer/read-text) ; Loads the next page of a path.
-(export "units" transfer/unit-count) ; Counts the units in a returned path.
-(export "copy-text" transfer/write-text) ; Copies the next page of a path.
+
+(fn/private host-path [(path text/T)] extern/T
+  (host-string (ref/nullable path) 0 (text/code-unit-length path)))
+
+(fn/private read-host-name [(value extern/T)] text/T
+  (let/* [
+    (input (ref/nullable value))
+    (units (u16-array/repeat 0 (host-length input)))
+    (_ (copy-host-units input (ref/nullable units) 0))]
+    (ref/cast text/T units)))
 
 ; Appends a regular file or directory reported by the host.
-(fn add-entry [(entries (vector/T directory/Entry)) (input transfer/TextInput) (is-directory bool/T)] unit/T
-  (vector/push entries (new directory/Entry (transfer/seal-text input)
+(fn add-entry [(entries (vector/T directory/Entry)) (input extern/T) (is-directory bool/T)] unit/T
+  (vector/push entries (new directory/Entry (read-host-name input)
     (if is-directory (variant _ Directory) (variant _ File)))))
 
 ; Streams the suites for a directory in the same order as the repository walker.
@@ -34,12 +45,12 @@
 (fn/private read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
   (let entries ((vector/create directory/Entry))
     (do
-      (list-directory path entries)
+      (list-directory (host-path path) entries)
       (variant _ Ok (array/of-vector entries)))))
 
 ; Visits the visible, regular test files beneath a directory preselected by the host.
 (fn discover [] unit/T
   (iter/for-each (suites read) (lambda [step]
     (match step
-      ((Ok item) (visit-file (get item path)))
+      ((Ok item) (visit-file (host-path (get item path))))
       ((Err _) (trap))))))

@@ -2911,6 +2911,21 @@ async function checkLauncher() {
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
+  const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
+    {builtins: ['js-string']})
+  assert.deepEqual(WebAssembly.Module.imports(walker).map(({module, name}) => [module, name]),
+    [['discovery', 'list'], ['discovery', 'visit']])
+  const names = ['\ue000.test.dx', '\ud800.test.dx', '😀.test.dx', 'a\n.test.dx', 'x'.repeat(70000) + '.test.dx']
+  const visited = []
+  const discovery = new WebAssembly.Instance(walker, {discovery: {
+    list(path, entries) {
+      assert.equal(path, '.')
+      for (const name of names) discovery['add-entry'](entries, name, false)
+    },
+    visit(path) { visited.push(path) },
+  }}).exports
+  discovery.discover()
+  assert.deepEqual(visited, names.toSorted())
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
   // A sealed input can no longer mutate the text returned by the bundled reader.

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure how much directory discovery spends transferring names into Wasm.
-Keep Unicode ordering, original path spelling and the current source checks while reducing that cost.
+Measure the remaining source validation cost of prepared directory discovery.
+Try sharing work within a command while preserving byte checks, path boundaries and recovery from a stale module.
 
 ## Bootstrap details
 
-Directory test runs validate and hash the source bytes they already read.
-Warm listings decode text only for documentation examples or tests they execute, and the cache still checks every suite input.
+The [dX test walker](.claude/skills/dx/references/commands/tests.md) exchanges UTF-16 filenames directly with the Node host through WebAssembly string builtins.
+Its ordered results preserve newlines, paired and unpaired surrogates and paths longer than one transfer page.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
