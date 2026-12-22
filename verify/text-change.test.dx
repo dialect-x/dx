@@ -58,12 +58,29 @@
     (positions n (lambda [a]
       (positions n (lambda [b] (visit (variant _ Edit a b value))))))))
 
-(test "sequential UTF-16 ranges match complete splices and report the first invalid edit"
+(fn/private pairs [(value text/T)] bool/T
   (words "" 2 (lambda [s]
-    (words "" 1 (lambda [value]
-      (changes 2 value (lambda [first]
-        (changes 3 "!" (lambda [second]
-          (agrees s (array/literal _ first second)))))))))))
+    (changes 2 value (lambda [first]
+      (changes 3 "!" (lambda [second]
+        (agrees s (array/literal _ first second)))))))))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting empty text"
+  (pairs ""))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting x"
+  (pairs "x"))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting CR"
+  (pairs "\r"))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting LF"
+  (pairs "\n"))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting U+D800"
+  (pairs (ref/cast text/T (u16-array/literal 55296))))
+
+(test "sequential UTF-16 edits agree with complete splices after inserting U+DFFF"
+  (pairs (ref/cast text/T (u16-array/literal 57343))))
 
 (test "removing a separator inside an insertion changes the following editor boundaries"
   (array/all (alphabet) (lambda [left]

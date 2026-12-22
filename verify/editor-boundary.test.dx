@@ -58,14 +58,46 @@
               (agrees s index (+ at 1) row (+ units 1) (+ next-row 1) next-column next))
             (walk s index next next-row (if newline 0 (+ units width)) next-column)))))))
 
-(test "all UTF-16 offsets round trip or identify a split in short texts over eight boundary units"
-  ; Use CR, LF and both sides of all three surrogate range boundaries.
+; Complete each fixed-length word before checking every cursor position.
+(fn/private suffixes [(alphabet (array/T i32/T)) (units u16-array/T) (at i32/T)] bool/T
+  (if (= at (u16-array/length units))
+    (let s (ref/cast text/T units)
+      (walk s (line-index/create s) 0 0 0 1))
+    (array/all alphabet (lambda [unit]
+      (do
+        (u16-array/set units at unit)
+        (suffixes alphabet units (+ at 1)))))))
+
+; Each leading unit owns all suffixes of length zero through five.
+(fn/private starting [(first i32/T)] bool/T
   (let alphabet (array/literal i32/T 13 10 55295 55296 56319 56320 57343 57344)
-    (iter/all (iter/range 0 7) (lambda [length]
-      (iter/all (iter/range 0 (i32/<< 1 (* 3 length))) (lambda [word]
-        (let/* [
-          (units (u16-array/repeat 0 length))
-          (_ (iter/for-each (iter/range 0 length) (lambda [i]
-            (u16-array/set units i (array/get alphabet (i32/& (i32/>>> word (* 3 i)) 7))))))
-          (s (ref/cast text/T units))]
-          (walk s (line-index/create s) 0 0 0 1))))))))
+    (iter/all (iter/range 1 7) (lambda [length]
+      (let units (u16-array/repeat first length)
+        (suffixes alphabet units 1))))))
+
+(test "the empty text has one UTF-16 cursor position"
+  (walk "" (line-index/create "") 0 0 0 1))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with CR"
+  (starting 13))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with LF"
+  (starting 10))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+D7FF"
+  (starting 55295))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+D800"
+  (starting 55296))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+DBFF"
+  (starting 56319))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+DC00"
+  (starting 56320))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+DFFF"
+  (starting 57343))
+
+(test "UTF-16 offsets round trip or identify splits in texts starting with U+E000"
+  (starting 57344))

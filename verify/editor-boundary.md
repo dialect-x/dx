@@ -46,11 +46,14 @@ A forward cursor counts whole symbols independently of the index.
 It combines CRLF, advances two UTF-16 units for a supplementary scalar and counts any isolated surrogate once.
 The alphabet contains CR, LF and the units on either side of the three surrogate range boundaries.
 All 299,593 strings through six units cover 2,054,353 offsets.
+The empty input has its own test.
+Each of the eight leading units starts a separate test covering all 37,449 suffixes of length zero through five.
+The inverse-search mutation must fail all eight groups.
 
 At an editor boundary both the raw position and the diagnostic position must map back to the original offset.
 At each of the 113,685 split offsets the raw position has no editor inverse and the diagnostic position maps just past the pair.
 The cursor checks the indexed line start at every offset, the first column beyond each line and the final line count.
-Changing the inverse search to use strict comparison leaves the compiled boundary fixture byte-identical and fails the cursor test.
+Changing the inverse search to use strict comparison leaves the compiled boundary fixture byte-identical.
 The inverse and line calculations have bounded coverage only.
 
 ## Sequential editor changes
@@ -66,7 +69,8 @@ Use every ordered pair of these positions, including reversed and invalid ranges
 
 - **Pairs** start with all 31 strings through two units over `x`, CR, LF, D800 and DFFF.
   The first change uses bound 2 and inserts the empty string or one alphabet unit.
-  The second uses bound 3 and inserts `!`.
+  Separate tests cover each of the six first insertion values.
+  The second change uses bound 3 and inserts `!`.
   This gives 695,082 batches with 7,778 successes, 579,336 errors at index 0 and 107,968 at index 1.
 - **Triples** insert `a-b.` after the opening bracket of `[tail]`, choosing each of `a` and `b` from the alphabet.
   Deleting the hyphen can create CRLF or a surrogate pair inside the insertion.
@@ -76,5 +80,6 @@ Use every ordered pair of these positions, including reversed and invalid ranges
 The driver changes the splice guard to omit D800.
 Starting with DFFF followed by `x`, insert D800 at column 0 to make column 1 split a pair.
 The next insertion at that column must fail at index 1.
-The edit model catches the changed guard without a solver.
+Both surrogate insertion groups catch the changed guard without a solver.
+The other four groups must still pass.
 Larger documents, other values and longer batches lie outside this bounded comparison.

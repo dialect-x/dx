@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce native host time on a warm full checkout run.
-Measure module preparation separately from test execution and optimize the larger cost.
-Keep a fresh store and instance for each test and property seed and verify serial and parallel outputs against the general runner.
+Exercise the packaged Linux amd64 development loop in an external project with Node blocked.
+Cover scripts, checks, core Wasm builds, tests, formatting, help, search and structural edits.
+Verify resident commands alongside one-shot commands and close the first remaining dependency on Node.
 
 ## Bootstrap details
 
@@ -46,6 +46,7 @@ A failed cache reader discards the partial plan before the compiler rechecks the
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
 A shared worker pool runs independent tests across suites within the job limit.
 Each property keeps its seeds in order through the first failure.
+The exhaustive [editor checks](verify/editor-boundary.md) divide cursor inputs by leading unit and edit batches by first insertion value so independent tests can run in parallel.
 
 Run `tools/test-host.sh` to install the optional native test helpers.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.
