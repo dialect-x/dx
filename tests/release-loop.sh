@@ -323,7 +323,7 @@ MD
       record=$DX_CACHE_DIR/dx-clock-v1/${key%% *}
       plain=$DX_CACHE_DIR/dx-run-v1/${key%% *}
       denied_clock() {
-        if dx run measured.dx >| clock-out 2>| clock-error; then exit 1; else [[ $? == 1 ]]; fi
+        if dx run "$@" measured.dx >| clock-out 2>| clock-error; then exit 1; else [[ $? == 1 ]]; fi
         [[ ! -s clock-out && $(<clock-error) == 'Monotonic clock access requires --allow-clock' ]]
       }
       denied_clock
@@ -339,6 +339,26 @@ MD
       expect ran dx run --allow-clock measured.dx
       cp -p idle tick.dx
       expect ran dx run measured.dx
+      # Use a plain mapped record before a backdated import first requires a clock.
+      expect ran dx run --source-map measured.dx
+      printf '%s\n' '(import std/clock)' '(fn read [] unit/T (do (clock/now) (trap)))' >| tick.dx
+      touch -r idle tick.dx
+      denied_clock --source-map
+      record=$DX_CACHE_DIR/dx-clock-trace-v1/${key%% *}
+      plain=$DX_CACHE_DIR/dx-trace-v1/${key%% *}
+      [[ -s $record.frames && -s $record.inputs ]]
+      cp "$record.frames" "$plain.frames"
+      cp "$record.inputs" "$plain.inputs"
+      denied_clock --source-map
+      if CC=false WASMTIME_C_API="$PWD/missing" dx run --source-map --allow-clock measured.dx 2> tick-error; then
+        exit 1
+      else [[ $? == 1 ]]
+      fi
+      grep -aFq '  0: tick.dx:2:36' tick-error
+      grep -aFq '  1: measured.dx:2:24' tick-error
+      denied_clock --source-map
+      cp -p idle tick.dx
+      expect ran dx run --source-map measured.dx
       printf '%s\n' "$imports" '(fn main [] unit/T (do (clock/now) ()))' > live.dx
       export DX_CACHE_DIR="$PWD/live-cache"
       dx build live.dx -o live.wasm
@@ -374,6 +394,7 @@ DX
         printf '%s' "$input" | cmp clock-err -
       }
       CC=false WASMTIME_C_API="$PWD/missing" clock_io 'input 🙂' $'--sources|foo bar\nhidden\nclosed' clock-script.dx --sources 'foo bar'
+      CC=false WASMTIME_C_API="$PWD/missing" clock_io 'mapped 🙂' $'--stream|literal\nhidden\nclosed' --source-map clock-script.dx --stream literal
       clock_io next $'--format|--literal\nvisible\nopen' --env DX_SAMPLE --read-dir . clock-script.dx --format --literal
       CC=false WASMTIME_C_API="$PWD/missing" clock_io last $'--check|λ\nhidden\nclosed' clock-script.dx --check λ
     )

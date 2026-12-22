@@ -71,7 +71,9 @@ Mapped builds and runs of loose WASI commands share a cache of verified commands
 You can change the output directory or file name without recompiling.
 On Linux amd64 with wasm-tools, the default compiler can run mapped WASI commands from loose files and local or workspace libraries without Node.
 The embedded runner also supports this path for a directory grant.
-Custom host calls such as clock access still require the general runner and their usual grants.
+Use `./dx run --source-map --allow-clock script.dx` to trace a script that reads the monotonic clock.
+The launcher checks the grant even when reusing a mapped build.
+Other custom host calls still require the general runner and their usual grants.
 
 The embedded runner supplies offsets through a private descriptor.
 The Wasmtime CLI path forwards stderr through a pipe and recognizes a trap diagnostic for the current module in the last 128 KiB.

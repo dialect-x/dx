@@ -1110,11 +1110,8 @@ function checkMappedLibrary(workspace) {
       assert.deepEqual(pair.map(file => readFileSync(file)), reference)
     }
     writeFileSync(source, '(import std/clock) (fn fail [] unit/T (do (clock/now) ()))')
-    const clock = spawnSync(dx, ['run', ...flags, '--source-map', entry], {
-      cwd: app, encoding: 'utf8', env: {...general, DX_COMPILER: ''},
-    })
-    assert.equal(clock.status, 1, clock.stderr)
-    assert.match(clock.stderr, /requires --allow-clock/)
+    const clock = invoke(['run', ...flags, '--source-map', entry], {selected: '', status: 1})
+    assert.equal(clock, 'Monotonic clock access requires --allow-clock\n')
   } finally {
     rmSync(root, {recursive: true})
   }
@@ -1159,15 +1156,12 @@ function checkDirectBuilds() {
         // A backdated dependency can make a clock import reachable in a cached command.
         writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
         utimesSync(helper, 1, 1)
-        // Custom imports remain buildable with Node blocked and cannot seed a direct run.
+        // A mapped build can seed only the grant-checked clock cache.
         assert.equal(invoke(args, {selected: ''}), '')
         const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(output)))
         assert.ok(imports.some(item => item.module.startsWith('wasi:clocks/')))
-        const clock = spawnSync(dx, mappedRun, {
-          cwd: app, encoding: 'utf8', env: {...env, PATH: process.env.PATH, DX_COMPILER: ''},
-        })
-        assert.equal(clock.status, 1, clock.stderr)
-        assert.match(clock.stderr, /requires --allow-clock/)
+        assert.ok(readdirSync(join(cache, 'dx-clock-trace-v1')).some(name => name.endsWith('.inputs')))
+        assert.equal(invoke(mappedRun, {selected: '', status: 1}), 'Monotonic clock access requires --allow-clock\n')
       } finally {
         delete env.DX_CACHE_DIR
         writeFileSync(helper, original)

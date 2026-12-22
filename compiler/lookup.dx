@@ -252,13 +252,18 @@
     (sums (text/builder))
     (paths (text/builder))
     (seen ((set/create text/T)))
-    (header (match query ((BuildInputs) :when clock "dx-clock-v1 ") ((Mapped) "dx-trace-v1 ") ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
+    (header (match query
+      ((BuildInputs) :when clock "dx-clock-v1 ")
+      ((Mapped) (if clock "dx-clock-trace-v1 " "dx-trace-v1 "))
+      ((ModuleInputs) "dx-module-v1 ")
+      ((Tests) "dx-test-v1 ")
+      (_ "dx-run-v1 ")))
     (first (match module
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
     (_ (match query
       ((BuildInputs) :when clock (text/append sums "dx-clock-v1\n"))
-      ((Mapped) (text/append sums "dx-trace-v1\n"))
+      ((Mapped) (text/append sums (if clock "dx-clock-trace-v1\n" "dx-trace-v1\n")))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
       (_ ())))
     (_ (text/append sums (text/format first "  -\n" (array/get compiler 0) "\n")))
@@ -540,9 +545,10 @@
           (bytes (try/result (build/command input index (variant _ Some mapping) :hosts hosts)))
           (data (try/result (mapped-data bytes mapping)))]
           (variant _ Ok (match proof
-            ; A build can publish custom imports without authorizing a direct run.
             ((Some stamp) :when (standard-hosts hosts)
               (variant _ WithProof data (try/result (input-proof query stamp original files :module data))))
+            ((Some stamp) :when (clock-hosts hosts)
+              (variant _ WithProof data (try/result (input-proof query stamp original files :module data :clock true))))
             (_ (variant _ Bytes data))))))
       ((ComponentInputs)
         (let/* [
@@ -1505,8 +1511,15 @@
                 :proof (new InputProof path root repo compiler))))
           ((:array "--trace" _ _) (batch input owner query (array/literal text/T) :command-hosts hosts))
           (_ (batch input owner query (array/literal text/T)))))
-        ; Only the general runner may select a host for a retained custom import.
-        (_ (if (and (text/= (array/get names 0) "--trace") (! (standard-hosts hosts))) (cli/exit 2) ()))]
+        ; A direct clock run must identify the host even when no cache proof is available.
+        (_ (if (and (text/= (array/get names 0) "--trace") (! (standard-hosts hosts)))
+          (if (clock-hosts hosts)
+            (match reply
+              ((Ok (WithProof _ record)) :when (text/starts-with record "dx-clock-trace-v1 ") ())
+              ((Ok _) (cli/eprintln "dx-clock-trace-v1"))
+              (_ ()))
+            (cli/exit 2))
+          ()))]
         (if binary (binary-reply entry locate reply)
           (match (show-diagnostic entry locate reply)
             ((Ok (Bytes data)) (cli/write-bytes data))

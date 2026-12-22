@@ -260,7 +260,7 @@ verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
-    if [[ $mode == trace || $mode == clock ]]; then printf 'dx-%s-v1\n' "$mode"; fi
+    if [[ $mode == trace || $mode == clock-trace || $mode == clock ]]; then printf 'dx-%s-v1\n' "$mode"; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -309,7 +309,7 @@ cached_inputs() {
   [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
   if [[ $mode != check ]]; then
     local artifact=$base.wasm
-    if [[ $mode == trace ]]; then artifact=$base.frames; fi
+    if [[ $mode == trace || $mode == clock-trace ]]; then artifact=$base.frames; fi
     [[ -f $artifact && ! -L $artifact ]] || return 1
   fi
   # Read the path list once and check each basename with the same ASCII grammar as saveProof.
@@ -358,7 +358,7 @@ cached_inputs() {
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
     cp -- "$artifact" "$run_module" || return 1
-    if [[ $mode != trace ]]; then core_binary < "$run_module" || return 1; fi
+    if [[ $mode != trace && $mode != clock-trace ]]; then core_binary < "$run_module" || return 1; fi
     if [[ ${2-} == --capture ]]; then
       local actual
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
@@ -2639,15 +2639,18 @@ fi
 # A mapped command is reusable only with its original source names and marker stream.
 cached_trace() {
   local mode=trace run_module=$work/mapping
-  cached_inputs --key "$1" --check-times
+  if cached_inputs --key "$1" --check-times; then return 0; fi
+  mode=clock-trace
+  cached_inputs --key "$1" --check-times || return 1
+  trace_mode=clock-trace
 }
 # Publish the frames before their proof, on the filesystem that owns the cache.
 save_trace() (
   local base=$1 cache=${1%/*} digest message stage
   umask 077
   message=$(< "$work/error")
-  [[ $message == 'dx-trace-v1 '*$'\n'* ]] || exit 1
-  digest=$(sha256sum <"$work/mapping") && [[ ${message%%$'\n'*} == "dx-trace-v1 ${digest%% *}" ]] || exit 1
+  [[ $message == "dx-$trace_mode-v1 "*$'\n'* ]] || exit 1
+  digest=$(sha256sum <"$work/mapping") && [[ ${message%%$'\n'*} == "dx-$trace_mode-v1 ${digest%% *}" ]] || exit 1
   [[ -d $cache ]] || mkdir -p -- "$cache" || exit 1
   cp -- "$work/mapping" "$work/trace.frames" &&
     printf '%s\n' "${message#*$'\n'}" >"$work/trace.inputs" || exit 1
@@ -2671,6 +2674,7 @@ mapped_compile() {
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
+  trace_mode=trace
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key dir=$root
   local -a proof=() source=(--entry "$name")
   # Only diagnose an outside entry after checking its physical directory.
@@ -2718,6 +2722,11 @@ mapped_compile() {
     "${source[@]}" mapped-build -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
+  local header
+  if IFS= read -r header < "$work/error" && [[ $header == dx-clock-trace-v1 || $header == "dx-clock-trace-v1 "* ]]; then
+    trace_mode=clock-trace
+    if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-clock-trace-v1/${trace_base##*/}; fi
+  fi
 }
 # Compile the entry and keep both artifacts in the pinned output directory until validation.
 mapped_build() {
@@ -2760,7 +2769,7 @@ mapped_run() {
   } <"$work/mapping" && [[ $(stat -c %s "$work/command.wasm") == "$size" ]] &&
     validate_core "$work/command.wasm" || return 1
   if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
-  if [[ -z $grant_dir ]]; then
+  if [[ -z $grant_dir && $trace_mode == trace ]]; then
     prepare_stream_tool trace || return 1
     trace_reader=$run_module
   fi
@@ -2843,7 +2852,9 @@ if (( stream )); then
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
-  imports='false false false'
+  if [[ $trace_mode == clock-trace ]]; then imports='true false false'
+  else imports='false false false'
+  fi
 elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
   imports='false false false'
 elif [[ $mode == run && -z $target_name && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
@@ -2912,6 +2923,17 @@ report_trace() {
   fi
   exit "$1"
 }
+# Keep the guest streams separate from the private module and optional trap offsets.
+run_embedded() {
+  local executable=$1 status=0
+  shift
+  if (( ${#map_flags[@]} )); then
+    "$executable" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
+    report_trace "$status"
+  fi
+  "$executable" "$@" 3< "$work/command.wasm" 4>/dev/null
+  exit $?
+}
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
   # Wasmtime 48 rejects stack switching on Apple Silicon even for ordinary commands.
   features=gc=y,function-references=y,tail-call=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y
@@ -2949,11 +2971,10 @@ else
     fi
     # The installed clock host has no directory, environment, process or network grants.
     if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&
-          -z $grant_dir && ${#grants[@]} == 0 && ${#programs[@]} == 0 && ${#map_flags[@]} == 0 &&
+          -z $grant_dir && ${#grants[@]} == 0 && ${#programs[@]} == 0 &&
           $tcp_port == 0 && $listen_port == 0 && -x $repo/lib/clock-host &&
           -f $repo/lib/clock-host && ! -L $repo/lib/clock-host ]]; then
-      "$repo/lib/clock-host" "$@" 3< "$work/command.wasm"
-      exit $?
+      run_embedded "$repo/lib/clock-host" "$@"
     fi
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
     # A temporary runner can use the SDK in place.
@@ -2981,13 +3002,7 @@ else
       # Use the linked engine's timestamp across temporary script hosts.
       # The runner and its grants are rebuilt for every invocation.
       touch -r "$runtime" "$work/command.bin" 2>/dev/null || true
-      if (( ${#map_flags[@]} )); then
-        status=0
-        "$work/command.bin" "$@" 3< "$work/command.wasm" 4> "$work/frames" || status=$?
-        report_trace "$status"
-      else
-        "$work/command.bin" "$@" 3< "$work/command.wasm"
-      fi
+      run_embedded "$work/command.bin" "$@"
     else
       install -m 755 -- "$work/command.bin" "$output"
     fi

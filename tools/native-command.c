@@ -7,7 +7,9 @@
 #ifndef DX_SCRIPT
 #include "program.h"
 #endif
-#ifndef DX_CLOCK_HOST
+#ifdef DX_CLOCK_HOST
+#define DX_TRACE
+#else
 #include "directory.h"
 #endif
 

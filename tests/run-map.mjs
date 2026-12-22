@@ -117,6 +117,22 @@ try {
   assert.equal(raw.status, 13, raw.stderr.toString())
   assert.deepEqual(raw.stdout, Buffer.alloc(0))
   assert.deepEqual(raw.stderr, Buffer.from([255, 0]))
+  if (process.argv.includes('--native')) {
+    const source = '(import std/clock) (import std/cli) (import math)\n' +
+      '(fn main [] unit/T (do (clock/now) (match (cli/read-stdin-text) ((Ok data) (cli/eprint data)) (_ (trap))) (cli/println (math/divide 0))))'
+    writeFileSync(join(cwd, entry), source)
+    const flags = ['--allow-clock', '--source-map']
+    const trap = run(flags, 'trap', 'guest\0')
+    assert.equal(trap.status, 1, trap.stderr)
+    assert.ok(trap.stderr.startsWith('guest\0'), trap.stderr)
+    assert.match(trap.stderr, /dX source locations\n  0: math\.dx:5:5\n  1: entry%F0%9F%99%82%20%23\.dx:2:\d+\n$/)
+    const granted = run([...flags, '--read-dir', cwd], 'trap', 'guest\0')
+    assert.equal(granted.status, trap.status)
+    assert.equal(granted.stderr, trap.stderr)
+    const denied = run(mapped, 'trap')
+    assert.equal(denied.status, 1)
+    assert.equal(denied.stderr, 'Monotonic clock access requires --allow-clock\n')
+  }
   assert.deepEqual(readdirSync(cwd).sort(), [entry, 'math.dx'])
 } finally {
   rmSync(cwd, {recursive: true, force: true})

@@ -51,7 +51,9 @@ With `--trace ROOT REPO SNAPSHOT` or `--stream ROOT REPO SNAPSHOT` the compiler 
 Use `--entry FILE --library mapped-build -- --stream ROOT REPO` for local and workspace libraries and substitute `--trace` for runs.
 For a workspace, pass the entry relative to the physical workspace root and use the same root for the mapper.
 Omit the compiler snapshot because library resolution must check the manifest and optional lockfile each time.
-For retained custom host imports, `--stream` emits the frames without a proof and `--trace` defers to the general runner.
+For commands that also read the monotonic clock, the compiler uses `dx-clock-trace-v1` in the header and digest.
+A clock trace without a reusable proof still reports the tag on stderr for the grant check.
+For other retained custom host imports, `--stream` emits the frames without a proof and `--trace` defers to the general runner.
 The launcher verifies the digest of the entire response before saving the frames and proof as `.frames` and `.inputs`.
 It uses rename-only moves from the private work directory when available.
 Across mounts or with older versions of `mv`, it stages both files beside the cache entry before renaming them in order.
