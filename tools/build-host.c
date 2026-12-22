@@ -462,8 +462,10 @@ static bool environment_name(const char *name) {
     !name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")];
 }
 
-// Read the private grant list once and close the descriptor before starting the guest.
-static int process_script(bool clock_enabled) {
+enum script_host { READ_HOST, WRITE_HOST, CLOCK_HOST, PROCESS_HOST, CLOCK_PROCESS_HOST };
+
+// Read both private grant lists and close the descriptor before starting the guest.
+static int script(enum script_host host) {
   struct stat info;
   if (fstat(5, &info) || !S_ISREG(info.st_mode) || info.st_size < 1) return 2;
   size_t size = info.st_size;
@@ -471,18 +473,26 @@ static int process_script(bool clock_enabled) {
   if (!paths) return 2;
   bool valid = read_source(5, paths, size) && paths[size - 1] == 0;
   close(5);
+  const bool directory = host == READ_HOST || host == WRITE_HOST;
+  const bool process = host == PROCESS_HOST || host == CLOCK_PROCESS_HOST;
+  const bool clock = host == CLOCK_HOST || host == CLOCK_PROCESS_HOST;
   size_t at = 0;
-  while (valid && at < size && paths[at]) {
+  if (valid && directory) {
+    valid = paths[0] != 0;
+    at = strlen(paths) + 1;
+  }
+  while (valid && process && at < size && paths[at]) {
     valid = paths[at] == '/';
     at += strlen(paths + at) + 1;
   }
-  // The empty path ends the executable list and an optional second list contains names.
+  // The first list contains one directory, executable paths or no paths for a clock.
   int status = 2;
-  if (valid && at < size) {
+  if (valid && at < size && !paths[at]) {
     if (at < size - 1) at++;
     const char *names = paths + at;
     while (at < size && environment_name(paths + at)) at += strlen(paths + at) + 1;
-    if (at == size - 1) status = installed_script(NULL, false, paths, clock_enabled, names);
+    if (at == size - 1) status = installed_script(directory ? paths : NULL,
+      host == WRITE_HOST, process ? paths : NULL, clock, names);
   }
   free(paths);
   return status;
@@ -491,15 +501,11 @@ static int process_script(bool clock_enabled) {
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
   const char *name = argc ? basename(argv[0]) : "";
-  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL, true, "");
-  if (!strcmp(name, "process-host")) return process_script(false);
-  if (!strcmp(name, "clock-process-host")) return process_script(true);
-  const bool writable = !strcmp(name, "write-host");
-  if (writable || !strcmp(name, "read-host")) {
-    const char *directory = getenv("DX_SCRIPT_DIRECTORY");
-    if (!directory || !*directory) return 2;
-    return installed_script(directory, writable, NULL, false, "");
-  }
+  if (!strcmp(name, "clock-host")) return script(CLOCK_HOST);
+  if (!strcmp(name, "process-host")) return script(PROCESS_HOST);
+  if (!strcmp(name, "clock-process-host")) return script(CLOCK_PROCESS_HOST);
+  if (!strcmp(name, "read-host")) return script(READ_HOST);
+  if (!strcmp(name, "write-host")) return script(WRITE_HOST);
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)
       if (!strcmp(argv[i], "stage-frames")) return format_files(argv + 2, argv + i + 1, argc - i - 1);

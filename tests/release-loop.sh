@@ -507,6 +507,48 @@ DX
   expect $'missing\nmissing\n\nmissing\nDX_EMPTY=' dx run --source-map "${flags[@]}" --allow-clock --env DX_EMPTY timed.dx
 )
 
+# Directory paths stay separate even when the caller grants the former internal variable name.
+check_directory_environment() (
+  mkdir "$work/directory environment"
+  cd "$work/directory environment"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  export DX_SCRIPT_DIRECTORY='caller value' DX_VALUE='first λ'
+  local path=$'read\nonly'
+  mkdir "$path" second
+  printf original > "$path/data"
+  printf second > second/data
+  cat > read.dx <<'DX'
+(import std/cli)
+(import std/clock)
+
+; Reports the current environment and attempts to change a granted file.
+(fn main [] unit/T
+  (do
+    (cli/println (match (cli/env "DX_SCRIPT_DIRECTORY") ((Some text) text) (_ "hidden")))
+    (cli/println (match (cli/env "DX_VALUE") ((Some text) text) (_ "absent")))
+    (cli/println (match (cli/read-file-text "data") ((Ok text) text) (_ "missing")))
+    (cli/println (match (cli/write-file "data" (byte-array/literal 88)) ((Ok _) "changed") (_ "denied")))))
+DX
+  expect $'caller value\nfirst λ\noriginal\ndenied' dx run --read-dir "$path" --env DX_SCRIPT_DIRECTORY --env DX_VALUE read.dx
+  local key
+  key=$(printf '%s' "$PWD/read.dx" | sha256sum)
+  local records=("$DX_CACHE_DIR"/dx-run-v1/${key%% *}*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  export DX_VALUE=
+  expect $'hidden\n\nsecond\nchanged' dx run --write-dir second --env DX_VALUE read.dx
+  unset DX_VALUE
+  expect $'hidden\nabsent\nX\ndenied' dx run --read-dir second --env DX_VALUE read.dx
+  [[ $(<"$path/data") == original && $(<second/data) == X && original.wasm -ef ${records[0]} ]]
+  expect $'caller value\nabsent\noriginal\ndenied' dx run --source-map --read-dir "$path" --env DX_SCRIPT_DIRECTORY read.dx
+  sed '/^  (do$/a\    (clock/now)' read.dx > timed.dx
+  export DX_VALUE=timed
+  expect $'hidden\ntimed\nmissing\ndenied' dx run --allow-clock --env DX_VALUE timed.dx
+  expect $'hidden\nabsent\nmissing\ndenied' dx run --allow-clock timed.dx
+  if dx run --env DX_VALUE timed.dx > out 2> error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
@@ -516,6 +558,7 @@ check_release_loop() {
   check_mapped_process
   check_library_process
   check_process_environment
+  check_directory_environment
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

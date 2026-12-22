@@ -71,7 +71,7 @@ For commands using `std/clock`, use `dx run --allow-clock script.dx` or `dx run 
 For commands that read files, use `dx run --read-dir DIR script.dx`.
 Use `dx run --write-dir DIR script.dx` when the command also needs to create or modify files.
 The installed runners for a single clock or directory grant need no C compiler or SDK at run time.
-All accept `--source-map` for annotated traps.
+Either runner accepts `--env NAME` for each variable the script needs and `--source-map` for annotated traps.
 For scripts that only need child processes, use `dx run --allow-run /absolute/program script.dx` without Node or the SDK.
 The same grants work with local and workspace library commands.
 Repeat `--allow-run` before the script name for each additional executable.

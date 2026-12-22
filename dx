@@ -3228,35 +3228,28 @@ else
       echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
       exit 2
     fi
-    # Only the executable name selects write access and the path stays outside guest arguments.
-    if [[ $mode == run && -n $grant_dir && ${#host_flags[@]} == 0 && ${#grants[@]} == 0 &&
-          ${#programs[@]} == 0 && $tcp_port == 0 && $listen_port == 0 ]]; then
-      directory_host=$repo/lib/read-host
-      if (( dir_writable )); then directory_host=$repo/lib/write-host; fi
-      if [[ -x $directory_host && -f $directory_host && ! -L $directory_host ]]; then
-        DX_SCRIPT_DIRECTORY=$grant_dir run_embedded "$directory_host" "$@"
+    # The entry point selects the available imports and directory permissions.
+    if [[ $mode == run && $tcp == false && $tcp_port == 0 && $listen_port == 0 ]]; then
+      script_host=
+      if [[ -n $grant_dir && ${#host_flags[@]} == 0 && ${#programs[@]} == 0 ]]; then
+        script_host=$repo/lib/read-host
+        if (( dir_writable )); then script_host=$repo/lib/write-host; fi
+      elif [[ -z $grant_dir && $process == true ]]; then
+        script_host=$repo/lib/process-host
+        if (( needs_clock && allow_clock )); then script_host=$repo/lib/clock-process-host; fi
+      elif [[ -z $grant_dir && $needs_clock == 1 && $allow_clock == 1 && ${#programs[@]} == 0 ]]; then
+        script_host=$repo/lib/clock-host
       fi
-    fi
-    # The command proof identifies imports while each invocation supplies its own exact grants.
-    if [[ $mode == run && $process == true && $tcp == false &&
-          -z $grant_dir && $tcp_port == 0 && $listen_port == 0 ]]; then
-      process_host=$repo/lib/process-host
-      if (( needs_clock && allow_clock )); then process_host=$repo/lib/clock-process-host; fi
-      if [[ -x $process_host && -f $process_host && ! -L $process_host ]]; then
-        # Only names cross the private descriptor so values stay out of files and caches.
+      if [[ -x $script_host && -f $script_host && ! -L $script_host ]]; then
+        # Keep paths separate from arguments and environment values out of files and caches.
         {
-          write_grants "${programs[@]}"
+          if [[ -n $grant_dir ]]; then write_grants "$grant_dir"
+          else write_grants "${programs[@]}"
+          fi
           if (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi
-        } > "$work/run-paths"
-        run_embedded "$process_host" "$@" 5< "$work/run-paths"
+        } > "$work/script-grants"
+        run_embedded "$script_host" "$@" 5< "$work/script-grants"
       fi
-    fi
-    # The installed clock host has no directory, environment, process or network grants.
-    if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&
-          -z $grant_dir && ${#grants[@]} == 0 && ${#programs[@]} == 0 &&
-          $tcp_port == 0 && $listen_port == 0 && -x $repo/lib/clock-host &&
-          -f $repo/lib/clock-host && ! -L $repo/lib/clock-host ]]; then
-      run_embedded "$repo/lib/clock-host" "$@"
     fi
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
     # A temporary runner can use the SDK in place.

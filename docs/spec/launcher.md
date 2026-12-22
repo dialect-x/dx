@@ -229,14 +229,15 @@ On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock
 The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.
 Each reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
 The clock runner links the monotonic clock without granting directory access.
-Both directory runners receive the current path in the private host variable `DX_SCRIPT_DIRECTORY` and preopen it as `.`.
+Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation and neither directory runner links the clock import.
 Both `process-host` and `clock-process-host` link `dx_process_v1.run`.
 The latter also links the monotonic clock after the launcher checks `--allow-clock`.
-On each invocation the process runners read exact absolute paths from descriptor 5 and close the descriptor before starting the guest.
-Both installed and native runners use NUL-terminated paths followed by an empty terminator.
-An empty executable list denies every request.
-An optional second list on descriptor 5 contains only the names requested with `--env`.
+Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
+The first list contains one directory path for directory runners, no paths for the clock runner or exact absolute executable paths for process runners.
+An empty executable list denies every child request.
+An optional second list contains only the names requested with `--env`.
+Each entry ends in NUL and an empty entry terminates each list.
 The host reads the current values once and supplies the same environment to the guest and every child.
 It skips absent names and preserves empty values.
 The installed script runners expose no network grants.

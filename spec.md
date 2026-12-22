@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run scripts with environment grants and either a directory grant or the monotonic clock on installed Linux amd64 hosts without building a temporary runner.
-Keep directory paths separate from guest arguments and the granted environment.
-Verify read-only and writable access, explicit environment names and clock checks on cache hits.
+Combine directory access with the monotonic clock and child processes on the installed Linux amd64 runner without a temporary C build.
+Verify read-only and writable preopens, executable checks, clock denial and environment changes on cached and mapped commands.
+Preserve the script’s working directory when launching children.
 
 ## Bootstrap details
 
@@ -217,6 +217,8 @@ Source-mapped process scripts support both combinations in loose files and libra
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.
 Local and workspace library builds record the retained clock and process imports so later runs can use the installed hosts with fresh grants.
 Installed process runners pass the current values of explicit `--env` grants to the guest and its children without saving the values in cache records.
+Directory and clock runners also accept environment grants.
+Directory paths travel separately from the script’s arguments and environment.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
