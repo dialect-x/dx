@@ -22,6 +22,7 @@ Run these commands from the repository root with Bash, Node.js and Wasmtime avai
 For a fresh checkout, `node tools/seed.mjs` installs the pinned command directly at `lib/dx.wasm`.
 Run `node tools/seed.mjs --prepare` after installing the seed to build the dX test discovery module in the checkout cache.
 Directory tests reuse it while its source inputs match.
+Cached directory listings hash the saved source bytes and decode text only when a test or example needs it.
 Repeat preparation after editing the discovery module or its dependencies.
 It refuses to replace an existing file.
 For an offline build from a trusted local command or in-memory compiler, use the following commands instead.

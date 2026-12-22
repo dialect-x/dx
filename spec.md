@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the startup cost of the prepared dX test walker for warm directory runs.
-Compare path validation and host calls separately and keep explicit-file tests on their current path.
+Measure how much directory discovery spends transferring names into Wasm.
+Keep Unicode ordering, original path spelling and the current source checks while reducing that cost.
 
 ## Bootstrap details
 
-The [checkout setup](docs/guide/compiler.md#bootstrap-the-standalone-compiler) can prepare dX suite discovery with `node tools/seed.mjs --prepare`.
-Directory tests verify the cached module's inputs and use the host walker on a miss.
+Directory test runs validate and hash the source bytes they already read.
+Warm listings decode text only for documentation examples or tests they execute, and the cache still checks every suite input.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

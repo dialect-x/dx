@@ -3,9 +3,10 @@ import {once} from 'node:events'
 import {localCommand} from './local-compiler.mjs'
 import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {isTestFile, readFile} from './check-source.mjs'
+import {decodeSource, isTestFile, readFile, readSourceBytes} from './check-source.mjs'
 import {catalogReader} from './documentation.mjs'
 import {bundledDiscovery, preparedDiscovery} from './test-discovery.mjs'
+import {isUtf8} from 'node:buffer'
 import {availableParallelism} from 'node:os'
 import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {testRunner} from './test-runtime.mjs'
@@ -118,7 +119,7 @@ async function test(list, reply) {
   } : console
   const standalone = {...options, isolateWasi: !!reply}
   const files = new Map()
-  let walker
+  let walker, includesDirectory = false
   function discover(path) {
     const info = statSync(path)
     if (session && !info.isFile()) throw new Error(path + ': expected one regular file')
@@ -128,6 +129,7 @@ async function test(list, reply) {
       if (!standalone.lowMemory) standalone.largeTests ||= largeTest(entry, info)
       return
     }
+    includesDirectory = true
     if (walker === undefined) walker = bundledDiscovery() ?? preparedDiscovery(standalone.seedDigest) ?? null
     if (walker) {
       walker(path, discover)
@@ -185,11 +187,17 @@ async function test(list, reply) {
             yield {file, block: {index, source: '\n'.repeat(line) + source.slice(start, end)}}
           }
         } else {
-          const source = file.endsWith('.dx') ? readFile(file) : undefined
-          // A runnable example needs a marker line followed by a fence.
-          // Leave comment and fence recognition to the dX reader.
+          let source, bytes
+          if (file.endsWith('.dx')) {
+            if (includesDirectory) {
+              bytes = readSourceBytes(file)
+              // Validate raw input even when a listing does not need its source text.
+              if (!isUtf8(bytes) || bytes.includes('@example')) source = decodeSource(file, bytes)
+            } else source = readFile(file)
+          }
+          // Only the documentation reader can decide whether the marker is in a comment.
           const example = source && /@example[\r\n]/.test(source) && documentation(file).exampleSource(source)
-          yield example ? {file, block: {index: 0, source: example}} : {file, source}
+          yield example ? {file, block: {index: 0, source: example}} : {file, source, bytes}
         }
       } catch (error) {
         yield {file, error: error.message}

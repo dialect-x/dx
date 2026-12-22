@@ -576,6 +576,22 @@ function checkSuites() {
   assert.match(failures.stdout, /ok nested\/b\.test\.dx · after/)
   assert.match(failures.stdout, /3 passed, 2 failed/)
   assert.match(run(1, '--filter', 'absent').stderr, /No tests match/)
+  const warmFailure = run(1, '--filter', 'broken')
+  assert.match(warmFailure.stderr, /nested\/b\.test\.dx:2:3: FAIL broken 🙂 \(returned false\)\n  \(= 1 2\)\n/)
+  const nested = join(cwd, 'nested/b.test.dx')
+  const original = readFileSync(nested)
+  const malformed = Buffer.from(original)
+  const emoji = malformed.indexOf('🙂')
+  assert.ok(emoji >= 0)
+  malformed[emoji] = 0xff
+  writeFileSync(nested, malformed)
+  utimesSync(nested, 1, 1)
+  try {
+    assert.equal(run(1, '--list', '--filter', 'absent', 'nested').stderr, 'nested/b.test.dx: invalid UTF-8\n')
+  } finally {
+    writeFileSync(nested, original)
+  }
+  assert.equal(run(1, '--filter', 'broken').stderr, warmFailure.stderr)
   assert.match(run(1, 'helper.dx').stderr, /FAIL dependency/)
   // A warm run must re-execute the tests and track dependency bytes.
   utimesSync(record, 100, 100)

@@ -9,7 +9,7 @@ import {
   sourceDiagnostic, sourceLayout, standard, testHeap, withSourceLayout, workerHeap,
 } from './standalone.mjs'
 import {execFile, spawn} from 'node:child_process'
-import {readFile} from './check-source.mjs'
+import {decodeSource, readFile} from './check-source.mjs'
 import {missingTestImport} from './test-runtime.mjs'
 
 const cacheDir = join(root, 'dx-tests-v4')
@@ -47,7 +47,8 @@ async function cached(artifact, entry, standalone, list, source, layout, matches
     const skip = list || !suite.tests.some(matchesFilter)
     // A saved suite can reuse decoded code after rechecking all inputs, never its instances.
     const module = skip ? null : (artifact.module ??= await decode(bytes))
-    return {tests: suite.tests, source, module, moduleBytes: bytes.length}
+    const text = Buffer.isBuffer(source) ? (skip ? undefined : decodeSource(entry, source)) : source
+    return {tests: suite.tests, source: text, module, moduleBytes: bytes.length}
   } catch {
     // Missing inputs need a fresh diagnostic.
     // An unreadable record is a miss.
@@ -255,7 +256,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
   const size = jobs === 1 && (!list || standalone.lowMemory) ? 1 : 32
   for (const inputs of batches(entries, size)) {
     // Results and read errors belong to this pass even when callers reuse entries.
-    const batch = inputs.map(({file, block, source, error}) => ({file, block, source, error}))
+    const batch = inputs.map(({file, block, source, bytes, error}) => ({file, block, source, bytes, error}))
     // Share each canonical import path and digest only during synchronous validation of this batch.
     // Entries can be different documentation blocks in the same file.
     const imports = new Map()
@@ -276,7 +277,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
         const entry = entryPath(layout)
         const path = testCachePath(entry, block?.index) + (narrow ? '.selected' : '')
         const heap = testHeap(entry, block, standalone)
-        const source = block?.source ?? item.source ?? readFile(file)
+        const source = block?.source ?? item.bytes ?? item.source ?? readFile(file)
         const record = readArtifact(path, standalone.lastSuite)
         // An earlier compile can warm the engine even if a source edit invalidates its result.
         if (record?.metadata?.compiler === compiler && record.metadata.heap === heap) ready.add(heap)
@@ -284,9 +285,10 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
           item.result = await cached(record, entry, standalone, list, source, layout, matchesFilter, imports, decode)
         }
         if (!item.result) {
+          const text = item.source ?? (Buffer.isBuffer(source) ? decodeSource(file, source) : source)
           const {promise, resolve: finish} = Promise.withResolvers()
           item.result = promise
-          return {entry, path, list, layout, block, source, finish, heap, selection}
+          return {entry, path, list, layout, block, source: text, finish, heap, selection}
         }
       } catch (error) { item.error = error.message }
     }))
