@@ -59,7 +59,7 @@ The self-hosted `dx references` command finds same-spelling symbols in the entry
 The [position tests](../../compiler/position.test.dx) cover captures and the initializer of a shadowing local.
 The editor and in-memory APIs accept a position or a selector that identifies one symbol.
 
-The [type and definition commands](../../tools/type.mjs) accept `--select QUERY` to resolve atom matches in source order.
+The [type and definition commands](../../dx) accept `--select QUERY` to resolve atom matches in source order.
 The compiler indexes the entry’s original written forms on demand and checks all hits against the same graph.
 The [editor tests](../../tests/editor.mjs) exercise moved matches, dependency edits and whitespace in quoted selectors.
 

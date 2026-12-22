@@ -73,9 +73,12 @@
     (end (match (text/index-of message ": ") ((Some at) at) (_ (return (variant _ Some message)))))
     (parts (text/split (text/slice-code-units message 0 end) ":"))]
     (match parts
-      ((:array name row col) :when (and (coordinate row 0) (coordinate col 0) (inspection-source entry name))
-        (let suffix (text/slice-code-units message (text/code-unit-length name) size)
-          (variant _ Some (text/format (path/normalize (locate name)) suffix))))
+      ((:array name row col) :when (and (coordinate row 0) (coordinate col 0))
+        ; A selector has its own input buffer unless the entry itself has this spelling.
+        (if (inspection-source entry name)
+          (let suffix (text/slice-code-units message (text/code-unit-length name) size)
+            (variant _ Some (text/format (path/normalize (locate name)) suffix)))
+          (if (text/= name "<selector>") (variant _ Some message) (variant _ None))))
       ((:array _) :when (! (text/contains (text/slice-code-units message (+ end 2) size) ": "))
         (variant _ Some message))
       (_ (variant _ None)))))

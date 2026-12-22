@@ -469,6 +469,9 @@ large_inspection() {
   [[ $OSTYPE == linux* ]] || return 1
   if [[ ${2-} == --saved-test ]]; then
     [[ -r $1 ]] || return 1
+  elif [[ ${2-} == --skip-size ]]; then
+    # The compiler directory selects its own heap even when the entry is linked or missing.
+    [[ ${1%/*} -ef $repo/compiler ]] || return 1
   elif [[ ${2-} == --test-block ]]; then
     # A source override names its suite without reading any saved file.
     [[ $1 == *.test.dx && ${1%/*} -ef $repo/compiler ]] || return 1
@@ -546,7 +549,8 @@ inspection_file() {
     *) entry=$PWD/${label#./} ;;
   esac
   dir=${entry%/*}
-  [[ ( ${2-} == --test-block || ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
+  [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
+       ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
      ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
@@ -576,33 +580,21 @@ inspection_message() {
   if (( $# > 1 )); then printf '\0%s' "${@:2}"; fi
   printf '\n'
 }
+inspection_usage() {
+  inspection_forms "$mode"
+  printf 'Usage: %s\n' "${forms[$1]}" >&2
+  exit 2
+}
 inspect_source() {
-  local label entry dir compiler status heap root workspace= script=
-  local -a query=("$mode") source=() forms parts=()
-  [[ ${1-} == --compiler && -n ${2-} && -f $2 ]] || return 0
-  compiler=$2
-  shift 2
-  if [[ ${1-} == --workspace ]]; then
-    [[ $# -ge 3 && -n $2 ]] || return 0
-    workspace=$2
-    shift 2
-  fi
-  # Locate the source and let the dX request validator check the query.
-  if [[ $mode == calls && ${1-} == --bindings ]]; then
-    query=(calls-with-bindings)
-    shift
-  elif [[ $mode == type ]]; then
-    while [[ ${1-} == --sexp || ${1-} == --with-definition ]]; do
-      [[ ${#query[@]} -lt 3 && ${query[1]-} != "$1" ]] || return 0
-      query+=("$1")
-      shift
-    done
-  fi
-  [[ ${2-} != --sexp && ${2-} != --with-definition ]] || return 0
-  label=${1-}
+  local label=$2 entry dir compiler=$1 status heap root script= leaf=
+  local -a source=() parts=()
+  [[ -f $compiler ]] || return 0
+  shift
   # The compiler checks the interpreter marker when it reads an extensionless entry.
   if [[ $label != -* && ${label##*/} != *.* ]]; then script=1; fi
-  if [[ $compiler != /* || $label == ../* || -n $workspace$script ]]; then
+  # Leave linked or missing entries to dX so the size probe never follows an ungranted link.
+  if [[ $label != - && ( -L $label || ! -e $label ) ]]; then leaf=--skip-size; fi
+  if [[ $compiler != /* || $label == ../* || -n $workspace$script$leaf ]]; then
     [[ -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/type.mjs && ! -L $repo/tools/standalone.mjs ]] &&
       type -P wasmtime >/dev/null && stream_arguments "$compiler" "$workspace" "$@" || return 0
   fi
@@ -622,7 +614,7 @@ inspect_source() {
       *.json|*.csv) type -P wasmtime >/dev/null || return 0 ;;
       *) [[ -n $script ]] || return 0 ;;
     esac
-    inspection_file "$workspace" || return 0
+    inspection_file "$workspace" "$leaf" || return 0
     if [[ -n $local_seed ]]; then
       work=$(mktemp -d 2>/dev/null) || return 0
       trap 'rm -rf -- "$work"' EXIT
@@ -654,13 +646,7 @@ inspect_source() {
       exit 1
     fi
   elif [[ $status == 2 ]]; then
-    inspection_forms "$mode"
-    local index=0
-    if [[ ${query[1]-} == --sexp || ${query[2]-} == --sexp ]]; then index=2
-    elif [[ ${query[1]-} == --with-definition ]]; then index=1
-    fi
-    printf 'Usage: %s\n' "${forms[index]}" >&2
-    exit 2
+    inspection_usage "$variant"
   elif [[ $status -gt 128 ]]; then
     # Preserve the host’s signal diagnostic if an inspection was interrupted.
     local signal
@@ -839,13 +825,47 @@ if [[ $mode == select ]]; then
   exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
-  if [[ -n $local_seed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
-    inspect_source --compiler "$local_seed" "$@"
-  else
-    inspect_source "$@"
+  # Locate the source once for both routes and leave the query to the dX request validator.
+  selected= workspace= invalid= variant=0
+  query=("$mode")
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || inspection_usage 0
+    selected=$2
+    shift 2
+  fi
+  if [[ ${1-} == --workspace ]]; then
+    (( $# >= 2 )) || inspection_usage 0
+    workspace=$2
+    [[ -n $workspace ]] || invalid=1
+    shift 2
+  fi
+  if [[ $mode == calls && ${1-} == --bindings ]]; then
+    query=(calls-with-bindings)
+    shift
+  elif [[ $mode == type ]]; then
+    while [[ ${1-} == --sexp || ${1-} == --with-definition ]]; do
+      [[ ${#query[@]} -lt 3 && ${query[1]-} != "$1" ]] || inspection_usage 2
+      query+=("$1")
+      shift
+    done
+    if [[ ${query[1]-} == --sexp || ${query[2]-} == --sexp ]]; then variant=2
+    elif [[ ${query[1]-} == --with-definition ]]; then variant=1; fi
+  fi
+  if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+    source "$repo/tools/command-help.sh" inspection "$mode"
+    exit 0
+  fi
+  [[ -z $invalid && -n ${1-} ]] || inspection_usage "$variant"
+  if [[ ${2-} == --sexp || ${2-} == --with-definition ]]; then
+    # Outside type these can be function names, so preserve host argument decoding.
+    [[ $mode != type ]] || inspection_usage "$variant"
+  elif [[ -n $local_seed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
+    inspect_source "$local_seed" "$@"
+  elif [[ -n $selected ]]; then
+    inspect_source "$selected" "$@"
   fi
   inspection_forms "$mode"
-  exec node "$repo/tools/type.mjs" "$mode" "${forms[@]}" "$@"
+  exec node "$repo/tools/type.mjs" "${forms[variant]}" "$selected" "$workspace" "$1" "${query[@]}" "${@:2}"
 fi
 # Type-only requests need no execution host.
 expression_type() {

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move position query argument parsing into dX and measure how often a query still needs Node.
-Keep source ranges, error statuses and editor responses consistent for files and standard input.
+Reduce repeated path resolution while checking a batch of cached test suites.
+Keep paths distinct even when source bytes match and recheck edits and moved imports on each request.
 
 ## Bootstrap details
 
-[Wasm recovery tests](tests/cli-recovery.mjs) rebuild successive edits through one compiler session.
-The [effect verifier](verify/effects.md) instantiates each program with fresh host callbacks and can reuse an adjacent module when the emitted bytes match.
+The [inspection launcher](docs/spec/launcher.md) locates the source once and passes the query to the dX request validator.
+The compiler can report a malformed selector at its own position and the launcher can display command help without loading Node.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

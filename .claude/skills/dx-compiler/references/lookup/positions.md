@@ -103,7 +103,8 @@ Exercise dependency edits with `node tests/check-session.mjs --compiler FILE.was
 The standalone command takes `definition-at LINE COLUMN` and `type-at LINE COLUMN`.
 For a one-shot inspection the launcher passes `inspect -- ROOT STANDARD LABEL COMMAND ...` to a rebuilt compiler.
 Direct inspections accept ordinary `.dx`, `.json` and `.csv` files.
-Keep explicit workspaces, linked files and noncanonical parent paths on the host layout resolver.
+For a missing entry or a link at the final path component, let dX open the entry within its existing grant and skip the launcher size probe.
+Keep noncanonical parent paths and workspaces with interior `..` components on the host layout resolver.
 The command shares coordinate and selector validation with the resident checker in `session-request.dx`.
 Use `tests/commands.sh --compiler dx.wasm type-query local-compiler` to compare direct loose files with workspace queries, including malformed requests and missing answers.
 For raw definition, reference and paired queries pass `-- --locations ROOT STANDARD` before position arguments.

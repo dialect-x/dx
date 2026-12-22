@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {projectHeap} from '../tools/standalone.mjs'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -69,6 +69,35 @@ try {
     '(fn unpack [] bool/T (let [n flag] (p/make 1 true) flag))',
   ].join('\n')
   writeFileSync(join(cwd, file), source)
+  {
+    // Both paths send the same inspection arguments to dX after the launcher locates the source.
+    const direct = (...args) => spawnSync(join(repo, 'dx'), args, {
+      cwd, encoding: 'utf8', env: {...process.env, NODE_OPTIONS: '--dx-inspection-must-skip-node'},
+    })
+    const help = direct('type', '--help')
+    assert.equal(help.status, 0, help.stderr)
+    const duplicate = direct('type', '--with-definition', '--with-definition', file, '--offsets', '4')
+    assert.equal(duplicate.status, 2, duplicate.stderr)
+    assert.equal(duplicate.stderr, help.stdout.split('\n')[2] + '\n')
+    const misplaced = direct('type', file, '--sexp', '--select', '(atom answer)')
+    assert.equal(misplaced.status, 2, misplaced.stderr)
+    assert.equal(misplaced.stderr, help.stdout.split('\n')[0] + '\n')
+    if (process.platform === 'linux') {
+      mkdirSync(join(cwd, 'layout'))
+      symlinkSync(file, join(cwd, 'linked.dx'))
+      const linked = direct('type', 'linked.dx', '2', '5')
+      assert.equal(linked.status, 0, linked.stderr)
+      assert.equal(linked.stdout, run(0, 'type', '--workspace', 'layout/..', 'linked.dx', '2', '5').stdout)
+      symlinkSync('../' + file, join(cwd, 'layout/escape.dx'))
+      const escape = direct('type', 'layout/escape.dx', '2', '5')
+      assert.equal(escape.status, 1, escape.stderr)
+      assert.equal(escape.stdout, '')
+      assert.equal(escape.stderr, run(1, 'type', '--workspace', 'layout/..', 'layout/escape.dx', '2', '5').stderr)
+      const absent = direct('definition', 'absent.dx', '1', '5')
+      assert.equal(absent.status, 1, absent.stderr)
+      assert.equal(absent.stderr, 'absent.dx: not found\n')
+    }
+  }
   const names = '(name (form fn))'
   const entries = run(0, 'type', '--sexp', file, '--select', names).stdout
   assert.equal(await request(file, 'type --sexp', '--select', names), entries.trimEnd())

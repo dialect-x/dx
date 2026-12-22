@@ -105,6 +105,45 @@ if [[ $1 == module ]]; then
   module_help "$@"
   return
 fi
+
+source_note="Use - to read dX from stdin.\
+ Use --workspace DIR for local imports."
+type_note='Use --sexp with --select to query written names, spans, types and function results.'
+if [[ $1 == inspection ]]; then
+  inspection_forms "$2"
+  printf 'Usage: %s\n' "${forms[@]}"
+  if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
+  printf '%s\n' "$source_note"
+  case $2 in
+    bindings|calls)
+      facts='local bindings and reads'
+      if [[ $2 == calls ]]; then
+        printf '%s\n' 'Use --bindings to include local bindings and reads from the same check.'
+        facts='calls, targets and argument slots'
+      fi
+      printf 'Print checked %s as a versioned S-expression with UTF-16 spans.\n' "$facts" ;;
+    references|rename)
+      if [[ $2 == rename ]]; then printf '%s\n' 'Preview a local rename on stdout without modifying the file.'
+      else printf '%s\n' 'Find same-spelling symbols in this file that resolve to the selected definition.'; fi
+      printf '%s\n' 'Use a one-based line and column, a UTF-16 offset or a selector matching exactly one symbol.' ;;
+    effects)
+      printf '%s\n' 'Use --select QUERY to report matching top-level function declarations in source order.' \
+        'Report host imports, callback dependencies and unresolved calls.' \
+        'Pass several names for a single (reports ...) tree in request order.' ;;
+    type|definition)
+      if [[ $2 == type ]]; then
+        printf '%s\n' 'Use --with-definition before the source with --offsets or --select to get both fields in one pass.'
+        position='a local, function, record field or enum constructor type at a one-based line and column.'
+      else
+        position='the source path, line and column of a binding, function, field, enum case, type, trait or trait member referenced at a one-based position.'
+      fi
+      printf '%s\n' 'Use --offset N for a zero-based UTF-16 offset from dx select --json.' \
+        'Use --offsets N ... for a JSON array of answers in request order with null for misses.' \
+        'Use --select QUERY to resolve atom matches with their UTF-16 spans in a single snapshot.' "Print $position" ;;
+  esac
+  return
+fi
+
 shift
 
 # Use one summary per command for both the overview and the command page.
@@ -146,8 +185,6 @@ Use --file - to read source from stdin.\
   exit 0
 }
 
-source_note="Use - to read dX from stdin.\
- Use --workspace DIR for local imports."
 describe run 'Run a script, build target or Wasm command.' \
 'Start a script with #!/usr/bin/env dx and run chmod +x FILE to execute it directly.
 Use a .dx filename or an extensionless name with a shebang.'
@@ -203,8 +240,8 @@ Use --check to type-check the patch before printing it or applying it with --wri
 describe fix 'Preview or apply delimiter repairs.' \
 'Use --edits to list missing closers at their original lines and columns.'
 describe type 'Inspect the type at a source location.' "$source_note" \
-'Use --with-definition to get type and definition together for each offset or selected atom.
-Use --sexp with --select to query written names, spans, types and function results.'
+"Use --with-definition to get type and definition together for each offset or selected atom.
+$type_note"
 describe definition 'Locate a declaration.' "$source_note"
 describe references 'Find uses of a binding.' "$source_note"
 describe rename 'Rename a binding and its references.' "$source_note"

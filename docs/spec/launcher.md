@@ -17,7 +17,7 @@ The launcher removes only leading parent components and keeps the supplied file 
 A relative compiler path can use the same shortcut for inspections.
 An extensionless script can use the same direct inspections and checked edits as a `.dx` file.
 The [compiler](../../compiler/source.dx) checks for a leading `#!` in the saved file or staged revision and keeps the script distinct from a sibling module with the same stem.
-A logical working directory, an interior parent component or a linked source keeps the ordinary host resolution rules.
+The host resolves logical working directories, paths with an interior parent component and linked parent directories.
 The [inspection checks](../../tests/local-compiler.mjs) cover links whose parents differ from their lexical paths.
 
 On Linux, [checked structural edits](selector.md) can reuse the staged selector and the compiler used for file inspections.
@@ -77,9 +77,11 @@ If it cannot verify the command, the [source reader](../../compiler/span.dx) can
 On Linux, [`dx check -`](../../dx) reuses a verified checkout compiler before reading the first byte of input.
 [Checkout tests](../../tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
 
-The [launcher](../../dx) shares the syntax of the seven inspection commands with offline help and the [workspace helper](../../tools/type.mjs).
+The [launcher](../../dx) locates the source and passes the same inspection arguments directly to dX or through the [workspace helper](../../tools/type.mjs).
+Only the compiler opens a linked or missing entry under the selected workspace grant.
+The launcher skips its size probe for these entries.
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
-A direct inspection can print its usage without invoking Node.
+The seven inspection commands use Bash for their help flags and share usage forms with offline help.
 The compiler resolves leading source positions in diagnostics from inspections, direct loose-file checks, command or module rebuilds and checked edits.
 It uses the same display roots as a definition.
 Paths quoted inside the message stay as written.
