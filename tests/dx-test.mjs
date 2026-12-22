@@ -351,7 +351,8 @@ function checkHostFilter() {
   const pulse = '(import/fn pulse "demo" "pulse" [i32/T] i32/T)'
   const mixed = pulse + '\n(test "one pure" (= 5 (+ 2 3)))\n(test "one attached" (= (pulse 2) 3))'
   const missing = /Missing test host function "demo" "pulse"/
-  const filter = (status, name) => run(status, '--filter', name, file)
+  // Exercise the general runner's broad and selected cache records even with a native host installed.
+  const filter = (status, name) => run(status, '--jobs', '1', '--filter', name, file)
   write(file, mixed)
   const cold = filter(0, 'pure')
   assert.match(cold.stdout, /one pure\n1 passed, 0 failed/)
@@ -615,7 +616,7 @@ function checkSuites() {
   assert.equal(readArtifact(record), undefined)
   assert.match(run(0, '--list', 'a.test.dx').stdout, /fresh state/)
   assert.equal(readArtifact(record).bytes.length, 0)
-  assert.equal(run(0, 'a.test.dx').stdout, pass.stdout)
+  assert.equal(run(0, '--jobs', '1', 'a.test.dx').stdout, pass.stdout)
   const stamp = statSync(join(cwd, 'helper.dx')).mtime
   write('helper.dx', '(fn ok [] bool/T false) (test "dependency" true)')
   utimesSync(join(cwd, 'helper.dx'), stamp, stamp)

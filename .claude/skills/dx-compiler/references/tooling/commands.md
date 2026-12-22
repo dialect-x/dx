@@ -138,6 +138,8 @@ Check completion order to see which group delayed the finish, since durations ex
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
+Use `tests/commands.sh --native test-host dx-test` after changing the [focused test host](../../../../../docs/spec/tests.md#native-focused-tests).
+Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
 The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on input tests before starting suite discovery alongside session and batch tests.
 Keep batch files outside the discovery workspace.
 When a worker fails, wait for its exit and the other check to finish before removing either copy.

@@ -1,7 +1,10 @@
 /_build/
 /target/
 /lib/dx.wasm
+/lib/adapter.wasm
 /lib/build-host
+/lib/test-host
+/lib/test-output.wasm
 /lib/tzdata/
 /.mooncakes/
 /.local/

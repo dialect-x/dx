@@ -238,7 +238,7 @@
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
 (fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
-  (module (option/T byte-array/T) :optional)]
+  (module (option/T byte-array/T) :optional) (filter text/T :default "")]
   (result/T text/T text/T)
   (let/* [
     (inputs (source-files graph files))
@@ -249,10 +249,13 @@
     (sums (text/builder))
     (paths (text/builder))
     (seen ((set/create text/T)))
-    (header (match query ((ModuleInputs) "dx-module-v1 ") (_ "dx-run-v1 ")))
+    (header (match query ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
     (first (match module
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
+    (_ (match query
+      ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
+      (_ ())))
     (_ (text/append sums (text/format first "  -\n" (array/get compiler 0) "\n")))
     (_ (if (and (> (array/length inputs) 0) (text/= (get (array/get inputs 0) path) entry))
       () (return (variant _ Ok ""))))
@@ -488,7 +491,9 @@
           (bytes (try/result (suite/build input index (get request table) test-filter :defer table)
             :map-error signature/format-error))
           (module (try/result (test-module bytes table (source-files original files))))]
-          (variant _ Ok (variant _ Bytes module))))
+          (variant _ Ok (match proof
+            ((Some stamp) (variant _ WithProof module (try/result (input-proof query stamp original files :module module :filter test-filter))))
+            (_ (variant _ Bytes module))))))
       ((Plain) (variant _ Ok (variant _ Bytes (try/result (build/plain input index)))))
       ((Mapped)
         (let/* [
@@ -1011,6 +1016,19 @@
       (batch entry owner query (array/literal text/T) :test-filter filter))
     ; Keep displayed text on stdout so host warnings cannot enter the user's listing.
     ; Exit 3 tells the launcher to forward the text as an error.
+    ((:array "--proof" root repo compiler label filter)
+      :when (and (get entry table) (get entry separate) (! (get entry library)) (match query ((Tests) true) (_ false)))
+      (match (get entry entry)
+        ((Some path)
+          (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
+            :test-filter filter :proof (new InputProof path root repo compiler))
+            (match reply
+              ((Err message)
+                (match (session-request/test-error label message)
+                  ((Some error) (do (cli/eprintln error) (cli/exit 3) reply))
+                  (_ reply)))
+              (_ reply))))
+        (_ (raise "tests --proof requires --entry"))))
     ((:array "--record" root standard label filter compiler heap)
       :when (and (get entry separate) (option/is-some (get entry entry)) (! (get entry block))
         (! (get entry library)) (match query ((TestList) true) (_ false)))

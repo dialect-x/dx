@@ -46,6 +46,13 @@ A type error in an unselected test still prevents listing that file.
 Pass Markdown files explicitly to exercise their named tests.
 The test runner reports the operands of failed primitive numeric and text equalities and supports the `equal/same` diagnostics below.
 
+On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
+Rebuild the host after updating the compiler tools.
+It runs a single loose dX file without Node when the selected tests have no host imports or compile-time evaluation requests.
+Use `--filter`, `--seed` and `--cases` as usual.
+The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
+Discovery, documentation examples, libraries and resident sessions use the general runner.
+
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
@@ -155,7 +162,7 @@ An explicit exit fails that test.
 Run trusted code only.
 Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
 
-`_build/dx-tests-v4` holds compiled modules and test locations.
+The general runner stores compiled modules and test locations under `_build/dx-tests-v4`.
 The runner reads a failed expression from the same source text it checked against the cache.
 When two installations share `DX_CACHE_DIR`, each standard library root gets its own entries for external tests and documentation examples.
 A listing-only record contains no executable bytes and can serve only another listing.

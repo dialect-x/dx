@@ -1,0 +1,22 @@
+(import test-output)
+(import std/text)
+
+(test "test diagnostics locate the start of a differing surrogate pair"
+  (text/= (test-output/comparison "text" "d83dde00d83dde42" "d83dde00d83dde43")
+    "\n  expected: \"😀🙃\"\n    actual: \"😀🙂\"\n  first difference at UTF-16 offset 2"))
+
+(test "test diagnostics show validation and identical display values"
+  (and
+    (text/= (test-output/comparison "text" "0061000a0062" "0061000a0062") "\n  both values display as \"a\\nb\"")
+    (text/= (test-output/comparison "validation" "00620072006f006b0065006e" "") "\n  validation: broken")))
+
+(test "test diagnostics promote single precision values and preserve negative zero"
+  (and
+    (text/= (test-output/comparison "f32" "1036831949" "-2147483648")
+      "\n  expected: -0\n    actual: 0.10000000149011612")
+    (text/= (test-output/comparison "f64" "-9223372036854775808" "9218868437227405312")
+      "\n  expected: Infinity\n    actual: -0")))
+
+(test "test diagnostics escape an isolated surrogate"
+  (text/= (test-output/comparison "text" "d800" "")
+    "\n  expected: \"\"\n    actual: \"\\ud800\"\n  first difference at UTF-16 offset 0"))

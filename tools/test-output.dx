@@ -1,0 +1,128 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/hex)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(fn/private integer [(s text/T)] i32/T
+  (match (text/parse-i32 s) ((Some n) n) (_ (trap))))
+
+; Display f32 values after exact promotion to match the JavaScript host.
+(fn/private number [(kind text/T) (value text/T)] text/T
+  (match kind
+    ("f32" (text/of-f64 (f64/from-f32 (f32/from-bits (integer value)))))
+    ("f64" (match (text/parse-i64 value)
+      ((Some bits) (text/of-f64 (f64/reinterpret-i64 bits)))
+      (_ (trap))))
+    (_ value)))
+
+(fn/private prefix [(a text/T) (b text/T) (i i32/T)] i32/T
+  (if (and (< i (text/code-unit-length a)) (< i (text/code-unit-length b))
+    (= (text/code-unit-at a i) (text/code-unit-at b i)))
+    (prefix a b (+ i 1))
+    i))
+
+(fn/private split [(s text/T) (i i32/T)] bool/T
+  (and (> i 0) (< i (text/code-unit-length s))
+    (= (i32/& (text/code-unit-at s (- i 1)) 64512) 55296)
+    (= (i32/& (text/code-unit-at s i) 64512) 56320)))
+
+(fn/private excerpt [(s text/T) (at i32/T)] text/T
+  (let/* [
+    (length (text/code-unit-length s))
+    (left (if (> at 80) (- at 80) 0))
+    (right (if (> (- length at) 80) (+ at 80) length))
+    (start (if (split s left) (- left 1) left))
+    (end (if (split s right) (+ right 1) right))]
+    (text/format (if (> start 0) "…" "") (json/quote (text/slice-code-units s start end)) (if (< end length) "…" ""))))
+
+(fn/private unpack [(bytes byte-array/T) (out u16-array/T) (i i32/T)] text/T
+  (if (= i (u16-array/length out)) (ref/cast text/T out)
+    (match (byte-array/read-u16-be bytes (* 2 i))
+      ((Some unit) (do (u16-array/set out i unit) (unpack bytes out (+ i 1))))
+      (_ (trap)))))
+
+; The JSON reader rejects lone surrogates, so text operands travel as hexadecimal UTF-16 units.
+(fn/private units [(encoded text/T)] text/T
+  (match (hex/decode encoded)
+    ((Ok bytes) (unpack bytes (u16-array/repeat 0 (i32/>>> (byte-array/length bytes) 1)) 0))
+    (_ (trap))))
+
+; Formats a failed comparison from the test host, keeping surrogate pairs intact.
+(fn comparison [(kind text/T) (actual text/T) (expected text/T)] text/T
+  (match kind
+    ("" "")
+    ("validation" (text/format "\n  validation: " (units actual)))
+    ("text"
+      (let/* [
+        (actual (units actual))
+        (expected (units expected))
+        (i (prefix actual expected 0))
+        (at (if (or (split actual i) (split expected i)) (- i 1) i))]
+        (if (and (= i (text/code-unit-length actual)) (= i (text/code-unit-length expected)))
+          (text/format "\n  both values display as " (excerpt actual at))
+          (text/format "\n  expected: " (excerpt expected at) "\n    actual: " (excerpt actual at)
+            "\n  first difference at UTF-16 offset " at))))
+    (_ (text/format "\n  expected: " (number kind expected) "\n    actual: " (number kind actual)))))
+
+(fn/private (require A E) [(input (result/T A E))] A
+  (match input ((Ok value) value) (_ (do (cli/eprintln "Cannot read test report") (cli/exit 1) (trap)))))
+
+(fn/private rows [(s text/T)] (array/T json/T)
+  (match (require (json/read s)) ((Array items) items) (_ (trap))))
+
+(struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)])
+
+(fn/private report [(suite Suite) (location json/T) (result json/T)] i32/T
+  (match location
+    ((Array (:array (String name) (Number start) (Number end) (Number line) (Number column)))
+      (let/* [
+        (label (text/slice name 8 (text/code-unit-length name)))
+        (file (get suite label))
+        (cases (get suite cases))]
+        (match result
+          ((Array (:array (Bool property) (Number index) (String reason) (String kind) (String actual) (String expected)))
+            (if (text/= reason "")
+              (let suffix (if property (text/format " (" cases (if (= cases 1) " case)" " cases)")) "")
+                (do (cli/println (text/format "ok " file " · " label suffix)) 0))
+              (let/* [
+                (i (integer index))
+                (replay (if property (text/format "\n  case " (+ i 1) " of " cases
+                  ", replay with --seed " (+ (get suite seed) i) " --cases 1") ""))
+                (body (text/slice (get suite source) (integer start) (integer end)))]
+                (do
+                  (cli/eprintln (text/format file ":" line ":" column ": FAIL " label " (" reason ")\n  "
+                    body (comparison kind actual expected) replay))
+                  1))))
+          (_ (trap)))))
+    (_ (trap))))
+
+(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] unit/T
+  (if (= i (array/length tests))
+    (do
+      (cli/println (text/format (- i failed) " passed, " failed " failed, 0 file errors"))
+      (if (> failed 0) (cli/exit 1) ()))
+    (emit suite tests results (+ i 1) (+ failed (report suite (array/get tests i) (array/get results i))))))
+
+; Reports the selected tests from the compiled suite and its matching execution results.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file filter seed cases)
+      (let/* [
+        (bytes (require (cli/read-file-bytes "suite.wasm" 2147483647)))
+        (sections (require (wasm/custom-sections bytes "dx.test-list")))
+        (tests (rows (require (utf8/decode (array/get sections 0)))))
+        (results (rows (require (cli/read-file-text "results"))))
+        (source (require (cli/read-file-text "source")))]
+        (if (!= (array/length tests) (array/length results))
+          (do (cli/eprintln "Test result count mismatch") (cli/exit 1))
+          (if (= (array/length tests) 0)
+            (do
+              (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
+              (cli/exit 1))
+            (emit (new Suite file source (integer seed) (integer cases)) tests results 0 0)))))
+    (_ (cli/exit 2))))

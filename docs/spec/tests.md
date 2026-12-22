@@ -2,6 +2,22 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+## Native focused tests
+
+With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the launcher compiles a loose file with `tests -- --table --proof ROOT REPO COMPILER LABEL FILTER`.
+The compiler checks the whole file before selecting tests and emitting their table and source ranges.
+The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
+The launcher checks a private copy before reusing a cached suite.
+A new filter replaces only the previous filtered entry.
+
+The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
+For every selected test and property seed it creates a fresh store and instance.
+The [dX reporter](../../tools/test-output.dx) matches outcomes with the embedded test list in declaration order.
+Floating-point operands cross as bit patterns and text operands as hexadecimal UTF-16 units so diagnostics can distinguish negative zero and unpaired surrogates.
+The [comparison checks](../../tests/test-host.mjs) run with Node blocked and compare both output streams and exit status against the general runner.
+
+## Worker setup
+
 On Linux the [launcher tests](../../tests/bootstrap-worker.mjs) can share the caller's default Wasmtime cache across temporary home directories.
 The [worker checks](../../tests/bootstrap-worker.test.mjs) exercise configuration overrides, cache isolation and cleanup.
 

@@ -69,6 +69,7 @@ groups.set('build-session', [process.execPath, 'tests/build-session.mjs', '--com
   ...(values.native ? ['--native'] : [])])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
+  groups.set('test-host', [process.execPath, 'tests/test-host.mjs'])
   groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
   groups.set('extension', [process.execPath, 'tests/extension.mjs'])
   groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])

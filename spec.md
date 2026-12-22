@@ -32,10 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run a focused dX test file without Node on Linux amd64.
-Preserve named test selection, assertion diagnostics and process status for both passing and failing tests.
+Reuse compiled Wasm in a resident native test session on Linux amd64.
+Keep test instances isolated and measure repeated checks of small suites and compiler-heavy suites, including edits, failures and recovery.
 
 ## Bootstrap details
+
+The optional [Linux amd64 test host](docs/spec/tests.md#native-focused-tests) runs a single loose file of import-free tests without Node.
+The compiler checks the entire suite before selecting names, the engine isolates every case and dX reports failures from the matching source snapshot.
+Cache hits verify the filter and input hashes and always rerun the selected tests.
 
 The [bootstrap driver](tools/bootstrap.dx) supplies the same source snapshot to an import-free compiler preloaded in Wasmtime.
 It uses WasmGC arrays of paths and source texts so the adapter can keep its workspace representation private.
