@@ -92,7 +92,8 @@ The [launcher](../../dx) locates the source and passes the same inspection argum
 On Linux amd64 with wasm-tools and sha256sum, file and stdin inspections can build the checkout compiler from an empty cache before reading the query.
 Dependency queries and command target selection share this path.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
-The launcher supplies the entry on stdin to the compiler’s `check-source` query and keeps the manifest root for diagnostics.
+The [compiler](../../compiler/lookup.dx) resolves the target and checks its entry in one invocation with the manifest directory and standard library as separate grants.
+The launcher accepts the `checked` reply only on success and handles components and nonregular entries through the ordinary target plan.
 Target builds, execution and component checks still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.

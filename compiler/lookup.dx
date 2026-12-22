@@ -315,6 +315,11 @@
 ; A saved test listing carries a checked entry and its complete dependency table.
 (struct/private Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
 
+; Resolve the same manifest declaration for target plans and direct command checks.
+(fn/private resolve-target [(name text/T) (root text/T)] (result/T manifest/Target text/T)
+  (let data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why)))
+    (manifest/target data name root)))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
@@ -341,8 +346,7 @@
         (let/* [
           (_ (if (and (= (array/length names) 1) (match owner ((None) true) (_ false))) ()
             (raise "target expects one name")))
-          (data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why))))
-          (target (try/result (manifest/target data (array/get names 0) manifest-root)))
+          (target (try/result (resolve-target (array/get names 0) manifest-root)))
           (entry (get target entry))
           (lines (match (get target world)
             ((None) (array/literal text/T entry))
@@ -1112,6 +1116,21 @@
   (and (get entry table) (! (get entry block))
     (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false))))
 
+; Resolve and check a command with one compiler instance and the same two directory grants.
+; Components and unusual entry paths stay with the launcher for their additional checks.
+(fn/private check-target [(entry Input) (name text/T) (root text/T) (repo text/T)] (result/T Output text/T)
+  (let/* [
+    (target (try/result (resolve-target name root)))
+    (file (get target entry))
+    (_ (if (option/is-none (get target world)) () (raise "component requires launcher resolution")))
+    (_ (match (cli/path-kind-at 3 file)
+      ((Ok (File)) ())
+      (_ (raise "target requires a regular file"))))
+    (input (with entry {entry (variant _ Some file) library true}))
+    (_ (try/result (show-diagnostic input (locations root repo false)
+      (batch input (variant _ None) (variant _ Check) (array/literal text/T)))))]
+    (variant _ Ok (variant _ Lines (array/literal text/T "checked")))))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -1165,6 +1184,10 @@
           (show-diagnostic entry (locations root repo false)
             (batch entry owner query (array/literal text/T) :proof (new InputProof path root repo compiler))))
         (_ (raise (text/format (spelling query) " --proof requires --entry")))))
+    ((:array "--check-command" root repo name)
+      :when (and (get entry separate) (option/is-none (get entry entry)) (option/is-none owner)
+        (match query ((Target) true) (_ false)))
+      (check-target entry name root repo))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
       :when (match query ((:or (Target) (Deps) (DepsJson)) true) (_ false))

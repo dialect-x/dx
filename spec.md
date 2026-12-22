@@ -32,26 +32,18 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce repeated Linux amd64 command target check time.
-Measure the cost of resolving the manifest and checking the entry separately.
-Try sharing one compiler invocation and compare against the general runner on unchanged and edited projects.
-Keep manifest diagnostics, imported error locations and workspace restrictions intact.
+Build and run a local command target on Linux amd64 without Node when its imports need only the standard runtime.
+Compare the Wasm bytes and diagnostics with the general runner and test a backdated import edit.
+Preserve output path checks, host grants and fallback for components and custom imports.
 
 ## Bootstrap details
 
-On Linux amd64 the [launcher](docs/spec/launcher.md) can resolve command targets from an empty checkout cache with wasm-tools and check a local command target without Node.
-The [installation guide](docs/guide/installation.md#working-without-node) lists operations that still use the general runner.
+On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
+Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
+Checks, builds and inspections also accept stdin.
+Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 
-On Linux amd64 with wasm-tools, file and stdin [inspections](docs/spec/launcher.md) and dependency queries can build the checkout compiler on first use without Node.
-Checkout search, selection and formatting use the same build functions directly.
-
-On Linux amd64 with wasm-tools, [repair and formatting](docs/spec/launcher.md) can build their shared dX tool from the bundled seed without Node even when the checkout compiler cannot build.
-
-On Linux amd64 with wasm-tools, checkout [searches and selections](docs/spec/launcher.md) can build their dX commands on first use without Node.
-The launcher verifies the saved inputs before handing over a file, pipe or session.
-
-On Linux amd64 the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache for loose-file runs, checks and builds with wasm-tools and no Node.
-Checks and builds from stdin share this path.
+The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.
 
 On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/select.md) checks a piped edit before publishing source or match rows.

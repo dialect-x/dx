@@ -1220,8 +1220,9 @@ async function checkCheckout(shim, jobs) {
         const helper = join(project, 'helper.dx')
         writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
         const cache = join(project, 'cache')
+        const sessionLog = join(project, 'target.log')
         const checkTarget = () => spawnSync(dx, ['check', '--target', 'app'], {
-          cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+          cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
         })
         writeFileSync(launches, '')
         for (let i = 0; i < 2; i++) {
@@ -1229,12 +1230,29 @@ async function checkCheckout(shim, jobs) {
           assert.equal(result.status, 0, result.stderr)
           assert.equal(result.stdout + result.stderr, '')
         }
+        // The warm request must resolve the manifest and check its command in one compiler.
+        writeFileSync(sessionLog, '')
         writeFileSync(helper, '(fn value [] unit/T missing)')
         utimesSync(helper, 1, 1)
         const failed = checkTarget()
         assert.equal(failed.status, 1, failed.stderr)
         assert.equal(failed.stdout, '')
         assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
+        assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+ target -- --check-command [^\n]+ app\n$/)
+        // A direct target check has no grant for sibling dependencies.
+        const manifest = join(project, 'dx.lib')
+        const originalManifest = readFileSync(manifest, 'utf8')
+        writeFileSync(manifest, originalManifest.replace('(target', '(depend lib (path "../shared")) (target'))
+        const outside = checkTarget()
+        assert.equal(outside.status, 1, outside.stderr)
+        assert.equal(outside.stderr, '../shared/dx.lib: outside the granted directory\n')
+        writeFileSync(manifest, originalManifest)
+        const main = join(project, 'main.dx')
+        renameSync(main, main + '.saved')
+        symlinkSync('main.dx.saved', main)
+        const linked = checkTarget()
+        assert.equal(linked.status, 1, linked.stderr)
+        assert.equal(linked.stderr, 'dx.lib: expected a regular command entry beside the manifest: main.dx\n')
         for (const mode of ['check', 'build', 'run']) {
           const result = spawnSync(dx, [mode, '--target', 'missing'], {
             cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',

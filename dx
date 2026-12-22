@@ -1467,11 +1467,21 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   shift 2
 done
 component=()
-target_name=
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
   if [[ -n $local_seed ]]; then standalone=$(target_compiler); fi
+  # Try the combined command check before requesting a plan for the general runner.
+  if [[ $mode == check && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+        -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -f dx.lib && ! -L dx.lib ]] &&
+     (cd -P -- . && [[ $PWD == "$OLDPWD" ]]) && stream_arguments "$repo" "$PWD" "$2" && stream_work; then
+    if reply=$("${plain_compiler[@]}" --dir "$PWD::." --dir "$repo/std::std" "$standalone" --std-preopen \
+        target -- --check-command "$PWD" "$repo" "$2" </dev/null 2>"$work/error"); then
+      if [[ $reply == checked ]]; then exit 0; fi
+    elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
+    fi
+    release_stream_tool
+  fi
   resolve_target "$standalone" "$2"
   shift 2
 else
@@ -1922,18 +1932,6 @@ query_stream() {
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
     exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
-  fi
-  # Check a local command target under the same manifest root used for selection.
-  if [[ -n $target_name && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-        -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -r $entry &&
-        -f dx.lib && ! -L dx.lib && ${entry##*/} != -* ]] &&
-     (cd -P -- . && [[ $PWD == "${entry%/*}" ]]) && stream_arguments "$repo" "$entry" && stream_work; then
-    if "${plain_compiler[@]}" --dir "$PWD::." --dir "$repo/std::std" "$standalone" --std-preopen \
-        --entry "${entry##*/}" --library check-source -- --locations "$PWD" "$repo" \
-        <"$entry" >/dev/null 2>"$work/error"; then exit 0
-    elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
-    fi
-    release_stream_tool
   fi
   if (( stdio )); then
     native_session
