@@ -1332,21 +1332,6 @@ native_session() {
     if [[ -n $local_seed ]]; then session_compiler; fi
   fi
 }
-if [[ $mode == check ]]; then
-  if (( ${#component[@]} )); then
-    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
-  fi
-  if (( stdio )); then
-    native_session
-    if [[ -n $session_image ]]; then
-      exec "$host" --check "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
-        "$repo/tools/check-session.mjs" "$entry" "$session_image" "${plain_compiler[@]}" \
-        --dir "${entry%/*}::." --dir "$repo/std::std" "$session_image" --std-preopen \
-        --entry "${entry##*/}" session inspect "${entry%/*}" "$repo"
-    fi
-    exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
-  fi
-fi
 # Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
@@ -1813,6 +1798,19 @@ query_stdin() {
   exit 1
 }
 if [[ $mode == check ]]; then
+  if (( ${#component[@]} )); then
+    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
+  fi
+  if (( stdio )); then
+    native_session
+    if [[ -n $session_image ]]; then
+      exec "$host" --check "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
+        "$repo/tools/check-session.mjs" "$entry" "$session_image" "${plain_compiler[@]}" \
+        --dir "${entry%/*}::." --dir "$repo/std::std" "$session_image" --std-preopen \
+        --entry "${entry##*/}" session inspect "${entry%/*}" "$repo"
+    fi
+    exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
+  fi
   runner+=("" "$workspace" "$entry" "" "$format")
   if [[ $format == check ]] && reuse_file; then exit 0; fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi

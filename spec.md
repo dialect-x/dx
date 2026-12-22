@@ -39,7 +39,8 @@ Compare the packaged result with a literal module and test recovery after evalua
 ## Bootstrap details
 
 The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose Linux amd64 projects without Node.
-It runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.
+A cold checkout can start the checker directly from its seed before running any build session.
+The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.
 A new manifest or a changed directory grant redirects the pending request and the rest of the session to the general runner.
 The [packaging checks](tests/release.sh) block Node while running an external project through one-shot commands and resident check, build and test sessions.
 

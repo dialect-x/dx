@@ -88,6 +88,10 @@ async function checkoutBuilds() {
   writeFileSync(join(app, 'value.dx'), '(fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
   cpSync(standalone, compiler, {force: false, errorOnExist: true})
   execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
+  // Either session must be able to bootstrap the checkout before the other has run.
+  const cold = {...blocked, DX_CACHE_DIR: join(cwd, 'checker cache')}
+  success(spawnSync(launcher, ['check', '--stdio', 'value.dx'],
+    {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
   const bytes = readFileSync(output)
