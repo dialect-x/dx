@@ -12,13 +12,21 @@
 (import std/vector)
 (import std/wasm)
 
-; Only retained WASI Preview 1 functions can run directly with the plain command runner.
-(fn/private runnable [(bytes byte-array/T)] bool/T
+; Recognizes the monotonic clock function provided by the embedded command host.
+(fn clock-import [(owner text/T) (name text/T)] bool/T
+  (and (text/= owner "wasi:clocks/monotonic-clock@0.2.0") (text/= name "now")))
+
+; Selects a runner from the final imports after tree shaking.
+(fn/private command-tag [(bytes byte-array/T)] text/T
   (match (wasm/imports bytes)
-    ((Ok imports) (list/all imports (lambda [item]
-      (and (text/= (get item module) "wasi_snapshot_preview1")
-        (match (get item descriptor) ((Function _) true) (_ false))))))
-    (_ false)))
+    ((Ok imports) :when (list/all imports (lambda [item]
+      (match (get item descriptor)
+        ((Function _) (or (text/= (get item module) "wasi_snapshot_preview1")
+          (clock-import (get item module) (get item name))))
+        (_ false))))
+      (if (list/any imports (lambda [item] (clock-import (get item module) (get item name))))
+        "DXCLOCK1" "DXWASI1"))
+    (_ "DXBUILD1")))
 
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.
 ; The session adds the final LF after the payload.
@@ -29,7 +37,7 @@
       (array/any paths (lambda [name] (or (! (text/starts-with name "/")) (text/contains name "\u0000")))))
       (raise "expected absolute build source paths") ()))
     (names (try/result (utf8/encode (text/join paths "\u0000")) :map-error (lambda [_] "invalid build source path")))
-    (tag (if (and command (runnable bytes)) "DXWASI1" "DXBUILD1"))
+    (tag (if command (command-tag bytes) "DXBUILD1"))
     (header (try/result (utf8/encode (text/format tag " " (byte-array/length names) " " (byte-array/length bytes) "\n"))
       :map-error (lambda [_] "invalid build header")))]
     (match (byte-array/concat (array/literal byte-array/T header names bytes))

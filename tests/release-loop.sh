@@ -630,6 +630,28 @@ DX
       printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/exit 17))' > consumer/status.dx
       if dx run --workspace . consumer/status.dx; then exit 1; else [[ $? == 17 ]]; fi
     )
+    (
+      export DX_CACHE_DIR="$PWD/library clock" CC=false WASMTIME_C_API="$PWD/missing"
+      printf '%s\n' '(import dep/api)' '(import std/cli)' '(fn main [] unit/T (cli/println (api/value)))' > consumer/timed.dx
+      expect 42 dx run --workspace . consumer/timed.dx
+      cp -p provider/api.dx prior
+      printf '%s\n' '(import std/clock) (fn value [] i32/T (do (clock/now) 46))' >| provider/api.dx
+      touch -r prior provider/api.dx
+      expect '' dx build --workspace . consumer/timed.dx -o timed.wasm
+      local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      ln "${records[0]}" clock-record
+      for round in 1 2; do
+        if dx run --workspace . consumer/timed.dx >| output 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+        [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+        expect 46 dx run --workspace . --allow-clock consumer/timed.dx
+        [[ clock-record -ef ${records[0]} ]]
+      done
+      cp -p prior provider/api.dx
+      expect 42 dx run --workspace . consumer/timed.dx
+      printf '%s\n' '(import std/clock) (fn main [] unit/T (do (clock/now) ()))' > provider/clock.dx
+      expect '' dx run --allow-clock provider/clock.dx
+    )
     printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
     local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
     expect "$passed" dx test --workspace . consumer/value.test.dx

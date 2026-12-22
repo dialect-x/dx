@@ -334,9 +334,8 @@
 ; Call only after excluding plain WASI commands.
 (fn/private clock-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host]
-    (match host
-      ((:or {module "wasi_snapshot_preview1"} {module "wasi:clocks/monotonic-clock@0.2.0" name "now"}) true)
-      (_ false)))))
+    (or (text/= (get host module) "wasi_snapshot_preview1")
+      (session-request/clock-import (get host module) (get host name))))))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.

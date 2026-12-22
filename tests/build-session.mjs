@@ -296,14 +296,20 @@ function libraryRuns(launcher, app, blocked, regular) {
   assert.match(run(blocked, 1).stderr, /left\/api\.dx/)
   edit(source, `(import std/cli)
 (import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
-(fn main [] unit/T (do (cli/println "unexpected execution") (now) ()))`)
+(fn main [] unit/T (do (cli/println "ran") (now) ()))`)
   for (const cached of [false, true]) {
     if (cached) execFileSync(launcher, ['build', ...flags, source, '-o', 'clock.wasm'], {cwd: project, env: blocked})
-    assert.equal(run(blocked, 45).stdout, '')
-    const rejected = run(regular, 1)
+    const rejected = run(blocked, 1)
     assert.equal(rejected.stdout, '')
-    assert.match(rejected.stderr, /requires --allow-clock/)
+    assert.equal(rejected.stderr, 'Monotonic clock access requires --allow-clock\n')
+    assert.equal(run(blocked, 0, '--allow-clock').stdout, 'ran\n')
+    assert.equal(run(regular, 1).stderr, rejected.stderr)
   }
+  edit(source, `(import/fn tick "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)
+(fn main [] unit/T (do (tick) ()))`)
+  assert.equal(run(blocked, 45).stdout, '')
+  execFileSync(launcher, ['build', ...flags, source, '-o', 'other.wasm'], {cwd: project, env: blocked})
+  assert.equal(run(blocked, 45).stdout, '')
 }
 
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.

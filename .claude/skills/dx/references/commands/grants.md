@@ -56,7 +56,7 @@ Both use the Linux x86-64 embedded host and cannot combine this adapter with sta
 The installed clock-only runner needs the Wasmtime C SDK at installation time.
 For additional grants or native builds, keep the SDK and C compiler available.
 A reachable read without the grant fails before execution.
-On Linux amd64, the default compiler can run loose scripts that need only WASI Preview 1 and the monotonic clock without Node.
+On Linux amd64, the default compiler can run loose scripts and local or workspace library commands that need only WASI Preview 1 and the monotonic clock without Node.
 A cached command still needs the grant on each run.
 Unused clock functions and [pure durations](../standard-library/time.md#durations-and-monotonic-time) need no grant.
 

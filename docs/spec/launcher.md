@@ -193,7 +193,9 @@ Standard output and builds with source maps keep their own publication paths.
 ## Library commands
 
 On Linux amd64, `dx run` and `dx build` share the verified command record for a local or workspace library.
-The compiler marks a command for direct execution only when every import in the emitted module is a WASI Preview 1 function.
+The compiler selects the plain runner for commands that import only WASI Preview 1 functions.
+If the only additional import is `now` from `wasi:clocks/monotonic-clock@0.2.0`, the launcher checks `--allow-clock` before starting the embedded host.
+The record stores the clock requirement and each run supplies its own grant.
 Unused declarations do not affect this decision.
 The publisher checks the marker on fresh and saved modules before staging the guest.
 Other imports redirect the request to the general runner before execution.
