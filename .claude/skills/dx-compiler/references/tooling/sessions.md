@@ -92,6 +92,14 @@ Compare invalid edits separately from unchanged diagnostics and repairs.
 When probing compiler sessions with `DX_SCALAR_HOST=session`, a build or test can issue `DXSCALAR1` requests before returning its JSON reply.
 Follow [the session host](../../../../../tools/standalone-session.mjs) and start a fresh list of scalar answers for each public request.
 
+The [native publisher](../../../../../tools/build-host.c) sets `DX_SCALAR_HOST=binary` on its private compiler pipe.
+Read each `DXSCALAR2 ID SNAPSHOT KIND SIZE` line followed by exactly SIZE bytes of core Wasm.
+Return `DXRESULT2 ID SNAPSHOT STATUS HEX` on one line with a dash for an empty payload.
+Use [the shared engine options](../../../../../tools/scalar-options.txt) and the trusted wrapper for the requested type.
+Rebuild with `tools/build-host.sh` after changing the options or host.
+Test with Node blocked on the resident command and compare against fresh builds that retain their regular evaluator.
+The [installed checks](../../../../../tests/build-session.mjs) also pipeline a failed computation and verify recovery.
+
 For Wasmtime guest sampling, build the command with `--source-map` to retain function names.
 Keep the profile in a private system temporary directory and check its size before parsing.
 Host call markers can make even a short profile several gigabytes.

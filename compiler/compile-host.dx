@@ -1,4 +1,5 @@
 (import compile-request)
+(import scalar-response)
 (import std/array)
 (import std/base64)
 (import std/cli)
@@ -17,8 +18,8 @@
 ; Selects the private host protocol only when the launcher explicitly grants it.
 (fn open [(session bool/T)] (option/T T)
   (match (cli/env "DX_SCALAR_HOST")
-    ((Some "session") :when session
-      (variant _ Some (new T "session" (array/literal _) 0 false (variant _ None) (variant _ Some (cli/stdin-lines)))))
+    ((Some (:as (:or "session" "binary") mode)) :when session
+      (variant _ Some (new T mode (array/literal _) 0 false (variant _ None) (variant _ Some (cli/stdin-lines)))))
     ((Some (:as (:or "once" "defer") mode)) :when (! session)
       (variant _ Some (new T mode (array/literal _) 0 false (variant _ None) (variant _ None))))
     ((Some "replay") :when (! session)
@@ -58,7 +59,22 @@
         (raise "compile-time input changed during evaluation")))
     (_ (raise "invalid compile-time reply"))))
 
+; The binary host keeps private evaluator replies separate from public build requests.
+(fn/private binary [(item compile-request/Request) (input Lines)] (result/T compile-request/Reply text/T)
+  (do
+    (cli/println (text/format "DXSCALAR2 " (get item id) " " (get item snapshot) " " (get item kind) " "
+      (byte-array/length (get item wasm))))
+    (cli/write-bytes (get item wasm))
+    (match (iter/next input)
+      ((Some (Ok line)) (scalar-response/read item line))
+      (_ (raise "cannot read compile-time reply")))))
+
 (fn/private evaluate [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
+  (match (get host lines)
+    ((Some input) :when (text/= (get host mode) "binary") (binary item input))
+    (_ (evaluate-json host item))))
+
+(fn/private evaluate-json [(host T) (item compile-request/Request)] (result/T compile-request/Reply text/T)
   (match (array/maybe-get (get host answers) (get host used))
     ((Some reply) (do (set host used (+ (get host used) 1)) (answer item reply)))
     (_ (do

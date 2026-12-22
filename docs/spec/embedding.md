@@ -78,7 +78,7 @@ Its `kind` describes the exported value.
 For [floating-point results](compile.md#floating-point-values), the temporary module exports the bits as a signed integer of the same width.
 
 For [text results](compile.md#text-values), `value` returns a non-null reference to a WasmGC array of mutable `i16` elements.
-The [Wasmtime wrapper](../../tools/compile-evaluator.mjs) calls it once and returns the length followed by 128 zero-padded unsigned units.
+The [Wasmtime wrapper](../../tools/scalar-text.wat) calls it once and returns the length followed by 128 zero-padded unsigned units.
 The [binding](../guide/embedding.md#evaluate-build-time-values) supplies only the used units in brackets.
 Even the longest answer fits in 769 ASCII characters.
 The [compiler](../../compiler/compile-request.dx) checks the length, spelling and range of each answer before inserting the literal.

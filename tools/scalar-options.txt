@@ -1,0 +1,6 @@
+-S cli=n
+-C cache=n,parallel-compilation=n
+-D max-backtrace=2
+-W gc=y,function-references=y,tail-call=y,exceptions=y,threads=n,shared-memory=n
+-W nan-canonicalization=y,relaxed-simd-deterministic=y,fuel=16000000,max-wasm-stack=262144
+-W max-memory-size=8388608,max-memories=1,max-table-elements=16384,max-tables=1,max-instances=2,trap-on-grow-failure=y

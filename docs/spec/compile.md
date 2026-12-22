@@ -140,7 +140,9 @@ The compiler evaluates dependencies before the computations that need them.
 Independent computations in the same initializer or function follow source order, including named record fields.
 
 A build accepts up to 128 distinct computations.
-The [command evaluator](../../tools/compile-evaluator.mjs) uses a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
+The [command evaluator](../../tools/compile-evaluator.mjs) and [native publisher](../../tools/scalar-host.h) use a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
+Both use the same [engine options](../../tools/scalar-options.txt) and typed wrappers.
+The [native response reader](../../compiler/scalar-response.dx) checks the request identity and source snapshot before accepting the result.
 The compiler rejects a temporary module larger than 1 MiB.
 The command imposes 16 million units of fuel, a three-second timeout, a 256 KiB Wasm stack and a 4 KiB output limit per evaluation.
 It limits the GC heap and linear memory to 8 MiB each.

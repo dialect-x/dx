@@ -11,6 +11,11 @@ if [[ ! -f $sdk/lib/libwasmtime.a ]]; then
 fi
 work=$(mktemp -d "$lib/.dx-host-XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-"${CC:-cc}" -std=c11 -O2 -s -I"$sdk/include" "$tools/build-host.c" "$sdk/lib/libwasmtime.a" \
+# Both hosts give the isolated evaluator exactly the same engine options.
+while read -r key value; do
+  [[ $key =~ ^-[A-Z]$ && $value =~ ^[a-z0-9=,-]+$ ]] || exit 1
+  printf '"%s", "%s",\n' "$key" "$value"
+done < "$tools/scalar-options.txt" > "$work/scalar-options.h"
+"${CC:-cc}" -I"$work" -std=c11 -O2 -s -I"$sdk/include" "$tools/build-host.c" "$sdk/lib/libwasmtime.a" \
   -ldl -lm -lpthread -o "$work/build-host"
 mv -T -- "$work/build-host" "$lib/build-host"

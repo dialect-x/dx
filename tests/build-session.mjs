@@ -350,7 +350,15 @@ try {
   assert.equal(answer(), 43)
 
   const resident = ['build', '--module', '--stdio', entry]
-  const worker = spawn(dx, [...resident, '-o', output], {cwd, stdio: ['pipe', 'pipe', 'inherit']})
+  // Block the fallback only in the native worker so fresh builds remain an independent comparison.
+  const residentEnv = {...process.env}
+  if (installed) {
+    const bin = join(cwd, 'no-node')
+    mkdirSync(bin)
+    writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
+    residentEnv.PATH = bin + ':' + process.env.PATH
+  }
+  const worker = spawn(dx, [...resident, '-o', output], {cwd, env: residentEnv, stdio: ['pipe', 'pipe', 'inherit']})
   const exit = once(worker, 'close')
   const results = protocolLines(worker.stdout)
   async function rebuild() {
@@ -387,6 +395,40 @@ try {
     await verify(47)
     assert.ok(readFileSync(output).length > 131072)
     await verify(47)
+
+    // Queued public requests must stay separate from the private evaluator replies.
+    const scalars = operand => '(fn answer [] i32/T (compile (i32/div 96 ' + operand + ')))\n' +
+      '(fn wide [] i64/T (compile (i64/literal "-9007199254740993")))\n' +
+      '(fn flag [] bool/T (compile (> 21 5)))\n' +
+      '(fn label [] text/T (compile "雪🌍"))\n' +
+      '(fn length [] i32/T (text/code-unit-length (label)))'
+    const beforeTrap = readFileSync(output)
+    writeFileSync(entry, scalars(0))
+    worker.stdin.write('build\ncheck\nbuild\n')
+    const next = async () => JSON.parse((await results.next()).value)
+    const trap = await next()
+    assert.equal(trap.ok, false)
+    assert.match(trap.diagnostic, /main\.dx:1:\d+: compile-time expression trapped/)
+    assert.deepEqual(await next(), {ok: false, diagnostic: 'expected build'})
+    assert.deepEqual(await next(), trap)
+    assert.deepEqual(readFileSync(output), beforeTrap)
+    for (const [source, reason] of [
+      ['(fn/private spin [] i32/T (spin)) (fn answer [] i32/T (compile (spin)))', /compile-time fuel exhausted/],
+      ['(fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 129))))', /at most 128 compile-time UTF-16/],
+      ['(fn label [] text/T (compile (ref/cast text/T (u16-array/repeat 65 5000000))))', /compile-time memory limit exceeded/],
+    ]) {
+      writeFileSync(entry, source)
+      const failed = await rebuild()
+      assert.equal(failed.ok, false)
+      assert.match(failed.diagnostic, reason)
+      assert.deepEqual(readFileSync(output), beforeTrap)
+    }
+    writeFileSync(entry, scalars(2))
+    await verify(48)
+    const values = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports
+    assert.equal(values.wide(), -9007199254740993n)
+    assert.equal(values.flag(), 1)
+    assert.equal(values.length(), 3)
   } finally {
     worker.stdin.end()
     assert.deepEqual(await exit, [0, null])

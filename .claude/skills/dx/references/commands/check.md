@@ -142,7 +142,8 @@ On Linux amd64, run `tools/build-host.sh` with the Wasmtime v48.0.11 C API SDK i
 Run it again after updating the compiler tools.
 It uses Wasmtime and dX directly for resident Wasm builds of loose files with the packaged compiler or an absolute `--compiler` path.
 Checkout compiler selection, workspace and library builds, WAT output and the compiler directory still use the Node host.
-A scalar evaluation request, changed directory grant or unsupported Wasm proposal can switch a running session to Node.
+Compile-time expressions use an isolated Wasmtime process and keep the native session running.
+A changed directory grant or unsupported Wasm proposal can switch a running session to Node.
 
 The session stages output beside the destination and renames it into place.
 Choose a regular file in a writable directory.

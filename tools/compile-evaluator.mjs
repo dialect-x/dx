@@ -1,32 +1,11 @@
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 
 const textLimit = 128
-
-// The trusted wrapper reads the guest array once and exposes only bounded unsigned units.
-// Padding gives Wasmtime a fixed result signature even for an empty value.
-function evaluatorModule(kind) {
-  if (kind === 'text') {
-    const reads = Array.from({length: textLimit}, (_, i) => '(call $unit (local.get $s) (i32.const ' + i + '))')
-    return `(module
-      (type $text (array (mut i16)))
-      (import "expr" "value" (func $value (result (ref $text))))
-      (func $unit (param $s (ref $text)) (param $i i32) (result i32)
-        (if (result i32) (i32.lt_u (local.get $i) (array.len (local.get $s)))
-          (then (array.get_u $text (local.get $s) (local.get $i)))
-          (else (i32.const 0))))
-      (func (export "value") (result i32${' i32'.repeat(textLimit)}) (local $s (ref $text))
-        (array.len (local.tee $s (call $value)))
-        ${reads.join('\n')}))`
-  }
-  // A dX boolean callback carries an i64 parameter marker beside the i32 result.
-  const types = kind === 'bool'
-    ? '(rec (type $t (func (result i32))) (type (func (param i64))))'
-    : '(type $t (func (result ' + kind + ')))'
-  return '(module ' + types + ' (import "expr" "value" (func $value (type $t))) (export "value" (func $value)))'
-}
+let options
 
 // Wasmtime reopens /dev/stdin, which cannot reopen a Node child process socket on Linux.
 // The link checks the function type before --invoke can erase its width in decimal output.
@@ -34,14 +13,11 @@ function invoke(kind, bytes) {
   const work = mkdtempSync(join(tmpdir(), 'dx-compile-'))
   try {
     writeFileSync(join(work, 'expression.wasm'), bytes, {flag: 'wx'})
-    writeFileSync(join(work, 'evaluate.wat'), evaluatorModule(kind), {flag: 'wx'})
+    options ??= readFileSync(new URL('./scalar-options.txt', import.meta.url), 'utf8').trim().split(/\s+/)
+    const wrapper = fileURLToPath(new URL('./scalar-' + kind + '.wat', import.meta.url))
     return spawnSync('wasmtime', [
-      'run', '-S', 'cli=n', '-C', 'cache=n,parallel-compilation=n', '-D', 'max-backtrace=2',
-      '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y,threads=n,shared-memory=n',
-      '-W', 'nan-canonicalization=y,relaxed-simd-deterministic=y,fuel=16000000,max-wasm-stack=262144',
-      // The memory limit applies to the GC heap and linear memory separately.
-      '-W', 'max-memory-size=8388608,max-memories=1,max-table-elements=16384,max-tables=1,max-instances=2,trap-on-grow-failure=y',
-      '--preload', 'expr=expression.wasm', '--invoke', 'value', 'evaluate.wat',
+      'run', ...options,
+      '--preload', 'expr=expression.wasm', '--invoke', 'value', wrapper,
     ], {
       cwd: work, env: {PATH: process.env.PATH}, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8',
       timeout: 3000, killSignal: 'SIGKILL', maxBuffer: 4096,

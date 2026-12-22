@@ -94,11 +94,13 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
-       ROOT, STANDARD, MANIFEST, RUNNER };
+       ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
 struct worker {
   pid_t pid;
   FILE *send, *receive;
 };
+
+#include "scalar-host.h"
 
 static struct worker start(char **args) {
   int in[2], out[2];
@@ -144,11 +146,12 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   char *names = NULL;
   uint8_t *bytes = NULL;
   enum reply result = FAILED;
-  if (n <= 0 || header[n-1] != '\n') goto done;
-  if (!strncmp(header, "DXSCALAR1 ", 10)) {
-    result = REDIRECT;
-    goto done;
+  struct evaluations batch = {.count = 0};
+  while (n > 0 && !strncmp(header, "DXSCALAR2 ", 10)) {
+    if (!scalar_exchange(w, args[TOOLS], &batch, header, n)) goto done;
+    n = getline(&header, &cap, w.receive);
   }
+  if (n <= 0 || header[n-1] != '\n') goto done;
   if (!strncmp(header, "{\"ok\":false,", 12)) {
     fputs(header, stdout);
     result = DONE;

@@ -1451,8 +1451,8 @@ if (( stdio )); then
       stream_arguments "$entry" "$repo" "$output" "$standalone" &&
       loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
     # Pass the original session invocation so a change of grants or a scalar request can switch workers.
-    exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
-      "${plain_compiler[@]}" --env DX_SCALAR_HOST=session --dir "${entry%/*}::." --dir "$repo/std::std" \
+    exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" "$repo/tools" \
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --dir "${entry%/*}::." --dir "$repo/std::std" \
       "$standalone" --std-preopen --entry "${entry##*/}" session publish "${entry%/*}" "$repo"
   fi
   exec node "${session[@]}"

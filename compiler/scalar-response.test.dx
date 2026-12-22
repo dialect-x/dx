@@ -1,0 +1,37 @@
+(import compile-request)
+(import scalar-response)
+(import std/array)
+(import std/hex)
+(import std/text)
+(import std/utf8)
+
+(fn/private request [(kind text/T)] compile-request/Request
+  (new compile-request/Request "a" "b" "file.dx" 1 2 kind (byte-array/literal 0)))
+
+(fn/private response [(status text/T) (message text/T)] text/T
+  (match (utf8/encode message)
+    ((Ok bytes) (text/format "DXRESULT2 a b " status " " (hex/encode bytes)))
+    (_ (trap))))
+
+(test "native evaluation binds each answer to the expression and source"
+  (let item (request "i32")
+    (and
+      (match (scalar-response/read item "DXRESULT2 a b timeout -") ((Err "compile-time evaluation timed out") true) (_ false))
+      (match (scalar-response/read item "DXRESULT2 a b overflow -") ((Err "compile-time output limit exceeded") true) (_ false))
+      (match (scalar-response/read item (response "ok" "42\n")) ((Ok (Ready "42")) true) (_ false))
+      (array/all (array/literal _ "DXRESULT2 x b ok 34320a" "DXRESULT2 a y ok 34320a") (lambda [line]
+        (match (scalar-response/read item line) ((Err "compile-time input changed during evaluation") true) (_ false))))
+      (match (scalar-response/read item (response "ok" "42\n43\n")) ((Err "invalid compile-time result") true) (_ false))
+      (match (scalar-response/read item (response "fail" "wasm trap: fake\n   1: resource limit exceeded: table\n"))
+        ((Err "compile-time memory limit exceeded") true) (_ false)))))
+
+(test "native text replies strip only exact zero padding"
+  (let/* [
+    (item (request "text"))
+    (padding (text/join (array/init 126 (lambda [_] "0\n")) ""))
+    (reply (lambda [(end text/T)] (scalar-response/read item
+      (response "ok" (text/format "1\n55296\n" padding end)))))]
+    (and
+      (match (reply "0\n") ((Ok (Ready "[55296]")) true) (_ false))
+      (match (reply "1\n") ((Err "invalid compile-time result") true) (_ false))
+      (match (reply "") ((Err "invalid compile-time result") true) (_ false)))))

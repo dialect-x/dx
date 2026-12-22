@@ -27,6 +27,7 @@ const tools = [
   'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
   'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'repository-path.dx',
   'revision.dx', 'search.dx', 'select.dx', 'selector-cache.dx', 'source-batch.dx', 'source-map.dx', 'wasm-to-dx.dx',
+  'scalar-i32.wat', 'scalar-i64.wat', 'scalar-bool.wat', 'scalar-text.wat', 'scalar-host.h', 'scalar-options.txt',
   'build-host.c', 'build-host.sh', 'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]

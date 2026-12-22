@@ -1,0 +1,64 @@
+(import compile-request)
+(import std/array)
+(import std/hex)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Earlier diagnostic lines can contain names from the expression module.
+(fn/private failure [(message text/T)] text/T
+  (let/* [
+    (lines (text/split (text/trim-end message) "\n"))
+    (last (text/trim-start (array/get lines (- (array/length lines) 1))))
+    (cause (match (text/split-once last ": ")
+      ((Some parts) :when (match (text/parse-i32 (get parts first)) ((Some _) true) (_ false)) (get parts second))
+      (_ last)))]
+    (match cause
+      ("wasm trap: all fuel consumed by WebAssembly" "compile-time fuel exhausted")
+      (_ :when (or (text/starts-with cause "GC heap out of memory:")
+        (text/starts-with cause "forcing trap when growing") (text/starts-with cause "resource limit exceeded:"))
+        "compile-time memory limit exceeded")
+      (_ :when (or (text/starts-with cause "wasm trap:") (text/= cause "thrown Wasm exception"))
+        "compile-time expression trapped")
+      (_ "expected an import-free compile-time module with a matching value export"))))
+
+; The ordinary constant decoder checks the remaining units and integer widths.
+(fn/private value [(kind text/T) (output text/T)] (result/T text/T text/T)
+  (let/* [
+    (invalid "invalid compile-time result")
+    (lines (text/split output "\n"))
+    (_ (if (text/= kind "text") ()
+      (return (match lines ((:array word "") (variant _ Ok word)) (_ (raise invalid))))))
+    (_ (if (and (= (array/length lines) 130) (text/= (array/get lines 129) "")) () (raise invalid)))
+    (first (array/get lines 0))
+    (count (match (text/parse-i32 first)
+      ((Some n) :when (and (>= n 0) (text/= (text/of-i32 n) first)) n)
+      (_ (raise invalid))))
+    (_ (if (> count 128) (raise "expected at most 128 compile-time UTF-16 code units") ()))
+    (_ (if (iter/all (iter/range (+ count 1) 129) (lambda [i] (text/= (array/get lines i) "0"))) () (raise invalid)))
+    (units (array/init count (lambda [i] (array/get lines (+ i 1)))))]
+    (variant _ Ok (text/format "[" (text/join units ",") "]"))))
+
+; Binds one bounded engine response to the expression and its source snapshot.
+(fn read [(request compile-request/Request) (line text/T)] (result/T compile-request/Reply text/T)
+  (let invalid "invalid compile-time reply"
+    (match (text/split line " ")
+      ((:array "DXRESULT2" id snapshot status payload)
+        (if (or (! (text/= id (get request id))) (! (text/= snapshot (get request snapshot))))
+          (raise "compile-time input changed during evaluation")
+          (match status
+            (_ :when (and (! (text/= status "ok")) (! (text/= status "fail")) (! (text/= payload "-"))) (raise invalid))
+            ("timeout" (raise "compile-time evaluation timed out"))
+            ("overflow" (raise "compile-time output limit exceeded"))
+            ("start" (raise "cannot start compile-time evaluator"))
+            ("prepare" (raise "cannot prepare compile-time evaluator"))
+            ((:or "ok" "fail")
+              (let/* [
+                (_ (if (> (text/code-unit-length payload) 8192) (raise invalid) ()))
+                (bytes (try/result (hex/decode (if (text/= payload "-") "" payload)) :map-error (lambda [_] invalid)))
+                (output (utf8/decode-lossy bytes))]
+                (if (text/= status "fail") (raise (failure output))
+                  (variant _ Ok (variant _ Ready (try/result (value (get request kind) output)))))))
+            (_ (raise invalid)))))
+      (_ (raise invalid)))))
