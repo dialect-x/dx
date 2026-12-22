@@ -103,11 +103,13 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH };
+enum operation { RESIDENT, BUILD_ONCE, RUN_ONCE };
+enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST };
 
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
-                        const struct grants *grants, bool once, int pinned) {
+                        const struct grants *grants, enum operation operation, int pinned) {
+  bool once = operation != RESIDENT;
   if (!unchanged(args + ROOT, grants)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
   char *header = NULL, *proof = NULL;
@@ -145,9 +147,13 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   size_t length, size;
   int end = 0;
   char check[48];
-  if (sscanf(header, "DXBUILD1 %10zu %10zu%n", &length, &size, &end) != 2 ||
-      end != n - 1 || !length || length > INT_MAX || !size || size > INT_MAX - length ||
-      snprintf(check, sizeof check, "DXBUILD1 %zu %zu\n", length, size) != n ||
+  bool runnable = once && !strncmp(header, "DXWASI1 ", 8);
+  const char *tag = runnable ? "DXWASI1 " : "DXBUILD1 ";
+  size_t prefix = strlen(tag);
+  if (strncmp(header, tag, prefix) ||
+      sscanf(header + prefix, "%10zu %10zu%n", &length, &size, &end) != 2 ||
+      prefix + end != (size_t)n - 1 || !length || length > INT_MAX || !size || size > INT_MAX - length ||
+      snprintf(check, sizeof check, "%s%zu %zu\n", tag, length, size) != n ||
       memcmp(check, header, n)) goto done;
   names = malloc(length + 1);
   bytes = malloc(size);
@@ -156,6 +162,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   names[length] = 0;
   for (size_t i = 0; i <= length; i += strlen(names + i) + 1)
     if (names[i] != '/') goto done;
+  // Build-only frames can be published to a file but must never reach the plain runner.
+  if (operation == RUN_ONCE && !runnable) {
+    result = NEEDS_HOST;
+    goto done;
+  }
   bool unsupported = false;
   if (!valid(engine, bytes, size, &unsupported)) {
     if (unsupported) {
@@ -264,8 +275,9 @@ static int serve_checks(char **args) {
 int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
-  bool replay = argc > 1 && !strcmp(argv[1], "--replay");
-  bool once = replay || (argc > 1 && !strcmp(argv[1], "--once"));
+  bool run = argc > 1 && (!strcmp(argv[1], "--run-once") || !strcmp(argv[1], "--run-replay"));
+  bool replay = argc > 1 && (!strcmp(argv[1], "--replay") || !strcmp(argv[1], "--run-replay"));
+  bool once = run || replay || (argc > 1 && !strcmp(argv[1], "--once"));
   if (once) {
     argv++;
     argc--;
@@ -292,11 +304,12 @@ int main(int argc, char **argv) {
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   if (!engine) return 1;
   if (once) {
-    enum reply reply = build(w, engine, argv, &grants, true, pinned);
+    enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned);
     if (pinned >= 0) close(pinned);
     if (!replay) stop(w);
     wasm_engine_delete(engine);
     if (reply == INVALID_PATH) return 3;
+    if (reply == NEEDS_HOST) return 4;
     return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
   }
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
@@ -308,7 +321,7 @@ int main(int argc, char **argv) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else {
-      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, false, -1);
+      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, RESIDENT, -1);
       if (reply == REDIRECT && !redirected) {
         stop(w);
         w = start(fallback, false);

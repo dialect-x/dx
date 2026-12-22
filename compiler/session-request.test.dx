@@ -17,6 +17,19 @@
           ((Err _) true)
           (_ false)))))))
 
+(test "publication marks only runnable commands with the direct execution tag"
+  (let/* [
+    (tag (lambda [(bytes byte-array/T) (command bool/T)] text/T
+      (match (session-request/publication bytes (array/literal _ "/a") :command command)
+        ((Ok frame) (match (utf8/decode frame) ((Ok text) (text/slice text 0 8)) (_ "")))
+        (_ ""))))
+    (empty (byte-array/literal 0 97 115 109 1 0 0 0))
+    (foreign (byte-array/literal 0 97 115 109 1 0 0 0 1 4 1 96 0 0 2 7 1 1 109 1 102 0 0))]
+    (and (text/= (apply tag empty true) "DXWASI1 ")
+      (text/= (apply tag empty false) "DXBUILD1")
+      (text/= (apply tag foreign true) "DXBUILD1")
+      (text/= (apply tag (byte-array/literal 0) true) "DXBUILD1"))))
+
 (test "documentation batches keep padded lines and escaped strings in order"
   (let/* [
     (first "\n\n(test \"🪶\" true)\r\n")

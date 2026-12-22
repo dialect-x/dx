@@ -18,6 +18,10 @@ When the launcher supplies `DX_BUILD_KEY`, a successful worker prefixes its publ
 The launcher publishes the record by rename after successful output.
 On a hit, `test-record.wasm --load-build` checks the digest and every input before forwarding the frame to `build-host --replay`.
 Replay accepts a publication frame only and cannot request compile-time execution.
+For single-invocation commands the compiler inspects the final Wasm imports and uses `DXWASI1` when the plain runner can provide all of them.
+The digest covers this tag along with the source paths and module.
+The publisher accepts either tag for a build.
+For `--run-once` and `--run-replay` it returns status 4 for a build-only frame so the launcher can select the general runner without starting the guest.
 Exercise cold, warm and damaged records with the [installed project](../../../../../tests/release-loop.sh).
 
 ## Builds from standard input

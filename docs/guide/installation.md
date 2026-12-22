@@ -59,6 +59,8 @@ With the native hosts installed, run loose scripts, check and build commands and
 In a library directory, use `dx check --target NAME`, `dx build --target NAME` and `dx run --target NAME` for commands that use only the standard runtime.
 Use `dx check --workspace . app/main.dx` and `dx build --workspace . app/main.dx -o app.wasm` for a library that imports siblings.
 Add `--module` before the entry file to build a Wasm module.
+Use `dx run --workspace . app/main.dx` to run a command with WASI Preview 1 imports.
+It can reuse the verified command from `dx build` with the grants you supply for this run.
 Use `--stdio` for resident check, build and test sessions.
 Use `dx test --list guide.md` to list tests across Markdown fences on one loose page and `dx test guide.md` to run them.
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.

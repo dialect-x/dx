@@ -3,22 +3,34 @@
 (import std/byte-array)
 (import std/iter)
 (import std/json)
+(import std/list)
 (import std/option)
 (import std/path)
 (import std/result)
 (import std/text)
 (import std/utf8)
 (import std/vector)
+(import std/wasm)
+
+; Only retained WASI Preview 1 functions can run directly with the plain command runner.
+(fn/private runnable [(bytes byte-array/T)] bool/T
+  (match (wasm/imports bytes)
+    ((Ok imports) (list/all imports (lambda [item]
+      (and (text/= (get item module) "wasi_snapshot_preview1")
+        (match (get item descriptor) ((Function _) true) (_ false))))))
+    (_ false)))
 
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.
 ; The session adds the final LF after the payload.
-(fn publication [(bytes byte-array/T) (paths (array/T text/T))] (result/T byte-array/T text/T)
+(fn publication [(bytes byte-array/T) (paths (array/T text/T)) (command bool/T :default false)]
+  (result/T byte-array/T text/T)
   (let/* [
     (_ (if (or (= (array/length paths) 0)
       (array/any paths (lambda [name] (or (! (text/starts-with name "/")) (text/contains name "\u0000")))))
       (raise "expected absolute build source paths") ()))
     (names (try/result (utf8/encode (text/join paths "\u0000")) :map-error (lambda [_] "invalid build source path")))
-    (header (try/result (utf8/encode (text/format "DXBUILD1 " (byte-array/length names) " " (byte-array/length bytes) "\n"))
+    (tag (if (and command (runnable bytes)) "DXWASI1" "DXBUILD1"))
+    (header (try/result (utf8/encode (text/format tag " " (byte-array/length names) " " (byte-array/length bytes) "\n"))
       :map-error (lambda [_] "invalid build header")))]
     (match (byte-array/concat (array/literal byte-array/T header names bytes))
       ((Some frame) (variant _ Ok frame))

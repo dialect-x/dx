@@ -2504,7 +2504,12 @@ publish_build() {
 # Verify the entire frame before asking the publisher to check aliases and validate the module again.
 library_build() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-build-v1 reader=$repo/lib/test-record.wasm
-  local digest key record stage= work= copy parent=.
+  local digest key record stage= work= copy parent=. action=
+  if [[ $mode == run ]]; then
+    action=run-
+    output=$run_module
+    session[2]=$output
+  fi
   native_session
   [[ -n $session_image && ${#session_source[@]} == 3 ]] || exit 2
   session[4]=$standalone
@@ -2516,9 +2521,9 @@ library_build() (
     record=$cache/$key
     if [[ -f $record && ! -L $record ]]; then
       if "${wasm_runner[@]}" --dir "$session_root::." --dir "$repo/std::std" "$reader" \
-          --load-build "${session_source[1]}" "$key" 2>/dev/null <"$record" | publish_build --replay ""; then exit 0
+          --load-build "${session_source[1]}" "$key" 2>/dev/null <"$record" | publish_build "--${action}replay" ""; then exit 0
       else
-        case $? in 1) exit 1 ;; 3) exit 3 ;; esac
+        case $? in 1) exit 1 ;; 3) exit 3 ;; 4) exit 4 ;; esac
       fi
     fi
     if mkdir -p -- "$cache" 2>/dev/null && [[ ! $parent -ef $cache ]] && stream_work "$cache/.build-XXXXXXXX"; then
@@ -2531,7 +2536,7 @@ library_build() (
       build_env=(--env "DX_BUILD_KEY=$key")
     fi
   fi
-  if publish_build --once "$stage"; then
+  if publish_build "--${action}once" "$stage"; then
     if [[ -n $stage && -f $stage ]]; then mv -fT -- "$stage" "$record" 2>/dev/null || :; fi
     exit 0
   else exit "$?"
@@ -2629,6 +2634,13 @@ build_target() {
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] && validate_core "$run_module"
 }
+# Stage a verified WASI command without consuming guest stdin or passing host grants to the compiler.
+run_library() {
+  if library_build </dev/null; then return 0
+  else
+    case $? in 1) exit 1 ;; 3) exit 2 ;; *) return 1 ;; esac
+  fi
+}
 # A host build can publish a proof when the printer sees the same loose source directory.
 host_wat_proof() {
   local dir=${proof_entry%/*}
@@ -2647,6 +2659,8 @@ if (( stream )); then
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
+  imports='false false false'
+elif [[ $mode == run && -z $target_name && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'

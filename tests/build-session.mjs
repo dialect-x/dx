@@ -272,6 +272,40 @@ async function libraryBuilds(launcher, app, blocked, module, explicit) {
   }
 }
 
+// Exercise the execution boundary on fresh commands and on records published by build.
+function libraryRuns(launcher, app, blocked, regular) {
+  const {project, source, workspace, root} = localLibrary(app, `(import dep/api)
+(import std/cli)
+(fn main [] unit/T
+  (do
+    (cli/println (api/value))
+    (cli/println (match (cli/read-file-text "message") ((Ok data) data) (_ "denied")))))`,
+    '(fn value [] i32/T 42)', '(fn value [] i32/T 43)', true)
+  writeFileSync(join(project, 'message'), 'granted', {flag: 'wx'})
+  const flags = ['--compiler', standalone, '--workspace', workspace]
+  const run = (env, status, ...options) => {
+    const result = spawnSync(launcher, ['run', ...flags, ...options, source],
+      {cwd: project, env, encoding: 'utf8'})
+    assert.equal(result.status, status, result.stdout + result.stderr)
+    return result
+  }
+  assert.equal(run(blocked, 0).stdout, '42\ndenied\n')
+  assert.equal(run(blocked, 0, '--read-dir', '.').stdout, '42\ngranted\n')
+  assert.equal(run(blocked, 0).stdout, '42\ndenied\n')
+  edit(join(root, 'left/api.dx'), '(fn value [] i32/T true)')
+  assert.match(run(blocked, 1).stderr, /left\/api\.dx/)
+  edit(source, `(import std/cli)
+(import/fn now "wasi:clocks/monotonic-clock@0.2.0" "now" [] i64/T)
+(fn main [] unit/T (do (cli/println "unexpected execution") (now) ()))`)
+  for (const cached of [false, true]) {
+    if (cached) execFileSync(launcher, ['build', ...flags, source, '-o', 'clock.wasm'], {cwd: project, env: blocked})
+    assert.equal(run(blocked, 45).stdout, '')
+    const rejected = run(regular, 1)
+    assert.equal(rejected.stdout, '')
+    assert.match(rejected.stderr, /requires --allow-clock/)
+  }
+}
+
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.
 async function checkoutBuilds() {
   const root = join(cwd, 'checkout')
@@ -307,6 +341,7 @@ async function checkoutBuilds() {
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
   execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
+  libraryRuns(launcher, app, blocked, regular)
   for (const explicit of [false, true]) {
     await libraryChecks(launcher, app, blocked, regular, explicit)
     for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module, explicit)

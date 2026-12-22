@@ -32,15 +32,16 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run local and workspace library commands directly with `dx run FILE.dx` without Node on Linux amd64 when retained imports require only WASI Preview 1.
-Share verified command builds with `dx build` and preserve arguments, stdin, exit status and host grants.
-Compare first and repeated invocations on an external project and confirm unsupported imports reach the general runner before execution.
+Refresh the [v0.4.0 Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) with the library development loop included.
+Recheck clean bootstrap, standard library entry points, installed workflows and reproducible package contents.
+Compare resident first replies, edits and warm tests with the release baseline and investigate regressions before tagging.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks, builds and inspections also accept stdin.
+Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 

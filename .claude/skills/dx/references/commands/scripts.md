@@ -70,7 +70,10 @@ If the seed is missing, run `node tools/seed.mjs` in the checkout root.
 Use a trusted compiler because it receives the source workspace and the launcher’s standard library directory.
 The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.
-Unmapped builds and runs share Wasm bytes in `_build/dx-standalone-v2/`.
+For a command that imports a sibling library, run `dx run --workspace . app/main.dx` from the workspace root.
+On Linux amd64 with the native hosts installed, library builds and runs can share a verified command under `dx-library-build-v1`.
+Only commands whose retained imports are all WASI Preview 1 functions use this direct execution path.
+The general runner shares unmapped builds and runs in `_build/dx-standalone-v2/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
 For `--format wat`, the launcher runs `wasm-tools print` on the validated Wasm binary.

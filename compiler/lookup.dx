@@ -714,7 +714,7 @@
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
 (fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))
-  (publish bool/T :default false)]
+  (publish bool/T :default false) (once bool/T :default false)]
   (result/T byte-array/T text/T)
   (inspect-bytes cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
     (lambda [prepared files]
@@ -724,7 +724,9 @@
         (_ (if publish
           (let/* [
             (locate (get cache locate))
-            (frame (try/result (session-request/publication bytes (array/map present (lambda [file] (locate (get file path)))))))
+            (frame (try/result (session-request/publication bytes
+              (array/map present (lambda [file] (locate (get file path))))
+              :command (and once (! plain)))))
             (_ (match (cli/env "DX_BUILD_KEY")
               ((Some key)
                 (let report (try/result (input-report files))
@@ -1055,7 +1057,7 @@
                     ((:or "build" "module" "build-once" "module-once")
                       (let/* [
                         (plain (or (text/= line "module") (text/= line "module-once")))
-                        (answer (build-reply cache plain :publish true))]
+                        (answer (build-reply cache plain :publish true :once (text/ends-with line "-once")))]
                         (match answer
                           ((Err message)
                             (let diagnostic (option/value-or (session-request/inspection-error (get entry entry) message locate) message)

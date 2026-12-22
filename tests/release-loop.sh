@@ -337,6 +337,33 @@ MD
       expect 43 wasmtime --invoke f changed.wasm 2>/dev/null
       printf '%s\n' '(fn value [] i32/T 42)' >| provider/api.dx
     )
+    (
+      export DX_CACHE_DIR="$PWD/run cache" DX_SAMPLE=visible
+      cat >consumer/command.dx <<'DX'
+(import dep/api)
+(import std/cli)
+(import/fn unused "host" "absent" [] unit/T)
+(fn main [] unit/T
+  (do
+    (cli/println (compile (api/value)))
+    (cli/println (match (cli/args) ((:array first) first) (_ "missing")))
+    (cli/println (match (cli/env "DX_SAMPLE") ((Some value) value) (_ "hidden")))
+    (cli/println (match (cli/read-stdin-text) ((Ok value) value) (_ "failed")))))
+DX
+      printf 'input' | expect $'42\n--literal λ\nhidden\ninput' dx run --workspace . consumer/command.dx '--literal λ'
+      local commands=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+      [[ ${#commands[@]} == 1 && -s ${commands[0]} ]]
+      ln "${commands[0]}" command-record
+      expect '' dx build --workspace . consumer/command.dx -o command.wasm
+      printf 'next' | expect $'42\nsecond\nvisible\nnext' dx run --workspace . --env DX_SAMPLE consumer/command.dx second
+      [[ command-record -ef ${commands[0]} ]]
+      printf '%s\n' '(fn value [] i32/T 44)' >| provider/api.dx
+      touch -d @1 provider/api.dx
+      expect $'44\nmissing\nhidden' dx run --workspace . consumer/command.dx </dev/null
+      printf '%s\n' '(fn value [] i32/T 42)' >| provider/api.dx
+      printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/exit 17))' > consumer/status.dx
+      if dx run --workspace . consumer/status.dx; then exit 1; else [[ $? == 17 ]]; fi
+    )
     printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
     local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
     expect "$passed" dx test --workspace . consumer/value.test.dx
@@ -369,6 +396,7 @@ MD
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
     expect '' dx build main.dx -o single.wasm
     cmp resident.wasm single.wasm
+    expect 42 dx run main.dx
     cmp target.wasm resident.wasm
     printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o library.wasm
     expect 42 wasmtime --invoke value library.wasm 2>/dev/null

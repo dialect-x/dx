@@ -173,6 +173,15 @@ For an existing temporary workspace, including a streamed input, it copies into 
 The [publication checks](../../tests/launcher.mjs) exercise interrupted staging, a moved parent directory and open readers.
 Standard output and builds with source maps keep their own publication paths.
 
+## Library commands
+
+On Linux amd64, `dx run` and `dx build` share the verified command record for a local or workspace library.
+The compiler marks a command for direct execution only when every import in the emitted module is a WASI Preview 1 function.
+Unused declarations do not affect this decision.
+The publisher checks the marker on fresh and saved modules before staging the guest.
+Other imports redirect the request to the general runner before execution.
+The launcher keeps guest stdin separate from compiler input and applies the current environment and directory grants for each invocation.
+
 ## Loose scripts
 
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.
