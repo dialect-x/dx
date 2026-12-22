@@ -93,7 +93,8 @@ Private records can carry multiple trailing compact markers when the compiler sp
 For a tag-only enum, the case-count function precedes these markers and follows a single open record with one immutable i32 tag.
 Every marker and case count contributes to the group's identity and must remain unused as a callback.
 The reader checks every import and export even for single-export recovery.
-Only scalar functions and exported linear memory may cross this boundary.
+Functions may exchange numeric values and nullable or non-null references to the standalone mutable 16-bit text array.
+The module may also export linear memory.
 Fresh nominal records preserve the module's observable casts and traps without promising external linkage for those private types.
 
 [Records with recursive callbacks](../../.claude/skills/dx/references/wasm-reader/recursive-callbacks.md#records-with-recursive-callbacks) can be recovered from a WasmGC recursion group with a single record or parent chain followed by its callback.

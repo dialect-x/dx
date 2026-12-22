@@ -4007,6 +4007,21 @@ function checkPrivateCasts(compile, recover, recoverAll) {
     assert.equal(api.suffix(0), 2)
   }
 
+  // A text argument uses a standalone packed array while the option record stays private.
+  const textInput = compile(`(import std/path)
+    (import std/text)
+    (fn suffix [(s text/T)] i32/T
+      (match (path/extension s)
+        ((Some value) (text/code-unit-length value)) (_ -1)))`)
+  const names = load(compile('(fn bare [] text/T "README") (fn path [] text/T "a.🙂")'))
+  const recovered = recover(textInput, 'suffix')
+  assert.match(recovered, /\(namespace recovered-layout/)
+  for (const bytes of [textInput, compile(recovered), compile(recoverAll(textInput))]) {
+    const api = load(bytes)
+    assert.equal(api.suffix(names.bare()), -1)
+    assert.equal(api.suffix(names.path()), 2)
+  }
+
   // Keep equivalent groups equal and distinguish both sibling positions and different markers.
   const group = (name, digit = 'i64', payload = '(ref $u)') => `(rec
     (type $base${name} (sub (struct)))
@@ -4026,6 +4041,9 @@ function checkPrivateCasts(compile, recover, recoverAll) {
       local.get 0 call $make ref.test (ref $leftB)
       local.get 0 call $make ref.test (ref $leftC) i32.const 10 i32.mul i32.add ${after}))`)
   const mixed = module()
+  const nullable = module('(import "host" "maybe" (func (param (ref null $u)) (result (ref null $u))))')
+  assert.ok(WebAssembly.validate(nullable))
+  assert.match(recover(nullable, 'probe'), /\(namespace recovered-layout/)
   const numeric = recover(mixed, 'numeric')
   assert.match(numeric, /:wasm\/structural/)
   assert.doesNotMatch(numeric, /recovered-layout/)

@@ -66,21 +66,21 @@ The self-hosted compiler uses direct loops for lexical lookup, heap layout looku
 The [identity encoder](../../compiler/identity.dx) distinguishes standard owners by their separator and omits the leading `std/` from each such path.
 See [nominal record identity](../../verify/abi.md#nominal-record-identity) for the byte format and compatibility with older modules.
 The [binary writer](../../compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
-Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
-The generated test table also permits local numbering when its functions have scalar slots and their assigned signatures have no parent or other declared group members.
-Source code cannot address this table.
-Numeric and boolean failure readers return a scalar tag and two scalar operands.
-They permit local numbering unless the resolved signature belongs to a recursive group with other declared members or has a parent.
-Text failure readers and their length, code unit and common prefix helpers also permit local numbering when every reference uses the standalone mutable 16-bit array interned for text.
-Declared arrays with the same element layout can carry nominal markers and do not qualify by shape alone.
-A reader whose signature exposes recursive siblings still keeps full markers, as do user tables.
-Local numbering also requires that the module import no globals, tags or tables and pass no references across function imports.
+Modules and commands can number marker chunks locally when function imports and exports exchange only scalars and canonical text.
+The writer recognizes nullable and non-null text by the index of the standalone mutable 16-bit array.
+A declared array with the same layout can have a nominal identity and does not qualify by shape alone.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
-A local scalar export with an assigned signature permits local numbering when the signature has only scalar slots, no parent, no other declared group members and no reference marker.
+An assigned signature must have independent slots, no parent, no other declared group members and no reference marker.
 Fixed boolean and unit markers do not depend on local type numbers.
-Without an assigned signature, a match between the encoded function type and an interned recursive signature keeps full markers.
+Without an assigned signature, a match with an interned recursive signature keeps full markers.
 An unrelated recursive function type can stay private.
-An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
-[Command checks](../../tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.
+
+Linear memory can cross the boundary.
+Imported globals, tags and tables and user-defined external tables require full markers.
+The generated test table permits local numbering because source code cannot address it and each test has an independent scalar signature.
+Numeric and boolean failure readers return a scalar tag and two scalar operands.
+Text failure readers and their length, code unit and common prefix helpers follow the same signature checks as other text functions.
+[Command checks](../../tests/command-reachability.mjs) link text callbacks across independent builds and reject a matching nominal layout from a different owner.
+A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 [Layout tests](../../compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.

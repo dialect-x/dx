@@ -7303,9 +7303,19 @@
           (_ false))))
     (_ false)))
 
-(fn/private scalar-interface [(sig FunctionType)] bool/T
-  (let scalar (lambda [(ty ValueType)] (match ty ((Numeric _) true) (_ false)))
-    (and (list/all (get sig parameters) scalar) (list/all (get sig results) scalar))))
+; A standalone packed text array can cross the boundary without carrying a record identity.
+(fn/private independent-interface [(types TypeSection) (sig FunctionType)] bool/T
+  (let allowed (lambda [(ty ValueType)]
+    (match ty
+      ((Numeric _) true)
+      ((Reference {heap (TypeIndex index)})
+        (and (singleton-group types index)
+          (match (array/maybe-get (get types types) index)
+            ((Some {final true supertype (None) descriptor (None) describes (None)
+              composite (Array {mutable true storage (I16)})}) true)
+            (_ false))))
+      (_ false)))
+    (and (list/all (get sig parameters) allowed) (list/all (get sig results) allowed))))
 
 ; The private path renames records instead of reproducing their markers for linking.
 ; Accept the compiler’s compact two-bit digits, including widths that cannot identify a public marker.
@@ -7386,17 +7396,17 @@
               (_ false)))))))))
 
 ; Match the complete boundary even when recovering a single selected export.
-; Reject tables, element segments, tags and any signature that can share an identity with a caller.
+; Reject tables, element segments, tags and signatures that can share a record identity with a caller.
 (fn/private closed-module [(bindings DeclarationBindings)] bool/T
   (let/* [
     (interface (get bindings interface))
     (types (get interface types))
     ; Many exports can share a signature, including aliases of one large function.
     (checked ((set/create i32/T)))
-    (scalar (lambda [(index i32/T)]
+    (independent (lambda [(index i32/T)]
       (or (! (set/insert checked index))
         (and (singleton-group types index) (match (function-type-at types index)
-          ((Ok sig) (scalar-interface sig)) (_ false))))))]
+          ((Ok sig) (independent-interface types sig)) (_ false))))))]
     (and
       (list/all (get (get bindings tables) directory) (lambda [s]
         (match (get s id) ((:or 4 9 13) false) (_ true))))
@@ -7404,11 +7414,11 @@
       (array/all (get interface local-types) (lambda [index]
         (and (singleton-group types index) (result/is-ok (function-type-at types index)))))
       (list/all (get interface import-entries) (lambda [entry]
-        (match (get entry descriptor) ((Function index) (scalar index)) (_ false))))
+        (match (get entry descriptor) ((Function index) (independent index)) (_ false))))
       (list/all (get interface exports) (lambda [entry]
         (match (get entry kind)
           ((Function) (match (function-reference-heap interface (get entry index) (variant _ UnsupportedSignature))
-            ((Ok (:or (Exact index) (TypeIndex index))) (scalar index))
+            ((Ok (:or (Exact index) (TypeIndex index))) (independent index))
             (_ false)))
           ((Memory) (i32/less-unsigned (get entry index) (vector/length (get bindings local-memories))))
           (_ false)))))))

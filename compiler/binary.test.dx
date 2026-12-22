@@ -596,7 +596,7 @@
     (bytes (binary/module (array/literal _ "_start") items heap slots :command true :externals exports))]
     (parameter-count bytes index)))
 
-(test "only scalar function imports permit local marker numbers"
+(test "scalar imports permit local markers while tables, globals and tags keep full markers"
   (let/* [
     (heap (marked-heap))
     (_ (binary/import-function heap "h" "n" (array/literal _ (variant _ I32)) (array/literal _ (variant _ F64))))
@@ -611,6 +611,51 @@
       (= (marker-width (marked-heap)
         (array/literal _ (variant _ Scalar (variant _ I32) false (array/literal _ 65 0)))
         (array/literal _ (new binary/External "g" (variant _ Global) 0))) 128))))
+
+(test "text interfaces keep nominal packed arrays separate even when their element layouts match"
+  (let width (lambda [(canonical bool/T) (imported bool/T) (assigned bool/T)]
+    (let/* [
+      (heap (marked-heap))
+      (text (binary/text-type heap))
+      (fields (array/literal _ (new binary/Field (variant _ I32) true 16)))
+      (other (binary/aggregate-type heap fields (array/repeat 98 32) :is-array true))
+      (type (variant binary/Value Nullable (if canonical text other)))
+      (parts (array/literal _ type))
+      (signature (if assigned (binary/structural-type heap parts parts) -1))
+      (empty (array/literal binary/Value))
+      (item (binary/single-result parts type empty (array/literal _ 32 0)))]
+      (if imported
+        (do (binary/import-function heap "host" "echo" parts parts :signature signature)
+          (marker-width heap))
+        (do (if assigned (binary/declare-function heap 0 signature) ())
+          (parameter-count (binary/module (array/literal _ "echo") (array/literal _ item) heap))))))
+    (array/all (array/literal bool/T false true) (lambda [imported]
+      (array/all (array/literal bool/T false true) (lambda [assigned]
+        (and (= (apply width true imported assigned) 2)
+          (= (apply width false imported assigned) 128))))))))
+
+(test "text signatures expose recursive siblings through both imported and exported functions"
+  (let width (lambda [(imported bool/T) (linked bool/T)]
+    (let/* [
+      (heap (marked-heap))
+      (text (variant binary/Value Ref (binary/text-type heap)))
+      (parts (array/literal _ text))
+      (shape (variant binary/Shape Native 1 (array/literal _ text text) false (variant _ None)))
+      (echo (new binary/Member {shape shape marker (array/literal _)}))
+      (box (new binary/Member {shape (variant _ Aggregate false (array/literal _) false (variant _ None))
+        marker (array/repeat 98 32)}))
+      (plain (if linked -1 (binary/structural-type heap parts parts)))
+      (_ (binary/group heap (array/literal _ echo box)))
+      (item (binary/single-result parts text (array/literal _) (array/literal _ 32 0)))]
+      (if imported
+        (do (binary/import-function heap "host" "echo" parts parts :signature plain)
+          (marker-width heap))
+        (do (if linked () (binary/declare-function heap 0 plain))
+          (parameter-count (binary/module (array/literal _ "echo") (array/literal _ item) heap))))))
+    (and (= (apply width true true) 128)
+      (= (apply width false true) 128)
+      (= (apply width true false) 2)
+      (= (apply width false false) 2))))
 
 (test "only visible function slots decide whether reference signatures need public markers"
   (let/* [

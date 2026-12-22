@@ -21,7 +21,7 @@ The [binary writer](../../compiler/binary.dx) omits the unit result of an effect
 [Emitter tests](../../compiler/pipeline.test.dx) retain both writes in a sequence, the final unit value and literal zero offsets in data segments.
 
 The [binary writer](../../compiler/binary.dx) checks resolved imports and export slots before shortening private markers in a module or command.
-[Binary tests](../../compiler/binary.test.dx) check scalar aliases, hidden reference functions and public tables and tags.
+[Binary tests](../../compiler/binary.test.dx) check scalar aliases, canonical and nominal text layouts, hidden reference functions and public tables and tags.
 The [link tests](../../tests/command-reachability.mjs) cover scalar signatures with type dependencies through a sibling, a parent or a nested recursion group.
 
 The writer copies marker chunks on registration and records the type count and any private marker numbers before resolving call-target hints.

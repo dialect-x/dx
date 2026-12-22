@@ -37,6 +37,7 @@ Vary each segment length independently of the enclosing data section length acro
 Alternate large and small function bodies across those boundaries and verify every body length before checking the enclosing code section.
 Use a later call-target hint to mutate shared instruction input and confirm that only subsequent bodies see the change.
 Register a type and a reference import inside the hint to check that both the type count and private marker choices are already fixed.
+When widening the interfaces that permit private markers, check `closed-module` in [the Wasm reader](../../../../../std/wasm.dx) and round-trip a private record cast through `gc-recovery`.
 Check active memory indices zero and one, empty passive segments and raw little-endian UTF-16 units in the literal pool.
 For [data declarations](../../../../../compiler/memory.dx), compare one UTF-8 literal, adjacent literals and long bare byte runs interrupted by text or typed lanes.
 Include an empty string between runs and check the first invalid token after an astral character.

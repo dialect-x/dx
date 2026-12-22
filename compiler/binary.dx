@@ -470,7 +470,7 @@
                   (if (or (> (array/length members) 1) (match parent ((Some _) true) (_ false))
                     (match (get item marker) ((:array -2 _) true) (_ false)))
                     (set/insert (get heap linked-signatures) (next-index heap))
-                    (and (array/all parts scalar) (set/insert (get heap isolated-signatures) (next-index heap))))
+                    (and (independent-slots heap parts) (set/insert (get heap isolated-signatures) (next-index heap))))
                   (write-subtype out open parent)
                   (vector/push out 96)
                   (unsigned out count)
@@ -530,7 +530,7 @@
 ; Interns a standalone function type without a recursive group or identity markers.
 (fn structural-type [(heap Heap) (params (array/T Value)) (results (array/T Value))] i32/T
   (let index (type-index (get heap indices) (get heap entries) (function-type params results))
-    (do (and (array/all params scalar) (array/all results scalar)
+    (do (and (independent-slots heap params) (independent-slots heap results)
       (set/insert (get heap isolated-signatures) index))
       index)))
 
@@ -1297,21 +1297,26 @@
 
 ; Only the standalone mutable packed array has a stable text identity outside the module.
 ; A declared array with the same element width can carry its own nominal marker.
+(fn/private independent [(heap Heap) (type Value)] bool/T
+  (match type
+    ((:or (Ref id) (Nullable id) (ExactRef id _)) (and (>= id 0) (= id (get heap text-index))))
+    (_ true)))
+
+(fn/private independent-slots [(heap Heap) (slots (array/T Value))] bool/T
+  (array/all slots (lambda [type] (independent heap type))))
+
 (fn/private private-reader [(heap Heap) (item Snapshot)] bool/T
-  (let independent (lambda [(type Value)]
-    (match type
-      ((:or (Ref id) (Nullable id)) (and (>= id 0) (= id (get heap text-index))))
-      (_ (scalar type))))
-    (match (get item reader)
-      ((Operands type _) (independent type))
-      ((Helper body) (and (array/all (get body parameters) independent) (array/all (get body results) independent))))))
+  (match (get item reader)
+    ((Operands type _) (independent heap type))
+    ((Helper body) (and (independent-slots heap (get body parameters)) (independent-slots heap (get body results))))))
 
 (fn/private private-markers [(heap Heap)] bool/T
   (and (bool/! (get heap fixed-markers))
     (= (vector/length (get heap tag-imports)) 0)
     (vector/all (get heap snapshots) (lambda [item] (private-reader heap item)))
     (vector/all (get heap imports) (lambda [item]
-      (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
+      (and (independent-slots heap (get item parameters)) (independent-slots heap (get item results))
+        (or (< (get item signature) 0) (set/contains (get heap isolated-signatures) (get item signature))))))))
 
 ; Only the generated test table is inaccessible to user code.
 (fn/private private-externals [(heap Heap) (items (array/T Function)) (externals (array/T External))] bool/T
@@ -1333,19 +1338,19 @@
 
 ; Host aliases have passed the import checks.
 ; A callback can override the declared result and recursive interning can add siblings.
-(fn/private scalar-exports [(heap Heap) (items (array/T Function)) (base i32/T)
+(fn/private independent-exports [(heap Heap) (items (array/T Function)) (base i32/T)
   (count i32/T) (slot (-> i32/T i32/T))] bool/T
   (if (= count 0) true
     (let index (- (apply slot (- count 1)) base)
       (if (or (< index 0)
         (let item (array/get items index)
-          (and (array/all (get item results) scalar) (array/all (get item parameters) scalar)
+          (and (independent-slots heap (get item results)) (independent-slots heap (get item parameters))
             (match (map/get (get heap callbacks) index)
               ((Some code) (set/contains (get heap isolated-signatures) (get code signature)))
               (_ (or (= (map/size (get heap native-signatures)) 0)
                 (let key (function-type (get item parameters) (get item results))
                   (! (map/contains (get heap native-signatures) (text/from-code-units key 0 (array/length key)))))))))))
-        (scalar-exports heap items base (- count 1) slot) false))))
+        (independent-exports heap items base (- count 1) slot) false))))
 
 ; Assign the same local number to each occurrence of the exact same chunk.
 (fn/private marker-id [(numbers (map/T text/T i32/T)) (entry (array/T i32/T))] i32/T
@@ -1536,7 +1541,7 @@
       (set types count (- (vector/length entries) (get heap grouped)))
       ; A command exports its scalar wrapper in place of the final function.
       (if (and (> (get heap grouped) 0) (= table-imports 0) (= imported 0) (private-markers heap)
-        (scalar-exports heap items base (if command last (+ last 1)) slot)
+        (independent-exports heap items base (if command last (+ last 1)) slot)
         (private-externals heap items externals))
         (set types numbers (ref/nullable (marker-numbers entries))) ())
       (if (> import-count 0) (section out 2 imports) ())

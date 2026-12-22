@@ -295,6 +295,34 @@ function checkCommandMarkers(build) {
   assert.equal(predicates.again(1), 1)
   assert.equal(predicates.verify(), 0)
 
+  // Text and its nullable form can cross modules without exposing either private record.
+  const textTypes = owner => `(namespace ${owner} :as data (struct Box [(s text/T)]))
+(fn/type Echo (FnRef text/T text/T))
+(fn/private unpack [(box data/Box)] text/T (get box s))`
+  const sender = owner => build(`${textTypes(owner)}
+(fn value [] text/T "x🙂")
+(fn echo [(s text/T)] text/T :wasm/type Echo (unpack (new data/Box s)))
+(fn maybe [(n i32/T)] (Nullable text/T)
+  (if (= n 0) (ref/null text/T) (ref/nullable (value))))
+(export "copy" echo)`, true)
+  const receiver = owner => build(`${textTypes(owner)}
+(import/fn copy "host" "copy" [text/T] text/T :wasm/type Echo)
+(import/fn maybe "host" "maybe" [i32/T] (Nullable text/T))
+(fn size [(s text/T)] i32/T (text/code-unit-length (copy (unpack (new data/Box s)))))
+(fn fetch [(n i32/T)] (Nullable text/T) (maybe n))
+(export "relay" copy)`, true)
+  const sent = sender('first')
+  const received = receiver('other')
+  assert.deepEqual(sent, sender('other'))
+  assert.deepEqual(received, receiver('first'))
+  const host = new WebAssembly.Instance(new WebAssembly.Module(sent)).exports
+  const client = new WebAssembly.Instance(new WebAssembly.Module(received), {host}).exports
+  const textValue = host.value()
+  assert.equal(client.size(textValue), 3)
+  assert.equal(client.relay(textValue), textValue)
+  assert.equal(client.fetch(0), null)
+  assert.equal(client.size(client.fetch(1)), 3)
+
   // The scalar callback, its child and a second group all depend on the companion record.
   // Two modules declare the same type names and layouts under different owners.
   const group = `(struct Cell [(n i32/T)])
