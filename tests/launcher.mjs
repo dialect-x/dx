@@ -1608,8 +1608,11 @@ function checkScriptEdits() {
       blockNode()
       assert.equal(invoke(wat, {selected: ''}), expected)
       assert.equal(invoke(recorded, {selected: '', status: 91}), 'node fallback\n')
-      // An extensionless script still requires the general runner with an explicit compiler.
-      assert.equal(invoke(['build', '--module', library, '-o', output], {status: 91}), 'node fallback\n')
+      if (process.arch === 'x64') {
+        assert.equal(invoke(['build', '--module', library, '-o', output]), '')
+        assert.equal(new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.read(), 42)
+        assert.equal(invoke(['run', script, 'a b', '--help']), '42\na b --help\n')
+      }
       assert.equal(execute(), '42\na b --help\n')
       assert.equal(moduleValue(), 42)
       assert.equal(build('main.dx', '--workspace', app), '')

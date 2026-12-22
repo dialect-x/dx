@@ -219,7 +219,7 @@ The [native runner](../../tools/native-command.c) receives the current permissio
 
 With `sha256sum` and `wasm-tools` on Linux, the installed command or a verified checkout compiler can build a new loose command or module directly.
 This includes extensionless scripts with a shebang.
-On Linux amd64, `dx run` and Wasm and WAT builds can request a proof directly from a selected compiler for a loose `.dx` file.
+On Linux amd64, `dx run` and Wasm and WAT builds can request a proof directly from a selected compiler for a loose `.dx` file or an extensionless script with a shebang.
 Both output formats reuse the same verified Wasm, with separate records for `--module` exports and runnable commands.
 A missing proof or an unsupported request defers to the general runner.
 The cache binds the command to the selected compiler’s path and bytes, including when the path comes from `DX_COMPILER`.

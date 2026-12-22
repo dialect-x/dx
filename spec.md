@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend direct explicit compiler support on Linux amd64 to extensionless scripts with a shebang.
-Check that the launcher preserves script arguments, import resolution and source locations.
-Keep unsupported files and older compiler requests on the general runner.
-Measure fresh runs and repeated launches with Node blocked.
+Build loose commands with source maps using an explicit current compiler on Linux amd64 without starting Node.
+Compare Wasm bytes and decoded source locations with the general runner.
+Check edits, compiler replacement and fallback when an older compiler cannot supply mappings.
+Measure first builds and reuse with a warm cache.
 
 ## Bootstrap details
 
@@ -229,6 +229,7 @@ The launcher falls back to the general runner if the compiler cannot report inpu
 On Linux amd64 a selected current compiler can also build loose Wasm and WAT commands without Node.
 The same command record serves output in both formats and later runs.
 Loose `--module` builds also share a verified compilation across Wasm and WAT, separate from the command record.
+Extensionless scripts with a shebang can use the same direct checks, runs and builds with a selected compiler.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

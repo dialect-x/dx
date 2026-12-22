@@ -695,6 +695,22 @@ check_selected_compiler() (
   expect cached dx run "${flags[@]}" capture.dx /usr/bin/printf cached
   [[ replaced.wasm -ef ${records[0]} ]]
 
+  # An extensionless entry can import a sibling with the same stem.
+  printf '%s\n' '(fn get [] i32/T 7)' > task.dx
+  printf '%s\n' '#!/usr/bin/env dx' '(import task)' '(import std/cli)' '(fn main [] unit/T (cli/println (task/get)))' > task
+  expect '' dx check task
+  expect 7 dx run task
+  dx build --module task -o task.wasm
+  wasm-tools validate task.wasm
+  printf '%s\n' '(fn get [] i32/T 8)' >| task.dx
+  expect 8 dx ./task
+  printf '%s\n' '#!/usr/bin/env dx' '(fn main [] unit/T bad)' >| task
+  if dx run task > bad-script 2> location; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s bad-script && $(<location) == "$PWD/task:2:20: unbound name 'bad'" ]]
+  printf '%s\n' '(fn main [] unit/T ())' >| task
+  if dx run task > no-marker 2> marker; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s no-marker && $(<marker) == *'extensionless script with a shebang.' ]]
+
   # A command that returns no proof must defer to the general runner without executing stale output.
   mkdir fallback
   printf '%s\n' '#!/bin/sh' 'echo fallback >&2' 'exit 91' > fallback/node
