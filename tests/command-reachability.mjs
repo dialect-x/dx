@@ -270,6 +270,16 @@ function checkCommandMarkers(build) {
   assert.equal(inspect(0), 0)
   assert.equal(inspect(1), 1)
 
+  // The internal callback cycle has a different signature from the exported scalar function.
+  const isolated = owner => build(`(namespace ${owner} :as data
+  (struct Node [(next (Nullable (FnRef Node i32/T))) (n i32/T)]))
+(fn/private value [(node data/Node)] i32/T (get node n))
+(fn answer [(x i32/T)] i32/T
+  (value (new data/Node (ref/null (FnRef data/Node i32/T)) x)))`, true)
+  const internal = isolated('first')
+  assert.deepEqual(isolated('other'), internal)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(internal)).exports.answer(42), 42)
+
   // The scalar callback, its child and a second group all depend on the companion record.
   // Two modules declare the same type names and layouts under different owners.
   const group = `(struct Cell [(n i32/T)])

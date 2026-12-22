@@ -704,17 +704,18 @@
     (_ (binary/import-function interned "h" "read" none result))
     (assigned (apply group false))
     (_ (binary/declare-function assigned 0 0))
-    (exported (lambda [(heap binary/Heap)] i32/T
+    (exported (lambda [(heap binary/Heap) (arity i32/T)] i32/T
       (parameter-count (binary/module (array/literal _ "read")
-        (array/literal _ (scalar 0 0 (array/literal _ 65 0))) heap) 4)))]
+        (array/literal _ (scalar arity 0 (array/literal _ 65 0))) heap) 4)))]
     ; Two members and two delimiters precede the 32-byte marker.
     (and (= (marker-width local :index 4) 2)
       (= (marker-width plain :index 4) 2)
       (= (marker-width named :index 4) 128)
       (= (marker-width interned :index 4) 128)
-      (= (apply exported (apply group false)) 2)
-      (= (apply exported assigned) 128)
-      (= (apply exported (apply group true)) 128))))
+      (= (apply exported (apply group false) 0) 2)
+      (= (apply exported assigned 0) 128)
+      (= (apply exported (apply group true) 1) 2)
+      (= (apply exported (apply group true) 0) 128))))
 
 (test "exported failure readers also keep full marker signatures"
   (let/* [

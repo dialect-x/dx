@@ -70,9 +70,10 @@ Modules and commands can number distinct marker chunks locally when their only e
 The generated test table also permits local numbering when its functions have scalar slots and their assigned signatures have no parent or other declared group members.
 Source code cannot address this table.
 User tables and exported failure readers still require full markers.
-They must also import no globals, tags or tables and pass no references across function imports.
+Local numbering also requires that the module import no globals, tags or tables and pass no references across function imports.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
-A local function export keeps full markers if it has a preassigned signature or recursive function types are available for interning.
+A local function export keeps full markers if it has a preassigned signature or its encoded parameter and result types match an interned recursive signature.
+An unrelated recursive function type can stay private.
 An imported scalar function whose resolved type has siblings or a parent keeps full markers because its Wasm identity includes those types.
 [Command checks](../../tests/command-reachability.mjs) link callbacks through both direct and nested groups and reject a matching layout from a different owner.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.

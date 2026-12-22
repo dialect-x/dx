@@ -1314,9 +1314,11 @@
     (let index (- (apply slot (- count 1)) base)
       (if (or (< index 0)
         (let item (array/get items index)
-          (and (= (map/size (get heap native-signatures)) 0)
-            (! (map/contains (get heap callbacks) index))
-            (array/all (get item results) scalar) (array/all (get item parameters) scalar))))
+          (and (! (map/contains (get heap callbacks) index))
+            (array/all (get item results) scalar) (array/all (get item parameters) scalar)
+            (or (= (map/size (get heap native-signatures)) 0)
+              (let key (function-type (get item parameters) (get item results))
+                (! (map/contains (get heap native-signatures) (text/from-code-units key 0 (array/length key)))))))))
         (scalar-exports heap items base (- count 1) slot) false))))
 
 ; Assign the same local number to each occurrence of the exact same chunk.
