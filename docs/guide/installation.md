@@ -5,11 +5,8 @@
 The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
 On Linux amd64 with wasm-tools and GNU mv, the current installer runs without Node.
-The v0.3.0 launcher runs its bundled updater with Node.js 26.
-To upgrade without Node, rerun the quick installer from the main branch.
 The installer verifies the compiler with wasm-tools before exercising the packaged launcher.
 Without wasm-tools the installer uses Node.js 26 or later.
-Some commands still use Node, including dependency downloads, documentation tests and sessions requiring library manifests.
 
 The installer places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
@@ -32,17 +29,38 @@ They check the archive and compile a small example before switching the launcher
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
 
+## Upgrading from v0.3.0
+
+The v0.3.0 launcher runs its bundled updater with Node.js 26.
+To upgrade without Node on Linux amd64, rerun the [quick installer](../../README.md#quick-install) from the main branch.
+It downloads the latest published release.
+For releases with native session support, configure the SDK below before installing.
+
+Existing sessions keep their original compiler while the installer switches the launcher.
+Restart them when you want them to use the new toolchain.
+
 ## Native sessions on Linux amd64
 
 Bundles after v0.3.0 include the sources for the native session hosts.
 To build them during installation, export `WASMTIME_C_API` with the absolute path to the unpacked Wasmtime v48.0.11 C API SDK before running the quick installer.
-Install wasm-tools and a C compiler available as `cc` or set `CC` to the compiler executable.
+Install wasm-tools and a C compiler.
+The installer runs `cc` unless you set `CC` to another compiler executable.
 If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
 
 The installer builds and checks the hosts before switching the launcher.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
 An unchanged release with the hosts already installed skips compilation.
+
+### Working without Node
+
+With the native hosts installed, run loose scripts, check and build commands and Wasm modules, discover tests and run them.
+Use `--stdio` for resident check, build and test sessions.
+Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
+The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
+
+Keep Node.js 26 available for operations such as dependency downloads, Markdown tests, tests with host imports and sessions that resolve library manifests.
+A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill
 
@@ -72,7 +90,14 @@ printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println 42))' > hello.
 dx run hello.dx
 ```
 
-To create the same tool directory from a checkout, use a trusted standalone compiler that matches these sources.
+For an unpacked bundle with native host sources, configure the [SDK and C compiler](#native-sessions-on-linux-amd64) and run both build scripts from the directory containing `dx-tools`.
+
+```sh
+bash dx-tools/tools/build-host.sh
+bash dx-tools/tools/test-host.sh
+```
+
+To create the same tool directory from a checkout, use Node.js 26 and a trusted standalone compiler that matches these sources.
 The destination must be new.
 You can move the whole directory and add it to your shell’s search path.
 
@@ -88,5 +113,6 @@ It includes the standard library, source tools, parser and launcher.
 Keep the directory writable for caches and put your programs elsewhere.
 To store dX caches elsewhere, set `DX_CACHE_DIR` to an absolute directory that only you control.
 The command and Wasm test runners automatically use disposable caches under the system temporary directory.
-Bash, Node.js and Wasmtime are still required.
+The launcher requires Bash and Wasmtime.
+See [Working without Node](#working-without-node) for the commands covered by the native hosts.
 Git dependencies, WAT output and native builds need their usual additional tools.

@@ -894,7 +894,7 @@ async function checkCheckout(shim, jobs) {
   writeFileSync(standard, '(fn read [] text/T "first")', {flag: 'wx'})
   const originalTime = Math.floor(Date.now() / 1000) - 60
   utimesSync(standard, originalTime, originalTime)
-  // Selecting the checkout compiler and using it should require one Node startup.
+  // Count every Node startup, including a fallback that ultimately succeeds.
   const launches = join(work, 'launches')
   env.NODE = process.execPath
   env.LAUNCHES = launches
@@ -986,10 +986,11 @@ async function checkCheckout(shim, jobs) {
       assert.equal(child.stderr, expected ? '<stdin>:' + expected + ':' + input + '\n' : '')
       assert.equal(readFileSync(launches, 'utf8').split('\n').length - 1, count)
     }
-    if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
+    const coldLaunches = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0 ? 0 : 1
+    if (coldLaunches === 0) {
       // A cold build must save the compiler proof even when the piped source is invalid.
       const cold = mkdtempSync(join(work, 'build cache '))
-      read('first', 1, 'build', cold)
+      read('first', 0, 'build', cold)
       read('first', 0, 'build', cold)
     }
     // Dependency queries can prepare the checkout compiler and share it with other queries.
@@ -1009,7 +1010,7 @@ async function checkCheckout(shim, jobs) {
       read('first', 1, 'target', targets)
       assert.deepEqual(readFileSync(published), bytes)
     }
-    read('first', 1)
+    read('first', coldLaunches)
     read('first', 0)
     read(null, 0)
     const proofs = join(scratch, 'dx-run-v1')
@@ -1017,19 +1018,19 @@ async function checkCheckout(shim, jobs) {
     const broken = readFileSync(saved)
     broken[0] ^= 1
     writeFileSync(saved, broken)
-    read('first', 1)
+    read('first', coldLaunches)
     read('first', 0)
     writeFileSync(standard, '(fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
     read('other', 1, 'target', targets)
     read('other', 1, 'deps', graph)
     read('other', 0, 'deps', graph)
-    read('other', 1)
+    read('other', coldLaunches)
     read('other', 0)
     // An empty custom section changes only the seed bytes.
     const seedBytes = readFileSync(local)
     writeFileSync(local, Buffer.concat([seedBytes, Buffer.from([0, 1, 0])]))
-    read('other', 1)
+    read('other', coldLaunches)
     read('other', 0)
     writeFileSync(local, seedBytes)
     writeFileSync(standard, '(fn read [] text/T "first")')
@@ -1045,6 +1046,10 @@ async function checkCheckout(shim, jobs) {
   const slot = join(root, '_build/dx-standalone-v2', hash(realpathSync(entry)) + '.bin')
   const {metadata, bytes} = readArtifact(slot)
   assert.deepEqual(bytes, original)
+  // A valid native proof could repair either damaged record without rebuilding.
+  const direct = join(root, '_build/dx-run-v1', hash(realpathSync(entry)) + '.wasm')
+  const proofBytes = lstatSync(direct, {throwIfNoEntry: false}) ? readFileSync(direct) : undefined
+  if (proofBytes) writeFileSync(direct, Buffer.alloc(proofBytes.length))
   for (const damaged of [
     encodeArtifact(metadata, Buffer.alloc(0)),
     encodeArtifact({...metadata, key: 'seed:' + metadata.key}, bytes),
@@ -1054,6 +1059,7 @@ async function checkCheckout(shim, jobs) {
     assert.equal(miss.status, 1, miss.stderr)
     assert.match(miss.stderr, /unexpected rebuild/)
   }
+  if (proofBytes) writeFileSync(direct, proofBytes)
   writeFileSync(slot, encodeArtifact(metadata, bytes))
   // Cached results are optional but the selected command must be available by path.
   const blocked = join(work, 'blocked')
@@ -1191,17 +1197,33 @@ async function checkCheckout(shim, jobs) {
     rmSync(join(root, 'compiler'), {recursive: true})
     copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
     const run = ['run', 'app.dx']
+    const canBootstrap = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+    if (canBootstrap) {
+      for (const mode of ['run', 'check', 'build']) {
+        const fresh = mkdtempSync(join(work, 'cold ' + mode + ' '))
+        writeFileSync(launches, '')
+        const args = [mode, 'app.dx']
+        if (mode === 'build') args.push('-o', join(fresh, 'app.wasm'))
+        const result = spawnSync(dx, args, {...ordinary, env: {...env, DX_CACHE_DIR: fresh}})
+        assert.equal(result.status, 0, result.stderr)
+        assert.equal(readFileSync(launches, 'utf8'), '', mode)
+        assert.equal(readdirSync(join(fresh, 'dx-compiler-v1')).length, 1)
+      }
+    }
+    writeFileSync(launches, '')
     const cold = spawnSync(dx, run, ordinary)
     assert.equal(cold.status, 0, cold.stderr)
-    // An exact self-build must validate the seed without caching a second copy of its bytes.
-    const record = readArtifact(slot)
-    assert.ok(!record.bytes.equals(readFileSync(local)))
-    assert.equal(record.metadata.key.startsWith('seed:'), record.bytes.length === 0)
+    if (canBootstrap) assert.equal(readFileSync(launches, 'utf8'), '')
+    // The general runner must reuse the native bootstrap result without another build.
     const suite = spawnSync(dx, ['test', '--filter', 'fixed point', '-'], {
       ...ordinary, env: {...env, ...hit}, input: '(test "fixed point" true)',
     })
     assert.equal(suite.status, 0, suite.stderr)
     assert.equal(suite.stdout, 'ok <stdin> · fixed point\n1 passed, 0 failed, 0 file errors\n')
+    // An exact self-build must validate the seed without caching a second copy of its bytes.
+    const record = readArtifact(slot)
+    assert.ok(!record.bytes.equals(readFileSync(local)))
+    assert.equal(record.metadata.key.startsWith('seed:'), record.bytes.length === 0)
     // A retained compiler must recheck every imported source even after a successful test.
     const body = join(root, 'compiler/body.dx')
     const bodyBytes = readFileSync(body)

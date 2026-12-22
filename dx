@@ -1050,6 +1050,16 @@ bootstrap_session() {
   mv -fT -- "$work/$base.wasm" "$cache/$base.wasm" &&
     mv -fT -- "$work/$base.inputs" "$cache/$base.inputs" &&
     mv -fT -- "$work/command.wasm" "$published" || return 2
+  if [[ -n ${1-} ]]; then
+    # Give the caller the verified private copy and its matching input hashes.
+    cp -- "$work/dx.wasm" "$1" || return 2
+    printf '%s' "$snapshot"
+  fi
+}
+# A cold compiler build owns a separate staging directory and cleanup trap.
+prepare_checkout() {
+  if cached_checkout "$@" 2>/dev/null; then return 0; fi
+  snapshot=$(work=; bootstrap_session "$1")
 }
 # An open descriptor keeps the verified bytes alive after removing the temporary directory.
 session_compiler() {
@@ -1411,13 +1421,12 @@ refresh_file() (
   fi
   umask 077
   if [[ -n $first_proof && ! -d $cache ]]; then
-    [[ $cache != */../* && ( -z $local_seed || -d ${cache%/*}/dx-run-v1 ) ]] &&
-      mkdir -p -- "$cache" 2>/dev/null || exit 2
+    [[ $cache != */../* ]] && mkdir -p -- "$cache" 2>/dev/null || exit 2
   fi
   work=$(mktemp -d "$cache/.$mode.XXXXXXXX" 2>/dev/null) || exit 2
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then
-    cached_checkout "$work/dx.wasm" --capture 2>/dev/null || exit 2
+    prepare_checkout "$work/dx.wasm" --capture || exit $?
     # The first line covers the private copy, which the seed and checkout inputs already identify.
     command_hash=${snapshot%% *}
     snapshot=${snapshot#*$'\n'}
@@ -1546,11 +1555,7 @@ run_focused_test() (
       <"$work/source" >"$run_module" || exit 2
   elif ! cached_inputs --key "$key" 2>/dev/null; then
     if [[ -n $local_seed ]]; then
-      if ! cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
-        # Bootstrap owns a separate staging directory and cleanup trap.
-        (work=; bootstrap_session) || exit $?
-        cached_checkout "$work/dx.wasm" --capture 2>/dev/null || exit 2
-      fi
+      prepare_checkout "$work/dx.wasm" --capture || exit $?
       snapshot=${snapshot#*$'\n'}
       (( ${#snapshot} <= 65536 )) || exit 2
     else
@@ -1828,10 +1833,13 @@ reuse_file() {
 }
 # Select a compiler and both import roots before consuming a source stream.
 prepare_stdin() {
+  local snapshot
   [[ $entry == - && ( -z $local_seed || $OSTYPE == linux* ) && /$standalone != */../* ]] &&
     stdin_workspace "$workspace" || return 1
   if [[ -n $local_seed ]]; then
-    if ! cached_checkout "$work/dx.wasm" 2>/dev/null; then
+    if prepare_checkout "$work/dx.wasm"; then :
+    elif [[ $? == 1 ]]; then exit 1
+    else
       rm -rf -- "$work"
       trap - EXIT
       return 1

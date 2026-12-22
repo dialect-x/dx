@@ -32,11 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Rehearse the Linux amd64 migration from the published v0.3.0 archive to a v0.4.0 candidate.
-Verify the documented installer route without Node, keep a session running on the previous toolchain during the switch and check the new launcher on the same project.
-Document the supported development loop and its remaining host requirements.
+Reduce the cost of the first Linux amd64 checkout run with an empty compiler cache.
+Compare identical inputs and outputs against the previous launcher on the same host.
+Keep the compiler proof, stale input checks and general runner reuse intact.
 
 ## Bootstrap details
+
+On Linux amd64 the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache for loose-file runs, checks and builds with wasm-tools and no Node.
+Checks and builds from stdin share this path.
+The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.
 
 On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/select.md) checks a piped edit before publishing source or match rows.
 A rejected edit leaves stdout empty.

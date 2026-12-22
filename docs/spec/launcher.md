@@ -74,7 +74,10 @@ Linux checkouts with `sha256sum` can reuse the same [preview command](../../tool
 The [launcher](../../dx) verifies a private copy against the current seed, command and imported sources.
 If it cannot verify the command, the [source reader](../../compiler/span.dx) can still repair it from the original input.
 
-On Linux, [`dx check -`](../../dx) reuses a verified checkout compiler before reading the first byte of input.
+On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
+The launcher stages the compiler privately and verifies its input hashes before using it.
+A later command that needs the general runner can reuse those bytes after checking the seed, compiler and source hashes.
+[`dx check -`](../../dx) and `dx build -` select the compiler before reading the first byte of input.
 [Checkout tests](../../tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
 
 The [launcher](../../dx) locates the source and passes the same inspection arguments directly to dX or through the [workspace helper](../../tools/type.mjs).

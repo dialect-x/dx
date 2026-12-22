@@ -65,6 +65,33 @@ function load(path, key, entry, layout, locate, seed, last) {
   }
 }
 
+// A native bootstrap may have published only the launcher's ordered input proof.
+// Read it on a compiler cache miss and bind the exact bytes to the current seed and source paths.
+function checkoutProof(compilerHash, entry, layout, locate) {
+  try {
+    const base = join(cacheDir, 'dx-run-v1', hash(entry))
+    if (!lstatSync(base + '.inputs').isFile() || !lstatSync(base + '.wasm').isFile() ||
+        !statSync(layout.standard).isDirectory()) return
+    const [proof, ...names] = readFileSync(base + '.inputs', 'utf8').split('\n')
+    if (names.pop() !== '' || !/^[0-9a-f]{64}$/.test(proof)) return
+    const bytes = readFileSync(base + '.wasm')
+    const inputs = []
+    const reader = comparisonBuffer()
+    let sums = hash(bytes) + '  -\n' + compilerHash + '  ' + bundled + '\n'
+    for (const name of [layout.file, ...names]) {
+      if (!/^(std\/)?[a-zA-Z0-9_-]+\.dx$/.test(name)) return
+      const path = locate(name)
+      if (!lstatSync(path).isFile() || realpathSync.native(path) !== path) return
+      const digest = hash(readFileSync(path, reader))
+      inputs.push([name, digest])
+      sums += digest + '  ' + path + '\n'
+    }
+    if (proof === hash(sums)) return {bytes, inputs}
+  } catch {
+    // A missing or superseded snapshot needs the usual compiler lookup.
+  }
+}
+
 /**
  * Reuses only successful checks and builds from the selected compiler and current source snapshots.
  * Without a compiler callback a miss returns a function to accept the corresponding batch report.
@@ -96,6 +123,9 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     const {inputs, wasm, diagnostic, hosts} = JSON.parse(report)
     if (diagnostic !== undefined) throw new Error(diagnostic)
     const bytes = query === 'check' ? Buffer.alloc(0) : Buffer.from(wasm, 'base64')
+    return store(bytes, inputs, hosts)
+  }
+  function store(bytes, inputs, hosts) {
     const sameCompiler = query === 'build' && bytes.equals(binary)
     // Older readers miss on the distinct key instead of interpreting an empty command.
     const record = sameCompiler
@@ -105,6 +135,11 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     return {bytes, inputs, compilerHash, hosts, sameCompiler}
   }
   if (reuseOnly) return
+  if (process.platform === 'linux' && query === 'build' && compiler === bundled && !layout.library &&
+      entry === fileURLToPath(new URL('../compiler/lookup.dx', import.meta.url))) {
+    const proof = checkoutProof(compilerHash, entry, layout, locate)
+    if (proof) return store(proof.bytes, proof.inputs)
+  }
   if (!compile) return {accept}
   const {seed, close, fail} = stageCompiler(compiler, binary)
   try {
