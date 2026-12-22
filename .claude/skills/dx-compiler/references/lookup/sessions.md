@@ -31,6 +31,11 @@ If a loose suite defers compile-time evaluation, `test-host --prepare` invokes `
 The worker reserves stdin for evaluation replies and returns a counted `DXTEST1` frame after all scalar requests.
 Stderr holds the ordinary input proof for revalidation before the module enters the batch.
 
+For library suites, use `--library --test-block` with `tests -- --table --stream` and grant the private snapshot directory on descriptor 5.
+Keep the manifest and standard library on their own grants.
+A framed evaluation failure becomes an error in the suite's discovery slot before the native host executes any tests.
+Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs filtered examples workspace` to compare imported computations, example fences and unsaved library sources with the general runner.
+
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
 Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.
 The compiler reads the graph under the entry and standard grants and compares the input report before accepting cached rows.

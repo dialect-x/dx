@@ -1734,23 +1734,28 @@ report_tests() {
   else return 1
   fi
 }
+# Keep the entry snapshot on descriptor 5 while the host exchanges evaluation requests on stdin.
+prepare_stream_suite() {
+  local root=$1
+  "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
+    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" \
+    >"$work/suite.wasm" 2>"$work/log"
+}
 # An unsaved suite gets one source snapshot and no saved test record.
 run_input_test() (
   local compiler=$test_compiler session_image=$test_compiler work= root dir entry heap status=0
   local -a source=()
   [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || exit 2
   if [[ $unsaved == block ]]; then
-    inspection_file "$test_workspace" --test-block 2>/dev/null && [[ ${#source[@]} == 2 ]] || exit 2
+    inspection_file "$test_workspace" --test-block 2>/dev/null || exit 2
     source+=(--test-block)
     test_workspace=$dir
   fi
   if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
   stdin_workspace "$test_workspace" || exit 2
   mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
-  "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
-    --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" \
-    >"$work/suite.wasm" 2>"$work/log" || status=$?
+  prepare_stream_suite "$root" || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
   mv -- "$work/stream/input" "$work/source" || exit 1
   if [[ $status == 0 ]] && core_binary <"$work/suite.wasm"; then
@@ -1770,7 +1775,6 @@ expand_module_examples() {
   fi
   mkdir -- "$work/stream" || return 1
   if "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --module <"$work/source" >"$work/stream/input" 2>/dev/null; then
-    (( ${#source[@]} == 2 )) || return 1
     page_block=$work/stream/input
     mv -- "$work/source" "$work/module" && cp -- "$page_block" "$work/source" || return 1
   elif [[ $? != 3 ]]; then return 1
@@ -1807,10 +1811,18 @@ run_focused_test() (
     page_digest=${sum%% *}
   fi
   if (( ${#source[@]} != 2 )); then
-    # Library manifests and absent lockfiles need their own input report.
-    "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
-      "$session_image" --std-preopen "${source[@]}" --test-block tests -- --table --filter "$filter" \
-      <"$work/source" >"$run_module" || exit 2
+    # Compile the same captured library source that the batch reporter uses for failure locations.
+    if [[ -z $page_block ]]; then
+      mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || exit 2
+    fi
+    source+=(--test-block)
+    # A saved suite reports relative source positions under its original label.
+    local page_root=.
+    prepare_stream_suite "$dir" || {
+      [[ $? == 1 && -s $work/log ]] || exit 2
+      test_diagnostic "$work/log"
+      exit 1
+    }
   elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
     local image=$work/dx.wasm
     if [[ -n $page_snapshot ]]; then
@@ -1842,7 +1854,7 @@ run_focused_test() (
         --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} \
         "$image" --std-preopen "${source[@]}" tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || {
-          [[ $? == 1 && ( -z $target || -n $page_block ) && -s $work/log ]] || exit 2
+          [[ $? == 1 && -s $work/log ]] || exit 2
           print_diagnostic <"$work/log" >&2
           exit 1
         }
@@ -2123,7 +2135,7 @@ run_pages() {
 }
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
-  local stage=$work item k
+  local stage=$work item k message failed=0
   local -a items=() suites=()
   mapfile -d '' -t items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
@@ -2138,12 +2150,29 @@ run_plan() {
     (
       label=${item:1}
       if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
-      run_focused_test "$stage/$k" || exit 2
+      if run_focused_test "$stage/$k"; then exit 0
+      elif [[ $? == 1 && -s $stage/$k.compile ]]; then
+        mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
+        exit 3
+      else exit 2
+      fi
     ) >"$stage/$k.compile" 2>&1 &
     pids+=("$!")
     if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
   done
   collect_listings || return 2
+  # Evaluation errors take the same position as errors found while listing the suite.
+  if (( failed )); then
+    suites=()
+    for k in "${!items[@]}"; do
+      if [[ -f $stage/$k/error ]]; then
+        if IFS= read -r -d '' message <"$stage/$k/error"; then return 2; fi
+        items[k]=E${message%$'\n'}
+      elif [[ ${items[k]} == T* ]]; then suites+=("$stage/$k")
+      fi
+    done
+    printf '%s\0' "${items[@]}" >"$stage/plan" || return 2
+  fi
   local -a report=(--batch "$first_seed" "$cases")
   report_tests "$stage" --batch "$first_seed" "$cases" "$limit" "${suites[@]}"
 }

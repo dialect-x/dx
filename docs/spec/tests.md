@@ -26,7 +26,7 @@ Library entries also require the same workspace, manifest and lockfile state.
 The launcher batches consecutive misses under identical directory grants and preserves diagnostics from files with no selected names.
 A successful compilation publishes a complete listing and never persists test outcomes.
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
-For loose dX modules, [`std/comment`](../../std/comment.dx) exposes runnable documentation examples alongside ordinary tests.
+For loose and library modules, [`std/comment`](../../std/comment.dx) exposes runnable documentation examples alongside ordinary tests.
 The launcher keeps the physical source for edit checks and hashes the expanded module for cache verification.
 The reporter reads the same expanded source for failure excerpts.
 
@@ -36,7 +36,8 @@ The launcher prepares the selected modules in parallel and reuses verified loose
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
 When the compiler reads the entry from disk, the launcher verifies the module proof again.
 Documentation examples use a private source snapshot instead.
-It recompiles selected library suites under their own manifest grants.
+The launcher compiles selected library suites under their own manifest grants and supplies the captured source on a separate descriptor.
+If evaluation fails, the launcher replaces that suite's execution slot with its diagnostic before starting the other tests.
 The host checks every module before running any test so a later host import can redirect the whole request safely.
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
@@ -48,9 +49,11 @@ Once execution starts, the [reporter](../../compiler/test-output.dx) combines re
 
 ## Unsaved native tests
 
-The Linux amd64 test host runs loose suites from `dx test -` and `dx test --stdin-file FILE.dx`.
+The Linux amd64 test host runs unsaved suites from `dx test -` and `dx test --stdin-file FILE.dx`.
 An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
-A named suite resolves imports beside its entry and can replace the source of an existing test in memory.
+A named suite can replace the source of an existing test in memory.
+A loose entry resolves imports beside the entry.
+A library reads the manifest beside the entry and can import siblings under an explicit workspace.
 The compiler reads a private snapshot through a separate directory grant so standard input stays available for compile-time replies.
 The reporter uses that same snapshot for failure excerpts.
 The launcher never reads or updates saved test records for these requests.

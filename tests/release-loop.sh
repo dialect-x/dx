@@ -321,8 +321,12 @@ MD
     expect "$passed" dx test --workspace . consumer/value.test.dx
     expect "$passed" dx test --workspace . consumer/value.test.dx
     expect "$passed" dx test --workspace . --filter answer consumer/value.test.dx
+    printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (compile (api/value))))' |
+      expect "$passed" dx test --workspace . --stdin-file consumer/value.test.dx
     printf 'list\ntest\n' | expect "${listing/answer.test.dx:3/consumer\/value.test.dx:2}"$'\n'"${result/answer.test.dx/consumer\/value.test.dx}" \
       dx test --workspace . --stdio consumer/value.test.dx
+    printf '%s\n' '(import api)' '(test "computed" (= 42 (compile (api/value))))' > provider/computed.test.dx
+    expect $'ok provider/computed.test.dx · computed\n1 passed, 0 failed, 0 file errors' dx test provider
     mkdir loose
     printf '%s\n' '(fn value [] bool/T true)' > loose/helper.dx
     printf '%s\n' '(fn value [] i32/T 42)' > helper.dx

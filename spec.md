@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support compile-time expressions in library suites during native test discovery on Linux amd64.
-Exercise mixed loose and library suites, filtered selections and edits to imported functions without Node.
-Preserve discovery order, error reporting and the guarantee that fallback never repeats an executed test.
+Reduce warm discovery latency for library suites on Linux amd64.
+Reuse verified test modules across repeated directory runs without starting the compiler for unchanged suites.
+Compare with the general runner after dependency, filter, manifest and lockfile edits and preserve batch preflight before any test runs.
 
 ## Bootstrap details
 
@@ -79,7 +79,8 @@ The [packaging checks](tests/release.sh) block Node while running an external pr
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) runs import-free suites across directories and libraries without Node on Linux amd64.
 Use `./dx test` to run all discovered tests or `--filter TEXT` to select names.
-The native evaluator handles compile-time expressions in discovered loose files and the launcher verifies the returned module against its input proof.
+The native evaluator handles compile-time expressions in discovered loose files and library suites.
+The launcher verifies loose modules against their input proofs and supplies a private snapshot for library tests.
 The launcher checks large listings in parallel within the requested job limit and skips unselected suites.
 A failed cache reader discards the partial plan before the compiler rechecks the original files.
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
@@ -157,7 +158,7 @@ The verifier reuses import digests under the same directory grant for that reque
 The native host passes ordered test results directly to the dX reporter in memory.
 The reporter shares the engine and uses a separate store with read-only staging access.
 Only failed tests require source excerpts.
-On Linux amd64, native discovery lists tests from `@example` fences alongside ordinary tests in a loose dX module.
+On Linux amd64, native discovery lists tests from `@example` fences alongside ordinary tests in loose and library modules.
 The compiler and documentation reader share [`std/comment`](std/comment.dx) for example ranges and source expansion.
 The native runner also executes these examples, including compile-time expressions and ordinary tests in the same module.
 It checks the expanded source and imports by content while ordinary builds continue to ignore documentation tests.
