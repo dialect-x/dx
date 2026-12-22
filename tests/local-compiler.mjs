@@ -229,7 +229,7 @@ if [[ -n $NO_HELP && $* == *' --help' ]]; then
   echo "unrecognized compiler option" >&2
   exit 2
 fi
-if [[ $* == *'build-inputs'* && -n $NO_REBUILD ]]; then
+if [[ ( $* == *'build-inputs'* || $* == *'mapped-build'* ) && -n $NO_REBUILD ]]; then
   echo "unexpected rebuild" >&2
   exit 1
 fi
@@ -255,6 +255,41 @@ exec "$ENGINE" "$@"`)
   }
 } finally {
   if (!workerData) rmSync(work, {recursive: true, force: true})
+}
+
+function checkMappedCache(direct) {
+  const cache = mkdtempSync(join(work, 'mapped cache '))
+  const guest = join(cache, 'guest.dx')
+  writeFileSync(guest, '(fn main [] unit/T ())', {flag: 'wx'})
+  writeFileSync(local, readFileSync(resolve(seed)), {flag: 'wx'})
+  try {
+    const build = (output, extra = {}) => execFileSync(dx, ['build', '--source-map', guest, '-o', output],
+      {cwd: cache, stdio: 'pipe', env: {...env, ...direct, DX_CACHE_DIR: cache, ...extra}})
+    build('first.wasm')
+    const tools = join(cache, 'dx-run-v1')
+    const mapper = join(tools, readdirSync(tools).find(name => name.endsWith('.wasm')))
+    const original = readFileSync(mapper)
+    mkdirSync(join(cache, 'out'))
+    const next = join(cache, 'out', 'second.wasm')
+    build(next, {NO_REBUILD: '1'})
+    const wasm = readFileSync(next)
+    const map = readFileSync(next + '.map')
+    assert.deepEqual(JSON.parse(map).sources, ['../guest.dx'])
+    const urls = WebAssembly.Module.customSections(new WebAssembly.Module(wasm), 'sourceMappingURL')
+    assert.ok(Buffer.from(urls[0]).toString().endsWith('second.wasm.map'))
+    // A valid guest record cannot authorize a damaged mapper.
+    writeFileSync(mapper, 'invalid')
+    build(next)
+    assert.deepEqual(readFileSync(mapper), original)
+    assert.deepEqual(readFileSync(next), wasm)
+    assert.deepEqual(readFileSync(next + '.map'), map)
+    writeFileSync(guest, '(fn main [] unit/T bad)')
+    assert.throws(() => build(next), error => error.status === 1 && /unbound name 'bad'/.test(error.stderr))
+    assert.deepEqual(readFileSync(next), wasm)
+    assert.deepEqual(readFileSync(next + '.map'), map)
+  } finally {
+    rmSync(local)
+  }
 }
 
 function checkExplicit() {
@@ -560,6 +595,7 @@ function checkExplicit() {
       }
       writeFileSync(table, 'code\n0012\n')
       if (spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0) {
+        if (process.arch === 'x64') checkMappedCache(direct)
         const entry = join(dir, 'run.dx')
         const code = '(import unused) (import std/cli) (import std/clock)\n' +
           '(fn main [] unit/T (do (cli/println (unused/unused)) ' +

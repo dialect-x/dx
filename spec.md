@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of repeated mapped builds on Linux amd64.
-Measure verification, mapper startup and output publication separately.
-Keep both output files intact on failure and verify that changing the output directory or file name regenerates relative URLs and source paths.
-Compare the result with the general runner and record first and repeated build times.
+Support direct mapped builds and trap reports for extensionless scripts with a shebang on Linux amd64.
+Exercise both the default and explicit compiler with Node blocked.
+Check script line numbers, imports with the same stem, changed interpreter lines and fallback after removal of the shebang.
+Compare the map and trap locations with the general runner.
 
 ## Bootstrap details
 
@@ -231,6 +231,7 @@ The same command record serves output in both formats and later runs.
 Loose `--module` builds also share a verified compilation across Wasm and WAT, separate from the command record.
 Extensionless scripts with a shebang can use the same direct checks, runs and builds with a selected compiler.
 Mapped builds and runs of loose `.dx` commands also share a compilation when a selected compiler reports the mapping inputs.
+For repeated mapped builds, source checkouts verify the mapper and guest in parallel and regenerate paths for the requested output.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -732,6 +732,7 @@ prepare_stream_tool() {
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
   if cached_entry 2>/dev/null; then return 0; fi
+  [[ ${2-} != --reuse-only ]] || return 1
   # Build the tool before touching the input stream.
   # Verify the published proof again because the checkout can change during compilation.
   if [[ $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
@@ -2952,7 +2953,17 @@ mapped_compile() {
   mapped_root=$root
   if (( ${#source[@]} == 2 )) && [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
-    cached_trace "${key%% *}" 2>/dev/null && return 0
+    # A checkout verifies the mapper and guest independently against private copies.
+    if [[ $1 == --stream && -f $repo/tools/bootstrap.mjs && -d $cache ]]; then
+      local mapper hit=
+      prepare_stream_tool mapped --reuse-only 2>/dev/null &
+      mapper=$!
+      cached_trace "${key%% *}" 2>/dev/null && hit=1
+      if wait "$mapper"; then run_module=$work/mapped.wasm; fi
+      if [[ -n $hit ]]; then return 0; fi
+    else
+      cached_trace "${key%% *}" 2>/dev/null && return 0
+    fi
     if [[ -e $work/mapping ]]; then rm -f -- "$work/mapping" || return 1; fi
     trace_base=$cache/${key%% *}
     if [[ -n $local_seed ]]; then trace_base+=.local; fi
@@ -2994,12 +3005,12 @@ mapped_compile() {
 }
 # Compile the entry and keep both artifacts in the pinned output directory until validation.
 mapped_build() {
-  local mapped_root leaf=${output##*/} directory run_module path trace_base=
+  local mapped_root leaf=${output##*/} directory run_module= path trace_base=
   [[ -n $output_parent ]] && type -P realpath tail >/dev/null &&
     IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
     stream_arguments "$directory" "$leaf" &&
     check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" &&
-    mapped_compile --stream && prepare_stream_tool mapped || return 1
+    mapped_compile --stream && { [[ -n $run_module ]] || prepare_stream_tool mapped; } || return 1
   "${plain_compiler[@]}" "$run_module" "$mapped_root" "$repo" "$directory" "$leaf" <"$work/mapping" >"$work/pair" &&
     head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
     validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
