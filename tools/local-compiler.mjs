@@ -11,13 +11,13 @@ export function localCompiler() {
   return localCommand()?.compiler
 }
 
-/** Retains a checkout compiler's verified digest for the current invocation. */
+/** Retains a checkout compiler's verified image and digest for the current invocation. */
 export function localCommand(last) {
   try {
     const selected = selection(last)
     if (selected) {
       const {compiler, checkout} = selected
-      return {compiler, digest: checkout?.digest, verified: checkout?.verified}
+      return {compiler, digest: checkout?.digest, bytes: checkout?.bytes, verified: checkout?.verified}
     }
   } catch (error) {
     throw Object.assign(new Error(rebuildError(error)), {exitCode: 1})

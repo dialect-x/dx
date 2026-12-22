@@ -3,7 +3,7 @@ import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {cacheDir} from './cache-dir.mjs'
-import {encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
+import {comparisonBuffer, encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
 
 const bundled = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))
 // A session's first verified read needs storage independent of the reusable scratch buffer.
@@ -11,12 +11,7 @@ const snapshot = {buffer: Buffer.alloc}
 
 function current(inputs, entry, library, locate, saved) {
   const files = new Map()
-  // Each digest consumes the bytes synchronously before the next read can overwrite them.
-  let scratch
-  const reader = {buffer(size) {
-    if (!scratch || scratch.length < size) scratch = Buffer.allocUnsafe(size)
-    return scratch
-  }}
+  const reader = comparisonBuffer()
   for (const [name, digest] of inputs) {
     if (name.startsWith('/') || name.split('/').includes('..')) return false
     const path = locate(name)

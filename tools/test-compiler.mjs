@@ -1,6 +1,6 @@
 // Cache the compiled suite and source locations together.
 // Never cache results.
-import {encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
+import {comparisonBuffer, encodeArtifact, hash, publish, readArtifact, readCompiler} from './artifact.mjs'
 import {lstatSync, readFileSync, realpathSync} from 'node:fs'
 import {dirname, join, resolve} from 'node:path'
 import {cacheDir as root} from './cache-dir.mjs'
@@ -38,7 +38,7 @@ async function cached(artifact, entry, standalone, list, source, layout, matches
       if (realpathSync.native(file) !== file) return
       // A checkout input can also be a suite import, even under a different name.
       // Compare the fresh read under this suite's grants before sharing its digest.
-      const data = file === entry ? source : readFileSync(file)
+      const data = file === entry ? source : readFileSync(file, standalone.reader)
       const digest = shared && standalone.verified?.get(expected)?.equals(data) ? expected : hash(data)
       if (shared) imports.set(file, digest)
       if (digest !== expected) return
@@ -175,7 +175,12 @@ async function compileGroup(standalone, group) {
   }
   // The frames from one process share a compiler image and a synchronous publication step.
   let verified
-  const current = () => verified ??= hash(readFileSync(standalone.compiler)) === standalone.digest
+  function current() {
+    if (verified !== undefined) return verified
+    const bytes = readFileSync(standalone.compiler, standalone.reader)
+    verified = standalone.bytes ? bytes.equals(standalone.bytes) : hash(bytes) === standalone.digest
+    return verified
+  }
   for (const [i, job] of group.entries()) {
     const result = results[i]
     try { job.finish(result.error === undefined ? standaloneSuite(standalone, job, result, current) : result) }
@@ -241,8 +246,10 @@ async function prepareWorkers(compiler, groups, ready, jobs) {
 export async function* compileTests(entries, list, jobs, standalone, filter = '', narrow = false) {
   const matchesFilter = ([name]) => name.includes(filter)
   const selection = narrow ? filter : undefined
-  const compiler = standalone.digest ?? readCompiler(standalone.compiler, standalone.lastCompiler).digest
-  standalone = {...standalone, digest: compiler}
+  const {digest: compiler, bytes} = standalone.digest == null
+    ? readCompiler(standalone.compiler, standalone.lastCompiler) : standalone
+  // Retain the selected image separately from the scratch space for fresh reads.
+  standalone = {...standalone, digest: compiler, bytes, reader: comparisonBuffer()}
   const ready = new Set()
   // A listing shares validation work without loading modules or running any tests.
   const size = jobs === 1 && (!list || standalone.lowMemory) ? 1 : 32

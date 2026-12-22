@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure the cost of repeated compiler and source validation during focused test runs.
-Keep the checks for edits and compiler replacement and use dX for validation wherever the command already has the data.
+Move test suite discovery into the dX command without adding a second compiler launch.
+Preserve discovery order, explicit paths, diagnostics and access to the standard library.
 
 ## Bootstrap details
 
-The [JSON Pointer writer proof](verify/pointer-law.md) checks separator placement, bulk copy bounds and escape widths in a compiled `json-pointer/of-tokens` client.
-Executable checks cover the public constructor and its malformed UTF-16 offsets.
+The test runner compares each freshly read compiler with the image it already verified and shares a scratch buffer for input validation.
+The cache tests cover compiler replacement after a worker starts.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

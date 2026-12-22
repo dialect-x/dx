@@ -8,6 +8,18 @@ const digestSize = 32
 export const hash = data => checksum('sha256', data)
 
 /**
+ * Supplies reusable storage for synchronous file comparisons.
+ * Each readFileSync result must be consumed before the next read.
+ */
+export function comparisonBuffer() {
+  let scratch
+  return {buffer(size) {
+    if (!scratch || scratch.length < size) scratch = Buffer.allocUnsafe(size)
+    return scratch
+  }}
+}
+
+/**
  * Reads the selected compiler anew and reuses its digest only for byte-identical contents.
  * Keep a session slot private and treat its bytes as read-only.
  */

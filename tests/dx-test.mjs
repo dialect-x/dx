@@ -144,6 +144,15 @@ async function checkCachedSession(compiler, entry) {
     assert.deepEqual(requests, [true])
   }
   assert.equal(readArtifact(path).bytes.length, 0)
+  // A successful worker reply cannot replace the listing after a same-size compiler change.
+  options.compileSuite = async () => {
+    writeFileSync(selected, invalid)
+    utimesSync(selected, 1, 1)
+    return bytes
+  }
+  assert.deepEqual((await load()).tests, metadata.tests)
+  assert.equal(readArtifact(path).bytes.length, 0)
+  writeFileSync(selected, original)
   delete options.compileSuite
   assert.ok((await load()).module instanceof WebAssembly.Module)
   assert.deepEqual(readArtifact(path).bytes, bytes)
