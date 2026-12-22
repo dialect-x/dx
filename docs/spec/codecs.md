@@ -10,8 +10,10 @@ The [source proof](../../verify/text-prefix.md) checks bounds and maximality ove
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
 The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
-When reading a whole file or standard input, the [command library](../../std/cli.dx) tests each 16-byte block with two 64-bit loads.
-It widens the block directly into UTF-16 if every high bit is clear.
+When reading a whole file or standard input, the [command library](../../std/cli.dx) tests groups of 32 bytes with four 64-bit loads.
+It widens ASCII runs directly into UTF-16 and feeds mixed regions to the streaming decoder.
+An ASCII byte cannot continue a multibyte sequence, so the reader checks for incomplete input before each direct copy.
+The decoder's offsets include skipped bytes when reported to callers.
 The [input tests](../../tests/stdin-lines.mjs) cover every byte lane, shorter suffixes, split UTF-8 sequences and host read errors after skipped blocks.
 
 The [UTF-8 encoder](../../std/utf8.dx) counts complete groups of four ASCII code units at the start of a string.

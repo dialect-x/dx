@@ -35,9 +35,8 @@ Distinguish an empty inner option from a missing outer value and preserve effect
 
 ## Bootstrap details
 
-When a producer returns an [optional helper](docs/spec/helper-positions.md#rows-on-returned-helpers), a known boolean argument can select the final constructor.
-A match checks calls on the reachable path, including effects of the producer and its arguments.
-Another exit or an unknown flag keeps both cases in play.
+When [reading whole files and standard input](docs/spec/codecs.md), the reader can copy long ASCII runs between multibyte sequences directly.
+Every copy checks for a pending scalar and keeps invalid byte offsets relative to the full input.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

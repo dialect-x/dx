@@ -249,6 +249,7 @@
     (stream-prefix d (with-prefix (get d pending) chunk) 0 0)))
 
 ; Detects truncated UTF-8 at end of input.
+; A successful check leaves the decoder ready for more bytes.
 ; Reports the absolute offset of an incomplete sequence or previous error.
 (fn finish [(d Decoder)] (result/T unit/T i64/T)
   (if (or (get d failed) (!= (byte-array/length (get d pending)) 0))

@@ -563,52 +563,74 @@
 (fn stdin-chunks [] (iter/T (result/T text/T TextReadError))
   (text-chunks 0))
 
-; The mask 0x8080808080808080 checks the high bit of each byte before widening.
-(fn/private ascii-block [(at i32/T) (end i32/T)] bool/T
-  (if (< (- end at) 16)
-    (or (= at end) (and (< (memory/load-byte scratch at) 128) (ascii-block (+ at 1) end)))
-    (let word (i64/| (memory/load-i64 scratch at) (memory/load-i64 scratch (+ at 8)))
-      (and (i64/= (i64/& word (i64/from-bits -2139062144 -2139062144)) (i64/from-i32 0))
-        (ascii-block (+ at 16) end)))))
+; The mask 0x8080808080808080 checks each group of 32 bytes before widening.
+; Leave the first mixed group intact for the UTF-8 decoder.
+(fn/private ascii-end [(at i32/T) (end i32/T)] i32/T
+  (if (< (- end at) 32)
+    (if (or (= at end) (>= (memory/load-byte scratch at) 128)) at (ascii-end (+ at 1) end))
+    (let word (i64/|
+      (i64/| (memory/load-i64 scratch at) (memory/load-i64 scratch :offset 8 at))
+      (i64/| (memory/load-i64 scratch :offset 16 at) (memory/load-i64 scratch :offset 24 at)))
+      (if (i64/= (i64/& word (i64/from-bits -2139062144 -2139062144)) (i64/from-i32 0))
+        (ascii-end (+ at 32) end) at))))
 
 ; The result owns the new code units and every byte has already passed the ASCII check.
-(fn/private widen-ascii [(units u16-array/T) (i i32/T)] text/T
+(fn/private widen-ascii [(units u16-array/T) (start i32/T) (i i32/T)] text/T
   (if (< (- (u16-array/length units) i) 4)
     (if (= i (u16-array/length units)) (ref/cast text/T units)
-      (do (u16-array/set units i (memory/load-byte scratch :offset 16 i))
-        (widen-ascii units (+ i 1))))
+      (do (u16-array/set units i (memory/load-byte scratch start))
+        (widen-ascii units (+ start 1) (+ i 1))))
     (do
-      (u16-array/set units i (memory/load-byte scratch :offset 16 i))
-      (u16-array/set units (+ i 1) (memory/load-byte scratch :offset 17 i))
-      (u16-array/set units (+ i 2) (memory/load-byte scratch :offset 18 i))
-      (u16-array/set units (+ i 3) (memory/load-byte scratch :offset 19 i))
-      (widen-ascii units (+ i 4)))))
+      (u16-array/set units i (memory/load-byte scratch start))
+      (u16-array/set units (+ i 1) (memory/load-byte scratch :offset 1 start))
+      (u16-array/set units (+ i 2) (memory/load-byte scratch :offset 2 start))
+      (u16-array/set units (+ i 3) (memory/load-byte scratch :offset 3 start))
+      (widen-ascii units (+ start 4) (+ i 4)))))
 
-; Only skip the decoder after a known boundary, including an ASCII byte at the end of a mixed block.
-; Add skipped blocks back to the decoder's byte offsets for both errors and truncated input.
-(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T) (ready bool/T)
-  (save (-> i32/T unit/T))] (result/T text/T TextReadError)
+; Probe after the first mixed group and keep six clear groups together before switching back.
+; Shorter runs stay with the decoder to avoid fragmenting dense multilingual text.
+(fn/private mixed-end [(at i32/T) (end i32/T)] i32/T
   (let/* [
-    (n (try/result (read-scratch fd 16 4096) :map-error (variant/fn TextReadError Io)))
-    (_ (save n))]
-    (if (= n 0)
+    (start (+ at 32))
+    (limit (+ start 192))]
+    (if (> limit end) end
+      (let next (ascii-end start limit)
+        (if (= next limit) start (mixed-end next end))))))
+
+; Save each read once before processing its contents in smaller pieces.
+; A multibyte sequence cannot continue across a known ASCII run.
+; Check for pending bytes before widening and restore skipped bytes to decoder offsets.
+(fn/private append-text [(fd i32/T) (out text/Builder) (decoder utf8/Decoder) (skipped i64/T)
+  (save (-> i32/T unit/T)) (at i32/T :default 16) (end i32/T :default 16)] (result/T text/T TextReadError)
+  (let/* [
+    (refill (= at end))
+    (start (if refill 16 at))
+    (limit (if refill
+      (let n (try/result (read-scratch fd 16 4096) :map-error (variant/fn TextReadError Io))
+        (do (save n) (+ 16 n))) end))
+    (next (ascii-end start limit))]
+    (if (and (= start next) (< start limit))
+      (let/* [
+        (stop (mixed-end start limit))
+        (bytes (byte-array/repeat 0 (- stop start)))]
+        (do
+          (copy-from-memory bytes start 0)
+          (match (utf8/decode-chunk decoder bytes)
+            ((Err problem) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped (get problem offset)))))
+            ((Ok fragment)
+              (do (text/append out fragment)
+                (append-text fd out decoder skipped save :at stop :end limit))))))
       (match (utf8/finish decoder)
-        ((Ok _) (variant _ Ok (text/of-builder out)))
-        ((Err at) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped at)))))
-      (if (and ready (ascii-block 16 (+ n 16)))
-        (do (text/append out (widen-ascii (u16-array/repeat 0 n) 0))
-          (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) true save))
-        (let bytes (byte-array/repeat 0 n)
-          (do
-            (copy-from-memory bytes 16 0)
-            (match (utf8/decode-chunk decoder bytes)
-              ((Err problem) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped (get problem offset)))))
-              ((Ok fragment)
-                (do (text/append out fragment)
-                  (append-text fd out decoder skipped (< (byte-array/get bytes (- n 1)) 128) save))))))))))
+        ((Err problem) (raise (variant TextReadError InvalidUtf8 (i64/+ skipped problem))))
+        ((Ok _)
+          (if (= start limit) (variant _ Ok (text/of-builder out))
+            (let n (- next start)
+              (do
+                (text/append out (widen-ascii (u16-array/repeat 0 n) start 0))
+                (append-text fd out decoder (i64/+ skipped (i64/from-i32 n)) save :at next :end limit)))))))))
 
 (fn/private collect-text [(fd i32/T)] (result/T text/T TextReadError)
-  (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) true (lambda [_] ())))
+  (append-text fd (text/builder) (utf8/decoder) (i64/from-i32 0) (lambda [_] ())))
 
 ; Pack complete words directly and accumulate partial words across short reads.
 (fn/private save-words [(words (array/T i64/T)) (at i32/T) (start i32/T) (left i32/T)] unit/T
@@ -683,7 +705,7 @@
     (lambda [(file File)] (result/T FileSnapshot TextReadError)
       (let/* [
         (capture (new FilePages (i64/from-i32 0) (vector/create) (array/literal i64/T)))
-        (value (try/result (append-text (get file fd) (text/builder) (utf8/decoder) (i64/from-i32 0) true
+        (value (try/result (append-text (get file fd) (text/builder) (utf8/decoder) (i64/from-i32 0)
           (lambda [n] (save-page capture 16 n)))))]
         (variant _ Ok (new FileSnapshot value (saved-pages capture)))))
     (variant/fn TextReadError Io)))

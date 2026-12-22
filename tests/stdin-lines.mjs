@@ -245,7 +245,7 @@ export function checkStdinLines(compile) {
     whole([Buffer.from('ok'), 5], -5)
     // Exercise every byte lane, the last short word and the entire ASCII range.
     const ascii = Buffer.from(Array.from({length: 128}, (_, i) => i))
-    for (let n = 113; n <= 128; n++) {
+    for (let n = 97; n <= 128; n++) {
       const block = ascii.subarray(0, n)
       whole([block, eof], n, block.toString())
       for (let i = n - 32; i < n; i++) {
@@ -254,7 +254,18 @@ export function checkStdinLines(compile) {
         whole([long, malformed], -100 - long.length - i)
       }
     }
-    // An ASCII block after a split lead must still reach the decoder.
+    // The first ASCII byte after a mixed segment can expose a truncated scalar.
+    for (const size of [223, 224, 225, 4096]) {
+      const mixed = Buffer.alloc(size, 65)
+      emoji.copy(mixed)
+      mixed[31] = 0xe2
+      whole([long, mixed], -100 - long.length - 31)
+      mixed[32] = 0x82
+      mixed[33] = 0xac
+      whole([mixed, eof], mixed.toString().length, mixed.toString())
+      whole([mixed, Buffer.from([0xff])], -100 - size)
+    }
+    // A leading ASCII byte cannot continue a split scalar.
     const lead = Buffer.from([0xf0, 0x9f])
     whole([long, lead, long], -100 - long.length)
     whole([long, lead, Buffer.from([0x99, 0x82, 65]), ascii, lead, eof], -100 - long.length - 5 - ascii.length)
