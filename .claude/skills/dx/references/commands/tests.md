@@ -241,7 +241,9 @@ Pass a module explicitly because directory discovery visits only `*.test.dx` fil
 Run `./dx test README.md` to check the introductory example.
 For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md .claude/skills/dx/references/*/*.md`.
 Directory discovery continues to look only for `*.test.dx` files.
-On Linux amd64 the installed native hosts list tests across all fences in a loose Markdown page with `dx test --list guide.md`.
+On Linux amd64 the native hosts list tests across all fences in a loose Markdown page with `dx test --list guide.md`.
+A source checkout uses the current compiler and checks the native helpers before running the page.
+After changing helper sources or the standard library, rebuild with `tools/test-host.sh` to resume native execution.
 Use `--filter` to match names across fences.
 Run them with `dx test guide.md` and use `--jobs N` to limit parallel work.
 Each fence has its own namespace and cache entry.

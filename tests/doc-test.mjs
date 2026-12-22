@@ -149,7 +149,9 @@ try {
   assert.match(run(1, 'guide').stderr, /No tests found/)
   assert.equal(run(0, '--jobs', '2', '--list', file).stdout,
     file + ':19:3 same\n' + file + ':25:3 same\n')
-  const failure = run(1, file, '--cases', '3')
+  // Inspect the general runner’s per-fence cache independently of installed native helpers.
+  const general = (status, ...args) => run(status, '--compiler', compiler, file, ...args)
+  const failure = general(1, '--cases', '3')
   assert.match(failure.stdout, /1 passed, 1 failed, 0 file errors/)
   assert.match(failure.stderr, /guide\/notes.md:25:3: FAIL same/)
   assert.match(failure.stderr, /case 2 of 3, replay with --seed 1 --cases 1/)
@@ -157,7 +159,7 @@ try {
     failure.stderr.replace('case 2 of 3', 'case 1 of 1'))
   const unchanged = statSync(cache(2)).ino
   writeFileSync(entry, source.replace('(+ 4 seed)', '4'))
-  assert.match(run(0, file).stdout, /2 passed/)
+  assert.match(general(0).stdout, /2 passed/)
   assert.equal(statSync(cache(2)).ino, unchanged)
   writeFileSync(helper, '(fn n [] i32/T 41)')
   assert.match(run(1, file).stderr, /guide\/notes.md:19:3: FAIL same/)

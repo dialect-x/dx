@@ -4,6 +4,7 @@
 /lib/adapter.wasm
 /lib/build-host
 /lib/test-host
+/lib/test-host.inputs
 /lib/test-output.wasm
 /lib/test-files.wasm
 /lib/test-record.wasm

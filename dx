@@ -185,7 +185,7 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
-  if [[ $compiler_choice == default && -z $local_seed && ${#test_roots[@]} == 1 &&
+  if [[ $compiler_choice == default && ${#test_roots[@]} == 1 &&
         ${test_roots[0]} == *.[mM][dD] && ${test_roots[0]} != -* &&
         -f ${test_roots[0]} && ! -L ${test_roots[0]} ]]; then
     label=${test_roots[0]} unsaved=page test_workspace=
@@ -262,7 +262,11 @@ verify_inputs() {
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
-      sha256sum - "$1" || exit 1
+      if [[ -n $page_stamp ]]; then
+        sha256sum - || exit 1
+        printf '%s\n' "$page_stamp"
+      else sha256sum - "$1" || exit 1
+      fi
       printf '%s  %s\n' "$page_digest" "$2"
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
     else sha256sum - "$@"
@@ -1133,15 +1137,28 @@ list_input() {
   fi
   exit 1
 }
-# Keep the block and the compiler workspace under separate cleanup traps.
+# Keep the private checkout compiler outside the writable block directory.
 page_test() (
+  local work= snapshot page_stamp=
+  if [[ -n $local_seed ]]; then
+    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
+    stream_work || exit 2
+    prepare_checkout "$work/dx.wasm" --capture || exit $?
+    test_compiler=$work/dx.wasm
+    # A private path changes on every invocation, so key the digest by its source entry.
+    page_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
+    local_seed=
+  fi
+  page_request
+)
+page_request() (
   local work= page_root=. entry dir status=0
   local -a source=()
   stream_work || exit 2
   if [[ $listing == page ]]; then
     stream_arguments "$label" "$filter" && inspection_file "" --test-block 2>/dev/null || exit 2
     "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/blocks" 2>/dev/null || exit 2
-    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$repo/lib/dx.wasm" --std-preopen \
+    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
       "${source[@]}" --test-block test-list -- --display-blocks "$label" "$filter" \
       <"$work/blocks" >"$work/list" 2>"$work/error" || status=$?
     [[ $status == 0 || $status == 3 ]] || exit 2
@@ -1667,6 +1684,8 @@ run_focused_test() (
     if [[ -n $page_snapshot ]]; then
       image=$session_image
       snapshot=$page_snapshot
+    elif [[ -n $page_block && -n $page_stamp ]]; then
+      image=$test_compiler snapshot=$page_stamp
     elif [[ -n $local_seed ]]; then
       prepare_checkout "$work/dx.wasm" --capture || exit $?
       snapshot=${snapshot#*$'\n'}
@@ -1845,8 +1864,12 @@ run_page() {
   if [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
     DX_CACHE_DIR=$stage/cache
   fi
-  cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
-  snapshot="${snapshot%% *}  $test_compiler"
+  if [[ -n $page_stamp ]]; then
+    session_image=$test_compiler snapshot=$page_stamp
+  else
+    cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
+    snapshot="${snapshot%% *}  $test_compiler"
+  fi
   if (( count )); then
     local -a directories=()
     for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done

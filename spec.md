@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Use the native Markdown test runner from a Linux amd64 source checkout with current native hosts.
-Verify that the launcher selects the current compiler after an edit and refuses stale helper behavior.
-Compare discovery, filtering and execution with the installed runner and keep the general runner available for unsupported requests.
+List tests from several explicit Markdown pages without Node on Linux amd64.
+Share one checkout compiler across the request and preserve input order, duplicate handling, filtering and diagnostics.
+Compare with the general runner and keep unsupported combinations on that path.
 
 ## Bootstrap details
 
@@ -130,13 +130,16 @@ Each occurrence spends its full budget, including arguments behind a named nativ
 Heap layout also retains completed counts across lookups while type arguments stay fixed.
 
 The [v0.4.0 release notes](releases/v0.4.0.md) cover the Linux amd64 development loop and upgrade path.
-The installed Linux amd64 hosts list and filter tests across Markdown fences with one compiler instance.
+The Linux amd64 hosts list and filter tests across Markdown fences with one compiler instance.
 Each block has a separate namespace and keeps its original positions.
 Execution reuses compiled Wasm per fence after verifying its padded source, compiler, filter, imports and module bytes.
 Tests run with the current seed and case count.
 The native host checks every module before execution and the reporter emits results in fence order.
 A single dX process verifies cached modules across a page and shares import digests within that request.
 Only missing or invalid blocks need compiler workers.
+A source checkout pins one verified compiler for the page and uses its digest across runs.
+Rebuild with `tools/test-host.sh` after changing helper sources or the standard library.
+Missing or stale helpers leave the page to the general runner.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

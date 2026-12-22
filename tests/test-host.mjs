@@ -26,7 +26,8 @@ function compareInput(directory, input, status, ...args) {
   const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
     {cwd: directory, input, env, encoding: 'utf8'})
   assert.equal(expected.status, status, expected.stdout + expected.stderr)
-  for (const flags of [[], ['--compiler', compiler]]) {
+  const choices = args.at(-1)?.endsWith('.md') ? [[]] : [[], ['--compiler', compiler]]
+  for (const flags of choices) {
     const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, input, env: blocked, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
     assert.equal(got.stdout, expected.stdout)
@@ -41,6 +42,47 @@ function compareAt(directory, status, ...args) {
 
 function compare(status, ...options) {
   compareAt(cwd, status, ...options, file)
+}
+
+function checkoutPages() {
+  const page = 'guide.md'
+  const path = join(cwd, page)
+  const fence = '~~~dx\n(test "first" true)\n~~~\n'
+  writeFileSync(path, fence, {flag: 'wx'})
+  compareAt(cwd, 0, page)
+  compareAt(cwd, 0, page)
+  writeFileSync(path, fence + fence.replace('first', 'second'))
+  compareAt(cwd, 0, '--list', page)
+  compareAt(cwd, 0, '--filter', 'second', page)
+  compareAt(cwd, 0, '--jobs', '2', page)
+  compareAt(cwd, 1, '--list', '--filter', 'absent', page)
+  const run = (environment, ...args) =>
+    spawnSync(launcher, ['test', ...args, page], {cwd, env: environment, encoding: 'utf8'})
+  const lookup = join(cwd, 'compiler/lookup.dx')
+  const source = readFileSync(lookup, 'utf8')
+  writeFileSync(lookup, source.replace('No tests match ', 'No page tests match '))
+  utimesSync(lookup, 1, 1)
+  const edited = run(blocked, '--list', '--filter', 'absent')
+  assert.equal(edited.status, 1, edited.stderr)
+  assert.equal(edited.stderr, 'No page tests match "absent"\n')
+  writeFileSync(lookup, source)
+  compareAt(cwd, 1, '--list', '--filter', 'absent', page)
+
+  for (const name of ['tools/test-files.dx', 'lib/test-record.wasm', 'lib/test-host']) {
+    const helper = join(cwd, name)
+    const original = readFileSync(helper)
+    writeFileSync(helper, Buffer.concat([original, Buffer.from('\n')]))
+    utimesSync(helper, 1, 1)
+    const stale = run(blocked)
+    assert.equal(stale.status, 45, name)
+    assert.equal(stale.stdout, '')
+    if (name === 'tools/test-files.dx') {
+      const fallback = run(env)
+      assert.equal(fallback.status, 0, fallback.stderr)
+      assert.match(fallback.stdout, /2 passed/)
+    }
+    writeFileSync(helper, original)
+  }
 }
 
 function unsaved() {
@@ -144,8 +186,8 @@ function cachedDiscovery() {
   const project = mkdtempSync(join(cwd, 'cached project '))
   const trace = join(project, 'calls')
   const storage = join(project, '_build')
-  const env = {...blocked, DX_CACHE_DIR: storage, TRACE: trace, ENGINE_PATH: process.env.PATH}
-  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+  const env = {...blocked, PATH: project + ':' + blocked.PATH, DX_CACHE_DIR: storage, TRACE: trace, ENGINE_PATH: process.env.PATH}
+  writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
   *"/test-record.wasm "*)
@@ -383,7 +425,7 @@ async function sessions() {
 }
 
 try {
-  for (const path of ['std', 'compiler', 'tools', 'dx']) {
+  for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
     cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
   }
   mkdirSync(join(cwd, 'lib'))
@@ -473,6 +515,7 @@ try {
   discovery()
   filteredDiscovery()
   cachedDiscovery()
+  checkoutPages()
   console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
