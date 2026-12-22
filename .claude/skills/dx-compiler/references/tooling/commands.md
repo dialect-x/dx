@@ -139,6 +139,10 @@ Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
 The same command accepts `core`, `unsaved`, `discovery`, `filtered`, `cache`, `examples` and `pages` in any combination.
+The native host checks pair groups into four batches so each private checkout builds its host once.
+Use `--jobs 1` on `tests/test-host.mjs` or `tests/commands.sh --native test-host` to run all selected host checks serially in one checkout.
+Keep `pages` last in its checkout because it invalidates helper stamps.
+After changing the batches, compare the same selection with one worker and the default budget and check the total command suite time.
 Use `tests/commands.sh --native test-host dx-test` after changing the [focused test host](../../../../../docs/spec/tests.md#native-focused-tests).
 Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
 The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on input tests before starting suite discovery alongside session and batch tests.

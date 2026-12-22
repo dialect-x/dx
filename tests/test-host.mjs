@@ -1,3 +1,6 @@
+import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
+import {workerData} from 'node:worker_threads'
+import {parseArgs} from 'node:util'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
@@ -693,20 +696,17 @@ async function core() {
   await sessions()
 }
 
-const checks = new Map([
-  ['core', core],
-  ['unsaved', unsaved],
-  ['discovery', discovery],
-  ['filtered', filteredDiscovery],
-  ['cache', cachedDiscovery],
-  ['examples', sourceExamples],
-  ['mixed', mixedInputs],
-  // This check invalidates the helper stamps and must run last.
-  ['pages', checkoutPages]
-])
-const selected = new Set(process.argv.slice(2))
-try {
-  for (const name of selected) assert.ok(checks.has(name), 'Unknown native test group ' + name)
+// Pair shorter checks with longer ones to share the cost of building each private host.
+// The page checks invalidate the helper stamps and must run last in their checkout.
+const batches = [
+  {core, unsaved},
+  {cache: cachedDiscovery, mixed: mixedInputs},
+  {filtered: filteredDiscovery, examples: sourceExamples},
+  {discovery, pages: checkoutPages}
+]
+const checks = Object.assign(Object.create(null), ...batches)
+
+async function run(names) {
   for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
     cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
   }
@@ -715,10 +715,20 @@ try {
   cpSync(compiler, join(cwd, 'lib/dx.wasm'), {force: false, errorOnExist: true})
   writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
   execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: blocked})
-  for (const [name, check] of checks) {
-    if (!selected.size || selected.has(name)) await check()
-  }
-  console.log('Native focused tests matched the general runner')
+  for (const name of names) await checks[name]()
+}
+
+try {
+  const {values, positionals} = parseArgs({allowPositionals: true, options: {jobs: {type: 'string'}}})
+  const selected = new Set(workerData ?? positionals)
+  for (const name of selected) assert.ok(Object.hasOwn(checks, name), 'Unknown native test group ' + name)
+  const jobs = Number(values.jobs ?? bootstrapJobs())
+  assert.ok(Number.isSafeInteger(jobs) && jobs > 0, '--jobs requires a positive integer')
+  const groups = batches.map(batch => Object.keys(batch).filter(name => !selected.size || selected.has(name)))
+    .filter(group => group.length)
+  if (jobs === 1 || groups.length === 1) await run(groups.flat())
+  else await runPool(groups, jobs, group => runWorker(import.meta.url, group))
+  if (!workerData) console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

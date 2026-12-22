@@ -84,15 +84,20 @@ export async function runPool(tasks, jobs, run) {
   if (stopped) throw failure
 }
 
-/** Runs the first check in its own worker and drains both checks before reporting a failure. */
-export async function runWorkerCheck(script, workerData, check) {
+/** Runs an isolated check and waits for the worker to exit even after an error. */
+export function runWorker(script, workerData) {
   const worker = new Worker(new URL(script), {argv: process.argv.slice(2), workerData})
   // An error can arrive before the worker has finished using the temporary copy.
-  const finished = new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     let failure
     worker.once('error', error => { failure = {error} })
     worker.once('exit', code => failure ? reject(failure.error) : resolve(code))
   }).then(code => assert.equal(code, 0))
+}
+
+/** Runs the first check in its own worker and drains both checks before reporting a failure. */
+export async function runWorkerCheck(script, workerData, check) {
+  const finished = runWorker(script, workerData)
   for (const result of await Promise.allSettled([finished, Promise.resolve().then(check)])) {
     if (result.status === 'rejected') throw result.reason
   }

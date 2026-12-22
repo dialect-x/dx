@@ -104,6 +104,7 @@ if (!Number.isSafeInteger(jobs) || jobs < 1) {
   console.error('--jobs requires a positive integer')
   process.exit(2)
 }
+if (values.native && values.jobs !== undefined) groups.get('test-host').push('--jobs', String(jobs))
 delete process.env.DX_COMPILER
 const compiler = values.compiler ? resolve(values.compiler) : (await import('../tools/local-compiler.mjs')).localCompiler()
 if (!compiler) {

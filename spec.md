@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the native test host integration loop on Linux amd64.
-Measure the focused groups on linux.local and run independent groups in parallel with isolated checkouts and caches.
-Keep serial execution available, preserve every comparison and wait for every worker before cleanup.
+Run resident `dx test --stdio` requests for a local library with no external dependencies without Node on Linux amd64.
+Keep the manifest directory and standard library grants separate.
+Compare repeated requests with fresh invocations after edits to source files, the manifest and the lockfile.
+Preserve the session protocol and redirect unsupported requests before running any test.
 
 ## Bootstrap details
 
@@ -161,6 +162,7 @@ The native host checks support for all selected suites before executing any of t
 Directory roots can accompany explicit pages and contribute only `*.test.dx` files.
 Overlapping roots and explicit paths share a single discovery order.
 An absolute `--compiler` path or `DX_COMPILER` selects a prebuilt compiler for these requests without displacing the default compiler's cached suites.
+The [native test host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run independent batches in private checkouts and accept `--jobs 1` for serial verification.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
