@@ -37,7 +37,7 @@
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
-  (new T groups entry symbols heap (signature/type-stack) (identity/plans entry heap) (map/create) 0 (list/empty)
+  (new T groups entry symbols heap (signature/type-stack :retain true) (identity/plans entry heap) (map/create) 0 (list/empty)
     (ref/null signature/Type) (ref/null signature/Type) 0 0
     (ref/null signature/Type) 0 (ref/null signature/Type) 0))
 

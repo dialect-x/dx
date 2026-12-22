@@ -1422,10 +1422,13 @@
   (and (= (array/length previous) (array/length current)) (growing-slot previous current 0)))
 
 ; Reuses temporary slots across the comparisons in one layout, preview or data proof.
-(struct/opaque TypeStack [(mut slots (array/T Type))])
+(struct/opaque TypeStack [(mut slots (array/T Type)) (retain bool/T)
+  (mut visible (Nullable CompoundCounts)) (mut complete (Nullable CompoundCounts))])
 
 ; Starts an empty stack for counting constructors across related types.
-(fn type-stack [] TypeStack (new TypeStack (array/literal Type)))
+; @param retain Reuses totals across requests whose argument arrays remain fixed.
+(fn type-stack [(retain bool/T :default false)] TypeStack
+  (new TypeStack (array/literal Type) retain (ref/null CompoundCounts) (ref/null CompoundCounts)))
 
 ; Bounds the number of visible constructor occurrences in one compound count.
 (fn compound-limit [] i32/T 65536)
@@ -1478,6 +1481,10 @@
             (set item total total)
             (count-shared memo opaque (underlying (array/get args i)) pending remaining)))))))
 
+(fn/private count-slot [(memo CompoundCounts) (type Type)] i32/T
+  (i32/& (+ (* 31 (get (get type token) start)) (array/length (get type args)))
+    (- (array/length memo) 1)))
+
 ; Spend the budget on each entered constructor or the full size of a cached subtree.
 ; Only completed totals reach the memo, since a depleted budget also includes earlier occurrences.
 (fn/private count-shared [(memo CompoundCounts) (opaque bool/T) (type Type)
@@ -1486,13 +1493,23 @@
     ({args (:array)} (count-resume memo opaque pending 0 remaining))
     ({native-id (non-null _)} :when opaque (count-resume memo opaque pending 0 remaining))
     (_ :when (= remaining 0) -1)
-    (_ (let slot (i32/& (+ (* 31 (get (get type token) start)) (array/length (get type args)))
-      (- (array/length memo) 1))
+    (_ (let slot (count-slot memo type)
       (match (array/get memo slot)
         ((non-null {type cached total count}) :when (ref/same cached type)
-          (if (> count remaining) -1 (count-resume memo opaque pending count (- remaining count))))
+          (if (or (< count 0) (> count remaining)) -1 (count-resume memo opaque pending count (- remaining count))))
         (_ (count-resume memo opaque (ref/nullable (new CompoundFrame type slot 0 1 pending)) 0
           (- remaining 1))))))))
+
+; Allocate a shared cache only after measuring a large branching input.
+(fn/private count-memo [(work TypeStack) (native bool/T)] CompoundCounts
+  (match (if native (get work complete) (get work visible))
+    ((non-null memo) memo)
+    (_
+      (let memo (array/new-default (Nullable CompoundCount) (if (get work retain) 8192 256))
+        (do (if (get work retain)
+          (if native (set work complete (ref/nullable memo)) (set work visible (ref/nullable memo)))
+          ())
+          memo)))))
 
 ; Counts visible constructors with type arguments, returning -1 above 65,536 occurrences.
 ; The growth check also inspects slots behind named native declarations.
@@ -1502,10 +1519,21 @@
       ({native-id (non-null _)} :when (! native) 0)
       ({args (:array)} 0)
       ({args args}
-        (let n (count-compounds work args 0 0 1 (! native) 64)
-          (if (= n -2) (count-shared (array/new-default (Nullable CompoundCount) 256) (! native)
-            base (ref/null CompoundFrame) (compound-limit))
-            n))))))
+        (let/* [
+          (retained (if native (get work complete) (get work visible)))
+          (prior (match retained ((non-null memo) (array/get memo (count-slot memo base))) (_ (ref/null CompoundCount))))]
+          (match prior
+            ((non-null {type stored total count}) :when (ref/same stored base) count)
+            (_
+              (let n (count-compounds work args 0 0 1 (! native) 64)
+                (if (= n -2)
+                  (let/* [
+                    (memo (count-memo work native))
+                    (count (count-shared memo (! native) base (ref/null CompoundFrame) (compound-limit)))]
+                    (do (if (and (< count 0) (get work retain))
+                      (array/set memo (count-slot memo base) (ref/nullable (new CompoundCount base count))) ())
+                      count))
+                  n)))))))))
 
 ; Keeps one resolved application and the constructor counts needed for repeated comparisons.
 (struct/opaque Specialization [(type Type) (size i32/T) (slots (array/T i32/T))])

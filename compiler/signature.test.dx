@@ -782,11 +782,11 @@
           (signature/expanding (specialize extra) (specialize (nest-input extra x 1))))))
     (_ false)))
 
-(test "shared constructor counts preserve multiplicity and native visibility at the limit"
+(test "retained constructor counts preserve multiplicity and native visibility at the limit"
   (match (check "(fn/type F (FnRef i32/T)) (fn f [(callback F) (n i32/T)] unit/T ())")
     ((Ok {parameters (:array {type callback} {type n})})
       (let/* [
-        (work (signature/type-stack))
+        (work (signature/type-stack :retain true))
         (native (with (signature/underlying callback) {args (array/literal signature/Type n)}))
         (shared (double-input native 15))
         (full (nest-input shared n 1))
@@ -795,7 +795,9 @@
           (= (signature/compound-count work shared :native true) 65535)
           (= (signature/compound-count work full :native true) 65536)
           (= (signature/compound-count work extra :native true) -1)
-          (= (signature/compound-count work extra) 32769))))
+          (= (signature/compound-count work (nest-input extra n 1) :native true) -1)
+          (= (signature/compound-count work extra) 32769)
+          (= (signature/compound-count work (nest-input full n 1)) 32769))))
     (_ false)))
 
 (test "only the forwarded argument counts as growth after substitution"

@@ -30,8 +30,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure repeated constructor counting across layout requests for deep shared alias graphs.
-Retain suitable counts across requests from the same layout without reusing a subtotal from a depleted budget.
+Measure first replies and repeated builds in build sessions on Linux.
+Identify the work the JavaScript host still performs and move the next verified part to dX while preserving Wasm validation and atomic publication.
 
 ## Bootstrap details
 
@@ -48,6 +48,7 @@ It still follows aliases to find variables and associated types in later slots.
 
 Constructor counts reuse completed subtrees within a branching input.
 Each occurrence spends its full budget, including arguments behind a named native type during growth checks.
+Heap layout also retains completed counts across lookups while type arguments stay fixed.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
