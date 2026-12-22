@@ -5,7 +5,7 @@
 (test "captured guard witnesses keep argument order and enter the selected branch"
   (let cases (captured-guard/captured-guards)
     (and (= (array/length cases) 288)
-      (= (array/length (array/filter cases (lambda [item] (! (get item expected))))) 36)
+      (= (array/count-if cases (lambda [item] (! (get item expected)))) 36)
       (array/all cases (lambda [item]
         (let/* [
           (runs (get item runs))

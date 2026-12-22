@@ -2338,8 +2338,8 @@
     (copies (lambda [(item wasm/DefinedFunction) (n i32/T)] bool/T
       (let body (ops item)
         (and
-          (= n (array/length (array/filter body (lambda [op] (match op ((ArrayCopy _ _) true) (_ false))))))
-          (= (- n 2) (array/length (array/filter body (lambda [op] (match op ((I32Sub) true) (_ false))))))))))]
+          (= n (array/count-if body (lambda [op] (match op ((ArrayCopy _ _) true) (_ false)))))
+          (= (- n 2) (array/count-if body (lambda [op] (match op ((I32Sub) true) (_ false)))))))))]
     (match (wasm/defined-functions bytes)
       ((Ok (:array pair size triple one four five _ two-parts three-parts four-parts))
         (and
@@ -2385,8 +2385,8 @@
       ((Ok output) output)
       (_ (trap))))
     (copies (lambda [(item wasm/DefinedFunction)] i32/T
-      (array/length (array/filter (instructions bytes item)
-        (lambda [op] (match op ((ArrayCopy _ _) true) (_ false)))))))]
+      (array/count-if (instructions bytes item)
+        (lambda [op] (match op ((ArrayCopy _ _) true) (_ false))))))]
     (match (wasm/defined-functions bytes)
       ((Ok (:array first again size plain initial wide large larger _ five sixteen _))
         (and
@@ -3138,8 +3138,8 @@
         (match (pipeline/query prepared 3 5 false) ((Ok answer) (text/= answer expected)) (_ false))
         (match (wasm/type-section (output prepared false))
           ((Ok {:types})
-            (= 1024 (array/length (array/filter types (lambda [item]
-              (match (get item composite) ((Struct _) true) (_ false)))))))
+            (= 1024 (array/count-if types (lambda [item]
+              (match (get item composite) ((Struct _) true) (_ false))))))
           (_ false)))))
     (and (run "(P " " (array/T bool/T))") (run "(P (array/T bool/T) " ")"))))
 

@@ -6,7 +6,7 @@
 (fn/private matrix [(cases (array/T sample/Case)) (size i32/T) (rejected i32/T) (reads i32/T) (ticks i32/T)] bool/T
   (and
     (= (array/length cases) size)
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+    (= (array/count-if cases (lambda [item] (get item expected))) rejected)
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) calls)))) reads)
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) ticks)))) ticks)
     (array/all cases (lambda [item]

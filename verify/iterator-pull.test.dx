@@ -23,7 +23,7 @@
     (and
       (= (array/length cases) total)
       (array/all counts (lambda [n] (>= n 0)))
-      (= (array/length (array/filter counts (lambda [n] (> n 0)))) denied)
+      (= (array/count-if counts (lambda [n] (> n 0))) denied)
       (= (array/fold counts 0 (lambda [n k] (+ n k))) calls))))
 
 (test "a discarded map skips both transforms and each iterator exhausts after its own second pull"

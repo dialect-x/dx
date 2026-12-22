@@ -6,8 +6,8 @@
 (fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) count)
-    (= (array/length (array/filter cases (lambda [item]
-      (match (get item input) ((None) false) ((Some _) true))))) denied)))
+    (= (array/count-if cases (lambda [item]
+      (match (get item input) ((None) false) ((Some _) true)))) denied)))
 
 (test "each arm carries its own callback and the first read supplies the witness"
   (let cases (model/split-results)

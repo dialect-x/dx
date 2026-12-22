@@ -10,8 +10,8 @@
     (cases (local-closure/local-closures))]
     (and
       (= (array/length cases) 128)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 56)
-      (= (array/length (array/filter cases (lambda [item] (! (get item sameAsPrevious))))) 32)
+      (= (array/count-if cases (lambda [item] (get item expected))) 56)
+      (= (array/count-if cases (lambda [item] (! (get item sameAsPrevious)))) 32)
       (array/all cases (lambda [item]
         (and
           (set/insert seen (get item text))

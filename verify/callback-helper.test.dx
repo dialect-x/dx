@@ -29,8 +29,8 @@
   (check (-> sample/Case bool/T))] bool/T
   (let seen ((set/create text/T))
     (and (= (array/length cases) count)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
-      (= (array/length (array/filter cases silent)) quiet)
+      (= (array/count-if cases (lambda [item] (get item expected))) denied)
+      (= (array/count-if cases silent) quiet)
       (array/all cases (lambda [item]
         (and (set/insert seen (get item text)) (prediction item) (check item)))))))
 
@@ -206,7 +206,7 @@
         ((None) false)))))]
     (and
       (= (array/length quiet) 6)
-      (= (array/length (array/filter quiet (lambda [item] (get item expected)))) 3)
+      (= (array/count-if quiet (lambda [item] (get item expected))) 3)
       (array/all quiet (lambda [item]
         (match item
           ({text code path (Some (:array "root" "use" "change" "read"))
@@ -220,8 +220,8 @@
   (let cases (sample/event-rows)
     (and
       (= (array/length cases) 360)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 120)
-      (= (array/length (array/filter cases silent)) 120)
+      (= (array/count-if cases (lambda [c] (get c expected))) 120)
+      (= (array/count-if cases silent) 120)
       (array/all cases (lambda [c]
         (and
           (transformed c)

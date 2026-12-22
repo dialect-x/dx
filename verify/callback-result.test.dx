@@ -15,9 +15,9 @@
   (let sources ((set/create text/T))
     (and
       (= (array/length cases) count)
-      (= (array/length (array/filter cases silent)) conservative)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
-      (= (array/length (array/filter cases (lambda [item] (get item unresolved)))) indirect)
+      (= (array/count-if cases silent) conservative)
+      (= (array/count-if cases (lambda [item] (get item expected))) rejected)
+      (= (array/count-if cases (lambda [item] (get item unresolved))) indirect)
       (array/all cases (lambda [item]
         (and
           (set/insert sources (get item text))
@@ -214,8 +214,8 @@
   (let cases (sample/matched-inputs)
     (and (matrix cases 160 112 0)
       (array/all cases matched)
-      (= (array/length (array/filter cases (lambda [item]
-        (text/contains (get item text) "(visit (variant Action Skip)")))) 16))))
+      (= (array/count-if cases (lambda [item]
+        (text/contains (get item text) "(visit (variant Action Skip)"))) 16))))
 
 (test "B and Skip disagree in both directions for each callback kind, wrapper and binding"
   (let/* [
@@ -285,7 +285,7 @@
   (let cases (sample/tags)
     (and
       (first-read cases 192 144)
-      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item runs)) 3)))) 128)
+      (= (array/count-if cases (lambda [item] (= (array/length (get item runs)) 3))) 128)
       (match (array/get cases 2)
         ({input 2 runs (:array {input 0 calls 0 result 0} {input 1 calls 0 result 42} {input 2 calls 1 result 7})} true)
         (_ false)))))

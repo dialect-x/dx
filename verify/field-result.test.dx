@@ -36,7 +36,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+      (= (array/count-if cases (lambda [c] (get c expected))) denied)
       (= (array/length (array/filter-indexed cases (lambda [i c]
         (and (set/insert seen (get c text)) (check i c))))) total))))
 
@@ -66,8 +66,8 @@
     (runs (get wrong runs))]
     (and
       (selection cases 64 48 (lambda [i c] (valid c i false)))
-      (= (array/length (array/filter cases (lambda [c]
-        (and (get c expected) (match (get c path) ((None) true) (_ false)))))) 16)
+      (= (array/count-if cases (lambda [c]
+        (and (get c expected) (match (get c path) ((None) true) (_ false))))) 16)
       (text/= (get wrong replay) (get correct replay))
       (! (get correct expected))
       (text/= (array/get (get wrong diagnostics) 0)

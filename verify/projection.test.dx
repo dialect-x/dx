@@ -24,7 +24,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
+      (= (array/count-if cases (lambda [c] (get c expected))) denied)
       (array/all cases (lambda [c] (and (set/insert seen (get c text)) (metadata c)))))))
 
 (fn/private result [(c projection/Case) (calls i32/T) (value i32/T)] bool/T

@@ -10,7 +10,7 @@
     (cases (case-retry/case-retries))
     (seen ((set/create text/T)))
     (count (lambda [(n i32/T)]
-      (array/length (array/filter cases (lambda [item] (= (get item calls) n))))))]
+      (array/count-if cases (lambda [item] (= (get item calls) n)))))]
     (and
       (= (array/length cases) 144)
       (= (count 0) 36)

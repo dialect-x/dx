@@ -71,5 +71,5 @@
     ([low high] (array/equal-range-with sorted key cmp))]
     (and
       (equal/same sorted (array/sorted-by items rank))
-      (= low (array/length (array/filter items (lambda [x] (< (rank x) (rank key))))))
-      (= high (array/length (array/filter items (lambda [x] (<= (rank x) (rank key)))))))))
+      (= low (array/count-if items (lambda [x] (< (rank x) (rank key)))))
+      (= high (array/count-if items (lambda [x] (<= (rank x) (rank key))))))))

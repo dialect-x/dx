@@ -29,7 +29,7 @@
     (and
       (= (array/length cases) 324)
       (= (array/length rejected) 155)
-      (= (array/length (array/filter rejected (lambda [c] (= (get c input) 1)))) 56)
+      (= (array/count-if rejected (lambda [c] (= (get c input) 1))) 56)
       (array/all cases (lambda [c]
         (let/* [
           (lines (text/split (get c text) "\n"))
@@ -48,7 +48,7 @@
     (and
       (= (array/length cases) 108)
       (= (array/length rejected) 73)
-      (= (array/length (array/filter rejected (lambda [c] (= (array/length (get c diagnostics)) 2)))) 19)
+      (= (array/count-if rejected (lambda [c] (= (array/length (get c diagnostics)) 2))) 19)
       (array/all cases (lambda [c]
         (let/* [
           (source (get c text))
@@ -83,8 +83,8 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 112)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 74)
-      (= (array/length (array/filter cases (lambda [c] (paths c 3)))) 2)
+      (= (array/count-if cases (lambda [c] (get c expected))) 74)
+      (= (array/count-if cases (lambda [c] (paths c 3))) 2)
       (array/all cases (lambda [c]
         (let/* [
           (source (get c text))
@@ -104,8 +104,8 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 36)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) 11)
-      (= (array/length (array/filter cases (lambda [c] (paths c 2)))) 1)
+      (= (array/count-if cases (lambda [c] (get c expected))) 11)
+      (= (array/count-if cases (lambda [c] (paths c 2))) 1)
       (array/all cases (lambda [c]
         (let/* [
           (source (get c text))

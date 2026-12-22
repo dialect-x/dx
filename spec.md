@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Count matches in verification suites without creating a filtered array.
-Exercise the existing `fold/count-if` on these workloads and measure compilation time, emitted size and execution.
+Reduce repeated work in the emitter when rebuilding a test module after an edit.
+Measure both saved sessions and fresh commands and check that emission and diagnostics stay identical.
 
 ## Bootstrap details
 
-The [evaluator](.claude/skills/dx/references/commands/previews.md) previews distinct radix trie keys within the shared display budget.
-The [library snapshot](.claude/skills/dx/references/standard-library/source.md) visits a bounded number of nodes and preserves stored prefixes before their extensions.
+The [`array/count-if` traversal](.claude/skills/dx/references/standard-library/packed.md#array-traversal) counts matching elements without allocating a filtered array.
+The compiler and verification suites use it for predicates over arrays.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

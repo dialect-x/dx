@@ -18,8 +18,8 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
-      (= (array/length (array/filter cases fourth)) last)
+      (= (array/count-if cases (lambda [c] (get c expected))) rejected)
+      (= (array/count-if cases fourth) last)
       (array/all cases (lambda [c]
         (and (set/insert seen (get c text))
           (match (get c path)

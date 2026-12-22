@@ -19,7 +19,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (= (array/count-if cases (lambda [c] (get c expected))) rejected)
       (array/all cases (lambda [c] (and (set/insert seen (get c text)) (witness c)))))))
 
 (test "returning comparisons visit every tie breaker added on the way back"

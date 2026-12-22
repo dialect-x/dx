@@ -7,13 +7,13 @@
 (fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) total)
-    (= (array/length (array/filter cases (lambda [item]
+    (= (array/count-if cases (lambda [item]
       (match item
         ((Scalar {input (Some _)}) true)
         ((Scalar _) false)
         ((Repeated sample) (get sample expected))
         ((Selected sample) (get sample expected))
-        ((Wrapped sample) (get sample expected)))))) denied)))
+        ((Wrapped sample) (get sample expected))))) denied)))
 
 (test "a fixed table slot constrains one row and a dynamic index can first read on input one"
   (let cases (model/array-closures)

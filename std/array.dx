@@ -237,6 +237,15 @@
 (fn (try-for-each T E) [(items (array/T T)) (visit (-> T (result/T unit/T E)))] (result/T unit/T E)
   (try-fold items () (lambda [_ item] (visit item))))
 
+(fn/private (count-from T) [(items (array/T T)) (index i32/T) (test (-> T bool/T)) (n i32/T)] i32/T
+  (if (= index (array/length items)) n
+    (count-from items (+ index 1) test (if (test (array/get items index)) (+ n 1) n))))
+
+; Counts the elements for which `test` returns true.
+; Reads each element once in index order immediately before testing it.
+(fn (count-if T) [(items (array/T T)) (test (-> T bool/T))] i32/T
+  (count-from items 0 test 0))
+
 (fn/private (first-index T) [(items (array/T T)) (index i32/T) (stop bool/T) (test (-> T bool/T))] i32/T
   (if (= index (array/length items)) index
     (if (bool/= (test (array/get items index)) stop) index

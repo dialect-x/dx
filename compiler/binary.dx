@@ -1359,10 +1359,10 @@
     (hosts (array/repeat -1 base))
     (table-imports (vector/fold (get heap tables) 0 (lambda [n item]
       (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
-    (imported (array/fold slots 0 (lambda [count slot]
-      (match slot ((:or (Imported _ _ _ _) (ImportedExact _ _ _)) (+ count 1)) (_ count)))))
-    (memory-imports (array/fold memories 0 (lambda [n item]
-      (match (get item origin) ((Host _ _) (+ n 1)) (_ n)))))
+    (imported (array/count-if slots (lambda [slot]
+      (match slot ((:or (Imported _ _ _ _) (ImportedExact _ _ _)) true) (_ false)))))
+    (memory-imports (array/count-if memories (lambda [item]
+      (match (get item origin) ((Host _ _) true) (_ false)))))
     (import-count (+ (+ (+ base imported) memory-imports) (+ table-imports (vector/length (get heap tag-imports)))))
     (functions ((vector/create i32/T)))
     (declared ((vector/create i32/T)))

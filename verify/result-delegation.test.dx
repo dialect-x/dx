@@ -8,7 +8,7 @@
 (fn/private distinct [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (let seen ((set/create text/T))
     (and (= (array/length cases) count)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+      (= (array/count-if cases (lambda [item] (get item expected))) denied)
       (array/all cases (lambda [item] (set/insert seen (get item text)))))))
 
 ; Determine the grant from the root, leaving the two producer declarations intact.
@@ -72,7 +72,7 @@
 (test "both missing option layers skip both imports through result forwarding"
   (let cases (model/optional-delegation)
     (and (distinct cases 320 128) (array/all cases pair)
-      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item runs)) 4)))) 160))))
+      (= (array/count-if cases (lambda [item] (= (array/length (get item runs)) 4))) 160))))
 
 (test "a delegated callback runs on true even in Err while the scalar branch returns five"
   (let cases (model/delegated-results)
@@ -121,7 +121,7 @@
       (distinct all 960 576)
       (= (array/length bad) 384)
       (= (array/length skipped) 192)
-      (= (array/length (array/filter skipped (lambda [item] (= (get (array/get (get item runs) 1) calls) 0)))) 96)
+      (= (array/count-if skipped (lambda [item] (= (get (array/get (get item runs) 1) calls) 0))) 96)
       (array/all bad (lambda [item]
         (let/* [
           (source (get item text))
@@ -237,7 +237,7 @@
     (and
       (distinct cases 576 288)
       (array/all cases paths)
-      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2)))) 32))))
+      (= (array/count-if cases (lambda [item] (= (array/length (get item diagnostics)) 2))) 32))))
 
 (test "the shared name merges input rows while a delayed helper reports no callback of its own"
   (let cases (model/paired-rows)
@@ -324,8 +324,8 @@
 (test "the fixed callback can fail on the helper before either root permission is checked"
   (let/* [
     (cases (model/fixed-helper-rows))
-    (count (lambda [(pattern text/T)] (array/length (array/filter cases (lambda [item]
-      (text/contains (get item text) pattern))))))]
+    (count (lambda [(pattern text/T)] (array/count-if cases (lambda [item]
+      (text/contains (get item text) pattern)))))]
     (and
       (distinct cases 1152 816)
       (= (count "(Ok g)") 192)
@@ -341,5 +341,5 @@
       (fixed-pairs cases)
       (array/all (array/literal _ "(Ok (non-null g))" "(Err (non-null g))" "(type/alias Task ")
         (lambda [pattern]
-          (= (array/length (array/filter cases (lambda [item]
-            (text/contains (get item text) pattern)))) 192))))))
+          (= (array/count-if cases (lambda [item]
+            (text/contains (get item text) pattern))) 192))))))

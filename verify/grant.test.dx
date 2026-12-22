@@ -26,8 +26,8 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
-      (= (array/length (array/filter cases (lambda [c] (> (array/length (get c diagnostics)) 1)))) ties)
+      (= (array/count-if cases (lambda [c] (get c expected))) rejected)
+      (= (array/count-if cases (lambda [c] (> (array/length (get c diagnostics)) 1))) ties)
       (array/all cases (lambda [c] (set/insert seen (get c text)))))))
 
 (test "an earlier permissive caller cannot remove a denied import from the root"

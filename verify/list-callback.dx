@@ -251,7 +251,7 @@
     (result (match mode
       ((Any) (if (array/any values test) 1 0))
       ((All) (if (array/all values test) 1 0))
-      ((Count) (array/length (array/filter values test)))))]
+      ((Count) (array/count-if values test))))]
     (new Run (variant _ Limit limit) result (array/of-vector inputs))))
 
 ; Predicts short-circuiting predicate calls separately from the checker’s reachable imports.

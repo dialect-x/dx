@@ -9,7 +9,7 @@
 (fn/private groups [(cases (array/T bound/Case)) (size i32/T) (rejections i32/T)] bool/T
   (and
     (= (array/length cases) size)
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
+    (= (array/count-if cases (lambda [item] (get item expected))) rejections)
     (iter/all (iter/range 0 size) (lambda [i]
       (let/* [
         (item (array/get cases i))

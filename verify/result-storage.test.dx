@@ -13,7 +13,7 @@
   (and
     (= (array/length cases) size)
     (array/all cases (lambda [item] (= (array/length (get item diagnostics)) (if (get item expected) 1 0))))
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
+    (= (array/count-if cases (lambda [item] (get item expected))) rejections)
     (= (total cases (lambda [run] (get run calls))) calls)
     (= (total cases (lambda [run] (get run ticks))) ticks)
     (array/all cases (lambda [item]

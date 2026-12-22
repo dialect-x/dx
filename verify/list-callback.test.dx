@@ -11,7 +11,7 @@
 (fn/private matrix [(cases (array/T model/Case)) (programs i32/T) (rejected i32/T) (runs i32/T) (calls i32/T)] bool/T
   (and
     (= (array/length cases) programs)
-    (= (array/length (array/filter cases (lambda [sample] (get sample expected)))) rejected)
+    (= (array/count-if cases (lambda [sample] (get sample expected))) rejected)
     (= (total cases (lambda [_] 1)) runs)
     (= (total cases (lambda [run] (array/length (get run readInputs)))) calls)))
 

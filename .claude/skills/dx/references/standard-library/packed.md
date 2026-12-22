@@ -154,6 +154,11 @@ Both read slots in ascending order, so a change to a later slot is visible when 
 `array/try-fold` takes the accumulator first in its callback.
 Both fallible operations stop at the first error and return it unchanged.
 
+Use `array/count-if` to count matching elements without building a filtered array.
+It reads each slot once in index order and returns zero for an empty array.
+For example, `(array/count-if (array/literal _ 1 2 3 2) (lambda [x] (= x 2)))` returns `2`.
+Use [`fold/count-if`](folds.md) when the same function accepts several collection types.
+
 `array/any` stops on the first true predicate.
 `array/all` stops on the first false predicate.
 For empty input they return false and true respectively, without calling the predicate.

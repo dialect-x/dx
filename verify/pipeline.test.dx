@@ -8,7 +8,7 @@
 (fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T) (calls i32/T)] bool/T
   (and
     (= (array/length cases) count)
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+    (= (array/count-if cases (lambda [item] (get item expected))) denied)
     (= calls (array/fold cases 0 (lambda [sum item]
       (array/fold (get item runs) sum (lambda [n run] (+ n (get run calls)))))))
     (array/all cases (lambda [item]

@@ -407,6 +407,24 @@
     (and (= (array/get trace 0) 12345)
       (match out ((:array 1 3) true) (_ false)))))
 
+(test "count-if visits each slot once in order and sees writes to later slots"
+  (let/* [
+    (items (array/literal _ 1 2 3 4))
+    (trace (array/literal _ 0))
+    (count (array/count-if items (lambda [item]
+      (do
+        (array/set trace 0 (+ (* 10 (array/get trace 0)) item))
+        (if (= item 3) (array/set items 3 2) ())
+        (= item 2)))))]
+    (and (= count 2) (= (array/get trace 0) 1232))))
+
+(test "count-if skips empty input and counts long accepted and rejected runs"
+  (let items (array/repeat 42 100000)
+    (and
+      (= (array/count-if (array/literal i32/T) (lambda [_] bool/T (trap))) 0)
+      (= (array/count-if items (lambda [item] (= item 42))) 100000)
+      (= (array/count-if items (lambda [item] (< item 42))) 0))))
+
 (test "filter reads once in order and preserves duplicates and later mutations"
   (let/* [
     (items (array/literal _ 1 2 3 4))

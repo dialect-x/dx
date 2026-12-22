@@ -9,7 +9,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) count)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+      (= (array/count-if cases (lambda [item] (get item expected))) rejected)
       (array/all cases (lambda [item]
         (and
           (set/insert seen (get item text))
@@ -93,11 +93,11 @@
     (and
       (programs cases 256 30)
       (signatures cases 7)
-      (= (array/length (array/filter cases (lambda [item]
+      (= (array/count-if cases (lambda [item]
         (match item
           ({queries (:array (:array "5 5" "(-> (-> i32/T :effects [(row 0)]) (-> i32/T) i32/T :effects [(row 0)])"))
             runs (:array {calls 0 ticks 2 result 22})} true)
-          (_ false))))) 4))))
+          (_ false)))) 4))))
 
 (test "a scalar flag shifts the forwarded slot while the selected input witnesses read"
   (let cases (row/row-choices)
@@ -131,8 +131,8 @@
           (_ false)))))))
 
 (fn/private reports [(cases (array/T row/Case)) (message text/T)] i32/T
-  (array/length (array/filter cases (lambda [item]
-    (array/any (get item diagnostics) (lambda [actual] (text/= actual message)))))))
+  (array/count-if cases (lambda [item]
+    (array/any (get item diagnostics) (lambda [actual] (text/= actual message))))))
 
 (test "a forbidden tick identifies the callback argument and the helper that invoked it"
   (let/* [
@@ -158,7 +158,7 @@
   (let cases (row/slot-rows)
     (and
       (selection cases 160 96)
-      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item queries)) 0)))) 32)
+      (= (array/count-if cases (lambda [item] (= (array/length (get item queries)) 0))) 32)
       (array/all cases (lambda [item]
         (match item
           ({expected true denied (:array) queries (:array) replay source} (! (text/contains source ":effects")))
@@ -185,7 +185,7 @@
       (= (reports cases (text/format prefix "helper -> indirect call")) 8)
       (= (reports cases (text/format prefix "indirect call")) 8)
       (= (array/length unused) 28)
-      (= (array/length (array/filter unused (lambda [item] (text/= (array/get (get item denied) 0) "read")))) 14)
+      (= (array/count-if unused (lambda [item] (text/= (array/get (get item denied) 0) "read"))) 14)
       (= (reports cases "cannot verify :effects [read]: use -> tick -> env.tick") 8)
       (= (reports cases "cannot verify :effects [tick]: use -> read -> env.read") 8))))
 
@@ -337,7 +337,7 @@
     (and
       (selection cases count rejected 2)
       (= (array/length alternatives) ties)
-      (= (array/length (array/filter cases (lambda [item] (= (array/length (get item denied)) 2)))) both)
+      (= (array/count-if cases (lambda [item] (= (array/length (get item denied)) 2))) both)
       (array/all alternatives (lambda [item]
         (match item
           ({denied (:array "read" "tick") diagnostics (:array read tick)

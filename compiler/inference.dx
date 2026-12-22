@@ -119,8 +119,7 @@
 ; Detects progress during delayed inference.
 ; Counts the slots that already contain a type.
 (fn bound-count [(state T)] i32/T
-  (array/fold (get state values) 0 (lambda [n value]
-    (match value ((Some _) (+ n 1)) (_ n)))))
+  (array/count-if (get state values) option/is-some))
 
 ; Measures progress across both concrete bindings and partial shapes.
 (fn progress [(state T)] i32/T (+ (bound-count state) (get state revisions)))

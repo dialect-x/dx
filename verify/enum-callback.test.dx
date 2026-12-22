@@ -6,7 +6,7 @@
 
 (fn/private matrix [(cases (array/T sample/Case)) (count i32/T) (denied i32/T)] bool/T
   (and (= (array/length cases) count)
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
+    (= (array/count-if cases (lambda [item] (get item expected))) denied)
     (array/all cases (lambda [item]
       (and
         (text/= (text/replace (get item text) " :effects [tick]" "") (get item replay))
@@ -112,8 +112,8 @@
   (let root "(fn root [(flag bool/T)] i32/T"
     (and
       (= (array/length cases) count)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
-      (= (array/length (array/filter cases (lambda [item] (= (get item input) 0)))) reversed)
+      (= (array/count-if cases (lambda [item] (get item expected))) denied)
+      (= (array/count-if cases (lambda [item] (= (get item input) 0))) reversed)
       (array/all cases (lambda [item]
         (and
           (text/= (text/replace (get item replay) root (text/format root " :effects [tick]")) (get item text))

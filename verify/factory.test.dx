@@ -75,7 +75,7 @@
 (fn/private record-shapes [(items (array/T factory/Case)) (groups i32/T)] bool/T
   (and
     (= (array/length items) (* groups 30))
-    (= (array/length (array/filter items (lambda [item] (get item expected)))) (* groups 18))
+    (= (array/count-if items (lambda [item] (get item expected))) (* groups 18))
     (array/all (array/init groups (lambda [n] (* n 30))) (lambda [start]
       (and
         (match (array/get items (+ start 7))
@@ -104,7 +104,7 @@
   (let items (factory/nested-fields)
     (and
       (= (array/length items) 96)
-      (= (array/length (array/filter items (lambda [item] (get item expected)))) 80)
+      (= (array/count-if items (lambda [item] (get item expected))) 80)
       (match (array/get items 0)
         ({expected false reports (Some reports) runs (:array {calls 0 result 0} {calls 0 result 0})}
           (text/= (map/get-or reports "make" "") "(effects)"))

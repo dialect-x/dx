@@ -5,12 +5,12 @@
 (fn/private matrix [(cases (array/T model/Case)) (count i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) count)
-    (= (array/length (array/filter cases (lambda [item]
+    (= (array/count-if cases (lambda [item]
       (match item
         ((Propagated sample) (get sample expected))
         ((Chained sample) (get sample expected))
         ((Converted sample) (get sample expected))
-        ((Mapped sample) (get sample expected)))))) denied)))
+        ((Mapped sample) (get sample expected))))) denied)))
 
 (test "failure skips the second setup tick and both callback calls"
   (let cases (model/propagated-results)

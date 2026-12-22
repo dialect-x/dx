@@ -10,7 +10,7 @@
     (cases (method-input/method-inputs))]
     (and
       (= (array/length cases) 64)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 38)
+      (= (array/count-if cases (lambda [item] (get item expected))) 38)
       (array/all cases (lambda [item]
         (and
           (set/insert seen (get item text))

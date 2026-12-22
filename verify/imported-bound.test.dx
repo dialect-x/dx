@@ -31,7 +31,7 @@
     (last (array/get items 111))]
     (and
       (paired cases 144)
-      (= (array/length (array/filter items (lambda [item] (get item expected)))) 32)
+      (= (array/count-if items (lambda [item] (get item expected))) 32)
       (match first
         ({expected true input 1 denied (:array "tick")
           diagnostics (:array "callback argument 'f' exceeds its permitted effects: cannot verify :effects [task/read]: root -> tick -> env.tick")
@@ -54,7 +54,7 @@
     (ignored (array/get items 100))]
     (and
       (paired cases 120)
-      (= (array/length (array/filter items (lambda [item] (get item expected)))) 24)
+      (= (array/count-if items (lambda [item] (get item expected))) 24)
       (text/contains (get empty text) "(variant _ Some (do (tick) (variant _ None)))")
       (text/contains (get omitted text) "(apply guard/invoke-closure (variant _ None))")
       (match empty ({runs (:array {ticks 1 result 0})} true) (_ false))

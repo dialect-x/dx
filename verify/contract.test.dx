@@ -7,7 +7,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) rejected)
+      (= (array/count-if cases (lambda [c] (get c expected))) rejected)
       (array/all cases (lambda [c]
         (and (set/insert seen (get c text))
           (= (array/length (get c diagnostics)) (if (get c expected) 1 0))))))))
@@ -23,7 +23,7 @@
       (array/all silent (lambda [c] (= (get c result) 0)))
       (= (array/length local) 4)
       (array/all local (lambda [c] (and (! (get c expected)) (= (get c calls) 0))))
-      (= (array/length (array/filter local (lambda [c] (= (get c result) 42)))) 2)
+      (= (array/count-if local (lambda [c] (= (get c result) 42))) 2)
       (array/all cases (lambda [c]
         (and (! (text/contains (get c replay) ":effects"))
           (or (! (get c expected))

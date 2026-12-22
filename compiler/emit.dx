@@ -307,7 +307,7 @@
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
     (slots (array/map delayed (lambda [s]
       (match (map/get (get plan indices) s) ((Some slot) slot) (_ (trap))))))
-    (size (array/fold slots 0 (lambda [n slot] (if (< slot 0) (+ n 1) n))))
+    (size (array/count-if slots (lambda [slot] (< slot 0))))
     (use-cache (>= size 32))
     ; Unpromoted slots still encode the delayed literal's index.
     (bytes (byte-array/create (if (! use-cache) 0

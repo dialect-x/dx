@@ -8,7 +8,7 @@
   (and
     (= (array/length cases) size)
     (array/all cases (lambda [item] (= (array/length (get item diagnostics)) (if (get item expected) 1 0))))
-    (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejections)
+    (= (array/count-if cases (lambda [item] (get item expected))) rejections)
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) calls)))) each-host)
     (= (array/fold cases 0 (lambda [n item] (+ n (get (array/get (get item runs) 0) ticks)))) each-host)
     (iter/all (iter/range 0 (i32// size 2)) (lambda [i]

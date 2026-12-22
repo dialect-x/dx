@@ -8,9 +8,9 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) total)
-      (= (array/length (array/filter cases (lambda [c] (get c expected)))) denied)
-      (= (array/length (array/filter cases (lambda [c]
-        (match c ({expected true runs (:array {calls 0})} true) (_ false))))) silent)
+      (= (array/count-if cases (lambda [c] (get c expected))) denied)
+      (= (array/count-if cases (lambda [c]
+        (match c ({expected true runs (:array {calls 0})} true) (_ false)))) silent)
       (array/all cases (lambda [c]
         (and
           (set/insert seen (get c text))
@@ -148,7 +148,7 @@
           ({expected true unresolved true path (Some (:array "root" "choose" "invoke"))
             runs (:array {arguments (Flag 0)} {arguments (Flag 1) calls 0 result 84})} true)
           (_ false))))
-      (= (array/length (array/filter cases (lambda [c]
-        (match (get c runs) ((:array {calls 0 result 84} _) true) (_ false))))) 8)
+      (= (array/count-if cases (lambda [c]
+        (match (get c runs) ((:array {calls 0 result 84} _) true) (_ false)))) 8)
       (match (get (array/get cases 0) runs) ((:array {calls 1 result 49} _) true) (_ false))
       (match (get (array/get cases 16) runs) ((:array {calls 0 result 84} _) true) (_ false)))))

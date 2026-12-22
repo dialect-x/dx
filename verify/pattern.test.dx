@@ -42,8 +42,8 @@
   (let sources ((set/create text/T))
     (and (= (array/length cases) count)
       (= (array/fold cases 0 (lambda [sum item] (+ sum (array/length (get item runs))))) executions)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) denied)
-      (= (array/length (array/filter cases discarded)) ignored)
+      (= (array/count-if cases (lambda [item] (get item expected))) denied)
+      (= (array/count-if cases discarded) ignored)
       (array/all cases (lambda [item]
         (and (set/insert sources (get item text)) (witness item)))))))
 
@@ -292,7 +292,7 @@
   (let cases (pattern/loop-conditions)
     (and
       (= (array/length cases) 160)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (= (array/count-if cases (lambda [item] (get item expected))) 48)
       (match (array/get cases 0)
         ({input 1 runs (:array {calls 0 result 3} {calls 1 result 7})} true)
         (_ false))
@@ -316,7 +316,7 @@
   (let cases (pattern/conditional-calls)
     (and
       (= (array/length cases) 320)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 206)
+      (= (array/count-if cases (lambda [item] (get item expected))) 206)
       (match (array/get cases 0)
         ({input 0 runs (:array {calls 1 result 7} {calls 0 result 3})} true)
         (_ false))
@@ -340,7 +340,7 @@
   (let cases (pattern/conditional-targets)
     (and
       (= (array/length cases) 1280)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 768)
+      (= (array/count-if cases (lambda [item] (get item expected))) 768)
       (match (array/get cases 0)
         ({input 0 runs (:array {calls 1 ticks 2 result 7} {calls 0 ticks 1 result 3})} true)
         (_ false))
@@ -382,7 +382,7 @@
   (let cases (pattern/storage-setup)
     (and
       (= (array/length cases) 210)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 180)
+      (= (array/count-if cases (lambda [item] (get item expected))) 180)
       (match (array/get cases 0)
         ({expected true diagnostics (:array "cannot verify :effects []: root -> read -> env.read") report (Some report)
           runs (:array {calls 1 ticks 0 result 0} {calls 1 ticks 0 result 0})}

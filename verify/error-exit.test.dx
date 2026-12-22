@@ -9,8 +9,8 @@
   (let cases (model/paired-errors)
     (and
       (= (array/length cases) 96)
-      (= (array/length (array/filter cases (lambda [item]
-        (match item ((Matched {expected true}) true) (_ false))))) 60)
+      (= (array/count-if cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false)))) 60)
       (array/all (array/literal i32/T 2 5 9 14) (lambda [i]
         (match (array/get cases i)
           ((Matched {path (None) runs runs}) (array/all runs (lambda [run] (= (get run calls) 0))))
@@ -27,8 +27,8 @@
   (let cases (model/guarded-errors)
     (and
       (= (array/length cases) 144)
-      (= (array/length (array/filter cases (lambda [item]
-        (match item ((Matched {expected true}) true) (_ false))))) 82)
+      (= (array/count-if cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false)))) 82)
       (match (array/get cases 1)
         ((Matched {input 0 path (Some (:array "root" "read")) runs (:array {calls 1 result 7} :rest)}) true)
         (_ false))
@@ -44,8 +44,8 @@
   (let cases (model/bound-errors)
     (and
       (= (array/length cases) 72)
-      (= (array/length (array/filter cases (lambda [item]
-        (match item ((Matched {expected true}) true) (_ false))))) 62)
+      (= (array/count-if cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false)))) 62)
       (array/all (array/literal i32/T 1 54) (lambda [i]
         (match (array/get cases i)
           ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
@@ -68,8 +68,8 @@
   (let cases (model/matched-errors)
     (and
       (= (array/length cases) 432)
-      (= (array/length (array/filter cases (lambda [item]
-        (match item ((Matched {expected true}) true) (_ false))))) 252)
+      (= (array/count-if cases (lambda [item]
+        (match item ((Matched {expected true}) true) (_ false)))) 252)
       (match (array/get cases 1)
         ((Matched {path (None) runs (:array {calls 0 result 3} :rest)}) true)
         (_ false))
@@ -92,8 +92,8 @@
   (let cases (model/saved-fallbacks)
     (and
       (= (array/length cases) 24)
-      (= (array/length (array/filter cases (lambda [item]
-        (match item ((Saved {expected true}) true) (_ false))))) 9)
+      (= (array/count-if cases (lambda [item]
+        (match item ((Saved {expected true}) true) (_ false)))) 9)
       (match (array/get cases 19)
         ((Saved {text source path (Some (:array "root" "read")) runs (:array {calls 1 result 7} {calls 0 result 5})})
           (text/contains source "(alias h)\n    (h local)"))
@@ -110,8 +110,8 @@
 (fn/private matrix [(cases (array/T model/Case)) (total i32/T) (denied i32/T)] bool/T
   (and
     (= (array/length cases) total)
-    (= (array/length (array/filter cases (lambda [item]
-      (match item ((Missing {expected true}) true) (_ false))))) denied)
+    (= (array/count-if cases (lambda [item]
+      (match item ((Missing {expected true}) true) (_ false)))) denied)
     (array/all cases (lambda [item]
       (match item
         ((Missing {text source replay replay input 0 expected reject queries (:array (:array "5 5" query))

@@ -9,8 +9,7 @@
 
 (fn/private count-matches [(cases (array/T receiver/Case))] (-> text/T i32/T)
   (lambda [pattern]
-    (array/fold cases 0 (lambda [count item]
-      (if (text/contains (get item text) pattern) (+ count 1) count)))))
+    (array/count-if cases (lambda [item] (text/contains (get item text) pattern)))))
 
 (fn/private ordinary [(program text/T)] text/T
   (text/replace (text/replace program " :effects []" "") " :effects [read]" ""))
@@ -65,9 +64,9 @@
     (changed (array/filter cases (lambda [item] (! (text/= (ordinary (get item text)) (get item unbounded))))))]
     (and
       (= (array/length cases) count)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) rejected)
+      (= (array/count-if cases (lambda [item] (get item expected))) rejected)
       (= (array/length changed) repairs)
-      (= (array/length (array/filter changed (lambda [item] (= (get item calls) 0)))) (i32// repairs 2))
+      (= (array/count-if changed (lambda [item] (= (get item calls) 0))) (i32// repairs 2))
       (array/all changed (lambda [item] (get item expected)))
       (array/all cases (lambda [item]
         (and (set/insert seen (get item text))
@@ -99,8 +98,8 @@
     ((Ok (Array items))
       (and
         (= (array/length items) (array/length cases))
-        (= (array/length (array/filter items (lambda [item]
-          (match (json/field item "report") ((Some (String "(effects)")) true) (_ false))))) (i32// (array/length cases) 2))
+        (= (array/count-if items (lambda [item]
+          (match (json/field item "report") ((Some (String "(effects)")) true) (_ false)))) (i32// (array/length cases) 2))
         (array/all items (lambda [item]
           (and
             (match (json/field item "slot") ((None) true) (_ false))
@@ -206,7 +205,7 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 128)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 24)
+      (= (array/count-if cases (lambda [item] (get item expected))) 24)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))
@@ -229,7 +228,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 384)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 120)
+      (= (array/count-if cases (lambda [item] (get item expected))) 120)
       (= (count "(lambda [] (read))") 192)
       (= (count "(erase h)") 96)
       (array/all cases (lambda [item]
@@ -259,7 +258,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 384)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 144)
+      (= (array/count-if cases (lambda [item] (get item expected))) 144)
       (= (count "(return (ref/nullable") 192)
       (= (count "(match (keep false)") 96)
       (= (count "(ref/require-non-null") 96)
@@ -289,7 +288,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 392)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 134)
+      (= (array/count-if cases (lambda [item] (get item expected))) 134)
       (= (count "(keep false") 168)
       (= (count "(Some (None))") 56)
       (= (count "(Some (Some null))") 56)
@@ -351,7 +350,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 512)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 208)
+      (= (array/count-if cases (lambda [item] (get item expected))) 208)
       (= (count "(try/result ") 128)
       (= (count "(non-null h)") 128)
       (= (count "(let g h ") 128)
@@ -364,7 +363,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 256)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 96)
+      (= (array/count-if cases (lambda [item] (get item expected))) 96)
       (= (count "((Ok h)") 128)
       (= (count "((Err h)") 128)
       (= (count "((Some (Ok (Some (non-null h))))") 128)
@@ -377,7 +376,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 384)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 144)
+      (= (array/count-if cases (lambda [item] (get item expected))) 144)
       (= (count "(let n (try/result ") 128)
       (= (count ":map-error (lambda ") 128)
       (= (count "(try/option ") 128)
@@ -390,7 +389,7 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 192)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 56)
+      (= (array/count-if cases (lambda [item] (get item expected))) 56)
       (array/all cases (lambda [item]
         (let/* [
           (s (get item text))
@@ -412,7 +411,7 @@
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) 128)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 32)
+      (= (array/count-if cases (lambda [item] (get item expected))) 32)
       (array/all cases (lambda [item]
         (let/* [
           (s (get item text))
@@ -459,7 +458,7 @@
     (count (count-matches cases))]
     (and
       (= (array/length cases) 192)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)
+      (= (array/count-if cases (lambda [item] (get item expected))) 48)
       (= (count "(type/alias Forward Plan)") 64)
       (= (count "(type/alias (Plan A)") 64)
       (= (count "(Some (Err (Some h)))") 24)
@@ -518,18 +517,18 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 1536)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 588)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 1344)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(seed) (seed)")))) 448)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose true")))) 224)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose false")))) 224)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return ")))) 512)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(maker build)")))) 64)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(erase h)")))) 128)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(carry h)")))) 64)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(pick :right")))) 64)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(prepare h)")))) 64)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(use h)")))) 64)
+      (= (array/count-if cases (lambda [item] (get item expected))) 588)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(g (lambda []"))) 1344)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(seed) (seed)"))) 448)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(choose true"))) 224)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(choose false"))) 224)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(return "))) 512)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(maker build)"))) 64)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(erase h)"))) 128)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(carry h)"))) 64)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(pick :right"))) 64)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(prepare h)"))) 64)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(use h)"))) 64)
       (array/all cases (lambda [item] (returned-calls item seen true))))))
 
 (test "a returned helper without a row treats named and inline arguments alike"
@@ -538,17 +537,17 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 128)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 52)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 64)
+      (= (array/count-if cases (lambda [item] (get item expected))) 52)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(g (lambda []"))) 64)
       (array/all cases (lambda [item] (returned-calls item seen false))))))
 
 (fn/private opposite-flags [(cases (array/T receiver/Case)) (choice text/T) (sets i32/T)] bool/T
   (let seen ((set/create text/T))
     (and
       (= (array/length cases) (* sets 256))
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) (* sets 96))
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(keep :seed ")))) (* sets 128))
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(a (lambda []")))) (* sets 128))
+      (= (array/count-if cases (lambda [item] (get item expected))) (* sets 96))
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(keep :seed "))) (* sets 128))
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(a (lambda []"))) (* sets 128))
       (array/all cases (lambda [item]
         (let/* [
           (original (get item text))
@@ -580,7 +579,7 @@
   (let cases (receiver/chosen-helpers)
     (and
       (opposite-flags cases "(if flag (lambda [x y]" 2)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return (lambda")))) 256))))
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(return (lambda"))) 256))))
 
 (test "setup runs for both helpers even when the caller uses only one"
   (let/* [
@@ -589,7 +588,7 @@
     (seen ((set/create text/T)))]
     (and
       (= (array/length cases) 512)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 224)
+      (= (array/count-if cases (lambda [item] (get item expected))) 224)
       (iter/all (iter/range 0 512) (lambda [i]
         (let/* [
           (item (array/get cases i))
@@ -612,9 +611,9 @@
     (cases (receiver/result-rows))]
     (and
       (= (array/length cases) 1504)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(ref/nullable ")))) 768)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(apply (ref/require-non-null ")))) 480)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(match h ")))) 288)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(ref/nullable "))) 768)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(apply (ref/require-non-null "))) 480)
+      (= (array/count-if cases (lambda [item] (text/contains (get item text) "(match h "))) 288)
       (array/all cases (lambda [item]
         (let/* [
           (source (get item text))

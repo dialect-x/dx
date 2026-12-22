@@ -46,7 +46,7 @@
         (positional-inputs items 1)
         (if (= total given) (array/literal i32/T)
           (array/init (- total given) (lambda [i] (+ given i))))))
-      (let minimum (array/fold params 0 (lambda [n p] (if (required p) (+ n 1) n)))
+      (let minimum (array/count-if params required)
         (raise (signature/problem source token (text/format "'" name "' expects "
           (if (= minimum total) "" (text/format minimum " to ")) total
           (if (and (= minimum 1) (= total 1)) " argument, got " " arguments, got ") given)))))))
