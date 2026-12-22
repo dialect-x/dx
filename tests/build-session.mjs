@@ -1,9 +1,10 @@
+import {copyForEdits} from './editable-copy.mjs'
 import {compilerSession, standaloneSession} from '../tools/standalone-session.mjs'
 import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {linkSync, mkdirSync, renameSync, symlinkSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
+import {cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {protocolLines} from '../tools/standalone-session.mjs'
@@ -26,6 +27,104 @@ const fresh = (format, ...flags) => {
   const file = join(cwd, 'fresh.' + format)
   execFileSync(dx, ['build', ...flags, entry, '-o', file, '--format', format], {cwd})
   return readFileSync(file)
+}
+
+// Prepare the compiler once, then require a verified checkout hit with Node unavailable.
+async function checkoutBuilds() {
+  const root = join(cwd, 'checkout')
+  const app = join(cwd, 'app')
+  const bin = join(cwd, 'blocked')
+  const cache = join(cwd, 'compiler cache')
+  const launcher = join(root, 'dx')
+  const compiler = join(root, 'lib/dx.wasm')
+  const source = join(root, 'compiler/compile-host.dx')
+  const args = ['build', '--module', '--stdio', 'value.dx', '-o', output]
+  const scratch = join(cwd, 'scratch')
+  const regular = {...process.env, DX_CACHE_DIR: cache, TMPDIR: scratch}
+  delete regular.DX_COMPILER
+  const blocked = {...regular, PATH: bin + ':' + regular.PATH}
+  const invoke = (env = blocked) => spawnSync(launcher, args, {cwd: app, env, input: 'build\n', encoding: 'utf8'})
+  const success = result => {
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout), {ok: true})
+  }
+  for (const path of [root, app, bin, scratch, join(root, 'lib')]) mkdirSync(path)
+  copyForEdits(fileURLToPath(new URL('../compiler', import.meta.url)), join(root, 'compiler'), ['compile-host.dx'])
+  for (const name of ['dx', 'tools', 'std']) {
+    cpSync(new URL('../' + name, import.meta.url), join(root, name), {recursive: true, force: false, errorOnExist: true})
+  }
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
+  writeFileSync(join(app, 'value.dx'), '(fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
+  cpSync(standalone, compiler, {force: false, errorOnExist: true})
+  execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
+  success(invoke(regular))
+  const bytes = readFileSync(output)
+  assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
+  const directory = join(cache, 'dx-compiler-v1')
+  const [name] = readdirSync(directory).filter(file => file.endsWith('.wasm'))
+  const published = join(directory, name)
+  const image = readFileSync(published)
+  const seedBytes = readFileSync(compiler)
+  success(invoke())
+  // Both the compiler inputs and the published image are checked by content.
+  for (const file of [source, compiler, published]) {
+    const original = readFileSync(file)
+    const damaged = Buffer.from(original)
+    damaged[0] ^= 1
+    writeFileSync(file, damaged)
+    utimesSync(file, 1, 1)
+    const stale = invoke()
+    assert.equal(stale.status, 45, stale.stderr)
+    assert.deepEqual(readdirSync(scratch), [])
+    assert.deepEqual(readFileSync(output), bytes)
+    if (file === source) {
+      const failed = invoke(regular)
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.match(failed.stderr, /compile-host\.dx/)
+      assert.deepEqual(readFileSync(output), bytes)
+    }
+    if (file === published) {
+      success(invoke(regular))
+      assert.deepEqual(readFileSync(file), original)
+    } else {
+      writeFileSync(file, original)
+      utimesSync(file, 1, 1)
+    }
+  }
+  for (const file of [compiler, published]) {
+    unlinkSync(output)
+    linkSync(file, output)
+    const denied = invoke()
+    assert.equal(denied.status, 2, denied.stderr)
+    assert.match(denied.stderr, /Invalid output path/)
+  }
+  unlinkSync(output)
+  success(invoke())
+  const proc = spawn(launcher, args, {cwd: app, env: regular, stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const replies = protocolLines(proc.stdout)
+  async function build() {
+    proc.stdin.write('build\n')
+    return JSON.parse((await replies.next()).value)
+  }
+  try {
+    assert.deepEqual(await build(), {ok: true})
+    for (const file of [compiler, published]) {
+      unlinkSync(output)
+      linkSync(file, output)
+      assert.match((await build()).diagnostic, /Invalid output path/)
+      assert.deepEqual(readFileSync(file), file === compiler ? seedBytes : image)
+    }
+    unlinkSync(output)
+    // A change of grants must retain the verified generation even if the shared copy changes.
+    writeFileSync(published, 'replaced')
+    writeFileSync(join(app, 'dx.lib'), '(library "app")', {flag: 'wx'})
+    assert.deepEqual(await build(), {ok: true})
+    assert.deepEqual(readFileSync(output), bytes)
+  } finally {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
 }
 
 // Replace the granted directory before queuing two more build requests.
@@ -436,6 +535,7 @@ try {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
+  if (process.argv[4] === '--native' && process.platform === 'linux' && process.arch === 'x64') await checkoutBuilds()
   await replacedDirectory()
   if (installed) invalidFrames()
   await mixedBuilds()

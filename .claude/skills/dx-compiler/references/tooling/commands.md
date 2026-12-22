@@ -55,6 +55,8 @@ Include any required host adapter in the clean checkout and run the example agai
 See `supervise` for a timer-driven host check.
 
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
+Run `tests/commands.sh --native build-session` for checkout compiler selection with Node blocked after the first build.
+It checks stale inputs with restored timestamps, compiler aliases introduced during the session and a directory grant change after replacing the cached command.
 Pass `--list` with either mode to see the available groups.
 Group names select the same checks used by the full suite.
 Both runners select the checkout compiler before assigning each suite a private `DX_CACHE_DIR` under the system temporary directory.

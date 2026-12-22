@@ -140,8 +140,10 @@ Restart the session to use a different compiler binary.
 
 On Linux amd64, run `tools/build-host.sh` with the Wasmtime v48.0.11 C API SDK in `WASMTIME_C_API` to build the optional `lib/build-host` publisher.
 Run it again after updating the compiler tools.
-It uses Wasmtime and dX directly for resident Wasm builds of loose files with the packaged compiler or an absolute `--compiler` path.
-Checkout compiler selection, workspace and library builds, WAT output and the compiler directory still use the Node host.
+It uses Wasmtime and dX directly for resident Wasm builds of loose files with the packaged compiler, an absolute `--compiler` path or a verified checkout compiler.
+The first checkout session uses Node to build or select the compiler and save its input hashes.
+Later sessions can skip Node while the seed, sources and published command still match.
+Workspace and library builds, WAT output and the compiler directory still use the Node host.
 Compile-time expressions use an isolated Wasmtime process and keep the native session running.
 A changed directory grant or unsupported Wasm proposal can switch a running session to Node.
 

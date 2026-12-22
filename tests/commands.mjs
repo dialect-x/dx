@@ -55,7 +55,7 @@ for (const [name, checks] of Object.entries(standaloneEditGroups)) {
   groups.set(name, [...wasi, 'tests/check-session.mjs', '--compiler', command,
     ...checks.map(check => '--' + check)])
 }
-for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'build-session', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
+for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'local-compiler', 'launcher', 'source-map', 'arithmetic-map', 'command-exports', 'search', 'select', 'deps', 'git-graph', 'git-libraries']) {
   const node = ['script', 'type-query', 'command-exports'].includes(name) ? wasi : [process.execPath]
   groups.set(name, [...node, `tests/${name}.mjs`, '--compiler', command])
 }
@@ -65,6 +65,8 @@ for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http'
 groups.set('completion', ['bash', 'tests/completion.bash'])
 groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])
 groups.set('doc-test', [process.execPath, 'tests/doc-test.mjs'])
+groups.set('build-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command,
+  ...(values.native ? ['--native'] : [])])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
   groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])

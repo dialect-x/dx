@@ -4,10 +4,10 @@ import {dirname, join} from 'node:path'
 import {protocolLines, standaloneSession} from './standalone-session.mjs'
 import {checkoutCompiler, printWat, validateWithWasmtime} from './standalone.mjs'
 
-const [entry, output, format, selected, workspace, seed, mode] = process.argv.slice(2)
+const [entry, output, format, selected, workspace, seed, mode, image] = process.argv.slice(2)
 const standalone = selected || await checkoutCompiler()
-// The shell checked the seed, but only this process knows the rebuilt compiler path.
-if (seed) {
+// A redirected native session already checked the destination before reading its first request.
+if (seed && !image) {
   let previous
   // Leave inaccessible paths to the per-request output check.
   try { previous = statSync(output, {bigint: true, throwIfNoEntry: false}) } catch {}
@@ -16,7 +16,7 @@ if (seed) {
     process.exit(2)
   }
 }
-const session = standaloneSession(standalone, entry, workspace, {builder: true})
+const session = standaloneSession(image || standalone, entry, workspace, {builder: true})
 const plain = mode === '--module'
 
 function sameFile(previous, path) {

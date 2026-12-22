@@ -22,7 +22,7 @@ static bool distinct(const struct stat *previous, const char *name) {
 }
 
 // The output directory is pinned across staging, alias checks and rename.
-static bool publish(const char *path, const char *compiler, const char *entry,
+static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
                     const char *names, size_t length, const void *bytes, size_t size) {
   const char *leaf = strrchr(path, '/');
   char *dir = leaf ? strndup(path, leaf + 1 - path) : strdup(".");
@@ -49,7 +49,7 @@ static bool publish(const char *path, const char *compiler, const char *entry,
   if (close(fd) || written != size) goto discard;
   struct stat previous;
   if (!fstatat(parent, leaf, &previous, AT_SYMLINK_NOFOLLOW)) {
-    if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) ||
+    if (!S_ISREG(previous.st_mode) || !distinct(&previous, compiler) || (*seed && !distinct(&previous, seed)) ||
         !distinct(&previous, entry) || !distinct(&previous, "/proc/self/exe")) goto discard;
     for (size_t i = 0; i < length; i += strlen(names + i) + 1)
       if (!distinct(&previous, names + i)) goto discard;
@@ -181,7 +181,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   } else if (!unchanged(args, root, standard)) {
     result = REDIRECT;
     goto done;
-  } else if (publish(args[OUTPUT], args[COMPILER], args[ENTRY], names, length, bytes, size))
+  } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size))
     puts("{\"ok\":true}");
   else invalid_output(args[OUTPUT]);
   result = DONE;
@@ -209,14 +209,18 @@ int main(int argc, char **argv) {
   if (argc <= RUNNER) return 2;
   struct stat root, standard;
   if (stat(argv[ROOT], &root) || stat(argv[STANDARD], &standard)) return 1;
-  struct worker w = start(argv + RUNNER);
+  // A checkout can hold an unlinked compiler copy for both workers while protecting the published path.
+  char **runner = argv + RUNNER;
+  char *image = *argv[SEED] ? *runner++ : NULL;
+  if (!*runner) return 2;
+  struct worker w = start(runner);
   signal(SIGPIPE, SIG_IGN);
   wasm_config_t *config = command_config(false);
   wasmtime_config_wasm_exceptions_set(config, true);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   if (!engine) return 1;
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
-    argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], NULL};
+    argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], image, NULL};
   char line[6];
   size_t used = 0;
   bool cr = false, redirected = false;
@@ -241,7 +245,7 @@ int main(int argc, char **argv) {
       if (reply == FAILED || (reply == REDIRECT && !forward(w))) {
         stop(w);
         puts("{\"ok\":false,\"diagnostic\":\"Build worker failed\"}");
-        w = start(redirected ? fallback : argv + RUNNER);
+        w = start(redirected ? fallback : runner);
       }
     }
     used = 0;

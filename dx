@@ -921,19 +921,40 @@ if [[ $mode == eval ]]; then
   expression_type "$@"
   exec node "$repo/tools/eval.mjs" "$@"
 fi
-# Target builds also protect aliases of the published compiler from output.
-target_compiler() {
-  local cache=${DX_CACHE_DIR:-$repo/_build} snapshot published
+# Verify the private compiler copy and identify the published command for output checks.
+verified_checkout() {
+  local cache=${DX_CACHE_DIR:-$repo/_build} snapshot
   if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* && /$cache/ != */../* &&
         -f $repo/tools/local-compiler.mjs && ! -L $repo/tools/local-compiler.mjs ]] &&
      type -P cmp rm >/dev/null && stream_work && cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
     published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
-    if [[ -f $published && ! -L $published ]] && cmp -s "$work/dx.wasm" "$published"; then
-      printf '%s\n' "$published"
-      return
-    fi
+    [[ -f $published && ! -L $published ]] && cmp -s "$work/dx.wasm" "$published"
+  else
+    return 1
   fi
-  node "$repo/tools/local-compiler.mjs" --save-run
+}
+target_compiler() {
+  local published
+  if verified_checkout; then printf '%s\n' "$published"
+  else node "$repo/tools/local-compiler.mjs" --save-run
+  fi
+}
+# An open descriptor keeps the verified bytes alive after removing the temporary directory.
+session_compiler() {
+  local work= published fd
+  if verified_checkout && exec {fd}<"$work/dx.wasm"; then
+    standalone=$published
+    session_image=/proc/$$/fd/$fd
+  fi
+  release_stream_tool
+  if [[ -z $session_image ]]; then
+    standalone=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
+    session_image=$standalone
+  fi
+  if [[ $standalone -ef $output ]]; then
+    echo "Invalid output path: $output" >&2
+    exit 2
+  fi
 }
 resolve_target() {
   local plan field
@@ -1442,18 +1463,24 @@ if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv )
   exit 2
 fi
 if (( stdio )); then
-  session=("$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}")
   host=$repo/lib/build-host
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $format == wasm && $standalone == /* &&
-        -x $host && -f $host && ! -L $host && -z $workspace && -z $local_seed &&
+  session_image=
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $format == wasm && ( $standalone == /* || -n $local_seed ) &&
+        -x $host && -f $host && ! -L $host && -z $workspace &&
         $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
       stream_arguments "$entry" "$repo" "$output" "$standalone" &&
       loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
-    # Pass the original session invocation so a change of grants or a scalar request can switch workers.
+    session_image=$standalone
+    if [[ -n $local_seed ]]; then session_compiler; fi
+  fi
+  session=("$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}")
+  if [[ -n $session_image ]]; then
+    # Pass the selected compiler and its seed to both publishers when directory grants change.
     exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" "$repo/tools" \
+      ${local_seed:+"$session_image"} \
       "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --dir "${entry%/*}::." --dir "$repo/std::std" \
-      "$standalone" --std-preopen --entry "${entry##*/}" session publish "${entry%/*}" "$repo"
+      "$session_image" --std-preopen --entry "${entry##*/}" session publish "${entry%/*}" "$repo"
   fi
   exec node "${session[@]}"
 fi

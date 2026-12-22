@@ -31,13 +31,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Use the native build host for ordinary checkout sessions when the local compiler cache is current.
-Verify the selected compiler against its source inputs and protect both the seed and the cached command during publication.
+Bootstrap a stale or missing checkout compiler for resident builds without Node on Linux amd64.
+Use the pinned seed and verify both the emitted Wasm and its source inputs before publishing reusable cache entries.
 
 ## Bootstrap details
 
 The optional [Linux amd64 build host](.claude/skills/dx/references/commands/check.md#build-sessions) validates Wasm with the Wasmtime C API and replaces output through a private staging directory.
 Loose files can use the packaged or explicitly selected compiler without starting Node.
+Checkout sessions also skip Node when the seed, compiler sources and published command match their saved hashes.
+A verified private copy keeps that session on the same compiler generation across changes to directory grants.
 [Compile-time scalar expressions](docs/spec/compile.md#evaluation) run in fresh Wasmtime processes with the same limits and typed wrappers as one-shot builds.
 The compiler checks each answer against the request identity and source snapshot before accepting it.
 A change of directory grants or a proposal outside the validator's supported features can switch the session to the regular publisher.
