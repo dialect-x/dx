@@ -26,7 +26,7 @@ function compareInput(directory, input, status, ...args) {
   const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
     {cwd: directory, input, env, encoding: 'utf8'})
   assert.equal(expected.status, status, expected.stdout + expected.stderr)
-  const choices = args.some(arg => /\.md$/i.test(arg)) ? [[]] : [[], ['--compiler', compiler]]
+  const choices = [[], ['--compiler', compiler]]
   for (const flags of choices) {
     const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, input, env: blocked, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
@@ -129,6 +129,27 @@ function mixedInputs() {
   const identities = () => fresh.map(name => statSync(join(folder, name)).ino)
   const first = identities()
   run(0, '--jobs', '2', module, page, 'plain.dx', './' + module)
+  assert.deepEqual(identities(), first)
+  const alternate = join(project, 'selected.wasm')
+  const bytes = readFileSync(compiler)
+  create('selected.wasm', bytes)
+  const explicit = join(cache, 'explicit', 'dx-test-v1', fresh[0])
+  const chosen = (environment, ...args) => {
+    const result = spawnSync(launcher, ['test', ...args, page, module, 'plain.dx'],
+      {cwd: project, env: environment, encoding: 'utf8'})
+    assert.equal(result.status, 0, result.stderr)
+    return result.stdout
+  }
+  const selected = {...blocked, DX_COMPILER: alternate}
+  const output = chosen(blocked, '--compiler', alternate)
+  const saved = statSync(explicit).ino
+  assert.equal(chosen(selected), output)
+  assert.equal(statSync(explicit).ino, saved)
+  assert.equal(chosen(selected, '--list'), chosen(blocked, '--compiler', alternate, '--list'))
+  writeFileSync(alternate, Buffer.concat([bytes, Buffer.of(0, 1, 0)]))
+  utimesSync(alternate, 1, 1)
+  assert.equal(chosen(selected), output)
+  assert.notEqual(statSync(explicit).ino, saved)
   assert.deepEqual(identities(), first)
   run(0, '--filter', 'example', page, module)
   run(0, '--filter', 'page', module, page)
@@ -235,6 +256,8 @@ function checkoutPages() {
     const stale = run(blocked)
     assert.equal(stale.status, 45, name)
     assert.equal(stale.stdout, '')
+    assert.equal(run(blocked, '--compiler', compiler).status, 45, name)
+    assert.equal(run({...blocked, DX_COMPILER: compiler}, '--list').status, 45, name)
     if (name === 'tools/test-files.dx') {
       const fallback = run(env)
       assert.equal(fallback.status, 0, fallback.stderr)

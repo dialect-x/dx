@@ -194,7 +194,7 @@ test_discovery() {
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
     elif (( has_page )); then
-      [[ $compiler_choice == default && ( $root == *.[mM][dD] || $root == *.dx ) &&
+      [[ ( $root == *.[mM][dD] || $root == *.dx ) &&
          $root != -* && -f $root && ! -L $root ]] || return 1
     else
       [[ $root == *.dx && -f $root ]] || return 1
@@ -1246,8 +1246,14 @@ list_test_files() {
 # Keep the private checkout compiler outside the writable block directory.
 page_test() (
   local work= snapshot page_stamp=
-  if [[ -n $local_seed ]]; then
+  # Keep one explicit compiler selection without evicting the default compiler's suites.
+  if [[ $compiler_choice == explicit ]]; then
+    local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
+  fi
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
     [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
+  fi
+  if [[ -n $local_seed ]]; then
     stream_work || exit 2
     prepare_checkout "$work/dx.wasm" --capture || exit $?
     test_compiler=$work/dx.wasm

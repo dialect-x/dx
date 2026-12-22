@@ -254,6 +254,7 @@ A page with errors still contributes its valid listings and the command exits wi
 Run one or more pages with `dx test guide.md examples.md` and use `--jobs N` to limit parallel work.
 Mix pages, loose modules and directories with `dx test guide.md sample.dx tests/` to get one summary in request order.
 Directories contribute only `*.test.dx` files, even when they contain Markdown pages.
+Pass an absolute path with `dx test --compiler "$PWD/lib/dx.wasm" guide.md tests/` or set `DX_COMPILER` to use a prebuilt compiler.
 The native host checks every selected module and fence before running any test.
 If a test requires an unsupported host import, the general runner handles the whole request.
 Each fence has its own namespace and cache entry.

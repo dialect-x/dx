@@ -150,7 +150,12 @@ try {
   assert.equal(run(0, '--jobs', '2', '--list', file).stdout,
     file + ':19:3 same\n' + file + ':25:3 same\n')
   // Inspect the general runner’s per-fence cache independently of installed native helpers.
-  const general = (status, ...args) => run(status, '--compiler', compiler, file, ...args)
+  const general = (status, ...args) => {
+    const result = spawnSync(process.execPath, [join(repo, 'tools/test.mjs'), '--compiler', compiler, file, ...args],
+      {cwd, encoding: 'utf8'})
+    assert.equal(result.status, status, result.stdout + result.stderr)
+    return result
+  }
   const failure = general(1, '--cases', '3')
   assert.match(failure.stdout, /1 passed, 1 failed, 0 file errors/)
   assert.match(failure.stderr, /guide\/notes.md:25:3: FAIL same/)

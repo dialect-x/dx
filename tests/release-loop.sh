@@ -198,6 +198,9 @@ DX
   printf '%s\n' '~~~dx' '(test "implicit" missing)' '~~~' > suites/ignored.md
   expect $'guide.md:2:15 guide\nsuites/one.test.dx:1:16 nested' dx test --list guide.md suites
   expect $'ok suites/one.test.dx · nested\nok guide.md · guide\n2 passed, 0 failed, 0 file errors' dx test suites guide.md suites/one.test.dx
+  cp "$1" selected.wasm
+  expect 'guide.md:2:15 guide' dx test --compiler "$PWD/selected.wasm" --list --filter guide suites guide.md
+  expect $'ok suites/one.test.dx · nested\n1 passed, 0 failed, 0 file errors' env DX_COMPILER="$PWD/selected.wasm" dx test --filter nested guide.md suites
   dx build documented.dx -o documented.wasm
   sed 's/(yes))/missing)/' documented.dx > changed.dx
   touch -r documented.dx changed.dx
@@ -210,10 +213,11 @@ DX
 )
 
 # Compare standalone and resident outputs with the three reference modules.
+# The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_page_cache
   check_shared_fences
-  check_module_examples
+  check_module_examples "$1"
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

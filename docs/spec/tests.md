@@ -14,6 +14,8 @@ The native host checks the imports of all selected suites before it runs the fir
 A module and its documentation examples form one suite while each Markdown fence forms a separate suite.
 Several invalid fences in one page count as one file error.
 Workers use a single compiler snapshot and resolve imports relative to each source file.
+For requests with Markdown pages, `--compiler` and `DX_COMPILER` share a separate cache under `explicit/dx-test-v1` so they cannot evict the default compiler's suites.
+The launcher verifies checkout helpers before using either compiler selection.
 The launcher reports an empty selection only after combining listings from all files.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.

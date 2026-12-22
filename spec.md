@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support native Markdown and mixed test requests with an explicit compiler on Linux amd64.
-Exercise both `--compiler` and `DX_COMPILER` for listing and execution.
-Check compiler selection, cache invalidation and whole-request fallback when helpers are stale.
+Shorten the native test host integration loop on Linux amd64.
+Measure the focused groups on linux.local and run independent groups in parallel with isolated checkouts and caches.
+Keep serial execution available, preserve every comparison and wait for every worker before cleanup.
 
 ## Bootstrap details
 
@@ -160,6 +160,7 @@ Workers share a compiler snapshot and resolve imports separately for each source
 The native host checks support for all selected suites before executing any of them.
 Directory roots can accompany explicit pages and contribute only `*.test.dx` files.
 Overlapping roots and explicit paths share a single discovery order.
+An absolute `--compiler` path or `DX_COMPILER` selects a prebuilt compiler for these requests without displacing the default compiler's cached suites.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

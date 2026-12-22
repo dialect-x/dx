@@ -103,7 +103,7 @@ BLOCK
     (
       # Keep the earlier general runner from warming any dX command or tool cache.
       export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"
-      check_release_loop
+      check_release_loop "$bundle/lib/dx.wasm"
       if [[ -s $work/no-node/calls ]]; then
         cat "$work/no-node/calls" >&2
         exit 1
