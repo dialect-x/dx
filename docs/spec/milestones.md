@@ -19,7 +19,10 @@ Use dX for the portable command logic and keep the engine integration small.
 
 Verify Apple Silicon coverage separately on a native macOS host.
 
-The Linux amd64 package passed the development loop and exceeded the first-reply target for command, module and large module builds.
+The Linux amd64 package at [08d9e5c4](https://github.com/dialect-x/dx/commit/08d9e5c4f2cac0ef68fe8af54dbf76d405048eaa82626803443490ed24ec58c7) passed the installed development loop and upgrade from v0.3.0.
+The upgraded installation exercised workspace tests and directory grants while a resident v0.3.0 builder kept its compiler and observed a dependency edit.
+Median first replies improved by 25% for commands, 31% for modules, 31% for large modules and 35% for tests on linux.local.
+Warm and edit medians improved for all four workloads.
 See the [release notes](../../releases/v0.4.0.md) for the upgrade path and the commands that still use Node.
 Repeat the [installed package checks](../../tests/release-loop.sh) and [bootstrap](../../tools/bootstrap.sh) before tagging.
 Use the [benchmark guide](../../bench/README.md) to record the host, toolchain and cache state.

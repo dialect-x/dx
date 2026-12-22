@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Rehearse the v0.4.0 upgrade from the published v0.3.0 package on Linux amd64.
-Verify that the upgraded installation runs the native workspace and directory workflows without Node while an existing resident session keeps its original compiler.
-Repeat the installed development loop and the resident timing checks on the same candidate.
+Run a Linux amd64 dX script that uses `std/process` and a single `--allow-run` grant without Node or a per-invocation C build.
+Check the retained imports and exact executable grant on every invocation, including after a cache hit.
+Compare arguments, captured output, exit status and missing or changed grants with the existing runner.
 
 ## Bootstrap details
 
