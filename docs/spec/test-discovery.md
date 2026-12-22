@@ -55,7 +55,8 @@ A failed listing cannot supply a new baseline.
 [The regression test](../../compiler/revision.test.dx) compares diagnostics after a helper error and a broken transitive import with fresh checks.
 
 On Linux amd64 with Bash 5.1 or newer, discovery can start another group as soon as one worker finishes.
-The launcher collects names and diagnostics in input order and waits for all workers before retrying a request.
+When building selected suites, the launcher also starts the next uncached module as soon as a compiler slot opens.
+It reports results and compile-time failures in discovery order and waits for all workers before retrying a request.
 Even with `--jobs 1`, a listing can validate up to 32 suites together and report the names from each suite in order.
 It still compiles each miss separately with one job.
 Every record still checks the canonical path and its own expected digest.

@@ -784,6 +784,35 @@ check_listing_imports() (
   cmp fixed .independent
 )
 
+# Finish compiling all selected suites before reporting evaluation errors in discovery order.
+check_suite_slots() (
+  local project file jobs
+  project=$(mktemp -d)
+  trap 'rm -rf -- "$project"' EXIT
+  cd "$project"
+  for file in a b c d e; do
+    printf '%s\n' '(test "shared" true)' >"$file.test.dx"
+  done
+  for file in b d; do
+    printf '%s\n' '(test "shared" (= (compile (i32/div 1 0)) 42))' >|"$file.test.dx"
+  done
+  for jobs in 1 2; do
+    export DX_CACHE_DIR=$project/cache-$jobs
+    dx test --list --jobs "$jobs" . >"$jobs.names"
+    if dx test --jobs "$jobs" . >"$jobs.out" 2>"$jobs.err"; then exit 1; else [[ $? == 1 ]]; fi
+  done
+  cmp 1.names 2.names
+  cmp 1.out 2.out
+  cmp 1.err 2.err
+  grep -Fq '3 passed, 0 failed, 2 file errors' 2.out
+  for file in b d; do
+    grep -Fq "$file.test.dx" 2.err
+    printf '%s\n' '(test "shared" (= (compile (+ 40 2)) 42))' >|"$file.test.dx"
+  done
+  dx test --jobs 2 . >repaired
+  grep -Fq '5 passed, 0 failed, 0 file errors' repaired
+)
+
 # Check ordered output and diagnostics across more discovery groups than workers.
 check_listing_slots() (
   local project dir
@@ -810,6 +839,7 @@ check_listing_slots() (
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_listing_slots
+  check_suite_slots
   check_listing_imports
   check_directory_script
   check_process_script "${1%/*}/process-host"

@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure the cost of running a large installed test suite immediately after listing it.
-Separate validation, compilation and execution time for unchanged suites and for one changed dependency.
-Reduce the largest repeated cost without skipping any selected test, changing diagnostic order or weakening cache validation.
+Profile native test module loading separately from test execution and reporting on Linux amd64.
+Reduce time spent preparing a large batch within the requested worker limit.
+Check all modules before running any test, keep errors in order and never replay an executed test on fallback.
+Compare first and repeated runs with identical module bytes.
 
 ## Bootstrap details
 
@@ -248,6 +249,7 @@ On Linux amd64, grouped test listings use a larger compiler heap when the worker
 Single-file builds keep their own heap settings.
 After two successful loose sibling listings with identical imported units, a worker can reuse checked functions from those imports.
 New test bodies and entry functions still receive a fresh check.
+On Linux amd64 with Bash 5.1 or newer, test module compilation also refills available worker slots while retaining discovery order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

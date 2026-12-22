@@ -1260,7 +1260,7 @@ collect_listings() {
   pids=()
   (( ! retry ))
 }
-# Refill one discovery slot while slower groups continue writing their own results.
+# Refill one worker slot while slower listings or module builds finish.
 collect_listing_slot() {
   local finished status=0 i
   if (( limit > 1 && (BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)) )); then
@@ -2450,7 +2450,7 @@ run_plan() {
       fi
     ) >"$stage/$k.compile" 2>&1 &
     pids+=("$!")
-    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+    if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
   done
   collect_listings || return 2
   # Evaluation errors take the same position as errors found while listing the suite.
