@@ -17,6 +17,8 @@ Resolve the alias body in the defining scope and display its expansion in the fu
 Use `(function/alias-contract)` for declarations and results and `(function/alias-contract false)` for checked inputs and storage.
 Ordinary annotations and type arguments use no resolver.
 Keep all three contexts distinct in the cache of closed aliases.
+A parameterless alias with a compound body can share its successful expansion while each use retains its written token.
+Do not cache an expansion reached within an active native declaration because its back edge depends on that declaration.
 Check a forwarding alias first as a result, then as a field, a parameter and an ordinary type argument.
 Exercise deeply nested syntax with `./dx test --filter 'deep annotations' compiler/signature.test.dx compiler/revision.test.dx`.
 Measure checking, querying and module emission separately when a deep annotation slows the suite.

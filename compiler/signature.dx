@@ -220,6 +220,26 @@
         (if cache (symbol/remember-alias (get ctx index) item (get ctx display-owner) contract value) ()))))
       (variant _ Ok value))))
 
+; Shares a complete, parameterless alias body within one checking pass.
+(fn/private compound-alias [(ctx Context) (token reader/Form) (parent Context) (body reader/Form)
+  (contract (Nullable Contract)) (cache bool/T)] (result/T Type Error)
+  (let/* [
+    (index (get ctx index))
+    (item (get ctx item))
+    (display (get ctx display-owner))
+    (_ (if cache
+      (match (symbol/alias-value index item display contract)
+        ((Some value) (return (variant _ Ok value)))
+        (_ ())) ()))
+    (value (match contract
+      ((non-null resolve-body) (try/result (apply (get resolve-body resolve) ctx body)))
+      (_ :when (> (callback-bound body) 0)
+        (raise (error parent token "a callback contract alias requires a checked parameter, result, field or payload")))
+      (_ (try/result (annotation ctx body)))))]
+    (do
+      (if cache (symbol/remember-alias index item display contract value) ())
+      (variant _ Ok value))))
+
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)
   (contract (Nullable Contract))] (result/T Head Error)
@@ -231,10 +251,8 @@
       (value (match contract
         (_ :when (and (= (array/length args) 0) (match (get body value) ((Symbol _) true) (_ false)))
           (try/result (closed-alias child body contract)))
-        ((non-null resolve-body) (try/result (apply (get resolve-body resolve) child body)))
-        (_ :when (> (callback-bound body) 0)
-          (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload")))
-        (_ (try/result (annotation child body)))))]
+        (_ (try/result (compound-alias child token ctx body contract
+          (and (= (array/length args) 0) (! (list/any (get child aliases) native-alias))))))))]
       (do
         (if (restricted-input (underlying value)) (report ctx token (underlying value)) ())
         (variant _ Ok (variant Head Alias item value))))))

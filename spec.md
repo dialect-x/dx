@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure repeated visits to shared branching type shapes.
-Keep complete type equality and the order of recursive Wasm definitions when reusing layout work.
+Measure layout keys with nested wrappers and compound siblings that interrupt adjacent reuse.
+Preserve complete type equality and the order of recursive Wasm definitions.
 
 ## Bootstrap details
 
-Layout key reuse now follows the first compound argument of a type with several slots.
-The saved edge weight includes the remaining siblings so moving through native signatures and closures preserves the original keys.
+Checking reuses complete parameterless aliases with compound bodies within each pass.
+Plain annotations, checked callback positions and returned helpers retain separate expansions.
+Aliases reached through an active native signature retain their local back-edges.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

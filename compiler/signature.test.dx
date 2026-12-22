@@ -494,6 +494,26 @@
     ((Err {message "private type in public signature: Hidden"}) true)
     (_ false)))
 
+(test "closed compound aliases share their expansion while retaining written slots"
+  (match (check (text/format
+    "(type/alias Inner (FnRef i32/T bool/T)) "
+    "(type/alias Outer (FnRef Inner Inner)) "
+    "(fn f [(x Outer)] unit/T ())"))
+    ((Ok {parameters (:array {type outer})})
+      (match (signature/underlying outer)
+        ({name "FnRef" args (:array input output)}
+          (and
+            (! (ref/same (get input token) (get output token)))
+            (ref/same (signature/underlying input) (signature/underlying output))
+            (text/= (signature/render-type (signature/underlying input)) "(FnRef i32/T bool/T)")))
+        (_ false)))
+    (_ false)))
+
+(test "a cycle that enters a compound alias points to the reference closing the cycle"
+  (match (check "(type/alias A (FnRef B B)) (type/alias B (FnRef A A)) (fn f [(x A)] unit/T ())")
+    ((Err {token {value (Symbol "A")} message "cyclic type alias: A -> B -> A"}) true)
+    (_ false)))
+
 (test "an alias cycle points to the reference closing the cycle"
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
     ((Err {token {start 31} message "cyclic type alias: A -> B -> A"}) true)
