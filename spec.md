@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Prove separator placement and escape widths in the compiled JSON Pointer writer.
-Check the public constructor against malformed UTF-16 and the solver's counterexamples.
+Measure the cost of repeated compiler and source validation during focused test runs.
+Keep the checks for edits and compiler replacement and use dX for validation wherever the command already has the data.
 
 ## Bootstrap details
 
-Compiler input reports use the session's byte writer to place Base64 directly in the UTF-8 reply.
-Framed batches count the final newline and streams preserve both success and diagnostic line endings.
+The [JSON Pointer writer proof](verify/pointer-law.md) checks separator placement, bulk copy bounds and escape widths in a compiled `json-pointer/of-tokens` client.
+Executable checks cover the public constructor and its malformed UTF-16 offsets.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

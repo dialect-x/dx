@@ -33,6 +33,7 @@ The [JSON Pointer resolver](../../std/json-pointer.dx) looks up the plain string
 It copies the displayed tokens and reports unpaired surrogates at UTF-16 offsets in the escaped spelling.
 Construction preserves missing field names and leaves array index checks to lookup.
 The [tests](../../tests/json-pointer.test.dx) check escapes, ambiguous fields, array bounds and deep traversal.
+The [token writer proof](../../verify/pointer-law.md) checks how the emitted copy and escape paths preserve separators.
 
 [`json/try-format`](../../.claude/skills/dx/references/standard-library/json.md#formatting-json-source) changes whitespace without rewriting tokens.
 [format-json](../../app/format-json.dx) previews by default, checks all inputs before replacing files and skips unchanged content.

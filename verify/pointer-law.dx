@@ -1,0 +1,147 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/option)
+(import std/text)
+(import std/wasm)
+
+(type/alias/private Code (list/T wasm/Instruction))
+
+; Records the separator and the offsets relative to its position in the token writer.
+(struct/private Writer [(separator i32/T) (copy i32/T) (finish i32/T) (start i32/T) (target i32/T)])
+
+(fn/private word [(n i32/T)] text/T
+  (text/format "(_ bv" (i64/from-i32-unsigned n) " 32)"))
+
+; The token step and unit step each start at an arbitrary available output position.
+(fn/private query [(w Writer) (a i32/T) (b i32/T) (mark i32/T) (slot i32/T) (slash i32/T)
+  (yes i32/T) (no i32/T) (width i32/T) (stride i32/T)] text/T
+  (text/format
+    "(set-logic QF_BV)\n"
+    "(define-sort W () (_ BitVec 32))\n(define-sort U () (_ BitVec 16))\n"
+    "(declare-const at W)\n(declare-const limit W)\n(declare-const n W)\n(declare-const u U)\n"
+    "(assert (and (bvult at limit) (bvule limit #x7fffffff)))\n"
+    "(define-fun store ((v W)) U ((_ extract 15 0) v))\n"
+    "(define-fun start () W (bvadd at #x00000001))\n"
+    "(define-fun copied () W (bvadd (bvadd at " (word (get w finish)) ") n))\n"
+    "(define-fun x () W ((_ zero_extend 16) u))\n"
+    "(define-fun special () Bool (or (= u #x002f) (= u #x007e)))\n"
+    "(define-fun size () W (ite special #x00000002 #x00000001))\n"
+    "(define-fun quote () Bool (or (= x " (word a) ") (= x " (word b) ")))\n"
+    "(define-fun first () U (ite quote (store " (word mark) ") u))\n"
+    "(define-fun last () U (store (ite (= x " (word slash) ") " (word yes) " " (word no) ")))\n"
+    "(define-fun dest () W (bvadd at " (word slot) "))\n"
+    "(define-fun next () W (bvadd at (ite quote " (word width) " " (word stride) ")))\n"
+    "(assert (or\n"
+    "  (distinct (store " (word (get w separator)) ") #x002f)\n"
+    "  (distinct (bvadd at " (word (get w start)) ") start)\n"
+    "  (and (bvule n (bvsub limit start))\n"
+    "    (or (distinct (bvadd at " (word (get w copy)) ") start)\n"
+    "        (distinct copied (bvadd start n)) (bvugt copied limit)))\n"
+    "  (and (bvule size (bvsub limit at))\n"
+    "    (or (xor quote special) (= first #x002f) (distinct first (ite special #x007e u))\n"
+    "        (bvule next at) (bvugt next limit) (distinct next (bvadd at size))\n"
+    "        (and quote (or (distinct dest start) (bvuge dest limit) (= last #x002f)\n"
+    "          (distinct last (ite (= u #x002f) #x0031 #x0030))))))))\n"
+    "(check-sat)"))
+
+; Both arms read one unit and return directly to the loop after their stores.
+(fn/private writes [(w Writer) (a i32/T) (b i32/T) (quoted Code) (plain Code)] (option/T text/T)
+  (match (array/of-list plain)
+    ((:array (LocalGet 0) (LocalGet 3) (LocalGet 4) (ArraySet 2)
+      (LocalGet 2) (I32Const 1) (I32Add) (LocalGet 3) (I32Const stride) (I32Add)
+      (LocalSet 3) (LocalSet 2) (Br 2))
+      (match (array/of-list quoted)
+        ((:array (LocalGet 0) (LocalGet 3) (I32Const mark) (ArraySet 2)
+          (LocalGet 0) (LocalGet 3) (I32Const slot) (I32Add)
+          (LocalGet 4) (I32Const slash) (I32Eq)
+          (If _ (Value (Numeric (I32))) (Link (I32Const yes) (Empty)) (Some (Link (I32Const no) (Empty))))
+          (ArraySet 2) (LocalGet 2) (I32Const 1) (I32Add)
+          (LocalGet 3) (I32Const width) (I32Add) (LocalSet 3) (LocalSet 2) (Br 2))
+          (variant _ Some (query w a b mark slot slash yes no width stride)))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private step [(w Writer) (code Code)] (option/T text/T)
+  (match (array/of-list code)
+    ((:array (LocalGet 1) (LocalGet 2) (ArrayGetU 2) (LocalSet 4)
+      (Block (Value (Numeric (I32))) test) (If _ (Empty) quoted (None))
+      (I32Const 1) (If _ (Empty) plain (None)) (Unreachable))
+      (match (array/of-list test)
+        ((:array (I32Const 1) (LocalGet 4) (I32Const a) (I32Eq) (BrIf _ 0)
+          (LocalGet 4) (I32Const b) (I32Eq) (BrIf _ 0) (I32Eqz))
+          (writes w a b quoted plain))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+(fn/private parameters [(types wasm/TypeSection) (f wasm/DefinedFunction)] (array/T wasm/ValueType)
+  (match (wasm/function-type-at types (get f type-index))
+    ((Ok {parameters args results (Link (Numeric (I32)) (Empty))}) (array/of-list args))
+    (_ (array/literal wasm/ValueType))))
+
+(fn/private body [(source byte-array/T) (f wasm/DefinedFunction)] (option/T (array/T wasm/Instruction))
+  (if (i32/less-unsigned (get (get f body) length) 256)
+    (let code (try/option (option/of-result (wasm/body-instructions source (get f body))))
+      (variant _ Some (array/of-list code)))
+    (variant _ None)))
+
+; Extracts the slash store and both advances from the same token callback.
+(fn/private writer [(code (array/T wasm/Instruction))] (option/T Writer)
+  (match code
+    ((:array (LocalGet 0) (RefCast {nullable false heap (TypeIndex env)}) (StructGet out 1) (LocalSet 3)
+      (LocalGet 0) (RefCast {nullable false heap (TypeIndex other)}) (StructGet flag 2) (LocalSet 4)
+      (LocalGet 3) (LocalGet 1) (I32Const sep) (ArraySet 2) (LocalGet 4)
+      (If _ (Value (Numeric (I32))) plain (Some escape)) (End))
+      :when (and (= env out) (= env other) (= env flag))
+      (match (array/of-list plain)
+        ((:array (LocalGet 3) (LocalGet 1) (I32Const copy) (I32Add)
+          (LocalGet 2) (RefCast {nullable false heap (TypeIndex 2)}) (I32Const 0)
+          (LocalGet 2) (ArrayLen) (ArrayCopy 2 2)
+          (LocalGet 1) (I32Const finish) (I32Add) (LocalGet 2) (ArrayLen) (I32Add))
+          (match (array/of-list escape)
+            ((:array (LocalGet 3) (LocalGet 2) (I32Const 0) (LocalGet 1) (I32Const start)
+              (I32Add) (ReturnCall _ target))
+              (variant _ Some (new Writer sep copy finish start target)))
+            (_ (variant _ None))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Builds a counterexample query by following the token writer into its escaping loop.
+; Expects a validated client with no imports and packed UTF-16 storage at type index two.
+; Returns `None` for unsupported instruction sequences and layouts.
+(fn counterexample [(source byte-array/T)] (option/T text/T)
+  (let/* [
+    (_ (match (wasm/imports source) ((Ok (Empty)) ()) (_ (return (variant _ None)))))
+    (types (try/option (option/of-result (wasm/type-section source))))
+    (_ (match (array/maybe-get (get types types) 2)
+      ((Some {composite (Array {storage (I16) mutable true})}) ())
+      (_ (return (variant _ None)))))
+    (functions (try/option (option/of-result (wasm/defined-functions source))))
+    (callbacks (array/filter functions (lambda [f]
+      (match (parameters types f)
+        ((:array (Reference {nullable false}) (Numeric (I32)) (Reference {nullable false heap (TypeIndex 2)})) true)
+        (_ false)))))
+    (callback (match callbacks ((:array f) f) (_ (return (variant _ None)))))
+    (w (try/option (writer (try/option (body source callback)))))
+    (target (try/option (array/maybe-get functions (get w target))))
+    (_ (match (parameters types target)
+      ((:array (Reference {nullable false heap (TypeIndex 2)}) (Reference {nullable false heap (TypeIndex 2)})
+        (Numeric (I32)) (Numeric (I32))) ())
+      (_ (return (variant _ None)))))]
+    (match (try/option (body source target))
+      ((:array (Loop _ (Value (Numeric (I32))) loop-body) (End))
+        (match (array/of-list loop-body)
+          ((:array (LocalGet 2) (LocalGet 1) (ArrayLen) (I32Eq)
+            (If _ (Value (Numeric (I32))) (Link (LocalGet 3) (Empty)) (Some read)))
+            (step w read))
+          (_ (variant _ None))))
+      (_ (variant _ None)))))
+
+; Prints the counterexample query for the validated Wasm client on stdin.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 65536)
+    ((Ok source)
+      (match (counterexample source)
+        ((Some script) (cli/println script))
+        (_ (do (cli/eprintln "unsupported JSON Pointer writer") (cli/exit 1)))))
+    (_ (do (cli/eprintln "cannot read JSON Pointer client") (cli/exit 1)))))

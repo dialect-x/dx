@@ -1,0 +1,42 @@
+(import std/array)
+(import std/iter)
+(import std/json-pointer :as pointer)
+(import std/text)
+
+; A preceding tilde forces the escaping loop even for a plain token.
+; The following empty key exposes a wrong final offset as a misplaced slash.
+(fn/private spelling [(s text/T) (expected text/T)] bool/T
+  (and
+    (match (pointer/of-tokens (array/literal _ "" s ""))
+      ((Ok p) (text/= (text/of p) (text/format "//" expected "/")))
+      (_ false))
+    (match (pointer/of-tokens (array/literal _ "~" s ""))
+      ((Ok p) (text/= (text/of p) (text/format "/~0/" expected "/")))
+      (_ false))))
+
+; Checks a single raw UTF-16 unit in the public constructor and accepts solver witnesses.
+(fn check [(unit i32/T)] bool/T
+  (let s (ref/cast text/T (u16-array/literal unit))
+    (match unit
+      ((:range 55296 57343)
+        (and
+          (match (pointer/of-tokens (array/literal _ "" s "")) ((Err 2) true) (_ false))
+          (match (pointer/of-tokens (array/literal _ "~" (text/join (array/literal _ "🍋/" s "x") "")))
+            ((Err 8) true)
+            (_ false))))
+      (47 (spelling s "~1"))
+      (126 (spelling s "~0"))
+      (_ (spelling s s)))))
+
+(test "every UTF-16 unit preserves JSON Pointer token boundaries or reports the escaped offset"
+  (iter/all (iter/range 0 65536) check))
+
+; A token for each high surrogate includes all 1,024 possible low surrogates.
+(test "every surrogate pair occupies two units in both JSON Pointer write paths"
+  (iter/all (iter/range 55296 56320) (lambda [high]
+    (let/* [
+      (units (u16-array/repeat high 2048))
+      (_ (iter/for-each (iter/range 0 1024) (lambda [i]
+        (u16-array/set units (+ (* i 2) 1) (+ 56320 i)))))
+      (s (ref/cast text/T units))]
+      (spelling s s)))))

@@ -11,6 +11,7 @@ The [runtime examples](../../verify/result-law.test.dx) exercise both reply cons
 The [ASCII comparison proof](../../verify/ascii-law.md) checks the emitted one-unit comparison against lowercasing ASCII letters for every UTF-16 pair.
 The [UTF-16 validity proof](../../verify/utf16-law.md) checks the compiled loop against the surrogate ranges, including safe reads and progress.
 The [search window proof](../../verify/search-window.md) checks the emitted mask and the distance to the next possible literal match.
+The [JSON Pointer proof](../../verify/pointer-law.md) checks separator placement, bulk copy bounds and escape widths in the compiled token writer.
 The [hexadecimal proof](../../verify/hex-law.md) checks the compiled digit ranges and 64-bit updates against wider arithmetic.
 The [bit order proof](../../verify/bit-order.md) follows each bit through byte swapping and bit reversal in 32-bit and 64-bit Wasm.
 
