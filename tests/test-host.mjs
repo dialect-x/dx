@@ -728,7 +728,11 @@ function repeatedFrame(pooled = false) {
     offset = line.length + Number(line.split(' ')[1])
     const data = bytes.subarray(line.length, offset)
     const directory = data.readUInt32LE()
-    assert.equal(data.readUInt32LE(directory - 4), data.length)
+    // The 32 unit strings, pad, empty string and emoji have 36 offsets.
+    assert.equal(data.readUInt32LE(35 * 4), data.length)
+    assert.ok(directory > 36 * 4 && directory % 4 === 0)
+    const words = Array.from({length: directory / 4 - 36}, (_, i) => data.readInt32LE((36 + i) * 4))
+    assert.ok(words.includes(56898))
     assert.ok(data.subarray(directory).includes(Buffer.from('🙂', 'utf16le')))
   }
   const start = bytes.indexOf(10, offset) + 1
@@ -1254,11 +1258,12 @@ async function sessions() {
   })
   // Change UTF-16 units, offsets and code while a large selected test retains the same name.
   const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
-  const pooled = (value, op = '=') => `(import std/text)
+  const pooled = (value, op = '=', left = 1, right = 1) => `(import std/text)
+(fn/private keep [] bool/T (if (= ${left} ${right}) true false))
 (global (mut count) i32/T 0)
 (test "focus pool" [seed]
   (do (global/set count (+ (global/get count) 1))
-    (and (= (global/get count) 1)
+    (and (keep) (= (global/get count) 1)
       (= (text/code-unit-length "${'x'.repeat(135000)}") 135000)
       (= (text/code-unit-length "") 0)
       ${terms}
@@ -1272,6 +1277,11 @@ async function sessions() {
     change(entry, pooled('🙂'))
     await check(0)
     await check(0)
+    for (const [a, b, status] of [[-2147483648, 2147483647, 1], [63, 63, 0], [64, 0, 1],
+      [0, 0, 0], [2147483648, 0, 1], [1, 1, 0]]) {
+      change(entry, pooled('🙂', '=', a, b))
+      await check(status)
+    }
     change(entry, pooled('🙂 with a longer tail'))
     await check(0)
     change(entry, pooled('🙃', '>'))

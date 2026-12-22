@@ -136,13 +136,16 @@ This mode skips the Wasmtime disk cache and can cost more execution time if an e
 The host keeps the preceding module for undo when both versions fall within this size range and either used this mode.
 The host compares every module byte before restoring that module.
 
-For edits after a quick filtered run, the host can request the [text pool](../../compiler/text-op.dx) separately.
-The [emitter](../../compiler/emit.dx) uses this path for at least 32 lazy literals when their bytes and directory fit in 2 MiB and the suite has no retained host imports or linear memory.
+For edits after a quick filtered run, the host can request the [literal pool](../../compiler/literal-pool.dx) separately.
+The [emitter](../../compiler/emit.dx) uses this path for at least 32 lazy text literals when the text, scalar operands and directory fit in 2 MiB and the suite has no retained host imports or linear memory.
 Call sites supply a literal index so changing the length of one string can leave the rest of the code identical.
 After validating the suite, the [literal pool](../../compiler/literal-pool.dx) can rebuild the data without lowering reachable functions again.
 It compares selected tests and function bodies with the last full emission and requires unchanged dependencies and function headers.
-Each replacement must cover every load of the old text and preserve distinct pool slots.
+Each text replacement must cover every load of the old text and preserve distinct pool slots.
 A changed pattern, an empty replacement or a collision with an existing literal requires fresh lowering.
+Direct i32 operands of binary scalar operations and primitive test comparisons can change independently, even when two operands had the same value.
+A change that enables or disables a zero comparison optimization needs fresh lowering.
+Array indices and other literals outside these operand positions keep their ordinary lowering rules.
 The host copies the current pool into private memory before instantiating each case, including after undo.
 The loader caches the resulting text references within that instance.
 Changes to control flow or literal sharing can still require a new compilation.

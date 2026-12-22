@@ -10,15 +10,32 @@
 (import std/reader)
 (import std/set)
 (import std/text)
+(import std/vector)
+
+(struct/private Operand [(index i32/T) (nonzero bool/T)])
 
 ; Records all uses of delayed literals and the direct expression sites in the entry file.
 ; The emitter shares its final index so eager globals also exclude conflicting replacements.
 (struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
-  (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T))])
+  (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T))
+  (words (vector/T i32/T)) (operands (map/T i32/T Operand))])
 
 ; Starts tracking a single lowering pass.
 (fn trace [(file source/Source) (indices (map/T text/T i32/T))] Trace
-  (new Trace (get file path) indices (map/create) (map/create) (array/literal _)))
+  (new Trace (get file path) indices (map/create) (map/create) (array/literal _) (vector/create) (map/create)))
+
+; Assigns a separate word to each written scalar operand in the selected file.
+; A repeated source position can denote several specializations and requires fresh lowering.
+(fn operand [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (nonzero bool/T)] i32/T
+  (let/* [
+    (at (get form start))
+    (sites (get state operands))
+    (words (get state words))
+    (index (vector/length words))]
+    (if (! (text/= (get file path) (get state path))) -1
+      (do (map/put sites at (new Operand (if (map/contains sites at) -1 index) nonzero))
+        (vector/push words value)
+        index))))
 
 ; Counts every use, including patterns, generated code and dependencies.
 ; Only direct expression loads from a written entry literal provide replaceable sites.
@@ -28,22 +45,24 @@
       (if (and (>= at 0) (text/= (get file path) (get state path)))
         (map/put (get state sites) at value) ()))))
 
-; Packs the directory and UTF-16 units in cache index order.
-(fn/private encode [(values (array/T text/T)) (size i32/T)] byte-array/T
+; Packs the text offsets, independent operand words and UTF-16 units in cache index order.
+(fn/private encode [(values (array/T text/T)) (words (array/T i32/T)) (size i32/T)] byte-array/T
   (let/* [
     (out (byte-array/create size))
     (count (array/length values))
-    (end (iter/fold (iter/range 0 count) (* 4 (+ count 1)) (lambda [at i]
+    (start (array/fold words (* 4 (+ count 1)) (lambda [at word]
+      (do (byte-array/write-i32-le out at word) (+ at 4)))))
+    (end (iter/fold (iter/range 0 count) start (lambda [at i]
       (do (byte-array/write-i32-le out (* 4 i) at)
         (binary/write-text out at (array/get values i))))))]
     (do (if (= end size) (byte-array/write-i32-le out (* 4 count) end) (trap)) out)))
 
 ; Freezes the ordered literals after global initializers have claimed their slots.
 (fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
-  (do (set state values values) (encode values size)))
+  (do (set state values values) (encode values (array/of-vector (get state words)) size)))
 
 (struct/private Change [(value text/T) (mut count i32/T)])
-(struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change))])
+(struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change)) (words (array/T i32/T))])
 
 ; Preserve the equivalence classes that assigned pool indices.
 ; Empty strings can change the failure tag of a validation assertion.
@@ -61,6 +80,14 @@
 (fn/private compare [(check Check) (a reader/Form) (b reader/Form)] bool/T
   (or (revision/same-written (get check left) a (get check right) b)
     (match (get a value)
+      ((Number _ _)
+        (match (map/get (get (get check trace) operands) (get a start))
+          ((Some {index index nonzero nonzero}) :when (>= index 0)
+            (match (reader/maybe-i32-literal b)
+              ((Some n) :when (or (! nonzero) (!= n 0))
+                (do (array/set (get check words) index n) true))
+              (_ false)))
+          (_ false)))
       ((Text old)
         (match (get b value)
           ((Text next) (replace check (get a start) old next))
@@ -80,7 +107,8 @@
   (after source/Program) (tests (array/T test-case/T))] (option/T byte-array/T)
   (let/* [
     (changes ((map/create text/T Change)))
-    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes))
+    (words (array/of-vector (get state words)))
+    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes words))
     (seen ((set/create text/T)))
     (values (get state values))
     (valid (and (= (array/length prior) (array/length tests))
@@ -97,7 +125,7 @@
     (_ (if valid () (return (variant _ None))))
     (updated (array/map values (lambda [old]
       (match (map/get changes old) ((Some item) (get item value)) (_ old)))))
-    (length (array/fold updated (* 4 (+ 1 (array/length values))) (lambda [size value]
+    (length (array/fold updated (* 4 (+ (+ 1 (array/length values)) (array/length words))) (lambda [size value]
       (let units (text/code-unit-length value)
         (if (or (> size 2097152) (> units (i32/>>> (- 2097152 size) 1))) 2097153 (+ size (* 2 units)))))))]
-    (if (> length 2097152) (variant _ None) (variant _ Some (encode updated length)))))
+    (if (> length 2097152) (variant _ None) (variant _ Some (encode updated words length)))))

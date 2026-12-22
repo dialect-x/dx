@@ -62,11 +62,13 @@
 ; A plan owns one heap and each lowering frame receives fixed inference bindings.
 (struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
 
+(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T))
+
 (struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
-  (indices (map/T text/T i32/T)) (trace (option/T literal-pool/Trace)) (delayed (option/T (vector/T text/T))) (pending-calls (vector/T PendingCall))
+  (indices (map/T text/T i32/T)) (trace (option/T literal-pool/Trace)) (delayed (option/T (vector/T Delayed))) (pending-calls (vector/T PendingCall))
   (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))
   ; Index the shared helpers by the number of text operands.
   (format-slots (array/T i32/T))
@@ -298,7 +300,7 @@
         (match (map/get indices value)
           ((Some index) index)
           (_ (let next (- -1 (vector/length delayed))
-            (do (vector/push delayed value) (map/put indices value next) next)))))
+            (do (vector/push delayed (variant _ Text value)) (map/put indices value next) next)))))
       (_ (literal-slot plan value))))]
     (if (< slot 0)
       (do (match (get plan trace)
@@ -307,7 +309,7 @@
         (binary/defer-instructions out (- -1 slot)))
       (load-global out slot))))
 
-; Holds the UTF-16 data supplied by a native host for a single transient test module.
+; Holds the literal data supplied by a native host for a single transient test module.
 (struct Pool [(mut bytes byte-array/T) (mut trace (option/T literal-pool/Trace))])
 
 ; Starts a transient test build with no separate data.
@@ -318,27 +320,40 @@
 (fn/private finish-text [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
-    (slots (array/map delayed (lambda [s]
-      (match (map/get (get plan indices) s) ((Some slot) slot) (_ (trap))))))
-    (size (array/count-if slots (lambda [slot] (< slot 0))))
+    (slots (array/map delayed (lambda [item]
+      (match item
+        ((Text s) (match (map/get (get plan indices) s)
+          ((Some slot) (if (< slot 0) item (variant _ Global slot)))
+          (_ (trap))))
+        (_ item)))))
+    (values (array/filter-map slots (lambda [item] (option/T text/T)
+      (match item ((Text s) (variant _ Some s)) (_ (variant _ None))))))
+    (size (array/length values))
     (use-cache (>= size 32))
-    ; Unpromoted slots still encode the delayed literal's index.
     (length (if (! use-cache) 0
-      (array/fold slots 0 (lambda [n slot]
-        (if (>= slot 0) n
-          (let count (text/code-unit-length (array/get delayed (- -1 slot)))
-            (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count)))))))))
-    ; A directory of byte offsets lets a length change leave every call site intact.
-    ; Reserve one more u32 for the end offset and bound the count before multiplication.
-    (directory (if (and use-cache (option/is-some pool) (<= size 524287)
-      (<= length (- 2097152 (* 4 (+ size 1))))) (* 4 (+ size 1)) 0))
+      (array/fold values 0 (lambda [n s]
+        (let count (text/code-unit-length s)
+          (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))
+    ; The final text offset precedes the scalar words so all loads have fixed addresses.
+    (words (array/count-if slots (lambda [item] (match item ((Word _ _) true) (_ false)))))
+    (entries (+ size words))
+    (directory (if (and use-cache (option/is-some pool) (<= entries 524287)
+      (<= length (- 2097152 (* 4 (+ entries 1))))) (* 4 (+ entries 1)) 0))
     (bytes (byte-array/create (if (= directory 0) length 0)))
     (helper (vector/length out))]
     (do
       (array/fold slots (pair/make 0 directory) (lambda [pos slot]
-        (if (>= slot 0)
-          (do (binary/define-global (get plan heap) slot) pos)
-          (let s (array/get delayed (- -1 slot))
+        (match slot
+          ((Global index) (do (binary/define-global (get plan heap) index) pos))
+          ((Word index value)
+            (let code ((vector/create i32/T))
+              (do
+                (if (= directory 0) (constant code value)
+                  (do (constant code 0) (vector/push code 40) (vector/push code 2)
+                    (binary/unsigned code (* 4 (+ (+ size 1) index)))))
+                (binary/define-instructions (get plan heap) (array/of-vector code))
+                pos)))
+          ((Text s)
             (if use-cache
               (let [index offset] pos
                 (do
@@ -352,8 +367,7 @@
           (data (match pool
             ((Some target) :when (> directory 0)
               (let/* [
-                (trace (match (get plan trace) ((Some item) item) (_ (trap))))
-                (values (array/filter delayed (lambda [s] (< (map/get-or (get plan indices) s 0) 0))))]
+                (trace (match (get plan trace) ((Some item) item) (_ (trap))))]
                 (do (set target trace (variant _ Some trace))
                   (set target bytes (literal-pool/finish trace values (+ directory length)))
                   (variant (option/T i32/T) None))))
@@ -2904,6 +2918,24 @@
       {op (Text "")})) 2)
     (_ 1)))
 
+; Only direct scalar operands can bypass lowering after a numeric edit.
+; Leave constants used by the local, array and pattern optimizations inline.
+(fn/private delayed-operand [(state State) (expr body/Expr) (nonzero bool/T)] bool/T
+  (match (get expr op)
+    ((Int value) :when (! (get state initializer))
+      (let plan (get state plan)
+        (match (get plan trace)
+          ((Some trace) :when (match (get (get expr form) value) ((Number _ _) true) (_ false))
+            (let index (literal-pool/operand trace (get state source) (get expr form) value nonzero)
+              (and (>= index 0)
+                (match (get plan delayed)
+                  ((Some items)
+                    (do (binary/defer-instructions (get state out) (vector/length items))
+                      (vector/push items (variant _ Word index value)) true))
+                  (_ (trap))))))
+          (_ false))))
+    (_ false)))
+
 ; Save the two values in parameter order after evaluating arguments in source order.
 (fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition))]
   (result/T unit/T signature/Error)
@@ -2923,7 +2955,8 @@
       (text/= (get (concrete state input) name) "bool/T") text-op/common-prefix))
     (_ (match (get expr op)
       ((Primitive _ (:array left right))
-        (do (try/result (expression state left false)) (try/result (expression state right false))))
+        (do (if (delayed-operand state left false) () (try/result (expression state left false)))
+          (if (delayed-operand state right false) () (try/result (expression state right false)))))
       ((Call {type sig} args) (try/result (arguments state (get sig args) args)))
       (_ (trap))))
     (b (save state type))
@@ -2978,6 +3011,9 @@
         (match (scalar-op/opcode name)
           ((Some code) (return (scalar-pair state (get expr form) code left right next)))
           (_ ())))
+      ((Int _) :when (delayed-operand state expr
+        (match next ((Write _ (:or 70 71) _) true) (_ false)))
+        (return (scalar-steps state next)))
       (_ ()))
     (if (try/result (strict state expr false)) (variant _ Ok true) (scalar-steps state next))))
 

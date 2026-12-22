@@ -127,8 +127,11 @@ The compiler answers a listing or diagnostic with a single public JSON reply.
 For execution it writes `DXTEST1 N` and a newline followed by exactly N raw bytes.
 Zero means the worker has checked the snapshot and the host should reuse the last module and its literal bytes.
 For the internal `edit` request alone, the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
-The first little-endian u32 gives the directory size and the first UTF-16 byte offset.
-Successive offsets delimit each literal and the last offset equals N.
+The first little-endian u32 gives the first UTF-16 byte offset.
+For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
+Independent little-endian i32 operands fill the space between the offsets and the first UTF-16 unit.
+When changing scalar lowering, check both directions of edits through zero against fresh code.
+The [emitter](../../../../../compiler/emit.dx) must exclude a replacement that could change the choice of instruction.
 Only this frame permits a single private `dx.text` memory import.
 Each pool belongs to the new execution even when the host reuses the active or preceding module.
 Check both the pool and code frames with a suite that reaches the lazy text loader.

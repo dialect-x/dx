@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure repeated edits to integer literals in a selected test and its helpers on Linux amd64.
-Reduce the cost of recompiling unchanged functions while preserving literal-specific optimizations and fresh test state.
-Compare passing and failing cases, signed boundaries, branching, undo and recovery against fresh executions.
+Measure where time goes when a filtered test changes an operator or adds a check on Linux amd64.
+Reduce the cost of rebuilding unchanged dependencies for edits that change generated code.
+Compare successful runs, failures, moved source locations, undo and recovery with fresh executions.
 Keep standalone modules and saved test artifacts self-contained.
 
 ## Bootstrap details
@@ -254,8 +254,9 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 [Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
 After edits outside the filter, a resident worker checks every test and can skip emission even when source offsets shift.
 It verifies the selected tests and other declarations against the loaded module and keeps current failure locations.
-For large filtered tests on Linux amd64, a separate [text pool](docs/spec/tests.md#resident-test-execution) lets literal edits reuse native code when the module bytes stay identical.
-The [compiler](compiler/literal-pool.dx) can refresh that pool without lowering dependencies again when all loads of an edited literal change together and preserve distinct slots.
+For large filtered tests on Linux amd64, a separate [literal pool](docs/spec/tests.md#resident-test-execution) lets literal edits reuse native code when the module bytes stay identical.
+The [compiler](compiler/literal-pool.dx) can refresh that pool without lowering dependencies again when all loads of an edited text literal change together and preserve distinct slots.
+Direct i32 operands of scalar operations can change independently when the compiler can keep the same instructions.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar, text and byte-array interfaces, including generated test tables and failure readers.
 The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text and byte-array interfaces.
 

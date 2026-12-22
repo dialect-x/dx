@@ -461,7 +461,18 @@
       (run "🙂" "fixed" "fixed" call false)
       (run "🙂" "value0" "value0" call false)
       (run "switch" "value0" "value0" call false)
-      (run "🙂" "value0" "value0" "true" false))))
+      (run "🙂" "value0" "value0" "true" false)
+      (run "🙂" "one" "one" "(= (+ 1 1) 2)" false)
+      (run "🙂" "longer" "longer" "(= (+ -2147483648 1) 2147483647)" true)
+      (run "🙂" "one" "one" "(= (+ 0 0xFFFFFFFF) -1)" true)
+      (run "🙂" "one" "one" "(if (!= 1 2) true false)" false)
+      (run "🙂" "one" "one" "(if (!= 1 3) true false)" true)
+      (run "🙂" "one" "one" "(if (!= 1 0) true false)" false)
+      (run "🙂" "one" "one" "(if (!= 1 4) true false)" false)
+      (run "🙂" "one" "one" "(if (= 1 2) true false)" false)
+      (run "🙂" "one" "one" "(if (= 1 0) true false)" false)
+      (run "🙂" "one" "one" "(= (array/get (array/literal i32/T 1 2) 1) 2)" false)
+      (run "🙂" "one" "one" "(= (array/get (array/literal i32/T 1 2) 0) 2)" false))))
 
 (test "resident selection reuse tolerates displaced helpers but checks their current definitions"
   (let/* [
