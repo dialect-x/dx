@@ -7,7 +7,7 @@
 #ifndef DX_SCRIPT
 #include "program.h"
 #endif
-#ifdef DX_CLOCK_HOST
+#ifdef DX_INSTALLED_HOST
 #define DX_TRACE
 #else
 #include "directory.h"
@@ -44,7 +44,7 @@ static bool use_cache(void) {
 #endif
 }
 
-#ifndef DX_CLOCK_HOST
+#ifndef DX_INSTALLED_HOST
 static void grant_environment(wasi_config_t *wasi) {
   static const char *const allowed[] = {
 #include "env-names.h"
@@ -66,22 +66,29 @@ static void grant_environment(wasi_config_t *wasi) {
 }
 
 int main(void) {
+  const char *directory = (const char *)dx_directory;
+  const bool writable = dx_writable;
+#ifdef DX_CLOCK
+  const bool clock_enabled = true;
+#endif
 #else
-// Runs the prebuilt script host without a directory or environment grant.
-int clock_script(void) {
+// The launcher supplies a fresh read grant for each invocation and never forwards its environment.
+int installed_script(const char *directory) {
+  const bool writable = false;
+  const bool clock_enabled = directory == NULL;
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   wasi_config_t *wasi = wasi_config_new();
-#ifndef DX_CLOCK_HOST
+#ifndef DX_INSTALLED_HOST
   grant_environment(wasi);
-  if (*dx_directory && !wasi_config_preopen_dir(wasi, (const char *)dx_directory, ".", dx_writable)) {
-    fprintf(stderr, "Could not preopen granted directory: %s\n", dx_directory);
+#endif
+  if (directory && *directory && !wasi_config_preopen_dir(wasi, directory, ".", writable)) {
+    fprintf(stderr, "Could not preopen granted directory: %s\n", directory);
     return 1;
   }
-#endif
   wasi_config_inherit_argv(wasi);
   wasi_config_inherit_stdin(wasi);
   wasi_config_inherit_stdout(wasi);
@@ -97,10 +104,12 @@ int clock_script(void) {
   link_tcp(linker, &server);
 #endif
 #ifdef DX_CLOCK
-  wasm_functype_t *clock_type = wasm_functype_new_0_1(wasm_valtype_new_i64());
-  check(wasmtime_linker_define_func(linker, DX_CLOCK_MODULE, sizeof DX_CLOCK_MODULE - 1,
-    DX_CLOCK_NAME, sizeof DX_CLOCK_NAME - 1, clock_type, clock_now, NULL, NULL), NULL);
-  wasm_functype_delete(clock_type);
+  if (clock_enabled) {
+    wasm_functype_t *clock_type = wasm_functype_new_0_1(wasm_valtype_new_i64());
+    check(wasmtime_linker_define_func(linker, DX_CLOCK_MODULE, sizeof DX_CLOCK_MODULE - 1,
+      DX_CLOCK_NAME, sizeof DX_CLOCK_NAME - 1, clock_type, clock_now, NULL, NULL), NULL);
+    wasm_functype_delete(clock_type);
+  }
 #endif
 #ifdef DX_SCRIPT
   // The launcher passes the validated private module separately from stdin.

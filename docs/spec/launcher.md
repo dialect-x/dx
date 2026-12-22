@@ -225,12 +225,15 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 On Linux amd64 a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before invoking the embedded host.
-On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host` and `lib/build-host` as hard links to one executable.
-The clock entry point dispatches by executable name before parsing host options so script arguments pass through unchanged.
-It reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
-It exposes no directory, environment, process or network grants.
+On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/read-host` and `lib/build-host` as hard links to one executable.
+The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.
+Each reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
+The clock runner links the monotonic clock without granting directory access.
+The read runner receives the current `--read-dir` path in the private host variable `DX_READ_DIRECTORY` and preopens it read-only as `.`.
+It does not link the clock import.
+Neither runner grants guest access to the host environment, processes or network.
 For mapped runs the installed runner sends trap offsets over descriptor 4 and keeps the guest’s stderr separate.
-Additional grants or a missing clock host select the temporary runner.
+Additional grants or a missing script host select the temporary runner.
 Other custom imports still use the general runner.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 

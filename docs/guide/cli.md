@@ -105,7 +105,8 @@ See [process grants](../../.claude/skills/dx/references/commands/processes.md#ch
 On Linux x86-64, `./dx run --read-dir ./inputs script.dx` gives the script read-only access to one directory.
 The [cat script](../../app/cat.dx) uses `cli/fold-file` to stream chunks to stdout and close the file automatically.
 Try `./dx run --read-dir . app/cat.dx README.md`.
-Source execution with this grant uses the same embedded Wasmtime host and build prerequisites as native packaging.
+When this is the only grant, the installed native runner reads the directory path on each invocation without rebuilding the host.
+Without the installed runner, dX builds a temporary host using the same prerequisites as native packaging.
 For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
 A relative grant resolves from the working directory at launch.
 Use `--write-dir ./outputs` to grant read and write access there.

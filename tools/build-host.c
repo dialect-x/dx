@@ -442,12 +442,17 @@ invalid:
   return 1;
 }
 
-// Runs a clock-only script with the original argument vector.
-int clock_script(void);
+// Runs a script with either a read-only directory or the monotonic clock.
+int installed_script(const char *directory);
 
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
-  if (argc && !strcmp(basename(argv[0]), "clock-host")) return clock_script();
+  if (argc && !strcmp(basename(argv[0]), "clock-host")) return installed_script(NULL);
+  if (argc && !strcmp(basename(argv[0]), "read-host")) {
+    const char *directory = getenv("DX_READ_DIRECTORY");
+    if (!directory || !*directory) return 2;
+    return installed_script(directory);
+  }
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)
       if (!strcmp(argv[i], "stage-frames")) return format_files(argv + 2, argv + i + 1, argc - i - 1);
