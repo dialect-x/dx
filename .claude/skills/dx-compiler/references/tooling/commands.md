@@ -137,6 +137,8 @@ Check completion order to see which group delayed the finish, since durations ex
 Run `tests/commands.sh command-runner` after scheduling changes to check phase order, locking and failure handling.
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
+For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
+The same command accepts `core`, `unsaved`, `discovery`, `filtered`, `cache`, `examples` and `pages` in any combination.
 Use `tests/commands.sh --native test-host dx-test` after changing the [focused test host](../../../../../docs/spec/tests.md#native-focused-tests).
 Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
 The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on input tests before starting suite discovery alongside session and batch tests.

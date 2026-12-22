@@ -143,9 +143,26 @@ function mixedInputs() {
   run(1, page, module)
   create('errors.md', '~~~dx\n(test "bad" missing)\n~~~\n~~~dx\n(test "bad2" missing)\n~~~\n')
   run(1, 'broken.dx', 'errors.md', page, module)
+  mkdirSync(join(project, 'docs/nested.md'))
+  create('docs/nested.md/one.test.dx', '(test "nested" true)')
+  create('docs/two.test.dx', '(import leaf)\n(test "sibling" (leaf/page))')
+  create('docs/implicit.md', '~~~dx\n(test "ignored" missing)\n~~~\n')
+  create('docs/ignored.dx', '(test "also ignored" missing)')
+  for (const check of [list, run]) {
+    check(0, '--jobs', '1', 'docs', page, 'docs/nested.md', './docs/two.test.dx')
+    check(0, '--jobs', '3', page, 'docs/two.test.dx', 'docs/', './' + page)
+    check(0, '--filter', 'nested', 'empty.md', 'docs/nested.md')
+    check(1, '--filter', 'absent', 'docs', page)
+  }
+  create('docs/bad.test.dx', '(test "invalid" missing)')
+  list(1, 'errors.md', 'docs')
+  run(1, 'docs', 'errors.md')
   create('foreign.dx', '(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
   const redirected = spawnSync(launcher, ['test', page, 'foreign.dx'], {cwd: project, env: blocked, encoding: 'utf8'})
   assert.deepEqual([redirected.status, redirected.stdout, redirected.stderr], [45, '', ''])
+  create('docs/nested.md/foreign.test.dx', readFileSync(join(project, 'foreign.dx')))
+  const batch = spawnSync(launcher, ['test', page, 'docs/nested.md'], {cwd: project, env: blocked, encoding: 'utf8'})
+  assert.deepEqual([batch.status, batch.stdout, batch.stderr], [45, '', ''])
 }
 
 function checkoutPages() {
@@ -566,15 +583,7 @@ async function sessions() {
   })
 }
 
-try {
-  for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
-    cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
-  }
-  mkdirSync(join(cwd, 'lib'))
-  mkdirSync(bin)
-  cpSync(compiler, join(cwd, 'lib/dx.wasm'), {force: false, errorOnExist: true})
-  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
-  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: blocked})
+async function core() {
   writeFileSync(dependency, '(fn value [] i32/T 42)', {flag: 'wx'})
   const source = `(import leaf)
 (import std/text)
@@ -659,13 +668,33 @@ try {
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
   await sessions()
-  unsaved()
-  discovery()
-  filteredDiscovery()
-  cachedDiscovery()
-  sourceExamples()
-  mixedInputs()
-  checkoutPages()
+}
+
+const checks = new Map([
+  ['core', core],
+  ['unsaved', unsaved],
+  ['discovery', discovery],
+  ['filtered', filteredDiscovery],
+  ['cache', cachedDiscovery],
+  ['examples', sourceExamples],
+  ['mixed', mixedInputs],
+  // This check invalidates the helper stamps and must run last.
+  ['pages', checkoutPages]
+])
+const selected = new Set(process.argv.slice(2))
+try {
+  for (const name of selected) assert.ok(checks.has(name), 'Unknown native test group ' + name)
+  for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
+    cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
+  }
+  mkdirSync(join(cwd, 'lib'))
+  mkdirSync(bin)
+  cpSync(compiler, join(cwd, 'lib/dx.wasm'), {force: false, errorOnExist: true})
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
+  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: blocked})
+  for (const [name, check] of checks) {
+    if (!selected.size || selected.has(name)) await check()
+  }
   console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})

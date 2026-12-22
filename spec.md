@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Allow explicit Markdown pages alongside directory roots in native Linux amd64 test discovery and execution.
-Keep directory traversal limited to test modules and deduplicate overlapping roots and explicit paths.
-Preserve import boundaries, diagnostic order and preflight across the entire selection.
+Support native Markdown and mixed test requests with an explicit compiler on Linux amd64.
+Exercise both `--compiler` and `DX_COMPILER` for listing and execution.
+Check compiler selection, cache invalidation and whole-request fallback when helpers are stale.
 
 ## Bootstrap details
 
@@ -158,6 +158,8 @@ It checks the expanded source and imports by content while ordinary builds conti
 On Linux amd64, `dx test guide.md sample.dx` runs mixed inputs without Node and accepts `--list` for discovery.
 Workers share a compiler snapshot and resolve imports separately for each source directory.
 The native host checks support for all selected suites before executing any of them.
+Directory roots can accompany explicit pages and contribute only `*.test.dx` files.
+Overlapping roots and explicit paths share a single discovery order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

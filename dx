@@ -186,23 +186,25 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
-  if [[ $compiler_choice == default && $has_page == 1 ]]; then
-    for path in "${test_roots[@]}"; do
-      [[ ( $path == *.[mM][dD] || $path == *.dx ) && $path != -* && -f $path && ! -L $path ]] || return 1
-    done
+  (( ${#test_roots[@]} )) || test_roots=(.)
+  local root
+  for path in "${!test_roots[@]}"; do
+    root=${test_roots[path]}
+    if [[ -d $root && $root != *::* ]]; then
+      test_grants+=(--dir "$root::root$path")
+      test_roots[path]+=/
+    elif (( has_page )); then
+      [[ $compiler_choice == default && ( $root == *.[mM][dD] || $root == *.dx ) &&
+         $root != -* && -f $root && ! -L $root ]] || return 1
+    else
+      [[ $root == *.dx && -f $root ]] || return 1
+    fi
+  done
+  if (( has_page )); then
     label=${test_roots[0]} unsaved=page test_workspace=
     if (( list )); then listing=page; fi
     return 0
   fi
-  (( ${#test_roots[@]} )) || test_roots=(.)
-  for path in "${!test_roots[@]}"; do
-    if [[ -d ${test_roots[path]} && ${test_roots[path]} != *::* ]]; then
-      test_grants+=(--dir "${test_roots[path]}::root$path")
-      test_roots[path]+=/
-    else
-      [[ ${test_roots[path]} == *.dx && -f ${test_roots[path]} ]] || return 1
-    fi
-  done
   discover=1 label=.
 }
 # Handle single dX sources and unsaved input before parsing discovery options.
@@ -1201,12 +1203,12 @@ list_test_file() (
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
     "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
 )
-# Resolve duplicate paths before assigning a directory to each page.
-page_paths() {
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
+# Only the walker gets all directory grants, and each compiler gets its own source directory.
+discover_test_files() {
+  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
     >"$work/files" </dev/null 2>/dev/null || return 2
   mapfile -d '' -t files <"$work/files" || return 2
-  (( ${#files[@]} > 1 )) || return 2
+  (( ${#files[@]} )) || return 2
 }
 extract_page() {
   count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
@@ -1229,7 +1231,7 @@ list_test_files() {
     cp -- "$test_compiler" "$work/dx.wasm" || return 2
     test_compiler=$work/dx.wasm
   fi
-  page_paths || return 2
+  discover_test_files && (( ${#files[@]} > 1 )) || return 2
   test_limit
   for (( i=1; i<${#files[@]}; i++ )); do
     out+=("$work/$i.out")
@@ -1985,6 +1987,7 @@ prepare_page() {
 stage_siblings() {
   local label=${test_roots[0]} dir entry i k count cache=$DX_CACHE_DIR/dx-test-v1
   local -a source=() names=() dirs=() fields=()
+  (( ! ${#test_grants[@]} )) || return 1
   page_cache_ready || return 1
   for label in "${test_roots[@]}"; do
     [[ $label != *.dx ]] || return 1
@@ -2071,7 +2074,7 @@ run_pages() {
     if stage_siblings 2>/dev/null; then siblings=1
     elif [[ $? == 1 ]]; then
       pages=$work
-      page_paths || return 2
+      discover_test_files && (( ${#files[@]} > 1 )) || return 2
     else return 2
     fi
     # Divide the job budget between pages and their independent fences.
@@ -2141,10 +2144,7 @@ list_discovered() (
     digest=${digest%% *}
   else digest=
   fi
-  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" \
-    "${test_roots[@]}" >"$work/files" </dev/null 2>/dev/null || exit 2
-  mapfile -d '' -t files <"$work/files" || exit 2
-  (( ${#files[@]} )) || exit 2
+  discover_test_files || exit 2
   test_limit
   cached_listings 2>/dev/null || :
   # Start the common heap once without grants before many workers compete for a cold engine cache.

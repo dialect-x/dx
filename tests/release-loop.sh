@@ -193,6 +193,11 @@ DX
   [[ saved-example -ef ${modules[0]} ]]
   expect $'ok guide.md · guide\nok documented.dx · answer\nok documented.dx · ordinary\n3 passed, 0 failed, 0 file errors' dx test guide.md documented.dx
   expect $'ok documented.dx · ordinary\n1 passed, 0 failed, 0 file errors' dx test --filter ordinary documented.dx guide.md
+  mkdir suites
+  printf '%s\n' '(test "nested" true)' > suites/one.test.dx
+  printf '%s\n' '~~~dx' '(test "implicit" missing)' '~~~' > suites/ignored.md
+  expect $'guide.md:2:15 guide\nsuites/one.test.dx:1:16 nested' dx test --list guide.md suites
+  expect $'ok suites/one.test.dx · nested\nok guide.md · guide\n2 passed, 0 failed, 0 file errors' dx test suites guide.md suites/one.test.dx
   dx build documented.dx -o documented.wasm
   sed 's/(yes))/missing)/' documented.dx > changed.dx
   touch -r documented.dx changed.dx

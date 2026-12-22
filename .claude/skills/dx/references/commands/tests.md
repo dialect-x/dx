@@ -252,7 +252,8 @@ Include loose dX files in the same listing with `dx test --list guide.md sample.
 Repeated paths keep their first position and use the last spelling supplied.
 A page with errors still contributes its valid listings and the command exits with status 1.
 Run one or more pages with `dx test guide.md examples.md` and use `--jobs N` to limit parallel work.
-Mix pages and loose modules with `dx test guide.md sample.dx` to get one summary in request order.
+Mix pages, loose modules and directories with `dx test guide.md sample.dx tests/` to get one summary in request order.
+Directories contribute only `*.test.dx` files, even when they contain Markdown pages.
 The native host checks every selected module and fence before running any test.
 If a test requires an unsupported host import, the general runner handles the whole request.
 Each fence has its own namespace and cache entry.

@@ -7,7 +7,9 @@
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
 The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
-Explicit Markdown pages and loose dX files can share one listing or execution request.
+Explicit Markdown pages, loose dX files and directories can share one listing or execution request.
+Only the walker receives all directory grants.
+It collects `*.test.dx` files from directories and includes Markdown pages only when named explicitly.
 The native host checks the imports of all selected suites before it runs the first test.
 A module and its documentation examples form one suite while each Markdown fence forms a separate suite.
 Several invalid fences in one page count as one file error.
