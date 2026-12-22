@@ -16,6 +16,11 @@ for kind in flag duration required-duration optional-duration rest-durations dec
 DX
   "$dx" build "$kind.dx" --source-map -o "$kind.wasm"
   wasm-tools print "$kind.wasm" > "$kind.wat"
+  # Long options and fractional durations both use single code unit separators.
+  if grep -Eq '\(func \$std/text/(split-once|find-window|find-prefix) ' "$kind.wat"; then
+    echo "$kind retained general substring search" >&2
+    exit 1
+  fi
   # The range writer belongs only to declarations that accept integers.
   if grep -Fq '(func $std/argument/describe-integer ' "$kind.wat"; then
     if [[ $kind != *integer* ]]; then echo "$kind retained integer range help" >&2; exit 1; fi

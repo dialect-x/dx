@@ -761,28 +761,31 @@
           (do (try/result (record p spec arg)) (scan p (+ next 1) pos true)))
         (_ (raise (variant Error MissingValue (label spec))))))))
 
+; Both parsing and completion need only the first equals sign after the two dashes.
 (fn/private long-option [(p Parser) (arg text/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
   (let/* [
-    (parts (text/split-once arg "="))
-    (key (match parts ((Some [k _]) k) (_ arg)))]
-    (if (text/= key "--help")
-      (match parts
-        ((None) (variant result/T Ok (variant Stop ShowHelp)))
-        (_ (raise (variant Error UnexpectedValue key))))
-      (let spec (try/result (lookup p key))
-        (match (get spec kind)
-          ((VersionOption value)
-            (match parts
-              ((Some _) (raise (variant Error UnexpectedValue key)))
-              ((None) (variant result/T Ok (variant Stop ShowVersion value)))))
-          ((Flag)
-            (match parts
-              ((Some _) (raise (variant Error UnexpectedValue key)))
-              ((None) (do (try/result (record p spec "")) (scan p next pos true)))))
-          (_
-            (take-value p spec
-              (match parts ((Some [_ v]) (variant option/T Some v)) (_ (variant option/T None)))
-              next pos)))))))
+    (end (text/scan-to-unit arg 61 :at 2))
+    (size (text/code-unit-length arg))
+    (attached (< end size))
+    (key (if attached (text/slice-code-units arg 0 end) arg))]
+    (match key
+      (_ :when (and (! attached) (= (get p cursor) (- next 1)))
+        (suggest (option-names p) key ""))
+      ("--help"
+        (if attached (raise (variant Error UnexpectedValue key))
+          (variant result/T Ok (variant Stop ShowHelp))))
+      (_
+        (let spec (try/result (lookup p key))
+          (match (get spec kind)
+            ((:or (VersionOption _) (Flag)) :when attached (raise (variant Error UnexpectedValue key)))
+            ((VersionOption value) (variant result/T Ok (variant Stop ShowVersion value)))
+            ((Flag) (do (try/result (record p spec "")) (scan p next pos true)))
+            (_
+              (take-value p spec
+                (if attached
+                  (variant _ Some (text/slice-code-units arg (+ end 1) size))
+                  (variant _ None))
+                next pos))))))))
 
 (fn/private short-options [(p Parser) (arg text/T) (at i32/T) (next i32/T) (pos i32/T)] (result/T Stop Error)
   (let n (text/code-unit-length arg)
@@ -826,9 +829,7 @@
   (let word (array/get (get p argv) at)
     (if (and options (text/starts-with word "-"))
       (if (text/starts-with word "--")
-        (if (text/contains word "=")
-          (long-option p word (+ at 1) pos)
-          (suggest (option-names p) word ""))
+        (long-option p word (+ at 1) pos)
         (if (> (text/code-unit-length word) 2)
           (short-options p word 1 (+ at 1) pos)
           (suggest (option-names p) word "")))

@@ -121,6 +121,7 @@ export function checkTextFields(compile, work) {
     (fn near [(a text/T) (b text/T)] bool/T (text/one-edit-apart a b))
     (fn same [(a text/T) (b text/T)] bool/T (text/= a b))
     (fn slice [(s text/T) (start i32/T) (end i32/T)] text/T (text/slice-code-units s start end))
+    (fn scan [(s text/T) (unit i32/T) (at i32/T)] i32/T (text/scan-to-unit s unit at))
     (fn many [(n i32/T)] i32/T
       (let/* [(s (text/from-code-units (array/repeat 58 n) 0 n))
         (fields (text/split s ":"))]
@@ -129,9 +130,16 @@ export function checkTextFields(compile, work) {
   const raw = '\udc00a🙂\ud800'
   const input = pack(raw)
   for (let start = 0; start <= raw.length; start++) {
+    for (let i = 0; i < raw.length; i++) {
+      const offset = raw.indexOf(raw[i], start)
+      assert.equal(api.scan(input, raw.charCodeAt(i), start), offset < 0 ? raw.length : offset)
+    }
     for (let end = start; end <= raw.length; end++) {
       assert.equal(api.same(api.slice(input, start, end), pack(raw.slice(start, end))), 1)
     }
+  }
+  for (const at of [-2147483648, -1, raw.length + 1, 2147483647]) {
+    assert.throws(() => api.scan(input, 97, at), WebAssembly.RuntimeError)
   }
   for (const [start, end] of [[-1, -1], [-1, 2], [2, 1], [0, 6], [6, 6], [0, 2147483647]]) {
     assert.throws(() => api.slice(input, start, end), WebAssembly.RuntimeError)

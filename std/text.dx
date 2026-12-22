@@ -345,6 +345,15 @@
                 (if (= (+ at n) (text/code-unit-length source)) -1
                   (search-after source needle at failed))))))))))
 
+; Finds the first UTF-16 offset at or after `at` whose code unit equals `unit`.
+; Returns the source length on a miss, including units outside 0 through 65535.
+; Traps if the start is negative or past the end.
+(fn scan-to-unit [(source text/T) (unit i32/T) (at i32/T :default 0)] i32/T
+  (let length (text/code-unit-length source)
+    (if (i32/greater-unsigned at length) (trap)
+      (let end (find-unit source unit at)
+        (if (< end 0) length end)))))
+
 ; Locates the first occurrence of a substring.
 ; An empty needle matches at zero.
 ; @returns `Some` with the first UTF-16 offset or `None` on a miss.

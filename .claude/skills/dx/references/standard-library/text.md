@@ -108,6 +108,11 @@ The [reindent command](../../../../../app/reindent.dx) combines these operations
     "> a\r\n>   b\n\n"))
 ```
 
+Use `(text/scan-to-unit source 61)` to find the first equals sign or return the UTF-16 length if absent.
+An optional start includes the unit at that offset, so `(text/scan-to-unit "a=b=c" 61 2)` returns 3.
+A negative start or one past the length traps.
+The scan compares one code unit at a time, including unpaired surrogates, without retaining general substring search.
+
 Use `(text/split-once source separator)` to obtain an `(option/T (pair/T text/T text/T))`.
 A match keeps everything before and after the first separator, including empty fields.
 An empty separator matches the start and gives `Some` containing `""` and the whole source.

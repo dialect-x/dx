@@ -101,13 +101,13 @@
   (let/* [
     (end (i32/- (text/code-unit-length source) unit-size))
     (space (and (> end 0) (= (text/code-unit-at source (i32/- end 1)) 32)))
-    (number (text/slice source 0 (if space (i32/- end 1) end)))]
-    (match (text/split-once number ".")
-      ((None) (parse-parts number "" places))
-      ((Some [whole fraction])
-        (if (text/= fraction "")
-          (variant option/T None)
-          (parse-parts whole fraction places))))))
+    (number (text/slice source 0 (if space (i32/- end 1) end)))
+    (point (text/scan-to-unit number 46))
+    (size (text/code-unit-length number))]
+    (if (= point size) (parse-parts number "" places)
+      (let start (i32/+ point 1)
+        (if (= start size) (variant option/T None)
+          (parse-parts (text/slice number 0 point) (text/slice number start size) places))))))
 
 ; Reads a duration from text.
 ; Accepts ns, us, ms or s and rejects excess precision or overflow.

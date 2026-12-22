@@ -35,8 +35,8 @@ Check effects from the guard and preceding setup and keep every reachable case w
 
 ## Bootstrap details
 
-For [returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers), the checker distinguishes a missing option, a present null and a callable helper.
-It checks the producer’s setup even when its caller can rule out a match arm.
+Use [`text/scan-to-unit`](.claude/skills/dx/references/standard-library/text.md) to find one UTF-16 code unit or the end of the input.
+Option parsing, completion, environment lookup and fractional durations can use it without pulling in general substring search.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

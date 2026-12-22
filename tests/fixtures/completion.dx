@@ -1,10 +1,14 @@
 (import std/argument)
 (import std/cli)
+(import std/text)
 
 ; Successful completion must exit before this command reaches its handler.
 (fn main [] unit/T
-  (let opts (cli/parse "greet" ""
-    (array/literal _
-      (argument/one-of (argument/option "style" "s" "STYLE" "")
-        (array/literal _ "very formal" "very casual" "literal $(echo surprise)"))))
+  (let/* [
+    ; A candidate containing the protocol delimiter must never produce two suggestions.
+    (broken (text/format "very" (text/from-code-units (array/literal i32/T 0) 0 1) "loud"))
+    (opts (cli/parse "greet" ""
+      (array/literal _
+        (argument/one-of (argument/option "style" "s" "STYLE" "")
+          (array/literal _ "very formal" broken "very casual" "literal $(echo surprise)")))))]
     (trap)))

@@ -56,6 +56,29 @@
   (let matches (argument/complete (options) (array/literal _ "--format=j"))
     (equal/same matches (array/literal _ "--format=json"))))
 
+(test "attached long values preserve later equals signs and unpaired UTF-16 units"
+  (let/* [
+    (word (text/slice-code-units "--tag==🙂" 0 8))
+    (specs (array/literal _ (argument/option "tag")))]
+    (match (argument/parse "demo" "" specs (array/literal _ word))
+      ((Ok (Run opts)) (text/= (argument/expect-value opts "tag") (text/slice-code-units "=🙂" 0 2)))
+      (_ false))))
+
+(test "an empty attached value is still a value for help and flags"
+  (and
+    (match (argument/parse "demo" "" (options) (array/literal _ "--help="))
+      ((Err (UnexpectedValue "--help")) true)
+      (_ false))
+    (match (argument/parse "demo" "" (options) (array/literal _ "--verbose="))
+      ((Err (UnexpectedValue "--verbose")) true)
+      (_ false))))
+
+(test "completion switches from option names to values at the first equals sign"
+  (let specs (array/literal _ (argument/one-of (argument/option "tag") (array/literal _ "a=b" "abc")))
+    (and
+      (equal/same (argument/complete specs (array/literal _ "--tag")) (array/literal _ "--tag"))
+      (equal/same (argument/complete specs (array/literal _ "--tag=a=")) (array/literal _ "--tag=a=b")))))
+
 (fn/private version-options [] (array/T argument/Spec)
   (array/literal _
     (argument/version "1.2.3" "V")

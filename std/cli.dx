@@ -802,8 +802,9 @@
 ; Reads a granted environment variable.
 ; @returns its text if present or `None` for a missing or invalid name.
 (fn env [(name text/T)] (option/T text/T)
-  (if (or (= (text/code-unit-length name) 0) (text/contains name "=")) (variant option/T None)
-    (find-env (strings (env-sizes 0 4) (ref/func get-env) :skip 0) name 0)))
+  (let size (text/code-unit-length name)
+    (if (or (= size 0) (< (text/scan-to-unit name 61) size)) (variant option/T None)
+      (find-env (strings (env-sizes 0 4) (ref/func get-env) :skip 0) name 0))))
 
 ; A completion request always exits before a command handler can run.
 (fn/private completion-words [(argv (array/T text/T))] (option/T (array/T text/T))
@@ -817,7 +818,8 @@
   (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
     (do (array/for-each items
       (lambda [word]
-        (if (text/contains word nul) () (print (text/format word nul)))))
+        (if (= (text/scan-to-unit word 0) (text/code-unit-length word))
+          (print (text/format word nul)) ())))
       (exit 0)
       (trap))))
 
