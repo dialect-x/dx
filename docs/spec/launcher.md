@@ -218,7 +218,10 @@ The [native runner](../../tools/native-command.c) receives the current permissio
 
 With `sha256sum` and `wasm-tools` on Linux, the installed command or a verified checkout compiler can build a new loose command or module directly.
 This includes extensionless scripts with a shebang.
-An explicit compiler uses the host for the first build because older commands may lack input reports.
+An explicit compiler uses the host for the first `dx build` because older commands may lack input reports.
+On Linux amd64, `dx run` can request a proof directly from a selected compiler for a loose `.dx` file.
+A missing proof or an unsupported request defers to the general runner.
+The cache binds the command to the selected compiler’s path and bytes, including when the path comes from `DX_COMPILER`.
 The host also checks existing build records and handles build-time evaluation.
 A command and a module use separate records even when both come from the same script.
 The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.

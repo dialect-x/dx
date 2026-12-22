@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce Linux amd64 startup time for repeated loose scripts using an explicit current compiler through `--compiler` or `DX_COMPILER`.
-Reuse verified command records for clock and process imports without starting Node on cache hits.
-Check compiler replacement at the same path, changed grants and fallback for compilers that lack input reports.
-Measure with the [warm launch benchmark](bench/launch.md#source-scripts-with-host-grants).
+Reduce the cost of checking loose files with an explicit current compiler on Linux amd64.
+Compare fresh checks and diagnostics after edits with the general runner.
+Verify compiler replacement, imported edits with restored timestamps and fallback when a compiler cannot report inputs.
+Measure repeated edit and check cycles on linux.local.
 
 ## Bootstrap details
 
@@ -222,6 +222,8 @@ Directory and clock runners also accept environment grants.
 Directory paths travel separately from the script’s arguments and environment.
 The installed directory runners can also link the clock and child process imports.
 A directory preopen leaves child processes in the launcher’s working directory.
+Loose `.dx` runs can request verified input records from an explicit current compiler and reuse them without Node.
+Changing the compiler bytes at the same path invalidates the saved result even if the timestamp is unchanged.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

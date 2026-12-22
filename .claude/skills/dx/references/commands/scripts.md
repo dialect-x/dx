@@ -64,6 +64,7 @@ Pass `--compiler FILE.wasm` to override the setting once or `unset DX_COMPILER` 
 The [standalone distribution](../../../../../docs/guide/installation.md) defaults to its bundled compiler.
 A source checkout builds the current compiler from its own `lib/dx.wasm` when present.
 Explicit compiler paths bypass this rebuild.
+On Linux amd64, loose `.dx` runs with a current explicit compiler can also reuse verified clock and process commands without Node.
 The launcher checks the seed and imported sources before reusing a cached build.
 Restart resident sessions after compiler edits.
 If the seed is missing, run `node tools/seed.mjs` in the checkout root.

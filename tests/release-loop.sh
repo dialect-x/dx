@@ -596,6 +596,52 @@ DX
   expect $'X\nread only\nno pwd\nno env' dx run --source-map --read-dir second --allow-clock timed.dx
 )
 
+# An explicit compiler can report retained imports without a general runner on the first launch.
+check_selected_process() (
+  mkdir "$work/selected process"
+  cp "${BASH_SOURCE[0]%/*}"/../app/{capture,time}.dx "$work/selected process/"
+  cp "$1" "$work/selected process/selected.wasm"
+  cd "$work/selected process"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  local selected=$PWD/selected.wasm
+  local -a flags=(--allow-run /usr/bin/printf)
+  expect first dx run --compiler "$selected" "${flags[@]}" capture.dx /usr/bin/printf first
+  local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  export DX_COMPILER=$selected
+  expect second dx run "${flags[@]}" capture.dx /usr/bin/printf second
+  if dx run capture.dx /usr/bin/printf ignored > out 2> err; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s out && $(<err) == 'requires --allow-run /usr/bin/printf' && original.wasm -ef ${records[0]} ]]
+  expect timed dx run --allow-clock "${flags[@]}" time.dx /usr/bin/printf timed 2> elapsed
+  if dx run "${flags[@]}" time.dx /usr/bin/printf ignored > denied 2> clock; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s denied && $(<clock) == 'Monotonic clock access requires --allow-clock' ]]
+
+  printf '%s\n' '(fn main [] unit/T bad)' > invalid.dx
+  if dx run invalid.dx > invalid-output 2> invalid-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s invalid-output && $(<invalid-error) == "$PWD/invalid.dx:1:20: unbound name 'bad'" ]]
+
+  # A valid empty custom section changes the selected compiler's digest but keeps its behavior.
+  cp -p selected.wasm initial.wasm
+  printf '\000\001\000' >> selected.wasm
+  touch -r initial.wasm selected.wasm
+  expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
+  [[ ! original.wasm -ef ${records[0]} ]]
+  ln "${records[0]}" replaced.wasm
+  expect cached dx run "${flags[@]}" capture.dx /usr/bin/printf cached
+  [[ replaced.wasm -ef ${records[0]} ]]
+
+  # A command that returns no proof must defer to the general runner without executing stale output.
+  mkdir fallback
+  printf '%s\n' '#!/bin/sh' 'echo fallback >&2' 'exit 91' > fallback/node
+  chmod +x fallback/node
+  wasm-tools parse -o legacy.wasm <<< '(module (func (export "_start")))'
+  mv legacy.wasm selected.wasm
+  touch -r initial.wasm selected.wasm
+  if PATH="$PWD/fallback:$PATH" dx run "${flags[@]}" capture.dx /usr/bin/printf stale > result 2> diagnostic; then exit 1; else [[ $? == 91 ]]; fi
+  [[ ! -s result && $(<diagnostic) == fallback && replaced.wasm -ef ${records[0]} ]]
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
@@ -607,6 +653,7 @@ check_release_loop() {
   check_process_environment
   check_directory_environment
   check_combined_grants
+  check_selected_process "$1"
   check_page_cache
   check_shared_fences
   check_module_examples "$1"
