@@ -1,5 +1,6 @@
 (import body)
 (import revision)
+(import literal-pool)
 (import emit)
 (import pipeline)
 (import compile-request)
@@ -135,7 +136,7 @@
     (all (try/result (test-case/declarations input)))
     (base (try/result (program/check input index)))
     (items (try/result (checked index base all)))]
-    (assemble input index items (matching all filter) table (variant _ None) defer false)))
+    (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None))))
 
 ; A single suite can import most of the compiler.
 ; Keep one larger baseline so listings and runs can reuse those checked dependencies.
@@ -164,11 +165,15 @@
         (_ ())))
     (_ ())))
 
+; Keep the sites anchored to the last full emission, independently of later position shifts.
+(struct/private Lowered [(input source/Program) (tests (array/T test-case/T)) (trace literal-pool/Trace)
+  (bytes byte-array/T)])
+
 ; Tracks the selected declarations for the module held by a single test host.
-(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program))])
+(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program)) (mut lowered (option/T Lowered))])
 
 ; Starts a test session without a loaded module.
-(fn retained [] Retained (new Retained (array/literal _) (variant _ None)))
+(fn retained [] Retained (new Retained (array/literal _) (variant _ None) (variant _ None)))
 
 ; Compile-time computations and predictions can depend on more than the selected roots.
 (fn/private reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
@@ -213,10 +218,22 @@
               ((Ok (Array rows)) (array/for-each rows (lambda [row] (preload index cache row))))
               (_ ())))
           (_ ()))
+        (match host ((Some state) (set state lowered (variant _ None))) (_ ()))
         (remember-tests host input (matching tests filter) index items dependencies)
         (variant _ Ok (byte-array/literal))))
       :source-limit (source-limit) :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
+
+; A zero frame retains both code and data, while a literal edit needs a new pool.
+(fn/private repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
+  (pool (option/T emit/Pool))] (option/T byte-array/T)
+  (if (same-tests state input tests) (variant _ Some (byte-array/literal))
+    (let/* [
+      (target (try/option pool))
+      (old (try/option (get state lowered)))
+      (data (try/option (literal-pool/refresh (get old trace) (get old input) (get old tests) input tests)))]
+      (do (set target bytes data)
+        (variant _ Some (byte-array/clone (get old bytes)))))))
 
 ; Validates every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
@@ -233,12 +250,25 @@
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
         (tests (matching all filter))
+        (eligible (and (! save) (option/is-some defer) (reusable index items dependencies)))
+        (_ (match pool
+          ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
+          (_ ())))
         (reuse (match host
-          ((Some state) (and (! save) (option/is-some defer) (reusable index items dependencies)
-            (same-tests state input tests)))
-          (_ false)))
+          ((Some state) :when eligible (repeat state input tests pool))
+          (_ (variant _ None))))
         (result (assemble input index items tests true dependencies defer reuse pool))
-        (_ (if (result/is-ok result) (remember-tests host input tests index items dependencies) ()))
+        (_ (match result
+          ((Ok bytes)
+            (do (match host
+              ((Some state) :when (option/is-none reuse)
+                (set state lowered (match pool
+                  ((Some {trace (Some trace)}) :when eligible
+                    (variant _ Some (new Lowered input tests trace (byte-array/clone bytes))))
+                  (_ (variant _ None)))))
+              (_ ()))
+              (remember-tests host input tests index items dependencies)))
+          (_ ())))
         (_ (match defer
           ((Some out) :when save
             (match dependencies
@@ -250,14 +280,15 @@
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
   (tests (array/T test-case/T)) (table bool/T) (dependencies (option/T program/Dependencies))
-  (defer (option/T Metadata)) (reuse bool/T) (pool (option/T emit/Pool) :default (variant _ None))]
+  (defer (option/T Metadata)) (reuse (option/T byte-array/T)) (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (compact (and table (> (array/length tests) 0)))
-    (bytes (if reuse (byte-array/literal)
-      (try/result (emit/module (get input entry) index items
+    (bytes (match reuse
+      ((Some prior) prior)
+      (_ (try/result (emit/module (get input entry) index items
         (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-        (variant _ Suite compact pool) :dependencies dependencies))))
+        (variant _ Suite compact pool) :dependencies dependencies)))))
     (name (if table "dx.test-list" "dx.tests"))
     (payload (if table
       (match (utf8/encode (listing tests)) ((Ok data) data) (_ (trap)))

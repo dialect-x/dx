@@ -1,0 +1,103 @@
+(import binary)
+(import revision)
+(import source)
+(import test-case)
+(import std/array)
+(import std/byte-array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/set)
+(import std/text)
+
+; Records all uses of delayed literals and the direct expression sites in the entry file.
+; The emitter shares its final index so eager globals also exclude conflicting replacements.
+(struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
+  (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T))])
+
+; Starts tracking a single lowering pass.
+(fn trace [(file source/Source) (indices (map/T text/T i32/T))] Trace
+  (new Trace (get file path) indices (map/create) (map/create) (array/literal _)))
+
+; Counts every use, including patterns, generated code and dependencies.
+; Only direct expression loads from a written entry literal provide replaceable sites.
+(fn record [(state Trace) (file source/Source) (value text/T) (at i32/T)] unit/T
+  (let counts (get state counts)
+    (do (map/put counts value (+ 1 (map/get-or counts value 0)))
+      (if (and (>= at 0) (text/= (get file path) (get state path)))
+        (map/put (get state sites) at value) ()))))
+
+; Packs the directory and UTF-16 units in cache index order.
+(fn/private encode [(values (array/T text/T)) (size i32/T)] byte-array/T
+  (let/* [
+    (out (byte-array/create size))
+    (count (array/length values))
+    (end (iter/fold (iter/range 0 count) (* 4 (+ count 1)) (lambda [at i]
+      (do (byte-array/write-i32-le out (* 4 i) at)
+        (binary/write-text out at (array/get values i))))))]
+    (do (if (= end size) (byte-array/write-i32-le out (* 4 count) end) (trap)) out)))
+
+; Freezes the ordered literals after global initializers have claimed their slots.
+(fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
+  (do (set state values values) (encode values size)))
+
+(struct/private Change [(value text/T) (mut count i32/T)])
+(struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change))])
+
+; Preserve the equivalence classes that assigned pool indices.
+; Empty strings can change the failure tag of a validation assertion.
+(fn/private replace [(check Check) (at i32/T) (old text/T) (next text/T)] bool/T
+  (let state (get check trace)
+    (and (! (text/= old "")) (! (text/= next ""))
+      (text/= old (map/get-or (get state sites) at ""))
+      (< (map/get-or (get state indices) old 0) 0)
+      (! (map/contains (get state indices) next))
+      (match (map/get (get check changes) old)
+        ((Some item) (and (text/= (get item value) next)
+          (do (set item count (+ 1 (get item count))) true)))
+        (_ (do (map/put (get check changes) old (new Change next 1)) true))))))
+
+(fn/private compare [(check Check) (a reader/Form) (b reader/Form)] bool/T
+  (or (revision/same-written (get check left) a (get check right) b)
+    (match (get a value)
+      ((Text old)
+        (match (get b value)
+          ((Text next) (replace check (get a start) old next))
+          (_ false)))
+      ((Group kind left)
+        (match (get b value)
+          ((Group other right)
+            (and (= kind other) (= (array/length left) (array/length right))
+              (iter/all (iter/range 0 (array/length left)) (lambda [i]
+                (compare check (array/get left i) (array/get right i))))))
+          (_ false)))
+      (_ false))))
+
+; Rebuilds only the pool when all selected roots retain their code and literal sharing.
+; The caller must first validate the complete revision and exclude computations and predictions.
+(fn refresh [(state Trace) (before source/Program) (prior (array/T test-case/T))
+  (after source/Program) (tests (array/T test-case/T))] (option/T byte-array/T)
+  (let/* [
+    (changes ((map/create text/T Change)))
+    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes))
+    (seen ((set/create text/T)))
+    (values (get state values))
+    (valid (and (= (array/length prior) (array/length tests))
+      (revision/same-suite before after :body (lambda [a b] (compare check a b)))
+      (iter/all (iter/range 0 (array/length tests)) (lambda [i]
+        (let a (array/get prior i)
+          (let b (array/get tests i)
+            (and (text/= (get a name) (get b name))
+              (compare check (get a written) (get b written)))))))
+      (array/all (map/entries-unsorted changes) (lambda [entry]
+        (let item (get entry second)
+          (and (= (get item count) (map/get-or (get state counts) (get entry first) 0))
+            (set/insert seen (get item value))))))))
+    (_ (if valid () (return (variant _ None))))
+    (updated (array/map values (lambda [old]
+      (match (map/get changes old) ((Some item) (get item value)) (_ old)))))
+    (length (array/fold updated (* 4 (+ 1 (array/length values))) (lambda [size value]
+      (let units (text/code-unit-length value)
+        (if (or (> size 2097152) (> units (i32/>>> (- 2097152 size) 1))) 2097153 (+ size (* 2 units)))))))]
+    (if (> length 2097152) (variant _ None) (variant _ Some (encode updated length)))))

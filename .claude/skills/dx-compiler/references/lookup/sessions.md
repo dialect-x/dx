@@ -133,6 +133,8 @@ Only this frame permits a single private `dx.text` memory import.
 Each pool belongs to the new execution even when the host reuses the active or preceding module.
 Check both the pool and code frames with a suite that reaches the lazy text loader.
 Ordinary global initializers exercise a different path.
+When optimizing text-dependent emission, check [pool reuse](../../../../../compiler/literal-pool.dx) before treating a direct literal as a simple load.
+Count shared uses from patterns and dependencies and compare code, pool bytes and source locations with a fresh build in the [pipeline suite](../../../../../compiler/pipeline.test.dx).
 A filtered session can send zero after edits to unselected tests once the [suite checker](../../../../../compiler/suite.dx) verifies every body and confirms the same ordered selection.
 Exercise an edit before a helper that shifts a failing test and compare the new locations with a fresh run.
 The [revision check](../../../../../compiler/revision.dx) can establish unchanged module inputs after a shift even when checked declarations cannot be shared.

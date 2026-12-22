@@ -158,9 +158,23 @@
     ((Some snapshot) (ref/same (get unit roots) (get (reader/document snapshot) roots)))
     (_ false)))
 
-; Proves that a saved suite differs only in tests or trivia outside top-level forms.
+; Limit the callback to the final expression and keep its entire header fixed.
+(fn/private same-function [(a reader/Form) (old text/T) (b reader/Form) (next text/T)
+  (check (-> reader/Form reader/Form bool/T))] bool/T
+  (match (function-body a)
+    ((Some {expression left})
+      (match (function-body b)
+        ((Some {expression right})
+          (and (same-span old (get a start) (get left start) next (get b start) (get right start))
+            (same-span old (get left end) (get a end) next (get right end) (get b end))
+            (check left right)))
+        (_ false)))
+    (_ false)))
+
+; Checks the bindings of a saved suite and optionally verifies edits within function bodies.
 ; The caller separately compares the selected tests and validates all bodies on the new graph.
-(fn same-suite [(before source/Program) (after source/Program)] bool/T
+(fn same-suite [(before source/Program) (after source/Program)
+  (body (option/T (-> reader/Form reader/Form bool/T)) :optional)] bool/T
   (let/* [
     (left (get before units))
     (right (get after units))
@@ -176,7 +190,10 @@
       (iter/all (iter/range 0 (array/length x)) (lambda [i]
         (let l (array/get x i)
           (let r (array/get y i)
-            (or (and (test-form l) (test-form r)) (same-written a l b r)))))))))
+            (or (and (test-form l) (test-form r)) (same-written a l b r)
+              (match body
+                ((Some check) (same-function l (get (get a source) text) r (get (get b source) text) check))
+                (_ false))))))))))
 
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.

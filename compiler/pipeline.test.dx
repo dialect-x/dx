@@ -128,7 +128,7 @@
   (let/* [
     (terms (text/join (array/init 32 (lambda [i]
       (text/format "(= (text/code-unit-length \"value" i "\") 6)"))) " "))
-    (pool (new emit/Pool (byte-array/literal)))
+    (pool (emit/pool))
     (build (lambda [(prefix text/T) (extra text/T) (literal text/T) (live bool/T)]
       (let code (text/format prefix "(test \"focus\" (and " extra " " terms
         " (= (text/code-unit-at \"" literal "\" 0) 65)))")
@@ -406,6 +406,62 @@
       (> (run "true" "41" "focus") 0)
       (result/is-ok (suite/restored-listing (prepare "true" "42") "focus" "[]" :host host))
       (= (run "false" "42" "focus") 0))))
+
+(test "resident literal edits match fresh code and pools through sharing and reachability changes"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (host (suite/retained))
+    (terms (text/join (array/init 32 (lambda [i]
+      (text/format "(= (text/code-unit-at \"value" i "\" 0) 118)"))) " "))
+    (run (lambda [(helper text/T) (left text/T) (right text/T) (use text/T) (patch bool/T)]
+      (let/* [
+        (entry (text/format "(import dep)\n(global fixed text/T \"fixed\")\n(fn/private helper [] text/T \"" helper "\")\n"
+          "(test \"focus\" (and (= (text/code-unit-length (global/get fixed)) 5) " terms " " use " (text/= \"" left "\" \"" right "\")))\n"
+          "(test \"other\" true)"))
+        (load (lambda [(cache source/Cache)]
+          (match (source/load-entry "suite.dx" (lambda [path]
+            (match path
+              ("suite.dx" (variant _ Ok entry))
+              ("dep.dx" (variant _ Ok (if (text/= helper "switch")
+                "(fn value [] text/T \"changed\")" "(fn value [] text/T \"external\")")))
+              (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some cache))
+            ((Ok graph) graph) (_ (trap)))))
+        (graph (load (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+        (actual (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
+        (fresh (match (pipeline/prepare-edit (pipeline/history) (load (source/cache)) "tests" "")
+          ((Ok item) item) (_ (trap))))
+        (pool (emit/pool))
+        (expected (emit/pool))
+        (table (suite/metadata))
+        (control (suite/metadata))
+        (bytes (suite/prepared actual (variant _ None) "focus" :defer table :host host :pool (variant _ Some pool)))
+        (full (suite/prepared fresh (variant _ None) "focus" :defer control :pool (variant _ Some expected)))]
+        (match bytes
+          ((Ok data)
+            (and (> (byte-array/length (get pool bytes)) 0)
+              (match (get pool trace) ((None) patch) (_ (! patch)))
+              (match full ((Ok direct) (equal/same data direct)) (_ false))
+              (equal/same (get pool bytes) (get expected bytes))
+              (equal/same (get table payload) (get control payload))))
+          ((Err message) (match full ((Err direct) (text/= message direct)) (_ false)))))))
+    (call "(text/= (helper) (dep/value))")]
+    (and
+      (run "first" "one" "one" call false)
+      (run "🙂" "one" "one" call true)
+      (run "🙂" "longer" "longer" call true)
+      (run "🙂" "longer" "longer" "missing" false)
+      (run "🙂" "a" "a" call true)
+      (run "🙂" "a" "b" call false)
+      (run "🙂" "joined" "joined" call false)
+      (run "🙂" "" "" call false)
+      (run "🙂" "back" "back" call false)
+      (run "🙂" "external" "external" call false)
+      (run "🙂" "again" "again" call false)
+      (run "🙂" "fixed" "fixed" call false)
+      (run "🙂" "value0" "value0" call false)
+      (run "switch" "value0" "value0" call false)
+      (run "🙂" "value0" "value0" "true" false))))
 
 (test "resident selection reuse tolerates displaced helpers but checks their current definitions"
   (let/* [

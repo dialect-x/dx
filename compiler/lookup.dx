@@ -992,7 +992,7 @@
       (prefix (text/format "restore " report "\t"))
       (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
-      (pool (new emit/Pool (byte-array/literal)))
+      (pool (emit/pool))
       (bytes (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
           (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host

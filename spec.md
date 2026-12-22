@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce compiler work on repeated selected-test edits in large resident suites.
-Profile lowering after separating the text pool and identify work repeated for unchanged dependencies.
-Check module bytes, pool contents and diagnostics against fresh compilation across literal edits, helper edits and changes to reachability.
-Compare end-to-end medians on linux.local and preserve the fast path for unrelated edits.
+Measure repeated edits to integer literals in a selected test and its helpers on Linux amd64.
+Reduce the cost of recompiling unchanged functions while preserving literal-specific optimizations and fresh test state.
+Compare passing and failing cases, signed boundaries, branching, undo and recovery against fresh executions.
+Keep standalone modules and saved test artifacts self-contained.
 
 ## Bootstrap details
 
@@ -255,6 +255,7 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 After edits outside the filter, a resident worker checks every test and can skip emission even when source offsets shift.
 It verifies the selected tests and other declarations against the loaded module and keeps current failure locations.
 For large filtered tests on Linux amd64, a separate [text pool](docs/spec/tests.md#resident-test-execution) lets literal edits reuse native code when the module bytes stay identical.
+The [compiler](compiler/literal-pool.dx) can refresh that pool without lowering dependencies again when all loads of an edited literal change together and preserve distinct slots.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar, text and byte-array interfaces, including generated test tables and failure readers.
 The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text and byte-array interfaces.
 
