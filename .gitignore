@@ -4,6 +4,8 @@
 /lib/adapter.wasm
 /lib/build-host
 /lib/clock-host
+/lib/read-host
+/lib/write-host
 /lib/test-host
 /lib/test-host.inputs
 /lib/test-output.wasm

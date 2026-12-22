@@ -215,8 +215,8 @@ DX
   cmp documented.wasm revised.wasm
 )
 
-# A single read grant belongs to the current invocation, including on a command cache hit.
-check_read_script() (
+# A directory grant belongs to the current invocation, including on a command cache hit.
+check_directory_script() (
   mkdir "$work/read project"
   cd "$work/read project"
   mkdir 'first λ' second
@@ -225,7 +225,7 @@ check_read_script() (
   cat > read.dx <<'DX'
 (import std/cli)
 
-; Prints the argument and message only when the directory is readable and cannot be modified.
+; Reports the argument, readable message and whether this invocation can modify it.
 (fn main [] unit/T
   (do
     (cli/println (match (cli/args) ((:array arg) arg) (_ "wrong arguments")))
@@ -233,10 +233,10 @@ check_read_script() (
       ((Ok (:array entry)) (get entry name))
       (_ "no directory")))
     (cli/println (match (cli/read-file-text "message") ((Ok data) data) (_ "no file")))
-    (cli/println (match (cli/write-file "message" (byte-array/literal 0))
+    (cli/println (match (cli/write-file "message" (byte-array/literal 88))
       ((Err _) "denied")
       (_ "changed")))
-    (cli/println (match (cli/env "DX_READ_DIRECTORY") ((None) "private") (_ "exposed")))))
+    (cli/println (match (cli/env "DX_SCRIPT_DIRECTORY") ((None) "private") (_ "exposed")))))
 DX
   local first=$'--sources\nmessage\nfirst\ndenied\nprivate'
   local second=$'two words\nmessage\nsecond\ndenied\nprivate'
@@ -244,19 +244,41 @@ DX
   expect "$first" dx run --read-dir 'first λ' read.dx --sources
   expect "$second" dx run --read-dir second read.dx 'two words'
   expect "$first" dx run --source-map --read-dir 'first λ' read.dx --sources
-  DX_READ_DIRECTORY=second expect $'plain\nno directory\nno file\ndenied\nprivate' dx run read.dx plain
+  DX_SCRIPT_DIRECTORY=second expect $'plain\nno directory\nno file\ndenied\nprivate' dx run read.dx plain
   [[ $(<'first λ/message') == first && $(<second/message) == second ]]
+  expect $'--sources\nmessage\nfirst\nchanged\nprivate' dx run --write-dir 'first λ' read.dx --sources
+  [[ $(<'first λ/message') == X && $(<second/message) == second ]]
+  expect "$second" dx run --read-dir second read.dx 'two words'
+  expect $'--sources\nmessage\nX\ndenied\nprivate' dx run --read-dir 'first λ' read.dx --sources
+  mkdir empty
+  expect $'new\nno directory\nno file\nchanged\nprivate' dx run --source-map --write-dir empty read.dx new
+  [[ $(<empty/message) == X ]]
+  cat > replace.dx <<'DX'
+(import std/cli)
+
+; Replaces a file in the current directory grant.
+(fn main [] unit/T
+  (cli/println (match (cli/replace-file "message" (byte-array/literal 89))
+    ((Ok _) "replaced")
+    (_ "denied"))))
+DX
+  expect denied dx run --read-dir empty replace.dx
+  [[ $(<empty/message) == X ]]
+  expect replaced dx run --write-dir empty replace.dx
+  [[ $(<empty/message) == Y && $(<second/message) == second ]]
   if dx run --read-dir missing read.dx > output 2> error; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s output && $(<error) == 'Could not preopen granted directory: missing' ]]
   printf '%s\n' '(fn main [] unit/T (trap))' > fail-read.dx
   if dx run --source-map --read-dir second fail-read.dx 2> trap-error; then exit 1; else [[ $? == 1 ]]; fi
   grep -Fq '0: fail-read.dx:1:' trap-error
+  if dx run --source-map --write-dir second fail-read.dx 2> write-error; then exit 1; else [[ $? == 1 ]]; fi
+  cmp trap-error write-error
 )
 
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
-  check_read_script
+  check_directory_script
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

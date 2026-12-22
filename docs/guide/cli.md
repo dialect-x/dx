@@ -110,6 +110,7 @@ Without the installed runner, dX builds a temporary host using the same prerequi
 For a packaged command, `./dx build --read-dir ./inputs script.dx --format native` records the directory path.
 A relative grant resolves from the working directory at launch.
 Use `--write-dir ./outputs` to grant read and write access there.
+The installed runner applies the current grant even when it reuses a cached command.
 A script can then call `(cli/write-file "report.bin" bytes)` to create or truncate that file in the granted directory.
 
 The [replace command](../../app/replace.dx) previews literal edits on stdout.

@@ -69,8 +69,9 @@ The [release checks](../../tests/release-loop.sh) exercise these commands from a
 Add `--source-map` before the source file to build a sidecar or annotate traps in a WASI command.
 For commands using `std/clock`, use `dx run --allow-clock script.dx` or `dx run --allow-clock --target NAME`.
 For commands that read files, use `dx run --read-dir DIR script.dx`.
-The installed runners for a single clock or read-only directory grant need no C compiler or SDK at run time.
-Both accept `--source-map` for annotated traps.
+Use `dx run --write-dir DIR script.dx` when the command also needs to create or modify files.
+The installed runners for a single clock or directory grant need no C compiler or SDK at run time.
+All accept `--source-map` for annotated traps.
 Keep the SDK and C compiler for additional grants and native builds.
 Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as subprocesses.
 A source checkout also uses Node for packaging and parts of the integration suite.

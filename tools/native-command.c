@@ -72,9 +72,8 @@ int main(void) {
   const bool clock_enabled = true;
 #endif
 #else
-// The launcher supplies a fresh read grant for each invocation and never forwards its environment.
-int installed_script(const char *directory) {
-  const bool writable = false;
+// The launcher supplies the current directory grant and never forwards its environment.
+int installed_script(const char *directory, bool writable) {
   const bool clock_enabled = directory == NULL;
 #endif
   wasm_engine_t *engine = command_engine(use_cache());

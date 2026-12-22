@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run Linux amd64 scripts with a single `--write-dir DIR` grant through an installed host.
-Keep the read-only entry point unable to write and apply the current grant even on a cached build.
-Check file creation and replacement, changed roots, read-only denials and mapped diagnostics with Node and the C compiler blocked.
+Rehearse the v0.4.0 upgrade from the published v0.3.0 package on Linux amd64.
+Verify that the upgraded installation runs the native workspace and directory workflows without Node while an existing resident session keeps its original compiler.
+Repeat the installed development loop and the resident timing checks on the same candidate.
 
 ## Bootstrap details
 
@@ -207,8 +207,8 @@ Repeated library listings verify the compiler, workspace and current input bytes
 The Linux amd64 [release checks](docs/spec/self-checks.md) verify the managed installation and the unpacked project concurrently on multicore hosts.
 Use `tests/release.sh --jobs 1 release --native` to reproduce both checks serially.
 
-On Linux amd64, `dx run --read-dir DIR FILE.dx` uses the installed read-only script runner for a single directory grant.
-The runner preopens the requested directory on each invocation and keeps script arguments separate from the grant.
+On Linux amd64, `dx run --read-dir DIR FILE.dx` and `dx run --write-dir DIR FILE.dx` use separate installed entry points for a single directory grant.
+Each runner preopens the requested directory on every invocation and keeps script arguments separate from the grant.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

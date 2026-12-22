@@ -3197,11 +3197,14 @@ else
       echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
       exit 2
     fi
-    # Keep the private read grant out of the guest argument list and environment.
-    if [[ $mode == run && -n $grant_dir && $dir_writable == 0 && ${#host_flags[@]} == 0 &&
-          ${#grants[@]} == 0 && ${#programs[@]} == 0 && $tcp_port == 0 && $listen_port == 0 &&
-          -x $repo/lib/read-host && -f $repo/lib/read-host && ! -L $repo/lib/read-host ]]; then
-      DX_READ_DIRECTORY=$grant_dir run_embedded "$repo/lib/read-host" "$@"
+    # Only the executable name selects write access and the path stays outside guest arguments.
+    if [[ $mode == run && -n $grant_dir && ${#host_flags[@]} == 0 && ${#grants[@]} == 0 &&
+          ${#programs[@]} == 0 && $tcp_port == 0 && $listen_port == 0 ]]; then
+      directory_host=$repo/lib/read-host
+      if (( dir_writable )); then directory_host=$repo/lib/write-host; fi
+      if [[ -x $directory_host && -f $directory_host && ! -L $directory_host ]]; then
+        DX_SCRIPT_DIRECTORY=$grant_dir run_embedded "$directory_host" "$@"
+      fi
     fi
     # The installed clock host has no directory, environment, process or network grants.
     if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&
