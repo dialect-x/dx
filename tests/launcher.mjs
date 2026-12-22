@@ -5,7 +5,7 @@ import {PassThrough, Readable} from 'node:stream'
 import {compileStandalone, compilerHeaps, projectHeap} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {chmodSync, closeSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {promisify} from 'node:util'
 import {SourceMap} from 'node:module'
@@ -994,6 +994,94 @@ function checkEvaluationImports() {
   }
 }
 
+// An open reader must retain the previous artifact until it reopens the published path.
+function checkPublication() {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return
+  const dir = mkdtempSync(join(app, 'publish '))
+  const blocked = mkdtempSync(join(work, 'failed copy '))
+  const input = '(fn value [] i32/T 42)'
+  const prior = Buffer.from('previous artifact')
+  try {
+    // Stop a copy after its first bytes, before the destination can be renamed.
+    writeFileSync(join(blocked, 'cp'), `#!/bin/bash
+if [[ $2 == */command.wasm || $2 == */command.wat ]]; then
+  printf partial >"$3"
+  exit 17
+fi
+exec "$REAL_CP" "$@"
+`, {flag: 'wx', mode: 0o755})
+    for (const format of ['wasm', 'wat']) {
+      const name = '-artifact.' + format
+      const path = join(dir, name)
+      const args = ['build', '--module', '-', '--format', format, '-o', path]
+      const run = extra => spawnSync(dx, args, {cwd: app, input, env: {...env, ...extra}, encoding: 'utf8'})
+      writeFileSync(path, prior, {flag: 'wx', mode: 0o600})
+      const failed = run({PATH: blocked + ':' + env.PATH, REAL_CP: join(bin, 'cp')})
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.deepEqual(readFileSync(path), prior)
+      assert.deepEqual(readdirSync(dir), [name])
+      const reader = openSync(path, 'r')
+      try {
+        const result = run({})
+        assert.equal(result.status, 0, result.stderr)
+        assert.deepEqual(readFileSync(reader), prior)
+        assert.equal(lstatSync(path).mode & 0o777, 0o600)
+        const stdout = execFileSync(dx, [...args.slice(0, -1), '-'], {cwd: app, input, env})
+        assert.deepEqual(readFileSync(path), stdout)
+      } finally {
+        closeSync(reader)
+      }
+      rmSync(path)
+      const other = join(dir, 'unrelated')
+      writeFileSync(other, prior, {flag: 'wx'})
+      symlinkSync(other, path)
+      assert.equal(run({}).status, 2)
+      assert.ok(lstatSync(path).isSymbolicLink())
+      assert.deepEqual(readFileSync(other), prior)
+      rmSync(path)
+      rmSync(other)
+      symlinkSync(compiler, path)
+      assert.equal(run({}).status, 2)
+      rmSync(path)
+      linkSync(compiler, path)
+      assert.equal(run({}).status, 2)
+      rmSync(path)
+      assert.deepEqual(readdirSync(dir), [])
+    }
+    // Move the parent after the binary has been assembled and before the final rename.
+    rmSync(join(blocked, 'cp'))
+    writeFileSync(join(blocked, 'mv'), `#!/bin/bash
+for last in "$@"; do :; done
+if [[ $last == *result.wasm ]]; then
+  "$REAL_MV" "$ORIGINAL" "$MOVED" || exit 18
+  "$REAL_MV" "$REPLACEMENT" "$ORIGINAL" || exit 19
+fi
+exec "$REAL_MV" "$@"
+`, {flag: 'wx', mode: 0o755})
+    const original = join(dir, 'destination')
+    const moved = join(dir, 'moved')
+    const replacement = join(dir, 'replacement')
+    mkdirSync(original)
+    mkdirSync(replacement)
+    const destination = join(original, 'result.wasm')
+    writeFileSync(join(replacement, 'result.wasm'), prior, {flag: 'wx'})
+    writeFileSync(join(dir, 'value.dx'), input, {flag: 'wx'})
+    const result = spawnSync(dx, ['build', '--module', 'value.dx', '-o', 'destination/result.wasm'], {
+      cwd: dir, encoding: 'utf8',
+      env: {...env, PATH: blocked + ':' + env.PATH + ':' + process.env.PATH, REAL_MV: join(bin, 'mv'),
+        ORIGINAL: original, MOVED: moved, REPLACEMENT: replacement},
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(readFileSync(destination), prior)
+    assert.deepEqual(readdirSync(moved), ['result.wasm'])
+    const bytes = readFileSync(join(moved, 'result.wasm'))
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
+  } finally {
+    rmSync(dir, {recursive: true})
+    rmSync(blocked, {recursive: true})
+  }
+}
+
 // Test a distribution before the Node executable is available.
 function checkDirectBuilds() {
   const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
@@ -1004,6 +1092,7 @@ function checkDirectBuilds() {
   symlinkSync(resolve(validator.stdout.trim()), tool)
   writeFileSync(helper, '(fn get [] i32/T 42)', {flag: 'wx'})
   try {
+    checkPublication()
     const input = '(import std/cli) (fn main [] unit/T ())'
     const command = execFileSync(dx, ['build', '-'], {cwd: app, env: {...env, DX_COMPILER: ''}, input})
     new WebAssembly.Instance(new WebAssembly.Module(command)).exports._start()
@@ -1251,7 +1340,15 @@ function checkWarmInputs(mode) {
   withScriptCache((blockNode, cache) => {
     const args = [mode, 'main.dx']
     const output = mode === 'run' ? '42\n' : ''
-    const fallback = () => assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+    const fallback = () => {
+      // A native refresh could repair the damaged record and hide the lookup miss.
+      rmSync(join(bin, 'mv'))
+      try {
+        assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+      } finally {
+        linkTool('mv')
+      }
+    }
     assert.equal(invoke(args), output)
     const dir = join(cache, 'dx-' + mode + '-v1')
     if (mode === 'check' && !lstatSync(dir, {throwIfNoEntry: false})) {
@@ -1265,7 +1362,7 @@ function checkWarmInputs(mode) {
     assert.equal(invoke([mode, './main.dx']), output)
     if (mode === 'check') {
       // A bundled compiler can check a new file before any successful check has created the cache.
-      for (const tool of ['mkdir', 'mv']) linkTool(tool)
+      linkTool('mkdir')
       try {
         assert.equal(invoke(args, {selected: '', cold: true}), '')
         // A script and its same-stem import must invalidate the check independently.
@@ -1293,7 +1390,7 @@ function checkWarmInputs(mode) {
         assert.equal(invoke(['check', name], {selected: '', cold: true, status: 1}),
           name + ":1:18: unbound name 'missing\0name'\n")
       } finally {
-        for (const tool of ['mkdir', 'mv']) rmSync(join(bin, tool))
+        rmSync(join(bin, 'mkdir'))
       }
       const input = '(import std/array) (fn size [] i32/T (array/length (array/literal i32/T 1)))'
       assert.equal(invoke(['check', '-'], {input, selected: ''}), '')
@@ -1375,7 +1472,7 @@ function checkScriptEdits() {
   withScriptCache((blockNode, cache) => {
     const tool = join(bin, 'wasm-tools')
     symlinkSync(resolve(validator.stdout.trim()), tool)
-    const tools = ['grep', 'mkdir', 'mv']
+    const tools = ['grep', 'mkdir']
     for (const name of tools) linkTool(name)
     try {
       const script = join(cache, 'answer')
@@ -2158,12 +2255,9 @@ async function checkSourcePreviews() {
   assert.equal(invoke(['fmt', '--check', name, 'formatted.dx'], auto), '')
   if (process.platform === 'linux' && existsSync('/proc/self/fd')) {
     const path = join(app, name)
-    // Keep the rename tool out of the separate cache fallback checks.
-    for (const tool of ['chmod', 'mv']) linkTool(tool)
     checkPatchWrite(name)
     checkTypedPatch()
     checkRepairWrite(name, input, fixed)
-    for (const tool of ['chmod', 'mv']) rmSync(join(bin, tool))
     // Shorten the original inode, including the last bytes after an embedded NUL.
     const source = '\ufeff(fn f [] text/T\r\n        "🙂\0")\r\n'
     writeFileSync(path, source)
@@ -2956,7 +3050,7 @@ async function checkLauncher() {
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
-  for (const tool of ['bash', 'cat', 'cmp', 'cp', 'git', 'mktemp', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
+  for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
   if (focus) return checkDirect()
 
   // Session edits change the installed library while cache checks replace the compiler and engine.
@@ -3023,7 +3117,7 @@ function checkTestListings() {
 function checkSavedListings() {
   if (compilerHeaps(process.availableMemory()).checker !== projectHeap) return
   withScriptCache((blockNode, cache) => {
-    const tools = ['base64', 'grep', 'mkdir', 'mv']
+    const tools = ['base64', 'grep', 'mkdir']
     const file = './.saved list.test.dx'
     const path = join(app, file)
     const list = ['test', '--list', '--filter', 'sum', file]

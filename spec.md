@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Publish single-file Wasm and WAT builds atomically on Linux amd64.
-Stage beside the destination and verify that failed writes leave prior output intact.
-Exercise existing files, aliases, stdout and concurrent readers without changing the source map contract.
+Recheck the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) against the latest Linux amd64 package.
+Compare resident build and test timings with the published release on linux.local.
+Verify an upgrade with a live older session and rerun installed test discovery and execution without Node.
+Record any remaining release gaps separately from follow-up work.
 
 ## Bootstrap details
 
@@ -46,6 +47,7 @@ Repair and formatting use the bundled seed even when the checkout compiler canno
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.
 The optional native build host supports compile-time expressions.
+Single-file Wasm and WAT builds [publish by rename](docs/spec/launcher.md#single-file-publication) on Linux amd64.
 The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.
 
 On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/select.md) checks a piped edit before publishing source or match rows.

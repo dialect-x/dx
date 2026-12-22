@@ -143,6 +143,19 @@ For two to five paths the launcher can also run the dX search or selection comma
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.
 The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error after an earlier match.
 
+## Single-file publication
+
+On Linux amd64, one-shot core Wasm and WAT file builds publish by rename inside the destination directory.
+The launcher stages a complete artifact before replacing a writable regular file and preserves its permission bits.
+It rejects symlink destinations, nonregular files and aliases of the entry or selected compiler.
+An existing reader keeps the previous file while a new reader opens the replacement.
+Other hard links to a replaced output retain the previous bytes.
+
+The launcher pins the parent directory for file builds when its descriptor is accessible through `/proc`.
+For an existing temporary workspace, including a streamed input, it copies into a private directory beside the output before renaming.
+The [publication checks](../../tests/launcher.mjs) exercise interrupted staging, a moved parent directory and open readers.
+Standard output and builds with source maps keep their own publication paths.
+
 ## Loose scripts
 
 For loose scripts with directory grants the [launcher](../../dx) checks the saved guest against its compiler and source files.

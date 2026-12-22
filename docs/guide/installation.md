@@ -5,6 +5,7 @@
 The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
 On Linux amd64 with wasm-tools and GNU mv, the current installer runs without Node.
+Single-file Wasm and WAT builds use GNU mv and chmod to [replace output files atomically](../spec/launcher.md#single-file-publication).
 The installer verifies the compiler with wasm-tools before exercising the packaged launcher.
 Without wasm-tools the installer uses Node.js 26 or later.
 

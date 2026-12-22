@@ -94,7 +94,7 @@ async function verify() {
     const path = execFileSync('bash', ['-c', 'type -P "$1"', 'find', tool], {encoding: 'utf8'}).trim()
     symlinkSync(resolve(path), join(directory, tool))
   }
-  for (const tool of ['bash', 'cp', 'mktemp', 'rm', 'wasmtime']) linkTool(tool)
+  for (const tool of ['bash', 'chmod', 'cp', 'mktemp', 'mv', 'rm', 'wasmtime']) linkTool(tool)
   const env = {HOME: work, PATH: bin, ...engine}
   function run(command, ...args) {
     execFileSync(command, args, {cwd, env, stdio: 'inherit'})

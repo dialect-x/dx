@@ -2048,12 +2048,25 @@ check_destination() {
     fi
   fi
 }
+# A private build beside the output needs only a final rename.
+# Pin the parent before compiling so redirected directory links cannot move publication or cleanup.
+output_parent=
+stage_output() {
+  local directory=. fd parent
+  [[ $mode == build && -n $output && $format != native && ${#map_flags[@]} == 0 &&
+     $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
+  if [[ $output == */* ]]; then directory=${output%/*}/; fi
+  { exec {fd}<"$directory"; } 2>/dev/null || return 1
+  parent=/proc/${BASHPID:-$$}/fd/$fd
+  work=$(mktemp -d "$parent/.dx-build-XXXXXXXX" 2>/dev/null) || return 1
+  output_parent=$parent
+}
 stream=0
 if [[ $entry == - && $format != native ]] && type -P wasm-tools >/dev/null &&
    check_destination && prepare_stdin; then
   stream=1
 else
-  work=$(mktemp -d)
+  stage_output || work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
 fi
 set_host_flags() {
@@ -2139,6 +2152,35 @@ if [[ $mode == run || $format == native ]] && (( needs_clock && !allow_clock ));
   echo 'Monotonic clock access requires --allow-clock' >&2
   exit 1
 fi
+# Recheck aliases after compilation and staging, before replacing the directory entry.
+replace_core() {
+  local source=$1 destination=$2
+  if [[ -L $destination || ( -e $destination && ( ! -f $destination || ! -w $destination ||
+        $entry -ef $destination || $local_seed -ef $destination || $standalone -ef $destination ) ) ]]; then
+    echo "Invalid output path: $output" >&2
+    exit 2
+  fi
+  if [[ -f $destination ]]; then chmod --reference="$destination" -- "$source" || exit 1; fi
+  mv -fT -- "$source" "$destination"
+}
+# A streamed build already owns a workspace outside the output directory.
+copy_core() (
+  local source=$1 directory=. stage
+  if [[ $output == */* ]]; then directory=${output%/*}/; fi
+  if [[ $source != /* ]]; then source=$PWD/$source; fi
+  if [[ $standalone != /* ]]; then standalone=$PWD/$standalone; fi
+  CDPATH= cd -P -- "$directory" || exit 1
+  stage=$(mktemp -d ./.dx-build-XXXXXXXX) || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- "$source" "$stage/output" || exit 1
+  replace_core "$stage/output" "${output##*/}"
+)
+publish_core() {
+  if [[ -n $output_parent ]]; then replace_core "$1" "$output_parent/${output##*/}"
+  elif [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then copy_core "$1"
+  else cp -- "$1" "$output"
+  fi
+}
 # A failed lookup must never replace the guest's exit status.
 report_trace() {
   if [[ $1 != 0 && -s $work/frames ]]; then
@@ -2173,7 +2215,7 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
 elif [[ $mode == build && -z $output ]]; then
   cat "$work/command.$format"
 elif [[ $format == wat ]]; then
-  cp -- "$work/command.wat" "$output"
+  publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
     [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
@@ -2219,6 +2261,6 @@ else
       install -m 755 -- "$work/command.bin" "$output"
     fi
   elif (( ${#map_flags[@]} == 0 )); then
-    cp -- "$work/command.wasm" "$output"
+    publish_core "$work/command.wasm"
   fi
 fi
