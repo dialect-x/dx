@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Resolve long forward references through compound type aliases without relying on the guest call stack.
-Preserve the defining scope, callback contracts, native back-edges and the written reference that closes an alias cycle.
+Measure the nominal type markers emitted for deeply nested option and result signatures.
+Reduce repeated type argument bytes while preserving exact nominal identity across independently compiled Wasm modules.
 
 ## Bootstrap details
 
-Layout lookups retain the last compound branch when visiting its siblings.
-The layout key includes the same weight when the traversal skips nullable and exact wrappers.
+Alias resolution keeps suspended bodies, checked wrappers and helper inputs on the type reader's explicit stack.
+A deep expansion indexes its active definitions and restores the enclosing path when it reaches another slot.
+Each expansion keeps its defining scope, written occurrence and callback checking mode.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

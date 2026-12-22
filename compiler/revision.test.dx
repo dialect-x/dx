@@ -832,6 +832,31 @@
       (equal/same direct aliased)
       (! (equal/same direct changed)))))
 
+(test "deep compound aliases check and emit in either declaration order"
+  (let depth 2048
+    (array/all (array/literal _ "native" "closure" "nullable") (lambda [kind]
+      (let/* [
+        (build (lambda [(forward bool/T)]
+          (let/* [
+            (aliases (array/init (+ depth 1) (lambda [index]
+              (let slot (if forward (- depth index) index)
+                (if (= slot 0)
+                  (if (text/= kind "nullable") "(type/alias Slot0 (-> i32/T))" "(type/alias Slot0 bool/T)")
+                  (let/* [
+                    (prior (text/format "Slot" (- slot 1)))
+                    (body (match kind
+                      ("native" (text/format "(FnRef i32/T " prior ")"))
+                      ("nullable" (text/format "(-> (Nullable " prior ") i32/T)"))
+                      (_ (text/format "(-> " prior " i32/T)"))))]
+                    (text/format "(type/alias Slot" slot " " body ")")))))))
+            (code (text/format (text/join aliases "\n") "\n(fn use [(x Slot" depth ")] unit/T ())"))]
+            (match (source/single (source/create "app.dx" code))
+              ((Ok input) (build/module (build/cache) input))
+              (_ (trap))))))
+        (ordered (build false))
+        (forward (build true))]
+        (and (result/is-ok ordered) (equal/same ordered forward)))))))
+
 (test "resident module builds keep one independent baseline through failed edits without recording cursors"
   (let/* [
     (history (pipeline/history))

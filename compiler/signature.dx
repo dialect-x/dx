@@ -70,14 +70,79 @@
 ; Checks the requested trait before selecting the item from its declaring trait.
 (type/alias Resolver (-> symbol/T text/T symbol/Definition symbol/Definition text/T Type (result/T (option/T Type) Error)))
 
+(type/alias/private AliasNames (set/T (pair/T text/T text/T)))
+
+; Indexes the active prefix of a deep expansion.
+; Older contexts retain their written path and can restore it after a sibling finishes.
+(struct/private AliasIndex [(mut members AliasNames) (mut items (list/T symbol/Definition)) (mut depth i32/T)])
+(struct/private AliasPath [(items (list/T symbol/Definition)) (depth i32/T) (native bool/T) (index (Nullable AliasIndex))])
+
+(fn/private empty-alias-path [] AliasPath
+  (new AliasPath (list/empty) 0 false (ref/null AliasIndex)))
+
+(fn/private alias-names [(items (list/T symbol/Definition))] AliasNames
+  (let names ((set/create (pair/T text/T text/T)))
+    (do
+      (list/for-each items (lambda [item] (do (set/insert names (symbol/result-key item)) ())))
+      names)))
+
+(fn/private trim-alias-index [(members AliasNames) (items (list/T symbol/Definition)) (count i32/T)]
+  (list/T symbol/Definition)
+  (if (<= count 0) items
+    (match items
+      ((Link item rest)
+        (do (set/remove members (symbol/result-key item))
+          (trim-alias-index members rest (- count 1))))
+      (_ (trap)))))
+
+; Normal resumption only pops a suffix from the most recently checked path.
+(fn/private align-alias-index [(index AliasIndex) (path AliasPath)] unit/T
+  (let items (get path items)
+    (if (ref/same items (get index items)) ()
+      (let retained (trim-alias-index (get index members) (get index items) (- (get index depth) (get path depth)))
+        (do
+          (if (ref/same retained items) () (set index members (alias-names items)))
+          (set index items items)
+          (set index depth (get path depth)))))))
+
+(fn/private alias-active [(path AliasPath) (item symbol/Definition)] bool/T
+  (match (get path index)
+    ((non-null index)
+      (do (align-alias-index index path)
+        (set/contains (get index members) (symbol/result-key item))))
+    (null (contains-definition (get path items) item))))
+
+(fn/private extend-alias-path [(path AliasPath) (item symbol/Definition)] AliasPath
+  (let/* [
+    (items (list/prepend item (get path items)))
+    (depth (+ (get path depth) 1))
+    (index (match (get path index)
+      ((non-null prior)
+        (do
+          (align-alias-index prior path)
+          (set/insert (get prior members) (symbol/result-key item))
+          (set prior items items)
+          (set prior depth depth)
+          (ref/nullable prior)))
+      (null :when (= depth 32) (ref/nullable (new AliasIndex (alias-names items) items depth)))
+      (null (ref/null AliasIndex))))]
+    (new AliasPath items depth (or (get path native) (native-alias item)) index)))
+
 ; Resolves written types within a declaration.
 ; Tracks visibility, display scope and in-scope type variables.
 (struct/opaque Context [(index symbol/T) (display-owner text/T) (item symbol/Definition)
-  (variables (map/T text/T (Nullable Type))) (aliases (list/T symbol/Definition)) (public-interface bool/T) (can-project bool/T)
+  (variables (map/T text/T (Nullable Type))) (aliases AliasPath) (public-interface bool/T) (can-project bool/T)
   (ambiguous (array/T text/T)) (closed bool/T)])
 
-; Checks a callback annotation in its defining context.
-(type/alias CallbackBoundary (FnRef Context reader/Form (result/T Type Error)))
+; Completes a checked boundary or requests another annotation before checking its wrapper.
+(enum Boundary
+  (Resolved Type)
+  (Request reader/Form (-> Type (result/T Boundary Error)))
+  (Annotation reader/Form (-> Type (result/T Boundary Error))))
+
+; Checks a callback contract or wrapper in its defining context.
+; Bare symbols enter the annotation reader directly.
+(type/alias CallbackBoundary (FnRef Context reader/Form bool/T (result/T Boundary Error)))
 
 ; Resolves an alias body where the caller can enforce a callback contract.
 ; Only a result can supply fresh callback positions beneath a standard wrapper.
@@ -88,7 +153,7 @@
 ; @param can-project Enables `type/of` in a function, method or test scope.
 (fn context [(index symbol/T) (item symbol/Definition) (display text/T)
   (can-project bool/T :default false)] Context
-  (new Context index display item (map/create) (list/empty) (! (get item private)) can-project (array/literal _) false))
+  (new Context index display item (map/create) (empty-alias-path) (! (get item private)) can-project (array/literal _) false))
 
 ; Resolves types inside an implementation.
 ; Relaxes public interface checks for local annotations.
@@ -138,7 +203,7 @@
 
 ; Aliases and record fields see the defining module and its own parameters.
 (fn/private instantiate [(ctx Context) (item symbol/Definition) (params (array/T reader/Form))
-  (args (array/T Type)) (aliases (list/T symbol/Definition)) (public-interface bool/T)]
+  (args (array/T Type)) (aliases AliasPath) (public-interface bool/T)]
   (result/T Context Error)
   (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) aliases public-interface false (array/literal _) false)
     (do
@@ -164,11 +229,28 @@
         (if (ref/same item next) (text/join (array/of-list labels) " -> ")
           (cycle ctx item rest labels))))))
 
+; Keeps a suspended alias body in its defining scope.
+(struct/private AliasRead [(context Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))])
+(enum/private HeadWork (HeadReady Head) (HeadRead AliasRead))
+
+(fn/private ready-head [(head Head)] (result/T HeadWork Error)
+  (variant _ Ok (variant HeadWork HeadReady head)))
+
+(fn/private read-head [(ctx Context) (body reader/Form) (contract (Nullable Contract)) (finish (-> Type Head))]
+  (result/T HeadWork Error)
+  (variant _ Ok (variant HeadWork HeadRead (new AliasRead ctx body contract finish))))
+
+(fn/private finish-head [(work HeadWork)] (result/T Head Error)
+  (match work
+    ((HeadReady head) (variant _ Ok head))
+    ((HeadRead item)
+      (variant _ Ok (apply (get item finish) (try/result (read-alias item (ref/null TypeFrame))))))))
+
 ; Only bare, parameterless aliases can forward without a substitution.
-; Keep the active path for cycle diagnostics and index its members for constant-time checks.
 (fn/private forward [(ctx Context) (body reader/Form) (contract (Nullable Contract))
-  (cache bool/T) (seen (set/T (pair/T text/T text/T))) (path (vector/T symbol/Definition))]
-  (result/T Type Error)
+  (cache bool/T) (path (vector/T symbol/Definition))
+  (finish (-> Type Head))]
+  (result/T HeadWork Error)
   (let/* [
     (index (get ctx index))
     (item (get ctx item))
@@ -185,77 +267,66 @@
         :when (! (and (get target private) (get ctx public-interface)))
         (do
           (symbol/refer index (source ctx) body (get target source) (get target token))
-          (if (set/insert seen (symbol/result-key target)) ()
+          (if (! (alias-active (get ctx aliases) target)) ()
             (raise (error ctx body (text/format "cyclic type alias: "
-              (cycle ctx target (get ctx aliases) (list/prepend (alias-name ctx target) (list/empty)))))))
+              (cycle ctx target (get (get ctx aliases) items) (list/prepend (alias-name ctx target) (list/empty)))))))
           (match (if cache (symbol/alias-value index target (get ctx display-owner) contract) (variant _ None))
-            ((Some value) (variant _ Ok value))
-            (_ (forward (with ctx {item target aliases (list/prepend target (get ctx aliases))
-              public-interface (! (get target private))}) written contract cache seen path)))))
-      (_ (match contract
-        ((non-null resolve-body) (apply (get resolve-body resolve) ctx body))
-        (_ (annotation ctx body)))))))
+            ((Some value) (ready-head (finish value)))
+            (_ (forward (with ctx {item target aliases (extend-alias-path (get ctx aliases) target)
+              public-interface (! (get target private))}) written contract cache path finish)))))
+      (_ (read-head ctx body contract finish)))))
 
-; An alias inside a native signature can end in a reference to an active declaration.
-; Keep such local back-edges out of the cache of complete types.
-(fn/private closed-alias [(ctx Context) (body reader/Form) (contract (Nullable Contract))]
-  (result/T Type Error)
-  (let/* [
-    (cache (! (list/any (get ctx aliases) native-alias)))
-    (_ (if cache
-      (match (symbol/alias-value (get ctx index) (get ctx item) (get ctx display-owner) contract)
-        ((Some value) (return (variant _ Ok value)))
-        (_ ())) ()))
-    (seen ((set/create (pair/T text/T text/T))))
-    (_ (list/for-each (get ctx aliases) (lambda [item] (do (set/insert seen (symbol/result-key item)) ()))))
-    (path ((vector/create symbol/Definition)))
-    (value (try/result (forward ctx body contract cache seen path)))
-    (base (underlying value))]
-    (do (vector/fold path () (lambda [_ item]
+(fn/private alias-head [(ctx Context) (token reader/Form) (item symbol/Definition) (value Type)] Head
+  (let base (underlying value)
+    (do
+      (if (restricted-input base) (report ctx token base) ())
+      (variant _ Alias item value))))
+
+; Forwarded spellings share the body while retaining their own reference reports.
+(fn/private finish-forward [(ctx Context) (path (vector/T symbol/Definition))
+  (contract (Nullable Contract)) (cache bool/T) (value Type)] unit/T
+  (let base (underlying value)
+    (vector/fold path () (lambda [_ item]
       (do
         (if (restricted-input base)
           (match (get (get item form) value)
             ((Group 40 (:array _ _ site)) (report (with ctx {:item}) site base))
             (_ ())) ())
-        (if cache (symbol/remember-alias (get ctx index) item (get ctx display-owner) contract value) ()))))
-      (variant _ Ok value))))
+        (if cache (symbol/remember-alias (get ctx index) item (get ctx display-owner) contract value) ()))))))
 
-; Shares a complete, parameterless alias body within one checking pass.
-(fn/private compound-alias [(ctx Context) (token reader/Form) (parent Context) (body reader/Form)
-  (contract (Nullable Contract)) (cache bool/T)] (result/T Type Error)
+(fn/private closed-alias [(child Context) (body reader/Form) (contract (Nullable Contract))
+  (parent Context) (token reader/Form) (cache bool/T)] (result/T HeadWork Error)
   (let/* [
-    (index (get ctx index))
-    (item (get ctx item))
-    (display (get ctx display-owner))
-    (_ (if cache
-      (match (symbol/alias-value index item display contract)
-        ((Some value) (return (variant _ Ok value)))
-        (_ ())) ()))
-    (value (match contract
-      ((non-null resolve-body) (try/result (apply (get resolve-body resolve) ctx body)))
-      (_ :when (> (callback-bound body) 0)
-        (raise (error parent token "a callback contract alias requires a checked parameter, result, field or payload")))
-      (_ (try/result (annotation ctx body)))))]
-    (do
-      (if cache (symbol/remember-alias index item display contract value) ())
-      (variant _ Ok value))))
+    (path ((vector/create symbol/Definition)))]
+    (forward child body contract cache path (lambda [(value Type)]
+      (do
+        (finish-forward child path contract cache value)
+        (alias-head parent token (get child item) value))))))
 
 (fn/private expand [(ctx Context) (token reader/Form) (item symbol/Definition)
   (params (array/T reader/Form)) (args (array/T Type)) (body reader/Form)
-  (contract (Nullable Contract))] (result/T Head Error)
-  (if (contains-definition (get ctx aliases) item)
+  (contract (Nullable Contract))] (result/T HeadWork Error)
+  (if (alias-active (get ctx aliases) item)
     (raise (error ctx token (text/format "cyclic type alias: "
-      (cycle ctx item (get ctx aliases) (list/prepend (alias-name ctx item) (list/empty))))))
+      (cycle ctx item (get (get ctx aliases) items) (list/prepend (alias-name ctx item) (list/empty))))))
     (let/* [
-      (child (try/result (instantiate ctx item params args (list/prepend item (get ctx aliases)) (! (get item private)))))
-      (value (match contract
-        (_ :when (and (= (array/length args) 0) (match (get body value) ((Symbol _) true) (_ false)))
-          (try/result (closed-alias child body contract)))
-        (_ (try/result (compound-alias child token ctx body contract
-          (and (= (array/length args) 0) (! (list/any (get child aliases) native-alias))))))))]
-      (do
-        (if (restricted-input (underlying value)) (report ctx token (underlying value)) ())
-        (variant _ Ok (variant Head Alias item value))))))
+      (child (try/result (instantiate ctx item params args (extend-alias-path (get ctx aliases) item) (! (get item private)))))
+      (index (get child index))
+      (display (get child display-owner))
+      (cache (and (= (array/length args) 0) (! (get (get child aliases) native))))
+      (_ (if cache
+        (match (symbol/alias-value index item display contract)
+          ((Some value) (return (ready-head (alias-head ctx token item value))))
+          (_ ())) ()))]
+      (if (and (= (array/length args) 0) (match (get body value) ((Symbol _) true) (_ false)))
+        (closed-alias child body contract ctx token cache)
+        (let finish (lambda [(value Type)]
+          (do
+            (if cache (symbol/remember-alias index item display contract value) ())
+            (alias-head ctx token item value)))
+          (if (and (ref/is-null contract) (> (callback-bound body) 0))
+            (raise (error ctx token "a callback contract alias requires a checked parameter, result, field or payload"))
+            (read-head child body contract finish)))))))
 
 (fn/private type-params [(head reader/Form)] (array/T reader/Form)
   (match (get head value)
@@ -286,7 +357,7 @@
     (wanted (- (array/length params) 1))
     (actual (array/length args))]
     (if (= wanted actual)
-      (instantiate ctx item params args (list/empty) public-interface)
+      (instantiate ctx item params args (empty-alias-path) public-interface)
       (raise (arity-error ctx head (symbol/spelling (get ctx index) (get ctx display-owner) item) wanted actual)))))
 
 (fn/private lookup-type [(ctx Context) (token reader/Form) (name text/T)] (result/T symbol/Definition Error)
@@ -318,7 +389,7 @@
 (fn/private declared-callback [(index symbol/T) (item symbol/Definition)] (result/T Type Error)
   (match (get (get item form) value)
     ((Group 40 (:array _ _ body :rest))
-      (let ctx (with (context index item (get item owner)) {aliases (list/prepend item (list/empty))})
+      (let ctx (with (context index item (get item owner)) {aliases (extend-alias-path (empty-alias-path) item)})
         (match (underlying (try/result (annotation ctx body)))
           ((:as {head (Builtin) name "FnRef"} callback) (native-shape index callback))
           (_ (raise (error ctx body "cont/type expects a concrete FnRef signature or a named fn/type"))))))
@@ -348,7 +419,7 @@
     (_ (raise (problem (get item source) (array/get forms 3) "expected :wasm/open or :wasm/parent Base")))))
 
 (fn/private named [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
-  (contract (Nullable Contract))] (result/T Head Error)
+  (contract (Nullable Contract))] (result/T HeadWork Error)
   (let item (try/result (lookup-type ctx token name))
     (do
       (if (and (get item private) (get ctx public-interface))
@@ -369,28 +440,28 @@
                     ((:array _ {value (Symbol _)} (:as {value (Group 40 (:array {value (Symbol "FnRef")} :rest))} body) :rest)
                       (do
                         (try/result (native-options item forms))
-                        (let value (if (list/any (get ctx aliases) native-alias)
+                        (let value (if (get (get ctx aliases) native)
                           (make (get item source) (get item token) "FnRef" (variant _ Builtin) (array/literal Type))
-                          (let nested (with ctx {aliases (list/empty)})
-                            (match (try/result (expand nested token item params args body contract))
+                          (let nested (with ctx {aliases (empty-alias-path)})
+                            (match (try/result (finish-head (try/result (expand nested token item params args body contract))))
                               ((Alias _ value) value)
                               (_ (trap)))))
-                          (variant _ Ok (variant Head Alias item (with value {native-id (ref/nullable item)}))))))
+                          (ready-head (variant Head Alias item (with value {native-id (ref/nullable item)}))))))
                     (_ (raise (error ctx token "fn/type expects a name and a concrete FnRef signature")))))
                 ((:or "cont/type" "cont/type/private")
                   (match forms
                     ((:array _ {value (Symbol _)} _ :rest)
                       (let/* [
                         (_ (try/result (native-options item forms)))
-                        (slots (if (list/any (get ctx aliases) native-alias) (array/literal Type)
+                        (slots (if (get (get ctx aliases) native) (array/literal Type)
                           (get (try/result (declared-callback (get ctx index) item)) args)))
                         (value (make (get item source) (get item token) "cont/T" (variant _ Builtin) slots))]
-                        (variant _ Ok (variant Head Alias item (with value {native-id (ref/nullable item)})))))
+                        (ready-head (variant Head Alias item (with value {native-id (ref/nullable item)})))))
                     (_ (raise (error ctx token "cont/type expects a name and a callback type")))))
                 ((:or "type/alias" "type/alias/private")
                   (if (= (array/length forms) 3) (expand ctx token item params args (array/get forms 2) contract)
                     (raise (error ctx token "invalid type alias"))))
-                (_ (variant _ Ok (variant Head Named item)))))))
+                (_ (ready-head (variant Head Named item)))))))
         (_ (raise (error ctx token "invalid type declaration")))))))
 
 ; Reports whether a declared WasmGC type allows subtypes.
@@ -474,7 +545,7 @@
     (_ (variant _ Substitution bound))))
 
 (fn/private resolve [(ctx Context) (token reader/Form) (name text/T) (args (array/T Type))
-  (contract (Nullable Contract))] (result/T Head Error)
+  (contract (Nullable Contract))] (result/T HeadWork Error)
   (let/* [
     (count (array/length args))
     (vars (get ctx variables))]
@@ -492,22 +563,22 @@
             ((Projection _ item label)
               (refer-member ctx token item label))
             (_ ()))
-          (variant _ Ok (substitution bound))))
+          (ready-head (substitution bound))))
       (null
         (match name
-          ((:or "->" "FnRef" "cont/T") (if (> count 0) (variant _ Ok (variant Head Builtin))
+          ((:or "->" "FnRef" "cont/T") (if (> count 0) (ready-head (variant Head Builtin))
             (raise (error ctx token "expected a function result type"))))
           ((:or "array/T" "immutable-array/T")
-            (if (= count 1) (variant _ Ok (variant Head Builtin))
+            (if (= count 1) (ready-head (variant Head Builtin))
               (raise (arity-error ctx token name 1 count))))
           ("Nullable"
             (do (if (= count 1) () (raise (arity-error ctx token name 1 count)))
               (try/result (nullable (get (get ctx item) source) token (array/get args 0)))
-              (variant _ Ok (variant Head Builtin))))
+              (ready-head (variant Head Builtin))))
           ((:or "_" "type/of")
             (raise (error ctx token (text/format "unsupported annotation: " name))))
           (_ (if (name/primitive name)
-            (if (= count 0) (variant _ Ok (variant Head Builtin))
+            (if (= count 0) (ready-head (variant Head Builtin))
               (raise (arity-error ctx token name 0 count)))
             (named ctx token name args contract))))))))
 
@@ -523,7 +594,7 @@
 (fn heads [] Heads (new Heads (array/new-default (Nullable KnownHead) 512)))
 
 (fn/private make-type [(ctx Context) (token reader/Form) (written text/T) (args (array/T Type))
-  (contract (Nullable Contract))]
+  (contract (Nullable Contract)) (outer (Nullable TypeFrame)) (checked bool/T :default false)]
   (result/T Type Error)
   (let/* [
     (index (get ctx index))
@@ -547,15 +618,21 @@
           (match (get known head)
             ((Named item) (symbol/refer index (source ctx) token (get item source) (get item token)))
             (_ ()))
-          (return (variant _ Ok (make (source ctx) token (get known display) (get known head) args)))))
+          (return (accept-type ctx outer (make (source ctx) token (get known display) (get known head) args)))))
       (_ ())))
     (resolved (if (text/ends-with written "/T")
       (symbol/scalar index owner written)
       (ref/nullable written)))
     (name (match resolved ((non-null value) value) (null written)))
-    (head (match resolved
+    (work (match resolved
       (null (try/result (named ctx token written args contract)))
       (_ (try/result (resolve ctx token name args contract)))))
+    (head (match work
+      ((HeadRead item)
+        (let resume (if checked (ref/nullable (new TypeFrame (array/literal reader/Form)
+          (variant _ CheckedInput) (variant _ None) outer 0 (ref/null (array/T Type)))) outer)
+          (return (resume-alias ctx resume token name args item))))
+      ((HeadReady value) value)))
     (display (match head
       ((Named item) (symbol/spelling index (get ctx display-owner) item))
       (_ name)))]
@@ -567,7 +644,9 @@
         (_ false))
         (array/set slots slot (ref/nullable
           (new KnownHead owner written name (array/length args) head (get ctx display-owner) display))) ())
-      (variant _ Ok (make (source ctx) token display head args)))))
+      (match head
+        ((Alias _ value) :when (and checked (restricted-input value)) (accept-type ctx outer value))
+        (_ (accept-type ctx outer (make (source ctx) token display head args)))))))
 
 ; Checks a written type without holes.
 ; Resolves names and arguments in the current scope.
@@ -628,7 +707,10 @@
   (Native text/T)
   (Values reader/Form)
   (Exact)
-  (Parameter reader/Form CallbackBoundary)
+  (Resume Context reader/Form text/T (array/T Type) (-> Type Head))
+  (Parameter reader/Form Contract)
+  (CheckedInput)
+  (Checked Contract (-> Type (result/T Boundary Error)))
   (Member symbol/Definition symbol/Definition text/T text/T))
 
 (struct/private TypeFrame [(items (array/T reader/Form)) (step TypeStep) (holes (option/T Holes))
@@ -639,7 +721,7 @@
     (symbol/imports (get ctx index) (owner ctx) kind "std/cont" "T")))
 
 (fn/private leaf-type [(ctx Context) (form reader/Form) (holes (option/T Holes))
-  (contract (Nullable Contract))] (result/T Type Error)
+  (contract (Nullable Contract)) (outer (Nullable TypeFrame))] (result/T Type Error)
   (match (get form value)
     ((Symbol "_")
       (match holes
@@ -647,12 +729,12 @@
         ((Some open)
           (let slot (make (get (get ctx item) source) form (get open parameter)
             (variant Head Variable form (array/literal Bound)) (array/literal Type))
-            (do (vector/push (get open slots) slot) (variant _ Ok slot))))))
-    ((Symbol name) (make-type ctx form name (array/literal Type) contract))
+            (do (vector/push (get open slots) slot) (accept-type ctx outer slot))))))
+    ((Symbol name) (make-type ctx form name (array/literal Type) contract outer))
     ((Group 40 (:array (:as {value (Symbol "type/of")} token) :rest))
       (raise (error ctx token "expected (type/of Trait Member Receiver)")))
     ((Group 40 (:array (:as {value (Symbol "Nullable")} token)))
-      (make-type ctx token "Nullable" (array/literal Type) (ref/null Contract)))
+      (make-type ctx token "Nullable" (array/literal Type) (ref/null Contract) outer))
     ((Group 40 (:array (:as {value (Symbol "->")} token)))
       (raise (error ctx token "expected a result type after ->")))
     ((Group 40 (:array (:as {value (Symbol kind)} token)))
@@ -660,7 +742,7 @@
       (raise (error ctx token (text/format "expected a result type or [] after " kind))))
     ; Resolve a missing argument at the written name without accepting redundant parentheses.
     ((Group 40 (:array (:as {value (Symbol name)} token)))
-      (do (try/result (make-type ctx token name (array/literal Type) contract))
+      (do (try/result (make-type ctx token name (array/literal Type) contract (ref/null TypeFrame)))
         (raise (error ctx form "unsupported type annotation"))))
     (_ (raise (error ctx form "unsupported type annotation")))))
 
@@ -690,22 +772,24 @@
 
 (fn/private complete-type [(ctx Context) (frame TypeFrame) (args (array/T Type))] (result/T Type Error)
   (let/* [
+    (outer (get frame outer))
     (items (get frame items))
     (token (array/get items 0))]
     (match (get frame step)
       ((Parameter form _)
-        (variant _ Ok (make (source ctx) form "->" (variant _ Builtin) args)))
+        (accept-type ctx outer (make (source ctx) form "->" (variant _ Builtin) args)))
+      ((:or (Resume _ _ _ _ _) (CheckedInput) (Checked _ _)) (trap))
       ((Exact)
         (let type (array/get args 0)
-          (if (exact-target type) (variant _ Ok (exact-reference type))
+          (if (exact-target type) (accept-type ctx outer (exact-reference type))
             (raise (error ctx (array/get items 1) ":wasm/exact type requires a non-null record, array or FnRef")))))
       ((Values form)
         (if (= (array/length args) 1)
           (raise (error ctx form "write a single native result without brackets"))
-          (variant _ Ok (make (source ctx) form "[values]" (variant _ Builtin) args))))
+          (accept-type ctx outer (make (source ctx) form "[values]" (variant _ Builtin) args))))
       ((Member decl item label name)
-        (resolve-member ctx items decl item label name (array/get args 0)))
-      ((Native kind) (make-type ctx token kind args (ref/null Contract)))
+        (accept-type ctx outer (try/result (resolve-member ctx items decl item label name (array/get args 0)))))
+      ((Native kind) (make-type ctx token kind args (ref/null Contract) outer))
       ((Constructor name contract)
         (match args
           ; In F (F T) both written names resolve in the same scope.
@@ -718,21 +802,50 @@
             (let index (get ctx index)
               (do
                 (symbol/refer index (source ctx) token (get item source) (get item token))
-                (variant _ Ok (with argument {:token :args head (variant _ Alias item (rebind index body argument))})))))
-          (_ (make-type ctx token name args contract)))))))
+                (accept-type ctx outer (with argument {:token :args head (variant _ Alias item (rebind index body argument))})))))
+          (_ (make-type ctx token name args contract outer)))))))
 
-(fn/private read-input [(ctx Context) (form reader/Form) (boundary CallbackBoundary) (outer (Nullable TypeFrame))]
+; A bare arrow in a returned alias still checks its inputs in parameter mode.
+(fn/private read-input [(ctx Context) (form reader/Form) (boundary Contract) (outer (Nullable TypeFrame))]
   (result/T Type Error)
-  (match (get form value)
-    ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) items)) :when (= (callback-bound form) 0)
-      (let frame (new TypeFrame items (variant _ Parameter form boundary) (variant _ None) outer 1 (ref/null (array/T Type)))
-        (read-child ctx frame)))
-    (_ (accept-type ctx outer (try/result (apply boundary ctx form))))))
+  (let check (match (get form value)
+    ((Group 40 (:array {value (Symbol (:or "->" "FnRef"))} :rest)) :when (get boundary returned)
+      (with boundary {returned false}))
+    (_ boundary))
+    (match (get form value)
+      ((Symbol name) :when (! (text/= name "_"))
+        (make-type ctx form name (array/literal Type) (ref/nullable check) outer :checked true))
+      ((Group 40 (:as (:array {value (Symbol "->")} _ :rest) items)) :when (= (callback-bound form) 0)
+        (let frame (new TypeFrame items (variant _ Parameter form check) (variant _ None) outer 1 (ref/null (array/T Type)))
+          (read-child ctx frame)))
+      (_ (read-boundary ctx (try/result (apply (get check resolve) ctx form (get check returned)))
+        (variant _ None) check outer)))))
+
+; The alias resolver and its enclosing checked wrapper share a single type stack.
+(fn/private read-boundary [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)
+  (outer (Nullable TypeFrame))] (result/T Type Error)
+  (match work
+    ((Resolved type) (accept-type ctx outer type))
+    ((:or (Request form resume) (Annotation form resume))
+      (let frame (new TypeFrame (array/literal reader/Form) (variant _ Checked check resume)
+        holes outer 0 (ref/null (array/T Type)))
+        (match work
+          ((Annotation _ _) (read-type ctx form (variant _ None) (ref/null Contract) (ref/nullable frame)))
+          (_ (read-type ctx form holes (ref/nullable check) (ref/nullable frame))))))))
+
+; Resolves a checked annotation while retaining the caller's inference slots.
+(fn boundary-type [(ctx Context) (work Boundary) (holes (option/T Holes)) (check Contract)] (result/T Type Error)
+  (read-boundary ctx work holes check (ref/null TypeFrame)))
+
+(fn/private read-alias [(item AliasRead) (outer (Nullable TypeFrame))] (result/T Type Error)
+  (match (get item contract)
+    (null (read-type (get item context) (get item body) (variant _ None) (ref/null Contract) outer))
+    ((non-null check) (read-input (get item context) (get item body) check outer))))
 
 ; Resolves plain input arrows and checks their result as an ordinary annotation.
 ; @param boundary Resolves a parameter that may introduce a callback contract.
 (fn parameter-type [(ctx Context) (form reader/Form) (boundary CallbackBoundary)] (result/T Type Error)
-  (read-input ctx form boundary (ref/null TypeFrame)))
+  (read-input ctx form (new Contract boundary false) (ref/null TypeFrame)))
 
 (fn/private read-child [(ctx Context) (frame TypeFrame)] (result/T Type Error)
   (let/* [
@@ -744,10 +857,24 @@
         (read-input ctx part check (ref/nullable frame)))
       (_ (read-type ctx part (get frame holes) (ref/null Contract) (ref/nullable frame))))))
 
+(fn/private resume-alias [(ctx Context) (outer (Nullable TypeFrame)) (token reader/Form) (name text/T)
+  (args (array/T Type)) (pending AliasRead)] (result/T Type Error)
+  (let frame (new TypeFrame (array/literal reader/Form) (variant _ Resume ctx token name args (get pending finish))
+    (variant _ None) outer 0 (ref/null (array/T Type)))
+    (read-alias pending (ref/nullable frame))))
+
 ; Resolve children from left to right, using the first successful child to initialize the argument array.
 (fn/private accept-type [(ctx Context) (outer (Nullable TypeFrame)) (type Type)] (result/T Type Error)
   (match outer
     (null (variant _ Ok type))
+    ((non-null {step (CheckedInput) :outer})
+      (accept-type ctx outer (match (get type head)
+        ((Alias _ value) :when (restricted-input value) value)
+        (_ type))))
+    ((non-null {step (Checked check resume) :holes :outer})
+      (read-boundary ctx (try/result (resume type)) holes check outer))
+    ((non-null {step (Resume parent token name args finish) :outer})
+      (accept-type parent outer (make (source parent) token name (finish type) args)))
     ((non-null frame)
       (let/* [
         (next (+ (get frame next) 1))
@@ -756,7 +883,7 @@
           (null (if (= next length) (array/literal Type type) (array/repeat type (- length 1))))
           ((non-null previous) (do (array/set previous (- next 2) type) previous))))]
         (if (= next length)
-          (accept-type ctx (get frame outer) (try/result (complete-type ctx frame args)))
+          (complete-type ctx frame args)
           (do
             (set frame args (ref/nullable args))
             (set frame next next)
@@ -799,7 +926,7 @@
           (let frame (new TypeFrame slots (variant _ Values form) holes outer 1 (ref/null (array/T Type)))
             (read-type ctx first holes (ref/null Contract) (ref/nullable frame))))
         (_ (trap))))
-    (_ (accept-type ctx outer (try/result (leaf-type ctx form holes contract))))))
+    (_ (leaf-type ctx form holes contract outer))))
 
 ; Resolves a type expression with optional holes.
 ; Expands aliases and records permitted inference slots.
@@ -991,7 +1118,7 @@
 ; Creates a child scope with its own type variables and visibility rules.
 (fn declaration-context [(ctx Context) (item symbol/Definition) (head reader/Form)
   (public-interface bool/T)] (result/T Context Error)
-  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) public-interface false (array/literal _) false)
+  (let child (new Context (get ctx index) (get ctx display-owner) item (map/create) (empty-alias-path) public-interface false (array/literal _) false)
     (do (try/result (variables child head (variant _ None)))
       (variant _ Ok child))))
 
@@ -1025,7 +1152,7 @@
     (match (get (get item form) value)
       ((Group 40 (:array _ head :rest))
         (let/* [
-          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (list/empty) false false (array/literal _) false))
+          (child (new Context (get ctx index) (get ctx display-owner) item (map/create) (empty-alias-path) false false (array/literal _) false))
           (vars (try/result (variables child head (variant _ None))))
           (bare (= (array/length written) 0))
           (wanted (array/length vars))
@@ -1046,7 +1173,7 @@
                 (let nested (try/result (open-type ctx site))
                   (do (array/for-each (get nested variables) (lambda [slot] (vector/push open slot)))
                     (variant _ Ok (get nested type))))))))))
-          (resolved (try/result (named ctx token name args contract)))
+          (resolved (try/result (finish-head (try/result (named ctx token name args contract)))))
           (type (make (get (get ctx item) source) token
             (symbol/spelling (get ctx index) (get ctx display-owner) item) resolved args))]
           (variant _ Ok (new Constructor type (array/of-vector open)))))
@@ -1445,7 +1572,7 @@
 
 ; Resolves a standard wrapper after checking the contracts on its payloads.
 (fn callback-wrapper [(ctx Context) (token reader/Form) (name text/T) (items (array/T Type))] (result/T Type Error)
-  (make-type ctx token name items (ref/null Contract)))
+  (make-type ctx token name items (ref/null Contract) (ref/null TypeFrame)))
 
 ; Returns the payload beneath consecutive standard options, preserving all other wrappers.
 (fn option-leaf [(type Type)] Type

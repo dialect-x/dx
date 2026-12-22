@@ -27,6 +27,9 @@ Use a compound callback slot on each side of a scalar sibling and include a comp
 Compare nullable and exact wrappers with scalar and compound siblings in both slot orders.
 Verify the original layout keys at and around the compound-count limit because output comparisons can miss changes to bucket placement.
 Exercise long alias chains in both declaration orders on the default guest stack.
+Check chains through ordinary annotations, callback inputs, standard wrappers and helper rows with named result cases.
+Keep the defining context and the read mode on each continuation until it restores the caller.
+Check the exact error and token for a deep invalid row and a cycle across siblings.
 Compare a successful edit, an invalid leaf and a repair in the same session.
 Preserve the distinction between callback inputs and ordinary results in the [annotation reader](../../../../../compiler/signature.dx).
 Compare declaration identity separately from rendered text.

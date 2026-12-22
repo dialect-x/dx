@@ -514,6 +514,33 @@
     ((Err {token {value (Symbol "A")} message "cyclic type alias: A -> B -> A"}) true)
     (_ false)))
 
+(test "resolving a deep alias restores its ancestor path before visiting a sibling"
+  (let/* [
+    (links (array/init 64 (lambda [i]
+      (text/format "(type/alias A" (+ i 1) " (FnRef i32/T A" i "))\n"))))
+    (input (lambda [(tail text/T)]
+      (text/format (text/join links "") "(type/alias A0 (FnRef Left Right))\n"
+        "(type/alias Left (FnRef Joint i32/T))\n"
+        "(type/alias Right (FnRef Joint " tail "))\n"
+        "(type/alias Joint (FnRef i64/T))\n"
+        "(fn f [(x A64)] unit/T ())")))]
+    (and
+      (result/is-ok (check (input "i32/T")))
+      (match (check (input "A0"))
+        ((Err {token {value (Symbol "A0")} message "cyclic type alias: A0 -> Right -> A0"}) true)
+        (_ false)))))
+
+(test "a deep helper alias reports the original invalid row input"
+  (let/* [
+    (depth 2048)
+    (prefix (text/join (array/init depth (lambda [index]
+      (let slot (- depth index)
+        (text/format "(type/alias F" slot " (-> F" (- slot 1) " i32/T :effects [(row 0)]))\n")))) ""))
+    (code (text/format prefix "(type/alias F0 (-> i32/T))\n(fn f [(x F" depth ")] unit/T ())"))]
+    (match (check code)
+      ((Err {token {value (Symbol "F1")} message "expected a direct callback contract in a helper input"}) true)
+      (_ false))))
+
 (test "an alias cycle points to the reference closing the cycle"
   (match (check "(type/alias A B) (type/alias B A) (fn f [(x A)] A x)")
     ((Err {token {start 31} message "cyclic type alias: A -> B -> A"}) true)
