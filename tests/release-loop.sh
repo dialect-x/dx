@@ -305,6 +305,8 @@ MD
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
     printf 'list\ntest\ntest\n' | expect "$listing"$'\n'"$result"$'\n'"$result" dx test --stdio answer.test.dx
+    printf '%s\n' check 'check-source "(fn f [] bool/T true)" type 1 5' check |
+      expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' dx check --stdio main.dx
     expect '' dx check --target app
     expect 42 dx run --target app
     dx build --target app -o target.wasm

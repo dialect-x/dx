@@ -126,6 +126,11 @@ After verifying that directory is inside the workspace, the launcher can reuse t
 It can resolve leading `../` components from a physical working directory for proof lookup while keeping the requested build output path.
 Library manifests still use the workspace layout selected by the host.
 
+On Linux amd64, `dx check --stdio FILE` can keep a local library open with the native build host.
+The compiler reads the manifest and optional lockfile from the entry directory and accesses the standard library through a separate grant.
+The host checks the directory identities and manifest presence before each request.
+The compiler tracks content changes, including changes to the paths behind dependency aliases.
+
 On Linux the [launcher](../../dx) can send up to 64 regular files to one dX command without a directory grant.
 Selection can batch two or more files while search and formatting checks can batch four or more.
 The [input reader](../../tools/source-batch.dx) accepts up to 512 KiB in total and validates the byte boundaries before publishing any output.

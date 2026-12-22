@@ -82,6 +82,12 @@
       (variant _ Some (if (text/= message "<stdin>: invalid UTF-8") (text/format label ": invalid UTF-8")
         (if (text/contains message label) message (text/format label ": " message)))))))
 
+; Project metadata diagnostics keep the path supplied by the library resolver.
+(fn/private project-file [(name text/T)] bool/T
+  (match (path/file-name name)
+    ((Some (:or "dx.lib" "dx.lock")) true)
+    (_ false)))
+
 ; Resolves a leading source position without touching quoted paths in the diagnostic.
 ; Leaves ambiguous labels and trailing host whitespace to the existing error renderer.
 (fn inspection-error [(entry (option/T text/T)) (message text/T) (locate (-> text/T text/T))] (option/T text/T)
@@ -97,8 +103,8 @@
         (if (inspection-source entry name)
           (let suffix (text/slice-code-units message (text/code-unit-length name) size)
             (variant _ Some (text/format (path/normalize (locate name)) suffix)))
-          (if (text/= name "<selector>") (variant _ Some message) (variant _ None))))
-      ((:array _) :when (! (text/contains (text/slice-code-units message (+ end 2) size) ": "))
+          (if (or (text/= name "<selector>") (project-file name)) (variant _ Some message) (variant _ None))))
+      ((:array name) :when (or (project-file name) (! (text/contains (text/slice-code-units message (+ end 2) size) ": ")))
         (variant _ Some message))
       (_ (variant _ None)))))
 

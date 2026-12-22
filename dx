@@ -1711,6 +1711,7 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
 fi
 # The checker and publisher pin the same compiler and directory grants.
 native_session() {
+  session_flags=()
   host=$repo/lib/build-host
   session_image=
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
@@ -1718,7 +1719,12 @@ native_session() {
         $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
       stream_arguments "$entry" "$repo" "${output-}" "$standalone" &&
-      loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
+      [[ ! ${entry%/*} -ef $repo/std ]]; then
+    if [[ $mode == check && -f ${entry%/*}/dx.lib && ! -L ${entry%/*}/dx.lib ]] &&
+        (cd -P -- "${entry%/*}" && [[ $PWD == "${entry%/*}" ]]); then
+      session_flags=(--library)
+    elif ! loose_directory "${entry%/*}"; then return 0
+    fi
     session_image=$standalone
     if [[ -n $local_seed ]]; then session_compiler; fi
   fi
@@ -2296,7 +2302,7 @@ if [[ $mode == check ]]; then
       exec "$host" --check "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
         "$repo/tools/check-session.mjs" "$entry" "$session_image" "${plain_compiler[@]}" \
         --dir "${entry%/*}::." --dir "$repo/std::std" "$session_image" --std-preopen \
-        --entry "${entry##*/}" session inspect "${entry%/*}" "$repo"
+        --entry "${entry##*/}" "${session_flags[@]}" session inspect "${entry%/*}" "$repo"
     fi
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi

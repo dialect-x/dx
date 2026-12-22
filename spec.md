@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support native `dx check --stdio` for a local library on Linux amd64.
-Keep manifest and standard library grants separate and preserve the checker protocol for saved and unsaved revisions.
-Compare diagnostic locations and inferred types against fresh checks after edits to imports, the manifest and the lockfile.
+Build local libraries through native `dx build --stdio` on Linux amd64.
+Compare command and module bytes with fresh builds after dependency, manifest and lockfile edits.
+Preserve the previous output on failure and reject output aliases of sources and project metadata.
 
 ## Bootstrap details
 
@@ -67,10 +67,11 @@ For saved commands and modules, the launcher verifies the generated Wasm against
 The compiler reads a private source snapshot separately from scalar replies and keeps the `<stdin>` diagnostic label.
 The launcher validates the resulting Wasm before publication.
 
-The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose Linux amd64 projects without Node.
+The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose files and local libraries without Node on Linux amd64.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.
-A new manifest or a changed directory grant redirects the pending request and the rest of the session to the general runner.
+Changes to a library manifest or lockfile invalidate saved and unsaved checks.
+Adding or removing the manifest or replacing a granted directory redirects the pending request and the rest of the session to the general runner.
 The [packaging checks](tests/release.sh) block Node while running an external project through one-shot commands and resident check, build and test sessions.
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) runs import-free suites across directories and libraries without Node on Linux amd64.

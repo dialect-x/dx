@@ -60,6 +60,100 @@ async function checkoutChecks(launcher, app, blocked, regular) {
   }
 }
 
+// Compare resident library edits with a new general checker on the same physical files.
+async function libraryChecks(launcher, app, blocked, regular) {
+  const project = join(app, 'local library')
+  const source = join(project, 'main.dx')
+  const manifest = join(project, 'dx.lib')
+  const lock = join(project, 'dx.lock')
+  const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
+  const overlay = 'check-source ' + JSON.stringify(code.replace('i32/T', 'bool/T'))
+  const select = name => '(library "app" (depend dep (path "' + name + '")))'
+  const edit = (file, text) => {
+    writeFileSync(file, text)
+    utimesSync(file, 1, 1)
+  }
+  mkdirSync(project)
+  writeFileSync(source, code, {flag: 'wx'})
+  writeFileSync(manifest, select('left'), {flag: 'wx'})
+  for (const name of ['left', 'right']) {
+    mkdirSync(join(project, name))
+    writeFileSync(join(project, name, 'dx.lib'), '(library "' + name + '" (expose api))', {flag: 'wx'})
+    writeFileSync(join(project, name, 'api.dx'), name === 'left' ? '(fn value [] i32/T 42)' : '(fn value [] bool/T true)', {flag: 'wx'})
+  }
+  const args = ['check', '--stdio', 'main.dx']
+  const proc = spawn(launcher, args, {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const lines = protocolLines(proc.stdout)
+  async function compare(ok, line = 'check') {
+    const fresh = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/check-session.mjs', import.meta.url)),
+      source, standalone, ''], {cwd: project, env: regular, input: line + '\n', encoding: 'utf8'})
+    assert.equal(fresh.status, 0, fresh.stderr)
+    const expected = JSON.parse(fresh.stdout)
+    assert.equal(expected.ok, ok, fresh.stdout)
+    proc.stdin.write(line + '\n')
+    const reply = await lines.next()
+    assert.equal(reply.done, false, line + ' lost the native checker')
+    assert.deepEqual(JSON.parse(reply.value), expected)
+    return expected
+  }
+  try {
+    await compare(true)
+    assert.equal((await compare(true, 'type 2 5')).type, '(-> i32/T)')
+    await compare(true, 'definition 2 21')
+    await compare(false, overlay)
+    edit(manifest, select('right'))
+    await compare(false)
+    assert.equal((await compare(true, overlay + ' type 2 5')).type, '(-> bool/T)')
+    const api = join(project, 'right/api.dx')
+    edit(api, '(fn value [] bool/T 42)')
+    assert.ok((await compare(false, overlay)).diagnostic.startsWith(api + ':'))
+    edit(api, '(fn value [] i32/T 42)')
+    await compare(true)
+    edit(manifest, '(')
+    await compare(false)
+    edit(manifest, '(library "app" (unknown))')
+    await compare(false, overlay)
+    edit(manifest, select('left'))
+    await compare(true)
+    writeFileSync(lock, 'stale', {flag: 'wx'})
+    assert.match((await compare(false)).diagnostic, /dx\.lock/)
+    unlinkSync(lock)
+    await compare(true)
+    edit(source, code.replace('i32/T', 'bool/T'))
+    await compare(false)
+    await compare(true, 'check-source ' + JSON.stringify(code))
+    await compare(false)
+    edit(source, code)
+    cpSync(join(project, 'left'), join(app, 'outside'), {recursive: true, force: false, errorOnExist: true})
+    edit(manifest, select('../outside'))
+    await compare(false)
+    edit(manifest, select('left'))
+    await compare(true)
+  } finally {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+
+  // Removing the manifest must stop the worker from resolving the old dependency alias.
+  const switching = spawn(launcher, args, {cwd: project, env: regular})
+  const ended = once(switching, 'close')
+  const replies = protocolLines(switching.stdout)
+  try {
+    switching.stdin.write('check\n')
+    assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true})
+    unlinkSync(manifest)
+    switching.stdin.write('check\n')
+    assert.match(JSON.parse((await replies.next()).value).diagnostic, /dep\/api/)
+    writeFileSync(manifest, select('right'), {flag: 'wx'})
+    switching.stdin.write('check\n')
+    assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true})
+  } finally {
+    switching.stdin.end()
+    assert.deepEqual(await ended, [0, null])
+  }
+}
+
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.
 async function checkoutBuilds() {
   const root = join(cwd, 'checkout')
@@ -94,6 +188,7 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
+  await libraryChecks(launcher, app, blocked, regular)
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
   const directory = join(cache, 'dx-compiler-v1')

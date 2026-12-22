@@ -287,9 +287,7 @@ static bool current(struct session *s) {
       s->image.st_ctim.tv_nsec != info.st_ctim.tv_nsec)) return false;
   if (stat(s->root, &info) || !same(&s->dir, &info) ||
       stat(s->standard, &info) || !same(&s->std, &info)) return false;
-  // The compiler watches the contents, but a change of layout needs a new worker.
-  if (lstat(s->manifest, &info)) return !s->library && errno == ENOENT;
-  return s->library && S_ISREG(info.st_mode);
+  return same_layout(s->manifest, s->library);
 }
 
 static void clear(struct session *s) {
@@ -474,23 +472,14 @@ static int serve(struct session *s, int argc, char **argv) {
   s->tools = argv[6];
   if (asprintf(&s->manifest, "%s/dx.lib", s->root) < 0) return 1;
   // An explicitly selected compiler may be replaced while the worker is resident.
-  const char *entry = NULL;
-  for (int i = 1; runner[i]; i++) {
-    if (!strcmp(runner[i], "--std-preopen")) {
-      s->compiler = runner[i - 1];
-      // The launcher follows the standard grant with --entry ENTRY [--library].
-      if (runner[i + 1] && !strcmp(runner[i + 1], "--entry") && runner[i + 2]) {
-        entry = runner[i + 2];
-        s->library = runner[i + 3] && !strcmp(runner[i + 3], "--library");
-      }
-      break;
-    }
-  }
+  struct session_input input = session_input(runner);
+  s->compiler = input.compiler;
+  s->library = input.library;
   bool redirected = stat(s->root, &s->dir) || stat(s->standard, &s->std) ||
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
   struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
-  if (!redirected && entry) selection(s, entry, argv[argc - 3]);
+  if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   char line[5];
   int used;
   bool cr = false;

@@ -81,11 +81,11 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-static bool unchanged(char **dirs, const struct stat *root, const struct stat *standard) {
+static bool unchanged(char **dirs, const struct stat *root, const struct stat *standard, bool library) {
   struct stat info;
   return !stat(dirs[0], &info) && same(root, &info) &&
     !stat(dirs[1], &info) && same(standard, &info) &&
-    lstat(dirs[2], &info) && errno == ENOENT;
+    same_layout(dirs[2], library);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -93,7 +93,7 @@ enum reply { DONE, REDIRECT, FAILED };
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
                         const struct stat *root, const struct stat *standard) {
-  if (!unchanged(args + ROOT, root, standard)) return REDIRECT;
+  if (!unchanged(args + ROOT, root, standard, false)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
   if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return FAILED;
   char *header = NULL;
@@ -128,7 +128,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
       goto done;
     }
     puts("{\"ok\":false,\"diagnostic\":\"Invalid standalone Wasm output\"}");
-  } else if (!unchanged(args + ROOT, root, standard)) {
+  } else if (!unchanged(args + ROOT, root, standard, false)) {
     result = REDIRECT;
     goto done;
   } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size))
@@ -158,6 +158,7 @@ static bool exchange_check(struct worker w, const char *request, size_t size, bo
 static int serve_checks(char **args) {
   char *fallback[] = {"node", args[3], args[4], args[5], "", NULL};
   struct stat source, std;
+  bool library = session_input(args + 6).library;
   bool native = !stat(args[0], &source) && !stat(args[1], &std);
   struct worker w = start(native ? args + 6 : fallback, native);
   signal(SIGPIPE, SIG_IGN);
@@ -180,7 +181,7 @@ static int serve_checks(char **args) {
       continue;
     }
     if (c == EOF && !used) break;
-    if (native && (!unchanged(args, &source, &std) ||
+    if (native && (!unchanged(args, &source, &std, library) ||
                    !exchange_check(w, request, used, true))) {
       stop(w);
       w = start(fallback, false);

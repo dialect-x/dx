@@ -15,6 +15,33 @@ static bool same(const struct stat *a, const struct stat *b) {
   return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
 }
 
+// The launcher follows the standard grant with --entry ENTRY [--library].
+struct session_input {
+  const char *compiler, *entry;
+  bool library;
+};
+
+static struct session_input session_input(char **runner) {
+  struct session_input input = {0};
+  for (int i = 1; runner[i]; i++) {
+    if (strcmp(runner[i], "--std-preopen")) continue;
+    input.compiler = runner[i - 1];
+    if (runner[i + 1] && !strcmp(runner[i + 1], "--entry") && runner[i + 2]) {
+      input.entry = runner[i + 2];
+      input.library = runner[i + 3] && !strcmp(runner[i + 3], "--library");
+    }
+    break;
+  }
+  return input;
+}
+
+// The compiler tracks file contents while the host checks for a change of layout.
+static bool same_layout(const char *manifest, bool library) {
+  struct stat info;
+  if (lstat(manifest, &info)) return !library && errno == ENOENT;
+  return library && S_ISREG(info.st_mode);
+}
+
 struct worker {
   pid_t pid;
   FILE *send, *receive;
