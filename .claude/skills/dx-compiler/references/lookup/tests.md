@@ -68,6 +68,11 @@ A positive count introduces the original Wasm bytes or a UTF-8 listing or module
 A negative count introduces a UTF-8 diagnostic of the indicated absolute length.
 A failed entry leaves later entries runnable.
 
+For one Markdown page, use `--entry guide.md --test-block test-list -- --display-blocks LABEL FILTER` with the same JSON array.
+The compiler shares parsed imports across fences and prints matching names with positions directly.
+It reports errors on stderr and still lists later blocks.
+Exit 3 signals a file error or an empty selection after processing the page.
+
 For a tool that chooses its next module from the previous result, use `--entry first.dx module-inputs -- --stream`.
 Send one `entry FILE` per line, including the first module.
 Each requested path must be a valid relative `.dx` file in the same directory as the initial entry.

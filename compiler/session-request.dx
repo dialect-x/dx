@@ -27,11 +27,14 @@
 ; Carries a single unsaved entry and the inspection to run against it.
 (struct T [(source text/T) (query text/T)])
 
-; Reads a batch of padded documentation sources in entry order, including repeated paths.
-; Checks the count before the compiler writes any output.
+; Reads padded documentation sources in fence order before any results are printed.
+(fn blocks [(input text/T)] (result/T (array/T text/T) text/T)
+  (result/map-error (json/read-with input (json/decode-array json/decode-text))
+    (lambda [_] "expected an array of documentation blocks")))
+
+; Checks that each entry in a framed batch has exactly one source.
 (fn try-blocks [(input text/T) (size i32/T)] (result/T (array/T text/T) text/T)
-  (let blocks (try/result (json/read-with input (json/decode-array json/decode-text))
-    :map-error (lambda [_] "expected an array of documentation blocks"))
+  (let blocks (try/result (blocks input))
     (if (= (array/length blocks) size) (variant _ Ok blocks)
       (raise "expected one documentation block per entry"))))
 

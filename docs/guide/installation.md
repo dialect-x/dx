@@ -58,11 +58,12 @@ An unchanged release with the hosts already installed skips compilation.
 With the native hosts installed, run loose scripts, check and build commands and Wasm modules, discover tests and run them.
 In a library directory, use `dx check --target NAME`, `dx build --target NAME` and `dx run --target NAME` for commands that use only the standard runtime.
 Use `--stdio` for resident check, build and test sessions.
-Use `dx test guide.md` or `dx test --list guide.md` for a loose Markdown page with a single `dx` fence containing `test`.
+Use `dx test --list guide.md` to list tests across Markdown fences on one loose page.
+Run `dx test guide.md` without Node when one `dx` fence contains `test`.
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
-Keep Node.js 26 available for operations such as dependency downloads, custom host imports, Markdown pages with multiple test blocks and sessions that resolve library manifests.
+Keep Node.js 26 available for operations such as dependency downloads, custom host imports, execution of multiple Markdown test blocks and sessions that resolve library manifests.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill

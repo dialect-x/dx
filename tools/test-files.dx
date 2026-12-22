@@ -37,16 +37,21 @@
 (fn/private field [(value text/T)] unit/T
   (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
 
-; Keep each fence independent and let the general runner handle multiple suites.
-(fn/private example [(source text/T)] unit/T
+; Preserve source positions inside each independently compiled fence.
+(fn/private padded [(source text/T) (block markdown/CodeBlock)] text/T
+  (text/format (ref/cast text/T (u16-array/repeat 10 (get block line)))
+    (text/slice-code-units source (get block start) (get block end))))
+
+(fn/private example [(source text/T) (listing bool/T)] unit/T
   (let blocks ((vector/create markdown/CodeBlock))
     (do
       (markdown/for-each-code-block source "dx" (lambda [_ block] (vector/push blocks block)) :containing "test")
-      (match (array/of-vector blocks)
-        ((:array block)
-          (cli/print (text/format (ref/cast text/T (u16-array/repeat 10 (get block line)))
-            (text/slice-code-units source (get block start) (get block end)))))
-        (_ (cli/exit 2))))))
+      (if listing
+        (cli/print (text/format "[" (text/join (array/map (array/of-vector blocks)
+          (lambda [block] (json/quote (padded source block)))) ",") "]"))
+        (match (array/of-vector blocks)
+          ((:array block) (cli/print (padded source block)))
+          (_ (cli/exit 2)))))))
 
 ; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
 (fn/private paths [(args (array/T text/T))] unit/T
@@ -61,12 +66,12 @@
           ((Some name) (field name))
           (_ (trap))))))))
 
-; Extracts a single test block from stdin or lists the selected test files.
+; Extracts test blocks from stdin or lists the selected test files.
 (fn main [] unit/T
   (let args (cli/args)
     (match args
-      ((:array "--example")
+      ((:array mode) :when (or (text/= mode "--example") (text/= mode "--examples"))
         (match (cli/read-stdin-text)
-          ((Ok source) (example source))
+          ((Ok source) (example source (text/= mode "--examples")))
           (_ (cli/exit 2))))
       (_ (paths args)))))

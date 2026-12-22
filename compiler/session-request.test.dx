@@ -26,6 +26,12 @@
       ((Ok (:array a "" b)) (and (text/= a first) (text/= b second)))
       (_ false))))
 
+(test "page listings preserve empty and repeated blocks without a path count"
+  (and
+    (match (session-request/blocks "[]") ((Ok (:array)) true) (_ false))
+    (match (session-request/blocks "[\"x\",\"\",\"x\"]") ((Ok (:array "x" "" "x")) true) (_ false))
+    (match (session-request/blocks "[\"ok\",null]") ((Err _) true) (_ false))))
+
 (test "a malformed documentation batch cannot shift later entries"
   (and
     (array/all (array/literal _ "null" "[" "[\"ok\", 0]" "[\"ok\",\"end\"] extra") (lambda [input]

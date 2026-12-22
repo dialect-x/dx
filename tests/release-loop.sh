@@ -87,6 +87,27 @@ check_release_loop() {
 MD
   if dx test guide.MD > guide.out 2> guide.err; then exit 1; fi
   [[ ! -s guide.out && $(<guide.err) == "guide.MD:8:15: unbound name 'missing'" ]]
+  cat > examples.md <<'MD'
+~~~dx
+(import answer)
+(fn/private n [] i32/T (answer/value))
+(test "猫" (= (n) 42))
+~~~
+~~~dx
+(import answer)
+(fn/private n [] i32/T 2)
+(test "猫" (= (n) 2))
+(test "extra" true)
+~~~
+MD
+  expect $'examples.md:4:11 猫\nexamples.md:9:11 猫' dx test --list --filter 猫 examples.md
+  expect 'examples.md:10:15 extra' dx test --filter extra --list examples.md
+  cat guide.MD examples.md > mixed.md
+  if dx test --list mixed.md > mixed.out 2> mixed.err; then exit 1; fi
+  [[ $(<mixed.err) == "mixed.md:8:15: unbound name 'missing'" ]]
+  [[ $(<mixed.out) == $'mixed.md:13:11 猫\nmixed.md:18:11 猫\nmixed.md:19:15 extra' ]]
+  if dx test --list --filter absent examples.md > empty.out 2> empty.err; then exit 1; fi
+  [[ ! -s empty.out && $(<empty.err) == 'No tests match "absent"' ]]
   expect 'two words' ./greet 'two words'
   check_pipeline native
   mkdir "$work/native/target"

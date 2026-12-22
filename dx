@@ -1117,22 +1117,29 @@ list_input() {
   fi
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    ${source[@]+"${source[@]}"} test-list -- --display "${page_root:-$root}" "${page_root:-$repo}" "$label" "$filter" 2>"$work/error" || status=$?
+    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
-  if [[ $status == 3 ]]; then test_diagnostic "$work/error"
+  if [[ $status == 3 ]]; then cat "$work/error" >&2
   else node "$repo/tools/standalone.mjs" --source-error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
   fi
   exit 1
 }
 # Keep the block and the compiler workspace under separate cleanup traps.
 page_test() (
-  local work= page_root=.
+  local work= page_root=. entry dir status=0
+  local -a source=()
   stream_work || exit 2
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --example <"$label" >"$work/block" 2>/dev/null || exit 2
   if [[ $listing == page ]]; then
-    listing=block
-    (list_input; exit 2) <"$work/block"
+    stream_arguments "$label" "$filter" && inspection_file "" --test-block 2>/dev/null || exit 2
+    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/blocks" 2>/dev/null || exit 2
+    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$repo/lib/dx.wasm" --std-preopen \
+      "${source[@]}" --test-block test-list -- --display-blocks "$label" "$filter" \
+      <"$work/blocks" >"$work/list" 2>"$work/error" || status=$?
+    [[ $status == 0 || $status == 3 ]] || exit 2
+    cat "$work/list" || exit 1
+    if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
   else
+    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --example <"$label" >"$work/block" 2>/dev/null || exit 2
     unsaved=block
     run_input_test <"$work/block"
   fi
