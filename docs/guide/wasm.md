@@ -101,6 +101,32 @@ Two libraries can use different nicknames for one dependency and exchange values
 A reader error points to the failing file, line and column.
 Bundled standard-library modules are available automatically when imported.
 
+## Build selected functions
+
+A plain `./dx build --module` keeps [declared imports](../spec/wasm-imports.md) from the entry and its dependencies, even when the only exported function has `:effects []`.
+A host can observe each import lookup during instantiation.
+
+Use the compiler's [`emit` query](../../.claude/skills/dx-compiler/references/lookup/emission.md#emitting-an-executable-function) to choose public functions by name.
+It exports the requested functions in order and omits unused function imports.
+Startup code and active segments can still require host functions.
+Declared memory, table, global and tag imports remain.
+Use a plain build for the full interface, including explicit export labels.
+
+From a source checkout, this example builds just the [search helper](../../tools/search.dx) that finds bytes needing JSON escapes.
+It uses the memory from `std/cli` without requiring any WASI functions.
+
+```bash
+set -o pipefail
+./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit next-escape |
+  node -e 'const bytes = require("node:fs").readFileSync(0)
+    const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+    new Uint8Array(api.memory.buffer).set([65, 66, 10])
+    console.log(api["next-escape"](0, 3))'
+```
+
+The result is `2`, the offset of the newline after `AB`.
+The [in-memory compiler](embedding.md) accepts the same selection as a name or an ordered array of names.
+
 ## Embed a text extension
 
 The [dX extension](../../app/extension.dx) turns `->` into `→` in a UTF-8 document.

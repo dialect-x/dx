@@ -166,6 +166,34 @@
             (_ false)))
         (_ false)))))
 
+(test "selected functions keep live transitive imports without changing a later plain module"
+  (let/* [
+    (files (adapter/files))
+    (_ (adapter/put files "host.dx" (text/format
+      "(import/fn idle \"env\" \"idle\" [] i32/T)"
+      "(import/fn read \"env\" \"read\" [] i32/T)")))
+    (_ (adapter/put files "service.dx" "(import host) (fn value [] i32/T (host/read))"))
+    (_ (adapter/put files "app.dx" (text/format
+      "(import service) (fn answer [] i32/T :effects [] 42)"
+      "(fn request [] i32/T (service/value))")))
+    (workspace (adapter/loader files (adapter/files)))
+    (plain (adapter/compile-module "app.dx" workspace))
+    (selected (lambda [(name text/T)] (adapter/compile-selected "app.dx" workspace (array/literal _ name))))]
+    (and
+      (match plain
+        ((Ok bytes)
+          (match (wasm/imports bytes)
+            ((Ok (Link {name "idle"} (Link {name "read"} (Empty)))) true)
+            (_ false)))
+        (_ false))
+      (match (selected "answer")
+        ((Ok bytes) (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (selected "request")
+        ((Ok bytes) (match (wasm/imports bytes) ((Ok (Link {name "read"} (Empty))) true) (_ false)))
+        (_ false))
+      (equal/same (adapter/compile-module "app.dx" workspace) plain))))
+
 (test "fresh and saved builds can defer either test section until input reporting succeeds"
   (let/* [
     (code "(test \"focus λ\" true)\r\n(test \"other\" false)")

@@ -35,8 +35,8 @@ Keep each case’s own callback permissions and check setup before the match.
 
 ## Bootstrap details
 
-When `try/option` precedes a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers), a known `None` reaches the caller’s missing arm before any helper is delivered.
-An unknown operand keeps both the early exit and the successful path.
+The [Wasm guide](docs/guide/wasm.md#build-selected-functions) shows how to build a selected function with its reachable host calls.
+The standalone compiler and the in-memory adapter support the same selection.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
@@ -106,8 +106,10 @@ Prioritize stream processing, path matching, structured decoding errors and vers
 Follow with time and identifiers, compression and bounded concurrency as programs need them.
 Build pure operations independently of host adapters so a caller can use a parser or matcher without acquiring I/O capabilities.
 
-Tree shaking should keep unused functions, data and host imports out of the binary.
-Compare a small module with and without the new imports and measure checking time separately.
+Tree shaking should keep unused functions, data and host calls out of a standalone command.
+Compare a small command with and without the new imports and measure checking time separately.
+When checking a library, compare [selected functions](docs/guide/wasm.md#build-selected-functions) as well.
+[Plain modules](docs/spec/wasm-imports.md) retain declared imports in order because the host can observe each lookup.
 Avoid eager initialization that would make an unrelated feature observable.
 
 Before a stable release, improve an API when the new contract is clearer.

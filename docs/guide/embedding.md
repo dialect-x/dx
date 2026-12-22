@@ -28,7 +28,7 @@ console.log(instance.exports.double(21))
 ```
 
 Use `compiler.compile(files, 'math.dx')` to build the same interface as `./dx build --module math.dx`.
-For selected functions the [JavaScript adapter](../../tools/in-memory.mjs) accepts one name or a nonempty ordered array of names.
+For [selected functions](wasm.md#build-selected-functions) the [JavaScript adapter](../../tools/in-memory.mjs) accepts one name or a nonempty ordered array of names.
 Pass a second argument to `createCompiler` to supply the standard library as a source object keyed by paths such as `std/array.dx`.
 Use `compiler.buildCommand(files, 'app.dx')` for a WASI command with a `main` function.
 The compiler returns bytes without running the command or granting it access to any host resources.
