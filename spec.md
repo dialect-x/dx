@@ -32,16 +32,18 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run loose scripts that use `std/clock` without Node on Linux amd64 with the native host available.
-Determine clock requirements from retained imports and check `--allow-clock` on each invocation.
-Test a denied call, a granted call, a dead import and a backdated dependency edit that makes the call reachable.
-Keep commands with custom imports out of the plain WASI cache and preserve the existing fallback for other hosts.
+Reduce repeated `dx run --allow-clock` latency on Linux amd64 by avoiding a C compiler invocation for each clock-only script.
+Use a native runner with no implicit directory, environment, process or network grants.
+Retain the existing path for additional grants and verify that an installed runner receives the current arguments, stdin, output and exit status.
+Compare repeated runs on linux.local and check denial before and after a granted call.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks, builds and inspections also accept stdin.
+Loose scripts that use only WASI Preview 1 and the monotonic clock can run without Node with the Wasmtime C SDK and `--allow-clock`.
+The launcher verifies their separate cache and checks the grant on each run.
 Loose files and local or workspace library commands can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
 A WASI command in any of these layouts can also use `dx run --source-map` without Node and resolves positions only after a trap.
 For loose files, mapped builds and runs share verified commands and source positions across output destinations.

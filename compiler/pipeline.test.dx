@@ -2249,11 +2249,13 @@
       "(import/fn dead \"unused\" \"read\" [] unit/T)\n"
       "(import/fn live \"sample\" \"read\" [] unit/T)\n"
       "(fn main [] unit/T (do (if false (dead) ()) (live) (live)))")))
-    (hosts ((vector/create text/T)))]
+    (hosts ((vector/create emit/HostFunction)))]
     (match (build/command (get prepared graph) (get prepared index) :hosts hosts)
       ((Ok bytes)
         (and (equal/same bytes (output prepared true))
-          (match (array/of-vector hosts) ((:array "sample") true) (_ false))
+          (match (array/of-vector hosts)
+            ((:array {module "sample" name "read" retained true}) true)
+            (_ false))
           (match (wasm/imports bytes) ((Ok (Link {module "sample"} (Empty))) true) (_ false))))
       (_ false))))
 

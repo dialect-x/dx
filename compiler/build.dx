@@ -112,17 +112,17 @@
 
 (fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)
   (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :default (variant _ None))
+  (hosts (option/T (vector/T emit/HostFunction)) :default (variant _ None))
   (dependencies (option/T graph/Dependencies) :default (variant _ None))] (result/T byte-array/T text/T)
   (let declared (get entry declared)
     (result/map-error (emit/module (get input entry) index items (array/of-vector (get declared functions))
       (variant _ Command hosts) (get declared externals) mapping dependencies) signature/format-error)))
 
 ; Emits a WASI command with a wrapper around the entry namespace’s main function.
-; @param hosts Collects the module name of each retained function import.
+; @param hosts Collects the module, name and declaration of each retained function import.
 (fn command [(input source/Program) (index symbol/T)
   (mapping (option/T line-map/T) :default (variant _ None))
-  (hosts (option/T (vector/T text/T)) :optional)] (result/T byte-array/T text/T)
+  (hosts (option/T (vector/T emit/HostFunction)) :optional)] (result/T byte-array/T text/T)
   (let/* [
     (entry (try/result (pipeline/command-entry input index)))
     (items (try/result (graph/check input index (variant _ Some (get entry main))) :map-error signature/format-error))]

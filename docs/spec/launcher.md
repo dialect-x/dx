@@ -106,7 +106,7 @@ Compilation or validation failure preserves the previous pair.
 The two renames are separate and readers can observe the new map before the new module.
 For [mapped runs](mapping.md) the compiler checks the imports that survive tree shaking.
 The launcher extracts and validates the executable frame and retains the complete compiler response for a possible trap.
-Components and execution with custom host imports still use the general runner.
+Components and mapped execution with custom host imports still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
@@ -210,13 +210,18 @@ An explicit compiler uses the host for the first build because older commands ma
 The host also checks existing build records and handles build-time evaluation.
 A command and a module use separate records even when both come from the same script.
 The [emitter](../../compiler/emit.dx) reports the retained host functions and the [launcher](../../dx) validates the compiled bytes before running them.
-If an edit makes a custom host necessary, the launcher hands the file back to the host, which can compile it again before checking grants.
+On Linux amd64 a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
+The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
+The launcher checks `--allow-clock` on every run before invoking the embedded host.
+Other custom imports still use the general runner.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
 On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
 A fresh build lets the compiler decide which host imports survive tree shaking.
 A command with only WASI Preview 1 function imports can seed the run cache.
-A retained custom host import yields a `dx-build-v1` digest for this build alone.
+A command that also needs the clock uses a separate `dx-clock-v1` record.
+Its input digest starts with the record tag and a newline so moving the files into the plain cache fails verification.
+Other retained custom host imports yield a `dx-build-v1` digest for this build alone.
 After checking the binary and its digest the launcher can publish it without granting host access or saving a run record.
 For WAT the launcher runs `wasm-tools print --name-unnamed` on the verified binary and publishes the result only after the printer succeeds.
 When the default compiler verifies an existing host build for a loose file, it can save the same proof for subsequent WAT or Wasm requests.

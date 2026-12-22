@@ -311,6 +311,34 @@ MD
       dx build empty-command.dx -o empty-command.wasm
       cmp dormant.wasm empty-command.wasm
       dx run dormant.dx
+      # The same script can change host requirements through a backdated import.
+      printf '%s\n' '(import std/cli) (import tick)' '(fn main [] unit/T (do (tick/read) (cli/println "ran")))' > measured.dx
+      printf '%s\n' '(import std/clock) (fn read [] unit/T ())' > tick.dx
+      cp -p tick.dx idle
+      expect ran dx run measured.dx
+      printf '%s\n' '(import std/clock) (fn read [] unit/T (do (clock/now) ()))' >| tick.dx
+      touch -r idle tick.dx
+      local key record plain
+      key=$(printf '%s' "$PWD/measured.dx" | sha256sum)
+      record=$DX_CACHE_DIR/dx-clock-v1/${key%% *}
+      plain=$DX_CACHE_DIR/dx-run-v1/${key%% *}
+      denied_clock() {
+        if dx run measured.dx >| clock-out 2>| clock-error; then exit 1; else [[ $? == 1 ]]; fi
+        [[ ! -s clock-out && $(<clock-error) == 'Monotonic clock access requires --allow-clock' ]]
+      }
+      denied_clock
+      [[ -s $record.wasm && -s $record.inputs ]]
+      expect ran dx run --allow-clock measured.dx
+      denied_clock
+      # Relabelling a clock proof as a plain command cannot make it executable.
+      cp "$record.inputs" "$plain.inputs"
+      cp "$record.wasm" "$plain.wasm"
+      denied_clock
+      truncate -s -1 "$record.wasm"
+      denied_clock
+      expect ran dx run --allow-clock measured.dx
+      cp -p idle tick.dx
+      expect ran dx run measured.dx
       printf '%s\n' "$imports" '(fn main [] unit/T (do (clock/now) ()))' > live.dx
       export DX_CACHE_DIR="$PWD/live-cache"
       dx build live.dx -o live.wasm

@@ -3976,7 +3976,7 @@
               (do (normalize-results state slots types first (- top 1))
                 (load out local)))))))))
 
-(struct/private HostBinding [(target symbol/Definition) (owner text/T) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
+(struct/private HostBinding [(target symbol/Definition) (owner text/T) (name text/T) (index i32/T) (slots (array/T signature/Type)) (results (array/T binary/Value))])
 
 (fn/private find-host [(plan Plan) (target symbol/Definition) (i i32/T)] (option/T HostBinding)
   (match (vector/maybe-get (get plan hosts) i)
@@ -4035,7 +4035,7 @@
               (try/result (boundary-type plan sig (!= (array/length slots) 1))))
             (_ -1)))
           (index (binary/import-function (get plan heap) owner name params results signature (function/exact-import items)))
-          (binding (new HostBinding target owner index slots results))]
+          (binding (new HostBinding target owner name index slots results))]
           (do (vector/push (get plan hosts) binding) (variant _ Ok binding))))
       (_ (trap)))))
 
@@ -4643,11 +4643,11 @@
         ((Tag tag) (new binary/External label (variant _ Tag)
           (try/result (tag-slot (module-state plan (get tag item)) tag 0))))))))))
 
-; Records a component's declared host function and whether its binding survived lowering.
+; Identifies a host function and records whether its binding survived lowering.
 (struct HostFunction [(module text/T) (name text/T) (definition symbol/Definition) (retained bool/T)])
 
 ; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Suite bool/T) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T text/T))))
+(enum Mode (Selected) (Suite bool/T) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
 
 ; Use a final table so the test host can materialize a single callable per fresh instance.
 ; All user tables have their indices by this point.
@@ -4857,7 +4857,8 @@
     ; Report only imports retained by the final pass.
     (_ (match mode
       ((Command (Some hosts))
-        (array/for-each (array/of-vector (get plan hosts)) (lambda [item] (vector/push hosts (get item owner)))))
+        (array/for-each (array/of-vector (get plan hosts)) (lambda [item]
+          (vector/push hosts (new HostFunction (get item owner) (get item name) (get item target) true)))))
       (_ ())))
     (table (match mode ((Suite true) (vector/length (get plan tables))) (_ -1)))
     ; The first test name is already reserved against conflicting memory exports.

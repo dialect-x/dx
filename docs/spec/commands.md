@@ -35,6 +35,7 @@ A hit still verifies the compiler and every input against the recorded hashes.
 Compilers without `check-inputs` always perform a fresh check.
 
 For a loose script that needs only WASI Preview 1 functions, the Linux launcher can store a validated command in `_build/dx-run-v1/`.
+On Linux amd64 a script that also reads the monotonic clock uses `_build/dx-clock-v1/` and needs `--allow-clock` on every run.
 A plain Wasm build can reuse the same validated command as a run.
 Loose module builds use a separate `_build/dx-module-v1/` record.
 Each build verifies a private copy before writing the requested output.
@@ -42,7 +43,7 @@ The index binds the Wasm bytes to the ordered paths and SHA-256 digests of the c
 With a checkout build the index covers the seed and the compiler’s source graph as well.
 Each run verifies a private copy against the index and applies the current environment and directory grants.
 After an edit the launcher can ask the dX compiler to return a rebuilt command or module and the digests of the sources it read.
-It checks the matching `dx-run-v1` or `dx-module-v1` header, validates the private binary with `wasm-tools` and verifies its digest before publishing the binary and its input record.
+It checks the matching `dx-run-v1`, `dx-clock-v1` or `dx-module-v1` header, validates the private binary with `wasm-tools` and verifies its digest before publishing the binary and its input record.
 A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
 [Mapped builds](launcher.md) have a separate publication path for the module and its sidecar.
 Libraries and commands that need the clock, process or TCP host use their own runners.

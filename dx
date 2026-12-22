@@ -260,7 +260,7 @@ verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
-    if [[ $mode == trace ]]; then printf 'dx-trace-v1\n'; fi
+    if [[ $mode == trace || $mode == clock ]]; then printf 'dx-%s-v1\n' "$mode"; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -494,8 +494,24 @@ prepare_checkout() {
   if cached_checkout "$@" 2>/dev/null; then return 0; fi
   snapshot=$(work=; bootstrap_session "$1")
 }
+# Keep the verified clock command separate from records that can run under plain WASI.
+save_clock() (
+  local cache=${cache%/*}/dx-clock-v1 stage
+  local path=$cache/${base##*/}
+  mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.clock.XXXXXXXX") || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- "$run_module" "$stage/command" &&
+    printf '%s\n' "${message#*$'\n'}" >"$stage/inputs" &&
+    mv -fT -- "$stage/command" "$path.wasm" && mv -fT -- "$stage/inputs" "$path.inputs"
+)
+cached_clock() {
+  local mode=clock
+  [[ $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+     -d ${DX_CACHE_DIR:-$repo/_build}/dx-clock-v1 ]] && cached_inputs --check-times
+}
 # Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
+# Exit 4 identifies a validated clock command for the current run.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
@@ -539,7 +555,7 @@ refresh_file() (
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
-    local excluded=$'(import/fn\nstd/clock\nstd/tcp\nstd/process'
+    local excluded=$'std/tcp\nstd/process'
     if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
           -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
       evaluator=binary
@@ -600,7 +616,13 @@ refresh_file() (
     if [[ $mode != check ]]; then
       message=$(< "$work/error")
       local header=dx-$mode-v1
-      if [[ ${1-} == --publish && $mode == run && $message == "dx-build-v1 "* ]]; then header=dx-build-v1; fi
+      if [[ $mode == run ]]; then
+        if [[ ${1-} == --publish && $message == "dx-build-v1 "* ]]; then header=dx-build-v1
+        elif [[ $message == "dx-clock-v1 "* && ( ${1-} == --publish ||
+                ( ${1-} == --execute && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) ]]; then
+          header=dx-clock-v1
+        fi
+      fi
       [[ $message == "$header "* ]] && cp -- "$work/$result" "$run_module" 2>/dev/null || exit 2
       # Wasmtime just validated and executed the private seed whose digest starts the snapshot.
       if [[ ${1-} == --bootstrap ]] && type -P cmp >/dev/null && cmp -s -- "$work/dx.wasm" "$run_module"; then
@@ -610,7 +632,12 @@ refresh_file() (
         validate_core "$run_module" && key=$(sha256sum < "$run_module") || exit 2
       fi
       [[ ${message%%$'\n'*} == "$header ${key%% *}" ]] || exit 2
-      # The binary is ready to publish, but a retained host import prevents a run cache entry.
+      # A retained host import prevents a plain WASI cache entry.
+      if [[ $header == dx-clock-v1 ]]; then
+        save_clock 2>/dev/null || :
+        if [[ ${1-} == --execute ]]; then exit 4; fi
+        exit 0
+      fi
       if [[ $header == dx-build-v1 ]]; then exit 0; fi
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
@@ -2299,8 +2326,17 @@ reuse_file() {
   if "$verify" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
+  if [[ $mode == run ]] && cached_clock 2>/dev/null; then
+    command_imports='true false false'
+    return 0
+  fi
   if refresh_file "$@"; then return 0
-  elif [[ $? == 1 ]]; then exit 1
+  else
+    case $? in
+      1) exit 1 ;;
+      # Only the validated private command can request the clock for this invocation.
+      4) if [[ ${1-} == --execute ]]; then command_imports='true false false'; return 0; fi ;;
+    esac
   fi
   return 1
 }
@@ -2758,8 +2794,9 @@ reuse_wasm() {
   local request=$mode
   local mode=$compiler_format entry=$proof_entry
   check_destination || return 1
+  command_imports='false false false'
   if [[ $request == build ]]; then reuse_file --publish
-  else reuse_file
+  else reuse_file --execute
   fi
 }
 # Compile only command targets whose retained imports the plain runner can provide.
@@ -2812,7 +2849,7 @@ elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
 elif [[ $mode == run && -z $target_name && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
-  imports='false false false'
+  imports=$command_imports
 else
   if [[ $format == wat && $compiler_format != wat ]] && ! host_wat_proof; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi

@@ -1637,11 +1637,15 @@ function checkScriptEdits() {
       const indirect = join(cache, 'indirect.dx')
       writeFileSync(indirect, source, {flag: 'wx'})
       writeFileSync(script + '.dx', '(import std/clock) (fn get [] i32/T (do (clock/now) 43))')
-      assert.equal(invoke(['run', indirect], {selected: '', status: 91}), 'node fallback\n')
+      assert.equal(invoke(['run', indirect], {selected: '', status: 1}), 'Monotonic clock access requires --allow-clock\n')
       writeFileSync(script + '.dx', '(fn get [] i32/T 43)')
       // A newly reachable clock import requires the host to check the grant.
       const timed = source.replace('(import std/text)', '(import std/text) (import std/clock)')
       writeFileSync(script, timed.replace('(do', '(do (clock/now)'))
+      assert.equal(invoke(['run', script], {selected: '', status: 1}), 'Monotonic clock access requires --allow-clock\n')
+      // The module alone cannot identify the supported clock operation.
+      writeFileSync(script, '#!/usr/bin/env dx\n(import/fn read "wasi:clocks/monotonic-clock@0.2.0" "resolution" [] i64/T)\n' +
+        '(fn main [] unit/T (do (read) ()))')
       assert.equal(invoke(['run', script], {selected: '', status: 91}), 'node fallback\n')
     } finally {
       for (const name of tools) rmSync(join(bin, name))

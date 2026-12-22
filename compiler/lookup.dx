@@ -1,4 +1,5 @@
 (import body)
+(import emit)
 (import compile-host)
 (import std/iter)
 (import session-request)
@@ -240,7 +241,7 @@
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
 (fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
-  (module (option/T byte-array/T) :optional) (filter text/T :default "")]
+  (module (option/T byte-array/T) :optional) (filter text/T :default "") (clock bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (inputs (source-files graph files))
@@ -251,11 +252,12 @@
     (sums (text/builder))
     (paths (text/builder))
     (seen ((set/create text/T)))
-    (header (match query ((Mapped) "dx-trace-v1 ") ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
+    (header (match query ((BuildInputs) :when clock "dx-clock-v1 ") ((Mapped) "dx-trace-v1 ") ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
     (first (match module
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
     (_ (match query
+      ((BuildInputs) :when clock (text/append sums "dx-clock-v1\n"))
       ((Mapped) (text/append sums "dx-trace-v1\n"))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
       (_ ())))
@@ -321,8 +323,15 @@
   (let data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why)))
     (manifest/target data name root)))
 
-(fn/private standard-hosts [(hosts (vector/T text/T))] bool/T
-  (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1"))))
+(fn/private standard-hosts [(hosts (vector/T emit/HostFunction))] bool/T
+  (vector/all hosts (lambda [host] (text/= (get host module) "wasi_snapshot_preview1"))))
+
+; Call only after excluding plain WASI commands.
+(fn/private clock-hosts [(hosts (vector/T emit/HostFunction))] bool/T
+  (vector/all hosts (lambda [host]
+    (match host
+      ((:or {module "wasi_snapshot_preview1"} {module "wasi:clocks/monotonic-clock@0.2.0" name "now"}) true)
+      (_ false)))))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -332,7 +341,7 @@
   (locate (option/T (-> text/T text/T)) :optional)
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
-  (command-hosts (option/T (vector/T text/T)) :optional)
+  (command-hosts (option/T (vector/T emit/HostFunction)) :optional)
   (raw-rename bool/T :default false)
   (test-filter text/T :default "")
   (saved (option/T Listing) :default (variant _ None))]
@@ -527,7 +536,7 @@
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
-          (hosts (option/value-or command-hosts ((vector/create text/T))))
+          (hosts (option/value-or command-hosts ((vector/create emit/HostFunction))))
           (bytes (try/result (build/command input index (variant _ Some mapping) :hosts hosts)))
           (data (try/result (mapped-data bytes mapping)))]
           (variant _ Ok (match proof
@@ -542,7 +551,7 @@
           (variant _ Ok (input-reply (get core bytes) inputs (text/format ",\"hosts\":" (component-imports core))))))
       ((:or (BuildInputs) (EmitInputs) (ModuleInputs))
         (let/* [
-          (hosts ((vector/create text/T)))
+          (hosts ((vector/create emit/HostFunction)))
           (bytes (try/result (match query
             ((BuildInputs) (match proof
               ((Some _) (build/command input index :hosts hosts))
@@ -553,7 +562,9 @@
             ((Some stamp)
               (variant _ WithProof bytes (if (standard-hosts hosts)
                 (try/result (input-proof query stamp original files :module bytes))
-                (text/format "dx-build-v1 " (sha256/hex bytes)))))
+                (if (clock-hosts hosts)
+                  (try/result (input-proof query stamp original files :module bytes :clock true))
+                  (text/format "dx-build-v1 " (sha256/hex bytes))))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
         (variant _ Ok (variant _ Bytes (try/result (match command-hosts
@@ -1432,7 +1443,7 @@
   (let/* [
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
-    (hosts ((vector/create text/T)))
+    (hosts ((vector/create emit/HostFunction)))
     (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts))
     (locate (locations root repo false))]
     (if (! (standard-hosts hosts)) (cli/exit 2)
@@ -1486,7 +1497,7 @@
         (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
         (locate (locations (array/get names 1) (array/get names 2) false))
         (input (if binary (with entry {host (compile-host/open true)}) entry))
-        (hosts ((vector/create text/T)))
+        (hosts ((vector/create emit/HostFunction)))
         (reply (match names
           ((:array (:or "--stream" "--trace") root repo compiler)
             (let path (option/value-or (get entry entry) "")
