@@ -34,7 +34,9 @@ It keeps counts that include named native slots separate from those that treat n
 Method dispatch and generic calls still substitute arguments before testing for growth.
 This preserves the difference between a receiver forwarded by the caller and a fixed receiver created in the method body.
 The [layout resolver](../../compiler/layout.dx) follows dependencies that directly use a type argument while keeping its descendants shared.
-It checks each edge against distinct copies of the immediate slots so equal arguments cannot be mistaken for the same occurrence.
+Built-in arrays, closures and single-result function references use their arguments in order.
+The resolver keeps those arguments by identity so that looking up a child when assigning the parent can reuse the layout key from the preceding step.
+For declared types and expanded multi-value results it checks each edge against distinct copies of the immediate slots so equal arguments cannot be mistaken for the same occurrence.
 Each direct edge enters a proper subtree, where none of the earlier slot occurrences can reappear.
 At the first edge that cannot be established this way, the resolver separates the remaining occurrences and tracks them through recursive specializations.
 A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.

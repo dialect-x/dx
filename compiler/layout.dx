@@ -418,8 +418,25 @@
 
 (struct/private Entry [(type signature/Type) (shape Shape) (pending (list/T signature/Type)) (projected bool/T)])
 
-; Compare against distinct slots, then follow shared arguments to retain layout-key reuse.
+; Built-in arrays and functions project their original slots in order.
+; Keep the same child identities during descent and final member assignment.
 (fn/private projected-entry [(state T) (input signature/Type)] (option/T Entry)
+  (let direct (match input
+    ({head (Builtin) name (:or "array/T" "immutable-array/T" "->")} true)
+    ; A multi-value result expands into separate callback slots.
+    ({head (Builtin) name "FnRef" args parts}
+      (match (signature/underlying (array/get parts (- (array/length parts) 1)))
+        ({name "[values]"} false)
+        (_ true)))
+    (_ false))
+    (if direct
+      (match (describe state input)
+        ((Ok shape) (variant _ Some (new Entry input shape (dependencies shape) true)))
+        (_ (variant _ None)))
+      (project-fields state input))))
+
+; Compare against distinct slots before following a projection through a declaration.
+(fn/private project-fields [(state T) (input signature/Type)] (option/T Entry)
   (let slots (separate-slots input)
     (match (describe state slots)
       ((Ok shape)

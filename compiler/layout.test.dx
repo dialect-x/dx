@@ -1,10 +1,26 @@
 (import binary)
+(import build)
 (import function)
 (import layout)
 (import source)
 (import symbol)
 (import trait)
+(import std/equal)
 (import std/map)
+(import std/result)
+(import std/text)
+
+(test "projected callbacks preserve repeated array aliases and multi-value results"
+  (let/* [
+    (emit (lambda [(slot text/T)]
+      (let code (text/format "(type/alias Item (immutable-array/T (array/T i32/T))) "
+        "(fn use [(callback (FnRef " slot " " slot " [" slot " " slot "])) "
+        "(closure (-> " slot " " slot ")) (direct (FnRef " slot " " slot "))] unit/T ())")
+        (match (source/single (source/create "app.dx" code))
+          ((Ok input) (build/module (build/cache) input))
+          (_ (trap))))))
+    (direct (emit "(immutable-array/T (array/T i32/T))"))]
+    (and (result/is-ok direct) (equal/same direct (emit "Item")))))
 
 (test "layout follows resolved alias slots when their arity changes"
   (let/* [

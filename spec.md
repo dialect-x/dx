@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile repeated execution of the installed test suite with Wasmtime caches warm.
-Identify the costliest suites and separate instance creation from test work.
-Reduce repeated execution time while preserving fresh instances, property seed order, trap diagnostics and the requested worker limit.
+Reduce the cost of converting between source offsets, diagnostic locations and UTF-16 editor positions.
+Preserve the distinction between raw cursors and valid editor boundaries, including CRLF, surrogate pairs and isolated surrogates.
+Compare exhaustive short inputs and out-of-order queries before and after the change.
 
 ## Bootstrap details
 
@@ -245,6 +245,7 @@ After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.m
 The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
 On Linux amd64, [native test discovery](docs/spec/test-discovery.md) shares checked imports between sibling suites and schedules module builds as workers become available.
 The native test host loads independent modules concurrently and checks their status in discovery order before running any test.
+The [layout resolver](docs/spec/specialization.md) preserves child identities when walking nested built-in arrays and callbacks so member assignment can reuse earlier layout keys.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
