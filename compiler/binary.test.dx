@@ -736,12 +736,37 @@
       (= (apply exported (apply group true) 1) 2)
       (= (apply exported (apply group true) 0) 128))))
 
-(test "exported failure readers also keep full marker signatures"
+(test "scalar failure readers keep markers local until a text reader exposes references"
   (let/* [
     (heap (marked-heap))
     (slots ((vector/create binary/Global)))
-    (_ (binary/snapshot heap slots (variant _ I32) false (lambda [_] (trap))))]
-    (= (marker-width heap (array/of-vector slots)) 128)))
+    (never (lambda [(_ binary/Heap)] binary/Function (trap)))
+    (_ (binary/snapshot heap slots (variant _ I32) false never))
+    (_ (binary/snapshot heap slots (variant _ I32) true never))
+    (_ (binary/snapshot heap slots (variant _ I64) false never))
+    (_ (binary/snapshot heap slots (variant _ F32) false never))
+    (_ (binary/snapshot heap slots (variant _ F64) false never))
+    (numeric (marker-width heap (array/of-vector slots)))
+    (text (variant binary/Value Ref (binary/text-type heap)))
+    (_ (binary/snapshot heap slots text false text-op/common-prefix))]
+    (and (= numeric 2) (= (marker-width heap (array/of-vector slots)) 128))))
+
+(test "a failure reader exposes the siblings of an exact recursive signature match"
+  (let/* [
+    (word (variant binary/Value I32))
+    (wide (variant binary/Value I64))
+    (width (lambda [(operand binary/Value)]
+      (let/* [
+        (heap (marked-heap))
+        (slots ((vector/create binary/Global)))
+        (results (array/literal _ word wide wide))
+        (reader (new binary/Member {shape (variant _ Native 0 results false (variant _ None)) marker (array/literal _)}))
+        (cell (new binary/Member {shape (variant _ Aggregate false (array/literal _) false (variant _ None))
+          marker (array/repeat 98 32)}))
+        (_ (binary/group heap (array/literal _ reader cell)))
+        (_ (binary/snapshot heap slots operand false (lambda [_] (trap))))]
+        (marker-width heap (array/of-vector slots)))))]
+    (and (= (apply width word) 2) (= (apply width wide) 128))))
 
 (test "explicit siblings can reproduce the shape of a local marker"
   (let/* [

@@ -69,7 +69,9 @@ The [binary writer](../../compiler/binary.dx) copies callback markers and expand
 Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
 The generated test table also permits local numbering when its functions have scalar slots and their assigned signatures have no parent or other declared group members.
 Source code cannot address this table.
-User tables and exported failure readers still require full markers.
+Numeric and boolean failure readers return a scalar tag and two scalar operands.
+They permit local numbering unless the resolved signature belongs to a recursive group with other declared members or has a parent.
+Text failure readers expose references and keep full markers, as do user tables.
 Local numbering also requires that the module import no globals, tags or tables and pass no references across function imports.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
 A local scalar export with an assigned signature permits local numbering when the signature has only scalar slots, no parent, no other declared group members and no reference marker.

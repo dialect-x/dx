@@ -1218,6 +1218,11 @@
               (section custom 1 payload)))))
       (section out 0 custom))))
 
+; An import or failure reader can resolve to a callback with a parent or recursive siblings.
+(fn/private external-signature [(heap Heap) (out (vector/T i32/T)) (signature i32/T)] unit/T
+  (do (if (set/contains (get heap linked-signatures) signature) (set heap fixed-markers true) ())
+    (unsigned out signature)))
+
 ; Resolve provisional function slots while each other kind advances its own cursor.
 (fn/private write-imports [(out (vector/T i32/T)) (heap Heap) (hosts (array/T i32/T)) (order (array/T ImportSlot))
   (declared (vector/T i32/T)) (slots (array/T Global)) (memories (array/T Memory))
@@ -1244,9 +1249,7 @@
             (do (array/set hosts i index)
               (if (set/contains (get heap referenced-imports) i) (vector/push declared index) ())
               (apply header (get item owner) (get item name) (if (get item exact) 32 0))
-              ; The resolved signature can be preassigned or interned to a recursive callback.
-              (if (set/contains (get heap linked-signatures) signature) (set heap fixed-markers true) ())
-              (unsigned out signature))))
+              (external-signature heap out signature))))
         ((Global)
           (match (array/get slots (apply next 3))
             ((ImportedExact owner name index) (do (apply header owner name 3) (exact-global out index)))
@@ -1290,7 +1293,8 @@
 (fn/private private-markers [(heap Heap)] bool/T
   (and (bool/! (get heap fixed-markers))
     (= (vector/length (get heap tag-imports)) 0)
-    (= (vector/length (get heap snapshots)) 0)
+    (vector/all (get heap snapshots) (lambda [item]
+      (match (get item reader) ((Operands type _) (scalar type)) (_ false))))
     (vector/all (get heap imports) (lambda [item]
       (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
 
@@ -1507,7 +1511,7 @@
               (unsigned functions (type-index indices entries
                 (function-type (get item parameters) (get item results)))))))))
       (vector/fold snapshots () (lambda [_ item]
-        (unsigned functions (type-index indices entries (reader-type item)))))
+        (external-signature heap functions (type-index indices entries (reader-type item)))))
       (iter/for-each (iter/range count helper) (lambda [_]
         (unsigned functions (type-index indices entries (array/literal i32/T 96 0 0)))))
       (if shared

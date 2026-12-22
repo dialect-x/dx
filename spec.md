@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Keep private type markers short when a focused test exports only scalar failure readers alongside its generated table.
-Prove which result types and recursive signatures can cross the boundary safely.
-Preserve diagnostics for numeric and text failures and measure module size and loading time after selected test edits.
+Determine when the canonical packed text type can cross a module boundary without exposing a local type marker.
+Start with test failure readers, including the length, unit and common prefix helpers.
+Verify cross-module text exchange and retain full markers for nominal references and recursive signatures that expose siblings.
+Measure the effect on selected text comparisons in a large suite.
 
 ## Bootstrap details
 
@@ -252,7 +253,7 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
 [Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
 After edits outside the filter, a resident worker checks every test and skips emission when the selected declarations remain identical and no computations or predictions require another pass.
-The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables and scalar exports with self-contained signatures, including boolean and unit results.
+The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables, numeric and boolean failure readers and scalar exports with self-contained signatures, including boolean and unit results.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
