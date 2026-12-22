@@ -71,6 +71,9 @@ Place compiler selection, workspace and host options before `--target`.
 Arguments after the name go to the script for `run`.
 Build options and default output names follow the resolved file.
 Every invocation reads the manifest again.
+On Linux amd64 the native launcher shares verified command builds with direct file invocations.
+Use `dx run --allow-clock --target NAME` for a command that reads the monotonic clock.
+Add `--source-map` before `--target` to locate traps.
 Use direct file paths for `--stdio` sessions and `--module` builds.
 Test named and direct invocations together with `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" deps`.
 

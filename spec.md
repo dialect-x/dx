@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run local command targets that read the monotonic clock without Node on Linux amd64.
-Choose the host from the retained imports and check `--allow-clock` on each `dx run --target` invocation.
-Verify that target edits change host selection and that unsupported imports still reach the general runner.
+Reduce warm command target startup time on Linux amd64.
+Measure the cost of resolving `dx run --target` against running the same entry file directly.
+Keep manifest edits visible on every invocation, including backdated changes and newly invalid targets.
+Compare outputs, diagnostics and grants before accepting a speedup.
 
 ## Bootstrap details
 
@@ -58,7 +59,8 @@ Search and selection split streams larger than 8 MiB and preserve result and err
 The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
-The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.
+The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1 and optionally the monotonic clock.
+Named targets share verified Wasm builds with direct entry files and support `--source-map`.
 The optional native build host supports compile-time expressions.
 On Linux amd64, single-invocation and [resident Wasm builds](docs/spec/sessions.md) support local and workspace library commands and modules under the same directory grants as the checker.
 The [native publisher](docs/spec/launcher.md#single-file-publication) validates saved modules again after dX verifies the recorded inputs.

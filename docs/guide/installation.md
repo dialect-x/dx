@@ -67,7 +67,7 @@ Help, search, formatting and [structural edits](../../.claude/skills/dx/referenc
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
 Add `--source-map` before the source file to build a sidecar or annotate traps in a WASI command.
-For loose scripts and library entry files using `std/clock`, use `dx run --allow-clock script.dx`.
+For commands using `std/clock`, use `dx run --allow-clock script.dx` or `dx run --allow-clock --target NAME`.
 The native installation includes a clock-only runner that needs no C compiler or SDK at run time.
 The same runner supports `dx run --source-map --allow-clock script.dx` for annotated traps.
 Keep the SDK and C compiler for additional grants and native builds.

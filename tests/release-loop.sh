@@ -758,6 +758,37 @@ SH
     expect 42 dx run --target app
     dx build --target app -o target.wasm
     expect 42 wasmtime target.wasm
+    (
+      export DX_CACHE_DIR="$PWD/target clock" CC=false WASMTIME_C_API="$PWD/missing"
+      cp -p dx.lib original-manifest
+      printf '%s\n' '(import std/clock) (import std/cli)' \
+        '(fn main [] unit/T (do (clock/now) (cli/println "timed")))' > timed.dx
+      printf '%s\n' '(library "example" (target app (command "timed.dx")))' >| dx.lib
+      expect '' dx build --target app -o timed-target.wasm
+      local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      ln "${records[0]}" target-record
+      expect timed dx run --allow-clock --target app
+      if dx run --target app >| output 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+      [[ ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+      expect timed dx run --allow-clock timed.dx
+      [[ target-record -ef ${records[0]} ]]
+      expect '' dx build --source-map --target app -o mapped-target.wasm
+      [[ -s mapped-target.wasm.map ]]
+      expect timed dx run --source-map --allow-clock --target app
+      printf '%s\n' '(import std/clock)' '(fn main [] unit/T (do (clock/now) (trap)))' >| timed.dx
+      if dx run --source-map --allow-clock --target app 2>| error; then exit 1; else [[ $? == 1 ]]; fi
+      tr -d '\000' < error | cmp error -
+      grep -Fq '  0: timed.dx:2:36' error
+      printf '%s\n' '(import/fn tick "host" "tick" [] unit/T)' '(fn main [] unit/T (tick))' >| timed.dx
+      mkdir fallback
+      printf '%s\n' '#!/bin/sh' 'echo "$1" >&2' 'exit 45' > fallback/node
+      chmod +x fallback/node
+      if PATH="$PWD/fallback:$PATH" dx run --target app 2>| error; then exit 1; else [[ $? == 45 ]]; fi
+      [[ $(<error) == */tools/standalone.mjs ]]
+      cp -p original-manifest dx.lib
+      expect 42 dx run --target app
+    )
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
     expect '' dx build main.dx -o single.wasm
     cmp resident.wasm single.wasm

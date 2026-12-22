@@ -25,7 +25,10 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   }
   wasm_frame_vec_delete(&frames);
 #endif
-  fwrite(message.data, 1, message.size, stderr);
+  // Wasmtime can include a terminating NUL in a trap message.
+  size_t length = message.size;
+  if (length && !message.data[length - 1]) length--;
+  fwrite(message.data, 1, length, stderr);
   fputc('\n', stderr);
   exit(1);
 }

@@ -1759,7 +1759,8 @@ native_session() {
     session_root=$dir
     session_source=("${source[@]}")
     session_image=$standalone
-    if [[ -n $local_seed ]]; then session_compiler; fi
+    # Target resolution already selected the checkout compiler for this invocation.
+    if [[ -n $local_seed && -z $target_name ]]; then session_compiler; fi
   fi
 }
 # Pass the reporter arguments separately so labels cannot become host options.
@@ -2624,7 +2625,7 @@ stage_output() {
   work=$(mktemp -d "$parent/.dx-build-XXXXXXXX" 2>/dev/null) || return 1
   output_parent=$parent
 }
-if [[ $mode == build && $format == wasm && $entry != - && -z $target_name &&
+if [[ $mode == build && $format == wasm && $entry != - &&
       ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && check_destination; then
   if library_build </dev/null; then exit 0
   else
@@ -2673,7 +2674,7 @@ mapped_compile() {
   local entry=$entry root name=${entry##*/} compiler=$standalone status=0 snapshot
   if [[ $entry == "$PWD"/../* ]]; then relative_query "${entry#"$PWD"/}" || return 1; fi
   root=${entry%/*}
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default && -z $target_name &&
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default &&
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
@@ -2705,7 +2706,7 @@ mapped_compile() {
     trace_base=$cache/${key%% *}
     if [[ -n $local_seed ]]; then trace_base+=.local; fi
   fi
-  if [[ -n $local_seed ]]; then
+  if [[ -n $local_seed && -z $target_name ]]; then
     compiler=$work/dx.wasm
     prepare_checkout "$compiler" --capture || return 1
     snapshot=${snapshot#*$'\n'}
@@ -2863,10 +2864,10 @@ elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
   if [[ $trace_mode == clock-trace ]]; then imports='true false false'
   else imports='false false false'
   fi
-elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
-  imports='false false false'
-elif [[ $mode == run && -z $target_name && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
+elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
   imports=$command_imports
+elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $repo/lib/build-host ) ]] && build_target; then
+  imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports=$command_imports
 else
