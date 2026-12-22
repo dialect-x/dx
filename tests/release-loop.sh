@@ -79,6 +79,12 @@ check_release_loop() {
     cd "$work/native/target"
     printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
     expect '' dx check --target app
+    expect 42 dx run --target app
+    dx build --target app -o target.wasm
+    expect 42 wasmtime target.wasm
+    printf '%s\n' '(import answer) (import std/cli)' \
+      '(fn main [] unit/T (cli/println (compile (answer/value))))' >| main.dx
+    expect 42 dx run --target app
   )
   expect 42 dx run main.dx
   dx check main.dx

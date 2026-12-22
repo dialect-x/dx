@@ -94,7 +94,10 @@ Dependency queries and command target selection share this path.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
 The [compiler](../../compiler/lookup.dx) resolves the target and checks its entry in one invocation with the manifest directory and standard library as separate grants.
 The launcher accepts the `checked` reply only on success and handles components and nonregular entries through the ordinary target plan.
-Target builds, execution and component checks still use the general runner.
+For local `dx build --target` and `dx run --target` requests, the compiler reports only commands whose retained imports all belong to WASI Preview 1.
+The launcher validates the resulting Wasm before printing, saving or executing it.
+The optional Linux amd64 build host evaluates compile-time expressions over the same binary protocol as loose builds.
+Components, custom host imports and source maps still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.

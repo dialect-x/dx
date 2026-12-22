@@ -1230,6 +1230,36 @@ async function checkCheckout(shim, jobs) {
           assert.equal(result.status, 0, result.stderr)
           assert.equal(result.stdout + result.stderr, '')
         }
+        const target = (...args) => spawnSync(dx, args, {
+          cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+        })
+        const output = join(project, 'target.wasm')
+        const build = () => target('build', '--target', 'app', '-o', output)
+        const runApp = () => target('run', '--target', 'app')
+        const success = result => {
+          assert.equal(result.status, 0, result.stderr)
+          assert.equal(result.stderr, '')
+          return result.stdout
+        }
+        assert.equal(success(build()), '')
+        const previous = readFileSync(output)
+        writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
+        utimesSync(helper, 1, 1)
+        assert.equal(success(runApp()), 'edited\n')
+        assert.equal(success(build()), '')
+        const edited = readFileSync(output)
+        assert.notDeepEqual(edited, previous)
+        assert.equal(readFileSync(launches, 'utf8'), '')
+        success(target('build', '--compiler', local, 'main.dx', '-o', 'direct.wasm'))
+        assert.deepEqual(edited, readFileSync(join(project, 'direct.wasm')))
+        // A retained clock import must still pass through the host grant checks.
+        writeFileSync(helper, '(import std/clock) (fn value [] unit/T (let _ (clock/now) ()))')
+        writeFileSync(launches, '')
+        const denied = runApp()
+        assert.equal(denied.status, 1, denied.stderr)
+        assert.match(denied.stderr, /requires --allow-clock/)
+        assert.match(readFileSync(launches, 'utf8'), /standalone\.mjs/)
+        writeFileSync(launches, '')
         // The warm request must resolve the manifest and check its command in one compiler.
         writeFileSync(sessionLog, '')
         writeFileSync(helper, '(fn value [] unit/T missing)')
@@ -1239,6 +1269,15 @@ async function checkCheckout(shim, jobs) {
         assert.equal(failed.stdout, '')
         assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
         assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+ target -- --check-command [^\n]+ app\n$/)
+        for (const invalid of [build(), runApp()]) {
+          assert.equal(invalid.status, 1, invalid.stderr)
+          assert.equal(invalid.stdout, '')
+          assert.equal(invalid.stderr, failed.stderr)
+        }
+        assert.deepEqual(readFileSync(output), edited)
+        const alias = target('build', '--target', 'app', '-o', 'main.dx')
+        assert.equal(alias.status, 2, alias.stderr)
+        assert.match(alias.stderr, /Invalid output path/)
         // A direct target check has no grant for sibling dependencies.
         const manifest = join(project, 'dx.lib')
         const originalManifest = readFileSync(manifest, 'utf8')

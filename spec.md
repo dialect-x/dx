@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Build and run a local command target on Linux amd64 without Node when its imports need only the standard runtime.
-Compare the Wasm bytes and diagnostics with the general runner and test a backdated import edit.
-Preserve output path checks, host grants and fallback for components and custom imports.
+Publish single-file Wasm and WAT builds atomically on Linux amd64.
+Stage beside the destination and verify that failed writes leave prior output intact.
+Exercise existing files, aliases, stdout and concurrent readers without changing the source map contract.
 
 ## Bootstrap details
 
@@ -44,6 +44,8 @@ Checks, builds and inspections also accept stdin.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
+The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.
+The optional native build host supports compile-time expressions.
 The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.
 
 On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/select.md) checks a piped edit before publishing source or match rows.

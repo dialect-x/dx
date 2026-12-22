@@ -320,6 +320,9 @@
   (let data (try/result (read false "dx.lib") :map-error (lambda [why] (text/format "dx.lib: " why)))
     (manifest/target data name root)))
 
+(fn/private standard-hosts [(hosts (vector/T text/T))] bool/T
+  (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1"))))
+
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
 (fn/private batch [(request Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))
@@ -328,6 +331,7 @@
   (locate (option/T (-> text/T text/T)) :optional)
   (proof (option/T InputProof) :optional)
   (manifest-root text/T :default ".")
+  (command-hosts (option/T (vector/T text/T)) :optional)
   (raw-rename bool/T :default false)
   (test-filter text/T :default "")
   (saved (option/T Listing) :default (variant _ None))]
@@ -540,11 +544,13 @@
             (_ (build/plain input index)))))]
           (variant _ Ok (match proof
             ((Some stamp)
-              (variant _ WithProof bytes (if (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1")))
+              (variant _ WithProof bytes (if (standard-hosts hosts)
                 (try/result (input-proof query stamp original files :module bytes)) "")))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
-        (variant _ Ok (variant _ Bytes (try/result (build/command input index)))))
+        (variant _ Ok (variant _ Bytes (try/result (match command-hosts
+          ((Some hosts) (build/command input index :hosts hosts))
+          (_ (build/command input index)))))))
       ((Emit)
         (variant _ Ok (variant _ Bytes (try/result (build/selected input index start names)))))
       (_ (variant _ Ok (variant _ Lines
@@ -1345,8 +1351,26 @@
         (_ (cli/exit 2))))
     (_ (cli/exit 2))))
 
+; Report only commands the ordinary Wasmtime runner can execute without additional grants.
+(fn/private target-command [(entry Input) (root text/T) (repo text/T)] unit/T
+  (let/* [
+    (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+    (input (if binary (with entry {host (compile-host/open true)}) entry))
+    (hosts ((vector/create text/T)))
+    (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts))
+    (locate (locations root repo false))]
+    (if (! (standard-hosts hosts)) (cli/exit 2)
+      (if binary (binary-reply entry locate reply)
+        (match (show-diagnostic entry locate reply)
+          ((Ok (Bytes bytes)) (cli/write-bytes bytes))
+          (_ (cli/exit 2)))))))
+
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
+    ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
+      (option/is-some (get entry entry)) (option/is-none owner)
+      (match names ((:array "--command" _ _) true) (_ false)))
+      (target-command entry (array/get names 1) (array/get names 2)))
     ((Tests) :when (and (get entry table) (get entry separate) (! (get entry library))
       (if (get entry block) (option/is-some (get entry entry)) (option/is-none (get entry entry)))
       (option/is-none owner)

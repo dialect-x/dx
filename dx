@@ -1467,6 +1467,7 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   shift 2
 done
 component=()
+target_name=
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
@@ -2080,6 +2081,25 @@ reuse_wasm() {
   local mode=$compiler_format entry=$proof_entry
   check_destination && reuse_file
 }
+# Compile only command targets whose retained imports the plain runner can provide.
+build_target() {
+  local host=$repo/lib/build-host status=0 diagnostic=3
+  local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default && -z $workspace &&
+     $PWD != *::* && $repo != *::* && ! -L $repo/std && -f dx.lib && ! -L dx.lib &&
+     -f $entry && ! -L $entry && ${entry##*/} != -* ]] && check_destination &&
+    type -P wasm-tools >/dev/null && stream_arguments "$repo" "$entry" &&
+    (cd -P -- . && [[ $PWD == "${entry%/*}" ]]) || return 1
+  if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+    args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
+    diagnostic=1
+  fi
+  "${args[@]}" --dir "$PWD::." --dir "$repo/std::std" "$standalone" --std-preopen \
+    --entry "${entry##*/}" --library build -- --command "$PWD" "$repo" \
+    </dev/null >"$run_module" 2>"$work/error" || status=$?
+  if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
+  [[ $status == 0 ]] && validate_core "$run_module"
+}
 # A host build can publish a proof when the printer sees the same loose source directory.
 host_wat_proof() {
   local dir=${proof_entry%/*}
@@ -2096,6 +2116,8 @@ if (( stream )); then
   # Older validators can lack a feature flag, so retry only the staged binary.
   validate_core "$run_module" || node "$repo/tools/standalone.mjs" --validate "$run_module" </dev/null
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
+  imports='false false false'
+elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'
