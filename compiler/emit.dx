@@ -302,9 +302,12 @@
     (if (< slot 0) (binary/defer-instructions out (- -1 slot))
       (load-global out slot))))
 
+; Holds the UTF-16 data supplied by a native host for a single transient test module.
+(struct Pool [(mut bytes byte-array/T)])
+
 ; Resolve all references after global initializers have claimed their shared literals.
 ; Small pools keep direct reads to avoid a separate loader.
-(fn/private finish-text [(plan Plan) (out (vector/T binary/Function))] unit/T
+(fn/private finish-text [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
     (slots (array/map delayed (lambda [s]
@@ -312,25 +315,40 @@
     (size (array/count-if slots (lambda [slot] (< slot 0))))
     (use-cache (>= size 32))
     ; Unpromoted slots still encode the delayed literal's index.
-    (bytes (byte-array/create (if (! use-cache) 0
+    (length (if (! use-cache) 0
       (array/fold slots 0 (lambda [n slot]
         (if (>= slot 0) n
           (let count (text/code-unit-length (array/get delayed (- -1 slot)))
-            (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))))
+            (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count)))))))))
+    ; A directory of byte offsets lets a length change leave every call site intact.
+    ; Reserve one more u32 for the end offset and bound the count before multiplication.
+    (directory (if (and use-cache (option/is-some pool) (<= size 524287)
+      (<= length (- 2097152 (* 4 (+ size 1))))) (* 4 (+ size 1)) 0))
+    (bytes (byte-array/create (+ directory length)))
     (helper (vector/length out))]
     (do
-      (array/fold slots (pair/make 0 0) (lambda [pos slot]
+      (array/fold slots (pair/make 0 directory) (lambda [pos slot]
         (if (>= slot 0)
           (do (binary/define-global (get plan heap) slot) pos)
           (let s (array/get delayed (- -1 slot))
             (if use-cache
               (let [index offset] pos
                 (do
-                  (binary/define-literal (get plan heap) index offset (text/code-unit-length s) helper)
+                  (if (> directory 0)
+                    (do (byte-array/write-i32-le bytes (* 4 index) offset)
+                      (binary/define-pool-load (get plan heap) index helper))
+                    (binary/define-literal (get plan heap) index offset (text/code-unit-length s) helper))
                   (pair/make (+ index 1) (binary/write-text bytes offset s))))
               (do (binary/define-global (get plan heap) (literal-slot plan s)) pos))))))
       (if (! use-cache) ()
-        (let body (text-op/literal (get plan heap) (get plan globals) (memory/literal-slot (get plan memories) bytes) size)
+        (let/* [
+          (data (match pool
+            ((Some target) :when (> directory 0)
+              (do (byte-array/write-i32-le bytes (* 4 size) (byte-array/length bytes))
+                (set target bytes bytes)
+                (variant (option/T i32/T) None)))
+            (_ (variant _ Some (memory/literal-slot (get plan memories) bytes)))))
+          (body (text-op/literal (get plan heap) (get plan globals) data size))]
           (do (vector/push out body)
             (vector/push (get plan queue) (variant _ Callback body "text/literal"))))))))
 
@@ -4647,7 +4665,7 @@
 (struct HostFunction [(module text/T) (name text/T) (definition symbol/Definition) (retained bool/T)])
 
 ; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Suite bool/T) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
+(enum Mode (Selected) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
 
 ; Use a final table so the test host can materialize a single callable per fresh instance.
 ; All user tables have their indices by this point.
@@ -4790,7 +4808,7 @@
   (result/T byte-array/T signature/Error)
   (let/* [
     (command (match mode ((Command _) true) (_ false)))
-    (suite (match mode ((Suite _) true) (_ false)))
+    (suite (match mode ((Suite _ _) true) (_ false)))
     (heap (binary/heap))
     (names (array/map exports (lambda [item] (get item label))))
     (reserved (array/of-iter (iter/chain (iter/of-array names)
@@ -4845,31 +4863,43 @@
       ((None) (variant _ Absent))))
     (_ (try/result (reachable plan bodies)))
     (_ (finish-calls plan))
-    (_ (finish-text plan bodies))
-    (functions (array/of-vector bodies))
     ; Wasmtime 48 looks up captured stacks by canonical index.
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
       (return (lower-module entry index init-symbols checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)) dependencies)) ()))
-    (_ (if (match mode ((:or (Selected) (Suite _)) false) (_ true))
+    (_ (if (match mode ((:or (Selected) (Suite _ _)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))
+    ; Only the final pass can separate a pool and only when the user has no memory or host imports.
+    (memories (memory/layouts (get plan memories)))
+    (order (import-order plan (get checked-graph imports) mode))
+    (pool (match mode
+      ((Suite true target) :when (and (= (array/length memories) 0) (= (array/length order) 0)) target)
+      (_ (variant _ None))))
+    (_ (match mode ((Suite _ (Some target)) (set target bytes (byte-array/literal))) (_ ())))
+    (_ (finish-text plan bodies pool))
+    (functions (array/of-vector bodies))
+    (layouts (match pool
+      ((Some target) :when (> (byte-array/length (get target bytes)) 0)
+        (array/literal _ (new binary/Memory (variant _ Host "dx" "text") false (i64/literal "0")
+          (variant _ None) false -1 (vector/create))))
+      (_ memories)))
     ; Report only imports retained by the final pass.
     (_ (match mode
       ((Command (Some hosts))
         (array/for-each (array/of-vector (get plan hosts)) (lambda [item]
           (vector/push hosts (new HostFunction (get item owner) (get item name) (get item target) true)))))
       (_ ())))
-    (table (match mode ((Suite true) (vector/length (get plan tables))) (_ -1)))
+    (table (match mode ((Suite true _) (vector/length (get plan tables))) (_ -1)))
     ; The first test name is already reserved against conflicting memory exports.
     (published (if (< table 0) slots
       (array/literal binary/External (new binary/External (array/get names 0) (variant _ TestTable indices) table))))]
     (variant _ Ok (binary/module (if (< table 0) names (array/literal _)) functions (get plan heap) (array/of-vector (get plan globals))
-      (memory/layouts (get plan memories)) command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
+      layouts command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))
       (if (< table 0) elements (test-table plan table indices elements))
       (get (get (get checked-graph entry) body) name) mapping
       (match mapping
         ((None) (variant _ None))
         ((Some _) (variant _ Some (array/map (array/of-vector (get plan queue)) (lambda [work] (debug-name entry work))))))
-      (import-order plan (get checked-graph imports) mode) (array/of-vector labels)))))
+      order (array/of-vector labels)))))

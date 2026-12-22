@@ -992,9 +992,11 @@
       (prefix (text/format "restore " report "\t"))
       (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
+      (pool (new emit/Pool (byte-array/literal)))
       (bytes (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
-          (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host))))
+          (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host
+          :pool (if (text/= line "edit") (variant _ Some pool) (variant _ None))))))
       (listing (if reuse (try/result (suite/restored-listing (get state prepared) filter
         (array/get (text/split line "\t") 1) :host host))
         (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing"))))
@@ -1005,6 +1007,9 @@
         (do
           (set state tests (variant _ Some tests))
           (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report "\t" (get table hints) "\t" listing)))
+          (if (> (byte-array/length (get pool bytes)) 0)
+            (do (cli/println (text/format "DXPOOL1 " (byte-array/length (get pool bytes))))
+              (cli/write-bytes (get pool bytes))) ())
           (cli/println (text/format "DXTEST1 " (byte-array/length bytes)))
           (cli/write-bytes bytes)
           (variant _ Ok tests)))))))

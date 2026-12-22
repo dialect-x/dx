@@ -105,14 +105,30 @@ static bool comparison(FILE *out, wasmtime_context_t *ctx, wasmtime_instance_t *
   return false;
 }
 
+// The worker may separate literal data from a large transient suite.
+struct pool {
+  uint8_t *bytes;
+  size_t size;
+};
+
 // A new store for every case also resets globals, tables and linear memory.
 static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
-                uint64_t *count, int32_t seed, int32_t step, int32_t cases) {
+                uint64_t *count, int32_t seed, int32_t step, int32_t cases, struct pool pool) {
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *ctx = wasmtime_store_context(store);
   wasmtime_instance_t instance;
   wasm_trap_t *trap = NULL;
-  wasmtime_error_t *error = wasmtime_instance_new(ctx, module, NULL, 0, &instance, &trap);
+  wasmtime_extern_t memory = {.kind = WASMTIME_EXTERN_MEMORY};
+  if (pool.size) {
+    // Every invocation owns fresh pages, including each seed of a property test.
+    uint64_t pages = (pool.size + 65535) / 65536;
+    wasm_memorytype_t *type;
+    check(wasmtime_memorytype_new(pages, true, pages, false, false, 16, &type), NULL);
+    check(wasmtime_memory_new(ctx, type, &memory.of.memory), NULL);
+    wasm_memorytype_delete(type);
+    memcpy(wasmtime_memory_data(ctx, &memory.of.memory), pool.bytes, pool.size);
+  }
+  wasmtime_error_t *error = wasmtime_instance_new(ctx, module, &memory, pool.size ? 1 : 0, &instance, &trap);
   check(error, trap);
   wasmtime_extern_t item;
   char *name;
@@ -154,10 +170,17 @@ static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uin
   return more;
 }
 
-static bool import_free(wasmtime_module_t *module) {
+static bool test_imports(wasmtime_module_t *module, bool pooled) {
   wasm_importtype_vec_t imports;
   wasmtime_module_imports(module, &imports);
-  bool supported = !imports.size;
+  bool supported = !pooled && !imports.size;
+  if (pooled && imports.size == 1) {
+    const wasm_importtype_t *item = imports.data[0];
+    const wasm_name_t *owner = wasm_importtype_module(item), *name = wasm_importtype_name(item);
+    supported = owner->size == 2 && !memcmp(owner->data, "dx", 2) &&
+        name->size == 4 && !memcmp(name->data, "text", 4) &&
+        wasm_externtype_as_memorytype_const(wasm_importtype_type(item));
+  }
   wasm_importtype_vec_delete(&imports);
   return supported;
 }
@@ -189,6 +212,7 @@ struct batch {
   atomic_uint_fast64_t next;
   char **rows;
   int status, open_error;
+  struct pool pool;
 };
 
 // A worker owns every seed of one test up to its first failure.
@@ -201,7 +225,7 @@ static void *checks(void *data) {
     FILE *out = open_memstream(&b->rows[i], &length);
     if (!out) continue;
     uint64_t count;
-    for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases); step++) {}
+    for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases, b->pool); step++) {}
     require(count == b->count && !ferror(out) && !fclose(out));
   }
 }
@@ -264,15 +288,16 @@ static bool report(FILE *out, struct batch *b) {
     // Missing buffers identify tests that never started, so no test is replayed.
     if (b->rows && b->rows[i]) fputs(b->rows[i], out);
     else {
-      for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases); step++) {}
+      for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases, b->pool); step++) {}
     }
   }
   return fputs("]\n", out) >= 0 && !fflush(out);
 }
 
 static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
-                    int32_t seed, int32_t cases, size_t bytes) {
+                    int32_t seed, int32_t cases, size_t bytes, struct pool pool) {
   struct batch batch = {engine, module, seed, cases, bytes > 256 * 1024 ? slots(module) : 0, 0, NULL};
+  batch.pool = pool;
   schedule(&batch, 1, 12);
   bool ok = report(out, &batch);
   release_rows(&batch);
@@ -284,11 +309,13 @@ struct compiled {
   wasmtime_module_t *module;
   uint8_t *bytes;
   size_t size;
+  bool pooled;
 };
 
 struct session {
   wasm_engine_t *engine, *edits;
   struct compiled active, previous;
+  struct pool pool;
   bool focused, quick;
   int32_t seed, cases;
   const char *tools, *compiler;
@@ -314,6 +341,8 @@ static void release_module(struct compiled *m) {
 }
 
 static void clear(struct session *s) {
+  free(s->pool.bytes);
+  s->pool = (struct pool){0};
   release_module(&s->active);
   release_module(&s->previous);
 }
@@ -415,13 +444,29 @@ static bool edit_size(size_t size) {
   return size > 256 * 1024 && size <= 2 * 1024 * 1024;
 }
 
-static bool matches_module(struct compiled *m, const uint8_t *bytes, size_t size) {
-  return m->module && size == m->size && !memcmp(bytes, m->bytes, size);
+static bool matches_module(struct compiled *m, const uint8_t *bytes, size_t size, bool pooled) {
+  return m->module && m->pooled == pooled && size == m->size && !memcmp(bytes, m->bytes, size);
 }
 
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
-  if (!frame_size("DXTEST1 ", header, length, &size)) return false;
+  char next[32];
+  bool pooled = frame_size("DXPOOL1 ", header, length, &size);
+  if (pooled) {
+    if (!size || size > 2 * 1024 * 1024 || size % 2) return false;
+    free(s->pool.bytes);
+    s->pool = (struct pool){malloc(size), size};
+    if (!s->pool.bytes || fread(s->pool.bytes, 1, size, input) != size ||
+        !fgets(next, sizeof next, input)) return false;
+    header = next;
+    length = strlen(next);
+  }
+  if (!frame_size("DXTEST1 ", header, length, &size) || (pooled && !size)) return false;
+  // Reuse frames keep the current pool while a standalone module supersedes it.
+  if (size && !pooled) {
+    free(s->pool.bytes);
+    s->pool = (struct pool){0};
+  }
   // A zero frame confirms the worker checked every input of the retained suite.
   uint8_t *bytes;
   if (!size) {
@@ -435,11 +480,11 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
       free(bytes);
       return false;
     }
-    if (matches_module(&s->active, bytes, size)) {
+    if (matches_module(&s->active, bytes, size, pooled)) {
       free(bytes);
       return true;
     }
-    if (matches_module(&s->previous, bytes, size)) {
+    if (matches_module(&s->previous, bytes, size, pooled)) {
       free(bytes);
       struct compiled previous = s->previous;
       s->previous = s->active;
@@ -460,13 +505,13 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     s->previous = s->active;
   else
     release_module(&s->active);
-  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size};
+  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .pooled = pooled};
   wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &s->active.module);
   if (error) {
     wasmtime_error_delete(error);
     return false;
   }
-  return import_free(s->active.module);
+  return test_imports(s->active.module, pooled);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -476,8 +521,9 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
   bool first = !s->attempted && s->compiler && s->path && *s->path && !strcmp(request, "test");
   if (first) s->attempted = true;
   char *record = first ? restore(s) : NULL;
+  bool edit = !first && s->quick && !strcmp(request, "test");
   int sent = record ? fprintf(w.send, "restore %s", record) :
-                      fprintf(w.send, "%s\n", first ? "save" : request);
+                      fprintf(w.send, "%s\n", first ? "save" : edit ? "edit" : request);
   free(record);
   if (sent < 0 || fflush(w.send)) return REDIRECT;
   char *line = NULL, *metadata = NULL;
@@ -489,7 +535,7 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     n = response(w, s->tools, &line);
   }
   if (n <= 0 || !current(s)) goto done;
-  if (!strcmp(request, "test") && !strncmp(line, "DXTEST1 ", 8)) {
+  if (!strcmp(request, "test") && (!strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
     if (!install(s, w.receive, line, n) || !current(s)) goto done;
     if (metadata) {
       save(s, metadata + 8);
@@ -498,8 +544,8 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     // A missing response after execution must never replay the test.
     result = FAILED;
     struct timespec start, end;
-    bool timed = s->focused && edit_size(s->active.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
-    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->active.size)) goto done;
+    bool timed = s->focused && edit_size(s->active.size + s->pool.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
+    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->active.size, s->pool)) goto done;
     s->quick = timed && !clock_gettime(CLOCK_MONOTONIC, &end) &&
         (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec < 10000000L;
     free(line);
@@ -617,7 +663,7 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   atomic_init(&suite->next, 0);
   // A name filter can leave some Markdown blocks with no test table.
   if (!error) suite->count = slots(suite->module);
-  if (error || !import_free(suite->module) || (!page && !suite->count)) {
+  if (error || !test_imports(suite->module, false) || (!page && !suite->count)) {
     if (error) wasmtime_error_delete(error);
     return 2;
   }
@@ -740,7 +786,7 @@ int main(int argc, char **argv) {
     struct stat info;
     size_t bytes = !fstat(fileno(input), &info) ? info.st_size : 0;
     s.active.module = read_command(s.engine, input);
-    if (import_free(s.active.module)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes) ? 0 : 1;
+    if (test_imports(s.active.module, false)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes, s.pool) ? 0 : 1;
   }
   clear(&s);
   if (reporter) {

@@ -124,6 +124,35 @@
           (_ false)))
       (_ false))))
 
+(test "resident text edits share code only with the private literal memory"
+  (let/* [
+    (terms (text/join (array/init 32 (lambda [i]
+      (text/format "(= (text/code-unit-length \"value" i "\") 6)"))) " "))
+    (pool (new emit/Pool (byte-array/literal)))
+    (build (lambda [(prefix text/T) (extra text/T) (literal text/T) (live bool/T)]
+      (let code (text/format prefix "(test \"focus\" (and " extra " " terms
+        " (= (text/code-unit-at \"" literal "\" 0) 65)))")
+        (match (suite/prepared (editor code) (variant _ None) :defer (suite/metadata)
+          :pool (if live (variant _ Some pool) (variant _ None)))
+          ((Ok bytes) bytes)
+          (_ (trap))))))
+    (a (build "" "true" "A🙂" true))
+    (original (get pool bytes))
+    (b (build "" "true" "B🙃" true))]
+    (and
+      (> (byte-array/length original) 0)
+      (! (equal/same original (get pool bytes)))
+      (equal/same a b)
+      (equal/same a (build "" "true" "a much longer 🙂" true))
+      (! (equal/same (build "" "true" "A🙂" false) (build "" "true" "B🙃" false)))
+      (! (equal/same b (build "" "false" "B🙃" true)))
+      (equal/same (build "(memory page 1)" "(= (memory/size page) 1)" "A🙂" true)
+        (build "(memory page 1)" "(= (memory/size page) 1)" "A🙂" false))
+      (= (byte-array/length (get pool bytes)) 0)
+      (equal/same (build "(import/fn read \"dx\" \"text\" [] i32/T)" "(= (read) 1)" "A🙂" true)
+        (build "(import/fn read \"dx\" \"text\" [] i32/T)" "(= (read) 1)" "A🙂" false))
+      (= (byte-array/length (get pool bytes)) 0))))
+
 (test "empty and single-test runner modules use the same source ranges as listings"
   (let agrees (lambda [(code text/T)]
     (let/* [

@@ -134,7 +134,15 @@ If lowering produces identical Wasm, the host can still reuse the compiled modul
 For a filtered session where the last execution took under 10 ms and each module exceeds 256 KiB and fits in 2 MiB, the host compiles changed Wasm with single-pass register allocation and no optimization.
 This mode skips the Wasmtime disk cache and can cost more execution time if an edit makes a test expensive.
 The host keeps the preceding module for undo when both versions fall within this size range and either used this mode.
-The host compares every byte before restoring that module.
+The host compares every module byte before restoring that module.
+
+For edits after a quick filtered run, the host can request the [text pool](../../compiler/text-op.dx) separately.
+The [emitter](../../compiler/emit.dx) uses this path for at least 32 lazy literals when their bytes and directory fit in 2 MiB and the suite has no retained host imports or linear memory.
+Call sites supply a literal index so changing the length of one string can leave the rest of the code identical.
+The host copies the current pool into private memory before instantiating each case, including after undo.
+The loader caches the resulting text references within that instance.
+Changes to control flow or literal sharing can still require a new compilation.
+Standalone modules and saved test artifacts keep their embedded data.
 The host creates fresh instances and the compiler formats each new outcome.
 Listings check the complete file without requesting execution.
 

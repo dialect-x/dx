@@ -223,8 +223,10 @@
 ; @param defer Receives the test section separately so the returned module omits it.
 ; @param save Records names of checked standard bodies for the next session.
 ; @param host Allows an empty result to reuse the last loaded module with fresh deferred metadata.
+; @param pool Receives separate literal bytes for an eligible in-memory edit.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
-  (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)]
+  (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)
+  (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
@@ -235,7 +237,7 @@
           ((Some state) (and (! save) (option/is-some defer) (reusable index items dependencies)
             (same-tests state input tests)))
           (_ false)))
-        (result (assemble input index items tests true dependencies defer reuse))
+        (result (assemble input index items tests true dependencies defer reuse pool))
         (_ (if (result/is-ok result) (remember-tests host input tests index items dependencies) ()))
         (_ (match defer
           ((Some out) :when save
@@ -248,14 +250,14 @@
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
   (tests (array/T test-case/T)) (table bool/T) (dependencies (option/T program/Dependencies))
-  (defer (option/T Metadata)) (reuse bool/T)]
+  (defer (option/T Metadata)) (reuse bool/T) (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (compact (and table (> (array/length tests) 0)))
     (bytes (if reuse (byte-array/literal)
       (try/result (emit/module (get input entry) index items
         (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-        (variant _ Suite compact) :dependencies dependencies))))
+        (variant _ Suite compact pool) :dependencies dependencies))))
     (name (if table "dx.test-list" "dx.tests"))
     (payload (if table
       (match (utf8/encode (listing tests)) ((Ok data) data) (_ (trap)))

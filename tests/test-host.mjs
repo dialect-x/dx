@@ -714,18 +714,29 @@ async function resident(options, environment, script, suite = file) {
 }
 
 // A repeated worker request must omit module bytes and consume a fresh outcome.
-function repeatedFrame() {
+function repeatedFrame(pooled = false) {
   const success = JSON.stringify([[false, 0, '', '', '', '']])
   const failure = JSON.stringify([[false, 0, 'returned false', '', '', '']])
   const bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
     '--dir', cwd + '::.', '--dir', join(cwd, 'std') + '::std', compiler, '--std-preopen', '--entry', file,
-    'session', '--', 'tests', file, 'focus value', '0', '100'],
-    {cwd, env: blocked, input: 'test\n' + success + '\ntest\n' + failure + '\n'})
-  const start = bytes.indexOf(10) + 1
-  const header = bytes.subarray(0, start).toString()
+    'session', '--', 'tests', file, pooled ? 'focus pool' : 'focus value', '0', '100'],
+    {cwd, env: blocked, input: (pooled ? 'edit\n' : 'test\n') + success + '\ntest\n' + failure + '\n'})
+  let offset = 0
+  if (pooled) {
+    const line = bytes.subarray(0, bytes.indexOf(10) + 1).toString()
+    assert.match(line, /^DXPOOL1 [1-9][0-9]*\n$/)
+    offset = line.length + Number(line.split(' ')[1])
+    const data = bytes.subarray(line.length, offset)
+    const directory = data.readUInt32LE()
+    assert.equal(data.readUInt32LE(directory - 4), data.length)
+    assert.ok(data.subarray(directory).includes(Buffer.from('🙂', 'utf16le')))
+  }
+  const start = bytes.indexOf(10, offset) + 1
+  const header = bytes.subarray(offset, start).toString()
   assert.match(header, /^DXTEST1 [1-9][0-9]*\n$/)
   const end = start + Number(header.split(' ')[1])
-  assert.ok(WebAssembly.validate(bytes.subarray(start, end)))
+  const module = new WebAssembly.Module(bytes.subarray(start, end))
+  assert.deepEqual(WebAssembly.Module.imports(module), pooled ? [{module: 'dx', name: 'text', kind: 'memory'}] : [])
   const [first, repeat, next, tail] = bytes.subarray(end).toString().split('\n')
   assert.equal(JSON.parse(first).status, 0)
   assert.equal(repeat, 'DXTEST1 0')
@@ -1238,6 +1249,37 @@ async function sessions() {
     await check(1)
     change(entry, pass)
     await check(0)
+    change(entry, code)
+    await check(0)
+  })
+  // Change UTF-16 units, offsets and code while a large selected test retains the same name.
+  const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
+  const pooled = (value, op = '=') => `(import std/text)
+(global (mut count) i32/T 0)
+(test "focus pool" [seed]
+  (do (global/set count (+ (global/get count) 1))
+    (and (= (global/get count) 1)
+      (= (text/code-unit-length "${'x'.repeat(135000)}") 135000)
+      (= (text/code-unit-length "") 0)
+      ${terms}
+      (${op} (text/code-unit-at "${value}" 1) 56898))))`
+  change(entry, pooled('🙂'))
+  repeatedFrame(true)
+  await resident([...selection, '--cases', '2'], blocked, async check => {
+    await check(0)
+    change(entry, pooled('🙃'))
+    await check(1)
+    change(entry, pooled('🙂'))
+    await check(0)
+    await check(0)
+    change(entry, pooled('🙂 with a longer tail'))
+    await check(0)
+    change(entry, pooled('🙃', '>'))
+    await check(0)
+    change(entry, pooled('🙃', 'missing'))
+    await check(1)
+    change(entry, pooled('🙃'))
+    await check(1)
     change(entry, code)
     await check(0)
   })

@@ -211,9 +211,25 @@
       (binary/single-result (array/literal binary/Value text int (if wide (variant _ I64) int)) int
         (array/literal binary/Value int) (array/of-vector out)))))
 
+; Reads UTF-16 units from the native test host's private memory on a cache miss.
+; Local one is the byte offset, two is the remaining length and three holds the array.
+(fn/private load-pool [(out (vector/T i32/T)) (text i32/T)] unit/T
+  (do
+    (append out (array/literal i32/T
+      32 0 65 2 116 34 2 40 2 0 33 1     ; Load the start from directory[index].
+      32 2 40 2 4 32 1 107 65 1 118 34 2)) ; Divide the difference by two for UTF-16.
+    (array-op out 7 text)
+    (append out (array/literal i32/T
+      33 3 2 64 3 64 32 2 69 13 1       ; Leave the loop at zero remaining units.
+      32 3 32 2 65 1 107 34 2           ; Decrement the destination index.
+      32 1 32 2 65 1 116 106 47 1 0))   ; Load the matching little-endian unit.
+    (array-op out 14 text)
+    (append out (array/literal i32/T 12 0 11 11 32 3))))
+
 ; Caches one text reference per index on first use in an instance.
-; Parameters supply the cache index, byte offset and UTF-16 length.
-(fn literal [(heap binary/Heap) (globals (vector/T binary/Global)) (data i32/T) (size i32/T)] binary/Function
+; The native test host can supply a directory of byte offsets in private memory.
+; With a passive segment, the caller also passes the byte offset and UTF-16 length.
+(fn literal [(heap binary/Heap) (globals (vector/T binary/Global)) (data (option/T i32/T)) (size i32/T)] binary/Function
   (let/* [
     (text (binary/text-type heap))
     (cache (binary/array-type heap (variant _ Nullable text) "text/T"))
@@ -234,11 +250,17 @@
         213 0 15 11                ; Branch on a miss or return the cached reference.
         35))
       (binary/unsigned out slot)
-      (append out (array/literal i32/T 32 0 32 1 32 2))
-      (array-op out 9 text)        ; Allocate from the passive segment.
-      (binary/unsigned out data)
+      (append out (array/literal i32/T 32 0))
+      (match data
+        ((None) (load-pool out text))
+        ((Some segment)
+          (do (append out (array/literal i32/T 32 1 32 2))
+            (array-op out 9 text)
+            (binary/unsigned out segment))))
       (append out (array/literal i32/T 34 3))
       (array-op out 14 cache)
       (append out (array/literal i32/T 32 3))
-      (binary/single-result (array/literal _ int int int) (variant _ Ref text)
-        (array/literal binary/Value (variant _ Ref text)) (array/of-vector out)))))
+      (let ref (variant binary/Value Ref text)
+        (match data
+          ((Some _) (binary/single-result (array/literal _ int int int) ref (array/literal _ ref) (array/of-vector out)))
+          ((None) (binary/single-result (array/literal _ int) ref (array/literal _ int int ref) (array/of-vector out))))))))

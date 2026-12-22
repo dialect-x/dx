@@ -84,7 +84,7 @@
 (struct/private TagImport [(owner text/T) (name text/T) (index i32/T)])
 
 ; Literal loads need not allocate a temporary instruction stream.
-(enum/private Deferred (Instructions (array/T i32/T)) (TextLoad i32/T i32/T i32/T i32/T) (GlobalRead i32/T))
+(enum/private Deferred (Instructions (array/T i32/T)) (TextLoad i32/T i32/T i32/T i32/T) (PoolLoad i32/T i32/T) (GlobalRead i32/T))
 
 ; Lowering requests heap types in first-use order.
 ; Their indices remain stable when function signatures are added after lowering.
@@ -662,6 +662,10 @@
 (fn define-literal [(heap Heap) (index i32/T) (offset i32/T) (count i32/T) (helper i32/T)] unit/T
   (vector/push (get heap deferred) (variant _ TextLoad index offset count helper)))
 
+; Defines a delayed lookup by index in the native test host's text pool.
+(fn define-pool-load [(heap Heap) (index i32/T) (helper i32/T)] unit/T
+  (vector/push (get heap deferred) (variant _ PoolLoad index helper)))
+
 ; Marks the following opcode with an unsigned instruction frequency byte.
 (fn frequency [(out (vector/T i32/T)) (value i32/T)] unit/T
   (vector/push out (+ 259 value)))
@@ -765,6 +769,9 @@
               (match (array/get (get tables deferred) (- word 536870912))
                 ((Instructions code) (instructions out code hosts))
                 ((GlobalRead slot) (do (vector/push out 35) (unsigned out slot)))
+                ((PoolLoad index helper)
+                  (do (vector/push out 65) (signed out index)
+                    (vector/push out 16) (unsigned out (+ (array/length hosts) helper))))
                 ((TextLoad index offset count helper)
                   (do
                     (vector/push out 65) (signed out index)
