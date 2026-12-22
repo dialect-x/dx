@@ -2,6 +2,19 @@
 
 [Specification](../../spec.md) · [Testing and verification](index.md#testing-and-verification) · [Glossary](../glossary.md)
 
+## Native test discovery
+
+On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test --list`.
+The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
+Each absolute path keeps its first position and its last display spelling.
+The launcher sends consecutive siblings to one compiler under the same directory grant.
+Before filtering, the compiler checks the input graph and preserves diagnostics from files with no selected names.
+Loose files share the general runner's `dx-tests-v4` records.
+The compiler checks the complete record digest, selected compiler and ordered input hashes before reusing a listing.
+It publishes a complete listing on a miss and never persists test outcomes.
+Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
+A request that needs the documentation reader switches to the general runner before any output is published.
+
 ## Native focused tests
 
 With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the launcher compiles a loose file with `tests -- --table --proof ROOT REPO COMPILER LABEL FILTER`.

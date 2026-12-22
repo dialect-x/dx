@@ -436,20 +436,25 @@
 
 (impl text/Display ReplaceError (display display-replace-error))
 
-(fn/private discard-stage [(n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
-  (let error (path-unlink-file 3 16 n)
+(fn/private discard-stage [(directory i32/T) (n i32/T) (cause ReplaceError)] (result/T unit/T ReplaceError)
+  (let error (path-unlink-file directory 16 n)
     (if (= error 0) (raise cause) (raise (variant _ Cleanup cause error)))))
 
 ; Stages bytes in an exclusively created sibling ending in .dx-stage and renames it after close.
 ; Requires a trusted directory without competing writers and uses the new file's permissions.
 (fn replace-file [(path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
+  (replace-file-at 3 path bytes))
+
+; Replaces a file by sibling rename under a trusted directory descriptor.
+; Uses the same exclusive staging convention as `replace-file`.
+(fn replace-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T ReplaceError)
   (let/* [
     (suffix ".dx-stage")
     (stage (text/format path suffix))
     (name (try/result (utf8/encode stage) :map-error (lambda [_] (variant ReplaceError Create 25))))
     (n (byte-array/length name))
     (target (- n (text/code-unit-length suffix)))
-    (file (try/result (open-file stage 5 64 :lookup 0) :map-error (variant/fn ReplaceError Create)))
+    (file (try/result (open-file stage 5 64 :lookup 0 :directory directory) :map-error (variant/fn ReplaceError Create)))
     (saved (write-descriptor (get file fd) bytes))
     (closed (close-file file))]
     ; Restore the path after writes reused scratch memory.
@@ -457,14 +462,14 @@
     (do
       (copy name 0 16 n)
       (match saved
-        ((Err e) (discard-stage n (variant _ Save e)))
+        ((Err e) (discard-stage directory n (variant _ Save e)))
         ((Ok _)
           (match closed
-            ((Err e) (discard-stage n (variant _ Save e)))
+            ((Err e) (discard-stage directory n (variant _ Save e)))
             ((Ok _)
-              (let error (path-rename 3 16 n 3 16 target)
+              (let error (path-rename directory 16 n directory 16 target)
                 (if (= error 0) (variant _ Ok ())
-                  (discard-stage n (variant _ Rename error)))))))))))
+                  (discard-stage directory n (variant _ Rename error)))))))))))
 
 (fn/private (fold-chunks Acc) [(fd i32/T) (acc Acc) (step (-> Acc byte-array/T (result/T Acc i32/T)))] (result/T Acc i32/T)
   (let chunk (try/result (read-descriptor fd))

@@ -32,10 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run test discovery for loose files without Node on Linux amd64.
-Start with `dx test --list` on an external project and preserve ordering, filters and diagnostics.
+Speed up repeated native test listings by sharing input validation across suites.
+Avoid starting a compiler for every group of unchanged files and keep backdated edits, changed directory grants and damaged records observable.
 
 ## Bootstrap details
+
+[Native test discovery](docs/spec/tests.md#native-test-discovery) lists files and directories without Node on Linux amd64 after running `tools/test-host.sh`.
+The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.
+Loose files share listing records with the general runner.
 
 [Native test sessions](docs/spec/tests.md#resident-test-execution) reuse the last compiled module after checking the source snapshot.
 On a new session's first execution the host checks the selected compiler and the worker checks every source before reusing a saved suite.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
@@ -22,17 +22,52 @@ const dependency = join(cwd, 'leaf.dx')
 const launcher = join(cwd, 'dx')
 
 // Compare the entire public response with the general runner on the same sources.
-function compare(status, ...options) {
-  const args = [...options, file]
+function compareAt(directory, status, ...args) {
   const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
-    {cwd, env, encoding: 'utf8'})
+    {cwd: directory, env, encoding: 'utf8'})
   assert.equal(expected.status, status, expected.stdout + expected.stderr)
   for (const flags of [[], ['--compiler', compiler]]) {
-    const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd, env: blocked, encoding: 'utf8'})
+    const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, env: blocked, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
     assert.equal(got.stdout, expected.stdout)
     assert.equal(got.stderr, expected.stderr)
   }
+  return expected
+}
+
+function compare(status, ...options) {
+  compareAt(cwd, status, ...options, file)
+}
+
+function discovery() {
+  const project = mkdtempSync(join(cwd, 'loose project '))
+  const list = (status, ...args) => compareAt(project, status, '--list', ...args)
+  const add = (name, source) => writeFileSync(join(project, name), source, {flag: 'wx'})
+  for (const name of ['empty', 'a dir', '.hidden', 'node_modules', '_build']) mkdirSync(join(project, name))
+  for (const name of ['.hidden', 'node_modules', '_build']) add(name + '/bad.test.dx', '(test "ignored" missing)')
+  add('.bad.test.dx', '(test "hidden" missing)')
+  add('explicit.dx', '(test "explicit" true)')
+  add('last.test.dx', '(test "last" false)')
+  add('a dir/leaf.dx', '(fn value [] i32/T 42)')
+  add('a dir/first.test.dx', '(import leaf)\n(test "match λ" (= 42 (leaf/value)))\n(test "other" true)')
+  symlinkSync('a dir', join(project, 'alias'))
+  symlinkSync('last.test.dx', join(project, 'alias.test.dx'))
+  const all = list(0).stdout
+  assert.equal(list(0, '--jobs', '1', '--seed', '-2', '--cases', '1', '.').stdout, all)
+  assert.equal(list(0, './last.test.dx').stdout, './last.test.dx:1:14 last\n')
+  assert.equal(all, 'a dir/first.test.dx:2:17 match λ\na dir/first.test.dx:3:15 other\nlast.test.dx:1:14 last\n')
+  assert.equal(list(0, '--filter', 'match λ', 'empty', '.').stdout, all.split('\n')[0] + '\n')
+  assert.equal(list(0, 'explicit.dx', 'a dir', '.', './last.test.dx').stdout,
+    'explicit.dx:1:18 explicit\n' + all.replace('last.test.dx', './last.test.dx'))
+  assert.equal(list(1, 'empty').stderr, 'No tests found\n')
+  assert.equal(list(1, '--filter', 'absent "λ"', '.').stderr, 'No tests match "absent \\"λ\\""\n')
+  // A broken file must not hide successful suites on either side of it.
+  add('broken.test.dx', '(test "broken" missing)')
+  const mixed = list(1, '--jobs', '1', '.')
+  assert.equal(mixed.stdout, all)
+  assert.match(mixed.stderr, /broken\.test\.dx/)
+  add('invalid.test.dx', Buffer.from([0xff]))
+  assert.match(list(1, '--filter', 'other', '.').stderr, /invalid UTF-8/)
 }
 
 // Compare both output streams on each edit against a fresh execution.
@@ -231,6 +266,7 @@ try {
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
   await sessions()
+  discovery()
   console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})

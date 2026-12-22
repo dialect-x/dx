@@ -9,6 +9,7 @@
 (import symbol)
 (import test-case)
 (import std/array)
+(import std/equal)
 (import std/byte-array)
 (import std/json)
 (import std/line-index)
@@ -69,6 +70,41 @@
     (match (byte-array/concat (array/literal byte-array/T (sha256/digest data) data))
       ((Some bytes) bytes)
       (_ (trap)))))
+
+(fn/private header-end [(data byte-array/T) (i i32/T)] (option/T i32/T)
+  (if (= i (byte-array/length data)) (variant _ None)
+    (if (= (byte-array/get data i) 10) (variant _ Some i) (header-end data (+ i 1)))))
+
+; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
+; The optional module payload participates in the digest even when only names are requested.
+(fn saved-display [(record byte-array/T) (compiler text/T) (inputs text/T) (label text/T) (filter text/T)]
+  (option/T (array/T text/T))
+  (let/* [
+    (digest (try/option (byte-array/slice record 0 32)))
+    (data (try/option (byte-array/slice record 32 (byte-array/length record))))
+    (_ (if (equal/same digest (sha256/digest data)) () (return (variant _ None))))
+    (end (try/option (header-end data 0)))
+    (header (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 end))))))
+    (value (try/option (option/of-result (json/read header))))
+    (_ (if (or (option/is-some (json/field value "selection")) (option/is-some (json/field value "workspace")))
+      (return (variant _ None)) ()))
+    (_ (match (json/field value "compiler")
+      ((Some (String hash)) :when (text/= hash compiler) ())
+      (_ (return (variant _ None)))))
+    (saved (try/option (option/of-result (json/write (try/option (json/field value "inputs"))))))
+    (_ (if (text/= saved inputs) () (return (variant _ None))))
+    (rows (match (json/field value "tests")
+      ((Some (Array items)) items)
+      (_ (return (variant _ None)))))]
+    (option/of-result (array/try-map (array/filter rows (lambda [row]
+      (match row
+        ((Array (:array (String name) :rest)) (text/contains name filter))
+        (_ true))))
+      (lambda [row] (result/T text/T unit/T)
+        (match row
+          ((Array (:array (String name) _ (Number line) (Number column) _ _))
+            (variant _ Ok (text/format label ":" line ":" column " " name)))
+          (_ (variant _ Err ()))))))))
 
 (fn/private matching [(tests (array/T test-case/T)) (filter text/T)] (array/T test-case/T)
   (if (text/= filter "") tests

@@ -2,6 +2,16 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Native test listings
+
+For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
+The fifth descriptor holds the optional listing cache for loose files.
+The compiler reads the graph under the entry and standard grants and compares the input report before accepting cached rows.
+Each label supplies the display name and its leaf selects the source inside that grant.
+The compiler shares parsed imports and keeps checking siblings after a diagnostic.
+Status 3 reports suite errors and status 2 asks the launcher to discard staged output and use the general runner.
+Use [the external project comparisons](../../../../../tests/test-host.mjs) to check both streams and exit status with Node blocked.
+
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.

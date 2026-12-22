@@ -51,7 +51,8 @@ Rebuild the host after updating the compiler tools.
 It runs a single loose dX file without Node when the selected tests have no host imports or compile-time evaluation requests.
 Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
-Discovery, documentation examples and libraries use the general runner.
+Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.
+Running a directory, executing library suites and checking documentation examples still use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.

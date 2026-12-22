@@ -18,6 +18,9 @@ done < "$tools/scalar-options.txt" > "$work/scalar-options.h"
 if [[ $host == test-host ]]; then
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools/../compiler::." --dir "$tools/../std::std" \
     "$lib/dx.wasm" --std-preopen --entry test-output.dx build </dev/null >"$work/test-output.wasm"
+  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools::." --dir "$tools/../std::std" \
+    "$lib/dx.wasm" --std-preopen --entry test-files.dx build </dev/null >"$work/test-files.wasm"
+  mv -T -- "$work/test-files.wasm" "$lib/test-files.wasm"
   mv -T -- "$work/test-output.wasm" "$lib/test-output.wasm"
 fi
 mv -T -- "$work/$host" "$lib/$host"

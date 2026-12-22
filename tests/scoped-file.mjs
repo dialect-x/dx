@@ -76,8 +76,8 @@ export function checkScopedFile(compile) {
 (fn/private payload [] byte-array/T (fill (byte-array/repeat 0 ${total}) 0))
 (fn write [] i32/T
   (match (cli/write-file "file" (payload)) ((Ok _) 0) ((Err e) e)))
-(fn replace [] i32/T
-  (match (cli/replace-file "sub/δ" (payload))
+(fn replace [(dir i32/T)] i32/T
+  (match (if (= dir 3) (cli/replace-file "sub/δ" (payload)) (cli/replace-file-at dir "sub/δ" (payload)))
     ((Ok _) 0)
     ((Err (Create e)) (+ 100 e))
     ((Err (Save e)) (+ 200 e))
@@ -115,22 +115,22 @@ export function checkScopedFile(compile) {
   let readAt = 0, written = 0, scopedWrite = false, writeFlags = 9
   const output = []
   const path = (ptr, size) => new TextDecoder().decode(new Uint8Array(api.memory.buffer, ptr, size))
-  let renameError = 0, cleanupError = 0
+  let renameError = 0, cleanupError = 0, replacement = 3
   const wasi = {
     path_rename(dir, ptr, size, dest, name, length) {
-      assert.deepEqual([dir, path(ptr, size), dest, path(name, length)], [3, 'sub/δ.dx-stage', 3, 'sub/δ'])
+      assert.deepEqual([dir, path(ptr, size), dest, path(name, length)], [replacement, 'sub/δ.dx-stage', replacement, 'sub/δ'])
       events.push('rename')
       return renameError
     },
     path_unlink_file(dir, ptr, size) {
-      assert.deepEqual([dir, path(ptr, size)], [3, 'sub/δ.dx-stage'])
+      assert.deepEqual([dir, path(ptr, size)], [replacement, 'sub/δ.dx-stage'])
       events.push('unlink')
       return cleanupError
     },
     path_open(dir, flags, ptr, len, oflags, rights, inherited, fdflags, out) {
       events.push('open')
       if (writeFlags === 5 && !scopedWrite) {
-        assert.deepEqual([dir, flags, path(ptr, len)], [3, 0, 'sub/δ.dx-stage'])
+        assert.deepEqual([dir, flags, path(ptr, len)], [replacement, 0, 'sub/δ.dx-stage'])
       } else if (mode === 'exact' || mode === 'compare') {
         assert.deepEqual([dir, flags, path(ptr, len)], [9, 0, 'asset'])
       } else if (mode === 'whole') {
@@ -370,7 +370,7 @@ export function checkScopedFile(compile) {
   }
   writeFlags = 5
   openError = 20
-  assert.equal(api.replace(), 120)
+  assert.equal(api.replace(3), 120)
   occurred('open')
   openError = 0
   for (const [counts, close, rename, cleanup, expected, after] of [
@@ -384,9 +384,12 @@ export function checkScopedFile(compile) {
     closeError = close
     renameError = rename
     cleanupError = cleanup
-    writes.push(...counts)
-    assert.equal(api.replace(), expected)
-    occurred('open', ...counts.map(() => 'write'), 'close', ...after)
+    for (replacement of [3, 9]) {
+      written = 0
+      writes.push(...counts)
+      assert.equal(api.replace(replacement), expected)
+      occurred('open', ...counts.map(() => 'write'), 'close', ...after)
+    }
   }
   writeFlags = 9
   scopedWrite = true

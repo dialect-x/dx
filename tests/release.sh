@@ -135,12 +135,14 @@ expect 42 dx run main.dx
 if [[ ${2-} == --native ]]; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     bash "$bundle/tools/build-host.sh"
+    bash "$bundle/tools/test-host.sh"
     node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
     mkdir "$work/no-node"
     printf '#!/bin/sh\nexit 42\n' > "$work/no-node/node"
     chmod +x "$work/no-node/node"
     (
       export PATH="$work/no-node:$PATH"
+      expect "answer.test.dx:3:16 answer" dx test --list
       printf 'build\r\nbuild\rbuild' | expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
       cmp main.wasm resident.wasm
       printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o resident.wasm

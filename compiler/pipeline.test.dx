@@ -194,6 +194,25 @@
         (_ false))
       (equal/same (adapter/compile-module "app.dx" workspace) plain))))
 
+(test "a verified listing applies new labels and filters only to identical compiler inputs"
+  (let/* [
+    (prepared (editor "(test \"one\" true) (test \"two\" false)"))
+    (tests (match (suite/list (get prepared graph) (get prepared index))
+      ((Ok items) items)
+      (_ (trap))))
+    (inputs "{\"a.dx\":\"sum\"}")
+    (record (suite/record tests "compiler" "heap" inputs))
+    (read (lambda [] (suite/saved-display record "compiler" inputs "./a.dx" "two")))]
+    (and
+      (match (read)
+        ((Some lines) (equal/same lines (suite/display tests "./a.dx" "two")))
+        (_ false))
+      (option/is-none (suite/saved-display record "other" inputs "./a.dx" "two"))
+      (option/is-none (suite/saved-display record "compiler" "{}" "./a.dx" "two"))
+      (do
+        (byte-array/set record 0 (i32/^ (byte-array/get record 0) 1))
+        (option/is-none (read))))))
+
 (test "fresh and saved builds can defer either test section until input reporting succeeds"
   (let/* [
     (code "(test \"focus λ\" true)\r\n(test \"other\" false)")
