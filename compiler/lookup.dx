@@ -319,7 +319,7 @@
   (session-request/clock-import (get host module) (get host name)))
 
 (fn/private process-host [(host emit/HostFunction)] bool/T
-  (and (text/= (get host module) "dx_process_v1") (text/= (get host name) "run")))
+  (session-request/process-import (get host module) (get host name)))
 
 (fn/private script-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host]

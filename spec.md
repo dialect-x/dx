@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run local and workspace library commands that launch children without Node or a per-invocation C build on Linux amd64.
-Carry process and clock requirements through the library command cache.
-Check arguments, child output, exit status and changed grants after a build and on repeated runs.
+Support explicit `--env NAME` grants for the installed Linux amd64 process runners without compiling a temporary host.
+Pass only the requested variables to the script and its children.
+Compare absent, empty and changed values across cache hits with the temporary runner, including commands that read the clock.
 
 ## Bootstrap details
 
@@ -215,6 +215,7 @@ The launcher verifies the process command separately and supplies the exact exec
 The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
 Source-mapped process scripts support both combinations in loose files and library entry files.
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.
+Local and workspace library builds record the retained clock and process imports so later runs can use the installed hosts with fresh grants.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

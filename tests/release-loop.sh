@@ -427,6 +427,40 @@ DX
   cmp timed.err library-error
 )
 
+# Check fresh and replayed command frames for local targets and workspace entries.
+check_library_process() (
+  mkdir -p "$work/library child/scripts"
+  cp "${BASH_SOURCE[0]%/*}"/../app/{time,capture}.dx "$work/library child/scripts/"
+  cd "$work/library child/scripts"
+  printf '%s\n' '(library "scripts" (target child (command "capture.dx")))' > dx.lib
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  dx build --target child -o capture.wasm
+  local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original
+  expect 'first λ' dx run --allow-run /usr/bin/printf --target child /usr/bin/printf '%s' 'first λ'
+  if dx run --allow-run /usr/bin/false capture.dx /usr/bin/printf ignored > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s output && $(<error) == 'requires --allow-run /usr/bin/printf' ]]
+  expect 'again' dx run --allow-run /usr/bin/printf capture.dx /usr/bin/printf again
+  [[ original -ef ${records[0]} ]]
+
+  cd ..
+  export DX_CACHE_DIR=$PWD/cache
+  expect 'second' dx run --workspace . --allow-clock --allow-run /usr/bin/printf scripts/time.dx /usr/bin/printf second 2> elapsed
+  grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' elapsed
+  records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" timed
+  dx build --workspace . scripts/time.dx -o time.wasm
+  if dx run --workspace . --allow-run /usr/bin/printf scripts/time.dx /usr/bin/printf ignored > out 2> clock; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s out && $(<clock) == 'Monotonic clock access requires --allow-clock' ]]
+  if dx run --workspace . --allow-clock scripts/time.dx /usr/bin/printf ignored > blocked 2> child; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s blocked && $(<child) == 'requires --allow-run /usr/bin/printf' ]]
+  if dx run --workspace . --allow-clock --allow-run /usr/bin/false scripts/time.dx /usr/bin/false > failed 2> measured; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s failed && timed -ef ${records[0]} ]]
+  grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' measured
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
@@ -434,6 +468,7 @@ check_release_loop() {
   check_process_script "${1%/*}/process-host"
   check_timed_script
   check_mapped_process
+  check_library_process
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

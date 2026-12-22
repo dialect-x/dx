@@ -17,7 +17,7 @@
           ((Err _) true)
           (_ false)))))))
 
-(test "publication distinguishes WASI, clock and build-only commands"
+(test "publication distinguishes WASI, clock, process and build-only commands"
   (let/* [
     (tag (lambda [(bytes byte-array/T) (command bool/T)] text/T
       (match (session-request/publication bytes (array/literal _ "/a") :command command)
@@ -30,12 +30,24 @@
         "\u0002\u0029\u0001\u0021wasi:clocks/monotonic-clock@0.2.0\u0003" name "\u0000\u0000"))
         ((Ok bytes) (apply tag bytes true))
         (_ ""))))
+    (child (lambda [(name text/T) (timed bool/T)] text/T
+      ; Encode a two-i32 process function and optionally a zero-argument clock.
+      (match (utf8/encode (text/format
+        "\u0000asm\u0001\u0000\u0000\u0000\u0001\u000b\u0002\u0060\u0002\u007f\u007f\u0001\u007f\u0060\u0000\u0001\u007e"
+        (if timed "\u0002\u003d\u0002" "\u0002\u0015\u0001")
+        "\u000ddx_process_v1\u0003" name "\u0000\u0000"
+        (if timed "\u0021wasi:clocks/monotonic-clock@0.2.0\u0003now\u0000\u0001" "")))
+        ((Ok bytes) (apply tag bytes true))
+        (_ ""))))
     (empty (byte-array/literal 0 97 115 109 1 0 0 0))
     (foreign (byte-array/literal 0 97 115 109 1 0 0 0 1 4 1 96 0 0 2 7 1 1 109 1 102 0 0))]
     (and (text/= (apply tag empty true) "DXWASI1 ")
       (text/= (apply tag empty false) "DXBUILD1")
       (text/= (apply clock "now") "DXCLOCK1")
       (text/= (apply clock "bad") "DXBUILD1")
+      (text/= (apply child "run" false) "DXPROC1 ")
+      (text/= (apply child "run" true) "DXCPROC1")
+      (text/= (apply child "bad" true) "DXBUILD1")
       (text/= (apply tag foreign true) "DXBUILD1")
       (text/= (apply tag (byte-array/literal 0) true) "DXBUILD1"))))
 

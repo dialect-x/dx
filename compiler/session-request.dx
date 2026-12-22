@@ -16,16 +16,23 @@
 (fn clock-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "wasi:clocks/monotonic-clock@0.2.0") (text/= name "now")))
 
+; Recognizes the exact child process function provided by the embedded command host.
+(fn process-import [(owner text/T) (name text/T)] bool/T
+  (and (text/= owner "dx_process_v1") (text/= name "run")))
+
 ; Selects a runner from the final imports after tree shaking.
 (fn/private command-tag [(bytes byte-array/T)] text/T
   (match (wasm/imports bytes)
     ((Ok imports) :when (list/all imports (lambda [item]
       (match (get item descriptor)
         ((Function _) (or (text/= (get item module) "wasi_snapshot_preview1")
-          (clock-import (get item module) (get item name))))
+          (or (clock-import (get item module) (get item name))
+            (process-import (get item module) (get item name)))))
         (_ false))))
-      (if (list/any imports (lambda [item] (clock-import (get item module) (get item name))))
-        "DXCLOCK1" "DXWASI1"))
+      (let/* [
+        (clock (list/any imports (lambda [item] (clock-import (get item module) (get item name)))))
+        (process (list/any imports (lambda [item] (process-import (get item module) (get item name)))))]
+        (if process (if clock "DXCPROC1" "DXPROC1") (if clock "DXCLOCK1" "DXWASI1"))))
     (_ "DXBUILD1")))
 
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.

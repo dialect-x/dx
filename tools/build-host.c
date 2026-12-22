@@ -105,7 +105,7 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
 enum operation { RESIDENT, BUILD_ONCE, RUN_ONCE };
-enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK };
+enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK, NEEDS_PROCESS, NEEDS_BOTH };
 
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
@@ -148,9 +148,19 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   size_t length, size;
   int end = 0;
   char check[48];
-  bool wasi = once && !strncmp(header, "DXWASI1 ", 8);
-  bool clock = once && !strncmp(header, "DXCLOCK1 ", 9);
-  const char *tag = wasi ? "DXWASI1 " : clock ? "DXCLOCK1 " : "DXBUILD1 ";
+  static const struct { const char *tag; enum reply runner; } commands[] = {
+    {"DXWASI1 ", DONE}, {"DXCLOCK1 ", NEEDS_CLOCK},
+    {"DXPROC1 ", NEEDS_PROCESS}, {"DXCPROC1 ", NEEDS_BOTH}
+  };
+  const char *tag = "DXBUILD1 ";
+  enum reply runner = NEEDS_HOST;
+  for (size_t i = 0; once && i < sizeof commands / sizeof *commands; i++) {
+    if (!strncmp(header, commands[i].tag, strlen(commands[i].tag))) {
+      tag = commands[i].tag;
+      runner = commands[i].runner;
+      break;
+    }
+  }
   size_t prefix = strlen(tag);
   if (strncmp(header, tag, prefix) ||
       sscanf(header + prefix, "%10zu %10zu%n", &length, &size, &end) != 2 ||
@@ -165,7 +175,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   for (size_t i = 0; i <= length; i += strlen(names + i) + 1)
     if (names[i] != '/') goto done;
   // Build-only frames can be published to a file but must never reach the plain runner.
-  if (operation == RUN_ONCE && !wasi && !clock) {
+  if (operation == RUN_ONCE && runner == NEEDS_HOST) {
     result = NEEDS_HOST;
     goto done;
   }
@@ -197,7 +207,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     result = INVALID_PATH;
     goto done;
   } else invalid_output(args[OUTPUT]);
-  result = operation == RUN_ONCE && clock ? NEEDS_CLOCK : DONE;
+  result = operation == RUN_ONCE ? runner : DONE;
   // Only the launcher can rename a complete private record into the cache.
   if (proof && *args[SCRIPT] && length + size <= 16777216) {
     FILE *file = fopen(args[SCRIPT], "wx");
@@ -520,6 +530,8 @@ int main(int argc, char **argv) {
     if (reply == INVALID_PATH) return 3;
     if (reply == NEEDS_HOST) return 4;
     if (reply == NEEDS_CLOCK) return 5;
+    if (reply == NEEDS_PROCESS) return 6;
+    if (reply == NEEDS_BOTH) return 7;
     return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
   }
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],

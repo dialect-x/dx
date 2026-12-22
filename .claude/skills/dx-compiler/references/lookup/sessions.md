@@ -26,8 +26,9 @@ On a hit, `test-record.wasm --load-build` checks the digest and every input befo
 Replay accepts a publication frame only and cannot request compile-time execution.
 For single-invocation commands the compiler inspects the final Wasm imports and uses `DXWASI1` when the plain runner can provide all of them.
 The digest covers this tag along with the source paths and module.
-The publisher accepts `DXBUILD1`, `DXWASI1` and `DXCLOCK1` for a build.
-A run returns status 5 after staging a verified `DXCLOCK1` command so the launcher checks the current clock grant on both paths.
+Single-invocation builds accept `DXBUILD1` and all runnable tags.
+When staging a command for execution, the publisher returns status 5 for `DXCLOCK1`, 6 for `DXPROC1` and 7 for `DXCPROC1`.
+The launcher checks the clock grant for statuses 5 and 7 and supplies the current executable list for statuses 6 and 7.
 For `--run-once` and `--run-replay` it returns status 4 for a build-only frame so the launcher can select the general runner without starting the guest.
 Exercise cold, warm and damaged records with the [installed project](../../../../../tests/release-loop.sh).
 
