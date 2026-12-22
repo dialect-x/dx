@@ -2,6 +2,28 @@
 
 [Specification](../../spec.md) · [Direction and open work](index.md#direction-and-open-work) · [Glossary](../glossary.md)
 
+## v0.4.0 release milestone
+
+The everyday dX development loop runs without Node on Linux amd64.
+Use dX for the portable command logic and keep the engine integration small.
+
+- Install and upgrade the packaged toolchain without Node on the command path.
+- Use the installed toolchain for scripts, checks, core Wasm builds, test discovery and execution, formatting, help, search and structural edits.
+  Exercise both standalone invocations and the resident check, build and test sessions.
+- Bootstrap the command and the in-memory compiler from the pinned release in a clean checkout.
+  Compare both with their own rebuilds.
+- Preserve diagnostics, compile-time evaluation, Wasm validation, host grants and atomic publication in the workflows we migrate.
+  Test those workflows with an external project on Linux amd64.
+- Reduce the median first reply for representative resident builds by at least 20% on linux.local.
+  Keep warm edit and test latency within baseline variation on paired runs that compare results and emitted bytes.
+
+Verify Apple Silicon coverage separately on a native macOS host.
+
+Start with the [resident build path](index.md#iteration-and-execution), where the first reply spends most of its time loading the host and starting the compiler.
+Use the [benchmark guide](../../bench/README.md) to record the host, toolchain and cache state.
+
+## Feature milestones
+
 Each row has an observable exit condition.
 Implement one feature family at a time and test its supported behavior, diagnostics and runtime results.
 

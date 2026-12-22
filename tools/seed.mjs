@@ -4,8 +4,8 @@ import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const releases = 'https://github.com/dialect-x/dx/releases'
-const version = 'v0.2.0'
-const sha256 = 'ed0bb5c0ed0cbcf094b281f031dbc9cfb450182c8f725888e3aab5ff7663d55a'
+const version = 'v0.3.0'
+const sha256 = '76b9154b1dc74653f563d6c84f2ca56a1c5fc2a9db159a26ee1110a869644877'
 
 async function download(request, url, signal) {
   const response = await request(url, {signal})

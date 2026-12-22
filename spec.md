@@ -22,11 +22,12 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.mjs) is [dX v0.2.0](https://github.com/dialect-x/dx/releases/tag/v0.2.0).
-The public compiler rebuilds itself byte for byte at `709e789b`.
-The [release run](https://github.com/dialect-x/dx/actions/runs/50065282510) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
+The [pinned seed](tools/seed.mjs) is [dX v0.3.0](https://github.com/dialect-x/dx/releases/tag/v0.3.0).
+The public compiler rebuilds itself byte for byte at `01680b53`.
+The [release run](https://github.com/dialect-x/dx/actions/runs/51013348536) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
+The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers the everyday dX development loop without Node.
 
 ## Next small milestone
 
