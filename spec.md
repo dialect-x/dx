@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run tests from multiple Markdown fences on Linux amd64 without starting Node.
-Keep block namespaces independent and report failures at the original source positions in fence order.
-Compare output and status with the general runner for filters, repeated names, compile-time expressions and mixed failures.
+Reduce native test startup for Markdown pages with many independent fences.
+Measure unchanged runs and single-fence edits against the general runner on Linux amd64.
+Share work across cache hits while preserving per-fence invalidation, diagnostics and fallback before execution.
 
 ## Bootstrap details
 
@@ -132,8 +132,9 @@ Heap layout also retains completed counts across lookups while type arguments st
 The [v0.4.0 release notes](releases/v0.4.0.md) cover the Linux amd64 development loop and upgrade path.
 The installed Linux amd64 hosts list and filter tests across Markdown fences with one compiler instance.
 Each block has a separate namespace and keeps its original positions.
-Single-block execution reuses compiled Wasm after verifying the padded source, compiler, filter, imports and module bytes.
-The runner always executes the selected tests with the current seed and case count.
+Execution reuses compiled Wasm per fence after verifying its padded source, compiler, filter, imports and module bytes.
+Tests run with the current seed and case count.
+The native host checks every module before execution and the reporter emits results in fence order.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

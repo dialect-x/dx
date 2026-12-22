@@ -417,9 +417,11 @@ try {
   assert.ok(WebAssembly.validate(imported))
   writeFileSync(join(stages[0], 'suite.wasm'), readFileSync(full), {flag: 'wx'})
   writeFileSync(join(stages[1], 'suite.wasm'), imported, {flag: 'wx'})
-  const batch = spawnSync(join(cwd, 'lib/test-host'), ['--batch', '0', '1', '2', ...stages], {env: blocked})
-  assert.equal(batch.status, 2)
-  for (const stage of stages) assert.ok(!existsSync(join(stage, 'results')))
+  for (const mode of ['--batch', '--page']) {
+    const batch = spawnSync(join(cwd, 'lib/test-host'), [mode, '0', '1', '2', ...stages], {env: blocked})
+    assert.equal(batch.status, 2)
+    for (const stage of stages) assert.ok(!existsSync(join(stage, 'results')))
+  }
   // Cross a suite boundary with properties, seed wraparound, traps and a mix of module sizes.
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
   const expected = rows(full)

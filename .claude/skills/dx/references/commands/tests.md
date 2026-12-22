@@ -243,7 +243,9 @@ For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.m
 Directory discovery continues to look only for `*.test.dx` files.
 On Linux amd64 the installed native hosts list tests across all fences in a loose Markdown page with `dx test --list guide.md`.
 Use `--filter` to match names across fences.
-Execution currently uses the general runner when several `dx` fences contain `test`.
+Run them with `dx test guide.md` and use `--jobs N` to limit parallel work.
+Each fence has its own namespace and cache entry.
+Reports follow fence order and count a page with several compilation errors as one file error.
 
 Use a closed code fence of at least three backticks or tildes with `dx` as its first info word.
 The opening and closing lines can have up to three leading spaces.

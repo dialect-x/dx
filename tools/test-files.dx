@@ -8,6 +8,7 @@
 (import std/markdown)
 (import std/path)
 (import std/text)
+(import std/utf8)
 (import std/vector)
 
 (struct/private Files [(cwd text/T) (order (vector/T text/T)) (labels (map/T text/T text/T))])
@@ -42,6 +43,17 @@
   (text/format (ref/cast text/T (u16-array/repeat 10 (get block line)))
     (text/slice-code-units source (get block start) (get block end))))
 
+; Write each padded source once in the launcher's private directory.
+(fn/private extract [(source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
+  (if (= i (array/length blocks)) (cli/println i)
+    (let/* [
+      (name (if (= (array/length blocks) 1) "input" (text/format i ".block")))
+      (body (padded source (array/get blocks i)))
+      (data (match (utf8/encode body) ((Ok bytes) bytes) (_ (return (cli/exit 2)))))]
+      (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
+        ((Ok _) (extract source blocks (+ i 1)))
+        (_ (cli/exit 2))))))
+
 (fn/private example [(source text/T) (listing bool/T)] unit/T
   (let blocks ((vector/create markdown/CodeBlock))
     (do
@@ -49,9 +61,7 @@
       (if listing
         (cli/print (text/format "[" (text/join (array/map (array/of-vector blocks)
           (lambda [block] (json/quote (padded source block)))) ",") "]"))
-        (match (array/of-vector blocks)
-          ((:array block) (cli/print (padded source block)))
-          (_ (cli/exit 2)))))))
+        (extract source (array/of-vector blocks) 0)))))
 
 ; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
 (fn/private paths [(args (array/T text/T))] unit/T
@@ -70,7 +80,7 @@
 (fn main [] unit/T
   (let args (cli/args)
     (match args
-      ((:array mode) :when (or (text/= mode "--example") (text/= mode "--examples"))
+      ((:array mode) :when (or (text/= mode "--extract") (text/= mode "--examples"))
         (match (cli/read-stdin-text)
           ((Ok source) (example source (text/= mode "--examples")))
           (_ (cli/exit 2))))

@@ -159,7 +159,23 @@
             (_ (trap))))]
           (batch fields (+ i 1) seed cases next))))))
 
-; Reports one compiled suite or a discovery plan with a combined summary.
+; Emit diagnostics in fence order and count the page once if several blocks failed.
+(fn/private page [(file text/T) (seed i32/T) (cases i32/T) (size i32/T) (i i32/T) (counts Counts)] Counts
+  (if (>= i size) counts
+    (let/* [
+      (prefix (text/format i "/"))
+      (next (match (cli/read-file-text (text/format prefix "error"))
+        ((Ok message) (do (cli/eprint message) (with counts {errors 1})))
+        (_ (saved prefix file seed cases counts))))]
+      (page file seed cases size (+ i 1) next))))
+
+(fn/private selection [(result Counts) (filter text/T)] Counts
+  (do
+    (if (and (= (get result selected) 0) (= (get result errors) 0))
+      (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter)))) ())
+    result))
+
+; Reports one compiled suite, a Markdown page or a discovery plan with a combined summary.
 (fn main [] unit/T
   (let/* [
     (empty (new Counts 0 0 0))
@@ -167,11 +183,9 @@
       ((:array "--batch" seed cases)
         (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
           (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (integer seed) (integer cases) empty)))
+      ((:array "--page" file filter seed cases size)
+        (selection (page file (integer seed) (integer cases) (integer size) 0 empty) filter))
       ((:array file filter seed cases)
-        (let result (saved "" file (integer seed) (integer cases) empty)
-          (do
-            (if (= (get result selected) 0)
-              (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter)))) ())
-            result)))
+        (selection (saved "" file (integer seed) (integer cases) empty) filter))
       (_ (do (cli/exit 2) empty))))]
     (if (or (= (get counts selected) 0) (!= (summary cli/println counts) 0)) (cli/exit 1) ())))

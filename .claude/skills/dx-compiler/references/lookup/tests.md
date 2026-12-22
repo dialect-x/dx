@@ -73,6 +73,12 @@ The compiler shares parsed imports across fences and prints matching names with 
 It reports errors on stderr and still lists later blocks.
 Exit 3 signals a file error or an empty selection after processing the page.
 
+For execution, the installed launcher stages padded blocks with `test-files --extract` and prepares them in parallel against one compiler snapshot.
+Keep the cache keys distinct by fence position and verify each padded source independently.
+The native test host checks the entire page for unsupported imports before executing any cases.
+A filtered block with no test table contributes zero results.
+The dX reporter merges tests and compiler diagnostics in source order and counts each broken page once.
+
 For a tool that chooses its next module from the previous result, use `--entry first.dx module-inputs -- --stream`.
 Send one `entry FILE` per line, including the first module.
 Each requested path must be a valid relative `.dx` file in the same directory as the initial entry.

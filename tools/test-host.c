@@ -521,7 +521,7 @@ static FILE *staged(const char *dir, const char *file, const char *mode) {
 }
 
 // Hold the checked modules until every suite can run without fallback.
-static int run_batch(struct session *s, int limit, int count, char **dirs) {
+static int run_batch(struct session *s, int limit, int count, char **dirs, bool page) {
   if (limit < 1) return 2;
   if (!count) return 0;
   struct batch *suites = calloc(count, sizeof *suites);
@@ -545,7 +545,9 @@ static int run_batch(struct session *s, int limit, int count, char **dirs) {
     suites[i].seed = s->seed;
     suites[i].cases = s->cases;
     atomic_init(&suites[i].next, 0);
-    if (error || !import_free(suites[i].module) || !(suites[i].count = slots(suites[i].module))) {
+    // A name filter can leave some Markdown blocks with no test table.
+    if (!error) suites[i].count = slots(suites[i].module);
+    if (error || !import_free(suites[i].module) || (!page && !suites[i].count)) {
       if (error) wasmtime_error_delete(error);
       status = 2;
       goto done;
@@ -556,7 +558,7 @@ static int run_batch(struct session *s, int limit, int count, char **dirs) {
   for (int i = 0; i < count; i++) {
     FILE *out = staged(dirs[i], "results", "wx");
     if (!out) goto done;
-    bool ok = report(out, &suites[i]);
+    bool ok = suites[i].count ? report(out, &suites[i]) : fputs("[]\n", out) >= 0;
     if (fclose(out) || !ok) goto done;
   }
   status = 0;
@@ -582,7 +584,8 @@ int main(int argc, char **argv) {
   if (!s.engine) return 1;
   int status = 2;
   if (!strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
-  else if (argc >= 5 && !strcmp(argv[1], "--batch")) status = run_batch(&s, atoi(argv[4]), argc - 5, argv + 5);
+  else if (argc >= 5 && (!strcmp(argv[1], "--batch") || !strcmp(argv[1], "--page")))
+    status = run_batch(&s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"));
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }

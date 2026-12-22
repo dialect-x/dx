@@ -131,7 +131,7 @@ MD
 ~~~dx
 (import answer)
 (fn/private n [] i32/T (answer/value))
-(test "猫" (= (n) 42))
+(test "猫" (= (compile (n)) 42))
 ~~~
 ~~~dx
 (import answer)
@@ -148,6 +148,33 @@ MD
   [[ $(<mixed.out) == $'mixed.md:13:11 猫\nmixed.md:18:11 猫\nmixed.md:19:15 extra' ]]
   if dx test --list --filter absent examples.md > empty.out 2> empty.err; then exit 1; fi
   [[ ! -s empty.out && $(<empty.err) == 'No tests match "absent"' ]]
+  local matches=$'ok examples.md · 猫\nok examples.md · 猫\n2 passed, 0 failed, 0 file errors'
+  (
+    export DX_CACHE_DIR="$work/fence-cache"
+    expect "$matches" dx test --jobs 2 --filter 猫 examples.md
+    local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
+    [[ ${#modules[@]} == 2 ]]
+    ln "${modules[0]}" first
+    ln "${modules[1]}" second
+    sed 's/(n) 2)/(n) 3)/' examples.md > changed
+    mv changed examples.md
+    if dx test --jobs 1 --filter 猫 examples.md > changed.out 2> changed.err; then exit 1; fi
+    grep -Fq 'examples.md:9:11: FAIL 猫' changed.err
+    [[ $(<changed.out) == $'ok examples.md · 猫\n1 passed, 1 failed, 0 file errors' ]]
+    if [[ first -ef ${modules[0]} ]]; then [[ ! second -ef ${modules[1]} ]]
+    else [[ second -ef ${modules[1]} ]]
+    fi
+    sed 's/(n) 3)/(n) 2)/' examples.md > restored
+    mv restored examples.md
+  )
+  expect $'ok examples.md · extra\n1 passed, 0 failed, 0 file errors' dx test --jobs 1 --filter extra examples.md
+  DX_CACHE_DIR="$PWD/examples.md" expect "$matches" dx test --filter 猫 examples.md
+  if dx test --filter absent examples.md > absent.out 2> absent.err; then exit 1; fi
+  [[ ! -s absent.out && $(<absent.err) == 'No tests match "absent"' ]]
+  cat mixed.md guide.MD > errors.md
+  if dx test errors.md > errors.out 2> errors.err; then exit 1; fi
+  [[ $(<errors.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\n3 passed, 0 failed, 1 file error' ]]
+  [[ $(<errors.err) == $'errors.md:8:15: unbound name \'missing\'\nerrors.md:28:15: unbound name \'missing\'' ]]
   expect 'two words' ./greet 'two words'
   check_pipeline native
   mkdir "$work/native/target"

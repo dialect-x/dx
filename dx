@@ -131,12 +131,6 @@ fi
 if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
-# Only installed native hosts can extract a Markdown block without rebuilding tools.
-test_page() {
-  [[ $compiler_choice == default && -z $local_seed && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-     $1 == *.[mM][dD] && $1 != -* && -f $1 && ! -L $1 &&
-     -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]]
-}
 # Keep probable saved hits on the runner's verified cache path.
 # A newer timestamp can justify checking for an edit, never accepting a cache hit.
 test_listing() {
@@ -151,7 +145,6 @@ test_listing() {
   fi
   if [[ $# == 2 && $1 == --stdin-file && $2 == *.dx ]]; then listing=block; label=$2
   elif [[ $# == 1 && $1 == - ]]; then listing=stdin
-  elif [[ $# == 1 && -z $workspace ]] && test_page "$1"; then listing=page; label=$1
   elif [[ $# == 1 && -z $workspace && $1 == *.dx && $1 != -* && ! -f $repo/lib/test-files.wasm &&
           $1 -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then listing=saved; label=$1
   else return 1
@@ -192,6 +185,13 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
+  if [[ $compiler_choice == default && -z $local_seed && ${#test_roots[@]} == 1 &&
+        ${test_roots[0]} == *.[mM][dD] && ${test_roots[0]} != -* &&
+        -f ${test_roots[0]} && ! -L ${test_roots[0]} ]]; then
+    label=${test_roots[0]} unsaved=page test_workspace=
+    if (( list )); then listing=page; fi
+    return 0
+  fi
   (( ${#test_roots[@]} )) || test_roots=(.)
   for path in "${!test_roots[@]}"; do
     if [[ -d ${test_roots[path]} && ${test_roots[path]} != *::* ]]; then
@@ -203,7 +203,7 @@ test_discovery() {
   done
   discover=1 label=.
 }
-# Leave documentation requests to the general runner.
+# Handle single dX sources and unsaved input before parsing discovery options.
 focused_test() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/test-host &&
      -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-host && ! -L $repo/lib/test-output.wasm ]] || return 1
@@ -228,7 +228,6 @@ focused_test() {
         shift ;;
       -*) return 1 ;;
       *.dx) [[ -z $label ]] || return 1; label=$1 ;;
-      *.[mM][dD]) [[ -z $label && -z $test_workspace ]] && test_page "$1" || return 1; label=$1; unsaved=page ;;
       *) return 1 ;;
     esac
     shift
@@ -240,11 +239,10 @@ focused_test() {
   [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo"
 }
 if [[ $mode == test ]] && ! test_listing "$@"; then
-  discover=0
+  discover=0 listing=run
   if ! focused_test "$@" && ! test_discovery "$@"; then exec node "$repo/tools/test.mjs" "$@"; fi
-  listing=run
   test_args=("$@")
-  set -- "$label"
+  if [[ $listing == run ]]; then set -- "$label"; fi
 fi
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
@@ -264,7 +262,11 @@ verify_inputs() {
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
-      sha256sum - "$1" || exit 1
+      if [[ -n $page_snapshot ]]; then
+        sha256sum - || exit 1
+        printf '%s\n' "$page_snapshot"
+      else sha256sum - "$1" || exit 1
+      fi
       printf '%s  %s\n' "$page_digest" "$2"
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
     else sha256sum - "$@"
@@ -1150,7 +1152,11 @@ page_test() (
     cat "$work/list" || exit 1
     if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
   else
-    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --example <"$label" >"$work/input" 2>/dev/null || exit 2
+    local count
+    [[ $work == /* && $work != *::* ]] || exit 2
+    count=$("${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || exit 2
+    [[ $count =~ ^[0-9]{1,10}$ ]] || exit 2
+    if (( count != 1 )); then run_page "$count"; exit $?; fi
     if run_focused_test "" "$work/input"; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
@@ -1630,34 +1636,50 @@ run_input_test() (
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
-  local standalone=$test_compiler run_module status=0 record target=${1-} page_block=${2-} page_digest=
+  local standalone=$test_compiler run_module status=0 record target=${1-} page_block=${2-} page_snapshot=${3-} page_digest=
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
-    inspection_file "" --saved-test && [[ ${#source[@]} == 2 || -n $target ]] &&
+    inspection_file "" --saved-test && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
-  # Retain one full suite and the most recent filtered selection per entry.
-  key=$(printf '%s\0%s' "$entry" "${filter:+selected}" | sha256sum) || exit 2
+  # Retain one full suite and the most recent filtered selection per entry or fence.
+  local selection=${filter:+selected}
+  if [[ -n $page_block ]]; then
+    sum=$(sha256sum <"$page_block") || exit 2
+    page_digest=${sum%% *}
+    if [[ -n $target ]]; then selection+=.${target##*/}; fi
+  fi
+  key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
   key=${key%% *}
   base=$cache/$key
   if [[ -n $local_seed ]]; then base+=.local; fi
   umask 077
+  # A page worker already owns a private directory for the verified copy.
+  if [[ -n $page_snapshot ]]; then
+    run_module=$target/suite.wasm
+    if cached_inputs --key "$key" 2>/dev/null; then
+      mv -- "$page_block" "$target/source" || exit 2
+      exit 0
+    fi
+  fi
   mkdir -p -- "$cache" 2>/dev/null && stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
-  if [[ -n $target ]]; then
-    mkdir -- "$target" || exit 2
-  elif [[ -n $page_block ]]; then
-    sum=$(sha256sum <"$work/source") || exit 2
-    page_digest=${sum%% *}
-  else file_excludes '@example' "$work/source" || exit 2
+  if [[ -z $page_block ]]; then
+    if [[ -n $target ]]; then mkdir -- "$target" || exit 2
+    else file_excludes '@example' "$work/source" || exit 2
+    fi
   fi
   if (( ${#source[@]} != 2 )); then
     # Library manifests and absent lockfiles need their own input report.
     "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
       "$session_image" --std-preopen "${source[@]}" --test-block tests -- --table --filter "$filter" \
       <"$work/source" >"$run_module" || exit 2
-  elif ! cached_inputs --key "$key" 2>/dev/null; then
-    if [[ -n $local_seed ]]; then
+  elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
+    local image=$work/dx.wasm
+    if [[ -n $page_snapshot ]]; then
+      image=$session_image
+      snapshot=$page_snapshot
+    elif [[ -n $local_seed ]]; then
       prepare_checkout "$work/dx.wasm" --capture || exit $?
       snapshot=${snapshot#*$'\n'}
       (( ${#snapshot} <= 65536 )) || exit 2
@@ -1679,9 +1701,9 @@ run_focused_test() (
     if [[ -n $page_block || $status == 4 ]]; then
       "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
         --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} \
-        "$work/dx.wasm" --std-preopen "${source[@]}" tests -- --table \
+        "$image" --std-preopen "${source[@]}" tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || {
-          [[ $? == 1 && -z $target && -s $work/log ]] || exit 2
+          [[ $? == 1 && ( -z $target || -n $page_block ) && -s $work/log ]] || exit 2
           print_diagnostic <"$work/log" >&2
           exit 1
         }
@@ -1802,6 +1824,53 @@ cached_listings() {
   done
   files=("${result[@]}")
 }
+# Bound concurrent compilers by the CPU and memory available to this process.
+test_limit() {
+  local value
+  limit=$(nproc 2>/dev/null) || limit=1
+  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
+  if (( ! test_jobs )); then
+    (( limit > 12 )) && limit=12
+    if available_memory 2>/dev/null; then
+      (( limit > value / 1048576 )) && limit=$((value / 1048576))
+    else limit=1
+    fi
+  fi
+  return 0
+}
+# Prepare every block before execution so a host fallback cannot replay earlier tests.
+run_page() {
+  local count=$1 stage=$work session_image=$work/dx.wasm k retry=0 failed=0 limit status=0 snapshot
+  local -a suites=() pids=()
+  test_limit
+  local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
+  if [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
+    DX_CACHE_DIR=$stage/cache
+  fi
+  cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
+  snapshot="${snapshot%% *}  $test_compiler"
+  for (( k=0; k<count; k++ )); do
+    (
+      mkdir "$stage/$k" && mv -- "$stage/$k.block" "$stage/$k/input" || exit 2
+      if run_focused_test "$stage/$k" "$stage/$k/input" "$snapshot" 2>"$stage/$k.log"; then exit 0
+      elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
+      else exit 2
+      fi
+    ) &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+  done
+  collect_listings || return 2
+  cmp -s -- "$test_compiler" "$session_image" || return 2
+  for (( k=0; k<count; k++ )); do
+    if [[ ! -f $stage/$k/error ]]; then suites+=("$stage/$k"); fi
+  done
+  "$repo/lib/test-host" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"} || status=$?
+  if [[ $status == 2 ]]; then return 2; fi
+  [[ $status == 0 ]] || return 1
+  "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" --page "$label" "$filter" \
+    "$first_seed" "$cases" "$count" </dev/null || return 1
+}
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
   local stage=$work item k status=0
@@ -1852,15 +1921,7 @@ list_discovered() (
     "${test_roots[@]}" >"$work/files" </dev/null 2>/dev/null || exit 2
   mapfile -d '' -t files <"$work/files" || exit 2
   (( ${#files[@]} )) || exit 2
-  limit=$(nproc 2>/dev/null) || limit=1
-  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
-  if (( ! test_jobs )); then
-    (( limit > 12 )) && limit=12
-    if available_memory 2>/dev/null; then
-      (( limit > value / 1048576 )) && limit=$((value / 1048576))
-    else limit=1
-    fi
-  fi
+  test_limit
   cached_listings 2>/dev/null || :
   # Start the common heap once without grants before many workers compete for a cold engine cache.
   local misses=0 index
