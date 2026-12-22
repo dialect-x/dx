@@ -7,6 +7,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
+#include <time.h>
 
 static void require(bool valid) {
   if (!valid) {
@@ -278,11 +279,17 @@ static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
   return ok;
 }
 
-struct session {
+struct compiled {
   wasm_engine_t *engine;
   wasmtime_module_t *module;
   uint8_t *bytes;
   size_t size;
+};
+
+struct session {
+  wasm_engine_t *engine, *edits;
+  struct compiled active, previous;
+  bool focused, quick;
   int32_t seed, cases;
   const char *tools, *compiler;
   char *path, identity[65];
@@ -300,12 +307,15 @@ static bool current(struct session *s) {
   return unchanged(s->dirs, &s->grants);
 }
 
+static void release_module(struct compiled *m) {
+  if (m->module) wasmtime_module_delete(m->module);
+  free(m->bytes);
+  *m = (struct compiled){0};
+}
+
 static void clear(struct session *s) {
-  if (s->module) wasmtime_module_delete(s->module);
-  s->module = NULL;
-  free(s->bytes);
-  s->bytes = NULL;
-  s->size = 0;
+  release_module(&s->active);
+  release_module(&s->previous);
 }
 
 // Hash stdin and optionally a compiler image with the launcher's existing checksum tool.
@@ -342,20 +352,20 @@ static bool proof(struct session *s, const char *record, char sum[64]) {
   char *args[] = {"sha256sum", "-z", NULL};
   struct worker hash = start(args, true);
   bool ok = fprintf(hash.send, "%s%s\n%s", s->identity, s->path, record) > 0 &&
-            fwrite(s->bytes, 1, s->size, hash.send) == s->size;
+            fwrite(s->active.bytes, 1, s->active.size, hash.send) == s->active.size;
   return digest(hash, ok, sum, NULL) && current(s);
 }
 
 static void save(struct session *s, const char *record) {
   char sum[64], *stage;
-  if (s->size + strlen(record) + sizeof sum > 64 * 1024 * 1024 ||
+  if (s->active.size + strlen(record) + sizeof sum > 64 * 1024 * 1024 ||
       !proof(s, record, sum) || asprintf(&stage, "%s.XXXXXX", s->path) < 0) return;
   int fd = mkstemp(stage);
   if (fd >= 0) {
     FILE *out = fdopen(fd, "wb");
     if (out) {
       bool ok = fwrite(sum, 1, sizeof sum, out) == sizeof sum && fputs(record, out) >= 0 &&
-                fwrite(s->bytes, 1, s->size, out) == s->size;
+                fwrite(s->active.bytes, 1, s->active.size, out) == s->active.size;
       if (!fclose(out) && ok) rename(stage, s->path);
     } else close(fd);
     unlink(stage);
@@ -375,9 +385,9 @@ static char *restore(struct session *s) {
       fread(stored, 1, sizeof stored, in) == sizeof stored) {
     ssize_t n = getline(&record, &cap, in);
     if (n > 0 && record[n-1] == '\n' && strlen(record) == (size_t)n && st.st_size > 64 + n) {
-      s->size = st.st_size - 64 - n;
-      s->bytes = malloc(s->size);
-      if (s->bytes && fread(s->bytes, 1, s->size, in) == s->size &&
+      s->active.size = st.st_size - 64 - n;
+      s->active.bytes = malloc(s->active.size);
+      if (s->active.bytes && fread(s->active.bytes, 1, s->active.size, in) == s->active.size &&
           proof(s, record, sum) && !memcmp(sum, stored, sizeof sum)) {
         fclose(in);
         return record;
@@ -390,37 +400,73 @@ static char *restore(struct session *s) {
   return NULL;
 }
 
+static wasm_engine_t *test_engine(bool transient) {
+  wasm_config_t *config = command_config(!transient);
+  wasmtime_config_wasm_exceptions_set(config, true);
+  if (transient) {
+    wasmtime_config_cranelift_opt_level_set(config, WASMTIME_OPT_LEVEL_NONE);
+    wasmtime_config_cranelift_regalloc_algorithm_set(config, WASMTIME_REGALLOC_SINGLE_PASS);
+  }
+  return wasm_engine_new_with_config(config);
+}
+
+// Bound the extra module kept for undo in both directions.
+static bool edit_size(size_t size) {
+  return size > 256 * 1024 && size <= 2 * 1024 * 1024;
+}
+
+static bool matches_module(struct compiled *m, const uint8_t *bytes, size_t size) {
+  return m->module && size == m->size && !memcmp(bytes, m->bytes, size);
+}
+
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
   if (!frame_size("DXTEST1 ", header, length, &size)) return false;
   // A zero frame confirms the worker checked every input of the retained suite.
   uint8_t *bytes;
   if (!size) {
-    if (s->module || !s->bytes) return s->module != NULL;
-    bytes = s->bytes;
-    size = s->size;
-    s->bytes = NULL;
+    if (s->active.module || !s->active.bytes) return s->active.module != NULL;
+    bytes = s->active.bytes;
+    size = s->active.size;
+    s->active.bytes = NULL;
   } else {
     bytes = malloc(size);
     if (!bytes || fread(bytes, 1, size, input) != size) {
       free(bytes);
       return false;
     }
-    if (s->module && size == s->size && !memcmp(bytes, s->bytes, size)) {
+    if (matches_module(&s->active, bytes, size)) {
       free(bytes);
       return true;
     }
+    if (matches_module(&s->previous, bytes, size)) {
+      free(bytes);
+      struct compiled previous = s->previous;
+      s->previous = s->active;
+      s->active = previous;
+      return true;
+    }
   }
-  clear(s);
-  wasmtime_error_t *error = wasmtime_module_new(s->engine, bytes, size, &s->module);
+  // A short filtered test can spend almost all its time compiling an edit.
+  // Keep one undo step because transient modules bypass the persistent engine cache.
+  release_module(&s->previous);
+  wasm_engine_t *engine = s->engine;
+  if (s->quick && edit_size(size)) {
+    if (!s->edits) s->edits = test_engine(true);
+    if (s->edits) engine = s->edits;
+  }
+  if (s->edits && edit_size(size) && edit_size(s->active.size) &&
+      (engine == s->edits || s->active.engine == s->edits))
+    s->previous = s->active;
+  else
+    release_module(&s->active);
+  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size};
+  wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &s->active.module);
   if (error) {
     wasmtime_error_delete(error);
-    free(bytes);
     return false;
   }
-  s->bytes = bytes;
-  s->size = size;
-  return import_free(s->module);
+  return import_free(s->active.module);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -451,7 +497,11 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     }
     // A missing response after execution must never replay the test.
     result = FAILED;
-    if (!execute(w.send, s->engine, s->module, s->seed, s->cases, s->size)) goto done;
+    struct timespec start, end;
+    bool timed = s->focused && edit_size(s->active.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
+    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->active.size)) goto done;
+    s->quick = timed && !clock_gettime(CLOCK_MONOTONIC, &end) &&
+        (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec < 10000000L;
     free(line);
     line = NULL;
     n = response(w, s->tools, &line);
@@ -506,6 +556,7 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
     // Only a redirect before execution permits another runner to try this suite.
     return result == DONE ? 0 : result == REDIRECT ? 2 : 1;
   }
+  s->focused = *argv[argc - 3] != '\0';
   struct worker w = start(redirected ? helper : runner, !redirected);
   if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   char line[5];
@@ -676,9 +727,7 @@ int main(int argc, char **argv) {
   struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
                       .cases = (int32_t)strtol(argv[3], NULL, 10)};
   if (s.cases <= 0) return 2;
-  wasm_config_t *config = command_config(true);
-  wasmtime_config_wasm_exceptions_set(config, true);
-  s.engine = wasm_engine_new_with_config(config);
+  s.engine = test_engine(false);
   if (!s.engine) return 1;
   int status = 2;
   if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv, out, false);
@@ -690,8 +739,8 @@ int main(int argc, char **argv) {
     if (!input) { perror(argv[1]); return 1; }
     struct stat info;
     size_t bytes = !fstat(fileno(input), &info) ? info.st_size : 0;
-    s.module = read_command(s.engine, input);
-    if (import_free(s.module)) status = execute(out, s.engine, s.module, s.seed, s.cases, bytes) ? 0 : 1;
+    s.active.module = read_command(s.engine, input);
+    if (import_free(s.active.module)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes) ? 0 : 1;
   }
   clear(&s);
   if (reporter) {
@@ -699,6 +748,7 @@ int main(int argc, char **argv) {
     if (!status) output(s.engine, stage, length, reporter, data, size);
     else free(data);
   }
+  if (s.edits) wasm_engine_delete(s.edits);
   wasm_engine_delete(s.engine);
   return status;
 }

@@ -110,7 +110,7 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 
 ## Resident test execution
 
-On Linux amd64, the native test host can retain one compiled suite for `dx test --stdio FILE.dx`.
+On Linux amd64, the native test host retains the active module for `dx test --stdio FILE.dx`.
 With `--workspace DIR`, the native host grants the workspace to libraries and the entry directory to loose files.
 The host checks the manifest beside the entry and forwards the original workspace to the general runner if the layout changes.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
@@ -125,6 +125,10 @@ The host checks the compiler and module by content and the worker compares the o
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 After an edit, identical Wasm can still reuse the compiled module with new source ranges.
+For a filtered session where the last execution took under 10 ms and each module exceeds 256 KiB and fits in 2 MiB, the host compiles changed Wasm with single-pass register allocation and no optimization.
+This mode skips the Wasmtime disk cache and can cost more execution time if an edit makes a test expensive.
+The host keeps the preceding module for undo when both versions fall within this size range and either used this mode.
+The host compares every byte before restoring that module.
 The host creates fresh instances and the compiler formats each new outcome.
 Listings check the complete file without requesting execution.
 

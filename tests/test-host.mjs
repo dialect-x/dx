@@ -1201,6 +1201,32 @@ async function sessions() {
     change(entry, code)
     await check(0)
   })
+  // Switch between large modules with the same length and restore each one under new source positions.
+  const large = n => `(import std/text)
+(fn size [(x text/T)] i32/T (text/code-unit-length x))
+(global (mut count) i32/T 0)
+(test "focus edit" (do (global/set count (+ (global/get count) 1))
+  (and (= (global/get count) 1) (= (size "${'a'.repeat(270000)}") ${n}))))
+(test "ignore" false)`
+  const pass = large(270000)
+  const fail = large(270001)
+  change(entry, pass)
+  await resident(selection, blocked, async check => {
+    await check(0)
+    change(entry, fail)
+    await check(1)
+    await check(1)
+    change(entry, '\n' + pass)
+    await check(0)
+    change(entry, '\n' + fail)
+    await check(1)
+    change(entry, fail.replace('global/get count', 'global/get missing'))
+    await check(1)
+    change(entry, pass)
+    await check(0)
+    change(entry, code)
+    await check(0)
+  })
   // An import added by an edit changes hosts before a test can consume protocol input.
   await resident([], env, async check => {
     await check(1)

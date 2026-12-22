@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure where a native focused test spends time after an edit to a large suite.
-Separate discovery, compilation and execution costs and compare a small suite on the same host.
-Reduce the largest repeatable cost while preserving diagnostics, test selection and recovery after a failing edit.
+Profile the dX compiler work behind resident filtered test edits on Linux amd64.
+Separate source checks, type checking, reachability and Wasm emission for a large suite.
+Reduce repeated work on unchanged dependencies while preserving diagnostics for unselected tests and byte-identical modules.
 
 ## Bootstrap details
 
@@ -250,6 +250,7 @@ The [layout resolver](docs/spec/specialization.md) reuses keys for nested built-
 The [line index](docs/spec/embedding.md) shares row lookup across coordinate systems and skips surrogate searches at line starts and in documents without pairs.
 [Resident sessions](docs/spec/sessions.md) reuse declaration lists across edits and compare unchanged files in chunks of up to 65,520 bytes.
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
+[Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables and scalar exports with self-contained signatures, including boolean and unit results.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
