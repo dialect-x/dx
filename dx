@@ -533,7 +533,7 @@ refresh_file() (
   local -a args=("${plain_compiler[@]}")
   local selected_proof=
   if [[ $compiler_choice == explicit && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
-        ( $mode == check || ( $mode == run && $name == *.dx && ( ${1-} == --execute || ${1-} == --publish ) ) ) ]]; then selected_proof=1; fi
+        ( $mode == check || ( $name == *.dx && ( ${1-} == --execute || ${1-} == --publish ) ) ) ]]; then selected_proof=1; fi
   case $name in
     *.dx|*.json|*.csv) ;;
     *.*) exit 2 ;;
@@ -555,7 +555,7 @@ refresh_file() (
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
-  # Loose checks and command builds can request a proof before starting the general runner.
+  # Loose checks and builds can request a proof before starting the general runner.
   if [[ ( $compiler_choice == default || -n $selected_proof ) && ! -e $base.inputs ]]; then
     # Keep the host lookup when a previous build may already have a record.
     # Commands use the entry key below, while checks and modules use a JSON key.

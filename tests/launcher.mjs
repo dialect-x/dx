@@ -1590,7 +1590,14 @@ function checkScriptEdits() {
       writeFileSync(previous, '(fn value [] i32/T 42)', {flag: 'wx'})
       const recorded = ['build', '--module', previous, '-o', output]
       const installed = join(checkout, 'lib/dx.wasm')
-      assert.equal(invoke([...recorded, '--format', 'wat'], {selected: installed}), '')
+      const checksum = join(bin, 'sha256sum')
+      const hidden = join(cache, 'hidden-checksum')
+      renameSync(checksum, hidden)
+      try {
+        assert.equal(invoke([...recorded, '--format', 'wat'], {selected: installed}), '')
+      } finally {
+        renameSync(hidden, checksum)
+      }
       // A default WAT request can verify an existing host build for later requests.
       const command = join(cache, 'command.dx')
       writeFileSync(command, '(fn main [] unit/T ())', {flag: 'wx'})
@@ -1601,7 +1608,7 @@ function checkScriptEdits() {
       blockNode()
       assert.equal(invoke(wat, {selected: ''}), expected)
       assert.equal(invoke(recorded, {selected: '', status: 91}), 'node fallback\n')
-      // An explicit compiler may predate the input reports needed for a direct first build.
+      // An extensionless script still requires the general runner with an explicit compiler.
       assert.equal(invoke(['build', '--module', library, '-o', output], {status: 91}), 'node fallback\n')
       assert.equal(execute(), '42\na b --help\n')
       assert.equal(moduleValue(), 42)
@@ -1667,10 +1674,12 @@ echo 'main.dx:1:2: printer failed' >&2
 exit 7
 `, {flag: 'wx', mode: 0o755})
     try {
-      const diagnostic = invoke([...command, '--format', 'wat'], {status: 1})
-      assert.equal(diagnostic, join(app, 'main.dx') + ':1:2: printer failed\n')
-      assert.equal(readFileSync(join(cache, 'attempts'), 'utf8'), 'print\n')
-      assert.deepEqual(readFileSync(output), library)
+      for (const args of [command, module]) {
+        const diagnostic = invoke([...args, '--format', 'wat'], {status: 1})
+        assert.equal(diagnostic, join(app, 'main.dx') + ':1:2: printer failed\n')
+        assert.deepEqual(readFileSync(output), library)
+      }
+      assert.equal(readFileSync(join(cache, 'attempts'), 'utf8'), 'print\nprint\n')
     } finally {
       rmSync(tool)
     }

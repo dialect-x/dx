@@ -65,6 +65,7 @@ The [standalone distribution](../../../../../docs/guide/installation.md) default
 A source checkout builds the current compiler from its own `lib/dx.wasm` when present.
 Explicit compiler paths bypass this rebuild.
 On Linux amd64, loose `.dx` runs and ordinary Wasm and WAT command builds can share a verified compilation with a current explicit compiler without Node.
+With `--module`, Wasm and WAT builds share a separate compilation that preserves module exports.
 The launcher checks the current clock and process grants at execution.
 The launcher checks the seed and imported sources before reusing a cached build.
 Restart resident sessions after compiler edits.

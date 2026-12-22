@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Build loose Wasm and WAT modules with an explicit current compiler on Linux amd64 without starting Node for the first build.
-Preserve the distinction between module exports and runnable commands.
-Check source changes, compiler replacement, printer failures and fallback for compilers without module input reports.
-Measure both first builds and reuse between output formats.
+Extend direct explicit compiler support on Linux amd64 to extensionless scripts with a shebang.
+Check that the launcher preserves script arguments, import resolution and source locations.
+Keep unsupported files and older compiler requests on the general runner.
+Measure fresh runs and repeated launches with Node blocked.
 
 ## Bootstrap details
 
@@ -228,6 +228,7 @@ Loose file checks can also request input reports directly from a selected compil
 The launcher falls back to the general runner if the compiler cannot report inputs.
 On Linux amd64 a selected current compiler can also build loose Wasm and WAT commands without Node.
 The same command record serves output in both formats and later runs.
+Loose `--module` builds also share a verified compilation across Wasm and WAT, separate from the command record.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

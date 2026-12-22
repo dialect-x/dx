@@ -629,12 +629,25 @@ check_selected_compiler() (
   ln "${commands[0]}" first.wasm
   DX_COMPILER=$selected dx build command.dx --format wat -o command.wat
   wasm-tools print --name-unnamed command.wasm | cmp command.wat -
+  dx build --compiler "$selected" --module command.dx --format wat -o library.wat
+  local modules=("$DX_CACHE_DIR"/dx-module-v1/*.wasm)
+  [[ ${#modules[@]} == 1 && -s ${modules[0]} ]]
+  ln "${modules[0]}" first-module.wasm
+  DX_COMPILER=$selected dx build --module command.dx -o library.wasm
+  wasm-tools print --name-unnamed library.wasm | cmp library.wat -
+  grep -Fq '(export "main"' library.wat
+  grep -Fq '(export "_start"' command.wat
+  [[ first-module.wasm -ef ${modules[0]} && ! ${commands[0]} -ef ${modules[0]} ]]
   expect 2 dx run --compiler "$selected" command.dx
   [[ first.wasm -ef ${commands[0]} ]]
   printf '%s\n' '(fn value [] i32/T 3)' >| dep.dx
   touch -r before dep.dx
   dx build --compiler "$selected" command.dx -o changed.wasm
   expect 3 wasmtime changed.wasm
+  dx build --compiler "$selected" --module command.dx -o changed-module.wasm
+  [[ ! first-module.wasm -ef ${modules[0]} ]]
+  if cmp -s library.wasm changed-module.wasm; then exit 1; fi
+  ln "${modules[0]}" edited-module.wasm
   [[ ! first.wasm -ef ${commands[0]} ]]
   ln "${commands[0]}" edited.wasm
   expect '' dx check --compiler "$selected" check.dx
@@ -673,6 +686,9 @@ check_selected_compiler() (
   dx build command.dx --format wat -o changed.wat
   wasm-tools print --name-unnamed changed.wasm | cmp changed.wat -
   [[ ! edited.wasm -ef ${commands[0]} ]]
+  dx build --module command.dx -o replaced-module.wasm
+  [[ ! edited-module.wasm -ef ${modules[0]} ]]
+  cmp replaced-module.wasm changed-module.wasm
   expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
   [[ ! original.wasm -ef ${records[0]} ]]
   ln "${records[0]}" replaced.wasm
@@ -693,6 +709,9 @@ check_selected_compiler() (
   if PATH="$PWD/fallback:$PATH" dx build command.dx -o changed.wasm > no-build 2> old-error; then exit 1; else [[ $? == 91 ]]; fi
   [[ ! -s no-build && $(<old-error) == fallback ]]
   cmp changed.wasm saved.wasm
+  if PATH="$PWD/fallback:$PATH" dx build --module command.dx -o changed-module.wasm > no-module 2> module-error; then exit 1; else [[ $? == 91 ]]; fi
+  [[ ! -s no-module && $(<module-error) == fallback ]]
+  cmp replaced-module.wasm changed-module.wasm
 )
 
 # Compare standalone and resident outputs with the three reference modules.
