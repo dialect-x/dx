@@ -44,6 +44,33 @@ function compare(status, ...options) {
   compareAt(cwd, status, ...options, file)
 }
 
+function sourceExamples() {
+  const directory = mkdtempSync(join(cwd, 'examples '))
+  const name = 'documented.dx'
+  const path = join(directory, name)
+  const lines = [
+    '; @module', '; @example', '; ~~~dx', '; (test "header λ" (answer))', '; ~~~', '',
+    '; @example', '; ~~~dx', '; (test "detached" missing)', '; ~~~', '',
+    '; Summary.', '; ~~~dx', '; (test "unmarked" missing)', '; ~~~',
+    '; @example', '; ~~~dx', '; (test "marked" (answer))', '; ~~~',
+    '(fn/private answer [] bool/T true)', '(test "ordinary" true)'
+  ]
+  writeFileSync(path, lines.join('\n'), {flag: 'wx'})
+  for (const ending of ['\n', '\r\n', '\r']) {
+    writeFileSync(path, lines.join(ending))
+    compareAt(directory, 0, '--list', name)
+  }
+  compareAt(directory, 0, '--list', '--filter', 'marked', name)
+  compareAt(directory, 1, '--list', '--filter', 'detached', name)
+  writeFileSync(path, lines.join('\n').replace('"marked" (answer)', '"marked" missing'))
+  utimesSync(path, 1, 1)
+  compareAt(directory, 1, '--list', name)
+  writeFileSync(path, '(test "ordinary" true)\n; prose @example\n; ~~~dx\n; (test "bad" missing)\n; ~~~\n(fn value [] bool/T true)')
+  compareAt(directory, 0, '--list', name)
+  writeFileSync(path, '(fn value [] text/T "@example")\n(test "ordinary" true)')
+  compareAt(directory, 0, '--list', name)
+}
+
 function checkoutPages() {
   const page = 'guide.md'
   const path = join(cwd, page)
@@ -559,6 +586,7 @@ try {
   discovery()
   filteredDiscovery()
   cachedDiscovery()
+  sourceExamples()
   checkoutPages()
   console.log('Native focused tests matched the general runner')
 } finally {

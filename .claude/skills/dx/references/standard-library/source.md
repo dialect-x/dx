@@ -183,6 +183,11 @@ The optional `leading` and `tail` blocks start on the first semicolon and exclud
 The scanner skips quoted delimiters and comments inside forms and stops at malformed top-level input.
 Use the compiler to validate syntax.
 
+Use `comment/examples` to locate runnable [documentation examples](../commands/tests.md#testing-source-examples).
+Each `Example` holds a half-open range of one-based source lines, excluding the marker and fences.
+`comment/maybe-example-source` returns the module with the example bodies exposed at their original columns and line endings normalized to LF.
+It returns `None` when no example is marked.
+
 Use `comment/fields` with the opening delimiter's UTF-16 offset to inspect the direct children of a grouped form.
 Each field spans a single atom, quoted string or nested group.
 The source reader skips separators and comments and returns an empty array for a mismatched group or invalid opening offset.

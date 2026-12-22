@@ -29,6 +29,7 @@
 (import std/byte-array)
 (import std/cli)
 (import std/command)
+(import std/comment)
 (import std/json)
 (import std/result)
 (import std/set)
@@ -1313,7 +1314,7 @@
               (lambda [_] "cannot write evaluation reply"))))))
       (variant _ Ok (cli/println (try/result (expression-type cache modules source)))))))
 
-(fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache)]
+(fn/private discovered [(select bool/T) (record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache)]
   (result/T Output text/T)
   (let/* [
     (standard (text/starts-with name "std/"))
@@ -1324,7 +1325,10 @@
       (_ (do (cli/exit 2) (raise "cannot read test source")))))
     (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))]
     (if (or (text/contains code "@example\n") (text/contains code "@example\r"))
-      (do (cli/exit 2) (raise "documentation test"))
+      (if select (do (cli/exit 2) (raise "documentation test"))
+        ; Expanded source cannot stand in for the saved module in a discovery record.
+        (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
+          :reuse documents :test-filter filter :example (variant _ Some (option/value-or (comment/maybe-example-source code) code))))
       (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
         :reuse documents :test-filter filter :example (variant _ Some code)
         :saved (if (text/= (get record compiler) "") (variant _ None)
@@ -1343,7 +1347,7 @@
       (label (array/get labels i))
       (leaf (option/value-or (path/file-name label) ""))
       (name (if (text/starts-with first "std/") (text/format "std/" leaf) leaf))
-      (next (match (discovered record entry name label filter documents)
+      (next (match (discovered select record entry name label filter documents)
         ((Ok (Lines lines))
           (do
             (if select

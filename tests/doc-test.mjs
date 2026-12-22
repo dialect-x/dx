@@ -6,7 +6,7 @@ import {testCachePath} from '../tools/test-compiler.mjs'
 import {guidePages} from './guide.mjs'
 import assert from 'node:assert/strict'
 import {spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -211,11 +211,10 @@ try {
   assert.equal(lines.length, 3)
   const consumer = join(cwd, 'consumer')
   mkdirSync(consumer)
-  cpSync(join(repo, 'pkg/documentation'), join(consumer, 'documentation'), {recursive: true})
-  writeFileSync(join(consumer, 'dx.lib'), '(library "reader" (depend doc (path "documentation")))', {flag: 'wx'})
-  writeFileSync(join(consumer, 'location.test.dx'), `(import doc/tag)
+  writeFileSync(join(consumer, 'dx.lib'), '(library "reader")', {flag: 'wx'})
+  writeFileSync(join(consumer, 'location.test.dx'), `(import std/comment)
 (test "example locations agree with the runner"
-  (let ranges (tag/examples ${JSON.stringify(overview)})
+  (let ranges (comment/examples ${JSON.stringify(overview)})
     (and (= (array/length ranges) ${lines.length})
       ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
   assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)

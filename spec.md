@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-List tests in a loose dX module with documentation examples without Node on Linux amd64.
-Include named tests in the source alongside tests from eligible `@example` fences.
-Preserve positions, filtering and diagnostics and compare with the general runner, including comments and strings that only resemble examples.
+Execute tests from documentation examples in a loose dX module without Node on Linux amd64.
+Check ordinary tests alongside examples, preserve failure excerpts and handle compile-time evaluation.
+Validate edits to comments and imports even when timestamps are restored and keep ordinary builds free of example code.
 
 ## Bootstrap details
 
@@ -151,6 +151,8 @@ The verifier reuses import digests under the same directory grant for that reque
 The native host passes ordered test results directly to the dX reporter in memory.
 The reporter shares the engine and uses a separate store with read-only staging access.
 Only failed tests require source excerpts.
+On Linux amd64, native discovery lists tests from `@example` fences alongside ordinary tests in a loose dX module.
+The compiler and documentation reader share [`std/comment`](std/comment.dx) for example ranges and source expansion.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -5,7 +5,6 @@
 
 (import doc/declaration)
 (import doc/location)
-(import doc/tag)
 (import std/array)
 (import std/comment)
 (import std/formatter)
@@ -54,7 +53,7 @@
 
 ; Returns the test module with its examples exposed or empty text if there are none.
 (fn example-source [(source text/T)] text/T
-  (match (tag/example-source source) ((Some source) source) (_ "")))
+  (match (comment/maybe-example-source source) ((Some source) source) (_ "")))
 
 ; Keeps the original spelling of each token while removing comments and line breaks.
 (fn/private append [(out text/Builder) (s text/T) (fields (array/T comment/Field)) (i i32/T)] unit/T

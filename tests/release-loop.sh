@@ -169,6 +169,16 @@ MD
 check_release_loop() {
   check_page_cache
   check_shared_fences
+  cat > documented.dx <<'DX'
+; @example
+; ~~~dx
+; (test "answer" (yes))
+; ~~~
+(fn/private yes [] bool/T true)
+(test "ordinary" true)
+DX
+  expect $'documented.dx:3:18 answer\ndocumented.dx:6:18 ordinary' dx test --list documented.dx
+  expect 'documented.dx:3:18 answer' dx test --filter answer --list documented.dx
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

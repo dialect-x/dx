@@ -142,3 +142,44 @@
         {tail (Some {markdown "An empty value."})}
         {tail (None)}) true)
       (_ false))))
+
+(test "runnable example ranges count original module and declaration lines"
+  (let/* [
+    (source (text/format "; @module\r\n; Summary.\n; @example\r; ~~~dx\n; (a)\n; ~~~~\n\n"
+      "(import std/text)\n; Summary.\n; @example\n; ```dx\n; (x\n;   y)\n; ```\n(fn x [] unit/T ())"))
+    (ranges (comment/examples source))]
+    (and (= (array/length ranges) 2)
+      (= (get (array/get ranges 0) start) 5)
+      (= (get (array/get ranges 0) end) 6)
+      (= (get (array/get ranges 1) start) 12)
+      (= (get (array/get ranges 1) end) 14))))
+
+(test "detached, unmarked, foreign and unterminated examples stay inert"
+  (= (array/length (comment/examples (text/format
+    "; @example\n; ~~~dx\n; (x)\n; ~~~\n\n"
+    "; ~~~dx\n; (x)\n; ~~~\n; @example\n; ~~~js\n; (x)\n; ~~~\n"
+    "; @example\n; ```dx\n; (x)\n(fn x [] unit/T ())"))) 0))
+
+(test "the test module preserves comment columns, quoted semicolons and the final line ending"
+  (let/* [
+    (head "; @module\n; @example\n; ~~~dx\n; (f)\n; ~~~\n\n")
+    (body "  ; @example\r\n  ; ```dx\r  ; (g \";\")\n  ; ```\r(fn f [] unit/T ())\r\n")]
+    (match (comment/maybe-example-source (text/format head body))
+      ((Some source)
+        (text/= source (text/format "; @module\n; @example\n; ~~~dx\n  (f)\n; ~~~\n\n"
+          "  ; @example\n  ; ```dx\n    (g \";\")\n  ; ```\n(fn f [] unit/T ())\n")))
+      (_ false))))
+
+(test "a quoted tag inside a longer fence leaves the ordinary test entry alone"
+  (match (comment/maybe-example-source "; ````\n; @example\n; ```dx\n; (x)\n; ```\n; ````\n(fn f [] unit/T ())")
+    ((None) true)
+    (_ false)))
+
+(test "Unicode separators in fence info keep the original comment line intact"
+  (let/* [
+    (separators (text/from-code-units (array/literal i32/T 8232 8233) 0 2))
+    (head (text/format "; @example\n; ~~~" separators "dx\n"))
+    (tail "; ~~~\n(fn f [] unit/T ())")]
+    (match (comment/maybe-example-source (text/format head "; (f)\n" tail))
+      ((Some source) (text/= source (text/format head "  (f)\n" tail)))
+      (_ false))))

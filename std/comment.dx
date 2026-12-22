@@ -12,7 +12,9 @@
 
 (import std/array)
 (import std/character)
+(import std/line-index)
 (import std/list)
+(import std/markdown)
 (import std/vector)
 (import std/option)
 (import std/text)
@@ -245,3 +247,56 @@
     (let close (match (unit-at source at) (40 41) (91 93) (123 125) (_ -1))
       (if (= close -1) (array/literal _)
         (read-fields source (+ at 1) close limit (vector/create))))))
+
+; Marks a half-open range of one-based source lines inside a runnable example.
+(struct Example [(start i32/T) (end i32/T)])
+
+(fn/private record [(body text/T) (offset i32/T) (out (vector/T Example))] unit/T
+  (do
+    (array/fold (markdown/parts body) false
+      (lambda [marked part]
+        (match part
+          ((Prose _ line) (text/= line "@example"))
+          ((Fence open (Some close) "dx") :when marked
+            (do (vector/push out (new Example (+ offset (+ open 1)) (+ offset close))) false))
+          (_ false))))
+    ()))
+
+; Finds closed dX fences directly after an @example line in module or declaration documentation.
+; Returns source lines in order and excludes the marker and both fences.
+(fn examples [(source text/T)] (array/T Example)
+  (let/* [
+    (out ((vector/create Example)))
+    (cursor (line-index/create source))]
+    (do
+      (match (maybe-header source)
+        ((Some header) (record (get header markdown) 1 out))
+        (_ ()))
+      (array/for-each (declarations source)
+        (lambda [form]
+          (match (get form leading)
+            ((Some block) :when (text/contains (get block markdown) "@example")
+              (record (get block markdown) (get (line-index/utf16-position cursor (get block start)) line) out))
+            (_ ()))))
+      (array/of-vector out))))
+
+(fn/private expose [(lines (array/T text/T)) (line i32/T) (end i32/T)] unit/T
+  (if (= line end) ()
+    (let i (- line 1)
+      (match (text/split-once (array/get lines i) ";")
+        ((Some pair)
+          (do
+            (array/set lines i (text/format (get pair first) " " (get pair second)))
+            (expose lines (+ line 1) end)))
+        (_ (trap))))))
+
+; Exposes runnable examples in module scope, preserving source lines and columns with LF separators.
+; Returns None when the module has no marked examples.
+(fn maybe-example-source [(source text/T)] (option/T text/T)
+  (let ranges (examples source)
+    (if (= (array/length ranges) 0) (variant _ None)
+      (let lines (text/lines source)
+        (do
+          (array/for-each ranges (lambda [span] (expose lines (get span start) (get span end))))
+          (variant _ Some (text/format (text/join lines "\n")
+            (if (or (text/ends-with source "\n") (text/ends-with source "\r")) "\n" ""))))))))

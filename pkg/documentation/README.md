@@ -20,10 +20,10 @@ Use `doc/tag` to inspect documentation tags and `doc/declaration` to extract pub
 - `tag/collect` reads a Markdown body such as the `markdown` field of a `comment/Block`.
   It reports tags at the start of prose lines, including unknown names.
   The value excludes the name and one separator.
-- `tag/examples` reads an entire dX source file.
+- `comment/examples` in [`std/comment`](../../std/comment.dx) reads an entire dX source file.
   It returns half-open line ranges for closed `dx` fences immediately following a standalone `@example` in a module or leading declaration comment.
   Slice the original lines to retain indentation and source coordinates.
-- `tag/example-source` exposes these examples in the original module by replacing each leading semicolon with a space and normalizing line endings to LF.
+- `comment/maybe-example-source` exposes these examples in the original module by replacing each leading semicolon with a space and normalizing line endings to LF.
   It returns `None` when the module has no marked examples.
 
 ## Reading a section

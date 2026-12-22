@@ -230,6 +230,7 @@ Place `@example` on its own line immediately before a fenced dX test in the modu
 ````
 
 All marked examples share the file’s imports, private declarations and ordinary tests.
+On Linux amd64 with native test helpers, `./dx test --list app/in-range.dx` discovers them without Node.
 Use distinct test names in that file.
 `--list` and failures report the original source coordinates.
 Unmarked fences, detached comments and tail comments stay inert.
