@@ -13046,7 +13046,7 @@
       ((Err {message message}) (text/contains message "callback argument 'k' exceeds its permitted effects"))
       (_ false))))
 
-(test "host rows track named factory arguments and preserve unknown alternatives"
+(test "host rows track named factories and early returns on either branch"
   (let/* [
     (dep "(fn (produce A) [(make (-> A))] A :effects [(call make)] (let create make (create)))")
     (prefix (text/format
@@ -13066,8 +13066,14 @@
       (result/is-ok (apply run "(apply (api/produce (if flag safe (lambda [] local))))"))
       (apply bad "(apply (api/produce (if flag safe (lambda [] read))))" "root -> read -> env.read")
       (apply bad "(apply (api/produce (if flag (lambda [] read) safe)))" "root -> read -> env.read")
-      (apply bad "(apply (api/produce (if flag safe (lambda [] (do (return read) local)))))" "root -> indirect call")
-      (apply bad "(apply (api/produce (if flag (lambda [] (do (return read) local)) safe)))" "root -> indirect call"))))
+      (result/is-ok (apply run "(apply (api/produce (lambda [] (let _ (return local) read))))"))
+      (result/is-ok (apply run "(apply (api/produce (lambda [] (return local))))"))
+      (result/is-ok (apply run "(apply (api/produce (lambda [] (do (let k (lambda [] (return read)) ()) local))))"))
+      (result/is-ok (apply run "(let _ (api/produce (lambda [] (return read))) 0)"))
+      (apply bad "(apply (api/produce (lambda [] (return read))))" "root -> read -> env.read")
+      (apply bad "(apply (api/produce (lambda [] (if flag (return local) (return read)))))" "root -> read -> env.read")
+      (apply bad "(apply (api/produce (if flag safe (lambda [] (do (return read) local)))))" "root -> read -> env.read")
+      (apply bad "(apply (api/produce (if flag (lambda [] (do (return read) local)) safe)))" "root -> read -> env.read"))))
 
 (test "host rows separate inline factory results from their own effects"
   (let/* [
@@ -13114,7 +13120,10 @@
       (apply bad "(let k (lambda [g] (g)) (+ (apply (api/use k safe)) (apply (api/use k host))))"
         "root -> read -> env.read")
       (apply bad "(apply (loop true))" "root -> indirect call")
-      (apply bad "(apply (api/use (lambda [g] (do (return read) (g))) safe))" "root -> indirect call")
+      (result/is-ok (apply run "(apply (api/use (lambda [g] (do (return local) (g))) host))"))
+      (result/is-ok (apply run "(apply (api/use (lambda [g] (do (return (g)) local)) safe))"))
+      (apply bad "(apply (api/use (lambda [g] (do (return (g)) local)) host))" "root -> read -> env.read")
+      (apply bad "(apply (api/use (lambda [g] (do (return read) (g))) safe))" "root -> read -> env.read")
       (apply bad "(apply (api/use (lambda [g] (do (read) (g))) safe))" "exceeds its permitted effects"))))
 
 (test "host rows specialize a declared result across imports and combine fixed permissions"

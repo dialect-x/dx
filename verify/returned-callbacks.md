@@ -283,11 +283,16 @@ The other pairs it with a different local callback or an import.
 Vary the visit order, branch, callback representation and argument projection for records, options and results.
 The mutation checks membership in only one direction and can miss a host read when comparing two equally long lists.
 
-Run `node verify/effect.mjs --model inlineFactories --mutate` for 72 programs with repeated captures at a single lambda site.
-Compare aliases, shadowing, conditional results, calls inside the factory and early returns.
-Two conservative rejections call only local callbacks after early returns.
-Both inputs return 9 without reading the host in those programs.
+Run `node verify/effect.mjs --model inlineFactories --mutate` for 144 programs with repeated captures at a single lambda site.
+Compare aliases, shadowing, conditional results, calls inside the factory and early returns in bindings and branches.
+Discarding the callback skips the deferred read but preserves each eager read.
+All 66 rejected programs must reach a forbidden import on the selected input.
 Run both branches of every program and require a forbidden host read when the checker treats distinct factory results as equal.
+
+Run `node verify/effect.mjs --model factoryReturns --mutate` for 96 choices between a named factory and an inline factory.
+The inline factory returns one callback early and leaves the opposite callback in unreachable code.
+Check inferred and explicit type arguments in both branch orders.
+The mutation drops the returned callback targets and must allow a forbidden host read.
 
 Run `node verify/effect.mjs --model factoryInputs --mutate` to check 48 programs that select a named factory and pass it to a generic function.
 Execute both branches with the result discarded, invoked directly or invoked through an alias.

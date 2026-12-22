@@ -67,6 +67,10 @@ A generic function that calls a named factory now preserves the returned callbac
 The [factoryInputs model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks both branches and distinguishes producer effects from later invocation.
 
 The checker follows callbacks returned by zero-argument inline factories through both direct application and generic calls.
+An explicit `return` contributes its callback alongside any reachable fallthrough.
+A return inside a nested lambda stays in that lambda.
+Discarding the result still checks host calls made while building it.
+The [factoryReturns model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks both orders of a choice between a named factory and an inline factory with an early return.
 The [inlineFactories model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
 
 Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.

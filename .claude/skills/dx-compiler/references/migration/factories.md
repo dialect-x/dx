@@ -17,6 +17,9 @@ Run [`returnPositions`](../../../../../verify/optional-callbacks.md#returns-insi
 Use `returnTargets` to distinguish a factory exit from a return in a nested lambda and check the resolved path through a shadowed local.
 
 Run `factoryInputs` to compare creating a callback with invoking it on both branches.
+For early returns, test an inferred lambda result beside one with an expected type.
+The inferred form can retain its declared result in `Interrupted` even though it never falls through.
+Run [`factoryReturns`](../../../../../verify/returned-callbacks.md#helper-results-and-inline-factories) with `--mutate` to check both branch orders.
 For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
 Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.
 When refining a helper’s return value, retain its invocation permissions separately in `CheckedHelper`.

@@ -216,7 +216,8 @@
   (array/init 98 (lambda [i] (if (< i 96) (nested-result i) (layered (= i 96))))))
 
 (enum/private Use (Apply) (Bind) (Discard))
-(enum/private Capture (Original) (Alias) (Shadow) (Choice) (Read) (Early))
+(enum/private Capture (Original) (Alias) (Shadow) (Choice) (Read) (Early)
+  (SavedReturn) (ReturnLocal) (Guarded) (Both) (Setup) (Binding))
 
 (fn/private usage [(i i32/T)] Use
   (match (i32/% i 3) (0 (variant _ Apply)) (1 (variant _ Bind)) (_ (variant _ Discard))))
@@ -234,21 +235,32 @@
     ((Shadow) "(let f local f)")
     ((Choice) "(if (= flag 1) f local)")
     ((Read) "(do (f) local)")
-    ((Early) "(do (return f) local)")))
+    ((Early) "(do (return f) local)")
+    ((SavedReturn) "(let g f (let f local (do (return g) f)))")
+    ((ReturnLocal) "(do (return local) f)")
+    ((Guarded) "(if (= flag 1) (return f) local)")
+    ((Both) "(if (= flag 1) (return f) (return local))")
+    ((Setup) "(do (f) (return local) f)")
+    ((Binding) "(let _ (return f) local)")))
 
 ; Eager construction can read the host even when the returned callback is discarded.
 (fn/private captured [(mode Capture) (use Use) (host bool/T) (input i32/T)] Run
   (let discarded (match use ((Discard) true) (_ false))
     (match mode
-      ((Read) (new Run input (if host 1 0) (if discarded 0 3)))
+      ((:or (Read) (Setup)) (new Run input (if host 1 0) (if discarded 0 3)))
       (_ (if discarded (new Run input 0 0)
-        (invoke input (and host (match mode ((Shadow) false) ((Choice) (= input 1)) (_ true)))))))))
+        (invoke input (and host (match mode
+          ((:or (Shadow) (ReturnLocal)) false)
+          ((:or (Choice) (Guarded) (Both)) (= input 1))
+          (_ true)))))))))
 
 (fn/private inline-factory [(i i32/T)] Case
   (let/* [
     (mode (match (i32// i 12)
       (0 (variant Capture Original)) (1 (variant _ Alias)) (2 (variant _ Shadow))
-      (3 (variant _ Choice)) (4 (variant _ Read)) (_ (variant _ Early))))
+      (3 (variant _ Choice)) (4 (variant _ Read)) (5 (variant _ Early))
+      (6 (variant _ SavedReturn)) (7 (variant _ ReturnLocal)) (8 (variant _ Guarded))
+      (9 (variant _ Both)) (10 (variant _ Setup)) (_ (variant _ Binding))))
     (group (i32// i 3))
     (x (bit group 1))
     (y (! (bit group 0)))
@@ -267,18 +279,20 @@
         (new Run input (+ (get first calls) (get second calls))
           (+ (* 2 (get first result)) (get second result)))))))
     (route (match mode
-      ((Read) (variant Route Wrap))
-      ((Early) (match use ((Discard) (variant _ Direct)) (_ (variant _ Indirect))))
+      ((:or (Read) (Setup)) (variant Route Wrap))
       (_ (variant _ Direct))))]
     (predict source runs 1 route)))
 
 ; Checks two closures built at the same site with different captures and weighted return values.
-(fn inline-factories [] (array/T Case) (array/init 72 inline-factory))
+(fn inline-factories [] (array/T Case) (array/init 144 inline-factory))
 
 (fn/private factories [] text/T
   (text/format (prelude) "(fn safe [] (-> i32/T) local)\n(fn host [] (-> i32/T) read)\n"))
 
 (fn/private producer [(read bool/T)] text/T (if read "host" "safe"))
+
+(fn/private early-factory [(host bool/T)] text/T
+  (text/format "(lambda [] (do (return " (target false host) ") " (target false (! host)) "))"))
 
 (fn/private factory-input [(i i32/T)] Case
   (let/* [
@@ -289,7 +303,10 @@
     (explicit (bit group 0))
     (use (usage i))
     (produce (if explicit "(produce (-> i32/T))" "produce"))
-    (call (text/format "(" produce " (if (= flag 1) " (producer x) " " (producer y) "))"))
+    (inline (i32// i 48))
+    (left (if (= inline 1) (early-factory x) (producer x)))
+    (right (if (= inline 2) (early-factory y) (producer y)))
+    (call (text/format "(" produce " (if (= flag 1) " left " " right "))"))
     (source (text/format (factories)
       "(fn/private (produce A) [(make (-> A))] A\n  " (if alias "(let g make (g))" "(make)") ")\n"
       "(fn root [(flag i32/T)] i32/T :effects [] " (consume use call) ")"))
@@ -299,6 +316,9 @@
 
 ; Follows a selected factory through direct or aliased calls with inferred or explicit type arguments.
 (fn factory-inputs [] (array/T Case) (array/init 48 factory-input))
+
+; Places an early return opposite a named factory in both orders with an unreachable alternative.
+(fn factory-returns [] (array/T Case) (array/init 96 (lambda [i] (factory-input (+ i 48)))))
 
 (fn/private helper-prelude [] text/T
   (text/format (factories) "(fn eager [] (-> i32/T) (do (read) local))\n"))

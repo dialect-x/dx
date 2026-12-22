@@ -1976,8 +1976,8 @@
   (inside-try bool/T :default false)] (option/T Known)
   (match (get value op)
     ((Local token) (resume-value bindings scope stack (option/map (lookup scope token) (lambda [entry] (get entry value)))))
-    ; A sequence or choice whose paths all exit cannot contribute a fallthrough value.
-    ((:or (If _ _ _) (Do _) (Let _ _) (Match _ _)) :when (signature/exits (get value type))
+    ; An interrupted expression may retain a declared result type but cannot fall through.
+    ((:or (If _ _ _) (Do _) (Let _ _) (Match _ _) (Interrupted _ _)) :when (signature/exits (get value type))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     ; Neither returns nor exceptional exits contribute a fallthrough value.
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _))
@@ -2418,8 +2418,18 @@
 (fn/private eager-lambda [(bindings inference/T) (scope Scope) (expr body/Expr)] Target
   (match (get expr op)
     ((Lambda params body)
-      :when (and (callback-output (specialize bindings (get body type))) (single-exit body))
       (let/* [
+        ; An early exit has no normal type, so use the lambda's declared or inferred result.
+        (output (specialize bindings (if (signature/exits (get body type))
+          (array/get (get (signature/ordinary-reference (get expr type)) args) (array/length params))
+          (get body type))))
+        (_ (if (! (callback-output output))
+          (return (match (constant-boolean body)
+            ((Some value) (variant _ Predicate value))
+            (_ (variant _ Closure)))) ()))
+        (single-result (single-exit body))
+        (_ (if (or single-result (signature/callable output)) () (return (variant _ Closure))))
+        (tokens (result-parameters bindings (get scope context) params body))
         (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key) (variant _ Empty)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
           (let/* [
@@ -2434,11 +2444,10 @@
               (_ (match (symbolic-input input type)
                 ((Some value) (bind inner token value))
                 (_ ()))))))))]
-        (lambda-result bindings inner (result-parameters bindings (get scope context) params body) body)))
-    ((Lambda _ body)
-      (match (constant-boolean body)
-        ((Some value) (variant _ Predicate value))
-        (_ (variant _ Closure))))
+        (if single-result (lambda-result bindings inner tokens body)
+          ; Merge explicit returns with any reachable fallthrough in this lambda.
+          (let results (exits bindings inner body :reachable true)
+            (stable-result tokens (branches bindings inner results (ref/null Parent)))))))
     (_ (variant _ Closure))))
 
 ; Keep both sides of a choice off the call stack and preserve the grouping of each union.

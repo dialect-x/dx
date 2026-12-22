@@ -126,7 +126,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Sequences, composition and choices](returned-callbacks.md#sequences-composition-and-choices) | `comparatorRows`, `recursiveComparators`, `returningComparators`, `resultSequences`, `arrayClosures`, `resultComposition`, `resultChoices` |
 | [Rows on returned helpers](returned-callbacks.md#rows-on-returned-helpers) | `returnedHelpers`, `nullableHelpers`, `optionalHelpers`, `optionBranches`, `nestedBranches`, `nullableBranches`, `earlyBranches`, `propagatedBranches`, `resultBranches`, `helperPropagation`, `resultHelpers`, `wrappedAliases`, `combinedHelpers`, `plainHelpers`, `capturedHelpers`, `chosenHelpers`, `eagerHelpers`, `setupHelpers` |
 | [Result rows and identity functions](returned-callbacks.md#result-rows-and-identity-functions) | `resultRows`, `resultIdentity` |
-| [Helper results and inline factories](returned-callbacks.md#helper-results-and-inline-factories) | `helperResults`, `inlineFactories`, `factoryInputs`, `duplicateTargets` |
+| [Helper results and inline factories](returned-callbacks.md#helper-results-and-inline-factories) | `helperResults`, `inlineFactories`, `factoryInputs`, `factoryReturns`, `duplicateTargets` |
 | [Splitting results and options](result-propagation.md#splitting-results-and-options) | `splitResults`, `optionalSplit` |
 | [Saved, forwarded and native callbacks](result-propagation.md#saved-forwarded-and-native-callbacks) | `savedSplit`, `forwardedOptions`, `nativeSplit` |
 | [Intermediate results and nested propagation](result-propagation.md#intermediate-results-and-nested-propagation) | `splitPropagation`, `intermediateResults`, `nestedPropagation` |

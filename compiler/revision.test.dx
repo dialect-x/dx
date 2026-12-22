@@ -2680,6 +2680,17 @@
       (proof-change gate "" choice (text/replace choice "a a)" "a b)") "root -> read -> env.read")
       (proof-change gate "" early (text/replace early "(return a)" "(return b)") "root -> read -> env.read"))))
 
+(test "editing an early return inside an imported factory rechecks the callback its caller invokes"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (apply (provider/choose local read)))"))
+    (before (text/format
+      "(fn/private (produce A) [(make (-> A))] A (make)) "
+      "(fn choose [(a (-> i32/T)) (b (-> i32/T))] (-> i32/T) "
+      "  (produce (lambda [] (do (return a) b))))"))]
+    (proof-change gate "" before (text/replace before "(return a)" "(return b)") "root -> read -> env.read")))
+
 (test "editing only a returned lambda invalidates the proof of an unread mixed row input"
   (let/* [
     (gate (text/format

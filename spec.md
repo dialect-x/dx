@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Identify callbacks returned early from inline factories.
-Keep construction effects and invocation effects separate and test both reachable and unreachable host callbacks.
+Shorten repeated Wasm interface checks.
+Preserve each fixture, its exact assembled bytes and the original diagnostics.
 
 ## Bootstrap details
 
-The [test compiler](tools/test-compiler.mjs) reuses a resolved import path with its matching digest during one synchronous validation batch.
-Each later batch checks paths again and each test still starts with a fresh instance.
+An inline factory can return a callback early, including from a binding or either branch of a choice.
+The [callback checks](verify/returned-callbacks.md#helper-results-and-inline-factories) distinguish setup from invocation and compare inferred results with explicitly typed calls.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
