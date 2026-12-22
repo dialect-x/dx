@@ -66,6 +66,8 @@ Each compiler source builds its [line index](../../std/line-index.dx) on demand.
 A resident checker reuses the index with the parsed document while the path and text are unchanged.
 The same index supplies one-based Unicode scalar positions for diagnostics and zero-based UTF-16 positions for source maps.
 The index checks neighboring entries before falling back to binary search for distant positions.
+Both coordinate systems use the same row lookup.
+Line starts need no column conversion and scalar columns match UTF-16 columns throughout a document with no surrogate pairs.
 The [definition benchmark](../../bench/locations.md#batched-definition-locations) checks repeated lookups after a long comment prefix.
 
 ## Build-time exchange

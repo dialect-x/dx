@@ -54,9 +54,8 @@
 ; Each unpaired surrogate in foreign text occupies one column.
 (fn create [(input text/T)] T
   (let/* [
-    (starts ((vector/create i32/T)))
+    (starts (vector/single 0))
     (low ((vector/create i32/T)))
-    (_ (vector/push starts 0))
     (_ (scan input 0 starts low))]
     (new T input (array/of-vector starts) (array/of-vector low) 1 0 0)))
 
@@ -78,14 +77,15 @@
       (array/upper-bound items key)
       (if (and (< hint size) (<= (array/get items hint) key)) (+ hint 1) hint))))
 
+(fn/private row-at [(index T) (at i32/T)] i32/T
+  (let next (upper (get index starts) at (get index row))
+    (do (set index row next) (- next 1))))
+
 ; Returns the zero-based line and UTF-16 column used by source maps.
 ; @param at UTF-16 offset from zero through the length of the text.
 (fn utf16-position [(index T) (at i32/T)] Position
-  (let/* [
-    (starts (get index starts))
-    (next (upper starts at (get index row)))
-    (line (- next 1))]
-    (do (set index row next) (new Position line (- at (array/get starts line))))))
+  (let line (row-at index at)
+    (new Position line (- at (array/get (get index starts) line)))))
 
 ; Returns the one-based line and Unicode scalar column used by dX diagnostics.
 ; The offset between CR and LF belongs to the start of the following line.
@@ -95,15 +95,17 @@
     (s (get index input))
     (end (if (and (> at 0) (< at (text/code-unit-length s))
       (= (text/code-unit-at s at) 10) (= (text/code-unit-at s (- at 1)) 13)) (+ at 1) at))
-    (point (utf16-position index end))
-    (width (get point column))
+    (row (row-at index end))
+    (start (array/get (get index starts) row))
+    (width (- end start))
     (low (get index low))
-    (before (upper low (- (- end width) 1) (get index before)))
+    (_ (if (or (= width 0) (= (array/length low) 0)) (return (new Position (+ row 1) (+ width 1))) ()))
+    (before (upper low (- start 1) (get index before)))
     (after (upper low (- end 1) (get index after)))]
     (do
       (set index before before)
       (set index after after)
-      (new Position (+ 1 (get point line)) (+ 1 (- width (- after before)))))))
+      (new Position (+ row 1) (+ 1 (- width (- after before)))))))
 
 ; Subtracting the number of earlier low surrogates yields a scalar boundary.
 (fn/private extra-units [(low (array/T i32/T)) (scalar i32/T) (lo i32/T) (hi i32/T)] i32/T
@@ -114,10 +116,11 @@
         (extra-units low scalar lo mid)))))
 
 (fn/private line-end [(index T) (next-line i32/T)] i32/T
-  (let s (get index input)
-    (match (array/maybe-get (get index starts) next-line)
-      ((None) (text/code-unit-length s))
-      ((Some next)
+  (let/* [
+    (s (get index input))
+    (starts (get index starts))]
+    (if (= next-line (array/length starts)) (text/code-unit-length s)
+      (let next (array/get starts next-line)
         (if (and (>= next 2) (= (text/code-unit-at s (- next 2)) 13) (= (text/code-unit-at s (- next 1)) 10))
           (- next 2) (- next 1))))))
 
@@ -129,10 +132,12 @@
     (starts (get index starts))
     (_ (if (or (< line 0) (>= line (array/length starts)) (< column 0)) (return (variant _ None)) ()))
     (start (array/get starts line))
+    (_ (if (= column 0) (return (variant _ Some start)) ()))
     (end (line-end index (+ line 1)))
     (_ (if (> column (- end start)) (return (variant _ None)) ()))
     (at (+ start column))]
-    (if (is-editor-boundary (get index input) at) (variant _ Some at) (variant _ None))))
+    ; The line end already excludes both units of a CRLF break.
+    (if (and (< at end) (paired-low (get index input) at)) (variant _ None) (variant _ Some at))))
 
 ; Converts a one-based line and Unicode scalar column to a UTF-16 offset.
 ; Accepts the position just after the last character on a line and rejects larger columns.
@@ -141,11 +146,14 @@
     (starts (get index starts))
     (_ (if (or (< line 1) (> line (array/length starts)) (< column 1)) (return (variant _ None)) ()))
     (start (array/get starts (- line 1)))
+    (_ (if (= column 1) (return (variant _ Some start)) ()))
     (end (line-end index line))
+    (delta (- column 1))
+    (_ (if (> delta (- end start)) (return (variant _ None)) ()))
     (low (get index low))
+    (_ (if (= (array/length low) 0) (return (variant _ Some (+ start delta))) ()))
     (before (array/lower-bound low start))
-    (after (array/lower-bound low end))
-    (delta (- column 1))]
+    (after (array/lower-bound low end))]
     (if (> delta (- (- end start) (- after before))) (variant _ None)
       (let scalar (+ (- start before) delta)
         (variant _ Some (+ scalar (extra-units low scalar before after)))))))
