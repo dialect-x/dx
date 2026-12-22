@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure and improve the edit cycle for large JSON settings in resident check and build sessions on Linux amd64.
-Compare a repeated request, a change to an unused table and an edit to a retained value.
-Verify source positions after moving keys, unchanged stripped Wasm for unused edits and recovery from an incompatible field.
-Record the workload and timings on linux.local.
+Measure and reduce the time spent rechecking a large unchanged JSON table when a dX client changes.
+Reuse a prior check only when the table declaration and its complete dependencies still match.
+Compare retained and discarded tables with fresh compilation after client edits, data edits and failed checks.
+Keep earlier snapshots and editor queries independent.
 
 ## Bootstrap details
 
@@ -240,6 +240,8 @@ A single JSON settings record can include immutable arrays of scalars.
 `json/read-object` accepts `:locate-field-arrays true` to retain the offsets of their elements.
 JSON table rows can have scalar array fields of different lengths.
 The first row supplies the element type and later arrays may be empty.
+During a build the compiler resolves one layout per mapped JSON table and shares checked row initializers within the same pass.
+Each field still has its own source location and type check.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

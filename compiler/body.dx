@@ -17,6 +17,7 @@
 (import reference)
 (import function)
 (import global :as cell)
+(import module)
 (import memory)
 (import memory-op)
 (import name)
@@ -3193,6 +3194,29 @@
   (array/try-init (- (array/length items) 1) (lambda [i]
     (table-entry scope (array/get items (+ i 1)) type))))
 
+; The JSON mapper puts every row in field order under the same type token.
+; Resolve that layout once while checking each value at its own source location.
+(fn/private row-entries [(scope Scope) (items (array/T reader/Form)) (type signature/Type)
+  (head reader/Form)] (result/T (array/T Expr) signature/Error)
+  (let fields (try/result (record/fields (get scope context) (get scope owner) type (get scope source) head))
+    (array/try-init (- (array/length items) 1) (lambda [i]
+      (let form (array/get items (+ i 1))
+        (match (get form value)
+          ((Group 40 (:as (:array {value (Symbol "new")} token :rest) parts))
+            :when (and (ref/same token head) (= (array/length parts) (+ 2 (array/length fields))))
+            (let/* [
+              (values (try/result (array/try-init (array/length fields) (lambda [j]
+                (let/* [
+                  (field (array/get fields j))
+                  (expected (get field type))
+                  (value (try/result (infer scope (array/get parts (+ 2 j)) (variant _ Some expected))))
+                  (_ (try/result (require-type scope expected value "JSON field")))]
+                  (variant _ Ok (new Initializer field (variant _ None) value)))))))
+              (expr (new Expr form type (variant _ New values)))
+              (_ (try/result (constant scope (variant _ TableEntry true) expr (list/empty))))]
+              (variant _ Ok expr)))
+          (_ (table-entry scope form type))))))))
+
 (fn/private table-scope [(index symbol/T) (item symbol/Definition) (ctx signature/Context) (type signature/Type)] Scope
   (let caller (new declaration/Function (array/literal _) item (array/literal _) (array/literal _) type
     (variant _ None) ctx false false 0 false (array/literal _) (variant _ None))
@@ -3219,6 +3243,12 @@
     (item (try/result (symbol/lookup index owner (variant _ Elements) name)
       :map-error (lambda [_] (signature/problem file token (symbol/unknown index owner (variant _ Elements) name)))))
     (_ (symbol/refer index file token (get item source) (get item token)))
+    (mapped (module/mapped (get item owner)))
+    (_ (if mapped
+      (match (symbol/checked-table index item)
+        ((Some saved) (return (variant _ Ok saved)))
+        (_ ())) ()))
+    (before (symbol/report-count index))
     (ctx (signature/context index item (get item owner)))
     (form (get item form))
     (items (match (get form value)
@@ -3234,8 +3264,14 @@
             (_ false))))
           (signature/make (get item source) form (if nullable "funcref" "non-null-funcref")
             (variant _ Builtin) (array/literal signature/Type))))))
-    (scope (table-scope index item ctx type))]
-    (variant _ Ok (new Passive item type (try/result (entries scope items type))))))
+    (scope (table-scope index item ctx type))
+    (values (match (get form value)
+      ((Group 40 (:array _ _ head _)) :when mapped (try/result (row-entries scope items type head)))
+      (_ (try/result (entries scope items type)))))
+    (table (new Passive item type values))]
+    (do
+      (if mapped (symbol/remember-table index item table before) ())
+      (variant _ Ok table))))
 
 ; Checks the offset and entries in the declaring module even when the table belongs to another module.
 (fn active-elements [(index symbol/T) (owner text/T) (file source/Source) (form reader/Form)

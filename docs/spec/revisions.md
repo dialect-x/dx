@@ -82,6 +82,14 @@ For a record or enum without type arguments, the checker can reuse the member li
 Each use repeats those reports in the original order until the recording is complete.
 [Program tests](../../compiler/program.test.dx) cover overlapping reports, direct queries and aliases reached through cyclic imports.
 
+A [JSON table](data-imports.md#arrays-of-objects) has a private passive element segment.
+The mapper normalizes every row to the field order of its declaration and shares the type token.
+The compiler resolves that layout once, checks each field and validates each constant initializer.
+Within a pass it shares the completed entries between the declaration, array constructor and segment drop.
+Each use still resolves the segment name and reports the reference.
+The [symbol index](../../compiler/symbol.dx) skips reuse for direct queries in the declaring file and when checking the entries produces editor reports.
+A new pass starts with an empty table cache, including after edits to a mapped file.
+
 The [editor checker](../../compiler/position.dx) finishes recording position reports before a checked snapshot becomes available for queries.
 Inspecting a type cannot append reports through an earlier signature context.
 Display inference skips record fields that cannot expose a callback through a visible immutable path.

@@ -1,10 +1,13 @@
+(import body)
 (import build)
 (import module)
 (import pipeline)
 (import source)
+(import symbol)
 (import std/array)
 (import std/equal)
 (import std/option)
+(import std/reader)
 (import std/result)
 (import std/text)
 
@@ -241,6 +244,22 @@
       (match (pipeline/query fixed 2 34 true) ((Ok "settings.json:2:13") true) (_ false))
       (equal/same bytes (build/prepared first true))
       (match (pipeline/query first 2 34 true) ((Ok "settings.json:1:9") true) (_ false)))))
+
+(test "JSON row initializers are checked once per table and checking pass"
+  (match (prepare "(import \"settings.json\" :as cfg)" "{\"a\":[{\"n\":1}],\"b\":[{\"n\":2}]}")
+    ((Ok {index index graph {units (:array _ {source file body {owner owner declarations (:array
+      _ _ {value (Group 40 (:array _ first :rest))} _ _ _ {value (Group 40 (:array _ second :rest))} _)}})}})
+      (let/* [
+        (resolve (lambda [(pass symbol/T) (token reader/Form)]
+          (match (body/resolve-elements pass owner file token) ((Ok segment) segment) (_ (trap)))))
+        (initial (resolve index first))
+        (other (resolve index second))]
+        (and
+          (ref/same initial (resolve index first))
+          (ref/same other (resolve index second))
+          (! (ref/same initial other))
+          (! (ref/same initial (resolve (symbol/for-pass index) first))))))
+    (_ false)))
 
 (test "JSON row errors point at the incompatible key, value or closing brace"
   (and
