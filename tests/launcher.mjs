@@ -3474,6 +3474,7 @@ function checkDataImports() {
   assert.equal(invoke(['type', file, '1', '18']), '(-> i32/T)\n')
   const input = [
     'type --with-definition --select (atom port)',
+    'check-source ' + JSON.stringify('{"port":[{"xs":[1]},{"\\u0078s":[]}]}') + ' type --with-definition --select (atom xs)',
     'check-source ' + JSON.stringify('{"port":{"xs":[0.5,1e2]}}') + ' type --with-definition --select (atom xs)',
     'check-source ' + JSON.stringify('{"port":{"xs":[0.5,1]}}'),
     'check-source ' + JSON.stringify('{"port":1E2}') + ' type --with-definition --select (atom port)',
@@ -3494,6 +3495,10 @@ function checkDataImports() {
   const session = invoke(['check', '--stdio', file], {input})
   assert.deepEqual(session.trimEnd().split('\n').map(line => JSON.parse(line)), [
     {ok: true, matches: [{start: 15, end: 26, type: '(-> i32/T)', definition: file + ':1:15'}]},
+    {ok: true, matches: [
+      {start: 10, end: 14, type: '(immutable-array/T i32/T)', definition: file + ':1:11'},
+      {start: 21, end: 30, type: '(immutable-array/T i32/T)', definition: file + ':1:11'},
+    ]},
     {ok: true, matches: [{start: 9, end: 13, type: '(immutable-array/T f64/T)', definition: file + ':1:10'}]},
     {ok: false, diagnostic: file + ':1:20: expected f64/T to match the first JSON array element'},
     {ok: true, matches: [{start: 1, end: 7, type: '(-> f64/T)', definition: file + ':1:2'}]},

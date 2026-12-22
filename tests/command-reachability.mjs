@@ -350,7 +350,7 @@ try {
     const program = '(import "numbers.json" :as cfg)\n(fn main [] unit/T (do (cfg/value) ()))'
     writeFileSync(settings, '{"value":42}', {flag: 'wx'})
     const before = build(program)
-    writeFileSync(settings, '{"value":42,"x":1e2,"a":[-0.0,0.5],"r":{"f":5e-324,"xs":[1e2,0.125]},"rows":[{"n":1.5}]}')
+    writeFileSync(settings, '{"value":42,"x":1e2,"a":[-0.0,0.5],"r":{"f":5e-324,"xs":[1e2,0.125]},"rows":[{"n":[1.5]},{"n":[]}]}')
     assert.deepEqual(build(program), before)
   }
   // A named procedure call supplies a unit value locally while a first-class reference needs a callable adapter.

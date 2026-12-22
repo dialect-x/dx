@@ -126,7 +126,9 @@ On `json/read-object` this also enables array element locations.
 The `members` array of a `json/LocatedElement` holds each `json/LocatedMember` in source order, including duplicate keys.
 It is empty for other elements or when the option is off.
 A row field keeps its complete decoded value and range.
-Arrays inside a field have no further locations.
+To locate elements inside array fields of a row, use `(json/read-array source :locate-field-arrays true)` for an array root.
+For an object root, use `(json/read-object source :locate-rows true :locate-field-arrays true)`.
+The element ranges stay relative to the full document.
 
 ```dx
 (import std/json)

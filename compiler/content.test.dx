@@ -179,7 +179,6 @@
     (reject-json "{\"n\":{\"p\":[0,1.0]}}" "1:14: expected i32/T to match the first JSON array element")
     (reject-json "{\"n\":{\"p\":[\"🍋\",1]}}" "1:16: expected text/T")
     (reject-json "{\"n\":{\"p\":[[1]]}}" "1:12: expected a string")
-    (reject-json "{\"n\":[{\"p\":[1]}]}" "1:12: expected a string")
     (reject-json "{\"n\":{\"p\":{}}}" "1:11: expected a string")
     (reject-json "{\"n\":{\"p\":-2147483649}}" "1:11: expected a signed 32-bit JSON integer")))
 
@@ -255,7 +254,10 @@
     (reject-json "{\"n\":[{\"x\":\"🍋\",\"y\":0},\r\n {\"x\":\"🍋\",\"\\u0079\":true}]}" "2:20: expected i32/T for JSON row field \"y\"")
     (reject-json "{\"n\":[{\"x\":-2147483649}]}" "1:12: expected a signed 32-bit JSON integer")
     (reject-json "{\"n\":[{\"x\":1},{\"x\":2147483648}]}" "1:20: expected a signed 32-bit JSON integer")
-    (reject-json "{\"n\":[{\"x\":0,\"y\":[]}]}" "1:18: expected a string")
+    (reject-json "{\"n\":[{\"x\":0,\"y\":[]}]}" "1:18: expected a nonempty JSON array")
+    (reject-json "{\"n\":[{\"p\":[1]},{\"p\":[2,true]}]}" "1:25: expected i32/T to match the first JSON row")
+    (reject-json "{\"n\":[{\"p\":[1]},{\"p\":2}]}" "1:22: expected (immutable-array/T i32/T)")
+    (reject-json "{\"n\":[{\"p\":1},{\"p\":[]}]}" "1:20: expected i32/T for JSON row field")
     (reject-json "{\"n\":[{\"x\":{\"a\":1}}]}" "1:12: expected a string")
     (reject-json "{\"n\":[{\"x\":null}]}" "1:12: expected a string")
     (reject-json "{\"n\":[{\"\":0}]}" "1:8: expected a JSON row field name that is one dX symbol")
@@ -266,6 +268,15 @@
     (reject-json "{\"n\":[{\":a\":0}]}" "1:8: expected a JSON row field name that is one dX symbol")
     (reject-json "{\"n\":[{\"a)(trap\":0}]}" "1:8: expected a JSON row field name that is one dX symbol")
     (reject-json "{\"n\":[{\";later\":0}]}" "1:8: expected a JSON row field name that is one dX symbol")))
+
+(test "JSON tables bound row counts, field counts and array lengths independently"
+  (and
+    (reject-json (text/format "{\"n\":[" (text/join (array/repeat "{\"x\":[0]}," 10000) "") "{\"x\":[]}]}")
+      "1:100007: JSON array exceeds 10000 elements")
+    (reject-json (text/format "{\"n\":[{" (text/join (array/repeat "\"x\":[0]," 10000) "") "\"y\":1}]}")
+      "1:80008: record exceeds 10000 fields")
+    (reject-json (text/format "{\"n\":[{\"x\":[1]},{\"x\":[" (text/join (array/repeat "0," 10000) "") "1]}]}")
+      "1:20023: JSON array exceeds 10000 elements")))
 
 (test "a JSON array checks earlier items before reporting the first excess item"
   (let/* [

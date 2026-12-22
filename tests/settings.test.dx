@@ -48,6 +48,16 @@
       (text/= (immutable-array/get (get network names) 1) "🍋")
       (f64/= (immutable-array/get (get network weights) 1) (f64/literal 100)))))
 
+(test "JSON row array fields share their type and preserve lengths across aliases"
+  (let/* [
+    (rows (cfg/routes))
+    (ports (lambda [(i i32/T)] (get (immutable-array/get rows i) ports)))]
+    (and
+      (ref/same (ports 0) (get (immutable-array/get (other/routes) 0) ports))
+      (= (immutable-array/get (ports 0) 1) 443)
+      (= (immutable-array/length (ports 1)) 0)
+      (= (immutable-array/get (ports 2) 0) 8443))))
+
 (fn/private port [(server cfg/Row-servers)] i32/T (get server port))
 
 (test "JSON rows retain input order and match fields by decoded name across aliases"

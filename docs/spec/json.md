@@ -25,7 +25,10 @@ Pass `:locate-field-arrays true` to retain those fields and the immediate elemen
 The [settings mapper](data-imports.md#single-records) uses those ranges for field definitions and element diagnostics.
 Pass `:locate-rows true` to either reader to retain the immediate fields of object elements, including their original key and value ranges.
 Object roots also retain the containing array locations.
-Locations stop at the row fields even when a field itself contains an array of objects.
+By default locations stop at the row fields.
+Add `:locate-field-arrays true` to retain the immediate elements of array fields in rows.
+On `json/read-array` this option also enables row locations.
+On `json/read-object` it applies to rows when `:locate-rows true` is present.
 Both functions locate tokens only after `json/read` validates the whole document.
 A valid root of the wrong kind fails at its first token and syntax errors retain their original offsets.
 

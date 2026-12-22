@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Allow homogeneous scalar arrays in the fields of JSON rows.
-Infer the element type from the first row and allow later arrays of different lengths while checking their element types.
-Verify reordered keys, field queries, escaped names, diagnostics and reuse across aliases with the self-hosted compiler.
-Check that unused tables disappear from stripped Wasm and that the row count and field limits still apply.
+Measure and improve the edit cycle for large JSON settings in resident check and build sessions on Linux amd64.
+Compare a repeated request, a change to an unused table and an edit to a retained value.
+Verify source positions after moving keys, unchanged stripped Wasm for unused edits and recovery from an incompatible field.
+Record the workload and timings on linux.local.
 
 ## Bootstrap details
 
@@ -238,6 +238,8 @@ Use `node tests/launcher.mjs --compiler FILE.wasm --builds` for a focused check 
 [JSON settings](docs/spec/data-imports.md) use `f64/T` for finite numbers written with a fraction or exponent and `i32/T` for signed 32-bit integer tokens.
 A single JSON settings record can include immutable arrays of scalars.
 `json/read-object` accepts `:locate-field-arrays true` to retain the offsets of their elements.
+JSON table rows can have scalar array fields of different lengths.
+The first row supplies the element type and later arrays may be empty.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -336,6 +336,13 @@
           {key "b" value-start 57 end 59 elements (:array)})) true)
         (_ false)))))
 
+(test "JSON row array locations retain the offsets inside a root array"
+  (match (json/read-array "[{\"a\":[0,1]}]" :locate-field-arrays true)
+    ((Ok (:array {members (:array {key "a" elements (:array
+      {start 7 end 8 value (Number "0")}
+      {start 9 end 10 value (Number "1")})})})) true)
+    (_ false)))
+
 (test "JSON field array locations are absolute and stop before object element fields"
   (let input "{\"a\":{\"🍋\":[1, \"abc\", {\"x\":2}]}, \"b\":[3]}"
     (match (json/read-object input :locate-field-arrays true)

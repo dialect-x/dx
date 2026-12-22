@@ -164,7 +164,11 @@ The getter `(cfg/servers)` returns an `(immutable-array/T cfg/Row-servers)` in i
 
 This returns `443` even though the second row lists its fields in a different order.
 The compiler matches decoded names, so `"p\u006frt"` and `"port"` name the same field.
-The [rules for record field names](#single-records) apply to each row, but row fields must be scalar.
+The [record field rules](#single-records) apply to the first row.
+For example, `{"routes":[{"ports":[80,443]},{"ports":[]},{"ports":[8443]}]}` declares `ports` as `(immutable-array/T i32/T)`.
+The first array must be nonempty to establish its element type.
+Later arrays in the same field can have different lengths, including zero.
+An incompatible element points to its own token in the row that contains it.
 
 Each array key declares a distinct record type named `Row-` followed by the exact key.
 Two imports of the same file share that type and the array for that key.

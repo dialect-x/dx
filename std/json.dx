@@ -443,14 +443,15 @@
       (+ 1 (skip-space s (get (array/get members (- n 1)) end))))))
 
 ; Each located child ends before the next separator or the closing delimiter.
-(fn/private locate-elements [(s text/T) (at i32/T) (values (array/T T)) (rows bool/T)] (array/T LocatedElement)
+(fn/private locate-elements [(s text/T) (at i32/T) (values (array/T T)) (rows bool/T)
+  (field-arrays bool/T :default false)] (array/T LocatedElement)
   (let/* [
     (cursor (new Cursor at))
     (none (array/literal LocatedMember))]
     (array/map values (lambda [value]
       (let/* [
         (start (skip-space s (+ (get cursor at) 1)))
-        (members (if rows (immediate-members s start value none) none))
+        (members (if rows (immediate-members s start value none :arrays field-arrays) none))
         (end (end-with-members s start members))]
         (do
           (set cursor at (skip-space s end))
@@ -471,7 +472,7 @@
         (children (if fields (immediate-members s value-start value no-members :arrays field-arrays) no-members))
         (elements (if arrays
           (match value
-            ((Array values) (locate-elements s value-start values rows))
+            ((Array values) (locate-elements s value-start values rows :field-arrays field-arrays))
             (_ none)) none))
         (count (array/length elements))
         (end (if (= count 0) (end-with-members s value-start children)
@@ -483,9 +484,12 @@
 ; Reads a complete JSON array and locates its elements in source order.
 ; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-array.
 ; Set `:locate-rows true` to locate the immediate fields of each object element, including duplicates.
-(fn read-array [(s text/T) (locate-rows bool/T :default false)] (result/T (array/T LocatedElement) i32/T)
+; Set `:locate-field-arrays true` to include row fields and their immediate array elements.
+(fn read-array [(s text/T) (locate-rows bool/T :default false)
+  (locate-field-arrays bool/T :default false)] (result/T (array/T LocatedElement) i32/T)
   (match (try/result (read s))
-    ((Array values) (variant _ Ok (locate-elements s (skip-space s 0) values locate-rows)))
+    ((Array values) (variant _ Ok (locate-elements s (skip-space s 0) values
+      (or locate-rows locate-field-arrays) :field-arrays locate-field-arrays)))
     (_ (raise (skip-space s 0)))))
 
 ; Reads one complete JSON object and locates each top-level member in source order, including duplicate keys.
@@ -494,6 +498,7 @@
 ; Set `:locate-rows true` to locate those elements and the immediate fields of each object element.
 ; Set `:locate-fields true` to locate the immediate fields of object values independently of the array options.
 ; Set `:locate-field-arrays true` to locate object fields and the immediate elements of their array values.
+; With `:locate-rows true`, this also includes the immediate elements of array fields in each row.
 (fn read-object [(s text/T) (locate-arrays bool/T :default false) (locate-rows bool/T :default false)
   (locate-fields bool/T :default false) (locate-field-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
