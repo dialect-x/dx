@@ -616,7 +616,7 @@ function checkSource(pack, read) {
   const columns = {'app/main.dx': '(import "labels.csv" :as data)', 'app/labels.csv': 'a,b\r\n🍋\r\n'}
   assert.equal(compareGraph('app/main.dx', columns), 'app/labels.csv:2:2: expected 2 CSV fields, got 1')
   const settings = {'app/main.dx': '(import "cfg.json" :as cfg)', 'app/cfg.json': '{"port":null}'}
-  assert.equal(compareGraph('app/main.dx', settings), 'app/cfg.json:1:9: expected a string, boolean, signed 32-bit integer, nonempty object or nonempty array')
+  assert.equal(compareGraph('app/main.dx', settings), 'app/cfg.json:1:9: expected a string, boolean, signed 32-bit integer, finite f64/T number, nonempty object or nonempty array')
   for (const [source, message] of [
     ['(import missing)', '1:1: missing.dx: not found'],
     ['(import ../bad)', '1:1: invalid import'],

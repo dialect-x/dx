@@ -61,7 +61,16 @@ The compiler checks every member even when callers use only some of them.
 | --- | --- | --- |
 | `true` or `false` | `(cfg/debug)` | `bool/T` |
 | Integer from `-2147483648` through `2147483647` | `(cfg/port)` | `i32/T` |
+| Number with a fraction or exponent | `(cfg/scale)` for `"scale": 1e2` | `f64/T` |
 | String | `(cfg/label)` | `text/T` |
+
+The spelling selects the numeric type.
+For example, `100` is an integer while `100.0` and `1e2` are doubles.
+A double rounds to the nearest binary64 value with ties to even and keeps the sign of `-0.0`.
+An integer outside the signed 32-bit range or a double that rounds to infinity produces a diagnostic at the number.
+
+Use `[1.0, 2e0]` for a floating-point array.
+The mixed array `[1, 2.0]` fails at the second element.
 
 A nonempty array of any one of these types maps to an immutable array.
 For example, save this as `settings.json`.
@@ -118,7 +127,7 @@ A second key such as `backup` declares its own type `Record-backup`, even if the
 A definition query on `port` in `(get server port)` takes you to the original quoted field.
 
 A record has 1 to 10,000 distinct fields.
-Each field holds a string, boolean or signed 32-bit integer.
+Each field holds a string, boolean, signed 32-bit integer or finite double.
 The decoded name must be one dX symbol such as `port-id`.
 A number, a keyword such as `:port` or a name with a space cannot serve as a field name.
 The compiler treats `"p\u006frt"` and `"port"` as the same name.
@@ -171,7 +180,7 @@ A field named `port` in a different table or a top-level getter with the same na
 ## Other values
 
 The root object can hold scalars, records and arrays of scalars or records.
-Fractions, exponents, nested arrays and `null` are unsupported.
+Nested arrays and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 
 The compiler treats string contents as literal text.

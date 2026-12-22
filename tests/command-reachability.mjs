@@ -344,6 +344,15 @@ try {
     execFileSync(dx, ['build', ...(module ? ['--module'] : []), source, '-o', wasm])
     return execFileSync('wasm-tools', ['strip', '-d', '^name$', wasm])
   }
+  // Unused JSON floats and their aggregate storage leave no stripped Wasm behind.
+  {
+    const settings = join(dir, 'numbers.json')
+    const program = '(import "numbers.json" :as cfg)\n(fn main [] unit/T (do (cfg/value) ()))'
+    writeFileSync(settings, '{"value":42}', {flag: 'wx'})
+    const before = build(program)
+    writeFileSync(settings, '{"value":42,"x":1e2,"a":[-0.0,0.5],"r":{"f":5e-324},"rows":[{"n":1.5}]}')
+    assert.deepEqual(build(program), before)
+  }
   // A named procedure call supplies a unit value locally while a first-class reference needs a callable adapter.
   {
     const bytes = build(`(import/fn send "host" "send" [i32/T] unit/T)

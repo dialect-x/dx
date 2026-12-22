@@ -1,5 +1,6 @@
 (import std/array)
 (import std/csv)
+(import std/f64)
 (import std/json)
 (import std/map)
 (import std/reader)
@@ -40,18 +41,28 @@
   (let at (get name end)
     (store-value roots out name slot (group at (array/literal _ (token at "immutable-array/T") item)) values)))
 
+; A decimal point or exponent selects f64 even when the value rounds to an integer.
+(fn/private floating [(raw text/T)] bool/T
+  (or (text/contains raw ".") (text/contains raw "e") (text/contains raw "E")))
+
 (fn/private scalar [(value json/T) (at i32/T) (end i32/T) (element bool/T :default false)]
   (result/T reader/Form Error)
   (let literal (match value
     ((String s) (variant reader/Value Text s))
     ((Bool b) (variant _ Boolean b))
+    ((Number raw) :when (floating raw)
+      (match (f64/of-text raw)
+        ((Some n) :when (f64/is-finite n)
+          (let arg (new reader/Form at end (variant _ Number raw n))
+            (variant _ Group 40 (array/literal _ (token at "f64/literal") arg))))
+        (_ (raise (new Error at "expected a finite f64/T JSON number")))))
     ((Number raw)
       (match (text/parse-i32 raw)
         ((Some n) (variant _ Number raw (f64/from-i32 n)))
         (_ (raise (new Error at "expected a signed 32-bit JSON integer")))))
     (_ (raise (new Error at (if element
-      "expected a string, boolean or signed 32-bit JSON integer"
-      "expected a string, boolean, signed 32-bit integer, nonempty object or nonempty array")))))
+      "expected a string, boolean, signed 32-bit integer or finite f64/T number"
+      "expected a string, boolean, signed 32-bit integer, finite f64/T number, nonempty object or nonempty array")))))
     (variant _ Ok (new reader/Form at end literal))))
 
 (fn/private scalar-type [(value reader/Form)] text/T
@@ -59,6 +70,7 @@
     ((Text _) "text/T")
     ((Boolean _) "bool/T")
     ((Number _ _) "i32/T")
+    ((Group 40 _) "f64/T")
     (_ (trap))))
 
 (fn/private element [(item json/LocatedElement)] (result/T reader/Form Error)

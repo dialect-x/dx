@@ -549,7 +549,11 @@ function checkExplicit() {
       check(1, /function result expects i32\/T, got \(immutable-array\/T i32\/T\)/, direct, [], client)
       writeFileSync(settings, '{"read":[1.0]}')
       utimesSync(settings, 1, 1)
-      check(1, /settings\.json:1:10: expected a signed 32-bit JSON integer/, direct, [], settings)
+      check(0, /^$/, direct, [], settings)
+      check(1, /function result expects i32\/T, got \(immutable-array\/T f64\/T\)/, direct, [], client)
+      writeFileSync(settings, '{"read":[1e999]}')
+      utimesSync(settings, 1, 1)
+      check(1, /settings\.json:1:10: expected a finite f64\/T JSON number/, direct, [], settings)
       writeFileSync(settings, '{"read":44}')
       // A backdated nested edit must invalidate the proof even after a successful direct check.
       const nested = join(dir, 'nested')

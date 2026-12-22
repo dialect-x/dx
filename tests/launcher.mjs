@@ -3460,7 +3460,7 @@ function checkDataImports() {
   const file = join(root, 'site 🌱.json')
   writeFileSync(entry, '(import "site 🌱.json" :as cfg)\n(fn port [] i32/T (cfg/port))', {flag: 'wx'})
   writeFileSync(file, '{\r\n  "port": null\r\n}', {flag: 'wx'})
-  const diagnostic = file + ':2:11: expected a string, boolean, signed 32-bit integer, nonempty object or nonempty array'
+  const diagnostic = file + ':2:11: expected a string, boolean, signed 32-bit integer, finite f64/T number, nonempty object or nonempty array'
   assert.equal(invoke(['check', file], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['type', entry, '2', '20'], {status: 1}), diagnostic + '\n')
   assert.equal(invoke(['check', entry], {status: 1}), diagnostic + '\n')
@@ -3474,6 +3474,8 @@ function checkDataImports() {
   assert.equal(invoke(['type', file, '1', '18']), '(-> i32/T)\n')
   const input = [
     'type --with-definition --select (atom port)',
+    'check-source ' + JSON.stringify('{"port":1E2}') + ' type --with-definition --select (atom port)',
+    'check-source ' + JSON.stringify('{"port":1e309}'),
     'check-source ' + JSON.stringify('{"port":true}') + ' type 1 3',
     'check-source ' + JSON.stringify('{"port":true}') + ' type --select (atom port)',
     'check-source ' + JSON.stringify('{"port":[1,2]}') + ' type --select (atom port)',
@@ -3490,6 +3492,8 @@ function checkDataImports() {
   const session = invoke(['check', '--stdio', file], {input})
   assert.deepEqual(session.trimEnd().split('\n').map(line => JSON.parse(line)), [
     {ok: true, matches: [{start: 15, end: 26, type: '(-> i32/T)', definition: file + ':1:15'}]},
+    {ok: true, matches: [{start: 1, end: 7, type: '(-> f64/T)', definition: file + ':1:2'}]},
+    {ok: false, diagnostic: file + ':1:9: expected a finite f64/T JSON number'},
     {ok: true, type: '(-> bool/T)'},
     {ok: true, matches: [{start: 1, end: 7, type: '(-> bool/T)'}]},
     {ok: true, matches: [{start: 1, end: 7, type: '(-> (immutable-array/T i32/T))'}]},
@@ -3517,6 +3521,12 @@ function checkDataImports() {
   assert.equal(new WebAssembly.Instance(settings).exports.port(), 4242)
   assert.deepEqual(WebAssembly.Module.exports(build(entry)).map(e => e.name), ['port'])
   assert.match(invoke(['build', file, '-o', direct], {status: 2}), /Expected a \.dx file/)
+  writeFileSync(file, '{"zero":-0.0,"scale":1e2,"tie":9007199254740993.0,"tiny":5e-324}')
+  const numbers = new WebAssembly.Instance(build(file)).exports
+  assert.ok(Object.is(numbers.zero(), -0))
+  assert.equal(numbers.scale(), 100)
+  assert.equal(numbers.tie(), 9007199254740992)
+  assert.equal(numbers.tiny(), Number.MIN_VALUE)
   writeFileSync(file, '{"array-0":[1,2],"enabled":true,"labels":["🍋"],"flags":[false]}')
   const arrays = build(file)
   assert.deepEqual(WebAssembly.Module.imports(arrays), [])

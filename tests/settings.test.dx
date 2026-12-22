@@ -1,5 +1,6 @@
 (import "fixtures/settings.json" :as cfg)
 (import "fixtures/settings.json" :as other)
+(import "fixtures/float-settings.json" :as number)
 (import std/text)
 
 (test "quoted JSON imports expose typed settings"
@@ -53,3 +54,33 @@
       (text/= (get secure label) "Café 🍋")
       (= (port last) -2147483648)
       (text/= (get last label) "(trap)"))))
+
+(fn/private negative-zero [(value f64/T)] bool/T
+  (i64/= (i64/reinterpret-f64 value) (i64/literal "-9223372036854775808")))
+
+(test "JSON float getters preserve signed zero and integral exponents"
+  (and (negative-zero (number/zero))
+    (f64/= (number/scale) (f64/literal 100))))
+
+(test "JSON float arrays round halfway values to the even neighbor"
+  (let ties (number/ties)
+    (and
+      (i64/= (i64/reinterpret-f64 (immutable-array/get ties 0)) (i64/literal "4845873199050653696"))
+      (i64/= (i64/reinterpret-f64 (immutable-array/get ties 1)) (i64/literal "4845873199050653698")))))
+
+(test "JSON records retain the smallest subnormal and largest finite f64"
+  (let limits (number/limits)
+    (and
+      (i64/= (i64/reinterpret-f64 (get limits minimum)) (i64/literal "1"))
+      (i64/= (i64/reinterpret-f64 (get limits maximum)) (i64/literal "9218868437227405311")))))
+
+(test "JSON rows match reordered float and integer fields by name"
+  (let/* [
+    (rows (number/samples))
+    (first (immutable-array/get rows 0))
+    (second (immutable-array/get rows 1))]
+    (and
+      (= (get first id) 1)
+      (f64/= (get first value) (f64/literal 0.25))
+      (= (get second id) 2)
+      (negative-zero (get second value)))))
