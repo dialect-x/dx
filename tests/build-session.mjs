@@ -29,6 +29,37 @@ const fresh = (format, ...flags) => {
   return readFileSync(file)
 }
 
+async function checkoutChecks(launcher, app, blocked, regular) {
+  // The native checker accepts pipelined overlays and returns to the saved source after an error.
+  const inspect = ['check', '--stdio', 'value.dx']
+  const requests = 'check\r\ncheck-source "(fn f [] i32/T true)"\rcheck-source "' + ' '.repeat(131072) +
+    '(fn f [] i32/T 42)" type 1 131077\ncheck'
+  const checked = spawnSync(launcher, inspect, {cwd: app, env: blocked, input: requests, encoding: 'utf8'})
+  assert.equal(checked.status, 0, checked.stderr)
+  const replies = checked.stdout.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies, [{ok: true},
+    {ok: false, diagnostic: join(app, 'value.dx') + ':1:16: function result expects i32/T, got bool/T'},
+    {ok: true, type: '(-> i32/T)'}, {ok: true}])
+  // A new manifest must redirect the pending request before consulting the old directory grant.
+  const checker = spawn(launcher, inspect, {cwd: app, env: regular})
+  const closed = once(checker, 'close')
+  const lines = protocolLines(checker.stdout)
+  const manifest = join(app, 'dx.lib')
+  try {
+    checker.stdin.write('check\r')
+    assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
+    writeFileSync(manifest, '(', {flag: 'wx'})
+    checker.stdin.write('\ncheck\n')
+    assert.match(JSON.parse((await lines.next()).value).diagnostic, /dx\.lib/)
+    unlinkSync(manifest)
+    checker.stdin.write('check\n')
+    assert.deepEqual(JSON.parse((await lines.next()).value), {ok: true})
+  } finally {
+    checker.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+}
+
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.
 async function checkoutBuilds() {
   const root = join(cwd, 'checkout')
@@ -58,6 +89,7 @@ async function checkoutBuilds() {
   cpSync(standalone, compiler, {force: false, errorOnExist: true})
   execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
   success(invoke())
+  await checkoutChecks(launcher, app, blocked, regular)
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
   const directory = join(cache, 'dx-compiler-v1')

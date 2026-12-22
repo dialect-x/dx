@@ -81,11 +81,11 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-static bool unchanged(char **args, const struct stat *root, const struct stat *standard) {
+static bool unchanged(char **dirs, const struct stat *root, const struct stat *standard) {
   struct stat info;
-  return !stat(args[ROOT], &info) && same(root, &info) &&
-    !stat(args[STANDARD], &info) && same(standard, &info) &&
-    lstat(args[MANIFEST], &info) && errno == ENOENT;
+  return !stat(dirs[0], &info) && same(root, &info) &&
+    !stat(dirs[1], &info) && same(standard, &info) &&
+    lstat(dirs[2], &info) && errno == ENOENT;
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -93,7 +93,7 @@ enum reply { DONE, REDIRECT, FAILED };
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
                         const struct stat *root, const struct stat *standard) {
-  if (!unchanged(args, root, standard)) return REDIRECT;
+  if (!unchanged(args + ROOT, root, standard)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
   if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return FAILED;
   char *header = NULL;
@@ -128,7 +128,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
       goto done;
     }
     puts("{\"ok\":false,\"diagnostic\":\"Invalid standalone Wasm output\"}");
-  } else if (!unchanged(args, root, standard)) {
+  } else if (!unchanged(args + ROOT, root, standard)) {
     result = REDIRECT;
     goto done;
   } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size))
@@ -142,8 +142,66 @@ done:
   return result;
 }
 
+// Overlay requests may span many buffers and contain NUL bytes.
+static bool exchange_check(struct worker w, const char *request, size_t size, bool native) {
+  if (fwrite(request, 1, size, w.send) != size || fputc('\n', w.send) == EOF || fflush(w.send)) return false;
+  char *line = NULL;
+  size_t capacity = 0;
+  ssize_t n = getline(&line, &capacity, w.receive);
+  bool ok = n > 0 && line[n-1] == '\n' && (!native || !strncmp(line, "{\"ok\":", 6));
+  if (ok) fwrite(line, 1, n, stdout);
+  free(line);
+  return ok;
+}
+
+// Retain a single compiler until the source layout changes or it declines a request.
+static int serve_checks(char **args) {
+  char *fallback[] = {"node", args[3], args[4], args[5], "", NULL};
+  struct stat source, std;
+  bool native = !stat(args[0], &source) && !stat(args[1], &std);
+  struct worker w = start(native ? args + 6 : fallback, native);
+  signal(SIGPIPE, SIG_IGN);
+  bool cr = false;
+  size_t capacity = 4096, used = 0;
+  char *request = malloc(capacity);
+  if (!request) { stop(w); return 1; }
+  for (;;) {
+    int c = getchar();
+    if (cr && c == '\n') { cr = false; continue; }
+    cr = c == '\r';
+    if (c != EOF && c != '\n' && !cr) {
+      if (used == capacity) {
+        char *larger = reallocarray(request, capacity, 2);
+        if (!larger) { free(request); stop(w); return 1; }
+        request = larger;
+        capacity *= 2;
+      }
+      request[used++] = c;
+      continue;
+    }
+    if (c == EOF && !used) break;
+    if (native && (!unchanged(args, &source, &std) ||
+                   !exchange_check(w, request, used, true))) {
+      stop(w);
+      w = start(fallback, false);
+      native = false;
+    }
+    if (!native && !exchange_check(w, request, used, false)) {
+      free(request);
+      stop(w);
+      return 1;
+    }
+    if (fflush(stdout) || c == EOF) break;
+    used = 0;
+  }
+  free(request);
+  stop(w);
+  return 0;
+}
+
 // Read CR immediately and consume its optional LF even when it arrives in a separate write.
 int main(int argc, char **argv) {
+  if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
   if (argc <= RUNNER) return 2;
   struct stat root, standard;
   if (stat(argv[ROOT], &root) || stat(argv[STANDARD], &standard)) return 1;

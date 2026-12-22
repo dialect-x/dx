@@ -1318,11 +1318,32 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout; then
   format=$mode
 fi
+# The checker and publisher pin the same compiler and directory grants.
+native_session() {
+  host=$repo/lib/build-host
+  session_image=
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
+        -x $host && -f $host && ! -L $host && -z $workspace &&
+        $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
+        $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
+      stream_arguments "$entry" "$repo" "${output-}" "$standalone" &&
+      loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
+    session_image=$standalone
+    if [[ -n $local_seed ]]; then session_compiler; fi
+  fi
+}
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
     exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
   fi
   if (( stdio )); then
+    native_session
+    if [[ -n $session_image ]]; then
+      exec "$host" --check "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
+        "$repo/tools/check-session.mjs" "$entry" "$session_image" "${plain_compiler[@]}" \
+        --dir "${entry%/*}::." --dir "$repo/std::std" "$session_image" --std-preopen \
+        --entry "${entry##*/}" session inspect "${entry%/*}" "$repo"
+    fi
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
 fi
@@ -1873,17 +1894,8 @@ if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv )
   exit 2
 fi
 if (( stdio )); then
-  host=$repo/lib/build-host
   session_image=
-  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $format == wasm && ( $standalone == /* || -n $local_seed ) &&
-        -x $host && -f $host && ! -L $host && -z $workspace &&
-        $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
-        $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
-      stream_arguments "$entry" "$repo" "$output" "$standalone" &&
-      loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
-    session_image=$standalone
-    if [[ -n $local_seed ]]; then session_compiler; fi
-  fi
+  if [[ $format == wasm ]]; then native_session; fi
   session=("$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}")
   if [[ -n $session_image ]]; then
     # Pass the selected compiler and its seed to both publishers when directory grants change.

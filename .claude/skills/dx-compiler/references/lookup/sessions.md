@@ -65,7 +65,10 @@ Time the first edited request as well as warmed medians because retaining large 
 Check both the saved pass and its independent baseline for call target predictions before sharing a body with a fresh symbol table.
 Compare emitted bytes after an edit and a failed check with `tests/commands.sh build-session`.
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
-Use `session check` for the public checker so `compiler/session-request.dx` validates coordinates and rejects build and evaluation requests.
+Both `session check` and `session inspect ROOT STANDARD` use `compiler/session-request.dx` to validate coordinates and reject build and evaluation requests.
+The [native check host](../../../../../tools/build-host.c) uses `inspect` to receive diagnostics with resolved paths.
+A `DXFALLBACK` reply, a new manifest or a replaced grant switches the pending request and later lines to the general runner.
+The host retains the selected compiler across that switch and forwards each completed reply once.
 Preserve spaces in selector text and quoted overlays when normalizing argument separators.
 The launcher supplies the same display roots as one-shot queries.
 The compiler caches successful inspection replies as UTF-8 bytes after resolving any definition paths.

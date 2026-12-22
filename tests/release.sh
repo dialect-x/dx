@@ -142,6 +142,20 @@ if [[ ${2-} == --native ]]; then
     chmod +x "$work/no-node/node"
     (
       export PATH="$work/no-node:$PATH"
+      expect 'two words' ./greet 'two words'
+      expect 42 dx run main.dx
+      dx check main.dx
+      printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
+      dx build main.dx -o checked.wasm
+      cmp main.wasm checked.wasm
+      expect '(fn f [] i32/T 42)' dx fmt - <<< '(fn f [] i32/T 42)'
+      dx fmt --check answer.dx
+      dx help std/array >array-help
+      grep -Fqx '(import std/array)' array-help
+      expect main.dx dx search -l 'answer/value' main.dx
+      expect 'answer.dx:2:1: (fn value [] i32/T (+ 40 2))' dx select '(form fn value)' answer.dx
+      expect $'; Computes the example result.\n(fn value [] i32/T (+ 40 3))' dx select --check --source '(replace (atom 2) 3)' answer.dx
+      printf 'test\n' | expect '{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}' dx test --stdio answer.test.dx
       expect "answer.test.dx:3:16 answer" dx test --list
       expect "answer.test.dx:3:16 answer" dx test --list --filter answer
       expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer

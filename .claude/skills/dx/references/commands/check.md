@@ -74,6 +74,9 @@ The member must match exactly, be public and have the required declaration kind.
 The checker skips ambiguous matches and leaves an already bound prefix alone.
 
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
+On Linux amd64, run `tools/build-host.sh` to enable native check and build sessions with the Wasmtime C API SDK.
+Loose files can use the resident checker without Node.
+A library manifest, changed directory grant or unsupported reply can switch the session to the general runner.
 Send `check` followed by a newline after saving.
 To check an unsaved revision, send `check-source`, a space and a JSON string containing the entire entry.
 Escape LF and CR inside JSON strings as `\n` and `\r`.

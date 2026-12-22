@@ -1010,9 +1010,10 @@
     (batch (match names ((:array "--batch" :rest files) files) (_ (array/literal text/T))))
     (batched (> (array/length batch) 0))
     (publish (match names ((:array "publish" _ _) true) (_ false)))
-    (checker (match names ((:array "check" :rest) true) (_ false)))
+    (inspect (match names ((:array "inspect" _ _) true) (_ false)))
+    (checker (or inspect (match names ((:array "check" :rest) true) (_ false))))
     (locate (match names
-      ((:array (:or "check" "publish") root standard) (locations root standard false))
+      ((:array (:or "check" "inspect" "publish") root standard) (locations root standard false))
       (_ (lambda [(answer text/T)] answer))))]
     (match (iter/try-fold (compile-host/lines (get entry host)) (fresh-session entry locate)
       (lambda [(cache SessionCache) (part (result/T text/T cli/TextReadError))] (result/T SessionCache text/T)
@@ -1030,7 +1031,15 @@
                         (lambda [message]
                           (option/value-or (session-request/inspection-error (get entry entry) message locate) message))))
                     (_ (variant _ Err "expected build or module")))
-                  (reply cache line checker batched))))
+                  (let answer (reply cache line checker batched)
+                    (if inspect
+                      (match answer
+                        ((Err message)
+                          (match (session-request/inspection-error (get entry entry) message locate)
+                            ((Some diagnostic) (variant _ Err diagnostic))
+                            (_ (variant _ Ok (encoded "DXFALLBACK")))))
+                        (_ answer))
+                      answer)))))
                 (cli/print "\n")
                 (variant _ Ok cache)))))))
       ((Ok _) ())
@@ -1325,9 +1334,9 @@
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false))
-        (match names ((:or (:array) (:array "check") (:array (:or "check" "publish") _ _) (:array "--batch" _ :rest)) true) (_ false)))
+        (match names ((:or (:array) (:array "check") (:array (:or "check" "inspect" "publish") _ _) (:array "--batch" _ :rest)) true) (_ false)))
         (session entry names)
-        (do (cli/eprintln "session [check [ROOT STANDARD] | publish ROOT STANDARD | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
+        (do (cli/eprintln "session [check [ROOT STANDARD] | inspect ROOT STANDARD | publish ROOT STANDARD | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
     (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Bytes data)) (cli/write-bytes data))
@@ -1368,5 +1377,5 @@
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests or publish ROOT STANDARD for binary builds.")
+      (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests, inspect ROOT STANDARD for resolved diagnostics or publish ROOT STANDARD for binary builds.")
       run)))

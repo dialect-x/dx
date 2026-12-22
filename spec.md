@@ -32,11 +32,16 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Exercise the packaged Linux amd64 development loop in an external project with Node blocked.
-Cover scripts, checks, core Wasm builds, tests, formatting, help, search and structural edits.
-Verify resident commands alongside one-shot commands and close the first remaining dependency on Node.
+Build core Wasm from stdin with compile-time scalar expressions without Node on Linux amd64.
+Use the native evaluator with a single source snapshot and preserve request identity, diagnostics and binary output.
+Compare the packaged result with a literal module and test recovery after evaluation fails.
 
 ## Bootstrap details
+
+The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose Linux amd64 projects without Node.
+It runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.
+A new manifest or a changed directory grant redirects the pending request and the rest of the session to the general runner.
+The [packaging checks](tests/release.sh) block Node while running an external project through one-shot commands and resident check, build and test sessions.
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) runs import-free suites across directories and libraries without Node on Linux amd64.
 Use `./dx test` to run all discovered tests or `--filter TEXT` to select names.
