@@ -41,7 +41,7 @@ Use `--model resultFieldCases --mutate` to check that widening one grant to the 
 Run `--model resultFieldPaths --mutate` for record patterns, direct reads and nested field paths.
 Use `default/row-leaf` to find a closure or native callback under consecutive standard options and a possible `Nullable`.
 Use `default/row-payload` for row inference and keep `default/payload` specific to standard options.
-Keep the tag in `effect/tagged-option` when a present null and an absent option have identical callback targets.
+Keep the tag in `effect/wrapped-callback` when a present null and an absent option have identical callback targets.
 Test both a known `Some null` and the `None` fallback before changing this representation.
 Run `node verify/effect.mjs --model nullableRows --model nullableCalls --mutate` for shared and concrete targets.
 For a nullable data input, check its non-null payload with `signature/row-value` or `function/row-data` before using the data proof.

@@ -30,6 +30,8 @@ Put the position on the helper’s arrow.
 You can name the entire nullable result with an alias.
 After a `non-null` match, each call binds the row to the callback supplied at that call.
 The `null` branch has its own effects.
+A call such as `(lookup false)` below selects only the null branch.
+When the flag can take either value, both branches count.
 
 ```dx
 (type/alias/private Run (-> (-> i32/T) i32/T :effects [(row 0)]))
@@ -58,6 +60,7 @@ Use a standard option for a lookup that may fail.
 Unwrap the result with a match or `try/option`.
 If a known flag selects a final `Some` or `None`, a match counts only calls on the reachable path.
 When the choice is between `None` and `Some (Some sample)`, the `Some (None)` arm stays unreachable even with an unknown flag.
+When a standard option wraps a nullable helper, `(Some null)` reaches a different arm from `(None)`.
 The producer and its arguments still run even if no helper is returned.
 In this example `sampler` chooses how to take a measurement.
 The selected helper uses the effects of `measure` when `collect` invokes it.

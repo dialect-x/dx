@@ -541,7 +541,7 @@
 ; Checks both arms of a match on a returned optional helper with a known flag.
 (fn option-branches [] (array/T Case) (array/init 192 option-branch))
 
-(fn/private nested-branch [(i i32/T)] Case
+(fn/private nested-branch [(i i32/T) (nullable bool/T)] Case
   (let/* [
     (route (i32// i 32))
     (right (bit i 1))
@@ -550,29 +550,34 @@
     (empty (bit i 4))
     (dynamic (= route 3))
     (slot (if right "(row 1)" "(row 0)"))
-    (wrapper (lambda [(binder text/T)] (text/format "(o/T (o/T " (policy-type "i32/T" right binder slot) "))")))
+    (wrapper (lambda [(binder text/T)]
+      (text/format "(o/T (" (if nullable "Nullable" "o/T") " " (policy-type "i32/T" right binder slot) "))")))
     (prefix (text/format
       "(import std/option :as o)\n"
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n"
       "(fn/private keep [(outer bool/T) (inner bool/T)] " (wrapper "") " :effects [] "
-      "(if outer (variant _ Some (if inner (variant _ Some (lambda [x y] " (if right "(y)" "(x)") ")) "
-      "(variant _ None))) (variant _ None)))\n"))
+      "(if outer (variant _ Some (if inner " (if nullable "(ref/nullable " "(variant _ Some ")
+      "(lambda [x y] " (if right "(y)" "(x)") ")) "
+      (if nullable "(ref/null _)" "(variant _ None)") ")) (variant _ None)))\n"))
     ; When the outer flag varies only the fallback may read and the executable probe passes false.
     (flags (match route (0 "true true") (1 "true false") (2 "false true") (_ "flag true")))
     (left (if dynamic (and right first) first))
     (other (if dynamic (and (! right) first) (! first)))
     (render (lambda [(limit text/T)] (text/format prefix
       "(fn root [(flag bool/T)] i32/T" limit " (match (keep " flags ")"
-      " ((Some (Some h)) (h " (argument left) " " (argument other) "))"
-      " ((Some (None)) (" (argument empty) ")) ((None) (" (argument absent) "))))")))
+      " ((Some (" (if nullable "non-null" "Some") " h)) (h " (argument left) " " (argument other) "))"
+      " ((Some " (if nullable "null" "(None)") ") (" (argument empty) ")) ((None) (" (argument absent) "))))")))
     (read (match route (0 (if right other left)) (1 empty) (_ absent)))
     (type (text/format "(-> bool/T bool/T " (wrapper slot) " :effects [])"))]
     (predict (variant _ Returned) (render (bound (bit i 0))) (render "") (if read 1 0) (if read 7 3) (bit i 0)
       (array/literal _ (query "4 14" type)) :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Distinguishes missing outer options, empty inner options and present helpers.
-(fn nested-branches [] (array/T Case) (array/init 128 nested-branch))
+(fn nested-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i false))))
+
+; Distinguishes a present null reference from a missing option and a callable helper.
+(fn nullable-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i true))))
 
 ; Compare the written wrapper, a closed forwarding alias and a generic alias.
 ; Each result case chooses a different input at invocation.

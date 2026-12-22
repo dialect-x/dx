@@ -30,14 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep a known null or non-null case when a producer returns a nullable helper.
-Distinguish a present null from a missing option and check the producer's setup on both paths.
+Keep the known option or nullable case when a producer returns early under a known flag.
+Check effects from the guard and preceding setup and keep every reachable case when the flag is unknown.
 
 ## Bootstrap details
 
-For saved entries below 32 KiB, the [checkout launcher](docs/spec/launch-cache.md) can reuse Wasmtime’s compiled bootstrap code when the rebuilt command matches the seed byte for byte.
-This applies on Linux hosts eligible for the 1.5 GiB bootstrap heap.
-The formatter and repair command can share that heap even while the compiler source is broken.
+For [returned helpers](docs/spec/helper-positions.md#rows-on-returned-helpers), the checker distinguishes a missing option, a present null and a callable helper.
+It checks the producer’s setup even when its caller can rule out a match arm.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

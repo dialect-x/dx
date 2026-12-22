@@ -279,6 +279,8 @@
         (change "(selected-helper scope (if flag yes no) resolve)" "(selected-helper scope no resolve)"))
       (register "receiver" "nested-branches" 128 rows
         (change "(option/value-or (merge-known left right (vector/create)) allowed)" "left"))
+      (register "receiver" "nullable-branches" 128 rows
+        (change "(variant _ Reference false (list/empty))" "(variant _ Reference true (list/empty))"))
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "wrapped-aliases" 192 rows skip-invocation)
@@ -642,8 +644,8 @@
         (change "((Primitive (:or \"ref/nullable\" \"ref/require-non-null\") (:array value))"
           "((Primitive \"ref/require-non-null\" _) (list/empty))\n    ((Primitive \"ref/nullable\" (:array value))"))
       (register "option-callback" "nullable-rows" 84 rows
-        (change "(Present inner) :when (optional-callback (get part type)) (project scope inner source)"
-          "(Present inner) :when (optional-callback (get part type)) (project scope inner (variant _ Direct (list/empty)))"))
+        (change "(project scope inner source)"
+          "(project scope inner (variant _ Direct (list/empty)))"))
       (register "option-callback" "optional-rows" 252 rows drop-option-targets)
       (register "option-callback" "optional" 144 rows drop-option-targets)
       (register "option-callback" "generic-absence" 24 rows

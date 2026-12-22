@@ -155,6 +155,10 @@ The last 32 programs take an unknown outer flag and a known inner flag.
 Only an absent outer option can call the host in these programs.
 The mutation keeps the true branch alone and misses the outer fallback that executes on input zero.
 
+Run `node verify/effect.mjs --model nullableBranches --mutate` for the same 128 paths with a nullable helper inside the option.
+The two fallback patterns are `(Some null)` and `(None)`.
+The mutation treats a known null as a present helper and misses the read in the null arm.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

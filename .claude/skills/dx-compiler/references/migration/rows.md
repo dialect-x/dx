@@ -48,7 +48,7 @@ Each propagation projects one payload and only a complete summary without `Some`
 Run `--model delegatedResults --mutate` to test that removing the selected targets exposes a host call through propagation.
 Use `effect/exits` to check normal values and process each propagated error against an empty set of normal cases.
 Run `--model resultProducers --mutate` to expose a forbidden import when the checker skips early errors.
-For options inside a result case, use `signature/payload-permissions` to read the contract of that case and preserve the outer tags in `effect/tagged-option`.
+For options inside a result case, use `signature/payload-permissions` to read the contract of that case and preserve the outer tags in `effect/wrapped-callback`.
 Run `--model optionalCaseProducers --mutate` with an outer option and two different case permissions.
 Verify a discarded callback and a mapper with a setup call separately.
 Run `--model pairedProducers --model inlineMappers --mutate` to compare setup reports with host traces and verify both the mapper and the callback it returns.
@@ -75,8 +75,10 @@ Use `returnedHelpers` to check alias expansion and fresh substitution on the sec
 Run `nullableHelpers` to check the same rows after narrowing a nullable result and to exercise effects on the null path.
 Use `optionalHelpers` for consecutive standard options and a nullable payload.
 Use `optionBranches` to compare direct and saved matches on both cases.
-In `effect/granted-option`, keep constructor choices separate from the declared callback targets.
+In `effect/granted-wrapper`, keep constructor choices separate from the declared callback targets.
 Use `nestedBranches` to check that merging an unknown outer choice preserves possible inner tags.
+Use `nullableBranches` for `Some null`, `Some (non-null h)` and `None`.
+Keep the presence of a reference separate from the target list because a non-null helper can have no host effects.
 Check for exits in the entire producer before selecting the tail and test that changing only the producer’s case invalidates imported callers.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
 For `resultHelpers`, preserve each payload in `effect/Contract` and pass it to `proof-inputs`.

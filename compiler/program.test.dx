@@ -10957,6 +10957,39 @@
       (bad (text/replace dep "(if flag"
         "(if (do (return (variant _ Some (variant _ None))) flag)") local "0"))))
 
+(test "matching a returned nullable helper keeps setup on both paths and invokes only a present helper"
+  (let/* [
+    (dep (text/format
+      "(import/fn prepare \"env\" \"prepare\" [] i32/T) "
+      "(type/alias Work (Nullable (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))) "
+      "(fn make [(flag bool/T)] Work :effects [prepare] "
+      "  (do (prepare) (if flag (ref/nullable (lambda [left right] (right))) (ref/null _))))"))
+    (run (lambda [(flag text/T) (hit text/T) (miss text/T) (allowed text/T)]
+      (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(fn root [(flag bool/T)] i32/T :effects [" allowed "] (let saved (dep/make " flag ") "
+        "  (match saved (null " miss ") ((non-null h) " hit "))))")))
+    (bad (lambda [(input text/T) (provider text/T) (path text/T)]
+      (match (check input provider)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (hit "(h read local)")
+    (call "(h local read)")
+    (path "root -> read -> env.read")
+    (setup "root -> dep/make -> dep/prepare -> env.prepare")
+    (full (run "true" hit "(read)" "dep/prepare"))
+    (empty (run "false" call "0" "dep/prepare"))]
+    (and
+      (result/is-ok (check full dep))
+      (result/is-ok (check empty dep))
+      (bad (run "true" hit "(read)" "") dep setup)
+      (bad (run "false" call "0" "") dep setup)
+      (bad (run "true" call "0" "dep/prepare") dep path)
+      (bad (run "false" hit "(read)" "dep/prepare") dep path)
+      (bad (run "flag" call "0" "dep/prepare") dep path)
+      (bad (run "flag" hit "(read)" "dep/prepare") dep path)
+      (bad (run "(do (read) false)" call "0" "dep/prepare") dep path)
+      (bad full (text/replace dep "(prepare)" "(do (prepare) (return (ref/null _)))") path))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

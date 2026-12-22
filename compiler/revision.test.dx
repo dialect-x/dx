@@ -2551,6 +2551,19 @@
     (after (text/replace before "(variant _ Some (lambda [work] (work)))" "(variant _ None)"))]
     (proof-change gate "" before after "root -> read -> env.read")))
 
+(test "changing a returned helper to a present null rechecks the caller across an import"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (match (provider/make flag) "
+      "  ((Some (non-null h)) (h local)) ((Some null) (read)) ((None) 0)))"))
+    (before (text/format
+      "(import std/option) (fn make [(flag bool/T)] "
+      "(option/T (Nullable (-> (-> i32/T) i32/T :effects [(row 0)]))) :effects [] "
+      "(if flag (variant _ Some (ref/nullable (lambda [work] (work)))) (variant _ None)))"))
+    (after (text/replace before "(ref/nullable (lambda [work] (work)))" "(ref/null _)"))]
+    (proof-change gate "" before after "root -> read -> env.read")))
+
 (test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
   (let/* [
     (gate (text/format

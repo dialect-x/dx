@@ -71,6 +71,7 @@
 ; The largest signed index also represents all larger unsigned indices for unknown lengths.
 (struct/private Run [(last i32/T) (targets Targets)])
 (enum/private Content (Record (list/T Field)) (Choices Cases) (Elements (array/T Run))
+  (Reference bool/T Targets)
   (Argument InputPath)
   (Inputs declaration/Function text/T Targets (option/T Known)))
 (struct/private Shape [(type signature/Type) (nested (list/T signature/Type)) (content Content)
@@ -238,12 +239,10 @@
 
 ; Keep the constructor separate from the targets that a call can reach.
 ; A present null and an absent option have the same targets but take different match arms.
-(fn/private tagged-option [(type signature/Type)] bool/T
-  (match (default/payload type)
+(fn/private wrapped-callback [(type signature/Type)] bool/T
+  (match (default/row-payload type)
     ((non-null inner)
-      (match (signature/underlying inner)
-        ({head (Builtin) name "Nullable"} (optional-callback inner))
-        (_ (or (signature/callable inner) (function/callback-arms inner) (tagged-option inner)))))
+      (or (signature/callable inner) (function/callback-arms inner) (wrapped-callback inner)))
     (_ false)))
 
 (fn/private tracked [(expr body/Expr)] bool/T
@@ -349,7 +348,11 @@
   (match (get part op)
     ((Bind) (bind-pattern scope (get part form) source))
     ((Or choices) (project-choices scope choices source))
-    ((Present inner) :when (optional-callback (get part type)) (project scope inner source))
+    ((Present inner) :when (optional-callback (get part type))
+      (match source
+        ((Aggregate {content (Reference _ items) :partial})
+          (project scope inner (with-unknown (variant _ Direct items) partial)))
+        (_ (project scope inner source))))
     ((Alias child token)
       (do (bind-pattern scope token source)
         (project scope child source)))
@@ -598,6 +601,10 @@
               (lambda [value] (new Callback (get slot slot) value)))))
             (new Payload (get entry tag) slots))))
           (aggregate type (variant _ Choices entries))))
+      ((Reference present items)
+        (match (apply transform (variant _ Direct items))
+          ((Some (Direct mapped)) (aggregate type (variant _ Reference present mapped)))
+          (_ (variant _ None))))
       ((Elements items)
         (aggregate type (variant _ Elements (array/map items (lambda [run]
           (with run {targets (match (apply transform (variant _ Direct (get run targets)))
@@ -621,7 +628,7 @@
     ((Record fields) (list/fold fields rest (lambda [steps field] (queue-child steps (get field value)))))
     ((Choices cases) (list/fold cases rest (lambda [steps entry]
       (list/fold (get entry slots) steps (lambda [pending slot] (queue-child pending (get slot value)))))))
-    ((:or (Argument _) (Elements _) (Inputs _ _ _ _)) rest)))
+    ((:or (Argument _) (Elements _) (Reference _ _) (Inputs _ _ _ _)) rest)))
 
 (fn/private mapped-child [(seen (vector/T MappedShape)) (shape Shape)] (option/T MappedShape)
   (vector/find seen (lambda [entry] (ref/same (get entry source) shape))))
@@ -722,23 +729,29 @@
     (_ (resume-value bindings scope stack (variant _ None)))))
 
 ; The producer's declared targets apply at the leaf, even when an inner tag is unknown.
-(fn/private granted-option [(scope Scope) (type signature/Type) (expr body/Expr)
+(fn/private granted-wrapper [(scope Scope) (type signature/Type) (expr body/Expr)
   (resolve (-> reader/Form (option/T body/Argument))) (allowed Known)] Known
-  (match (default/payload type)
+  (match (default/row-payload type)
     ((non-null inner)
       (let tail (selected-helper scope (helper-tail expr (list/empty)) resolve)
         (match (get tail op)
+          ((Primitive "ref/null" (:array))
+            (option/value-or (aggregate type (variant _ Reference false (list/empty))) allowed))
+          ((Primitive "ref/nullable" (:array _))
+            (match allowed
+              ((Direct items) (option/value-or (aggregate type (variant _ Reference true items)) allowed))
+              (_ allowed)))
           ((Variant _ tag values)
             (let payload (match values
               ((:array value)
-                (list/prepend (new Callback 0 (granted-option scope inner value resolve allowed)) (list/empty)))
+                (list/prepend (new Callback 0 (granted-wrapper scope inner value resolve allowed)) (list/empty)))
               (_ (list/empty)))
               (option/value-or (aggregate type (variant _ Choices (list/prepend (new Payload tag payload) (list/empty)))) allowed)))
           ; The tag on one path can rule out a nested case even when the guard is unknown.
           ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
             (let/* [
-              (left (granted-option scope type yes resolve allowed))
-              (right (granted-option scope type no resolve allowed))]
+              (left (granted-wrapper scope type yes resolve allowed))
+              (right (granted-wrapper scope type no resolve allowed))]
               (option/value-or (merge-known left right (vector/create)) allowed)))
           (_ allowed))))
     (_ allowed)))
@@ -752,8 +765,8 @@
     (type (get sig result))
     (allowed (permitted-value (get sig body-context) type bound slots))]
     (variant _ Some
-      (if (and (tagged-option type) (optional-callback type) (no-early-exit expr))
-        (granted-option scope type expr (lambda [token] (returned-argument checked token args)) allowed)
+      (if (and (wrapped-callback type) (optional-callback type) (no-early-exit expr))
+        (granted-wrapper scope type expr (lambda [token] (returned-argument checked token args)) allowed)
         allowed))))
 
 ; A mapper receives the already evaluated error in slot zero.
@@ -794,14 +807,17 @@
     (_ (variant _ None))))
 
 (fn/private optional-result-targets [(shape Shape) (tag text/T)] Targets
-  (match (success-payload shape "Some")
-    ((Some (Excluded)) (list/empty))
-    ((Some (Direct items)) items)
-    ((Some (Aggregate inner))
-      (if (propagation/is-result (get inner type))
-        (result-input-targets inner tag)
-        (optional-result-targets inner tag)))
-    (_ (single (variant _ Unknown)))))
+  (match (get shape content)
+    ((Reference _ items)
+      (if (get shape partial) (union items (single (variant _ Unknown))) items))
+    (_ (match (success-payload shape "Some")
+      ((Some (Excluded)) (list/empty))
+      ((Some (Direct items)) items)
+      ((Some (Aggregate inner))
+        (if (propagation/is-result (get inner type))
+          (result-input-targets inner tag)
+          (optional-result-targets inner tag)))
+      (_ (single (variant _ Unknown)))))))
 
 ; Resolve a returned callback’s upper bound at this call, even if the body ignores an input.
 (fn/private result-targets [(bound signature/Effects) (args Callbacks)] Known
@@ -813,7 +829,7 @@
         (get dep steps))
         ((Some (Direct actual)) (union items (list/map actual dependency)))
         ((Some (Aggregate shape))
-          :when (or (propagation/is-result (get shape type)) (tagged-option (get shape type)))
+          :when (or (propagation/is-result (get shape type)) (wrapped-callback (get shape type)))
           (union items (list/map (result-input-targets shape (get (get dep binding) tag)) dependency)))
         (_ (union items (single (variant _ Unknown))))))))))
 
@@ -1228,6 +1244,7 @@
 
 (fn/private case-key [(content Content)] i32/T
   (match content
+    ((Reference present items) (if present (capture-code items 1) 2))
     ((Choices cases)
       (list/fold cases 0 (lambda [key entry]
         (+ key (part-key (get (get entry tag) index) (+ 1 (callback-key (get entry slots))))))))
@@ -1238,7 +1255,7 @@
 
 (fn/private aggregate [(type signature/Type) (content Content)] (option/T Known)
   (let nested (match content
-    ((:or (Argument _) (Elements _)) (list/empty))
+    ((:or (Argument _) (Elements _) (Reference _ _)) (list/empty))
     ((Inputs _ _ _ concrete)
       (match concrete
         ((Some (Aggregate shape)) (get shape nested))
@@ -1250,10 +1267,10 @@
         (include-child prior (get slot value))))))))
     (variant _ Some (variant _ Aggregate (new Shape type nested content false (case-depth content) (case-key content) (tags-only content))))))
 
-; Project only option callbacks, leaving other aggregates to their own payload rules.
-(fn/private option-targets [(shape Shape)] (option/T Targets)
+; Project only wrapped callbacks, leaving other aggregates to their own payload rules.
+(fn/private optional-targets [(shape Shape)] (option/T Targets)
   (let type (get shape type)
-    (if (and (tagged-option type) (optional-callback type))
+    (if (and (wrapped-callback type) (optional-callback type))
       (variant _ Some (optional-result-targets shape ""))
       (variant _ None))))
 
@@ -1270,12 +1287,12 @@
         ((Direct second) (variant _ Some (variant _ Direct (union first second))))
         ; An abstract option carries targets without proving either constructor.
         ((Aggregate shape)
-          (option/map (option-targets shape) (lambda [items] (variant _ Direct (union first items)))))
+          (option/map (optional-targets shape) (lambda [items] (variant _ Direct (union first items)))))
         (_ (variant _ None))))
     ((Aggregate a)
       (match right
         ((Direct second)
-          (option/map (option-targets a) (lambda [items] (variant _ Direct (union items second)))))
+          (option/map (optional-targets a) (lambda [items] (variant _ Direct (union items second)))))
         ((Aggregate b) :when (ref/same a b) (variant _ Some left))
         ((Aggregate b) :when (signature/same (get a type) (get b type))
           (match (vector/find seen (lambda [entry]
@@ -1327,10 +1344,17 @@
                 (aggregate type (variant _ Inputs sig owner paths (variant _ Some both))))))
             (_ (aggregate type (variant _ Inputs sig owner paths concrete)))))
           (_ (aggregate type (variant _ Inputs sig owner paths other))))))
+    ((Reference present items)
+      (match right
+        ((Reference other more)
+          (let both (union items more)
+            (if (bool/= present other) (aggregate type (variant _ Reference present both))
+              (variant _ Some (variant _ Direct both)))))
+        (_ (variant _ None))))
     ((Record fields)
       (match right
         ((Inputs _ _ _ _) (merge-content type right left seen))
-        ((:or (Argument _) (Choices _) (Elements _)) (variant _ None))
+        ((:or (Argument _) (Choices _) (Elements _) (Reference _ _)) (variant _ None))
         ((Record others)
           (let common (list/filter-map fields (lambda [field]
             (let key (get field field)
@@ -1955,14 +1979,14 @@
     ((:or (New items) (NewDescribed items _))
       (fields bindings scope (specialize bindings (get value type)) items 0 (list/empty)
         (demand/delivered (get scope stored) value) stack))
-    ((Present child) :when (tagged-option (get value type))
+    ((Present child) :when (wrapped-callback (get value type))
       (supplied-option bindings scope value "Some" (array/literal _ child) stack))
-    ((Absent) :when (tagged-option (get value type))
+    ((Absent) :when (wrapped-callback (get value type))
       (supplied-option bindings scope value "None" (array/literal _) stack))
     ; A generic option can carry ordinary data after substitution, so keep its constructor for later matches.
     ((Variant _ item args)
       (let type (specialize bindings (get value type))
-        (if (or (! (optional-callback type)) (tagged-option type))
+        (if (or (! (optional-callback type)) (wrapped-callback type))
           (payloads bindings scope type item args 0 (list/empty) stack)
           (resume-value bindings scope stack (variant _ Some (variant _ Direct (targets bindings scope value)))))))
     (_ (resume-value bindings scope stack (match (get value op)
@@ -2339,13 +2363,13 @@
     ((non-null (Merge left rest))
       (finish-targets bindings scope rest (union left items)))))
 
-; Project a tagged option only where the caller needs targets alone.
+; Project a wrapped callback only where the caller needs targets alone.
 (fn/private callable-targets [(value (option/T Known))] Targets
   (match value
     ((Some (Excluded)) (list/empty))
     ((Some (Direct items)) items)
     ((Some (Aggregate shape))
-      (option/value-or-else (option-targets shape) (lambda [] (single (variant _ Unknown)))))
+      (option/value-or-else (optional-targets shape) (lambda [] (single (variant _ Unknown)))))
     (_ (single (variant _ Unknown)))))
 
 ; Specialize named targets once in their defining scope before forwarding the set.
@@ -2503,6 +2527,9 @@
         (and (same-targets roots other) (match concrete
           ((Some a) (match extra ((Some b) (same-known a b seen)) (_ false)))
           (_ (match extra ((None) true) (_ false))))))
+      (_ false)))
+    ((Reference present items) (match right
+      ((Reference other more) (and (bool/= present other) (same-targets items more)))
       (_ false)))
     ((Elements items) (match right
       ((Elements other)
@@ -2712,7 +2739,7 @@
         (match (list/find actual (lambda [arg] (= slot (get arg slot))))
           ((Some {value (Direct choices)}) (invoke search work choices (list/empty)))
           ((Some {value (Aggregate shape)})
-            :when (or (propagation/is-result (get shape type)) (tagged-option (get shape type)))
+            :when (or (propagation/is-result (get shape type)) (wrapped-callback (get shape type)))
             (invoke search work (result-input-targets shape tag) (list/empty)))
           (_ (unknown search work "indirect call"))))
       ((Named decl types) (follow search work decl types actual :indices indices))
@@ -3451,6 +3478,15 @@
     (match (get part op)
       ((Alias child _) (nested-case value child))
       ((Or choices) (match-choices value choices 0 false (variant _ None)))
+      ((Null)
+        (match value
+          ((Aggregate {partial false content (Reference present _)}) (variant _ Some (! present)))
+          (_ (variant _ None))))
+      ((Present inner)
+        (match value
+          ((Aggregate {partial false content (Reference present items)})
+            (if present (nested-case (variant _ Direct items) inner) (variant _ Some false)))
+          (_ (variant _ None))))
       ((Record _ members)
         (match value
           ((Aggregate {partial false content (Record entries)}) (nested-fields members entries 0))
@@ -4711,7 +4747,7 @@
   (tail bool/T :default false)] body/Expr
   (match (get expr op)
     ((:or (Present value) (Variant _ {name "Some"} (:array value)) (Primitive "ref/nullable" (:array value)))
-      :when (or (optional-callback (get expr type)) (tagged-option (get expr type)))
+      :when (or (optional-callback (get expr type)) (wrapped-callback (get expr type)))
       (forwarding-result uses value (list/prepend (variant _ Setup expr value) parents)))
     ; Follow the reference without removing the assertion or moving its operand's setup.
     ((Primitive "ref/require-non-null" (:array value))
@@ -5379,7 +5415,7 @@
     (type (get shape type))
     (value (variant (option/T Known) Some (variant _ Aggregate shape)))]
     (match tag
-      (_ :when (tagged-option type) (optional-result-targets shape tag))
+      (_ :when (wrapped-callback type) (optional-result-targets shape tag))
       ("" :when (propagation/callback-pair type) (union (case-targets value "Ok") (case-targets value "Err")))
       ("" (case-targets value (result-callback-case type)))
       (_ (case-targets value tag)))))
@@ -5391,7 +5427,7 @@
 ; A known opposite case contributes no invocation and a missing summary stays unknown.
 (fn/private case-targets [(value (option/T Known)) (name text/T)] Targets
   (match value
-    ((Some (Aggregate shape)) :when (tagged-option (get shape type)) (optional-result-targets shape name))
+    ((Some (Aggregate shape)) :when (wrapped-callback (get shape type)) (optional-result-targets shape name))
     ((Some (Excluded)) (list/empty))
     ((Some (Direct items)) items)
     ((Some (Aggregate {partial false content (Choices cases)}))
@@ -5430,7 +5466,7 @@
           (_ (ref/nullable (variant Parent Exits (specialize bindings result) failures (ref/null Parent))))))]
         (do
           (array/for-each values (lambda [value]
-            (invoke search work (if (or (propagation/is-result result) (tagged-option result))
+            (invoke search work (if (or (propagation/is-result result) (wrapped-callback result))
               (case-targets (resume-value bindings scope parents (known-value bindings scope value)) tag)
               (targets bindings scope value)) (list/empty))))
           (finish index cache root search resolve))))
