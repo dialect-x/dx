@@ -85,7 +85,10 @@ The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on ea
 A resident test session watches the physical entry and uses [the comment parser](../../std/comment.dx) to expose its marked `@example` fences.
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
 Other compiler sessions keep the unexpanded source.
-The first execution can reuse a suite saved under `dx-resident-v1` for the same entry, standard library root and filter.
+The first execution can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
+A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
+On a hit it reports fresh outcomes using the saved test locations and the verified entry text.
+A miss starts the normal compiler worker.
 The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).

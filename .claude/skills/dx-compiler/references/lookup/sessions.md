@@ -42,7 +42,8 @@ Use [the external project comparisons](../../../../../tests/test-host.mjs) to ch
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
-For a single library or workspace suite, `test-host --report` uses `--once` with no fallback command and sends the completed reply to `test-output.wasm --reply`.
+For a single library or workspace suite, `test-host --report` uses `--once` with an optional `test-record.wasm --run` verifier and sends the completed reply to `test-output.wasm --reply`.
+For a resident session the counted helper command runs the general runner on fallback.
 Reserve host status 2 for a redirect before execution.
 Compare both launcher paths with `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs library workspace`.
 For a library, the launcher passes `--library` after the entry relative to the workspace or the entry directory.
@@ -52,8 +53,10 @@ The host checks whether a regular manifest is still present for a library or abs
 The compiler tracks the manifest and lockfile contents as part of the snapshot.
 Only the dedicated test session enables example expansion in its snapshot cache.
 The worker watches physical bytes for edits and hashes the expanded entry for module reuse.
-For the first execution the host can send `save` or `restore INPUTS HINTS`.
-A miss can prepend a `DXSAVE1 INPUTS HINTS` line before the module frame.
+For the first execution the host can send `save` or `restore RECORD`.
+A miss can prepend a `DXSAVE1 RECORD` line before the module frame.
+The record contains three tab-separated JSON arrays for the ordered inputs, checked function hints and test listing.
+The single-run verifier checks the current inputs and uses the saved listing to report fresh outcomes without launching the compiler.
 The host stages the record and module together and replaces the cache file by rename.
 The worker compares the full ordered input report before reusing the module.
 It rebuilds the test locations and checks the standard functions named by the hints to retain an editing baseline.

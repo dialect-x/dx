@@ -455,17 +455,18 @@ done:
   return result;
 }
 
-// The launcher passes a counted fallback command followed by the complete compiler invocation.
+// A single run can verify saved inputs before starting the compiler.
+// A resident session needs the compiler to retain checked bodies for subsequent edits.
 static int serve(struct session *s, int argc, char **argv, FILE *out, bool once) {
-  enum { ROOT = 4, STANDARD, MANIFEST, WORKSPACE, TOOLS, COUNT, FALLBACK };
-  if (argc <= FALLBACK) return 2;
+  enum { ROOT = 4, STANDARD, MANIFEST, WORKSPACE, TOOLS, COUNT, HELPER };
+  if (argc <= HELPER) return 2;
   char *end;
   long count = strtol(argv[COUNT], &end, 10);
-  if (*end || (once ? count != 0 : count <= 0) || count >= argc - FALLBACK) return 2;
-  char **runner = argv + FALLBACK + count;
-  char **fallback = argv + COUNT;
-  memmove(fallback, argv + FALLBACK, count * sizeof *fallback);
-  fallback[count] = NULL;
+  if (*end || count < 0 || (!once && !count) || count >= argc - HELPER) return 2;
+  char **runner = argv + HELPER + count;
+  char **helper = argv + COUNT;
+  memmove(helper, argv + HELPER, count * sizeof *helper);
+  helper[count] = NULL;
   s->dirs = argv + ROOT;
   s->tools = argv[TOOLS];
   // An explicitly selected compiler may be replaced while the worker is resident.
@@ -474,16 +475,28 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   bool redirected = !capture(&s->grants, s->dirs, input, argv[WORKSPACE]) ||
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
   if (once && redirected) return 2;
-  struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
-  if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   if (once) {
-    enum reply result = test(s, w, "test", out);
-    stop(w);
+    if (input.entry) selection(s, input.entry, argv[argc - 3]);
+    enum reply result = REDIRECT;
+    if (count && s->path && !access(s->path, R_OK)) {
+      struct worker verifier = start(helper, true);
+      result = test(s, verifier, "test", out);
+      stop(verifier);
+    }
+    if (result == REDIRECT) {
+      clear(s);
+      s->attempted = false;
+      struct worker compiler = start(runner, true);
+      result = test(s, compiler, "test", out);
+      stop(compiler);
+    }
     free(s->path);
     // Only a redirect before execution permits another runner to try this suite.
     return result == DONE ? 0 : result == REDIRECT ? 2 : 1;
   }
+  struct worker w = start(redirected ? helper : runner, !redirected);
+  if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   char line[5];
   int used;
   bool cr = false;
@@ -496,7 +509,7 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
       if (result != DONE && !redirected) {
         stop(w);
         clear(s);
-        w = start(fallback, false);
+        w = start(helper, false);
         redirected = true;
       }
       if (result == FAILED || (result == REDIRECT && !forward(w, request)))

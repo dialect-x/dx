@@ -962,14 +962,14 @@
       (save (or (text/= line "save") (text/starts-with line "restore ")))
       (report (if save
         (match (input-report (get state files)) ((Ok rows) rows) (_ "")) ""))
-      (prefix (text/format "restore " report " "))
+      (prefix (text/format "restore " report "\t"))
       (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
       (bytes (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
           (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save))))
       (listing (if reuse (try/result (suite/restored-listing (get state prepared) filter
-        (text/slice line (text/code-unit-length prefix) (text/code-unit-length line))))
+        (array/get (text/split line "\t") 1)))
         (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing"))))
       (tests (match (json/read listing)
         ((Ok (Array rows)) rows)
@@ -977,7 +977,7 @@
       (if (= (array/length tests) 0) (raise (no-tests filter))
         (do
           (set state tests (variant _ Some tests))
-          (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report " " (get table hints))))
+          (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report "\t" (get table hints) "\t" listing)))
           (cli/println (text/format "DXTEST1 " (byte-array/length bytes)))
           (cli/write-bytes bytes)
           (variant _ Ok tests)))))))

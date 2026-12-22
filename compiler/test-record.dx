@@ -1,4 +1,7 @@
+(import test-output)
 (import std/array)
+(import std/comment)
+(import std/iter)
 (import std/byte-array)
 (import std/cli)
 (import std/directory)
@@ -256,9 +259,63 @@
           (_ (cli/exit 2)))
         (restore-pages page names (+ i 1))))))
 
-; Verifies discovery records or stages compiled tests for a Markdown page.
+; A saved suite can run without loading the compiler only after every input matches.
+(fn/private verified-source [(entry text/T) (library bool/T) (rows (array/T json/T))] (option/T text/T)
+  (let/* [
+    (local (root "." 3))
+    (standard (root "std" 4))
+    (dir (path/parent entry))
+    (manifest (path/resolve dir "dx.lib"))
+    (lock (path/resolve dir "dx.lock"))
+    (seen ((map/create text/T json/T)))
+    (verified (array/all rows (lambda [row]
+      (match row
+        ((Array (:array (String name) expected))
+          (do
+            (map/put seen name expected)
+            (if (text/= name entry) true
+              (if (text/starts-with name "std/")
+                (matches standard (text/slice name 4 (text/code-unit-length name)) expected)
+                (matches local name expected)))))
+        (_ false)))))
+    (layout (if library
+      (and (map/contains seen manifest) (map/contains seen lock))
+      (! (or (map/contains seen manifest) (map/contains seen lock)))))
+    (_ (if (and verified layout) () (return (variant _ None))))
+    (expected (try/option (map/get seen entry)))
+    (physical (try/option (option/of-result (cli/read-file-text-at 3 entry :follow false))))
+    (source (if (text/contains physical "@example")
+      (option/value-or (comment/maybe-example-source physical) physical) physical))]
+    (match expected
+      ((String digest) :when (text/= (hash source) digest) (variant _ Some source))
+      (_ (variant _ None)))))
+
+(fn/private read-rows [(data text/T)] (option/T (array/T json/T))
+  (match (json/read data) ((Ok (Array rows)) (variant _ Some rows)) (_ (variant _ None))))
+
+; A miss ends the helper before the host executes any cases.
+(fn/private run-saved [(entry text/T) (library bool/T) (file text/T) (seed text/T) (cases text/T)] (option/T unit/T)
+  (let/* [
+    (lines (cli/stdin-lines))
+    (line (try/option (option/of-result (try/option (iter/next lines)))))
+    (_ (if (text/starts-with line "restore ") () (return (variant _ None))))
+    (fields (text/split (text/slice line 8 (text/code-unit-length line)) "\t"))
+    (_ (if (= (array/length fields) 3) () (return (variant _ None))))
+    (rows (try/option (read-rows (array/get fields 0))))
+    (source (try/option (verified-source entry library rows)))
+    (tests (try/option (read-rows (array/get fields 2))))
+    (_ (if (= (array/length tests) 0) (return (variant _ None)) ()))
+    (first (try/option (text/parse-i32 seed)))
+    (count (try/option (text/parse-i32 cases)))
+    (_ (cli/println "DXTEST1 0"))
+    (results (try/option (option/of-result (try/option (iter/next lines)))))]
+    (variant _ Some (cli/println (test-output/session file source first count tests results)))))
+
+; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--run" entry mode file seed cases)
+      (match (run-saved entry (text/= mode "library") file seed cases) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--pages" dir std compiler filter :rest names)
       (restore-pages (new Page "" dir compiler filter (root dir 5) (root std 4)) names 0))
     ((:array "--page" entry std compiler filter count)

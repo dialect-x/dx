@@ -1875,7 +1875,7 @@ run_focused_test() (
 # Keep the compiler worker on the same verified checkout generation as the fallback.
 session_test() {
   local session_image=$test_compiler compiler=$test_compiler heap dir entry
-  local -a source=() fallback=() host=("$repo/lib/test-host")
+  local -a source=() helper=() host=("$repo/lib/test-host")
   [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --saved-test || return 2
   if [[ -n $local_seed ]]; then
     session_image=
@@ -1883,16 +1883,22 @@ session_test() {
   fi
   if (( resident )); then
     host+=(--stdio)
-    fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
+    helper=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
       --seed "$first_seed" --cases "$cases" "$label")
   else
     host+=(--report "" 2 "$repo/lib/test-output.wasm" --reply --once)
+    if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]]; then
+      local layout=loose
+      if (( ${#source[@]} == 3 )); then layout=library; fi
+      helper=("${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$repo/lib/test-record.wasm"
+        --run "${source[1]}" "$layout" "$label" "$first_seed" "$cases")
+    fi
   fi
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-resident-v1
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
   export DX_TEST_CACHE=$cache
   host+=("$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/dx.lib" "$test_workspace" "$repo/tools"
-    "${#fallback[@]}" ${fallback[@]+"${fallback[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary
+    "${#helper[@]}" ${helper[@]+"${helper[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}"
     session -- tests "$label" "$filter" "$first_seed" "$cases")
   if (( resident )); then exec "${host[@]}"; fi

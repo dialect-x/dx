@@ -99,6 +99,7 @@ Large import-free suites can run independent tests in parallel while preserving 
 
 The optional [Linux amd64 test host](docs/spec/tests.md#native-focused-tests) runs a single loose file or library suite of import-free tests without Node.
 Library suites and explicit workspace runs reuse the resident cache for the same import root, entry and filter.
+On a verified hit, the dX test record reader runs the saved suite with fresh cases and reports the results without starting the compiler.
 The compiler checks the entire suite before selecting names, the engine isolates every case and dX reports failures from the matching source snapshot.
 Cache hits verify the filter and input hashes and always rerun the selected tests.
 

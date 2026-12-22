@@ -571,6 +571,24 @@ function change(path, text) {
   utimesSync(path, 1, 1)
 }
 
+// Block the compiler once a complete native record has been published.
+function cachedSuite(expected, ...args) {
+  const path = mkdtempSync(join(cwd, 'verify suite '))
+  const trace = join(path, 'compiler')
+  writeFileSync(join(path, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" --std-preopen "*) echo "$*" >> "$TRACE"; exit 45 ;;
+esac
+PATH="$ENGINE_PATH" exec wasmtime "$@"
+`, {flag: 'wx', mode: 0o755})
+  const env = {...blocked, PATH: path + ':' + blocked.PATH, TRACE: trace, ENGINE_PATH: process.env.PATH}
+  const got = spawnSync(launcher, ['test', '--compiler', compiler, ...args], {cwd, env, encoding: 'utf8'})
+  assert.equal(existsSync(trace), false, existsSync(trace) ? readFileSync(trace, 'utf8') : '')
+  assert.equal(got.status, expected.status, got.stdout + got.stderr)
+  assert.equal(got.stdout, expected.stdout)
+  assert.equal(got.stderr, expected.stderr)
+}
+
 async function librarySessions() {
   const suite = 'local/value.test.dx'
   const project = join(cwd, 'local')
@@ -593,7 +611,7 @@ async function librarySessions() {
   const saved = join(records, fresh[0])
   const initial = readFileSync(saved)
   const identity = statSync(saved).ino
-  compareAt(cwd, 0, suite)
+  cachedSuite(compareAt(cwd, 0, suite), suite)
   compareAt(project, 0, 'value.test.dx')
   await runOnce()
   assert.equal(statSync(saved).ino, identity)
@@ -664,7 +682,7 @@ async function workspaceSessions() {
   writeFileSync(api, '(fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(source, code, {flag: 'wx'})
   const run = (status, ...flags) => compareAt(cwd, status, ...options, ...flags, suite)
-  run(0)
+  cachedSuite(run(0), ...options, suite)
   run(0)
   const records = join(cache, 'dx-resident-v1')
   const before = new Set(readdirSync(records))
@@ -678,13 +696,20 @@ async function workspaceSessions() {
   change(api, '(fn value [] i32/T 42)')
   change(source, code + '\n(test "other" false)')
   run(0, '--filter', 'value')
-  run(1, '--filter', 'other')
+  cachedSuite(run(1, '--filter', 'other'), ...options, '--filter', 'other', suite)
   run(1, '--filter', 'missing')
   run(1)
   change(source, '(fn helper [] bool/T true)')
   run(1)
   change(source, code.replace('(api/value)', '(compile (api/value))'))
   run(0)
+  change(source, '(test "seed" [seed] (= seed 7))')
+  run(0, '--cases', '1', '--seed', '7')
+  const replay = ['--cases', '1', '--seed', '8']
+  const failed = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...options, ...replay, suite],
+    {cwd, env, encoding: 'utf8'})
+  assert.equal(failed.status, 1)
+  cachedSuite(failed, ...options, ...replay, suite)
   change(source, code + '\n(import std/cli)\n(test "guest" (do (cli/println "once") true))')
   run(0, '--filter', 'value')
   // A selected host import must redirect before executing the guest.
@@ -716,7 +741,7 @@ async function workspaceSessions() {
   rmSync(manifest)
   writeFileSync(join(project, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
   change(source, code.replace('dep/api', 'leaf').replace('api/value', 'leaf/value'))
-  run(0)
+  cachedSuite(run(0), ...options, suite)
   await resident(options, blocked, async check => {
     await check(0)
     change(source, code.replace('dep/api', 'provider/api'))
