@@ -172,7 +172,10 @@ For an unknown flag, combine the possible constructors at each option layer.
 For example, choosing between `None` and `Some (Some h)` cannot reach a `Some (None)` arm.
 Likewise `None`, `Some null` and `Some (non-null h)` take distinct arms even if invoking the helper has no host effects.
 A choice between null and non-null retains the possible calls of the non-null helper.
-Keep both possibilities when an earlier exit can bypass the constructor.
+A producer can also use an early `return` in a conditional before the ordinary result.
+Follow a known flag and otherwise include the returns from both branches.
+Include the ordinary result only when a path reaches it.
+Keep the declared bound when an unresolved exit in a guard, initializer or propagated value can bypass the constructor.
 When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
 Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.

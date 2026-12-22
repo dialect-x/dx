@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the known option or nullable case when a producer returns early under a known flag.
-Check effects from the guard and preceding setup and keep every reachable case when the flag is unknown.
+Preserve a known absence when `try/option` returns `None` before a producer can deliver a helper.
+Keep the success path for an unknown option and account for setup and fallback effects.
 
 ## Bootstrap details
 
-Use [`text/scan-to-unit`](.claude/skills/dx/references/standard-library/text.md) to find one UTF-16 code unit or the end of the input.
-Option parsing, completion, environment lookup and fractional durations can use it without pulling in general substring search.
+A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can reach its caller through a guarded return before the ordinary result.
+The checker follows a known flag, keeps all possible returns for an unknown flag and still checks the producer's setup.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

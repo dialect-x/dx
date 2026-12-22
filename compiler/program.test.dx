@@ -10990,6 +10990,37 @@
       (bad (run "(do (read) false)" call "0" "dep/prepare") dep path)
       (bad full (text/replace dep "(prepare)" "(do (prepare) (return (ref/null _)))") path))))
 
+(test "an early nullable helper keeps the producer guard and charges the captured callback only on invocation"
+  (let/* [
+    (dep (text/format
+      "(import/fn setup \"env\" \"setup\" [] i32/T) "
+      "(import/fn probe \"env\" \"probe\" [] i32/T) "
+      "(fn make [(flag bool/T) (seed (-> i32/T))] "
+      "  (Nullable (-> (-> i32/T) i32/T :effects [(call seed) (row 0)])) :effects [setup probe] "
+      "  (do (setup) (if (do (probe) flag) (return (ref/nullable (lambda [f] (+ (seed) (f))))) ()) (ref/null _)))"))
+    (code (text/format
+      "(import dep) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [(flag bool/T)] i32/T :effects [dep/setup dep/probe] "
+      "  (match (dep/make :seed local :flag true) ((non-null h) (h local)) (null (read))))"))
+    (empty (text/replace (text/replace code ":seed local :flag true" ":seed read :flag false")
+      "((non-null h) (h local)) (null (read))" "((non-null h) (h read)) (null 0)"))
+    (fails (lambda [(input text/T) (source text/T) (path text/T)]
+      (match (check input source)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (read "root -> read -> env.read")]
+    (and
+      (result/is-ok (check code dep))
+      (result/is-ok (check empty dep))
+      (fails (text/replace code "dep/setup " "") dep "root -> dep/make -> dep/setup -> env.setup")
+      (fails (text/replace empty " dep/probe" "") dep "root -> dep/make -> dep/probe -> env.probe")
+      (fails (text/replace code ":seed local" ":seed read") dep read)
+      (fails (text/replace code "(h local)" "(h read)") dep read)
+      (fails (text/replace code ":flag true" ":flag flag") dep read)
+      (fails (text/replace empty ":flag false" ":flag flag") dep read)
+      (fails code (text/replace dep "(probe)" "(do (probe) (return (ref/null _)))") read)
+      (fails code (text/replace dep "(setup)" "(do (setup) (return (ref/null _)))") read))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

@@ -159,6 +159,11 @@ Run `node verify/effect.mjs --model nullableBranches --mutate` for the same 128 
 The two fallback patterns are `(Some null)` and `(None)`.
 The mutation treats a known null as a present helper and misses the read in the null arm.
 
+Run `node verify/effect.mjs --model earlyBranches --mutate` for 512 programs with a guard before the ordinary result.
+Repeat both nested groups with an early `Some` and then with an early `None`.
+The mutation lets an explicit return fall through to the following expression.
+Its witness invokes the second argument of a helper returned before the final `None`.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

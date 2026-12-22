@@ -79,7 +79,9 @@ In `effect/granted-wrapper`, keep constructor choices separate from the declared
 Use `nestedBranches` to check that merging an unknown outer choice preserves possible inner tags.
 Use `nullableBranches` for `Some null`, `Some (non-null h)` and `None`.
 Keep the presence of a reference separate from the target list because a non-null helper can have no host effects.
-Check for exits in the entire producer before selecting the tail and test that changing only the producer’s case invalidates imported callers.
+Use `earlyBranches` to check both directions of a guarded return.
+In `effect/helper-completion`, stop the sequence only if both arms stop or the selected arm stops.
+Check for exits inside the guard and test that changing only the producer’s case invalidates imported callers.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
 For `resultHelpers`, preserve each payload in `effect/Contract` and pass it to `proof-inputs`.
 Use the whole result for early exits and the selected arrow for callback positions.

@@ -15,6 +15,7 @@ The optional argument matches a case-sensitive substring of the name, compiler p
 Try `forwardedInputs` or `compiler/demand.dx`.
 A filtered search checks only matching sites and reads each selected file once.
 A missing or repeated literal reports its nonoverlapping count.
+If a new caller repeats the same expression, extend the mutation to include the binding or lambda around the original call.
 An empty selection or stale edit exits with status 1 and an unreadable source exits with status 2.
 
 ## Run mutation checks

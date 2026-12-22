@@ -541,7 +541,9 @@
 ; Checks both arms of a match on a returned optional helper with a known flag.
 (fn option-branches [] (array/T Case) (array/init 192 option-branch))
 
-(fn/private nested-branch [(i i32/T) (nullable bool/T)] Case
+(enum/private Branch (Final) (EarlySome) (EarlyNone))
+
+(fn/private nested-branch [(i i32/T) (nullable bool/T) (branch Branch :default (variant _ Final))] Case
   (let/* [
     (route (i32// i 32))
     (right (bit i 1))
@@ -552,14 +554,18 @@
     (slot (if right "(row 1)" "(row 0)"))
     (wrapper (lambda [(binder text/T)]
       (text/format "(o/T (" (if nullable "Nullable" "o/T") " " (policy-type "i32/T" right binder slot) "))")))
+    (present (text/format "(variant _ Some (if inner " (if nullable "(ref/nullable " "(variant _ Some ")
+      "(lambda [x y] " (if right "(y)" "(x)") ")) "
+      (if nullable "(ref/null _)" "(variant _ None)") "))"))
+    (body (match branch
+      ((Final) (text/format "(if outer " present " (variant _ None))"))
+      ((EarlySome) (text/format "(do (if outer (return " present ") ()) (variant _ None))"))
+      ((EarlyNone) (text/format "(do (if outer () (return (variant _ None))) " present ")"))))
     (prefix (text/format
       "(import std/option :as o)\n"
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n"
-      "(fn/private keep [(outer bool/T) (inner bool/T)] " (wrapper "") " :effects [] "
-      "(if outer (variant _ Some (if inner " (if nullable "(ref/nullable " "(variant _ Some ")
-      "(lambda [x y] " (if right "(y)" "(x)") ")) "
-      (if nullable "(ref/null _)" "(variant _ None)") ")) (variant _ None)))\n"))
+      "(fn/private keep [(outer bool/T) (inner bool/T)] " (wrapper "") " :effects [] " body ")\n"))
     ; When the outer flag varies only the fallback may read and the executable probe passes false.
     (flags (match route (0 "true true") (1 "true false") (2 "false true") (_ "flag true")))
     (left (if dynamic (and right first) first))
@@ -578,6 +584,11 @@
 
 ; Distinguishes a present null reference from a missing option and a callable helper.
 (fn nullable-branches [] (array/T Case) (array/init 128 (lambda [i] (nested-branch i true))))
+
+; Checks both early returns for each kind of wrapped helper.
+(fn early-branches [] (array/T Case)
+  (array/init 512 (lambda [i]
+    (nested-branch (i32/% i 128) (bit i 7) (if (bit i 8) (variant _ EarlyNone) (variant _ EarlySome))))))
 
 ; Compare the written wrapper, a closed forwarding alias and a generic alias.
 ; Each result case chooses a different input at invocation.

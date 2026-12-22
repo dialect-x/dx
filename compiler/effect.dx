@@ -728,9 +728,11 @@
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
+(type/alias/private ArgumentLookup (-> reader/Form (option/T body/Argument)))
+
 ; The producer's declared targets apply at the leaf, even when an inner tag is unknown.
 (fn/private granted-wrapper [(scope Scope) (type signature/Type) (expr body/Expr)
-  (resolve (-> reader/Form (option/T body/Argument))) (allowed Known)] Known
+  (resolve ArgumentLookup) (allowed Known)] Known
   (match (default/row-payload type)
     ((non-null inner)
       (let tail (selected-helper scope (helper-tail expr (list/empty)) resolve)
@@ -756,7 +758,52 @@
           (_ allowed))))
     (_ allowed)))
 
-; Check the whole producer because a return or propagation can bypass the final constructor.
+; A known guard can skip an early return or select it before the ordinary result.
+; Keep checking the original producer for effects, including setup in the test.
+(enum/private Completion (Fallthrough) (Stops) (Uncertain))
+
+(fn/private helper-completion [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
+  (values (vector/T body/Expr))] Completion
+  (let step (selected-helper scope expr resolve)
+    (match (get step op)
+      ((Return value) :when (no-early-exit value)
+        (do (vector/push values value) (variant _ Stops)))
+      ; With an unknown guard either branch can deliver a value and either can reach the next step.
+      ((If test yes no) :when (no-early-exit test)
+        (match (helper-completion scope yes resolve values)
+          ((Uncertain) (variant _ Uncertain))
+          ((:as _ first)
+            (match (helper-completion scope no resolve values)
+              ((Stops) first)
+              ((:as _ other) other)))))
+      ((Do steps)
+        (let stop (array/find-map steps (lambda [item]
+          (match (helper-completion scope item resolve values)
+            ((Fallthrough) (variant _ None))
+            ((:as _ outcome) (variant _ Some outcome)))))
+          (option/value-or stop (variant _ Fallthrough))))
+      ((Let bindings result)
+        (if (array/all bindings (lambda [entry] (no-early-exit (get entry value))))
+          (helper-completion scope result resolve values)
+          (variant _ Uncertain)))
+      (_ (if (no-early-exit step) (variant _ Fallthrough) (variant _ Uncertain))))))
+
+; Keep every possible return, adding the ordinary result only if execution can reach it.
+(fn/private granted-exits [(scope Scope) (type signature/Type) (expr body/Expr) (resolve ArgumentLookup)
+  (allowed Known)] Known
+  (if (no-early-exit expr) (granted-wrapper scope type expr resolve allowed)
+    (let/* [
+      (values ((vector/create body/Expr)))
+      (_ (match (helper-completion scope expr resolve values)
+        ((Uncertain) (return allowed))
+        ((Fallthrough) (vector/push values expr))
+        ((Stops) ())))
+      (seen ((vector/create Merge)))]
+      (vector/fold values (variant Known Excluded) (lambda [prior result]
+        (let value (granted-wrapper scope type result resolve allowed)
+          (option/value-or (merge-known prior value seen) allowed)))))))
+
+; The declared row still applies at each reachable helper.
 (fn/private granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))
   (bound signature/Effects) (slots Callbacks)] (option/T Known)
   (let/* [
@@ -765,8 +812,8 @@
     (type (get sig result))
     (allowed (permitted-value (get sig body-context) type bound slots))]
     (variant _ Some
-      (if (and (wrapped-callback type) (optional-callback type) (no-early-exit expr))
-        (granted-wrapper scope type expr (lambda [token] (returned-argument checked token args)) allowed)
+      (if (and (wrapped-callback type) (optional-callback type))
+        (granted-exits scope type expr (lambda [token] (returned-argument checked token args)) allowed)
         allowed))))
 
 ; A mapper receives the already evaluated error in slot zero.
@@ -3167,7 +3214,7 @@
         (_ false))))))
 
 ; Inspect the chosen branch separately because its lambda can share parameter tokens with the other branch.
-(fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve (-> reader/Form (option/T body/Argument)))] body/Expr
+(fn/private selected-helper [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)] body/Expr
   (match (get expr op)
     ((:or (If test yes no) (Primitive "select" (:array yes no test)))
       (let guard (body/result-tail test)

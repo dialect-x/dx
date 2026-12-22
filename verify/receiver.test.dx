@@ -401,6 +401,18 @@
 (test "a nullable helper distinguishes a present null from a missing option"
   (branch-cases (receiver/nullable-branches) "((Some null) (read))" "(o/T (Nullable "))
 
+(test "both early return directions preserve the three reachable cases for each kind of helper"
+  (let/* [
+    (cases (receiver/early-branches))
+    (group (lambda [(start i32/T)] (array/init 128 (lambda [i] (array/get cases (+ start i))))))]
+    (and
+      (= (array/length cases) 512)
+      (array/all cases (lambda [item] (text/contains (get item text) "(return ")))
+      (array/all (array/literal _ 0 256) (lambda [i]
+        (and
+          (branch-cases (group i) "((Some (None)) (read))" "(o/T (o/T ")
+          (branch-cases (group (+ i 128)) "((Some null) (read))" "(o/T (Nullable ")))))))
+
 (test "closed and generic wrapper aliases keep the selected callback and its invocation row"
   (let/* [
     (cases (receiver/wrapped-aliases))

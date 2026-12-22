@@ -281,6 +281,8 @@
         (change "(option/value-or (merge-known left right (vector/create)) allowed)" "left"))
       (register "receiver" "nullable-branches" 128 rows
         (change "(variant _ Reference false (list/empty))" "(variant _ Reference true (list/empty))"))
+      (register "receiver" "early-branches" 512 rows
+        (change "(do (vector/push values value) (variant _ Stops))" "(variant _ Fallthrough)"))
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "wrapped-aliases" 192 rows skip-invocation)
@@ -529,8 +531,8 @@
         (change "(bool/= (get left partial) (get right partial))" "true")
         :fixture "tests/fixtures/partial-collision.dx")
       (register "callback-result" "whole" 128 run
-        (change "(merge-known prior value seen)"
-          "(match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen)))"))
+        (change "(lambda [prior] (merge-known prior value seen))"
+          "(lambda [prior] (match prior ((Aggregate _) (variant _ Some prior)) (_ (merge-known prior value seen))))"))
       (register "callback-result" "tags" 192 run drop-field-paths)
       (register "callback-result" "arms" 256 run
         (change "(array/map selected (lambda [arm] (get arm body)))"
