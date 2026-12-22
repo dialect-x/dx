@@ -89,9 +89,14 @@ try {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }
   assert.deepEqual(JSON.parse(wasm('text').stdout), ['--compiler', compiler, 'text'])
-  for (const extra of [[], ['0'], ['x'], ['1', 'text']]) {
+  for (const extra of [[], ['0'], ['x'], ['1', '--list'], ['2', '--jobs', '1']]) {
     assert.equal(wasm(...selected, '--jobs', ...extra).status, 2)
   }
+  for (const driver of [selected, ['--adapter', compiler]]) {
+    const groups = [...driver, '--jobs', '2', 'wasm-interface', 'gc-recovery']
+    assert.deepEqual(JSON.parse(wasm(...groups).stdout), groups)
+  }
+  assert.equal(wasm('--adapter', compiler, '--jobs', '1').status, 2)
   assert.equal(wasm('--runtime', ...selected, '--jobs', '1').status, 2)
   assert.deepEqual(JSON.parse(wasm(...selected, 'text').stdout), [...selected, 'text'])
   writeFileSync(join(cwd, 'tests/runtime.mjs'), `
@@ -125,7 +130,11 @@ try {
   // The parallel runtime checks split the interface suite once and share the private compiler copy.
   copyFileSync(new URL('cli-files.mjs', import.meta.url), join(cwd, 'tests/cli-files.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(cwd, 'tools/standalone.mjs'), 'export function takeCompiler() {}', {flag: 'wx'})
-  for (const [jobs, parts] of [['1', [[]]], ['2', [['--core'], ['wasm-interface']]]]) {
+  for (const [jobs, parts] of [
+    ['1', [[]]],
+    ['2', [['--core'], ['--jobs', '1', 'wasm-interface']]],
+    ['4', [['--core'], ['--jobs', '3', 'wasm-interface']]],
+  ]) {
     const work = join(cwd, 'runtime ' + jobs)
     const result = spawnSync(process.execPath, ['--input-type=module', '--eval', `
       import {runFixtures} from './tests/cli-files.mjs'

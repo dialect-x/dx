@@ -9,10 +9,10 @@ esac
 compiler=
 selection=()
 usage() {
-  echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--jobs N | --list | GROUP ...]' >&2
+  echo 'Usage: tests/run-wasm.sh [--compiler FILE.wasm] [--list | [--jobs N] [GROUP ...]]' >&2
   echo '       tests/run-wasm.sh (--modules | --runtime) [--compiler FILE.wasm]' >&2
   echo '       tests/run-wasm.sh --abi [--compiler FILE.wasm] [--optimized]' >&2
-  echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | GROUP ...)' >&2
+  echo '       tests/run-wasm.sh --adapter FILE.wasm (--list | [--jobs N] GROUP ...)' >&2
   echo '       tests/run-wasm.sh --runtime --adapter FILE.wasm' >&2
   exit 2
 }
@@ -33,7 +33,7 @@ if [[ -n $compiler ]]; then selection=(--compiler "$compiler"); fi
 jobs=
 case ${1-} in
   --jobs)
-    [[ $mode == full && -n $compiler && $# == 2 && $2 =~ ^[1-9][0-9]*$ ]] || usage
+    [[ $mode == full && ${2-} =~ ^[1-9][0-9]*$ && ( -n $compiler || $# -gt 2 ) && ${3-} != --* ]] || usage
     jobs=$2
     shift 2 ;;
   --list)
@@ -58,6 +58,7 @@ case $mode in
   modules) (( $# == 0 )) || usage ;;
   full)
     if (( $# )); then
+      if [[ -n $jobs ]]; then set -- --jobs "$jobs" "$@"; fi
       node --disable-warning=ExperimentalWarning tests/focused.mjs "${selection[@]}" "$@"
       exit 0
     fi

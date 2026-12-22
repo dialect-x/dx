@@ -14,6 +14,13 @@ Omit group names to exercise the complete module, CLI, runtime and ABI suites wi
 The runtime, ABI and CLI checks share the bootstrap worker limit and use separate temporary directories.
 With multiple workers the full run schedules `wasm-interface` separately from the rest of the runtime checks.
 Use `tests/run-wasm.sh --compiler dx.wasm --jobs 1` for a serial full run or `--check-jobs 1` on the clean bootstrap.
+
+For a focused run, place `--jobs N` before the group names after any compiler or adapter selection.
+With two workers `wasm-interface` runs GC recovery separately.
+A third worker can run callback, atomic and SIMD recovery together.
+Each worker builds its own reader, so use `--jobs 1 wasm-interface` for a single ordered trace or when other builds occupy the host.
+The full run only assigns extra workers when every other fixture has a slot.
+
 The runner writes each fixture and its imports into a fresh directory and invokes the standalone `module` query.
 Run `tests/run-wasm.sh --compiler dx.wasm cli-diagnostics` and `tests/run-wasm.sh cli-diagnostics` for shared file diagnostics.
 The standalone runner materializes inline sources and temporary source overrides as files and compares the exact diagnostic after adjusting the filename.

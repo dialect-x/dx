@@ -1,3 +1,4 @@
+import {bootstrapJobs, runChecks} from './bootstrap-worker.mjs'
 import {moduleGroups} from './module-group.mjs'
 import {cliGroups, runFixtures} from './cli-files.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
@@ -8,6 +9,27 @@ import {memoryFixtures, moduleCompiler} from './fixture.mjs'
 import {checkValuesRecovery, checkFloatRecovery, recoveryFixtures} from './recovery-fixtures.mjs'
 import {interfaceChecks, interfaceFixture, checkFunctionSections, checkFunctionInterface, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
+
+// Keep the largest recovery group separate and give the other groups a shared reader.
+async function checkInterface(work, compile) {
+  const jobs = bootstrapJobs(requested)
+  if (jobs === 1) return checkFunctionInterface(compile, work)
+  const checks = {...interfaceChecks}
+  delete checks['gc-recovery']
+  const selection = adapter ? ['--adapter', adapter] : ['--compiler', selected]
+  const child = (name, ...groups) => [name, process.execPath, '--disable-warning=ExperimentalWarning',
+    'tests/focused.mjs', ...selection, ...groups]
+  const tasks = [child('gc', 'gc-recovery')]
+  if (jobs > 2) tasks.push(child('other', ...Object.keys(checks)))
+  const pending = runChecks(tasks, jobs - 1, {
+    work: mkdtempSync(join(work, 'interface-')), cwd: process.cwd(), env: process.env,
+  })
+  try {
+    checkFunctionInterface(compile, work, jobs > 2 ? {} : checks)
+  } finally {
+    await pending
+  }
+}
 
 let sourceRecovery
 let recoveryFixture
@@ -26,7 +48,7 @@ const groups = {
     name, (work, compile) => check(compile, recoveryFixture ??= interfaceFixture(compile)),
   ])),
   'wasm-bodies': (work, compile) => checkFunctionSections(compile),
-  'wasm-interface': (work, compile) => checkFunctionInterface(compile, work),
+  'wasm-interface': checkInterface,
   'wasm-sections': (work, compile) => {
     checkBinaryEmission(compile, selected, work)
     checkTypeSection(compile)
@@ -37,6 +59,7 @@ const groups = {
 const names = process.argv.slice(2)
 const selected = takeCompiler(names)
 const adapter = !selected && names[0] === '--adapter' ? names.splice(0, 2)[1] : null
+const requested = names[0] === '--jobs' ? names.splice(0, 2)[1] : undefined
 // These groups only need the module compiler and never launch the command themselves.
 const available = adapter
   ? Object.keys(groups).filter(name => name !== 'wasm-sections')
@@ -66,11 +89,11 @@ if (names.length === 1 && names[0] === '--list') {
       if (name === 'wasm-interface' && included.length) {
         console.log('wasm-interface includes ' + included.join(', '))
       }
-      groups[name](work, selected && precompile && name === 'depth' ? moduleCompiler(work, selected) : compile)
+      await groups[name](work, selected && precompile && name === 'depth' ? moduleCompiler(work, selected) : compile)
       console.log(`${name} passed in ${((performance.now() - start) / 1000).toFixed(1)}s`)
     }
     const cli = cliGroups.filter(name => names.includes(name))
-    if (cli.length) await runFixtures(join(work, 'cli'), cli, selected)
+    if (cli.length) await runFixtures(join(work, 'cli'), cli, selected, requested)
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

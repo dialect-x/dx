@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Shorten repeated Wasm interface checks.
-Preserve each fixture, its exact assembled bytes and the original diagnostics.
+Build JSON Pointers from decoded tokens and validation issues.
+Check escaping, malformed text, input ownership and the cost for existing clients.
 
 ## Bootstrap details
 
-An inline factory can return a callback early, including from a binding or either branch of a choice.
-The [callback checks](verify/returned-callbacks.md#helper-results-and-inline-factories) distinguish setup from invocation and compare inferred results with explicitly typed calls.
+The [Wasm test runner](.claude/skills/dx-compiler/references/migration/wasm.md) can use up to three workers for `wasm-interface`.
+Use `--jobs 1` before the group names for a single trace with one shared reader.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

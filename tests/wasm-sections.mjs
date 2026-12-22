@@ -3641,7 +3641,8 @@ export const interfaceChecks = {
   'simd-recovery': checkSimdRecovery,
 }
 
-export function checkFunctionInterface(compile, work) {
+/** Checks the common interface cases and the recoveries assigned to this runner. */
+export function checkFunctionInterface(compile, work, checks = interfaceChecks) {
   const fixture = interfaceFixture(compile)
   const {api, input, encoder, assemble, recover} = fixture
   const header = [0, 97, 115, 109, 1, 0, 0, 0]
@@ -3800,7 +3801,7 @@ export function checkFunctionInterface(compile, work) {
     assert.equal(present(42), 42)
     assert.throws(() => present(null), WebAssembly.RuntimeError)
   }
-  for (const check of Object.values(interfaceChecks)) check(compile, fixture)
+  for (const check of Object.values(checks)) check(compile, fixture)
   checkRecoveredWide(compile, recover, work)
   assert.equal(recover(bytes, 'absent'), 'missing')
   const reexported = new WebAssembly.Module(compile(recover(bytes, '広')))

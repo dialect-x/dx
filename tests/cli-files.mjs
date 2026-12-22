@@ -27,7 +27,10 @@ export async function runFixtures(work, groups, compiler, requested) {
     const entry = join(work, group)
     if (group === 'abi') return [group, 'bash', 'tests/run-wasm.sh', '--abi', '--compiler', driver]
     if (group === 'runtime-interface') {
-      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs', '--compiler', driver, 'wasm-interface']
+      // The interface may use extra slots only when every other fixture has a worker.
+      const available = Math.max(1, jobs - fixtures.length + 1)
+      return [group, process.execPath, '--disable-warning=ExperimentalWarning', 'tests/focused.mjs',
+        '--compiler', driver, '--jobs', String(available), 'wasm-interface']
     }
     if (group === 'runtime' || group === 'runtime-core') {
       const part = group === 'runtime-core' ? ['--core'] : []
