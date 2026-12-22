@@ -70,8 +70,10 @@
       relative (new Snapshot input index (variant _ None) (variant _ None) (variant _ None) false false)))))
 
 ; Resolves the program after expanding packed traits when present.
-(fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)] (result/T Prepared text/T)
-  (resolve (try/result (expand input label name)) label name editor))
+; @param previous Offers declaration scopes for source units retained by identity.
+(fn prepare [(input source/Program) (label text/T) (name text/T) (editor bool/T :default false)
+  (previous (option/T symbol/T) :default (variant _ None))] (result/T Prepared text/T)
+  (resolve (try/result (expand input label name)) label name editor previous))
 
 ; Resolves a public function that a host can request by name.
 (fn export-target [(index symbol/T) (start text/T) (name text/T)]

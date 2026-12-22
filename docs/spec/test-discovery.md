@@ -47,6 +47,13 @@ The runner verifies the compiler bytes and every input hash before reuse and run
 Suites in one synchronous validation batch share hashes of imported dX files.
 When listing several siblings together on Linux amd64, the compiler starts with at least 512 MiB of heap if the launcher can confirm one GiB of available memory per worker.
 The saved record keeps the heap selected for building that file independently.
+
+A discovery worker keeps one successful program check after two loose sibling suites load the same imported units in the same order.
+[The revision check](../../compiler/revision.dx) compares every transitive import by identity and excludes entries with declarations other than functions and tests.
+The worker checks each new entry and its test bodies independently.
+A failed listing cannot supply a new baseline.
+[The regression test](../../compiler/revision.test.dx) compares diagnostics after a helper error and a broken transitive import with fresh checks.
+
 On Linux amd64 with Bash 5.1 or newer, discovery can start another group as soon as one worker finishes.
 The launcher collects names and diagnostics in input order and waits for all workers before retrying a request.
 Even with `--jobs 1`, a listing can validate up to 32 suites together and report the names from each suite in order.

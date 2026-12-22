@@ -59,6 +59,31 @@
           (b (array/get targets i))]
           (and (text/= (get a alias) (get b alias)) (text/= (get a target) (get b target)))))))))
 
+; A loose test block has no importable entry name.
+; Exclude declarations that can change implementation lookup or storage rules in a sibling.
+(fn/private simple-suite [(input source/Program)] bool/T
+  (and (text/= (get input entry) "") (option/is-none (get input resolver))
+    (> (array/length (get input units)) 1)
+    (array/all (get (get (array/get (get input units) 0) body) declarations) (lambda [form]
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol (:or "test" "fn" "fn/private"))} :rest)) true)
+        (_ false))))))
+
+; Proves that only the anonymous test entry changed between two loose sibling suites.
+; Every imported unit must retain its identity in loader order, including transitive imports.
+(fn siblings [(before source/Program) (after source/Program)] bool/T
+  (let/* [
+    (left (get before units))
+    (right (get after units))
+    (size (array/length right))]
+    (and (= size (array/length left)) (simple-suite before) (simple-suite after)
+      (! (ref/same (array/get left 0) (array/get right 0)))
+      (iter/all (iter/range 1 size) (lambda [i]
+        (let unit (array/get right i)
+          (and (ref/same unit (array/get left i))
+            (! (ref/same (get unit source) (get (array/get right 0) source)))
+            (array/all (get (get unit body) imports) (lambda [binding] (! (text/= (get binding target) "")))))))))))
+
 ; A function ends in its body after any effect or priority clauses.
 (struct/private Body [(expression reader/Form) (result reader/Form)])
 

@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure sibling suites with identical large imports separately from mixed projects.
-Reuse completed checks only when the imported declarations and their dependencies remain identical.
-Verify ordered diagnostics against fresh listings after entry edits, dependency failures and recovery.
-Keep memory use bounded and compare cold and warm timings on both workloads.
+Measure the cost of running a large installed test suite immediately after listing it.
+Separate validation, compilation and execution time for unchanged suites and for one changed dependency.
+Reduce the largest repeated cost without skipping any selected test, changing diagnostic order or weakening cache validation.
 
 ## Bootstrap details
 
@@ -247,6 +246,8 @@ The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-mileston
 With Bash 5.1 or newer, [native test discovery](docs/spec/test-discovery.md) starts new work as each group finishes and reports results in input order.
 On Linux amd64, grouped test listings use a larger compiler heap when the worker memory budget permits it.
 Single-file builds keep their own heap settings.
+After two successful loose sibling listings with identical imported units, a worker can reuse checked functions from those imports.
+New test bodies and entry functions still receive a fresh check.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -757,19 +757,24 @@ check_listing_imports() (
   trap 'rm -rf -- "$project"' EXIT
   cd "$project"
   printf '%s\n' '(fn value [] i32/T 42)' >value.dx
-  for file in a b c d; do
+  for file in a b c d e f g h; do
     printf '%s\n' '(import value)' '(test "shared" (= (value/value) 42))' "(test \"$file\" true)" >"$file.test.dx"
   done
   for filter in shared ''; do
     DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 --filter "$filter" . >"$filter.batch"
-    for file in a b c d; do
+    for file in a b c d e f g h; do
       DX_CACHE_DIR="$PWD/$file" dx test --list --filter "$filter" "$file.test.dx"
     done >"$filter.independent"
     cmp "$filter.batch" "$filter.independent"
   done
+  printf '%s\n' '(import value)' '(test "shared" (value/value))' >|c.test.dx
+  if DX_CACHE_DIR="$PWD/edited" dx test --list --jobs 2 . >edited.out 2>edited.err; then exit 1; fi
+  grep -Fq 'c.test.dx' edited.err
+  grep -Fq 'd.test.dx' edited.out
+  printf '%s\n' '(import value)' '(test "shared" (= (value/value) 42))' '(test "c" true)' >|c.test.dx
   printf '%s\n' '(fn value [] bool/T false)' >|value.dx
   if DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 . >bad.out 2>bad.err; then exit 1; fi
-  for file in a b c d; do
+  for file in a b c d e f g h; do
     if DX_CACHE_DIR="$PWD/$file" dx test --list "$file.test.dx"; then exit 1; fi
   done >each.out 2>each.err
   cmp bad.out each.out

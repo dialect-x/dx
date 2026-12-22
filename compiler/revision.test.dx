@@ -18,6 +18,47 @@
 (import std/result)
 (import std/text)
 
+(test "sibling listings reuse only a successful repeated import graph"
+  (let/* [
+    (cache (source/cache))
+    (group (suite/group))
+    (load (lambda [(path text/T) (value text/T) (helper text/T)]
+      (let entry (text/format "(import dep) (fn/private helper [] i32/T " helper ") (test \"same\" (= (helper) 1))")
+        (match (source/load-entry path (lambda [name]
+          (match name
+            ("dep.dx" (variant _ Ok "(import leaf) (fn read [] i32/T (leaf/value))"))
+            ("leaf.dx" (variant _ Ok (text/format "(fn value [] " value ")")))
+            (_ (variant _ Err name)))) false (variant _ Some entry) (variant _ None) :reuse (variant _ Some cache))
+          ((Ok input) input)
+          (_ (trap))))))
+    (check (lambda [(input source/Program) (state suite/Group)]
+      (let prepared (try/result (pipeline/prepare input "function" "" :previous (suite/prior state)))
+        (result/map-error (suite/list (get prepared graph) (get prepared index) :group (variant _ Some state))
+          signature/format-error))))
+    (valid (lambda [(file text/T)] (load file "i32/T 1" "(dep/read)")))
+    (first (valid "a.test.dx"))
+    (second (valid "b.test.dx"))
+    (reject (lambda [(input source/Program)]
+      (match (check input group)
+        ((Err why) (match (check input (suite/group)) ((Err other) (text/= why other)) (_ false)))
+        (_ false))))]
+    (and
+      (revision/siblings first second)
+      (result/is-ok (check first group))
+      (option/is-none (suite/prior group))
+      (result/is-ok (check second group))
+      (match (suite/prior group)
+        ((Some saved)
+          (and
+            (reject (load "bad.test.dx" "i32/T 1" "true"))
+            (result/is-ok (check (valid "c.test.dx") group))
+            (match (suite/prior group) ((Some old) (ref/same old saved)) (_ false))
+            (let broken (load "d.test.dx" "bool/T true" "(dep/read)")
+              (and (! (revision/siblings second broken)) (reject broken)))
+            (result/is-ok (check (valid "e.test.dx") group))
+            (option/is-none (suite/prior group))))
+        (_ false)))))
+
 (fn/private graph [(helper text/T) (extra text/T :default "") (call text/T :default "(helper)")
   (read text/T :default "(worker/value)") (doc text/T :default "")
   (documents (option/T source/Cache) :optional)] source/Program

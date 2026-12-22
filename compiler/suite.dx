@@ -1,3 +1,5 @@
+(import body)
+(import revision)
 (import emit)
 (import pipeline)
 (import compile-request)
@@ -38,10 +40,40 @@
   (result/T program/Checked signature/Error)
   (program/with-tests index items (try/result (test-case/bodies tests index))))
 
+; Holds one successful program check for a group of loose sibling suites.
+(struct/opaque Group [(mut recent (option/T source/Program)) (mut saved (option/T Baseline))])
+(struct/private Baseline [(index symbol/T) (functions (array/T body/Function))])
+
+; Starts a test discovery worker with no previous check.
+(fn group [] Group (new Group (variant _ None) (variant _ None)))
+
+; Supplies prior declarations for unchanged source units without sharing the checking pass.
+(fn prior [(state Group)] (option/T symbol/T)
+  (option/map (get state saved) (lambda [old] (get old index))))
+
 ; Checks the module and each entry-file test without lowering any Wasm instructions.
-(fn list [(input source/Program) (index symbol/T)] (result/T (array/T test-case/T) signature/Error)
-  (let tests (try/result (test-case/declarations input))
-    (do (try/result (checked index (try/result (program/check input index)) tests))
+(fn list [(input source/Program) (index symbol/T) (group (option/T Group) :default (variant _ None))]
+  (result/T (array/T test-case/T) signature/Error)
+  (let/* [
+    (tests (try/result (test-case/declarations input)))
+    (repeat (match (option/and-then group (lambda [state] (get state recent)))
+      ((Some prior) (and (! (symbol/observes-positions index)) (revision/siblings prior input)))
+      (_ false)))
+    (previous (match (option/and-then group (lambda [state] (get state saved)))
+      ((Some old) :when repeat (get old functions))
+      (_ (array/literal body/Function))))
+    (items (try/result (program/check input index :previous previous)))
+    (_ (try/result (checked index items tests)))]
+    (do
+      ; A second matching graph justifies keeping checked bodies for subsequent siblings.
+      ; Keep the independent baseline across hits so its signature contexts cannot form a chain.
+      (match group
+        ((Some state) :when (= (array/length previous) 0)
+          (do
+            (set state recent (variant _ Some input))
+            (set state saved (if (and repeat (! (symbol/has-predictions index)))
+              (variant _ Some (new Baseline index (get items functions))) (variant _ None)))))
+        (_ ()))
       (variant _ Ok tests))))
 
 ; The compiler protocol names exports while the saved test cache names labels and table indices.
