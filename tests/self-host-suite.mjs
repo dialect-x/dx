@@ -217,10 +217,14 @@ function checkModules(command) {
   assert.equal(prefix(actual, expected, 0), 0)
   assert.equal(prefix(actual, actual, 2), 2)
   const shared = 'a'.repeat(4096)
-  const different = `(text/= "${shared}🙂" "${shared}🙃")`
-  const other = check(`(test "different" ${different})`, [different])
+  const different = `(text/= (read (new m/Box "${shared}🙂")) "${shared}🙃")`
+  const other = check(`(namespace words :as m (struct Box [(value text/T)]))
+(fn/private read [(box m/Box)] text/T (get box value))
+(test "different" ${different})`, [different])
   assert.equal(other['dx.test:different'](), 0)
   const [, left, right] = other['dx.failure:text']()
+  assert.equal(comparisons['dx.failure:length'](left), shared.length + 2)
+  assert.equal(other['dx.failure:unit'](actual, 1), '🙂'.charCodeAt(1))
   assert.equal(prefix(left, right, shared.length), shared.length)
   assert.equal(prefix(left, right, shared.length + 2), shared.length + 1)
   assert.equal(prefix(left, actual, 2), 0)

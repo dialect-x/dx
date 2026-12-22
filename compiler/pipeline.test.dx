@@ -511,7 +511,8 @@
     (code (text/format "(namespace shapes :as m (struct Example [(flag bool/T)])) "
       "(fn/private read [(x m/Example)] bool/T (get x flag)) "
       "(test \"record\" (read (new m/Example true))) "
-      "(test \"numeric\" (= 1 2))"))
+      "(test \"numeric\" (= 1 2)) "
+      "(test \"text\" (text/= \"a\" \"b\"))"))
     (prepared (editor code))
     (wide (lambda [(table bool/T)]
       (match (suite/build (get prepared graph) (get prepared index) :table table)

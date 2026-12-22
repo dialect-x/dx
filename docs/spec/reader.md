@@ -71,7 +71,9 @@ The generated test table also permits local numbering when its functions have sc
 Source code cannot address this table.
 Numeric and boolean failure readers return a scalar tag and two scalar operands.
 They permit local numbering unless the resolved signature belongs to a recursive group with other declared members or has a parent.
-Text failure readers expose references and keep full markers, as do user tables.
+Text failure readers and their length, code unit and common prefix helpers also permit local numbering when every reference uses the standalone mutable 16-bit array interned for text.
+Declared arrays with the same element layout can carry nominal markers and do not qualify by shape alone.
+A reader whose signature exposes recursive siblings still keeps full markers, as do user tables.
 Local numbering also requires that the module import no globals, tags or tables and pass no references across function imports.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
 A local scalar export with an assigned signature permits local numbering when the signature has only scalar slots, no parent, no other declared group members and no reference marker.

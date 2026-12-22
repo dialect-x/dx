@@ -102,6 +102,7 @@
   (priorities (vector/T (pair/T i32/T (array/T i32/T))))
   (mut fixed-markers bool/T)
   (mut grouped i32/T)
+  (mut text-index i32/T)
   (referenced-imports (set/T i32/T))
   (linked-signatures (set/T i32/T))
   (isolated-signatures (set/T i32/T))
@@ -115,7 +116,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) false 0 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 -1 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -152,8 +153,12 @@
 
 ; Interns a packed array by its slot width and mutability.
 (fn packed-array-type [(heap Heap) (bits i32/T) (writable bool/T)] i32/T
-  (let storage (match bits (8 120) (16 119) (_ (trap)))
-    (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 storage (if writable 1 0)))))
+  (let text (and (= bits 16) writable)
+    (if (and text (>= (get heap text-index) 0)) (get heap text-index)
+      (let/* [
+        (storage (match bits (8 120) (16 119) (_ (trap))))
+        (index (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 storage (if writable 1 0))))]
+        (do (if text (set heap text-index index) ()) index)))))
 
 ; Reserves or reuses the mutable 16-bit layout shared by text and raw code units.
 (fn text-type [(heap Heap)] i32/T
@@ -1290,11 +1295,21 @@
 (fn/private scalar [(value Value)] bool/T
   (match value ((:or (Ref _) (Nullable _) (ExactRef _ _)) false) (_ true)))
 
+; Only the standalone mutable packed array has a stable text identity outside the module.
+; A declared array with the same element width can carry its own nominal marker.
+(fn/private private-reader [(heap Heap) (item Snapshot)] bool/T
+  (let independent (lambda [(type Value)]
+    (match type
+      ((:or (Ref id) (Nullable id)) (and (>= id 0) (= id (get heap text-index))))
+      (_ (scalar type))))
+    (match (get item reader)
+      ((Operands type _) (independent type))
+      ((Helper body) (and (array/all (get body parameters) independent) (array/all (get body results) independent))))))
+
 (fn/private private-markers [(heap Heap)] bool/T
   (and (bool/! (get heap fixed-markers))
     (= (vector/length (get heap tag-imports)) 0)
-    (vector/all (get heap snapshots) (lambda [item]
-      (match (get item reader) ((Operands type _) (scalar type)) (_ false))))
+    (vector/all (get heap snapshots) (lambda [item] (private-reader heap item)))
     (vector/all (get heap imports) (lambda [item]
       (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
 

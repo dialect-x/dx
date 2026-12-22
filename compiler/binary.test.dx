@@ -736,7 +736,7 @@
       (= (apply exported (apply group true) 1) 2)
       (= (apply exported (apply group true) 0) 128))))
 
-(test "scalar failure readers keep markers local until a text reader exposes references"
+(test "scalar and canonical text failure readers keep markers local"
   (let/* [
     (heap (marked-heap))
     (slots ((vector/create binary/Global)))
@@ -749,7 +749,29 @@
     (numeric (marker-width heap (array/of-vector slots)))
     (text (variant binary/Value Ref (binary/text-type heap)))
     (_ (binary/snapshot heap slots text false text-op/common-prefix))]
-    (and (= numeric 2) (= (marker-width heap (array/of-vector slots)) 128))))
+    (and (= numeric 2) (= (marker-width heap (array/of-vector slots)) 2))))
+
+(test "text readers require canonical operands and helpers even for identical packed fields"
+  (let width (lambda [(operand bool/T) (helper bool/T) (recursive bool/T)]
+    (let/* [
+      (heap (marked-heap))
+      (slots ((vector/create binary/Global)))
+      (word (variant binary/Value I32))
+      (fields (array/literal _ (new binary/Field word true 16)))
+      (other (binary/aggregate-type heap fields (array/repeat 98 32) :is-array true))
+      (id (binary/packed-array-type heap 16 true))
+      (text (variant binary/Value Ref (if operand id other)))
+      (parts (array/literal binary/Value (variant _ Ref id) word))
+      (length (new binary/Member {shape (variant _ Native 1 parts false (variant _ None)) marker (array/literal _)}))
+      (cell (new binary/Member {shape (variant _ Aggregate true fields false (variant _ None)) marker (array/repeat 99 32)}))
+      (_ (if recursive (binary/group heap (array/literal _ length cell)) ()))
+      (_ (binary/snapshot heap slots text false (lambda [heap]
+        (if helper (text-op/common-prefix heap) (binary/text-length other)))))]
+      (if (= id (binary/text-type heap)) (marker-width heap (array/of-vector slots)) -1)))
+    (and (= (apply width true true false) 2)
+      (= (apply width false true false) 128)
+      (= (apply width true false false) 128)
+      (= (apply width true true true) 128))))
 
 (test "a failure reader exposes the siblings of an exact recursive signature match"
   (let/* [
