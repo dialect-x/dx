@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Recheck the Linux amd64 v0.4.0 development loop with the latest compiler and test scheduler.
-Compare installed test discovery, first replies and warm edits with the published package and verify emitted bytes after a failed edit and recovery.
-Use the measurements to select the next improvement to everyday development.
+Profile resident command builds after a dependency edit.
+Separate compilation, validation and atomic output costs from host startup and compare with module builds on the same source.
+Keep failed builds from changing the last successful output and compare the bytes after recovery.
 
 ## Bootstrap details
 
