@@ -205,17 +205,19 @@
 
 ; The first line carries the padded source digest and the proof of all ordered inputs.
 ; Stage the module last so an interrupted read or write always leaves a cache miss.
-(fn/private restore [(page Page) (i i32/T)] (option/T unit/T)
+(fn/private restore [(page Page) (i i32/T) (single bool/T)] (option/T unit/T)
   (let/* [
     (entry (get page entry))
     (filter (get page filter))
-    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected") "." i)))
+    ; Single fences share the focused runner’s key and input name.
+    (suffix (if single "" (text/format "." i)))
+    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected") suffix)))
     (record (try/option (bytes 3 (text/format key ".inputs"))))
     (inputs (try/option (option/of-result (utf8/decode record))))
     (length (text/code-unit-length inputs))
     (_ (if (and (> length 0) (text/ends-with inputs "\n")) () (return (variant _ None))))
     (lines (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
-    (source (try/option (bytes 6 (text/format i ".block"))))
+    (source (try/option (bytes 6 (if single "input" (text/format i ".block")))))
     (digest (sha256/hex source))
     (proof (match (text/split (array/get lines 0) " ")
       ((:array first sum) :when (text/= first digest) sum)
@@ -237,7 +239,7 @@
 
 (fn/private restore-page [(page Page) (size i32/T) (i i32/T)] unit/T
   (if (>= i size) ()
-    (let _ (restore page i) (restore-page page size (+ i 1)))))
+    (let _ (restore page i (= size 1)) (restore-page page size (+ i 1)))))
 
 ; Verifies discovery records or stages compiled tests for a Markdown page.
 (fn main [] unit/T

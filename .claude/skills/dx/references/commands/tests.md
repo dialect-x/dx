@@ -248,7 +248,9 @@ Use `--filter` to match names across fences.
 List several pages together with `dx test --list guide.md examples.md`.
 Repeated paths keep their first position and use the last spelling supplied.
 A page with errors still contributes its valid listings and the command exits with status 1.
-Run them with `dx test guide.md` and use `--jobs N` to limit parallel work.
+Run one or more pages with `dx test guide.md examples.md` and use `--jobs N` to limit parallel work.
+The native host checks every selected module before running any page.
+If a test requires an unsupported host import, the general runner handles the whole request.
 Each fence has its own namespace and cache entry.
 Reports follow fence order and count a page with several compilation errors as one file error.
 

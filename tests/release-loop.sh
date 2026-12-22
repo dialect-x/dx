@@ -207,6 +207,8 @@ MD
     [[ ${#modules[@]} == 2 ]]
     ln "${modules[0]}" first
     ln "${modules[1]}" second
+    expect "$matches" dx test --jobs 2 --filter 猫 release.md examples.md
+    [[ first -ef ${modules[0]} && second -ef ${modules[1]} ]]
     sed 's/(n) 2)/(n) 3)/' examples.md > changed
     mv changed examples.md
     if dx test --jobs 1 --filter 猫 examples.md > changed.out 2> changed.err; then exit 1; fi
@@ -226,6 +228,9 @@ MD
   if dx test errors.md > errors.out 2> errors.err; then exit 1; fi
   [[ $(<errors.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\n3 passed, 0 failed, 1 file error' ]]
   [[ $(<errors.err) == $'errors.md:8:15: unbound name \'missing\'\nerrors.md:28:15: unbound name \'missing\'' ]]
+  if dx test --jobs 2 errors.md release.md guide.MD ./release.md > combined.out 2> combined.err; then exit 1; fi
+  [[ $(<combined.out) == $'ok errors.md · 猫\nok errors.md · 猫\nok errors.md · extra\nok ./release.md · answer\n4 passed, 0 failed, 2 file errors' ]]
+  [[ $(<combined.err) == "$(cat errors.err guide.err)" ]]
   expect 'two words' ./greet 'two words'
   check_pipeline native
   mkdir "$work/native/target"

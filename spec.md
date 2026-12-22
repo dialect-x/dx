@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Execute tests from several explicit Markdown pages without Node on Linux amd64.
-Preflight all selected modules before starting tests so a fallback cannot replay earlier effects.
-Share the compiler across pages, retain per-fence cache checks and verify ordered reports and totals against the general runner.
+Reduce warm execution time for multiple Markdown pages on Linux amd64.
+Measure the cost of launching helpers per page and share work across pages where the directory grants permit it.
+Keep source and import verification by content, ordered diagnostics and whole-request fallback before execution.
 
 ## Bootstrap details
 
@@ -143,6 +143,9 @@ Missing or stale helpers leave the page to the general runner.
 `dx test --list guide.md examples.md` combines explicit pages in input order.
 A repeated path keeps its first position and last spelling.
 The runner reports valid tests alongside errors and diagnoses an empty selection once.
+`dx test guide.md examples.md` checks all selected modules before starting any test.
+The native runner reuses per-fence cache entries across individual and combined requests.
+It reports results in page and fence order and counts each page with compilation errors once.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

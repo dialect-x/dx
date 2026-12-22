@@ -160,14 +160,26 @@
           (batch fields (+ i 1) seed cases next))))))
 
 ; Emit diagnostics in fence order and count the page once if several blocks failed.
-(fn/private page [(file text/T) (seed i32/T) (cases i32/T) (size i32/T) (i i32/T) (counts Counts)] Counts
+(fn/private page [(dir text/T) (file text/T) (seed i32/T) (cases i32/T) (size i32/T) (i i32/T) (counts Counts)] Counts
   (if (>= i size) counts
     (let/* [
-      (prefix (text/format i "/"))
+      (prefix (text/format dir i "/"))
       (next (match (cli/read-file-text (text/format prefix "error"))
         ((Ok message) (do (cli/eprint message) (with counts {errors 1})))
         (_ (saved prefix file seed cases counts))))]
-      (page file seed cases size (+ i 1) next))))
+      (page dir file seed cases size (+ i 1) next))))
+
+; Count file errors independently even when several fences in a page fail.
+(fn/private pages [(files (array/T text/T)) (seed i32/T) (cases i32/T) (i i32/T) (counts Counts)] Counts
+  (if (= i (array/length files)) counts
+    (let/* [
+      (dir (text/format (+ i 1) "/"))
+      (size (integer (require (cli/read-file-text (text/format dir "count")))))
+      (result (page dir (array/get files i) seed cases size 0 (new Counts 0 0 0)))]
+      (pages files seed cases (+ i 1)
+        (new Counts (+ (get counts selected) (get result selected))
+          (+ (get counts failed) (get result failed))
+          (+ (get counts errors) (get result errors)))))))
 
 (fn/private selection [(result Counts) (filter text/T)] Counts
   (do
@@ -184,7 +196,9 @@
         (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
           (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (integer seed) (integer cases) empty)))
       ((:array "--page" file filter seed cases size)
-        (selection (page file (integer seed) (integer cases) (integer size) 0 empty) filter))
+        (selection (page "" file (integer seed) (integer cases) (integer size) 0 empty) filter))
+      ((:array "--pages" filter seed cases :rest files)
+        (selection (pages files (integer seed) (integer cases) 0 empty) filter))
       ((:array file filter seed cases)
         (selection (saved "" file (integer seed) (integer cases) empty) filter))
       (_ (do (cli/exit 2) empty))))]

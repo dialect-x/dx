@@ -185,8 +185,7 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
-  if [[ $compiler_choice == default && ${test_roots[0]-} == *.[mM][dD] &&
-        ( $list == 1 || ${#test_roots[@]} == 1 ) && ! -d ${test_roots[0]} ]]; then
+  if [[ $compiler_choice == default && ${test_roots[0]-} == *.[mM][dD] && ! -d ${test_roots[0]} ]]; then
     for path in "${test_roots[@]}"; do
       [[ $path == *.[mM][dD] && $path != -* && -f $path && ! -L $path ]] || return 1
     done
@@ -1185,6 +1184,17 @@ list_page() (
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
     "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
 )
+# Resolve duplicate paths before assigning a directory to each page.
+page_paths() {
+  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
+    >"$work/files" </dev/null 2>/dev/null || return 2
+  mapfile -d '' -t files <"$work/files" || return 2
+  (( ${#files[@]} > 1 )) || return 2
+}
+extract_page() {
+  count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
+  [[ $count =~ ^[0-9]{1,10}$ ]]
+}
 # Stage all replies so an unsupported page can redirect the entire request.
 list_pages() {
   local i limit retry=0 failed=0
@@ -1202,10 +1212,7 @@ list_pages() {
     cp -- "$test_compiler" "$work/dx.wasm" || return 2
     test_compiler=$work/dx.wasm
   fi
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
-    >"$work/files" </dev/null 2>/dev/null || return 2
-  mapfile -d '' -t files <"$work/files" || return 2
-  (( ${#files[@]} > 1 )) || return 2
+  page_paths || return 2
   test_limit
   for (( i=1; i<${#files[@]}; i++ )); do
     out+=("$work/$i.out")
@@ -1239,9 +1246,9 @@ page_request() (
   else
     local count
     [[ $work == /* && $work != *::* ]] || exit 2
-    count=$("${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || exit 2
-    [[ $count =~ ^[0-9]{1,10}$ ]] || exit 2
-    if (( count != 1 )); then run_page "$count"; exit $?; fi
+    if (( ${#test_roots[@]} > 1 )); then run_pages; exit $?; fi
+    extract_page "$work" || exit 2
+    if (( count != 1 )); then run_pages "$count"; exit $?; fi
     if run_focused_test "" "$work/input"; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
@@ -1731,7 +1738,7 @@ run_focused_test() (
   if [[ -n $page_block ]]; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
-    if [[ -n $target ]]; then selection+=.${target##*/}; fi
+    if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
   fi
   key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
   key=${key%% *}
@@ -1901,10 +1908,50 @@ restore_page() {
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
     "$repo/lib/test-record.wasm" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
 }
-# Prepare every block before execution so a host fallback cannot replay earlier tests.
-run_page() {
-  local count=$1 stage=$work session_image=$work/dx.wasm k retry=0 failed=0 limit status=0 snapshot
-  local -a suites=() pids=()
+# A single fence uses the same cache key as a focused page invocation.
+prepare_page() {
+  local k retry=0 failed=0 proof=$snapshot
+  local -a pids=()
+  if (( count )); then
+    local -a directories=()
+    for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done
+    mkdir -- "${directories[@]}" || return 2
+    if (( count == 1 )); then proof=; fi
+    restore_page 2>/dev/null || :
+  fi
+  for (( k=0; k<count; k++ )); do
+    [[ -f $stage/$k/suite.wasm ]] && continue
+    (
+      local block=$stage/input
+      if (( count != 1 )); then
+        block=$stage/$k/input
+        mv -- "$stage/$k.block" "$block" || exit 2
+      fi
+      if run_focused_test "$stage/$k" "$block" "$proof" 2>"$stage/$k.log"; then exit 0
+      elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
+      else exit 2
+      fi
+    ) &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+  done
+  collect_listings || return 2
+}
+stage_page() (
+  local stage=$work/$1 label=${files[$1]} count limit=$2
+  mkdir -- "$stage" && extract_page "$stage" && prepare_page || exit 2
+  printf '%s' "$count" >"$stage/count" || exit 2
+)
+append_suites() {
+  local k
+  for (( k=0; k<count; k++ )); do
+    if [[ ! -f $stage/$k/error ]]; then suites+=("$stage/$k"); fi
+  done
+}
+# Preflight modules from every page together before executing any test.
+run_pages() {
+  local count=${1-} stage=$work session_image=$work/dx.wasm limit status=0 snapshot
+  local -a suites=() report=()
   test_limit
   local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}
   if [[ $DX_CACHE_DIR == */../* ]] || ! mkdir -p -- "$DX_CACHE_DIR/dx-test-v1" 2>/dev/null; then
@@ -1916,34 +1963,35 @@ run_page() {
     cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
     snapshot="${snapshot%% *}  $test_compiler"
   fi
-  if (( count )); then
-    local -a directories=()
-    for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done
-    mkdir -- "${directories[@]}" || return 2
-    restore_page 2>/dev/null || :
+  if [[ -n $count ]]; then
+    prepare_page || return 2
+    append_suites
+    report=(--page "$label" "$filter" "$first_seed" "$cases" "$count")
+  else
+    local -a files=() pids=()
+    local i retry=0 failed=0 workers
+    page_paths || return 2
+    # Divide the job budget between pages and their independent fences.
+    workers=$((limit / (${#files[@]} - 1)))
+    if (( workers < 1 )); then workers=1; fi
+    for (( i=1; i<${#files[@]}; i++ )); do
+      stage_page "$i" "$workers" &
+      pids+=("$!")
+      if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+    done
+    collect_listings || return 2
+    for (( i=1; i<${#files[@]}; i++ )); do
+      stage=$work/$i
+      count=$(<"$stage/count") || return 2
+      append_suites
+    done
+    report=(--pages "$filter" "$first_seed" "$cases" "${files[@]:1}")
   fi
-  for (( k=0; k<count; k++ )); do
-    [[ -f $stage/$k/suite.wasm ]] && continue
-    (
-      mv -- "$stage/$k.block" "$stage/$k/input" || exit 2
-      if run_focused_test "$stage/$k" "$stage/$k/input" "$snapshot" 2>"$stage/$k.log"; then exit 0
-      elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
-      else exit 2
-      fi
-    ) &
-    pids+=("$!")
-    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
-  done
-  collect_listings || return 2
   cmp -s -- "$test_compiler" "$session_image" || return 2
-  for (( k=0; k<count; k++ )); do
-    if [[ ! -f $stage/$k/error ]]; then suites+=("$stage/$k"); fi
-  done
   "$repo/lib/test-host" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"} || status=$?
   if [[ $status == 2 ]]; then return 2; fi
   [[ $status == 0 ]] || return 1
-  "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" --page "$label" "$filter" \
-    "$first_seed" "$cases" "$count" </dev/null || return 1
+  "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "${report[@]}" </dev/null || return 1
 }
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
