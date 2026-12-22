@@ -44,7 +44,7 @@ The [diagnostic helpers](diagnostic.dx) cover calls from `root` and checks at a 
 For example, use `(diagnostic/call expected "tick" "read" "relay")` when a read through `relay` violates a root that permits only ticks.
 
 Repeat `--model` to run several checks together, for example `node verify/effect.mjs --model capturedEnums --model enumParameters`.
-The verifier loads the table from the [writer](writer.dx) and rejects unknown names before loading any generator.
+The verifier loads the table from the [writer](writer.dx) and rejects duplicate registrations and unknown names before loading any generator.
 Repeated selectors run once in table order.
 The verifier reports unknown names once in the order they appeared on the command line.
 Even focused runs check that every registered mutation still matches one site in the compiler.

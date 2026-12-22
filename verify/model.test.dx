@@ -30,6 +30,18 @@
         ((Ok (:array 0 i)) (= i last-index))
         (_ false)))))
 
+(test "a duplicate model registration cannot hide behind an earlier selector"
+  (let/* [
+    (table (model/table))
+    (models (get table models))
+    (first (array/get models 0))
+    (other (with (array/get models 1) {name (get first name)}))
+    (duplicate (with table {models (array/literal _ first other)}))]
+    (array/all (array/literal _ (array/literal text/T) (array/literal _ (get first name))) (lambda [names]
+      (match (model/select duplicate names)
+        ((Err message) (text/= message (text/format "Duplicate effect model " (get first name))))
+        (_ false))))))
+
 (test "a focused check reports unknown model names once in argument order"
   (let/* [
     (table (model/table))

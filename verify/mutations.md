@@ -6,7 +6,7 @@
 
 ## Find mutation sites
 
-Run `./dx run --read-dir compiler verify/site.dx --check` to find stale edits without building any model programs.
+Run `./dx run --read-dir compiler verify/site.dx --check` to find duplicate selectors and stale edits without building any model programs.
 When editing a broken checker, add `--compiler lib/dx.wasm` after `run` to use a trusted command.
 Omit `--check` to list each location with its selector or cross-check name and the original text quoted as JSON.
 

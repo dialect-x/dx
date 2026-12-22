@@ -35,8 +35,8 @@ Check setup and error mapping and keep both paths when the operand can take eith
 
 ## Bootstrap details
 
-The installed `dx help` command and HTML manual share a [dX reader for public declarations](pkg/documentation/README.md).
-Search can skip formatting unmatched signatures and still report original source locations.
+The [effect verifier](verify/effects.md#select-models) and the [mutation checker](verify/mutations.md#find-mutation-sites) flag duplicate model names before loading the generators.
+Repeating the same `--model` argument still selects it once.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

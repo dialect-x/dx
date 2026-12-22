@@ -89,7 +89,11 @@
 
 (fn/private run [(quiet bool/T) (term text/T)] unit/T
   (let/* [
-    (sites (matching (model/table) term))
+    (table (model/table))
+    (_ (match (model/check-names table)
+      ((Err message) (return (do (cli/eprintln message) (cli/exit 2))))
+      (_ ())))
+    (sites (matching table term))
     (ok (array/fold (check sites load) true (lambda [valid result]
       (match result
         ((Ok line) (do (if quiet () (cli/println line)) valid))

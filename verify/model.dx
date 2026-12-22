@@ -710,9 +710,17 @@
     (new Site "genericResults" (change "(signature/same-types (get view types) types)" "true"))
     (new Site "row substitution" (change "(discharged index cache search work resolve)" "false"))))
 
+; Rejects an ambiguous selector before either a focused run or the full suite.
+(fn check-names [(table Table)] (result/T unit/T text/T)
+  (let seen ((set/create text/T))
+    (match (array/find (get table models) (lambda [item] (! (set/insert seen (get item name)))))
+      ((Some item) (variant _ Err (text/format "Duplicate effect model " (get item name))))
+      (_ (variant _ Ok ())))))
+
 ; Resolves selectors once in table order and reports unknown names in argument order.
 (fn select [(table Table) (names (array/T text/T))] (result/T (array/T i32/T) text/T)
   (let/* [
+    (_ (try/result (check-names table)))
     (models (get table models))
     (indices (array/init (array/length models) (lambda [i] i)))
     (_ (if (= (array/length names) 0) (return (variant _ Ok indices)) ()))
