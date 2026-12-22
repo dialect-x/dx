@@ -527,12 +527,13 @@
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
-          (bytes (try/result (match command-hosts
-            ((Some hosts) (build/command input index (variant _ Some mapping) :hosts hosts))
-            (_ (build/command input index (variant _ Some mapping))))))
+          (hosts (option/value-or command-hosts ((vector/create text/T))))
+          (bytes (try/result (build/command input index (variant _ Some mapping) :hosts hosts)))
           (data (try/result (mapped-data bytes mapping)))]
           (variant _ Ok (match proof
-            ((Some stamp) (variant _ WithProof data (try/result (input-proof query stamp original files :module data))))
+            ; A build can publish custom imports without authorizing a direct run.
+            ((Some stamp) :when (standard-hosts hosts)
+              (variant _ WithProof data (try/result (input-proof query stamp original files :module data))))
             (_ (variant _ Bytes data))))))
       ((ComponentInputs)
         (let/* [
@@ -1476,21 +1477,21 @@
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
     ((Mapped) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:or (:array (:or "--stream" "--trace") _ _) (:array "--trace" _ _ _)) true) (_ false)))
+      (match names ((:or (:array (:or "--stream" "--trace") _ _) (:array (:or "--stream" "--trace") _ _ _)) true) (_ false)))
       (let/* [
         (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
         (locate (locations (array/get names 1) (array/get names 2) false))
         (input (if binary (with entry {host (compile-host/open true)}) entry))
         (hosts ((vector/create text/T)))
         (reply (match names
-          ((:array "--trace" root repo compiler)
+          ((:array (:or "--stream" "--trace") root repo compiler)
             (let path (option/value-or (get entry entry) "")
               (batch input owner query (array/literal text/T) :command-hosts hosts
                 :proof (new InputProof path root repo compiler))))
           ((:array "--trace" _ _) (batch input owner query (array/literal text/T) :command-hosts hosts))
           (_ (batch input owner query (array/literal text/T)))))
         ; Only the general runner may select a host for a retained custom import.
-        (_ (if (standard-hosts hosts) () (cli/exit 2)))]
+        (_ (if (and (text/= (array/get names 0) "--trace") (! (standard-hosts hosts))) (cli/exit 2) ()))]
         (if binary (binary-reply entry locate reply)
           (match (show-diagnostic entry locate reply)
             ((Ok (Bytes data)) (cli/write-bytes data))

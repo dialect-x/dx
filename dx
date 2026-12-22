@@ -2625,7 +2625,7 @@ mapped_compile() {
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key
   local -a proof=()
-  if [[ $1 == --trace && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
+  if [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp tail mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
     cached_trace "${key%% *}" 2>/dev/null && return 0
     if [[ -e $work/mapping ]]; then rm -f -- "$work/mapping" || return 1; fi
@@ -2636,12 +2636,12 @@ mapped_compile() {
     compiler=$work/dx.wasm
     prepare_checkout "$compiler" --capture || return 1
     snapshot=${snapshot#*$'\n'}
-  elif [[ $1 == --trace && -n $trace_base ]]; then
+  elif [[ -n $trace_base ]]; then
     compiler=$work/dx.wasm
     cp -- "$standalone" "$compiler" && snapshot=$(sha256sum <"$compiler") || return 1
     snapshot="${snapshot%% *}  $standalone"
   fi
-  if [[ $1 == --trace && -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
+  if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2655,7 +2655,7 @@ mapped_compile() {
 }
 # Compile a loose entry and keep both artifacts in the pinned output directory until validation.
 mapped_build() {
-  local root=${entry%/*} leaf=${output##*/} directory run_module path
+  local root=${entry%/*} leaf=${output##*/} directory run_module path trace_base=
   [[ -n $output_parent ]] && type -P realpath tail >/dev/null &&
     IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
     stream_arguments "$directory" "$leaf" &&
@@ -2672,6 +2672,7 @@ mapped_build() {
     fi
     check_destination "$path" || return 1
   done
+  if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
   mv -fT -- "$work/map" "$output_parent/$leaf.map" &&
     mv -fT -- "$work/module" "$output_parent/$leaf" || exit 1
   exit 0

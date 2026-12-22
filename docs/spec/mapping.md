@@ -32,7 +32,9 @@ The [mapper](../../tools/mapped.dx) reads the original compiler frames followed 
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.
 
-Repeated mapped runs can reuse all three compiler frames from the `dx-trace-v1` cache.
+Mapped builds and runs of loose WASI commands share all three compiler frames in the `dx-trace-v1` cache.
+Each build regenerates the module URL, sidecar file name and relative source paths for the physical output directory.
+A build with retained custom host imports can publish its module and map but cannot create a direct-run record.
 The launcher checks the command, paths and markers together against the compiler and source inputs.
 It verifies content digests even when timestamps are unchanged.
 A failed check triggers a fresh compilation and another check of the retained host imports.

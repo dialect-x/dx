@@ -354,12 +354,24 @@ SH
         check_mapped_trap 1 x
         [[ -s $base.frames && -s $base.inputs && ! -e $DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs ]]
         check_mapped_trap 1 x
+        # Reuse a run for a different module URL and source root.
+        expect '' dx build --source-map "$entry" -o 'new #.wasm'
+        [[ $(<monitor/compiles) == x ]]
+        grep -aFq 'new%20%23.wasm.map' 'new #.wasm'
+        grep -Fq '"file":"new #.wasm"' 'new #.wasm.map'
+        grep -Fq '"fail.dx"' 'new #.wasm.map'
         # Truncate only the marker tail, leaving a complete runnable module.
         truncate -s -1 "$base.frames"
         check_mapped_trap 1 xx
         cp -p fail.dx before
         { printf '\n'; cat before; } >| fail.dx
         touch -r before fail.dx
+        # A build must refresh both the sidecar and the next run after a backdated edit.
+        expect '' dx build --source-map "$entry" -o "$module"
+        [[ $(<monitor/compiles) == xxx ]]
+        if wasmtime "$module" 2>| frames; then exit 1; fi
+        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+        expect '../fail.dx:2:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
         check_mapped_trap 2 xxx
         if dx run "$entry" 2> plain-error; then exit 1; else [[ $? == 134 ]]; fi
         [[ $(<plain-error) != *'dX source locations'* ]]

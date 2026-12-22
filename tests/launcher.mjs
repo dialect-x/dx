@@ -1119,6 +1119,10 @@ function checkDirectBuilds() {
         // A backdated dependency can make a clock import reachable in a cached command.
         writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
         utimesSync(helper, 1, 1)
+        // Custom imports remain buildable with Node blocked and cannot seed a direct run.
+        assert.equal(invoke(args, {selected: ''}), '')
+        const imports = WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(output)))
+        assert.ok(imports.some(item => item.module.startsWith('wasi:clocks/')))
         const clock = spawnSync(dx, mappedRun, {
           cwd: app, encoding: 'utf8', env: {...env, PATH: process.env.PATH, DX_COMPILER: ''},
         })
