@@ -7,6 +7,8 @@ Use `./dx select --stdio DIR -- PATH ...` for a [selector session](selectors.md#
 The compiler reader parses both the query and the files.
 The installed launcher can list matches and preview patches directly from a single source file or stdin.
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
+On Linux amd64, `dx select --check --source QUERY -` checks the complete revision without Node before writing any output.
+Use `--workspace DIR` to allow local imports from a piped program.
 On Linux, pass 2 to 64 regular files together to reuse one selector without granting access to their directories.
 The [launcher](../../../../../docs/spec/launcher.md) can batch up to 512 KiB in total.
 It reads the batch before printing matches, keeps repeated paths and decodes only selected sources.

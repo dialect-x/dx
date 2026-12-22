@@ -305,18 +305,24 @@ replace_file() {
 check_edit() {
   local label=$1 entry dir compiler=$repo/lib/dx.wasm heap message status
   local -a source=() args
-  inspection_file "$workspace" || return 1
+  local query=check-source
+  if [[ $label == - ]]; then
+    dir=$root
+    query=check
+  else
+    inspection_file "$workspace" || return 1
+  fi
   if [[ -f $repo/tools/bootstrap.mjs ]]; then
     compiler=$work/dx.wasm
     cached_checkout "$compiler" 2>/dev/null || return 1
   fi
-  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" check-source)
+  args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
   if [[ $status == 3 ]]; then print_diagnostic < "$work/error" >&2; exit 2; fi
   # A compiler predating display roots rejects them before checking the staged source.
   if [[ $status == 1 ]] && ! IFS= read -r -d '' message < "$work/error" &&
-     [[ $message == "check-source takes no names or --from"$'\n' ]]; then return 1; fi
-  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]}" "Command failed: ${args[*]}" 3<&- < "$work/error"
+     [[ $message == "$query takes no names or --from"$'\n' ]]; then return 1; fi
+  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-<stdin>}" "Command failed: ${args[*]}" 3<&- < "$work/error"
   exit 2
 }
 # Validate the complete revision before replacing a file or formatting its original inode.
@@ -344,7 +350,10 @@ publish_edit() {
 }
 stage_edit() {
   local bytes status=0 request=stage count actual
-  cat <&3 3<&- 2>/dev/null > "$work/source" || return 0
+  if ! cat <&3 3<&- 2>/dev/null > "$work/source"; then
+    if [[ $1 == - ]]; then echo 'Cannot read source' >&2; exit 2; fi
+    return 0
+  fi
   if [[ $mode == select ]]; then
     if [[ -n $checked ]]; then request=stage-check; else request=write; fi
     "${plain_compiler[@]}" "$run_module" "$request" "$2" "$1" ${detail:+"$detail"} \
@@ -368,6 +377,19 @@ stage_edit() {
 }
 edit_file() {
   local work= run_module template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
+  if [[ $mode == select && $1 == - && -n $checked ]]; then
+    local root
+    [[ $OSTYPE == linux* && ! -d /dev/stdin ]] && stream_arguments "$@" &&
+      type -P wc >/dev/null && stdin_workspace "$workspace" || return 0
+    if prepare_stream_tool select; then
+      stage_edit "$@" 3<&0
+      # An older tool can decline a request after the source has been consumed.
+      node "$repo/tools/select.mjs" "$after" "${request[@]}" <"$work/source"
+      exit $?
+    fi
+    release_stream_tool
+    return 0
+  fi
   [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
   [[ $mode != fmt ]] || format_paths "$1" || return 0
@@ -386,7 +408,7 @@ edit_file() {
   fi
   release_stream_tool
 }
-# Only edits of one regular file can use the staging protocol.
+# Only checked previews can use the staging protocol on standard input.
 select_edit() {
   local action= workspace= detail= source= write=
   while (( $# > 2 )); do
@@ -401,7 +423,7 @@ select_edit() {
     fi
     shift
   done
-  [[ $# == 2 && $1 != --* && $2 != -* ]] || return 0
+  [[ $# == 2 && $1 != --* && ( $2 != -* || ( $2 == - && -n $action && -z $write ) ) ]] || return 0
   if [[ -n $action ]]; then
     [[ ( $2 == *.dx || ${2##*/} != *.* ) && -d $repo/std && ! -L $repo/std ]] || return 0
     if [[ -n $source ]]; then

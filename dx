@@ -1857,12 +1857,20 @@ query_stdin() {
   fi
 }
 query_stream() {
-  local prefix
+  local prefix status message
   local -a args=("${plain_compiler[@]}")
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi
   args+=(--dir "$root::." --dir "$repo/std::std" "$standalone" --std-preopen "$1")
-  if "${args[@]}" >"$2" 2>"$work/error"; then return 0
-  elif [[ $? == 4 && $1 != check && -s $2 ]]; then
+  if [[ $1 == check ]]; then
+    if "${args[@]}" -- --locations "$root" "$repo" >"$2" 2>"$work/error"; then return 0; else status=$?; fi
+    if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
+    # An older compiler rejects display roots before it consumes the stream.
+    if [[ $status == 1 ]] && ! IFS= read -r -d '' message <"$work/error" &&
+       [[ $message == "check takes no names or --from"$'\n' ]]; then
+      if "${args[@]}" >"$2" 2>"$work/error"; then return 0; fi
+    fi
+  elif "${args[@]}" >"$2" 2>"$work/error"; then return 0
+  elif [[ $? == 4 && -s $2 ]]; then
     node "$repo/tools/standalone.mjs" --scalar-stdin "$standalone" "$root" "$1" "$2" </dev/null
     return
   fi

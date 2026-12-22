@@ -82,18 +82,35 @@ expect '{"ok":true,"source":"(fn f [] i32/T 42)"}' dx check --stdio main.dx <<'D
 check-source "(fn f [] i32/T true)" patch (replace (atom true) 42)
 DX
 # Check a generated program without writing source to the project.
-printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
-  dx fix - |
-  dx rename - --select '(inside (form +) (atom x))' amount |
-  dx select --check --source '(replace (atom 1) 2)' - |
-  dx fmt - |
-  dx check -
-if dx rename - 1 9 y >preview 2>diagnostic <<< '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))'; then
-  echo 'Expected rename to reject capture' >&2
-  exit 1
-fi
-[[ ! -s preview ]]
-grep -q '^<stdin>:.*would change the binding' diagnostic
+check_pipeline() {
+  local output=$work/$1
+  mkdir "$output"
+  printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
+    dx fix - |
+    dx rename - --select '(inside (form +) (atom x))' amount |
+    dx select --check --source '(replace (atom 1) 2)' - |
+    dx fmt - |
+    tee "$output/revision" |
+    dx check -
+  grep -Fxq '(fn root [(amount i32/T)] i32/T (+ amount 2))' "$output/revision"
+  if dx rename - 1 9 y >"$output/preview" 2>"$output/diagnostic" <<< '(fn f [(x i32/T)] i32/T (let y 2 (+ x y)))'; then
+    echo 'Expected rename to reject capture' >&2
+    exit 1
+  fi
+  [[ ! -s $output/preview ]]
+  grep -q '^<stdin>:.*would change the binding' "$output/diagnostic"
+  local patch='(replace (atom 1) 2)' source='(import answer) (fn f [] i32/T (+ 1 (answer/value)))'
+  expect "${source/1/2}" dx select --source --check --workspace . "$patch" - <<< "$source"
+  if dx select --check --source "$patch" - >"$output/isolated" 2>"$output/missing" <<< "$source"; then exit 1
+  else [[ $? == 2 ]]; fi
+  [[ ! -s $output/isolated ]]
+  grep -Fq 'answer.dx: not found' "$output/missing"
+  if dx select --check --json '(replace (atom 1) true)' - >"$output/rows" 2>"$output/error" <<< '(fn f [] i32/T 1)'; then exit 1
+  else [[ $? == 2 ]]; fi
+  [[ ! -s $output/rows ]]
+  grep -Fxq '<stdin>:1:16: function result expects i32/T, got bool/T' "$output/error"
+}
+check_pipeline general
 # Exercise resident tools through the installed launcher in a project outside the bundle.
 printf '%s\n' check 'type 5 34' 'definition 5 34' 'effects main' | dx check --stdio main.dx | node -e '
   const assert = require("node:assert/strict")
@@ -149,6 +166,7 @@ BLOCK
       # Keep the earlier general runner from warming any dX command or tool cache.
       export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"
       expect 'two words' ./greet 'two words'
+      check_pipeline native
       expect 42 dx run main.dx
       dx check main.dx
       dx check - <<< '(fn value [] i32/T 42)'
@@ -197,6 +215,8 @@ DX
       fi
       [[ ! -s broken.wasm ]]
       grep -Fxq "$PWD/broken.dx:1:16: function result expects i32/T, got bool/T" broken.err
+      if dx check --workspace . - 2> imported.err <<< '(import broken)'; then exit 1; fi
+      cmp broken.err imported.err
       if printf '\377' | dx build --module - >invalid.wasm 2>invalid.err; then
         echo 'Expected the compiler to reject invalid UTF-8' >&2
         exit 1

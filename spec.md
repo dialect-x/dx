@@ -32,11 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run the packaged stdin editing pipeline on Linux amd64 without Node.
-Pipe a loose source through `dx fix -`, `dx rename -`, `dx select --check --source`, `dx fmt -` and `dx check -`.
-Preserve binding capture checks, diagnostic labels and the no-output guarantee on rejected patches.
+Run the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) through the managed launcher after an upgrade on Linux amd64.
+Exercise the installed commands from an external project with a fresh cache and Node blocked.
+Share assertions with the extracted package checks and verify both compiler artifacts against a clean bootstrap from the pinned release.
 
 ## Bootstrap details
+
+On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/select.md) checks a piped edit before publishing source or match rows.
+A rejected edit leaves stdout empty.
+Piped checks and checked edits resolve imported diagnostics against the workspace grant without Node.
 
 [Focused tests](docs/spec/tests.md#native-focused-tests) can evaluate compile-time expressions in loose files with the Linux amd64 test host.
 The host checks the saved inputs again after evaluation and preserves the diagnostic when a computation traps.
