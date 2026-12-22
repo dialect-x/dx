@@ -596,14 +596,32 @@ DX
   expect $'X\nread only\nno pwd\nno env' dx run --source-map --read-dir second --allow-clock timed.dx
 )
 
-# An explicit compiler can report retained imports without a general runner on the first launch.
-check_selected_process() (
+# An explicit compiler can report checked sources and retained imports on the first launch.
+check_selected_compiler() (
   mkdir "$work/selected process"
   cp "${BASH_SOURCE[0]%/*}"/../app/{capture,time}.dx "$work/selected process/"
   cp "$1" "$work/selected process/selected.wasm"
   cd "$work/selected process"
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
   local selected=$PWD/selected.wasm
+  printf '%s\n' '(import dep)' '(fn main [] i32/T (dep/value))' > check.dx
+  printf '%s\n' '(fn value [] i32/T 1)' > dep.dx
+  cp -p dep.dx before
+  expect '' dx check --compiler "$selected" check.dx
+  local checks=("$DX_CACHE_DIR"/dx-check-v1/*.inputs)
+  [[ ${#checks[@]} == 1 && -s ${checks[0]} ]]
+  ln "${checks[0]}" original.inputs
+  DX_COMPILER="$selected" expect '' dx check check.dx
+  [[ original.inputs -ef ${checks[0]} ]]
+  printf '%s\n' '(fn value [] i32/T bad)' >| dep.dx
+  touch -r before dep.dx
+  if dx check --compiler "$selected" check.dx > checked 2> check-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s checked && $(<check-error) == "$PWD/dep.dx:1:20: unbound name 'bad'" ]]
+  printf '%s\n' '(fn value [] i32/T 2)' >| dep.dx
+  touch -r before dep.dx
+  expect '' dx check --compiler "$selected" check.dx
+  [[ ! original.inputs -ef ${checks[0]} ]]
+  ln "${checks[0]}" edited.inputs
   local -a flags=(--allow-run /usr/bin/printf)
   expect first dx run --compiler "$selected" "${flags[@]}" capture.dx /usr/bin/printf first
   local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
@@ -625,6 +643,9 @@ check_selected_process() (
   cp -p selected.wasm initial.wasm
   printf '\000\001\000' >> selected.wasm
   touch -r initial.wasm selected.wasm
+  expect '' dx check check.dx
+  [[ ! edited.inputs -ef ${checks[0]} ]]
+  ln "${checks[0]}" replaced.inputs
   expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
   [[ ! original.wasm -ef ${records[0]} ]]
   ln "${records[0]}" replaced.wasm
@@ -640,6 +661,8 @@ check_selected_process() (
   touch -r initial.wasm selected.wasm
   if PATH="$PWD/fallback:$PATH" dx run "${flags[@]}" capture.dx /usr/bin/printf stale > result 2> diagnostic; then exit 1; else [[ $? == 91 ]]; fi
   [[ ! -s result && $(<diagnostic) == fallback && replaced.wasm -ef ${records[0]} ]]
+  if PATH="$PWD/fallback:$PATH" dx check check.dx > no-report 2> legacy-error; then exit 1; else [[ $? == 91 ]]; fi
+  [[ ! -s no-report && $(<legacy-error) == fallback && replaced.inputs -ef ${checks[0]} ]]
 )
 
 # Compare standalone and resident outputs with the three reference modules.
@@ -653,7 +676,7 @@ check_release_loop() {
   check_process_environment
   check_directory_environment
   check_combined_grants
-  check_selected_process "$1"
+  check_selected_compiler "$1"
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

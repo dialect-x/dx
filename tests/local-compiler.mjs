@@ -12,9 +12,9 @@ import {protocolLines} from '../tools/standalone-session.mjs'
 import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 
-const [, , flag, seed] = process.argv
-if (flag !== '--compiler' || !seed || process.argv.length !== 4) {
-  throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm')
+const [, , flag, seed, focus] = process.argv
+if (flag !== '--compiler' || !seed || ![undefined, '--explicit'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm [--explicit]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
@@ -238,8 +238,10 @@ if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "
   exit 1
 fi
 exec "$ENGINE" "$@"`)
-  if (workerData) checkExplicit()
-  else {
+  if (workerData || focus === '--explicit') {
+    checkExplicit()
+    if (!workerData) console.log('Explicit compiler selection checks passed')
+  } else {
     const jobs = bootstrapJobs()
     if (jobs === 1) {
       checkExplicit()
@@ -412,7 +414,10 @@ function checkExplicit() {
     writeFileSync(file, valid, {flag: 'wx'})
     const timestamp = Math.floor(Date.now() / 1000)
     utimesSync(file, timestamp, timestamp)
-    check(0, /^$/, {DX_COMPILER: resolve(seed), TMPDIR: join(work, 'absent')}, [], 'checked/main.dx')
+    // A missing temporary directory can still leave a proof in the cache.
+    // Keep that check independent of the first compiler call measured below.
+    check(0, /^$/, {DX_COMPILER: resolve(seed), TMPDIR: join(work, 'absent'),
+      DX_CACHE_DIR: join(work, 'absent-tmp-cache')}, [], 'checked/main.dx')
     verify()
     const first = readFileSync(log, 'utf8')
     // Explicit older compilers can check files but cannot supply a reusable snapshot.

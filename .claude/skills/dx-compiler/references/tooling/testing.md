@@ -40,6 +40,8 @@ A matching compiler digest and initial heap can skip the startup probe even when
 When checking startup probes, count independent compiler groups per heap.
 Give each file a worker slot or use distinct source roots to keep adjacent files from sharing a process.
 The [launcher tests](../../../../../tests/local-compiler.mjs) check cold and warm probes with separate compiler and project heaps.
+Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to check the selected compiler without rebuilding the checkout compiler.
+Isolate the cache when an earlier probe could populate a record whose first compiler call the test measures.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
 For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
 Keep imported suites on the main thread and finish queued results before moving to the next validation batch.

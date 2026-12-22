@@ -130,7 +130,8 @@ The host still handles engine failures and ambiguous source labels.
 A [loose file check](../../.claude/skills/dx/references/commands/check.md) can return directly to the dX compiler after an edit on Linux.
 The bundled command or a verified checkout compiler can also check a new entry directly, creating the check cache when needed.
 If a workspace check or nested import has already populated the host cache, the host verifies that record first.
-An explicitly selected compiler uses the host on the first check because older commands may lack input reports.
+On Linux amd64 a current explicit compiler can also perform the first loose file check directly.
+If it cannot report the checked inputs, the launcher falls back to the general runner even when an older record exists at the same path.
 The [launcher](../../dx) verifies a private compiler copy and publishes the digests of the sources that the compiler actually read.
 The [launcher tests](../../tests/local-compiler.mjs) cover a second edit during publication, invalid UTF-8 and cleanup after failure.
 

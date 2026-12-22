@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of checking loose files with an explicit current compiler on Linux amd64.
-Compare fresh checks and diagnostics after edits with the general runner.
-Verify compiler replacement, imported edits with restored timestamps and fallback when a compiler cannot report inputs.
-Measure repeated edit and check cycles on linux.local.
+Build loose Wasm and WAT commands with a current explicit compiler on Linux amd64 without starting Node for the first build.
+Check output identity, reuse across builds and runs, source and compiler replacement and fallback for older compilers.
+Keep existing artifacts intact after diagnostics or printer failures.
 
 ## Bootstrap details
 
@@ -224,6 +223,8 @@ The installed directory runners can also link the clock and child process import
 A directory preopen leaves child processes in the launcher’s working directory.
 Loose `.dx` runs can request verified input records from an explicit current compiler and reuse them without Node.
 Changing the compiler bytes at the same path invalidates the saved result even if the timestamp is unchanged.
+Loose file checks can also request input reports directly from a selected compiler on Linux amd64.
+The launcher falls back to the general runner if the compiler cannot report inputs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

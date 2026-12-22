@@ -531,9 +531,9 @@ refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
-  local explicit_run=
-  if [[ ${1-} == --execute && $compiler_choice == explicit && $name == *.dx &&
-        $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then explicit_run=1; fi
+  local selected_proof=
+  if [[ $compiler_choice == explicit && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+        ( $mode == check || ( ${1-} == --execute && $name == *.dx ) ) ]]; then selected_proof=1; fi
   case $name in
     *.dx|*.json|*.csv) ;;
     *.*) exit 2 ;;
@@ -547,7 +547,7 @@ refresh_file() (
       fi ;;
   esac
   [[ $name != -* && -f $entry && ! -L $entry && $cache == /* &&
-     ( -d $cache || $compiler_choice == default || -n $explicit_run ) &&
+     ( -d $cache || $compiler_choice == default || -n $selected_proof ) &&
      $dir != *::* && $repo != *::* && ! -L $repo/std &&
      ! -e $dir/dx.lib && ! -L $dir/dx.lib &&
      $entry$repo$standalone != *[$'\r\n\\']* && /$standalone != */../* ]] && proof_directory "$dir" || exit 2
@@ -555,8 +555,8 @@ refresh_file() (
   key=$(printf '%s' "$entry" | sha256sum) || exit 2
   base=$cache/${key%% *}
   if [[ -n $local_seed ]]; then base+=.local; fi
-  # A loose run can ask the selected compiler for a proof before starting the general runner.
-  if [[ ( $compiler_choice == default || -n $explicit_run ) && ! -e $base.inputs ]]; then
+  # Loose checks and runs can request a proof before starting the general runner.
+  if [[ ( $compiler_choice == default || -n $selected_proof ) && ! -e $base.inputs ]]; then
     # Keep the host lookup when a previous build may already have a record.
     # Commands use the entry key below, while checks and modules use a JSON key.
     if [[ $mode != run ]]; then
@@ -592,7 +592,7 @@ refresh_file() (
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
       # Let the ordinary runner verify that artifact instead of compiling again.
-      [[ -z $explicit_run && ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
+      [[ -z $selected_proof && ${cache%/*}/dx-standalone-v2/${key%% *}.bin -nt $base.inputs ]] && exit 2
       query=build-inputs
     else
       query=module-inputs
@@ -671,7 +671,7 @@ refresh_file() (
             ( -n $first_proof || ! -f $cache/${entry##*/}.key ) ]]; then
         save_entry_hint "$base"
       fi
-    elif [[ -n $first_proof ]]; then
+    elif [[ -n $first_proof || -n $selected_proof ]]; then
       exit 2
     fi
     exit 0
@@ -679,9 +679,9 @@ refresh_file() (
     status=$?
   fi
   # Older explicit commands may reject the proof request before inspecting the source.
-  if [[ -n $explicit_run ]]; then
+  if [[ -n $selected_proof ]]; then
     IFS= read -r message < "$work/error" || :
-    [[ $message == "$dir/"*:* || $message == "$repo/std/"*:* ]] || exit 2
+    [[ $message == "$dir/"*:* || $message == "$repo/std/"*:* || $message == "$name:"* ]] || exit 2
   fi
   if [[ $evaluator == binary ]]; then
     [[ $status == 1 && -s $work/error ]] || exit 2
