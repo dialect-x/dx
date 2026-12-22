@@ -80,6 +80,8 @@ Use `nestedBranches` to check that merging an unknown outer choice preserves pos
 Use `nullableBranches` for `Some null`, `Some (non-null h)` and `None`.
 Keep the presence of a reference separate from the target list because a non-null helper can have no host effects.
 Use `earlyBranches` to check both directions of a guarded return.
+Run `propagatedBranches` for `try/option` in a binding or a discarded step.
+Build the failure case from the producer’s return type because the operand can carry an unrelated payload.
 In `effect/helper-completion`, stop the sequence only if both arms stop or the selected arm stops.
 Check for exits inside the guard and test that changing only the producer’s case invalidates imported callers.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.

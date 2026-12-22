@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preserve a known absence when `try/option` returns `None` before a producer can deliver a helper.
-Keep the success path for an unknown option and account for setup and fallback effects.
+Keep a known `Ok` or `Err` when a producer returns a helper in a standard result.
+Keep each case’s own callback permissions and check setup before the match.
 
 ## Bootstrap details
 
-A [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) can reach its caller through a guarded return before the ordinary result.
-The checker follows a known flag, keeps all possible returns for an unknown flag and still checks the producer's setup.
+When `try/option` precedes a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers), a known `None` reaches the caller’s missing arm before any helper is delivered.
+An unknown operand keeps both the early exit and the successful path.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

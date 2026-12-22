@@ -282,7 +282,9 @@
       (register "receiver" "nullable-branches" 128 rows
         (change "(variant _ Reference false (list/empty))" "(variant _ Reference true (list/empty))"))
       (register "receiver" "early-branches" 512 rows
-        (change "(do (vector/push values value) (variant _ Stops))" "(variant _ Fallthrough)"))
+        (change "(do (vector/push (get out values) value) (variant _ Stops))" "(variant _ Fallthrough)"))
+      (register "receiver" "propagated-branches" 512 rows
+        (change "(do (set out absent true) (variant _ Fallthrough))" "(variant _ Fallthrough)"))
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "wrapped-aliases" 192 rows skip-invocation)

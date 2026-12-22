@@ -541,7 +541,7 @@
 ; Checks both arms of a match on a returned optional helper with a known flag.
 (fn option-branches [] (array/T Case) (array/init 192 option-branch))
 
-(enum/private Branch (Final) (EarlySome) (EarlyNone))
+(enum/private Branch (Final) (EarlySome) (EarlyNone) (Discard) (Bind))
 
 (fn/private nested-branch [(i i32/T) (nullable bool/T) (branch Branch :default (variant _ Final))] Case
   (let/* [
@@ -557,7 +557,10 @@
     (present (text/format "(variant _ Some (if inner " (if nullable "(ref/nullable " "(variant _ Some ")
       "(lambda [x y] " (if right "(y)" "(x)") ")) "
       (if nullable "(ref/null _)" "(variant _ None)") "))"))
+    (gate "(try/option (if outer (variant (o/T i32/T) Some 1) (variant (o/T i32/T) None)))")
     (body (match branch
+      ((Discard) (text/format "(do " gate " " present ")"))
+      ((Bind) (text/format "(let token " gate " " present ")"))
       ((Final) (text/format "(if outer " present " (variant _ None))"))
       ((EarlySome) (text/format "(do (if outer (return " present ") ()) (variant _ None))"))
       ((EarlyNone) (text/format "(do (if outer () (return (variant _ None))) " present ")"))))
@@ -589,6 +592,11 @@
 (fn early-branches [] (array/T Case)
   (array/init 512 (lambda [i]
     (nested-branch (i32/% i 128) (bit i 7) (if (bit i 8) (variant _ EarlyNone) (variant _ EarlySome))))))
+
+; Checks option propagation before each wrapped helper in a sequence and an initializer.
+(fn propagated-branches [] (array/T Case)
+  (array/init 512 (lambda [i]
+    (nested-branch (i32/% i 128) (bit i 7) (if (bit i 8) (variant _ Bind) (variant _ Discard))))))
 
 ; Compare the written wrapper, a closed forwarding alias and a generic alias.
 ; Each result case chooses a different input at invocation.

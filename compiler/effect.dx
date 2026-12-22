@@ -761,31 +761,49 @@
 ; A known guard can skip an early return or select it before the ordinary result.
 ; Keep checking the original producer for effects, including setup in the test.
 (enum/private Completion (Fallthrough) (Stops) (Uncertain))
+(struct/private HelperExits [(values (vector/T body/Expr)) (mut absent bool/T)])
 
-(fn/private helper-completion [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
-  (values (vector/T body/Expr))] Completion
+; Look up caller values only after resolving a parameter of this producer.
+(fn/private option-completion [(scope Scope) (operand body/Expr) (resolve ArgumentLookup)
+  (out HelperExits)] Completion
+  (let/* [
+    (tail (selected-helper scope (helper-tail operand (list/empty)) resolve))
+    (input (match (get tail op)
+      ((Local token) (option/map (resolve token) (lambda [arg] (helper-tail (get arg value) (list/empty)))))
+      (_ (variant _ Some tail))))]
+    (match input
+      ((Some value) :when (known-case scope value "Some") (variant _ Fallthrough))
+      ((Some value) :when (known-case scope value "None") (do (set out absent true) (variant _ Stops)))
+      (_ (do (set out absent true) (variant _ Fallthrough))))))
+
+; Process bindings and discarded expressions in order, stopping at the first definite exit.
+(fn/private helper-sequence [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
+  (out HelperExits) (count i32/T) (i i32/T :default 0)] Completion
+  (if (= i count) (variant _ Fallthrough)
+    (match (helper-completion scope (sequence-step expr i) resolve out)
+      ((Fallthrough) (helper-sequence scope expr resolve out count (+ i 1)))
+      ((:as _ outcome) outcome))))
+
+(fn/private helper-completion [(scope Scope) (expr body/Expr) (resolve ArgumentLookup) (out HelperExits)] Completion
   (let step (selected-helper scope expr resolve)
     (match (get step op)
       ((Return value) :when (no-early-exit value)
-        (do (vector/push values value) (variant _ Stops)))
+        (do (vector/push (get out values) value) (variant _ Stops)))
+      ((TryOption _ operand (None)) :when (no-early-exit operand)
+        (option-completion scope operand resolve out))
       ; With an unknown guard either branch can deliver a value and either can reach the next step.
       ((If test yes no) :when (no-early-exit test)
-        (match (helper-completion scope yes resolve values)
+        (match (helper-completion scope yes resolve out)
           ((Uncertain) (variant _ Uncertain))
           ((:as _ first)
-            (match (helper-completion scope no resolve values)
+            (match (helper-completion scope no resolve out)
               ((Stops) first)
               ((:as _ other) other)))))
-      ((Do steps)
-        (let stop (array/find-map steps (lambda [item]
-          (match (helper-completion scope item resolve values)
-            ((Fallthrough) (variant _ None))
-            ((:as _ outcome) (variant _ Some outcome)))))
-          (option/value-or stop (variant _ Fallthrough))))
+      ((Do steps) (helper-sequence scope step resolve out (array/length steps)))
       ((Let bindings result)
-        (if (array/all bindings (lambda [entry] (no-early-exit (get entry value))))
-          (helper-completion scope result resolve values)
-          (variant _ Uncertain)))
+        (match (helper-sequence scope step resolve out (array/length bindings))
+          ((Fallthrough) (helper-completion scope result resolve out))
+          ((:as _ outcome) outcome)))
       (_ (if (no-early-exit step) (variant _ Fallthrough) (variant _ Uncertain))))))
 
 ; Keep every possible return, adding the ordinary result only if execution can reach it.
@@ -793,15 +811,21 @@
   (allowed Known)] Known
   (if (no-early-exit expr) (granted-wrapper scope type expr resolve allowed)
     (let/* [
-      (values ((vector/create body/Expr)))
-      (_ (match (helper-completion scope expr resolve values)
+      (out (new HelperExits (vector/create) false))
+      (_ (match (helper-completion scope expr resolve out)
         ((Uncertain) (return allowed))
-        ((Fallthrough) (vector/push values expr))
+        ((Fallthrough) (vector/push (get out values) expr))
         ((Stops) ())))
-      (seen ((vector/create Merge)))]
-      (vector/fold values (variant Known Excluded) (lambda [prior result]
+      (seen ((vector/create Merge)))
+      (normal (vector/fold (get out values) (variant Known Excluded) (lambda [prior result]
         (let value (granted-wrapper scope type result resolve allowed)
-          (option/value-or (merge-known prior value seen) allowed)))))))
+          (option/value-or (merge-known prior value seen) allowed)))))]
+      ; The failure belongs to the outer option even when the operand carries a different type.
+      (if (get out absent)
+        (match (case-named scope type "None")
+          ((Some tag) (option/value-or (merge-exit type normal tag (list/empty)) allowed))
+          (_ allowed))
+        normal))))
 
 ; The declared row still applies at each reachable helper.
 (fn/private granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))

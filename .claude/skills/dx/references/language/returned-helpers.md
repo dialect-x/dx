@@ -60,6 +60,7 @@ Use a standard option for a lookup that may fail.
 Unwrap the result with a match or `try/option`.
 If a known flag selects a final `Some` or `None`, a match counts only calls on the reachable path.
 A known flag can also select an early `return` in a sequence.
+If the producer applies `try/option` to a known `None`, the caller can take the missing case without charging a later helper invocation.
 When the choice is between `None` and `Some (Some sample)`, the `Some (None)` arm stays unreachable even with an unknown flag.
 When a standard option wraps a nullable helper, `(Some null)` reaches a different arm from `(None)`.
 The producer and its arguments still run even if no helper is returned.

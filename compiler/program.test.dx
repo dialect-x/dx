@@ -11021,6 +11021,37 @@
       (fails code (text/replace dep "(probe)" "(do (probe) (return (ref/null _)))") read)
       (fails code (text/replace dep "(setup)" "(do (setup) (return (ref/null _)))") read))))
 
+(test "a propagated option returns the outer None and still checks the operand's setup"
+  (let/* [
+    (dep (text/format
+      "(import std/option) (import/fn prepare \"env\" \"prepare\" [] i32/T) "
+      "(type/alias Plan (option/T (-> (-> i32/T) i32/T :effects [(row 0)]))) "
+      "(fn make [(item (option/T i32/T))] Plan :effects [prepare] "
+      "  (let n (try/option (do (prepare) item)) (variant _ Some (lambda [task] (+ n (task))))))"))
+    (run (lambda [(arg text/T) (task text/T) (fallback text/T)]
+      (text/format "(import std/option) (import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(input (option/T i32/T))] i32/T :effects [dep/prepare] "
+        "  (match (dep/make :item " arg ") ((Some h) (h " task ")) ((None) (" fallback "))))")))
+    (fails (lambda [(input text/T) (provider text/T) (path text/T)]
+      (match (check input provider)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (some "(variant _ Some 1)")
+    (none "(variant _ None)")
+    (hit (run some "local" "read"))
+    (miss (run none "read" "local"))
+    (path "root -> read -> env.read")]
+    (and
+      (result/is-ok (check hit dep))
+      (result/is-ok (check miss dep))
+      (fails (text/replace miss "dep/prepare" "") dep "root -> dep/make -> dep/prepare -> env.prepare")
+      (fails (run some "read" "local") dep path)
+      (fails (run none "local" "read") dep path)
+      (fails (run "input" "read" "local") dep path)
+      (fails (run "input" "local" "read") dep path)
+      (fails (run "(do (read) (variant _ None))" "read" "local") dep path)
+      (fails hit (text/replace dep "(prepare)" "(if (= (prepare) 0) (return (variant _ None)) ())") path))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

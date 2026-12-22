@@ -164,6 +164,11 @@ Repeat both nested groups with an early `Some` and then with an early `None`.
 The mutation lets an explicit return fall through to the following expression.
 Its witness invokes the second argument of a helper returned before the final `None`.
 
+Run `node verify/effect.mjs --model propagatedBranches --mutate` for 512 programs that propagate an option of an integer before constructing a helper.
+Discard the successful value in a sequence or bind it to a local.
+A propagated `None` selects the outer fallback, independently of a missing inner option or null reference.
+The mutation treats an unknown operand as successful and misses a read in the outer fallback.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

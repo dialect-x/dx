@@ -175,7 +175,10 @@ A choice between null and non-null retains the possible calls of the non-null he
 A producer can also use an early `return` in a conditional before the ordinary result.
 Follow a known flag and otherwise include the returns from both branches.
 Include the ordinary result only when a path reaches it.
-Keep the declared bound when an unresolved exit in a guard, initializer or propagated value can bypass the constructor.
+In a sequence or binding, `try/option` on a known `None` returns the outer `None` before the producer reaches its next step.
+A known `Some` continues and an unknown operand allows both outcomes.
+Count calls made while evaluating the operand on either path.
+Keep the declared bound when an unresolved exit in a guard or operand can bypass the constructor.
 When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
 Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.

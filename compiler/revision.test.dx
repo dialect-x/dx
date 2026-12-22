@@ -2575,6 +2575,17 @@
     (after (text/replace before "(return (variant _ Some (lambda [work] (work))))" "()"))]
     (proof-change gate "" before after "root -> read -> env.read")))
 
+(test "changing a propagated option from None to Some rechecks a previously unreachable helper"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (match (provider/make) ((Some h) (h read)) ((None) 0)))"))
+    (before (text/format
+      "(import std/option) (fn make [] (option/T (-> (-> i32/T) i32/T :effects [(row 0)])) :effects [] "
+      "  (do (try/option (variant (option/T i32/T) None)) (variant _ Some (lambda [work] (work)))))"))
+    (after (text/replace before "i32/T) None" "i32/T) Some 1"))]
+    (proof-change gate "" before after "root -> read -> env.read")))
+
 (test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
   (let/* [
     (gate (text/format
