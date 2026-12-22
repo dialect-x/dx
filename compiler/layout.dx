@@ -375,7 +375,8 @@
               (lambda [index entry] (reserve-member state members index (get entry node))))
             (binary/group heap (array/map (array/of-vector members) (lambda [node] (member state node))))))))))))
 
-(struct/private Frame [(node Node) (path (list/T signature/Specialization)) (mut pending (list/T signature/Type))])
+(struct/private Frame [(node Node) (path (list/T signature/Specialization))
+  (projected bool/T) (mut pending (list/T signature/Type))])
 
 ; Preserve declaration order when suspending a parent to visit a new dependency.
 (fn/private dependencies [(shape Shape)] (list/T signature/Type)
@@ -392,15 +393,54 @@
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases _) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
-(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Specialization))]
+(fn/private projected-dependencies [(args (array/T signature/Type)) (slots (array/T signature/Type))
+  (pending (list/T signature/Type)) (out (list/T signature/Type))] (option/T (list/T signature/Type))
+  (match pending
+    ((Empty) (variant _ Some (list/reverse out)))
+    ((Link input rest)
+      (let base (signature/underlying input)
+        (match (array/find-index slots (lambda [slot] (ref/same slot base)))
+          ((Some i) (projected-dependencies args slots rest (list/prepend (array/get args i) out)))
+          (_ (variant _ None)))))))
+
+; Establish a fresh identity for each immediate slot without copying its descendants.
+(fn/private separate-slots [(input signature/Type)] signature/Type
+  (let base (signature/underlying input)
+    (with base {args (array/map (get base args) (lambda [arg]
+      (let part (signature/underlying arg) (with part {args (get part args)}))))})))
+
+(struct/private Entry [(type signature/Type) (shape Shape) (pending (list/T signature/Type)) (projected bool/T)])
+
+; Compare against distinct slots, then follow shared arguments to retain layout-key reuse.
+(fn/private projected-entry [(state T) (input signature/Type)] (option/T Entry)
+  (let slots (separate-slots input)
+    (match (describe state slots)
+      ((Ok shape)
+        (let pending (try/option (projected-dependencies (get input args) (get slots args)
+          (dependencies shape) (list/empty)))
+          (variant _ Some (new Entry input shape pending true))))
+      (_ (variant _ None)))))
+
+; Follow direct projections before starting the occurrence-sensitive growth walk.
+(fn/private enter [(state T) (input signature/Type) (path (list/T signature/Specialization)) (shared bool/T)]
   (result/T Frame signature/Error)
   (let/* [
-    (type (try/result (signature/native-shape (get state symbols) input)))
-    (shape (try/result (describe state type)))
+    (base (if shared (signature/underlying input) input))
+    (eligible (and shared (> (array/length (get base args)) 0) (ref/is-null (get base native-id))
+      (match (group-member state base) ((None) true) (_ false))))
+    (entry (try/result (match (if eligible (projected-entry state base) (variant _ None))
+      ((Some entry) (variant _ Ok entry))
+      (_
+        (let/* [
+          (type (try/result (signature/native-shape (get state symbols) (if shared (fresh base) base))))
+          (shape (try/result (describe state type)))]
+          (variant _ Ok (new Entry type shape (dependencies shape) false)))))))
+    ({:type :shape :pending :projected} entry)
     ; Only a generic declaration can introduce a new specialization while following its fields.
-    ; Anonymous callbacks and arrays pass the path through to types in their slots.
+    ; A direct projection enters a proper subtree whose earlier argument occurrences cannot reappear.
+    ; After leaving that prefix, copy the remaining occurrences and track substitutions through every edge.
     (next (match (get type head)
-      ((Named _) :when (> (array/length (get type args)) 0)
+      ((Named _) :when (and (! projected) (> (array/length (get type args)) 0))
         (let current (signature/specialization (get state types) type)
           (if (list/any path (lambda [parent] (signature/expanding parent current)))
             (raise (signature/problem (get type source) (get type token) "expanding generic layout is unsupported"))
@@ -424,9 +464,9 @@
       (map/put (get state nodes) head (ref/nullable node))
       (set state stack (list/prepend node (get state stack)))
       ; A ring of layout dependencies retains every declared peer even for a single selected export.
-      (variant _ Ok (new Frame node next (match (group-member state type)
-        ((Some member) (list/prepend (get member next) (dependencies shape)))
-        (_ (dependencies shape))))))))
+      (variant _ Ok (new Frame node next projected (match (group-member state type)
+        ((Some member) (list/prepend (get member next) pending))
+        (_ pending)))))))
 
 ; A new child contributes its low link on return.
 ; An edge to an active node uses its discovery order instead.
@@ -458,7 +498,7 @@
                       (set parent low (get node order)) ())
                     (walk state frames)))
                 (null
-                  (let child (try/result (enter state type (get frame path)))
+                  (let child (try/result (enter state type (get frame path) (get frame projected)))
                     (walk state (list/prepend child frames))))))))))))
 
 ; Layout needs distinct occurrences for growth checks.
@@ -497,11 +537,7 @@
   (match (known state type)
     ((non-null node) (variant _ Ok node))
     (null
-      ; One expression can reuse a type in a slot and inside a different slot.
-      ; Give each occurrence its own identity before following recursive dependencies.
-      (let/* [
-        (input (if (= 0 (array/length (get type args))) type (fresh type)))
-        (root (try/result (enter state input (list/empty))))]
+      (let root (try/result (enter state type (list/empty) (> (array/length (get type args)) 0)))
         (do (try/result (walk state (list/prepend root (list/empty))))
           (variant _ Ok (get root node)))))))
 

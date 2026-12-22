@@ -30,14 +30,17 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure the layout cost of copying shared type occurrences before recursive generic checks.
-Reuse the shared layout work while preserving the distinct occurrences needed to detect expanding recursive types.
+Measure repeated constructor counts on wide and shared type inputs once heap layout no longer copies their projected arguments.
+Reuse counts for shared type subgraphs while keeping the distinct occurrences needed for recursive growth checks.
 
 ## Bootstrap details
 
 Large generic nominal markers now reference interned identities for their ordered type arguments.
 The Wasm reader names those identities when recovering a module and retains the exported type boundary.
 Rebuild both sides of a link when changing the encoding of a shared marker.
+
+The layout resolver follows direct argument dependencies without copying the descendants of shared type aliases.
+When a dependency can introduce a new application, the resolver separates the remaining occurrences before checking recursive growth.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

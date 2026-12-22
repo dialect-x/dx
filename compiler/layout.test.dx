@@ -1,0 +1,21 @@
+(import binary)
+(import function)
+(import layout)
+(import source)
+(import symbol)
+(import trait)
+(import std/map)
+
+(test "layout follows resolved alias slots when their arity changes"
+  (let/* [
+    (input "(struct (Pair A B) [(left A) (right B)]) (type/alias (Twice T) (Pair T T)) (fn f [(x (Twice i32/T))] unit/T ())")
+    (program (match (source/single (source/create "input.dx" input)) ((Ok out) out) (_ (trap))))
+    (index (match (symbol/collect program trait/resolve-item) ((Ok out) out) (_ (trap))))
+    (item (match (symbol/lookup index "" (variant _ Function) "f") ((Ok out) out) (_ (trap))))
+    (state (layout/create "" index (binary/heap) (map/create)))]
+    (match (function/check index item)
+      ((Ok {parameters (:array {type (:as {head (Alias _ _)} type)})})
+        (match (layout/value state type)
+          ((Ok (Ref _)) true)
+          (_ false)))
+      (_ false))))

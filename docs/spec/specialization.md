@@ -27,7 +27,10 @@ The [emitter](../../compiler/emit.dx) can use a type directly for layout and ins
 The [closed type check](../../compiler/instance.dx) follows aliases and inspects every argument.
 Method dispatch and generic calls still substitute arguments before testing for growth.
 This preserves the difference between a receiver forwarded by the caller and a fixed receiver created in the method body.
-For a new heap layout, the [layout resolver](../../compiler/layout.dx) also gives each type argument occurrence a fresh identity before visiting dependencies.
+The [layout resolver](../../compiler/layout.dx) follows dependencies that directly use a type argument while keeping its descendants shared.
+It checks each edge against distinct copies of the immediate slots so equal arguments cannot be mistaken for the same occurrence.
+Each direct edge enters a proper subtree, where none of the earlier slot occurrences can reappear.
+At the first edge that cannot be established this way, the resolver separates the remaining occurrences and tracks them through recursive specializations.
 A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.
 
 Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.

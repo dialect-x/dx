@@ -63,6 +63,17 @@
       (= (get pair left) (array/get (get inner left) 0))
       (ref/same xs (get inner right)))))
 
+(type/alias/private SharedInt i32/T)
+(enum/private (Fixed T) (End) (Next (Fixed (array/T SharedInt))))
+
+(fn/private read-fixed [(input (Duo SharedInt (Fixed SharedInt)))] bool/T
+  (match (get input right)
+    ((Next (End)) (= (get input left) 42))
+    (_ false)))
+
+(test "a projected layout can enter a declaration that wraps a constant alias"
+  (read-fixed (new Duo 42 (variant (Fixed SharedInt) Next (variant _ End)))))
+
 ; The second slot resets to a constant after the first call.
 (fn/private (reset A B) [(left A) (right B) (steps i32/T)] i32/T
   (if (= steps 0) 42
