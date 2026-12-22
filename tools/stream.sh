@@ -24,9 +24,19 @@ run_directories() {
   fi
   return "$status"
 }
+# Keep each file separate until its exact byte count and EOF have been verified.
+capture_stream_file() {
+  local path=$1 size=$2 i=$3 status=0 LC_ALL=C source
+  [[ -f $path && ! -L $path ]] || return 1
+  { exec 3< "$path"; } 2>/dev/null || return 1
+  IFS= read -r -d '' -n "$((size + 1))" source <&3 2>/dev/null || status=$?
+  exec 3<&-
+  [[ $status == 1 && ${#source} == "$size" ]] || return 1
+  sources[i]=$source
+}
 # Bound each captured file and the whole stream without granting their directories.
 read_stream_inputs() {
-  local limit=$1 maximum=$2 roles=$3 path size sizes total=0 status=0 i=0 LC_ALL=C
+  local limit=$1 maximum=$2 roles=$3 path size sizes total=0 i=0 LC_ALL=C
   shift 3
   local -a lengths
   [[ $OSTYPE == linux* ]] && sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
@@ -50,38 +60,99 @@ read_stream_inputs() {
       continue
     fi
     size=${lengths[i]}
-    [[ -f $path && ! -L $path ]] || return 1
-    # Only EOF at the expected byte count is complete.
-    # A NUL or an extra byte makes read succeed and sends the list back to the ordinary reader.
-    { exec 3< "$path"; } 2>/dev/null || return 1
-    status=0
-    IFS= read -r -d '' -n "$((size + 1))" 'sources[i]' <&3 2>/dev/null || status=$?
-    exec 3<&-
-    [[ $status == 1 && ${#sources[i]} == "$size" ]] || return 1
+    capture_stream_file "$path" "$size" "$i" || return 1
     i=$((i + 1))
     total=$((total + size))
     files+=("$path" "$total")
   done
 }
+# Check one bounded group and retain the outcome of any earlier group.
+check_stream_group() {
+  local status=0 i
+  (( count )) || return 0
+  { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
+    "${plain_compiler[@]}" "$run_module" checks "${files[@]}" || status=$?
+  case $status in
+    0) ;;
+    1) result=1 ;;
+    4)
+      # The formatter rejected the frame before reporting any file in this group.
+      for i in "${!sources[@]}"; do
+        status=0
+        builtin printf '%s' "${sources[i]}" |
+          "${plain_compiler[@]}" "$run_module" check "${files[2*i]}" || status=$?
+        case $status in 0) ;; 1) result=1 ;; *) exit "$status" ;; esac
+      done ;;
+    *) exit "$status" ;;
+  esac
+  count=0
+  total=0
+  files=()
+  sources=()
+}
+# Reuse the verified formatter across groups without granting any source directories.
+stream_checks() {
+  local work= run_module path sizes size status i=0 count=0 total=0 result=0
+  local -a lengths=() files=() sources=()
+  stream_arguments "$@" && format_paths "$@" && type -P wasmtime >/dev/null || return 0
+  for path in "$@"; do
+    [[ -f $path && ! -L $path && -r $path ]] || return 0
+  done
+  if [[ $OSTYPE != linux* && $# -gt 16 ]]; then return 0; fi
+  if ! prepare_stream_tool preview; then release_stream_tool; return 0; fi
+  if [[ $# -gt 16 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]; then
+    status=0
+    builtin printf '%s\0' "$@" | "$repo/lib/build-host" --sources |
+      "${plain_compiler[@]}" "$run_module" frames "$@" || status=$?
+    if [[ $status != 4 ]]; then exit "$status"; fi
+  fi
+  # A missing host or a frame over the byte limit can still use bounded groups.
+  if [[ $OSTYPE == linux* && $# -ge 4 ]]; then
+    sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
+      builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || lengths=()
+  fi
+  while (( $# )); do
+    path=$1
+    size=${lengths[i]-}
+    if [[ $size =~ ^(0|[1-9][0-9]{0,5})$ && $size -le 524288 ]]; then
+      if (( count == 64 || total + size > 524288 )); then check_stream_group; fi
+      if capture_stream_file "$path" "$size" "$count"; then
+        count=$((count + 1))
+        total=$((total + size))
+        files+=("$path" "$total")
+        shift
+        i=$((i + 1))
+        continue
+      fi
+    fi
+    # Flush earlier diagnostics before checking an oversized or binary input on its own.
+    check_stream_group
+    status=0
+    if [[ -f $path && ! -L $path ]] && { exec 3< "$path"; } 2>/dev/null; then
+      "${plain_compiler[@]}" "$run_module" check "$path" <&3 3<&- || status=$?
+      exec 3<&-
+      shift
+      i=$((i + 1))
+    else
+      node "$repo/tools/indent-dx.mjs" --check "$@" || status=$?
+      set --
+    fi
+    case $status in 0) ;; 1) result=1 ;; *) exit "$status" ;; esac
+  done
+  check_stream_group
+  exit "$result"
+}
 # Short lists share one verified command and grant only explicitly named directories.
 # Longer lists share the session host's startup across all inputs.
 stream_files() {
-  local path status work= run_module limit=5 initial=1 kinds= skip after=
+  local path status work= run_module limit=5 kinds= skip after=
   local -a tool options host files=() sources=() grants=()
   local batch= large= maximum=65536
-  if [[ $mode == fmt ]]; then
-    tool=(preview)
-    options=(check)
-    host=("$repo/tools/indent-dx.mjs" --check)
-    initial=0
-    limit=16
-  else
-    tool=("$mode" --cached)
-    options=("$1" "$2")
-    shift 2
-    local prefix=$((${#request[@]} - $#))
-    host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
-  fi
+  tool=("$mode" --cached)
+  options=("$1" "$2")
+  shift 2
+  local prefix=$((${#request[@]} - $#))
+  host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
   if [[ $OSTYPE == linux* ]]; then
     limit=16
     # Skip the extra reads on a cold checkout.
@@ -91,11 +162,10 @@ stream_files() {
     fi
   fi
   (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
-  [[ $mode != fmt ]] || format_paths "$@" || return 0
   for path in "$@"; do
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
       kinds+=f
-    elif [[ $mode != fmt ]] && stream_directory "$path"; then
+    elif stream_directory "$path"; then
       kinds+=d
       grants+=("--dir=$path::${#grants[@]}")
     else return 0
@@ -108,13 +178,8 @@ stream_files() {
       batch=1
       # A wider batch can reuse a bundled or verified command without building it on a cold checkout.
       if [[ -z $large && $# -le 16 ]]; then tool=("${tool[0]}")
-      elif [[ $mode == fmt && $# -gt 5 ]]; then tool+=(--cached)
       fi
-    elif (( $# > 16 )); then return 0
-    elif [[ $mode != fmt ]]; then
-      if (( $# > 5 )); then return 0; fi
-    elif [[ $# -gt 8 || ( $# -gt 5 && -f $repo/tools/bootstrap.mjs ) ]] && type -P node >/dev/null; then
-      return 0
+    elif (( $# > 5 )); then return 0
     fi
   fi
   if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
@@ -131,15 +196,13 @@ stream_files() {
       if [[ $status != 4 ]]; then exit "$status"; fi
     elif [[ -n $batch ]]; then
       # Expand the source array as bytes without changing the reader's locale.
-      local -a command=(checks)
-      if [[ $mode != fmt ]]; then command=("${options[@]}" "$kinds"); fi
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
-        "${plain_compiler[@]}" "$run_module" "${command[@]}" "${files[@]}" || status=$?
+        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" || status=$?
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
-    # Keep any failure for format checks and any match for queries.
-    local result=$initial resume=0
+    # Keep any match from an earlier query.
+    local result=1 resume=0
     while (( $# )); do
       status=0
       if [[ $kinds == d* ]] && stream_directory "$1"; then
@@ -161,8 +224,8 @@ stream_files() {
         shift
       fi
       case $status in
-        "$initial") ;;
-        0|1) result=$status ;;
+        1) ;;
+        0) result=0 ;;
         *) exit "$status" ;;
       esac
     done

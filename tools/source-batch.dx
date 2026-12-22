@@ -33,6 +33,22 @@
     (if (!= (i32/& n 1) 0) (variant _ None)
       (collect bytes args (array/repeat (new File "" bytes 0 0) (i32// n 2)) 0 0))))
 
+(fn/private frames [(bytes byte-array/T) (labels (array/T text/T)) (files (array/T File))
+  (i i32/T) (at i32/T)] (option/T (array/T File))
+  (if (= i (array/length labels))
+    (if (= at (byte-array/length bytes)) (variant _ Some files) (variant _ None))
+    (match (byte-array/read-i32-le bytes at)
+      ((Some size) :when (and (>= size 0) (<= size (- (byte-array/length bytes) (+ at 4))))
+        (let end (+ (+ at 4) size)
+          (do
+            (array/set files i (new File (array/get labels i) bytes (+ at 4) end))
+            (frames bytes labels files (+ i 1) end))))
+      (_ (variant _ None)))))
+
+; Matches a little-endian byte count and payload to every explicit path before decoding any file.
+(fn framed [(bytes byte-array/T) (labels (array/T text/T))] (option/T (array/T File))
+  (frames bytes labels (array/repeat (new File "" bytes 0 0) (array/length labels)) 0 0))
+
 ; Exits with status 4 to retry the original paths when the batch is incomplete or invalid.
 (fn (require Item) [(value (option/T Item))] Item
   (match value

@@ -138,8 +138,9 @@ The compiler tracks content changes, including changes to the paths behind depen
 
 On Linux the [launcher](../../dx) can send up to 64 regular files to one dX command without a directory grant.
 Selection can batch two or more files while search and formatting checks can batch four or more.
-The [input reader](../../tools/source-batch.dx) accepts up to 512 KiB in total and validates the byte boundaries before publishing any output.
-Lists over 16 paths or with a file over 64 KiB use the bundled command or reuse a verified checkout command when available.
+The [input reader](../../tools/source-batch.dx) accepts up to 512 KiB per shell batch and validates the byte boundaries before publishing any output.
+For longer formatting checks the launcher reuses one verified formatter across batches.
+On Linux amd64 with the native build host installed it first tries a single [framed stream](formatting.md) for more than 16 files.
 [Formatting writes](formatting.md) keep their limits of 16 files, 64 KiB per file and 256 KiB in total.
 Each query uses the captured files in argument order and keeps repeated paths.
 

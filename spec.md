@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Refresh the [v0.4.0 Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) with the library development loop included.
-Recheck clean bootstrap, standard library entry points, installed workflows and reproducible package contents.
-Compare resident first replies, edits and warm tests with the release baseline and investigate regressions before tagging.
+Use the same bounded file stream for wide `dx search` and `dx select` requests on Linux amd64.
+Compare matches, diagnostics and status with the general runner on repeated paths and malformed input.
+Keep single-file grants narrow and measure both commands on the standard library.
 
 ## Bootstrap details
 
@@ -44,6 +44,8 @@ Checks, builds and inspections also accept stdin.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
+On Linux, [format checks](docs/spec/formatting.md) accept long lists of regular files without Node and preserve diagnostic order across groups.
+The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.

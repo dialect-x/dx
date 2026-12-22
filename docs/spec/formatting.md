@@ -4,12 +4,18 @@
 
 `dx fix`, `dx fmt` and the repository formatting check use [std/formatter](../../.claude/skills/dx/references/standard-library/source.md#source-formatting).
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
-An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or short lists of regular files.
+An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or lists of regular files.
 The launcher can use this command for `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files and [extensionless scripts](launcher.md#loose-scripts) beginning with `#!`.
 The repository formatter still discovers only `.dx` and `.md` files.
 Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../pkg/check-source.dx) built by the checkout compiler.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
 The command verifies the last boundary against the complete stream before reporting any errors.
+For more than 16 files on Linux amd64 the optional native host reads NUL-separated paths and prefixes each regular file with a four-byte little-endian length.
+The formatter accepts up to 8 MiB including the lengths and checks that every requested file has exactly one complete frame.
+An incomplete or oversized stream falls back to groups of up to 64 files totaling at most 512 KiB each.
+The same groups work without the native host.
+An individual file over 512 KiB or containing a NUL can be checked separately between groups.
+Diagnostics retain the original order and a later clean file cannot cancel an earlier failure.
 An installation without Wasmtime can still format files and stdin through Node with the bundled dX catalog.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 [`std/markdown`](../../std/markdown.dx) locates the closed fences that [`formatter/format-examples`](../../std/formatter.dx) can edit.

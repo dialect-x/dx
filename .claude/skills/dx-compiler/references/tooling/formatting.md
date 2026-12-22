@@ -16,7 +16,9 @@ Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` for formatting alone
 When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
-Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or [short file lists](../../../dx/references/commands/check.md) use the preview command without directory grants.
+Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or [file lists](../../../dx/references/commands/check.md) use the preview command without directory grants.
+For large read-only batches, test both the native `--sources` stream and the shell groups with the host absent.
+Check duplicate labels, empty files, embedded NULs and a failing file followed by a clean group.
 For each new kind of path, check one file and a mixed batch without Node, then check the single file with only the installed catalog and Node.
 Run `node tests/launcher.mjs --compiler FILE.wasm --previews` for the direct path and the full `launcher` group for the installed Node fallback.
 On Linux, `dx fmt` can pass private snapshots to that same formatter for one regular file or a [short list](../../../dx/references/commands/check.md).

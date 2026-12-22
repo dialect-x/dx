@@ -72,6 +72,25 @@
           (match (batch/source last) ((Ok "🍋") true) (_ false))))
       (_ false))))
 
+(test "framed sources preserve repeated paths, NUL bytes and empty files"
+  (match (batch/framed (byte-array/literal 2 0 0 0 97 0 0 0 0 0 1 0 0 0 98)
+    (array/literal _ "a" "empty" "a"))
+    ((Some (:array first empty last))
+      (and (match (batch/source first) ((Ok "a\u0000") true) (_ false))
+        (match (batch/source empty) ((Ok "") true) (_ false))
+        (match (batch/source last) ((Ok "b") true) (_ false))))
+    (_ false)))
+
+(test "framed source checks reject partial counts, invalid lengths and trailing data"
+  (let labels (array/literal _ "a" "b")
+    (array/all (array/literal _
+      (byte-array/literal 0 0 0 0 0 0 0)
+      (byte-array/literal 0 0 0 0 255 255 255 255)
+      (byte-array/literal 0 0 0 0 255 255 255 127)
+      (byte-array/literal 0 0 0 0 2 0 0 0 98)
+      (byte-array/literal 0 0 0 0 0 0 0 0 97))
+      (lambda [data] (option/is-none (batch/framed data labels))))))
+
 (test "a UTF-8 scalar cannot straddle files in a batch"
   (match (batch/split (byte-array/literal 226 130 172) (array/literal _ "start" "1" "end" "3"))
     ((Some (:array first last))

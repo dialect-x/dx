@@ -2243,6 +2243,16 @@ async function checkSourcePreviews() {
       assert.equal(invoke(['search', '-l', 'i32/T', ...paths], auto), name + '\nwide.dx\n./' + name + '\n')
       assert.equal(invoke(['select', '--forms', '(nth (form fn) 1)', ...paths], auto), 'f\nwide\nf\n')
       assert.equal(invoke(['fmt', '--check', ...paths], invalid), name + '\n./' + name + '\n')
+      // Cross both group boundaries and include an oversized source between repeated paths.
+      const more = [...paths, 'first.dx', 'last.dx', name, 'wide.dx', 'broken.dx', './' + name]
+      write('broken.dx', ']')
+      assert.equal(invoke(['fmt', '--check', ...more], invalid),
+        name + '\n./' + name + '\nfirst.dx' + error + 'last.dx' + error + name +
+        "\nbroken.dx:1:1: unexpected ']'\n./" + name + '\n')
+      writeFileSync(join(app, 'wide.dx'), ';' + 'x'.repeat(524288) + '\n' + unformatted)
+      assert.equal(invoke(['fmt', '--check', ...Array(65).fill('empty.dx'), 'wide.dx', 'formatted.dx'], invalid),
+        'wide.dx\n')
+      rmSync(join(app, 'broken.dx'))
       rmSync(join(app, 'wide.dx'))
     }
     const files = [name, 'first.dx', 'last.dx', '-bom.dx', 'empty.dx', './' + name, 'empty.dx', 'first.dx', '-bom.dx']
@@ -2255,6 +2265,10 @@ async function checkSourcePreviews() {
     // A long retry still works with only the bundled dX formatter and Wasmtime.
     const retry = [name, 'empty.dx', 'nul.dx', ...Array(5).fill('formatted.dx'), name]
     assert.equal(invoke(['fmt', '--check', ...retry], invalid), name + '\nnul.dx\n' + name + '\n')
+    if (process.platform === 'linux') {
+      const split = [name, ...Array(63).fill('empty.dx'), 'nul.dx', 'last.dx', ...Array(64).fill('empty.dx')]
+      assert.equal(invoke(['fmt', '--check', ...split], invalid), name + '\nnul.dx\nlast.dx' + error)
+    }
     for (const file of ['first.dx', 'last.dx', '-bom.dx', 'empty.dx', 'nul.dx']) rmSync(join(app, file))
   }
   assert.equal(readFileSync(join(app, name), 'utf8'), unformatted)

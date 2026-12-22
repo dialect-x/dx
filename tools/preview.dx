@@ -31,13 +31,13 @@
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
 ; Keeps diagnostics separate from revisions until every file has been checked.
-(fn/private batch [(mode text/T) (args (array/T text/T))] unit/T
+(fn/private batch [(mode text/T) (files (array/T source-batch/File))] unit/T
   (let/* [
     (out (text/builder))
     (edits ((vector/create (-> unit/T))))
     (save (lambda [(source text/T) (result text/T)] unit/T
       (vector/push edits (lambda [] (revision/stage source result)))))
-    (_ (array/for-each (source-batch/read args) (lambda [file]
+    (_ (array/for-each files (lambda [file]
       (let/* [
         (label (get file label))
         (message (match (source-batch/source file)
@@ -54,9 +54,13 @@
 (fn main [] unit/T
   (match (cli/args)
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
-      (batch "check" args))
+      (batch "check" (source-batch/read args)))
+    ((:array "frames" :rest labels)
+      (match (cli/read-stdin-bytes 8388608)
+        ((Ok bytes) (batch "check" (source-batch/require (source-batch/framed bytes labels))))
+        (_ (cli/exit 4))))
     ((:array "stages" :rest args) :when (>= (array/length args) 2)
-      (batch "stage" args))
+      (batch "stage" (source-batch/read args)))
     ((:array (:as (:or "fix" "edits" "fmt" "check" "stage" "stage-fix") mode) label)
       (match (cli/read-stdin-text)
         ((Err (InvalidUtf8 _)) (fail mode (invalid mode label)))

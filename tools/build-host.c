@@ -271,8 +271,49 @@ static int serve_checks(char **args) {
   return 0;
 }
 
+// Frame explicit regular files for a dX reader without granting their directories.
+// A short read ends the stream before any later input can complete this file.
+static int sources(void) {
+  char *path = NULL;
+  size_t capacity = 0;
+  ssize_t n;
+  while ((n = getdelim(&path, &capacity, 0, stdin)) > 0) {
+    if (path[n - 1]) break;
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) break;
+    struct stat info;
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 || info.st_size > INT_MAX) {
+      close(fd);
+      break;
+    }
+    uint32_t size = info.st_size;
+    if (fwrite(&size, sizeof size, 1, stdout) != 1) {
+      close(fd);
+      break;
+    }
+    char buf[65536];
+    while (size) {
+      n = read(fd, buf, size < sizeof buf ? size : sizeof buf);
+      if (n < 0 && errno == EINTR) continue;
+      if (n <= 0 || fwrite(buf, 1, n, stdout) != (size_t)n) break;
+      size -= n;
+    }
+    // A growing final input must also invalidate the otherwise complete stream.
+    if (!size && read(fd, buf, 1) != 0) {
+      fputc(0, stdout);
+      close(fd);
+      break;
+    }
+    close(fd);
+    if (size) break;
+  }
+  free(path);
+  return feof(stdin) && !ferror(stdin) && !fflush(stdout) ? 0 : 2;
+}
+
 // Read CR immediately and consume its optional LF even when it arrives in a separate write.
 int main(int argc, char **argv) {
+  if (argc == 2 && !strcmp(argv[1], "--sources")) return sources();
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
   bool run = argc > 1 && (!strcmp(argv[1], "--run-once") || !strcmp(argv[1], "--run-replay"));

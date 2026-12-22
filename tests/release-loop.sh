@@ -389,6 +389,14 @@ DX
     expect '' dx check main.dx
     expect '' dx check --workspace . consumer/use.dx
     expect '' dx check --workspace . consumer/use.dx
+    (
+      local paths=() i
+      for ((i=0; i<70; i++)); do paths+=(consumer/use.dx); done
+      dx fmt --check "${paths[@]}"
+      printf '; comment\0text\n(do\n1)\n' > bad-format.dx
+      if dx fmt --check bad-format.dx "${paths[@]}" bad-format.dx 2> issues; then exit 1; fi
+      cmp issues - <<< $'bad-format.dx\nbad-format.dx'
+    )
     expect '' dx check --target app
     expect 42 dx run --target app
     dx build --target app -o target.wasm

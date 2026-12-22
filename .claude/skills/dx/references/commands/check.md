@@ -20,14 +20,16 @@ An input error leaves the entire batch untouched.
 A filesystem failure during writing can leave earlier files updated.
 
 In a checkout, formatting uses the cached [dX formatter](../standard-library/source.md#source-formatting) built with `lib/dx.wasm`.
-On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a short list of regular files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
+On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a list of regular files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
 The installed command bundles the same dX formatter.
-Short checks pass the requested files on standard input without granting access to their directories.
+File checks pass the requested files on standard input without granting access to their directories.
 With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular files without Node.
 Pass `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files or [extensionless scripts](targets.md) beginning with `#!`.
 For example, run `./dx fmt --check app/chart/dx.lib app/chart/scene.dx`.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
-On Linux the [launcher](../../../../../docs/spec/launcher.md) can send 4 to 64 files totaling up to 512 KiB to one formatter for checks.
+On Linux try `./dx fmt --check std/*.dx` to check the entire standard library without Node.
+The [launcher](../../../../../docs/spec/launcher.md) groups up to 64 files totaling at most 512 KiB for each formatter invocation.
+The Linux amd64 native build host can send longer lists in a single stream of up to 8 MiB including the length headers.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
 On Linux, `./dx fmt FILE` can also use this formatter to update any of these regular files.
 With Bash 4.4 or newer, two to sixteen regular files can share one formatter for writes when each is at most 64 KiB and the list totals at most 256 KiB.
