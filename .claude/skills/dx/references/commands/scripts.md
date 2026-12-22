@@ -53,7 +53,8 @@ Run `dx upgrade` only through the [managed launcher](../../../../../README.md#qu
 Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.
 On Linux amd64 this check blocks Node and simulates failure during the final launcher rename.
 Append `--native` with the Wasmtime C API SDK configured to check managed session setup and rollback when the C compiler fails.
-Check the installed command from outside the checkout so a local launcher cannot mask missing files.
+The [release checks](../../../../../tests/release-loop.sh) run the same external project through the upgraded launcher and the unpacked bundle with fresh caches.
+Run `tests/release.sh RELEASE_DIRECTORY --native` to check both routes.
 
 To try a [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.
 For example, `./dx run --compiler dx.wasm app/hello.dx world` prints `world`.

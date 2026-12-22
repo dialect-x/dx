@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) through the managed launcher after an upgrade on Linux amd64.
-Exercise the installed commands from an external project with a fresh cache and Node blocked.
-Share assertions with the extracted package checks and verify both compiler artifacts against a clean bootstrap from the pinned release.
+Rehearse the Linux amd64 migration from the published v0.3.0 archive to a v0.4.0 candidate.
+Verify the documented installer route without Node, keep a session running on the previous toolchain during the switch and check the new launcher on the same project.
+Document the supported development loop and its remaining host requirements.
 
 ## Bootstrap details
 
@@ -49,6 +49,7 @@ The host checks the saved inputs again after evaluation and preserves the diagno
 [Managed installation](docs/guide/installation.md) and upgrades use wasm-tools and GNU mv on Linux amd64 without Node.
 With the Wasmtime C API SDK configured, the installer builds and exercises the native session hosts before switching the launcher.
 Running `dx upgrade` can add those hosts to an existing installation of the same release.
+The [external project](tests/release-loop.sh) exercises both the upgraded launcher and the unpacked toolchain with fresh caches and Node blocked.
 
 The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for loose files and standard input without Node.
 For saved commands and modules, the launcher verifies the generated Wasm against the compiler’s input record before caching it.

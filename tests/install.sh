@@ -113,10 +113,20 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
-  [[ $(dx check --stdio sample.dx <<<check) == '{"ok":true}' ]]
-  [[ $(dx build --stdio sample.dx -o main.wasm <<<build) == '{"ok":true}' ]]
-  [[ $(wasmtime main.wasm) == 42 ]]
-  dx test --stdio answer.test.dx <<<test | grep -F '"status":0'
+  # Repeat the packaged workflows through the upgraded symlink in an external project.
+  (
+    mkdir "managed project"
+    cd "managed project"
+    [[ $(command -v dx) == "$bin" ]]
+    source "$repo/tests/release-loop.sh"
+    release_project
+    dx build main.dx -o main.wasm
+    expect 42 wasmtime main.wasm
+    dx build --module answer.dx -o answer.wasm
+    dx build --module - > literal.wasm <<< '(fn value [] i32/T 42)'
+    export DX_CACHE_DIR="$work/managed cache"
+    check_release_loop
+  )
   echo old >| "${active%/*}/archive.sha256"
   if WASMTIME_C_API= dx upgrade 2> missing.log; then exit 1; fi
   grep -Fq WASMTIME_C_API missing.log
