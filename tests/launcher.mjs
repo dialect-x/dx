@@ -1093,6 +1093,25 @@ function checkDirectBuilds() {
   writeFileSync(helper, '(fn get [] i32/T 42)', {flag: 'wx'})
   try {
     checkPublication()
+    if (process.platform === 'linux' && process.arch === 'x64') {
+      const tools = ['realpath', 'head', 'tail']
+      const path = join(app, "λ !'()*#.dx")
+      const args = ['build', '--source-map', path, '-o', output]
+      for (const name of tools) linkTool(name)
+      try {
+        writeFileSync(path, '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))', {flag: 'wx'})
+        // An explicit compiler exercises the existing map writer at the same physical output path.
+        execFileSync(dx, args, {cwd: app, env: {...env, PATH: process.env.PATH, DX_COMPILER: compiler}})
+        const pair = [output, output + '.map']
+        const reference = pair.map(file => readFileSync(file))
+        for (const file of pair) rmSync(file)
+        assert.equal(invoke(args, {selected: ''}), '')
+        assert.deepEqual(pair.map(file => readFileSync(file)), reference)
+      } finally {
+        for (const name of tools) rmSync(join(bin, name))
+        for (const file of [path, output, output + '.map']) rmSync(file, {force: true})
+      }
+    }
     const input = '(import std/cli) (fn main [] unit/T ())'
     const command = execFileSync(dx, ['build', '-'], {cwd: app, env: {...env, DX_COMPILER: ''}, input})
     new WebAssembly.Instance(new WebAssembly.Module(command)).exports._start()
@@ -3026,7 +3045,7 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'test-discovery.wasm', 'trace.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})

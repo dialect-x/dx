@@ -1,0 +1,90 @@
+(import source-map :as map)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/json)
+(import std/path)
+(import std/text)
+(import std/url)
+(import std/utf8)
+(import std/vector)
+
+; The compiler sends three byte strings with newline-terminated decimal lengths.
+(struct/private Input [(bytes byte-array/T) (mut at i32/T)])
+
+(fn/private header-end [(data byte-array/T) (at i32/T) (n i32/T)] i32/T
+  (match (byte-array/maybe-get data at)
+    ((Some 10) :when (> n 0) at)
+    ((Some c) :when (and (>= c 48) (<= c 57) (< n 9)) (header-end data (+ at 1) (+ n 1)))
+    (_ (trap))))
+
+(fn/private frame [(input Input)] byte-array/T
+  (let/* [
+    (data (get input bytes))
+    (at (get input at))
+    (end (header-end data at 0))
+    (header (match (utf8/decode-range data at end) ((Ok s) s) (_ (trap))))
+    (size (match (text/parse-i32 header) ((Some n) :when (> n 0) n) (_ (trap))))
+    (next (+ (+ end 1) size))]
+    (match (byte-array/slice data (+ end 1) next)
+      ((Some bytes) (do (set input at next) bytes))
+      (_ (trap)))))
+
+; Preserves the five extra punctuation marks that encodeURIComponent leaves literal.
+(fn/private component [(s text/T)] text/T
+  (match (url/encode-component s)
+    ((Ok value)
+      (text/replace (text/replace (text/replace (text/replace (text/replace
+        value "%21" "!") "%27" "'") "%28" "(") "%29" ")") "%2A" "*"))
+    (_ (trap))))
+
+(fn/private encode [(value text/T)] byte-array/T
+  (match (utf8/encode value) ((Ok bytes) bytes) (_ (trap))))
+
+; Assigns one index per resolved path in the order retained instructions first use it.
+(fn source-index [(paths (array/T text/T)) (root text/T) (repo text/T)
+  (directory text/T) (sources (vector/T text/T))] (-> i32/T i32/T)
+  (let/* [
+    (relative (path/relative-from directory))
+    (indices (array/repeat -1 (array/length paths)))]
+    (lambda [(i i32/T)] i32/T
+      (let known (array/get indices i)
+        (if (>= known 0) known
+          (let/* [
+            (label (array/get paths i))
+            (base (if (text/starts-with label "std/") repo root))
+            (file (match (relative (path/resolve base label)) ((Some s) s) (_ (trap))))
+            (url (text/join (array/map (text/split file "/") component) "/"))
+            (position (match (vector/find-index sources (lambda [s] (text/= s url)))
+              ((Some n) n)
+              (_ (let n (vector/length sources) (do (vector/push sources url) n)))))]
+            (do (array/set indices i position) position)))))))
+
+(fn/private render [(input Input) (root text/T) (repo text/T) (directory text/T) (name text/T)] unit/T
+  (let/* [
+    (data (frame input))
+    (labels (match (utf8/decode (frame input)) ((Ok s) s) (_ (trap))))
+    (paths (match ((json/read-as (array/T text/T)) labels) ((Ok xs) xs) (_ (trap))))
+    (rows (map/rows (frame input)))
+    (_ (if (= (get input at) (byte-array/length (get input bytes))) () (trap)))
+    (sources ((vector/create text/T)))
+    (index (source-index paths root repo directory sources))
+    (mappings (match (map/instructions data rows index)
+      ((Ok s) s)
+      ((Err error) (do (cli/eprintln error) (cli/exit 1) (trap)))))
+    (section (map/url-section (encode (component (text/format name ".map")))))
+    (urls (text/join (array/map (array/of-vector sources) json/quote) ","))]
+    (do
+      (cli/println (text/format "{\"version\":3,\"file\":" (json/quote name)
+        ",\"sources\":[" urls "],\"names\":[],\"mappings\":" (json/quote mappings) "}"))
+      (cli/write-bytes data)
+      (cli/write-bytes section))))
+
+; Emits one JSON line followed by its mapped module without filesystem grants.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array root repo directory name)
+      (match (cli/read-stdin-bytes 268435456)
+        ((Ok data) (render (new Input data 0) root repo directory name))
+        (_ (cli/exit 1))))
+    (_ (cli/exit 2))))

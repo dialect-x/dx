@@ -607,7 +607,7 @@ refresh_file() (
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
       # Publish lookup hints for direct checks and checkout tools built without saveProof.
-      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == preview ) &&
+      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == preview || ${1-} == mapped ) &&
             ( -n $first_proof || ! -f $cache/${entry##*/}.key ) ]]; then
         save_entry_hint "$base"
       fi
@@ -2552,12 +2552,12 @@ if (( stdio )); then
   exec node "${session[@]}"
 fi
 check_destination() {
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=$output alias
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=${1-$output} alias
   if [[ -n $local_seed && -n $destination ]]; then
     # Leave possible aliases of a checkout compiler to the normal output check.
     if [[ $destination != /* ]]; then destination=$PWD/$destination; fi
     [[ ! -L $destination && ! ${destination%/*} -ef $cache ]] || return 1
-    if [[ -e $destination ]]; then
+    if [[ -e $destination && ( -e $cache || -L $cache ) ]]; then
       alias=$(find -L "$cache" -maxdepth 1 -samefile "$destination" -print -quit 2>/dev/null) && [[ -z $alias ]] || return 1
     fi
   fi
@@ -2567,7 +2567,7 @@ check_destination() {
 output_parent=
 stage_output() {
   local directory=. fd parent
-  [[ $mode == build && -n $output && $format != native && ${#map_flags[@]} == 0 &&
+  [[ $mode == build && -n $output && $format != native &&
      $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
   if [[ $output == */* ]]; then directory=${output%/*}/; fi
   { exec {fd}<"$directory"; } 2>/dev/null || return 1
@@ -2590,6 +2590,48 @@ else
   stage_output || work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
 fi
+# Compile a loose entry and keep both artifacts in the pinned output directory until validation.
+mapped_build() {
+  local root=${entry%/*} name=${entry##*/} leaf=${output##*/} directory run_module snapshot
+  local compiler=$standalone status=0 path
+  [[ $compiler_choice == default && -z $target_name$workspace && -n $output_parent &&
+     $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
+     $root != *::* && $repo != *::* ]] && loose_directory "$root" && proof_directory "$root" &&
+    type -P wasmtime wasm-tools realpath head tail >/dev/null &&
+    IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
+    stream_arguments "$entry" "$repo" "$directory" "$leaf" &&
+    check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" || return 1
+  if [[ -n $local_seed ]]; then
+    compiler=$work/dx.wasm
+    prepare_checkout "$compiler" --capture || return 1
+  fi
+  prepare_stream_tool mapped || return 1
+  local host=$repo/lib/build-host diagnostic=3
+  local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
+  if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+    args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
+    diagnostic=1
+  fi
+  "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
+    --entry "$name" mapped-build -- --stream "$root" "$repo" </dev/null >"$work/frames" 2>"$work/error" || status=$?
+  if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
+  [[ $status == 0 ]] || return 1
+  "${plain_compiler[@]}" "$run_module" "$root" "$repo" "$directory" "$leaf" <"$work/frames" >"$work/pair" &&
+    head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
+    validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
+  for path in "$output_parent/$leaf" "$output_parent/$leaf.map"; do
+    if [[ -L $path || ( -e $path && ( ! -f $path || ! -w $path || $entry -ef $path ||
+          $local_seed -ef $path || $standalone -ef $path ) ) ]]; then
+      echo "Invalid output path: $output" >&2
+      exit 2
+    fi
+    check_destination "$path" || return 1
+  done
+  mv -fT -- "$work/map" "$output_parent/$leaf.map" &&
+    mv -fT -- "$work/module" "$output_parent/$leaf" || exit 1
+  exit 0
+}
+if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped_build || :; fi
 set_host_flags() {
   host_flags=()
   needs_clock=0

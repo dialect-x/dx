@@ -97,7 +97,13 @@ The launcher accepts the `checked` reply only on success and handles components 
 For local `dx build --target` and `dx run --target` requests, the compiler reports only commands whose retained imports all belong to WASI Preview 1.
 The launcher validates the resulting Wasm before printing, saving or executing it.
 The optional Linux amd64 build host evaluates compile-time expressions over the same binary protocol as loose builds.
-Components, custom host imports and source maps still use the general runner.
+On Linux amd64 a loose `.dx` file can use `dx build --source-map` with the default compiler and wasm-tools without starting Node.
+The compiler sends the core binary, source names and position markers to the [mapped build command](../../tools/mapped.dx) in three length-prefixed frames.
+The command receives physical roots as labels without filesystem grants and emits one JSON line followed by the module with its sourceMappingURL section.
+The launcher stages both files under the pinned output directory and validates the final module before publishing the sidecar and then the module.
+Compilation or validation failure preserves the previous pair.
+The two renames are separate and readers can observe the new map before the new module.
+Components, custom host imports and source-mapped runs still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.

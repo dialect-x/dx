@@ -3,9 +3,11 @@
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
 For [source maps](../../../dx/references/commands/wasm.md#source-maps), verify positions against runtime trap offsets.
-Run `./dx test tools/source-map.test.dx tests/source-map.test.dx` for fallback markers, coincident boundaries and unmapped gaps.
+Run `./dx test tools/mapped.test.dx tools/source-map.test.dx tests/source-map.test.dx` for fallback markers, coincident boundaries and unmapped gaps.
 Compare direct trap lookup with the encoded map at each segment boundary and the bytes on either side.
 Keep duplicate requests in frame order even when offsets are sorted for lookup.
+For Linux amd64 mapped builds, run `node tests/launcher.mjs --compiler FILE.wasm --previews` to compare both artifacts byte for byte with Node absent from the direct launcher's PATH.
+An explicit compiler selects the general runner even in a checkout with a native build host.
 For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
 Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
 Compare the opcode at the reported offset with `wasm-tools print --print-offsets` before adjusting a mapping.

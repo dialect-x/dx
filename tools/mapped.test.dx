@@ -1,0 +1,13 @@
+(import mapped)
+(import std/text)
+(import std/vector)
+
+(test "mapped source indices follow first use and coalesce normalized paths"
+  (let/* [
+    (paths (array/literal text/T "ignored.dx" "std/text.dx" "sub/../猫 !'()*%23.dx" "猫 !'()*%23.dx"))
+    (sources ((vector/create text/T)))
+    (index (mapped/source-index paths "/src" "/sdk" "/src/out" sources))]
+    (and (= (index 3) 0) (= (index 1) 1) (= (index 2) 0) (= (index 3) 0)
+      (= (vector/length sources) 2)
+      (text/= (vector/get sources 0) "../%E7%8C%AB%20!'()*%2523.dx")
+      (text/= (vector/get sources 1) "../../sdk/std/text.dx"))))

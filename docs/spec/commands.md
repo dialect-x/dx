@@ -44,7 +44,8 @@ Each run verifies a private copy against the index and applies the current envir
 After an edit the launcher can ask the dX compiler to return a rebuilt command or module and the digests of the sources it read.
 It checks the matching `dx-run-v1` or `dx-module-v1` header, validates the private binary with `wasm-tools` and verifies its digest before publishing the binary and its input record.
 A missing tool, unsupported compiler or unsupported layout falls back to the ordinary build path.
-Libraries, source maps and commands that need the clock, process or TCP host use the ordinary path.
+[Mapped builds](launcher.md) have a separate publication path for the module and its sidecar.
+Libraries and commands that need the clock, process or TCP host use their own runners.
 
 Use [`./dx deps --compiler FILE.wasm`](../../.claude/skills/dx/references/commands/dependencies.md) to inspect local libraries as S-expressions or JSON.
 The standalone launcher discovers `dx.lib` beside the entry file and resolves local libraries for checking, building, running, testing and position queries.

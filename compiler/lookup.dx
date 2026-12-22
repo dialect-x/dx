@@ -1392,9 +1392,29 @@
         (_ (trap))))]
       (discover select record entry first filter labels documents (+ i 1) next))))
 
+; Counts the decimal header, newline and payload of a mapped build frame.
+(fn/private framed-size [(data byte-array/T)] i32/T
+  (let n (byte-array/length data)
+    (+ (+ (text/code-unit-length (text/of-i32 n)) 1) n)))
+
+; The binary evaluator needs an outer length after its final compile-time exchange.
+(fn/private mapped-reply [(data byte-array/T) (mapping line-map/T) (binary bool/T)] unit/T
+  (let/* [
+    (out ((vector/create i32/T)))
+    (paths (encoded (line-map/stream mapping (lambda [word] (binary/unsigned out word)))))
+    (markers (byte-array/create (vector/length out)))]
+    (do
+      (vector/pack-into out markers 0)
+      (if binary
+        (cli/println (text/format "DXWASM1 " (+ (+ (framed-size data) (framed-size paths)) (framed-size markers)))) ())
+      (frame data false)
+      (frame paths false)
+      (frame markers false))))
+
 (fn/private binary-reply [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))
   (tag text/T :default "DXWASM1 ")] unit/T
   (match reply
+    ((Ok (Mapping data mapping)) (mapped-reply data mapping true))
     ((Ok (Bytes data))
       (do (cli/println (text/format tag (byte-array/length data))) (cli/write-bytes data)))
     ((Ok (WithProof data record))
@@ -1456,6 +1476,18 @@
         (locate (locations (array/get names 1) (array/get names 2) true))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
+    ((Mapped) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
+      (option/is-some (get entry entry)) (option/is-none owner)
+      (match names ((:array "--stream" _ _) true) (_ false)))
+      (let/* [
+        (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+        (locate (locations (array/get names 1) (array/get names 2) false))
+        (input (if binary (with entry {host (compile-host/open true)}) entry))
+        (reply (batch input owner query (array/literal text/T)))]
+        (if binary (binary-reply entry locate reply)
+          (match (show-diagnostic entry locate reply)
+            ((Ok (Mapping data mapping)) (mapped-reply data mapping false))
+            (_ (cli/exit 2))))))
     ((:or (BuildInputs) (ModuleInputs)) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--proof" _ _ _) true) (_ false))
@@ -1516,16 +1548,7 @@
     (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Bytes data)) (cli/write-bytes data))
-      ((Ok (Mapping data mapping))
-        (let/* [
-          (out ((vector/create i32/T)))
-          (paths (line-map/stream mapping (lambda [word] (binary/unsigned out word))))
-          (markers (byte-array/create (vector/length out)))]
-          (do
-            (vector/pack-into out markers 0)
-            (frame data false)
-            (frame (encoded paths) false)
-            (frame markers false))))
+      ((Ok (Mapping data mapping)) (mapped-reply data mapping false))
       ; Keep the input proof separate from the binary without a writable directory grant.
       ((Ok (WithProof data record))
         (do

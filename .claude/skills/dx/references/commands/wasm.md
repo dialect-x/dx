@@ -77,6 +77,9 @@ Use [manual lookup](#looking-up-a-backtrace) for a separate portable build with 
 Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`.
 The build command also accepts `--source-map` before the file, as in `./dx build --source-map FILE`.
 The binary embeds the sidecar’s relative URL.
+On Linux amd64 the default compiler can build a loose `.dx` file and its map without Node when wasm-tools is available.
+Use the native build host for compile-time evaluation.
+A compile error or failed Wasm validation leaves both previous outputs intact.
 Each emitted named function and source-authored lambda defined in FILE or a user module has a range from its first Wasm instruction through the end of the body.
 That range points to the opening token of its dX body in the defining file.
 A closure points to its own body, including when it captures a local or is emitted in several specializations of the same generic function.

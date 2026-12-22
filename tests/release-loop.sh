@@ -301,6 +301,40 @@ MD
   cp main.dx answer.dx answer.test.dx "$work/native/target/"
   (
     cd "$work/native/target"
+    # Resolve the trap after a supplementary character using the generated sidecar.
+    (
+      mkdir -p mapped/out
+      cd mapped
+      local entry='猫 #.dx' module='out/🌱 #.wasm'
+      printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > fail.dx
+      printf '%s\n' '(import fail)' '(fn main [] unit/T (fail/fail (compile (+ 20 22))))' > "$entry"
+      expect '' dx build --source-map "$entry" -o "$module"
+      grep -aFq '%F0%9F%8C%B1%20%23.wasm.map' "$module"
+      grep -Fq '"file":"🌱 #.wasm"' "$module.map"
+      grep -Fq '"../%E7%8C%AB%20%23.dx"' "$module.map"
+      if wasmtime "$module" 2> frames; then exit 1; fi
+      [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+      expect '../fail.dx:1:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
+      cp "$module" previous
+      cp "$module.map" previous.map
+      printf '%s\n' '(fn main [] unit/T missing)' > broken.dx
+      if dx build --source-map broken.dx -o "$module" 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+      grep -Fq "unbound name 'missing'" diagnostic
+      cmp previous "$module"
+      cmp previous.map "$module.map"
+      # Reject the staged module after a successful compile and before either rename.
+      mkdir reject
+      printf '%s\n' '#!/bin/bash' 'exit 1' > reject/wasm-tools
+      chmod +x reject/wasm-tools
+      printf '%s\n' '(fn main [] unit/T ())' > valid.dx
+      if PATH="$PWD/reject:$PATH" dx build --source-map valid.dx -o "$module" 2> rejected; then
+        exit 1
+      else [[ $? == 1 ]]
+      fi
+      cmp rejected - <<< 'Invalid mapped build response'
+      cmp previous "$module"
+      cmp previous.map "$module.map"
+    )
     printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
