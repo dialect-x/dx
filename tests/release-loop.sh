@@ -301,6 +301,23 @@ MD
   cp main.dx answer.dx answer.test.dx "$work/native/target/"
   (
     cd "$work/native/target"
+    # Check the retained imports before and after a clock call becomes reachable.
+    (
+      export DX_CACHE_DIR="$PWD/host-cache"
+      local imports='(import std/clock) (import/fn unused "host" "unused" [] bool/T)'
+      printf '%s\n' "$imports" '(fn main [] unit/T ())' > dormant.dx
+      printf '%s\n' '(fn main [] unit/T ())' > empty-command.dx
+      dx build dormant.dx -o dormant.wasm
+      dx build empty-command.dx -o empty-command.wasm
+      cmp dormant.wasm empty-command.wasm
+      dx run dormant.dx
+      printf '%s\n' "$imports" '(fn main [] unit/T (do (clock/now) ()))' > live.dx
+      export DX_CACHE_DIR="$PWD/live-cache"
+      dx build live.dx -o live.wasm
+      dx build live.dx --format wat -o live.wat
+      grep -Fq '(import "wasi:clocks/monotonic-clock@0.2.0" "now"' live.wat
+      if compgen -G "$DX_CACHE_DIR/dx-run-v1/*.inputs" >/dev/null; then exit 1; fi
+    )
     # Resolve the trap after a supplementary character using the generated sidecar.
     (
       mkdir -p mapped/out

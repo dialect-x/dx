@@ -546,7 +546,8 @@
           (variant _ Ok (match proof
             ((Some stamp)
               (variant _ WithProof bytes (if (standard-hosts hosts)
-                (try/result (input-proof query stamp original files :module bytes)) "")))
+                (try/result (input-proof query stamp original files :module bytes))
+                (text/format "dx-build-v1 " (sha256/hex bytes)))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
         (variant _ Ok (variant _ Bytes (try/result (match command-hosts

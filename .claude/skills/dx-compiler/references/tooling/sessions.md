@@ -21,7 +21,9 @@ Check for a host record in `dx-standalone-v2` or `dx-modules-v2` before attribut
 The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
 The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
 For a plain command or module the compiler emits the binary on stdout and its digest and record on stderr.
-Only a successful compiler process with the matching `dx-run-v1` or `dx-module-v1` digest header can supply the binary.
+Only a successful compiler process with the matching `dx-run-v1` or `dx-module-v1` digest header can supply a reusable binary.
+A `dx-build-v1` digest allows one Wasm or WAT build of a command with retained custom host imports.
+Keep this result out of the run cache and check grants again at execution.
 The launcher validates and hashes its private copy before publishing the module and then the record.
 A concurrent edit can land before the launcher publishes the record.
 Never reopen source files to compute the digests of an earlier check or build.

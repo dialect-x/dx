@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Keep plain loose-file builds in dX when tree shaking removes every custom host import.
-Use the emitted imports to decide which runner is needed and retain the fallback for live host calls.
-Run the entire source map suite with Node blocked for every launcher invocation, including the plain build after the mapped builds.
+Run a loose WASI command with `dx run --source-map` on Linux amd64 without Node.
+Reuse the mapped build reader to annotate traps and preserve the original exit status, guest stdin, stdout and stderr.
+Check supplementary characters, multiple frames and the fallback for commands requiring custom host grants.
 
 ## Bootstrap details
 
@@ -44,6 +44,7 @@ Checks, builds and inspections also accept stdin.
 A loose `.dx` file can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
+Loose Wasm and WAT builds can publish commands with custom host imports while keeping them out of the direct-run cache.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 On Linux amd64 the [native host](docs/spec/launcher.md) can stream long lists of explicit files to search, selection and formatting checks without granting access to the parent directories.
 [Format checks](docs/spec/formatting.md) preserve diagnostic order across multiple groups.

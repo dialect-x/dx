@@ -103,7 +103,7 @@ The command receives physical roots as labels without filesystem grants and emit
 The launcher stages both files under the pinned output directory and validates the final module before publishing the sidecar and then the module.
 Compilation or validation failure preserves the previous pair.
 The two renames are separate and readers can observe the new map before the new module.
-Components, custom host imports and source-mapped runs still use the general runner.
+Components, execution with custom host imports and source-mapped runs still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
@@ -211,6 +211,10 @@ If an edit makes a custom host necessary, the launcher hands the file back to th
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
 On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
+A fresh build lets the compiler decide which host imports survive tree shaking.
+A command with only WASI Preview 1 function imports can seed the run cache.
+A retained custom host import yields a `dx-build-v1` digest for this build alone.
+After checking the binary and its digest the launcher can publish it without granting host access or saving a run record.
 For WAT the launcher runs `wasm-tools print --name-unnamed` on the verified binary and publishes the result only after the printer succeeds.
 When the default compiler verifies an existing host build for a loose file, it can save the same proof for subsequent WAT or Wasm requests.
 The [launcher tests](../../tests/launcher.mjs) check first builds, separate binaries, backdated edits and damaged outputs.

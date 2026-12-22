@@ -542,9 +542,12 @@ refresh_file() (
     else
       excluded+=$'\n(compile'
     fi
-    # Avoid compiling twice when the entry likely needs a custom host.
-    # The compiler still decides whether a direct result can be used.
-    if [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
+    # A build can publish either way, but a cold run might otherwise compile twice.
+    if [[ ${1-} == --publish ]]; then
+      excluded=
+      if [[ $evaluator != binary ]]; then excluded='(compile'; fi
+    fi
+    if [[ -n $excluded && ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
       # Search declares host imports for directory callbacks that its stream command drops.
       [[ ${1-} == search ]] || file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
@@ -592,8 +595,9 @@ refresh_file() (
     --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>"$work/error" >"$work/$result"; then
     if [[ $mode != check ]]; then
       message=$(< "$work/error")
-      # A command requiring a custom host has no run proof.
-      [[ $message == "dx-$mode-v1 "* ]] && cp -- "$work/$result" "$run_module" 2>/dev/null || exit 2
+      local header=dx-$mode-v1
+      if [[ ${1-} == --publish && $mode == run && $message == "dx-build-v1 "* ]]; then header=dx-build-v1; fi
+      [[ $message == "$header "* ]] && cp -- "$work/$result" "$run_module" 2>/dev/null || exit 2
       # Wasmtime just validated and executed the private seed whose digest starts the snapshot.
       if [[ ${1-} == --bootstrap ]] && type -P cmp >/dev/null && cmp -s -- "$work/dx.wasm" "$run_module"; then
         core_binary < "$run_module" || exit 2
@@ -601,7 +605,9 @@ refresh_file() (
       else
         validate_core "$run_module" && key=$(sha256sum < "$run_module") || exit 2
       fi
-      [[ ${message%%$'\n'*} == "dx-$mode-v1 ${key%% *}" ]] || exit 2
+      [[ ${message%%$'\n'*} == "$header ${key%% *}" ]] || exit 2
+      # The binary is ready to publish, but a retained host import prevents a run cache entry.
+      if [[ $header == dx-build-v1 ]]; then exit 0; fi
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
@@ -2289,7 +2295,7 @@ reuse_file() {
   if "$verify" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
-  if refresh_file; then return 0
+  if refresh_file "$@"; then return 0
   elif [[ $? == 1 ]]; then exit 1
   fi
   return 1
@@ -2654,8 +2660,12 @@ elif [[ $mode == run && -z $grant_dir && ${#map_flags[@]} != 0 ]]; then
   compiler_format=trace
 fi
 reuse_wasm() {
+  local request=$mode
   local mode=$compiler_format entry=$proof_entry
-  check_destination && reuse_file
+  check_destination || return 1
+  if [[ $request == build ]]; then reuse_file --publish
+  else reuse_file
+  fi
 }
 # Compile only command targets whose retained imports the plain runner can provide.
 build_target() {
