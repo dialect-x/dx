@@ -1375,7 +1375,7 @@
     ((Ok (WithProof data record))
       (do
         (cli/eprintln record)
-        (cli/println (text/format "DXWASM1 " (byte-array/length data)))
+        (cli/println (text/format tag (byte-array/length data)))
         (cli/write-bytes data)))
     ((Err message)
       (match (session-request/inspection-error (get entry entry) message locate)
@@ -1407,13 +1407,22 @@
       (if (get entry block) (option/is-some (get entry entry))
         (and (option/is-none (get entry entry)) (! (get entry library))))
       (option/is-none owner)
-      (match names ((:array "--stream" _ _ _) true) (_ false))
+      (match names
+        ((:array "--stream" _ _ _) true)
+        ((:array "--stream" _ _ _ "--save-library" _ _ _) (get entry library))
+        (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
         (locate (locations (array/get names 1) (array/get names 2) true))
-        (input (with entry {host (compile-host/open true) test-label (variant _ Some "<stdin>")}))]
-        (binary-reply entry locate
-          (batch input owner query (array/literal text/T) :test-filter (array/get names 3)) :tag "DXTEST1 ")))
+        (input (with entry {host (compile-host/open true) test-label (variant _ Some "<stdin>")}))
+        (filter (array/get names 3))
+        (reply (batch input owner query (array/literal text/T) :test-filter filter))
+        (framed (match reply
+          ((Ok (Bytes data)) :when (= (array/length names) 8)
+            (variant _ Ok (variant _ WithProof data
+              (test-record/library-proof (array/get names 5) (array/get names 6) (array/get names 7) filter data))))
+          (_ reply)))]
+        (binary-reply entry locate framed :tag "DXTEST1 ")))
     ((:or (Build) (Plain)) :when (and (get entry separate) (! (get entry block))
       (option/is-none (get entry entry)) (option/is-none owner)
       (match names ((:array "--stream" _ _) true) (_ false))

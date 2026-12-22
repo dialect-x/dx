@@ -615,6 +615,65 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.equal(got.stderr, expected.stderr)
 }
 
+function libraryDiscovery() {
+  const folder = 'cached library'
+  const project = join(cwd, folder)
+  const manifest = join(project, 'dx.lib')
+  const lock = join(project, 'dx.lock')
+  const leaf = join(project, 'leaf.dx')
+  const entry = join(project, 'value.test.dx')
+  const code = '(import leaf)\n(test "answer" (= 42 (compile (leaf/value))))\n(test "seed" [seed] (= seed 7))'
+  mkdirSync(project)
+  writeFileSync(entry, code, {flag: 'wx'})
+  writeFileSync(manifest, '(library "app")', {flag: 'wx'})
+  writeFileSync(leaf, '(fn value [] i32/T 42)', {flag: 'wx'})
+  const directory = join(cache, 'dx-test-v1')
+  mkdirSync(directory, {recursive: true})
+  const prior = new Set(readdirSync(directory))
+  const run = (status, ...args) => compareAt(cwd, status, ...args, folder)
+  const flags = ['--cases', '1', '--seed', '7']
+  const cold = spawnSync(launcher, ['test', '--compiler', compiler, ...flags, folder], {cwd, env: blocked, encoding: 'utf8'})
+  assert.equal(cold.status, 0, cold.stdout + cold.stderr)
+  cachedSuite(cold, ...flags, folder)
+  const records = readdirSync(directory).filter(name => !prior.has(name) && name.endsWith('.library'))
+  assert.equal(records.length, 1)
+  const saved = join(directory, records[0])
+  const bytes = readFileSync(saved)
+  const broken = Buffer.from(bytes)
+  broken[broken.length - 1] ^= 1
+  writeFileSync(saved, broken)
+  assert.equal(run(0, ...flags).stdout, cold.stdout)
+  assert.deepEqual(readFileSync(saved), bytes)
+  const replay = ['--cases', '1', '--seed', '8']
+  const changedSeed = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...replay, folder],
+    {cwd, env, encoding: 'utf8'})
+  assert.equal(changedSeed.status, 1, changedSeed.stdout + changedSeed.stderr)
+  cachedSuite(changedSeed, ...replay, folder)
+  run(0, '--filter', 'answer')
+  run(1, '--filter', 'seed')
+  change(leaf, '(fn value [] i32/T 41)')
+  run(1, ...flags)
+  change(leaf, '(fn value [] i32/T 42)')
+  run(0, ...flags)
+  writeFileSync(lock, '(broken)', {flag: 'wx'})
+  run(1, ...flags)
+  rmSync(lock)
+  change(manifest, '(')
+  run(1, ...flags)
+  change(manifest, '(library "renamed")')
+  run(0, ...flags)
+  assert.notDeepEqual(readFileSync(saved), bytes)
+  change(entry, code.replace('42', '41'))
+  run(1, ...flags)
+  const loose = 'discovery-loose.test.dx'
+  writeFileSync(join(cwd, loose), '(test "earlier" true)', {flag: 'wx'})
+  const mixed = [...flags, loose, folder]
+  const expected = compareAt(cwd, 1, ...mixed)
+  assert.match(expected.stdout, /earlier[\s\S]*seed/)
+  cachedSuite(expected, '--jobs', '1', ...mixed)
+  cachedSuite(expected, '--jobs', '2', ...mixed)
+}
+
 async function librarySessions() {
   const suite = 'local/value.test.dx'
   const project = join(cwd, 'local')
@@ -960,7 +1019,7 @@ const batches = [
   {core, unsaved},
   {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
   {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions},
-  {discovery, pages: checkoutPages}
+  {discovery, modules: libraryDiscovery, pages: checkoutPages}
 ]
 const checks = Object.assign(Object.create(null), ...batches)
 

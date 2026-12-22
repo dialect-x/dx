@@ -32,11 +32,15 @@ The reporter reads the same expanded source for failure excerpts.
 
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.
 An empty filter selects every test.
-The launcher prepares the selected modules in parallel and reuses verified loose file modules.
+The launcher prepares selected modules in parallel and reuses verified loose and library modules.
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
 When the compiler reads the entry from disk, the launcher verifies the module proof again.
 Documentation examples use a private source snapshot instead.
-The launcher compiles selected library suites under their own manifest grants and supplies the captured source on a separate descriptor.
+For a selected library suite, the launcher supplies the captured source separately from the manifest and standard library grants.
+The compiler binds the module digest to the entry, standard library root, compiler digest and exact filter.
+The launcher publishes the digest and module together by rename under `dx-test-v1`.
+On a later directory run, the [dX verifier](../../compiler/test-record.dx) checks the embedded input hashes, including the manifest and lockfile state, and compares the expanded source with the captured entry.
+A miss recompiles the suite before execution.
 If evaluation fails, the launcher replaces that suite's execution slot with its diagnostic before starting the other tests.
 The host checks every module before running any test so a later host import can redirect the whole request safely.
 A single pool of workers claims individual tests across the prepared suites within the job limit.

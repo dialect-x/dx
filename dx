@@ -1737,9 +1737,10 @@ report_tests() {
 # Keep the entry snapshot on descriptor 5 while the host exchanges evaluation requests on stdin.
 prepare_stream_suite() {
   local root=$1
+  shift
   "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
-    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" \
+    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" "$@" \
     >"$work/suite.wasm" 2>"$work/log"
 }
 # An unsaved suite gets one source snapshot and no saved test record.
@@ -1780,6 +1781,35 @@ expand_module_examples() {
   elif [[ $? != 3 ]]; then return 1
   fi
 }
+# Only the batch host runs tests, after all modules have passed preflight.
+prepare_library_suite() {
+  local compiler_sum=$1 reader=$repo/lib/test-record.wasm page_root=.
+  local -a identity=("$entry" "$repo/std" "$compiler_sum" "$filter")
+  if [[ -z $page_block ]]; then
+    mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || return 2
+  fi
+  if [[ -z $compiler_sum || ! -f $reader || -L $reader ]]; then reader=
+  elif [[ -f $base.library && ! -L $base.library ]] &&
+      "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" --dir "$work/stream::stream" \
+        "$reader" --load-library "${identity[@]}" 2>/dev/null <"$base.library" >"$run_module" &&
+      core_binary <"$run_module"; then return 0
+  fi
+  local -a save=()
+  if [[ -n $reader ]]; then save=(--save-library "$entry" "$repo/std" "$compiler_sum"); fi
+  source+=(--test-block)
+  prepare_stream_suite "$dir" ${save[@]+"${save[@]}"} || {
+    [[ $? == 1 && -s $work/log ]] || return 2
+    test_diagnostic "$work/log"
+    return 1
+  }
+  local proof
+  proof=$(<"$work/log")
+  if [[ -n $reader && $proof =~ ^[0-9a-f]{64}$ ]] &&
+      { printf '%s' "$proof" && cat "$run_module"; } >"$work/staged"; then
+    mv -fT -- "$work/staged" "$base.library" || :
+  fi
+  return 0
+}
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
@@ -1811,18 +1841,7 @@ run_focused_test() (
     page_digest=${sum%% *}
   fi
   if (( ${#source[@]} != 2 )); then
-    # Compile the same captured library source that the batch reporter uses for failure locations.
-    if [[ -z $page_block ]]; then
-      mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || exit 2
-    fi
-    source+=(--test-block)
-    # A saved suite reports relative source positions under its original label.
-    local page_root=.
-    prepare_stream_suite "$dir" || {
-      [[ $? == 1 && -s $work/log ]] || exit 2
-      test_diagnostic "$work/log"
-      exit 1
-    }
+    prepare_library_suite "${4-}" || exit $?
   elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
     local image=$work/dx.wasm
     if [[ -n $page_snapshot ]]; then
@@ -2150,7 +2169,7 @@ run_plan() {
     (
       label=${item:1}
       if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
-      if run_focused_test "$stage/$k"; then exit 0
+      if run_focused_test "$stage/$k" "" "" "$digest"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.compile ]]; then
         mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
         exit 3

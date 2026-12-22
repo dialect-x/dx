@@ -62,6 +62,7 @@ Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) 
 Repeated listings check the selected compiler and all source inputs before reusing names, even when an edit preserves file timestamps.
 Run `./dx test` with optional directories and filters to execute import-free suites without Node.
 Discovered loose files and library suites support compile-time expressions, including calls to imported functions.
+Repeated directory runs can reuse verified modules while running every selected test again with the requested seed and case count.
 Discovery still reports errors in files with no matching tests.
 When a selected suite requires host imports, the whole batch switches to the general runner before execution.
 

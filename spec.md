@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm discovery latency for library suites on Linux amd64.
-Reuse verified test modules across repeated directory runs without starting the compiler for unchanged suites.
-Compare with the general runner after dependency, filter, manifest and lockfile edits and preserve batch preflight before any test runs.
+Support single-invocation `dx check FILE.dx` for local and workspace libraries without Node on Linux amd64.
+Compare successful checks and diagnostics with the general runner after source, manifest and lockfile edits.
+Preserve import boundaries and measure first and repeated checks on an external project.
 
 ## Bootstrap details
 
@@ -80,7 +80,8 @@ The [packaging checks](tests/release.sh) block Node while running an external pr
 [Native test discovery](docs/spec/tests.md#native-test-discovery) runs import-free suites across directories and libraries without Node on Linux amd64.
 Use `./dx test` to run all discovered tests or `--filter TEXT` to select names.
 The native evaluator handles compile-time expressions in discovered loose files and library suites.
-The launcher verifies loose modules against their input proofs and supplies a private snapshot for library tests.
+The launcher reuses verified modules for both loose and library suites.
+The dX verifier compares each cached library module's input report with the current files and captured source before execution.
 The launcher checks large listings in parallel within the requested job limit and skips unselected suites.
 A failed cache reader discards the partial plan before the compiler rechecks the original files.
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.

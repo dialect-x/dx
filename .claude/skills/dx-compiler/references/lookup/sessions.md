@@ -33,6 +33,10 @@ Stderr holds the ordinary input proof for revalidation before the module enters 
 
 For library suites, use `--library --test-block` with `tests -- --table --stream` and grant the private snapshot directory on descriptor 5.
 Keep the manifest and standard library on their own grants.
+During directory discovery, `--save-library ENTRY STANDARD COMPILER` returns the module digest bound to the selection on stderr.
+The launcher stores its 64 hexadecimal bytes and the framed module payload in a single file.
+The dX record reader checks the digest, the embedded `dx.inputs` and the captured source before returning the module to the batch host.
+Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs modules` to verify hits with compiler startup blocked.
 A framed evaluation failure becomes an error in the suite's discovery slot before the native host executes any tests.
 Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs filtered examples workspace` to compare imported computations, example fences and unsaved library sources with the general runner.
 

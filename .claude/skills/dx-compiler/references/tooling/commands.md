@@ -138,7 +138,7 @@ Run `tests/commands.sh command-runner` after scheduling changes to check phase o
 Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
-The same command accepts `core`, `unsaved`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace` and `pages` in any combination.
+The same command accepts `core`, `unsaved`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules` and `pages` in any combination.
 The native host checks run in four batches so each private checkout builds its host once.
 Use `--jobs 1` on `tests/test-host.mjs` or `tests/commands.sh --native test-host` to run all selected host checks serially in one checkout.
 Keep `pages` last in its checkout because it invalidates helper stamps.
