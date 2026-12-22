@@ -470,8 +470,8 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
 }
 
 // Compare both output streams on each edit against a fresh execution.
-async function resident(options, environment, script) {
-  const child = spawn(launcher, ['test', '--stdio', ...options, file], {cwd, env: environment, timeout: 60000})
+async function resident(options, environment, script, suite = file) {
+  const child = spawn(launcher, ['test', '--stdio', ...options, suite], {cwd, env: environment, timeout: 60000})
   const replies = protocolLines(child.stdout)
   const closed = once(child, 'close')
   let errors = ''
@@ -485,7 +485,7 @@ async function resident(options, environment, script) {
     child.stdin.write(request + '\n')
     const actual = await next()
     const args = [join(root, 'tools/test.mjs'), '--compiler', compiler, ...options,
-      ...(request === 'list' ? ['--list'] : []), file]
+      ...(request === 'list' ? ['--list'] : []), suite]
     const expected = spawnSync(process.execPath, args, {cwd, env, encoding: 'utf8'})
     assert.equal(expected.status, status, expected.stdout + expected.stderr)
     assert.deepEqual(actual, {stdout: expected.stdout, stderr: expected.stderr, status})
@@ -521,11 +521,85 @@ function repeatedFrame() {
   assert.equal(tail, '')
 }
 
+// Backdate edits so a stale timestamp cannot hide a content change.
+function change(path, text) {
+  writeFileSync(path, text)
+  utimesSync(path, 1, 1)
+}
+
+async function librarySessions() {
+  const suite = 'local/value.test.dx'
+  const project = join(cwd, 'local')
+  const manifest = join(project, 'dx.lib')
+  const lock = join(project, 'dx.lock')
+  const leaf = join(project, 'leaf.dx')
+  const source = join(cwd, suite)
+  const code = '(import leaf)\n(import std/text)\n(test "value" (text/= (text/format (leaf/value)) "42"))'
+  mkdirSync(project)
+  writeFileSync(manifest, '(library "demo")', {flag: 'wx'})
+  writeFileSync(leaf, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(source, code, {flag: 'wx'})
+  const records = join(cache, 'dx-resident-v1')
+  mkdirSync(records, {recursive: true})
+  const prior = new Set(readdirSync(records))
+  const runOnce = () => resident([], blocked, async check => { await check(0) }, suite)
+  await runOnce()
+  const fresh = readdirSync(records).filter(name => !prior.has(name))
+  assert.equal(fresh.length, 1)
+  const saved = join(records, fresh[0])
+  const initial = readFileSync(saved)
+  const identity = statSync(saved).ino
+  await runOnce()
+  assert.equal(statSync(saved).ino, identity)
+  writeFileSync(lock, '(broken)', {flag: 'wx'})
+  await resident([], blocked, async check => { await check(1) }, suite)
+  rmSync(lock)
+  change(manifest, '(library "renamed")')
+  await runOnce()
+  assert.notDeepEqual(readFileSync(saved), initial)
+  await resident([], blocked, async check => {
+    await check(0)
+    await check(0, 'list')
+    change(leaf, '(fn value [] i32/T 41)')
+    await check(1)
+    change(source, code.replace('42', '41'))
+    await check(0)
+    change(manifest, '(')
+    await check(1, 'list')
+    await check(1)
+    change(manifest, '(library "demo" (depend other (path "../outside")))')
+    await check(1)
+    change(manifest, '(library "new")')
+    await check(0)
+    writeFileSync(lock, '(broken)', {flag: 'wx'})
+    await check(1)
+    rmSync(lock)
+    await check(0)
+    change(source, code.replace('(leaf/value)', '(compile (leaf/value))').replace('42', '41'))
+    await check(0)
+    change(leaf, '(fn value [] i32/T 42)')
+    await check(1)
+  }, suite)
+  change(source, code)
+  // A host import added after a successful run must redirect before the next execution.
+  await resident([], env, async check => {
+    await check(0)
+    change(source, '(import std/cli) (test "exit" (do (cli/exit 7) true))')
+    await check(1)
+    change(source, code)
+    await check(0)
+  }, suite)
+  // Losing the manifest switches back to a loose file before the next request.
+  await resident([], env, async check => {
+    await check(0)
+    rmSync(manifest)
+    change(leaf, '(fn value [] i32/T 41)')
+    await check(1)
+    await check(0, 'list')
+  }, suite)
+}
+
 async function sessions() {
-  const change = (path, text) => {
-    writeFileSync(path, text)
-    utimesSync(path, 1, 1)
-  }
   const code = `(import leaf)
 (global (mut n) i32/T 0)
 (test "focus 🙂" [seed] (let old (global/get n) (do (global/set n seed) (= old 0))))
@@ -700,7 +774,7 @@ async function core() {
 // The page checks invalidate the helper stamps and must run last in their checkout.
 const batches = [
   {core, unsaved},
-  {cache: cachedDiscovery, mixed: mixedInputs},
+  {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
   {filtered: filteredDiscovery, examples: sourceExamples},
   {discovery, pages: checkoutPages}
 ]

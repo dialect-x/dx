@@ -84,7 +84,10 @@ The host creates fresh instances and the compiler formats each new outcome.
 Listings check the complete file without requesting execution.
 
 The worker and the general runner share the selected checkout compiler for the session.
-A changed directory grant, a new library manifest or a selected test with host imports can redirect the session to the general runner.
+A local library session grants the worker the directory containing `dx.lib` and the standard library separately.
+The compiler compares the manifest, the lockfile or its absence and the loaded sources before reusing a saved module.
+Editing the manifest in place keeps the same directory grant.
+A changed directory grant, adding or removing the manifest or a selected test with host imports can redirect the session to the general runner.
 The native host makes that decision before starting a case so a fallback cannot run it twice.
 
 Both native modes can run separate tests concurrently in modules larger than 256 KiB.

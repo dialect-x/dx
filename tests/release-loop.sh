@@ -295,10 +295,13 @@ MD
   expect 'two words' ./greet 'two words'
   check_pipeline native
   mkdir "$work/native/target"
-  cp main.dx answer.dx "$work/native/target/"
+  cp main.dx answer.dx answer.test.dx "$work/native/target/"
   (
     cd "$work/native/target"
     printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
+    local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
+    local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
+    printf 'list\ntest\ntest\n' | expect "$listing"$'\n'"$result"$'\n'"$result" dx test --stdio answer.test.dx
     expect '' dx check --target app
     expect 42 dx run --target app
     dx build --target app -o target.wasm

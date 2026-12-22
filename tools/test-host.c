@@ -275,7 +275,7 @@ struct session {
   int32_t seed, cases;
   const char *root, *standard, *tools, *compiler;
   char *path, identity[65];
-  bool attempted;
+  bool attempted, library;
   char *manifest;
   struct stat dir, std, image;
 };
@@ -285,9 +285,11 @@ static bool current(struct session *s) {
   if (s->compiler && (stat(s->compiler, &info) || !same(&s->image, &info) ||
       s->image.st_size != info.st_size || s->image.st_ctim.tv_sec != info.st_ctim.tv_sec ||
       s->image.st_ctim.tv_nsec != info.st_ctim.tv_nsec)) return false;
-  return !stat(s->root, &info) && same(&s->dir, &info) &&
-         !stat(s->standard, &info) && same(&s->std, &info) &&
-         lstat(s->manifest, &info) && errno == ENOENT;
+  if (stat(s->root, &info) || !same(&s->dir, &info) ||
+      stat(s->standard, &info) || !same(&s->std, &info)) return false;
+  // The compiler watches the contents, but a change of layout needs a new worker.
+  if (lstat(s->manifest, &info)) return !s->library && errno == ENOENT;
+  return s->library && S_ISREG(info.st_mode);
 }
 
 static void clear(struct session *s) {
@@ -472,9 +474,15 @@ static int serve(struct session *s, int argc, char **argv) {
   s->tools = argv[6];
   if (asprintf(&s->manifest, "%s/dx.lib", s->root) < 0) return 1;
   // An explicitly selected compiler may be replaced while the worker is resident.
+  const char *entry = NULL;
   for (int i = 1; runner[i]; i++) {
     if (!strcmp(runner[i], "--std-preopen")) {
       s->compiler = runner[i - 1];
+      // The launcher follows the standard grant with --entry ENTRY [--library].
+      if (runner[i + 1] && !strcmp(runner[i + 1], "--entry") && runner[i + 2]) {
+        entry = runner[i + 2];
+        s->library = runner[i + 3] && !strcmp(runner[i + 3], "--library");
+      }
       break;
     }
   }
@@ -482,9 +490,7 @@ static int serve(struct session *s, int argc, char **argv) {
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
   struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
-  // The compiler command ends in --entry ENTRY session -- tests LABEL FILTER SEED CASES.
-  if (!redirected && argc - (runner - argv) >= 9 && !strcmp(argv[argc - 9], "--entry"))
-    selection(s, argv[argc - 8], argv[argc - 3]);
+  if (!redirected && entry) selection(s, entry, argv[argc - 3]);
   char line[5];
   int used;
   bool cr = false;

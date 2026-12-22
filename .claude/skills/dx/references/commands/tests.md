@@ -206,11 +206,12 @@ Each run creates fresh test instances.
 Close unused sessions to release the compiler heap even if you only requested listings.
 
 On Linux amd64, rebuild the optional host with `tools/test-host.sh` after updating the compiler tools.
-For a loose file, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
+For a loose file or a local library, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
 The first `test` request can reuse a saved module after checking the compiler, filter and every source by content.
 Cases run again with the current seed and case count.
 Restart it to select a new checkout compiler after changing compiler sources.
-A new library manifest or an import required by a selected test can switch the session to the general runner.
+The compiler watches the local library manifest and lockfile for changes, including creation or removal of the lockfile.
+Adding or removing the manifest or introducing a host import in a selected test can switch the session to the general runner.
 Under memory pressure the runner can use a separate compiler process for each cache miss.
 If only excluded tests need WASI, the selected tests can run in the session.
 A selection that still imports WASI runs in a separate process with closed stdin so its output stays inside the reply.

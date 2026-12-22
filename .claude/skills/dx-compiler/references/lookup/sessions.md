@@ -42,6 +42,9 @@ Use [the external project comparisons](../../../../../tests/test-host.mjs) to ch
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
+For a library, the launcher passes `--library` after the entry and keeps the manifest directory separate from the standard library grant.
+The host checks whether a regular manifest is still present for a library or absent for a loose file.
+The compiler tracks the manifest and lockfile contents as part of the snapshot.
 For the first execution the host can send `save` or `restore INPUTS HINTS`.
 A miss can prepend a `DXSAVE1 INPUTS HINTS` line before the module frame.
 The host stages the record and module together and replaces the cache file by rename.
