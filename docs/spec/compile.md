@@ -143,8 +143,10 @@ A build accepts up to 128 distinct computations.
 The [command evaluator](../../tools/compile-evaluator.mjs) and [native publisher](../../tools/scalar-host.h) use a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
 Both use the same [engine options](../../tools/scalar-options.txt) and typed wrappers.
 The [native response reader](../../compiler/scalar-response.dx) checks the request identity and source snapshot before accepting the result.
-On Linux amd64, `tools/build-host.sh` enables native evaluation for `dx build -` and `dx build --module -`.
-The launcher captures the source once and grants the compiler a private directory containing only that input.
+On Linux amd64, `tools/build-host.sh` enables native evaluation for loose files with `dx run`, `dx build` and `dx build --module`.
+The compiler returns the hashes of the source files it read alongside the generated Wasm.
+The launcher checks the module and its hash before caching it for reuse.
+For `dx build -` and `dx build --module -`, the launcher captures the source once and grants the compiler a private directory containing only that input.
 The compiler reads it as `<stdin>` while the host uses the compiler's standard input for scalar replies.
 The evaluator receives only the temporary computation module.
 The compiler rejects a temporary module larger than 1 MiB.

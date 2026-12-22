@@ -148,6 +148,27 @@ if [[ ${2-} == --native ]]; then
       printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
       dx build main.dx -o checked.wasm
       cmp main.wasm checked.wasm
+      # Exercise saved sources with both a cold and a populated proof cache.
+      printf '%s\n' '(fn value [] i32/T (compile (+ 40 2)))' > number.dx
+      printf '%s\n' '(import std/cli)' '(import number)' \
+        '(fn main [] unit/T (cli/println (number/value)))' > saved.dx
+      for pass in cold warm; do
+        expect 42 dx run saved.dx
+        dx build --module number.dx -o "$pass.wasm"
+        cmp literal.wasm "$pass.wasm"
+      done
+      printf '%s\n' '(fn value [] i32/T (compile (+ 40 3)))' >| number.dx
+      dx build saved.dx -o saved.wasm
+      expect 43 wasmtime saved.wasm
+      expect 43 dx run --read-dir . saved.dx
+      printf '%s\n' '(fn value [] i32/T (compile (i32/div 1 0)))' >| number.dx
+      if dx build saved.dx -o saved.wasm 2> saved.err; then exit 1; fi
+      grep -Fxq "$PWD/number.dx:1:21: compile-time expression trapped" saved.err
+      expect 43 wasmtime saved.wasm
+      printf '%s\n' '(import std/cli)' \
+        '(fn main [] unit/T (cli/println (compile (match (cli/env "HOME") ((Some _) true) (_ false)))))' > denied.dx
+      if dx run --env HOME denied.dx 2> denied.err; then exit 1; fi
+      grep -Fq 'compile cannot depend on a host import' denied.err
       # A failed evaluation must leave stdout empty and the next source independent.
       if dx build --module - >failed.wasm 2>failed.err <<< '(fn value [] i32/T (compile (i32/div 1 0)))'; then
         echo 'Expected compile-time evaluation to trap' >&2

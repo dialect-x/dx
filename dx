@@ -1336,7 +1336,7 @@ native_session() {
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
-  local work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
+  local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
   case $name in
     *.dx|*.json|*.csv) ;;
@@ -1376,10 +1376,18 @@ refresh_file() (
     type -P wasmtime mktemp cp mv rm >/dev/null && stream_arguments "$entry" "$repo" "$standalone" || exit 2
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
-    # Avoid compiling twice when the entry likely needs a host or a build-time evaluator.
+    local host=$repo/lib/build-host
+    local excluded=$'(import/fn\nstd/clock\nstd/tcp\nstd/process'
+    if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+          -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+      evaluator=binary
+    else
+      excluded+=$'\n(compile'
+    fi
+    # Avoid compiling twice when the entry likely needs a custom host.
     # The compiler still decides whether a direct result can be used.
     if [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
-      file_excludes $'(compile\n(import/fn\nstd/clock\nstd/tcp\nstd/process' "$entry" 2>/dev/null || exit 2
+      file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
@@ -1417,7 +1425,10 @@ refresh_file() (
        large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
-  if [[ $mode != check ]]; then args+=(--env DX_SCALAR_HOST=defer); fi
+  if [[ $mode != check ]]; then
+    args+=(--env DX_SCALAR_HOST="$evaluator")
+    if [[ $evaluator == binary ]]; then args=("$host" --stream "$repo/tools" "${args[@]}"); fi
+  fi
   if "${args[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
     --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>"$work/error" >"$work/$result"; then
     if [[ $mode != check ]]; then
@@ -1443,6 +1454,10 @@ refresh_file() (
     exit 0
   else
     status=$?
+  fi
+  if [[ $evaluator == binary ]]; then
+    [[ $status == 1 && -s $work/error ]] || exit 2
+    status=3
   fi
   if [[ $status == 3 && -s $work/error ]]; then
     if [[ ${1-} == --bootstrap ]]; then

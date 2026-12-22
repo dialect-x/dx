@@ -1294,6 +1294,21 @@
         (_ (trap))))]
       (discover select record entry first filter labels documents (+ i 1) next))))
 
+(fn/private binary-reply [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))] unit/T
+  (match reply
+    ((Ok (Bytes data))
+      (do (cli/println (text/format "DXWASM1 " (byte-array/length data))) (cli/write-bytes data)))
+    ((Ok (WithProof data record))
+      (do
+        (cli/eprintln record)
+        (cli/println (text/format "DXWASM1 " (byte-array/length data)))
+        (cli/write-bytes data)))
+    ((Err message)
+      (match (session-request/inspection-error (get entry entry) message locate)
+        ((Some diagnostic) (do (cli/eprintln diagnostic) (cli/println "DXERROR1")))
+        (_ (cli/exit 2))))
+    (_ (cli/exit 2))))
+
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((:or (Build) (Plain)) :when (and (get entry separate) (! (get entry block))
@@ -1303,14 +1318,20 @@
       (let/* [
         (locate (locations (array/get names 1) (array/get names 2) true))
         (input (with entry {host (compile-host/open true)}))]
-        (match (batch input owner query (array/literal text/T))
-          ((Ok (Bytes data))
-            (do (cli/println (text/format "DXWASM1 " (byte-array/length data))) (cli/write-bytes data)))
-          ((Err message)
-            (match (session-request/inspection-error (get entry entry) message locate)
-              ((Some diagnostic) (do (cli/eprintln diagnostic) (cli/println "DXERROR1")))
-              (_ (cli/exit 2))))
-          (_ (cli/exit 2)))))
+        (binary-reply entry locate (batch input owner query (array/literal text/T)))))
+    ((:or (BuildInputs) (ModuleInputs)) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
+      (option/is-some (get entry entry)) (option/is-none owner)
+      (match names ((:array "--proof" _ _ _) true) (_ false))
+      (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+      (match (get entry entry)
+        ((Some path)
+          (let/* [
+            (root (array/get names 1))
+            (repo (array/get names 2))
+            (input (with entry {host (compile-host/open true)}))]
+            (binary-reply entry (locations root repo false)
+              (batch input owner query (array/literal text/T) :proof (new InputProof path root repo (array/get names 3))))))
+        (_ (trap))))
     ((Inspection) (inspection entry names))
     ((EvaluationType)
       (match names

@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run and build saved Linux amd64 scripts containing compile-time expressions with Node blocked.
-Reuse the native evaluator for loose files and preserve diagnostics, import tracking, directory grants and output validation.
-Check the packaged command on both cold and warm runs.
+Measure the v0.4.0 development loop against the v0.3.0 package on Linux amd64.
+Pair resident build and test sessions, compare output bytes and diagnostics and check the [release performance targets](docs/spec/milestones.md#v040-release-milestone).
+Exercise the installed commands with a Node stub that records every invocation, including unsuccessful fallbacks.
 
 ## Bootstrap details
 
@@ -42,7 +42,8 @@ Check the packaged command on both cold and warm runs.
 With the Wasmtime C API SDK configured, the installer builds and exercises the native session hosts before switching the launcher.
 Running `dx upgrade` can add those hosts to an existing installation of the same release.
 
-The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for `dx build -` and `dx build --module -` without Node.
+The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for loose files and standard input without Node.
+For saved commands and modules, the launcher verifies the generated Wasm against the compiler’s input record before caching it.
 The compiler reads a private source snapshot separately from scalar replies and keeps the `<stdin>` diagnostic label.
 The launcher validates the resulting Wasm before publication.
 
