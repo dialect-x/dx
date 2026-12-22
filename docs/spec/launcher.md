@@ -95,6 +95,9 @@ For a local command target, `dx check --target NAME` uses the selected compiler 
 The [compiler](../../compiler/lookup.dx) resolves the target and checks its entry in one invocation with the manifest directory and standard library as separate grants.
 The launcher accepts the `checked` reply only on success and handles components and nonregular entries through the ordinary target plan.
 The native launcher resolves the manifest on every `dx build --target` and `dx run --target` request.
+On Linux amd64 the default toolchain uses a [small dX command](../../compiler/target-entry.dx) built from the compiler's manifest parser.
+An installation bundles the command and a checkout verifies its build against the selected compiler and source contents.
+The full compiler handles component plans, manifest diagnostics and explicit compiler selections.
 It passes the resolved file and selected compiler to the [library command path](#library-commands) so direct and named invocations share verified Wasm builds.
 With `--source-map` it uses the same mapped compiler and trap reporting as a direct invocation.
 The launcher validates the resulting Wasm before printing, saving or executing it.

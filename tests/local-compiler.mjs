@@ -1236,7 +1236,7 @@ async function checkCheckout(shim, jobs) {
           assert.equal(result.stdout + result.stderr, '')
         }
         const target = (...args) => spawnSync(dx, args, {
-          cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+          cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
         })
         const output = join(project, 'target.wasm')
         const build = () => target('build', '--target', 'app', '-o', output)
@@ -1250,8 +1250,12 @@ async function checkCheckout(shim, jobs) {
         const previous = readFileSync(output)
         writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
         utimesSync(helper, 1, 1)
+        writeFileSync(sessionLog, '')
         assert.equal(success(runApp()), 'edited\n')
         assert.equal(success(build()), '')
+        const plans = readFileSync(sessionLog, 'utf8')
+        assert.equal(plans.split('/target-entry.wasm ').length - 1, 2, plans)
+        assert.doesNotMatch(plans, / target -- --manifest-root /)
         const edited = readFileSync(output)
         assert.notDeepEqual(edited, previous)
         assert.equal(readFileSync(launches, 'utf8'), '')

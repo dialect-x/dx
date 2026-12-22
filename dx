@@ -1477,13 +1477,31 @@ session_compiler() {
     exit 2
   fi
 }
+# Read the current manifest with the same parser as the selected default compiler.
+command_entry() (
+  local standalone=$1 entry=$repo/compiler/target-entry.dx mode=run local_seed= work= run_module=$repo/lib/target-entry.wasm
+  cd -P -- . || exit 1
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    stream_work || exit 1
+    run_module=$work/target-entry.wasm
+    if ! cached_entry; then
+      refresh_file && cached_inputs || exit 1
+    fi
+  fi
+  [[ -f $run_module && ! -L $run_module ]] || exit 1
+  "${wasm_runner[@]}" --dir .::. "$run_module" "$PWD" "$2" </dev/null
+)
 resolve_target() {
   local plan field
   local -a fields
   target_name=$2
-  # Compare WIT directories against the physical manifest location without changing the preopen.
-  plan=$(cd -P -- . && "${plain_compiler[@]}" \
-    --dir .::. "$1" target -- --manifest-root "$PWD" "$2" </dev/null)
+  if [[ $compiler_choice != default || ( $mode != run && $mode != build ) ||
+        $OSTYPE != linux* || $HOSTTYPE != x86_64 || ! -f dx.lib || -L dx.lib ]] ||
+     ! plan=$(command_entry "$1" "$2" 2>/dev/null) || [[ $plan != *.dx || $plan == *$'\n'* ]]; then
+    # Compare WIT directories against the physical manifest location without changing the preopen.
+    plan=$(cd -P -- . && "${plain_compiler[@]}" \
+      --dir .::. "$1" target -- --manifest-root "$PWD" "$2" </dev/null)
+  fi
   # The compiler rejects line breaks in every field, including local WIT paths.
   fields=()
   while IFS= read -r field; do fields+=("$field"); done <<< "$plan"

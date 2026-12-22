@@ -1,0 +1,14 @@
+(import manifest)
+(import std/cli)
+
+; Prints a command entry or defers component plans and diagnostics to the compiler.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array root name)
+      (match (cli/read-file-text "dx.lib")
+        ((Ok data)
+          (match (manifest/target data name root)
+            ((Ok {entry file world (None)}) (cli/println file))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 2))))
+    (_ (cli/exit 2))))

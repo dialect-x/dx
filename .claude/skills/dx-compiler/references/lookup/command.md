@@ -27,6 +27,8 @@ Check the boundary with `tests/local-compiler.mjs` and include the memory cost o
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
 When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
+For a new bundled compiler command, update the package inventory in `tests/launcher.mjs` and [register its compiler graph](../migration/comparisons.md).
+Run `tests/commands.sh --compiler FILE.wasm launcher source-emission` to check both.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.
 The distributor builds `lib/catalog.wasm` from [the dX documentation reader](../../../../../pkg/catalog.dx) using the supplied compiler.
 Build the checkout reader and packaged reader as modules so the exports in `pkg/catalog.dx` include the shared transfer page and its helpers.

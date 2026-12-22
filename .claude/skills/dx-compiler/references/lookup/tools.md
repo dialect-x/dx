@@ -54,7 +54,11 @@ Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file
 The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.
 Verify both a shared dependency reached through two branches and an edge back to an active ancestor.
 
-Keep the Wasmtime feature flags and initial heap for manifest operations aligned with ordinary project checks.
+The Linux amd64 launcher uses [target-entry.dx](../../../../../compiler/target-entry.dx) for ordinary command builds and runs with the default compiler.
+Reuse `manifest/target` and read the live manifest even when the helper and the command build are both cached.
+Check the installed route and backdated manifest edits in [the release loop](../../../../../tests/release-loop.sh) and checkout reuse in [the local compiler checks](../../../../../tests/local-compiler.mjs).
+
+Keep the Wasmtime feature flags and initial heap for manifest operations that use the full compiler aligned with ordinary project checks.
 A different heap forces Wasmtime to compile another copy of the same command.
 Measure the first `deps`, `fetch` or `--target` request after a small `dx check` with an empty engine cache.
 The [launcher fixtures](../../../../../tests/local-compiler.mjs) check the selected heap and exercise checkout reuse after a backdated source edit.

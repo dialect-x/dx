@@ -759,6 +759,39 @@ SH
     dx build --target app -o target.wasm
     expect 42 wasmtime target.wasm
     (
+      mkdir resolver
+      export REAL_WASMTIME
+      REAL_WASMTIME=$(type -P wasmtime)
+      cat > resolver/wasmtime <<'SH'
+#!/bin/bash
+case " $* " in
+  *'/target-entry.wasm '*) echo entry >> plans ;;
+  *' target -- --manifest-root '*) echo compiler >> plans ;;
+esac
+exec "$REAL_WASMTIME" "$@"
+SH
+      chmod +x resolver/wasmtime
+      export PATH="$PWD/resolver:$PATH"
+      cp -p dx.lib first-manifest
+      printf '%s\n' '(import std/cli) (fn main [] unit/T (cli/println 43))' > next.dx
+      expect 42 dx run --target app
+      sed 's/main.dx/next.dx/' first-manifest >| dx.lib
+      touch -r first-manifest dx.lib
+      expect 43 dx run --target app
+      expect '' dx build --target app -o next.wasm
+      expect 43 wasmtime next.wasm
+      cmp plans - <<< $'entry\nentry\nentry'
+      sed 's/target app/target alt/' first-manifest >| dx.lib
+      touch -r first-manifest dx.lib
+      if dx run --target app > rejected-out 2> rejected-error; then exit 1; else [[ $? == 1 ]]; fi
+      if dx run --compiler "$1" --target app 2> explicit-error; then exit 1; else [[ $? == 1 ]]; fi
+      [[ ! -s rejected-out ]]
+      grep -Fq "unknown target 'app'" rejected-error
+      cmp rejected-error explicit-error
+      cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler\ncompiler'
+      cp -p first-manifest dx.lib
+    )
+    (
       export DX_CACHE_DIR="$PWD/target clock" CC=false WASMTIME_C_API="$PWD/missing"
       cp -p dx.lib original-manifest
       printf '%s\n' '(import std/clock) (import std/cli)' \

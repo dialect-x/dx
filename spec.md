@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm command target startup time on Linux amd64.
-Measure the cost of resolving `dx run --target` against running the same entry file directly.
-Keep manifest edits visible on every invocation, including backdated changes and newly invalid targets.
-Compare outputs, diagnostics and grants before accepting a speedup.
+Reduce startup time for local and workspace dependency reports on Linux amd64.
+Measure `dx deps` and `dx deps --json` against the full compiler on the same manifests.
+Reuse the compiler's library graph and reporting code.
+Verify output and diagnostic parity after edits to sibling manifests and lockfiles and keep explicit compiler selection intact.
 
 ## Bootstrap details
 
@@ -60,6 +60,7 @@ The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) pas
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1 and optionally the monotonic clock.
+A small dX command resolves named command entries from the current manifest on each default build and run.
 Named targets share verified Wasm builds with direct entry files and support `--source-map`.
 The optional native build host supports compile-time expressions.
 On Linux amd64, single-invocation and [resident Wasm builds](docs/spec/sessions.md) support local and workspace library commands and modules under the same directory grants as the checker.
