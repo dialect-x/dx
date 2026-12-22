@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile cold test discovery inside the compiler for siblings with large shared imports.
-Reduce repeated work across files without sharing editor reports or trusting stale dependencies.
-Compare filtered and unfiltered listings with independent compiler invocations after edits and failures.
+Measure sibling suites with identical large imports separately from mixed projects.
+Reuse completed checks only when the imported declarations and their dependencies remain identical.
+Verify ordered diagnostics against fresh listings after entry edits, dependency failures and recovery.
+Keep memory use bounded and compare cold and warm timings on both workloads.
 
 ## Bootstrap details
 
@@ -244,6 +245,8 @@ Each field still has its own source location and type check.
 After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.md) when the revision plan preserves the declaration and its imports.
 The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
 With Bash 5.1 or newer, [native test discovery](docs/spec/test-discovery.md) starts new work as each group finishes and reports results in input order.
+On Linux amd64, grouped test listings use a larger compiler heap when the worker memory budget permits it.
+Single-file builds keep their own heap settings.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

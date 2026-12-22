@@ -45,6 +45,8 @@ The runner caches compiled suites and checked listings.
 The compiler hashes each source snapshot before returning the suite.
 The runner verifies the compiler bytes and every input hash before reuse and runs each selected case again.
 Suites in one synchronous validation batch share hashes of imported dX files.
+When listing several siblings together on Linux amd64, the compiler starts with at least 512 MiB of heap if the launcher can confirm one GiB of available memory per worker.
+The saved record keeps the heap selected for building that file independently.
 On Linux amd64 with Bash 5.1 or newer, discovery can start another group as soon as one worker finishes.
 The launcher collects names and diagnostics in input order and waits for all workers before retrying a request.
 Even with `--jobs 1`, a listing can validate up to 32 suites together and report the names from each suite in order.

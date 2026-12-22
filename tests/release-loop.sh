@@ -750,6 +750,35 @@ check_selected_compiler() (
   cmp mapped.wasm.map saved-mapped.map
 )
 
+# Compare sibling listings against independent checks after dependency edits and recovery.
+check_listing_imports() (
+  local project file filter
+  project=$(mktemp -d)
+  trap 'rm -rf -- "$project"' EXIT
+  cd "$project"
+  printf '%s\n' '(fn value [] i32/T 42)' >value.dx
+  for file in a b c d; do
+    printf '%s\n' '(import value)' '(test "shared" (= (value/value) 42))' "(test \"$file\" true)" >"$file.test.dx"
+  done
+  for filter in shared ''; do
+    DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 --filter "$filter" . >"$filter.batch"
+    for file in a b c d; do
+      DX_CACHE_DIR="$PWD/$file" dx test --list --filter "$filter" "$file.test.dx"
+    done >"$filter.independent"
+    cmp "$filter.batch" "$filter.independent"
+  done
+  printf '%s\n' '(fn value [] bool/T false)' >|value.dx
+  if DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 . >bad.out 2>bad.err; then exit 1; fi
+  for file in a b c d; do
+    if DX_CACHE_DIR="$PWD/$file" dx test --list "$file.test.dx"; then exit 1; fi
+  done >each.out 2>each.err
+  cmp bad.out each.out
+  cmp bad.err each.err
+  printf '%s\n' '(fn value [] i32/T 41)' >|value.dx
+  DX_CACHE_DIR="$PWD/batch" dx test --list --jobs 2 . >fixed
+  cmp fixed .independent
+)
+
 # Check ordered output and diagnostics across more discovery groups than workers.
 check_listing_slots() (
   local project dir
@@ -776,6 +805,7 @@ check_listing_slots() (
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_listing_slots
+  check_listing_imports
   check_directory_script
   check_process_script "${1%/*}/process-host"
   check_timed_script
