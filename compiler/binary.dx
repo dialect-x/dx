@@ -195,26 +195,85 @@
         (byte-array/set out (+ at 3) (- 127 (i32/& b 3)))
         (marker-bytes out (+ at 4) marker (+ i 1))))))
 
+; Intern one canonical portion of a type identity.
+(fn/private identity-part [(heap Heap) (kind i32/T) (bytes (array/T i32/T)) (from i32/T) (end i32/T)
+  (headers i32/T) (children (array/T i32/T)) (first i32/T) (last i32/T) (tail i32/T)] i32/T
+  (let/* [
+    (out ((vector/create i32/T)))
+    (digits (* 4 (- end from)))
+    (refs (+ (- last first) (+ (if (< headers 0) 0 1) (if (< tail 0) 0 1))))]
+    (do
+      (vector/push out 96)
+      (unsigned out (+ 1 (+ digits refs)))
+      (vector/push out kind)
+      (iter/for-each (iter/range from end) (lambda [i]
+        (let byte (array/get bytes i)
+          (do
+            (vector/push out (- 127 (i32/& (i32/>>> byte 6) 3)))
+            (vector/push out (- 127 (i32/& (i32/>>> byte 4) 3)))
+            (vector/push out (- 127 (i32/& (i32/>>> byte 2) 3)))
+            (vector/push out (- 127 (i32/& byte 3)))))))
+      (if (< headers 0) () (value out (variant _ Ref headers)))
+      (iter/for-each (iter/range first last) (lambda [i] (value out (variant _ Ref (array/get children i)))))
+      (if (< tail 0) () (value out (variant _ Ref tail)))
+      (vector/push out 1)
+      (vector/push out 123)
+      (type-index (get heap indices) (get heap entries) (array/of-vector out)))))
+
+(fn/private identity-name-tail [(heap Heap) (bytes (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
+  (if (<= end 24) tail
+    (let first (* 24 (i32// (- end 1) 24))
+      (identity-name-tail heap bytes first
+        (identity-part heap 126 bytes first end -1 (array/literal i32/T) 0 0 tail)))))
+
+(fn/private identity-args-tail [(heap Heap) (args (array/T i32/T)) (end i32/T) (tail i32/T)] i32/T
+  (if (<= end 24) tail
+    (let first (* 24 (i32// (- end 1) 24))
+      (identity-args-tail heap args first
+        (identity-part heap 125 (array/literal i32/T) 0 0 -1 args first end tail)))))
+
+; Interns the exact identity of a type whose arguments already have identity indices.
+; Name and argument continuations use distinct leading scalar types.
+(fn identity-type [(heap Heap) (bytes (array/T i32/T)) (args (array/T i32/T))] i32/T
+  (let/* [
+    (names (array/length bytes))
+    (count (array/length args))]
+    (identity-part heap 127 bytes 0 (if (< names 24) names 24) (identity-name-tail heap bytes names -1)
+      args 0 (if (< count 24) count 24) (identity-args-tail heap args count -1))))
+
+; Encodes a reference to an independently interned nominal identity.
+; The negative tag separates reference markers from flat bytes and callback codes.
+(fn identity-reference [(index i32/T)] (array/T i32/T)
+  (array/literal _ -2 index))
+
 ; A marker adds sibling function types without changing the fields of a live object.
 ; Each marker holds up to 128 parameters, with callback markers already encoded as scalar types.
 (fn/private write-marker [(heap Heap) (marker (array/T i32/T)) (start i32/T) (callback bool/T)] unit/T
   (if (>= start (array/length marker)) ()
-    (let/* [
-      (limit (if callback 128 32))
-      (left (- (array/length marker) start))
-      (count (if (< left limit) left limit))
-      (end (+ start count))
-      (entry (if callback
-        (let out ((vector/create i32/T))
-          (do (vector/push out 96) (unsigned out count)
-            (vector/append-range out marker start end)
-            (unsigned out 0)
-            (array/of-vector out)))
-        ; A negative tag distinguishes unexpanded name bytes from encoded type entries.
-        (let bytes (array/repeat -1 (+ count 1))
-          (do (array/copy bytes 1 marker start count) bytes))))]
-      (do (vector/push (get heap entries) entry)
-        (write-marker heap marker end callback)))))
+    (if (= (array/get marker 0) -2)
+      (let out ((vector/create i32/T))
+        (do
+          (vector/push out 96)
+          (vector/push out 1)
+          (value out (variant _ Ref (array/get marker 1)))
+          (vector/push out 0)
+          (vector/push (get heap entries) (array/of-vector out))))
+      (let/* [
+        (limit (if callback 128 32))
+        (left (- (array/length marker) start))
+        (count (if (< left limit) left limit))
+        (end (+ start count))
+        (entry (if callback
+          (let out ((vector/create i32/T))
+            (do (vector/push out 96) (unsigned out count)
+              (vector/append-range out marker start end)
+              (unsigned out 0)
+              (array/of-vector out)))
+          ; A negative tag distinguishes unexpanded name bytes from encoded type entries.
+          (let bytes (array/repeat -1 (+ count 1))
+            (do (array/copy bytes 1 marker start count) bytes))))]
+        (do (vector/push (get heap entries) entry)
+          (write-marker heap marker end callback))))))
 
 (fn/private write-subtype [(out (vector/T i32/T)) (open bool/T) (parent (option/T i32/T))] unit/T
   ; A final root uses the short form without a subtype header.

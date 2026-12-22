@@ -77,6 +77,12 @@ A reference to that callback through an equivalent group also prevents the conve
 When a structural layout is unnecessary, an eligible trailing signature reached through its records keeps its named declaration immediately after those records.
 The order inside `wasm/rec` stays the same in both cases.
 
+A shared nominal marker references a graph of earlier singleton function types.
+The reader checks the marker shape and the earlier references before emitting the helper declarations.
+The recovered `fn/type` signatures name the helpers instead of inlining the same argument at every use.
+The order of the helpers can change on rebuild while retaining the type identity at the exported boundary.
+Ordinary callback signatures keep their own depth and size limits.
+
 ## Private record casts
 
 An internal cast can require a record identity even when the record cannot use `:wasm/structural`.

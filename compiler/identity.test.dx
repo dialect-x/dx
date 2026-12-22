@@ -1,3 +1,4 @@
+(import binary)
 (import declaration)
 (import function)
 (import identity)
@@ -81,3 +82,30 @@
           (and (= (array/get callback i) 37)
             (= (array/get callback j) 5) (= (array/get callback (+ j 1)) 254)))))
       (= (array/length (identity/marker owner (nest pair deep (parameter 2) 1))) 0))))
+
+(test "large nominal markers reuse exact argument identities before assigning the layout"
+  (let/* [
+    (sig (check "(struct (T A B) [])" (text/format "(import std/p) (struct Local []) "
+      "(fn f [(x (p/T i32/T bool/T)) (z Local)] unit/T ())")))
+    (owner (get (get sig definition) owner))
+    (template (get (array/get (get sig parameters) 0) type))
+    (local (get (array/get (get sig parameters) 1) type))
+    (args (get template args))
+    (number (array/get args 0))
+    (flag (array/get args 1))
+    (heap (binary/heap))
+    (plans (identity/plans owner heap))
+    (first (nest template number flag 128))
+    (second (nest template number number 128))
+    (omitted (identity/planned-marker plans (nest template first local 1)))
+    (before (binary/next-index heap))
+    (marked (identity/planned-marker plans first))
+    (used (binary/next-index heap))
+    (shared (identity/planned-marker plans (nest template number flag 128)))
+    (again (binary/next-index heap))
+    (changed (identity/planned-marker plans second))]
+    (match (array/literal _ marked shared changed)
+      ((:array (:array -2 original) (:array -2 repeated) (:array -2 other))
+        (and (= before 0) (= (array/length omitted) 0)
+          (> used 0) (= used again) (= original repeated) (!= original other)))
+      (_ false))))

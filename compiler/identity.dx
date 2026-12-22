@@ -1,3 +1,4 @@
+(import binary)
 (import module)
 (import signature)
 (import variant)
@@ -124,3 +125,133 @@
       (out ((vector/create i32/T)))]
       (if (encode out local (signature/underlying type) false (ref/null Frame))
         (array/of-vector out) (array/literal i32/T)))))
+
+; Stores a finite type identity independently of its runtime layout.
+(struct/private Part [(bytes (array/T i32/T)) (children (array/T signature/Type))])
+; Caps the estimated flat size once this identity will use an interned type.
+(struct/private Plan [(bytes (array/T i32/T)) (args (array/T Plan)) (size i32/T) (mut index i32/T)])
+(struct/private Saved [(type signature/Type) (plan (Nullable Plan))])
+
+; Caches identity plans within one module's layout.
+(struct/opaque Plans [(entry text/T) (heap binary/Heap) (slots (array/T (Nullable Saved)))])
+
+; Starts planning identities for a single module.
+(fn plans [(entry text/T) (heap binary/Heap)] Plans
+  (new Plans (if (module/mapped entry) "" entry) heap (array/new-default (Nullable Saved) 8192)))
+
+(fn/private part [(entry text/T) (type signature/Type)] (Nullable Part)
+  (let args (get type args)
+    (match type
+      ({head (Named {owner owner token {value (Symbol name)}})}
+        (if (or (text/= owner entry) (text/= owner "")) (ref/null Part)
+          (let out ((vector/create i32/T))
+            (do
+              (vector/push out (if (variant/is-enum type) 35 34))
+              (qualified out owner name)
+              (ref/nullable (new Part (array/of-vector out) args))))))
+      ({native-id (non-null {owner owner token {value (Symbol name)}})}
+        (if (or (text/= owner entry) (text/= owner "")) (ref/null Part)
+          (let out ((vector/create i32/T))
+            (do
+              (vector/push out (if (text/= (get type name) "FnRef") 41 42))
+              (qualified out owner name)
+              (ref/nullable (new Part (array/of-vector out) (array/literal signature/Type)))))))
+      ({head (Builtin) name name}
+        (let code (match name
+          ("Nullable" 32)
+          ("array/T" 33)
+          ("->" 36)
+          ("FnRef" 37)
+          ("cont/T" 38)
+          ("[values]" 39)
+          ("immutable-array/T" 40)
+          (":wasm/exact" 43)
+          (_ (type-code name)))
+          (if (< code 0) (ref/null Part)
+            (ref/nullable (new Part (array/literal i32/T code) args)))))
+      (_ (ref/null Part)))))
+
+(fn/private slot [(plans Plans) (type signature/Type)] i32/T
+  (let token (get type token)
+    (i32/& (i32/^ (* 31 (get token start)) (get token end)) (- (array/length (get plans slots)) 1))))
+
+(struct/private Build [(type signature/Type) (part Part) (outer (Nullable Build))
+  (mut next i32/T) (mut size i32/T) (mut args (Nullable (array/T Plan)))])
+
+(fn/private save-plan [(plans Plans) (type signature/Type) (result (Nullable Plan)) (outer (Nullable Build))]
+  (Nullable Plan)
+  (do
+    (array/set (get plans slots) (slot plans type) (ref/nullable (new Saved type result)))
+    (accept-plan plans result outer)))
+
+(fn/private accept-plan [(plans Plans) (result (Nullable Plan)) (outer (Nullable Build))] (Nullable Plan)
+  (match outer
+    (null result)
+    ((non-null frame)
+      (match result
+        (null (save-plan plans (get frame type) result (get frame outer)))
+        ((non-null item)
+          (let/* [
+            (children (get (get frame part) children))
+            (count (array/length children))
+            (i (get frame next))
+            (end (+ i 1))
+            (args (match (get frame args)
+              (null (array/repeat item count))
+              ((non-null prior) (do (array/set prior i item) prior))))
+            (total (+ (get frame size) (get item size)))
+            (size (if (> total 129) 129 total))]
+            (if (= end count)
+              (save-plan plans (get frame type)
+                (ref/nullable (new Plan (get (get frame part) bytes) args size -1)) (get frame outer))
+              (do
+                (set frame args (ref/nullable args))
+                (set frame next end)
+                (set frame size size)
+                (build-plan plans (array/get children end) (ref/nullable frame))))))))))
+
+(fn/private build-plan [(plans Plans) (raw signature/Type) (outer (Nullable Build))] (Nullable Plan)
+  (let type (signature/underlying raw)
+    (match (array/get (get plans slots) (slot plans type))
+      ((non-null prior) :when (ref/same (get prior type) type) (accept-plan plans (get prior plan) outer))
+      (_ (match (part (get plans entry) type)
+        (null (save-plan plans type (ref/null Plan) outer))
+        ((non-null item)
+          (let size (+ (array/length (get item bytes)) 2)
+            (match (get item children)
+              ((:array) (save-plan plans type
+                (ref/nullable (new Plan (get item bytes) (array/literal Plan) size -1)) outer))
+              ((:array first :rest)
+                (build-plan plans first (ref/nullable (new Build type item outer 0 size (ref/null (array/T Plan))))))))))))))
+
+(struct/private Emit [(plan Plan) (next i32/T) (outer (Nullable Emit))])
+
+(fn/private emit-plan [(heap binary/Heap) (plan Plan) (next i32/T) (outer (Nullable Emit))] unit/T
+  (if (>= (get plan index) 0) (after-plan heap outer)
+    (let args (get plan args)
+      (if (= next (array/length args))
+        (do
+          (set plan index (binary/identity-type heap (get plan bytes) (array/map args (lambda [child] (get child index)))))
+          (after-plan heap outer))
+        (let child (array/get args next)
+          (if (>= (get child index) 0) (emit-plan heap plan (+ next 1) outer)
+            (emit-plan heap child 0 (ref/nullable (new Emit plan (+ next 1) outer)))))))))
+
+(fn/private after-plan [(heap binary/Heap) (outer (Nullable Emit))] unit/T
+  (match outer
+    (null ())
+    ((non-null frame) (emit-plan heap (get frame plan) (get frame next) (get frame outer)))))
+
+; Emits small markers directly and interns the arguments of large markers.
+; Plans share the module's heap so every reference keeps its assigned index.
+(fn planned-marker [(plans Plans) (type signature/Type)] (array/T i32/T)
+  (let base (signature/underlying type)
+    (if (or (= (array/length (get base args)) 0) (signature/structural-layout base))
+      (marker (get plans entry) base)
+      (match (build-plan plans base (ref/null Build))
+        (null (array/literal _))
+        ((non-null plan) :when (<= (get plan size) 128) (marker (get plans entry) type))
+        ((non-null plan)
+          (do
+            (emit-plan (get plans heap) plan 0 (ref/null Emit))
+            (binary/identity-reference (get plan index))))))))

@@ -2105,6 +2105,23 @@
     (compiled (if command (build/command input index) (build/plain input index)))]
     (match compiled ((Ok bytes) bytes) (_ (trap)))))
 
+(test "recovering nested nominal identities preserves shared helper signatures"
+  (let/* [
+    (nested (text/format (text/join (array/repeat "(-> (o/T " 24) "")
+      "(-> i32/T)" (text/join (array/repeat ") i32/T)" 24) "")))
+    (bytes (output (client (text/format "(import std/option :as o) (import dep :as d)\n"
+      "(fn use [(x (d/Tag " nested ")) (y (o/T " nested "))] unit/T ())")
+      "(struct (Tag T) [(tag i32/T)])") false))
+    (sizes (lambda [(module byte-array/T)]
+      (match (wasm/type-section module)
+        ((Ok {:types :groups}) (array/literal _ (array/length types) (array/length groups)))
+        (_ (trap)))))]
+    (match (wasm/declaration bytes "use")
+      ((Ok source)
+        (and (text/contains source "v128/T")
+          (equal/same (sizes bytes) (sizes (output (editor source) false)))))
+      (_ false))))
+
 (test "component lifts use a standalone signature while ordinary exports retain their callback marker"
   (let/* [
     (prepared (editor (text/format "(fn/private signal [(b bool/T)] unit/T ())\n"

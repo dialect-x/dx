@@ -3272,6 +3272,75 @@
           (ordered-arrays types group start widths (+ at 1) child nullable writable))
         false))))
 
+; A compact nominal marker follows the storage members and points to one earlier helper.
+(fn/private identity-root [(types TypeSection) (group RecGroup) (index i32/T)] (option/T i32/T)
+  (let/* [
+    (first (get group first))
+    (ty (array/get (get types types) index))
+    (i (match (get ty composite)
+      ((Function {parameters (Link (Reference {heap (TypeIndex i) nullable false}) (Empty)) results (Empty)}) i)
+      (_ (return (variant _ None)))))
+    (_ (if (and (root-type ty) (i32/less-unsigned i first)
+      (iter/any (iter/range first index) (lambda [j]
+        (match (get (array/get (get types types) j) composite)
+          ((:or (Struct _) (Array _)) true)
+          (_ false))))) () (return (variant _ None))))]
+    (match (get (array/get (get types types) i) composite)
+      ((Function {parameters (Link (Numeric (I32)) _) results (Link (Vector) (Empty))}) (variant _ Some i))
+      (_ (variant _ None)))))
+
+; Each helper holds up to 24 bytes of digits followed by references to earlier helpers.
+; Name and argument continuations have distinct prefixes and no mixed payload.
+(fn/private identity-edges [(params (list/T ValueType)) (index i32/T) (prefix NumericType) (digits i32/T) (refs i32/T)
+  (pending (list/T i32/T))] (option/T (list/T i32/T))
+  (match params
+    ((Empty) :when (and (= (i32/& digits 3) 0)
+      (match prefix
+        ((I32) (and (> digits 0) (or (< refs 26) (= digits 96))))
+        ((I64) (and (> digits 0) (or (= refs 0) (and (= digits 96) (= refs 1)))))
+        ((F32) (and (= digits 0) (> refs 0) (< refs 26)))
+        (_ false))) (variant _ Some pending))
+    ((Link (Numeric _) rest) :when (and (= refs 0) (< digits 96))
+      (identity-edges rest index prefix (+ digits 1) refs pending))
+    ((Link (Reference {heap (TypeIndex i) nullable false}) rest) :when (and (< refs 26) (i32/less-unsigned i index))
+      (identity-edges rest index prefix digits (+ refs 1) (list/prepend i pending)))
+    (_ (variant _ None))))
+
+; Validate the entire reachable graph before emitting any declarations.
+(fn/private identity-parts [(types TypeSection) (groups FunctionGroups) (pending (list/T i32/T)) (parts (set/T i32/T))] bool/T
+  (match pending
+    ((Empty) true)
+    ((Link index rest)
+      (let next (match (array/get (get types types) index)
+        ((:as {composite (Function {parameters (Link (Numeric prefix) params) results (Link (Vector) (Empty))})} ty)
+          :when (and (root-type ty) (singleton-group types index))
+          (match (identity-edges params index prefix 0 0 rest)
+            ((Some next) next)
+            (_ (return false))))
+        (_ (return false)))
+        (identity-parts types groups
+          (if (or (map/contains (get groups members) index) (! (set/insert parts index))) rest next) parts)))))
+
+; Resolve helpers in binary order so a shared argument contributes one named slot at every use.
+(fn/private identity-scope [(bindings DeclarationBindings) (group RecGroup) (member i32/T) (scope SignatureScope)]
+  (result/T SignatureScope ExpressionError)
+  (let/* [
+    (types (get (get bindings interface) types))
+    (index (match (identity-root types group member)
+      ((Some i) i)
+      (_ (return (variant _ Ok scope)))))
+    (parts ((set/create i32/T)))
+    (groups (get bindings functions))
+    (_ (if (identity-parts types groups (list/prepend index (list/empty)) parts) ()
+      (if (record-callback-group types group) (return (variant _ Ok scope))
+        (return (raise (variant ExpressionError UnsupportedSignature))))))
+    (_ (try/result (iter/try-for-each (iter/of-array (set/values parts))
+      (lambda [(i i32/T)] (result/T unit/T ExpressionError)
+        (let part (try/result (result/of-option (type-group types i) (variant ExpressionError UnsupportedSignature)))
+          (do (try/result (function-member bindings part i 1 (signature-budget) :identity true))
+            (variant _ Ok ())))))))]
+    (variant _ Ok (variant _ Identity groups))))
+
 ; Resolve outside records and arrays on the same work list as aggregate fields.
 ; A mixed group can be reached first through any of its function or storage members.
 (fn/private mixed-dependencies [(types TypeSection) (group RecGroup) (pending (list/T AggregateTask))]
@@ -3305,7 +3374,9 @@
           (match (get member composite)
             ((Function sig)
               (if (reserve-signature budget sig)
-                (list/try-fold (get sig results) (try/result (list/try-fold (get sig parameters) next slot)) slot)
+                (match (identity-root types group index)
+                  ((Some _) (variant _ Ok next))
+                  (_ (list/try-fold (get sig results) (try/result (list/try-fold (get sig parameters) next slot)) slot)))
                 (raise limit)))
             (_ (let/* [
               (fields (try/result (member-fields types index (array-at types index) fail)))
@@ -4324,7 +4395,7 @@
 
 ; Siblings share the expansion budget but descend independently from the same depth.
 (enum/private SignatureScope (Recursive DeclarationBindings RecGroup i32/T SignatureBudget) (Direct TypeSection AggregateUse SignatureBudget)
-  (Siblings DeclarationBindings RecGroup SignaturePath i32/T SignatureBudget)
+  (Siblings DeclarationBindings RecGroup i32/T SignaturePath i32/T SignatureBudget) (Identity FunctionGroups)
   (Leaves) (Module TypeSection SignatureBudget AggregateUse)
   (Inside TypeSection i32/T i32/T SignatureBudget AggregateUse))
 
@@ -5340,7 +5411,13 @@
       (let/* [
         (fail (variant ExpressionError UnsupportedSignature))
         (inner (match scope
-          ((Siblings bindings group path depth budget)
+          ((Identity groups)
+            (let/* [
+              (i (match (get ref heap) ((TypeIndex i) i) (_ (return (raise fail)))))
+              ([index shape] (try/result (result/of-option (map/get (get groups members) i) fail)))
+              (cb (new CallbackType (with ref {heap (variant _ TypeIndex index)}) shape))]
+              (return (variant _ Ok (variant SlotType Callback cb)))))
+          ((Siblings bindings group _ path depth budget)
             (match (get ref heap)
               ((TypeIndex i) :when (in-group group i)
                 (let/* [
@@ -5396,11 +5473,15 @@
 (fn/private signature-layout [(sig FunctionType) (scope SignatureScope)] (result/T CallSignature ExpressionError)
   (let/* [
     (_ (match scope
-      ((:or (Inside _ _ depth budget _) (Recursive _ _ depth budget) (Siblings _ _ _ depth budget))
+      ((:or (Inside _ _ depth budget _) (Recursive _ _ depth budget) (Siblings _ _ _ _ depth budget))
         (if (reserve-signature budget sig) (note-depth budget depth)
           (return (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))))))
       (_ ())))
-    (params (try/result (parameter-layout (get sig parameters) scope 0 (map/create))))
+    (slots (match scope
+      ((Siblings b group i _ _ _) (try/result (identity-scope b group i scope)))
+      ((Recursive b group _ _) (try/result (identity-scope b group (visitor-index (get (get b interface) types) group) scope)))
+      (_ scope)))
+    (params (try/result (parameter-layout (get sig parameters) slots 0 (map/create))))
     (results (get sig results))
     (layout (match results
       ((Empty) (uniform-results 0 (variant SlotType Word)))
@@ -5471,7 +5552,7 @@
       (_ (raise fail))))
     (shape (signature-placeholder bindings index))
     (_ (array/set (get path active) slot (ref/nullable shape)))
-    (scope (variant SignatureScope Siblings bindings group path depth budget))
+    (scope (variant SignatureScope Siblings bindings group index path depth budget))
     (body (try/result (signature-layout sig scope)))
     (_ (set shape parameters (get body parameters)))
     (_ (set shape result (get body result)))
@@ -5670,7 +5751,7 @@
 
 ; Intern the complete ordered group and keep equal members distinct by position.
 (fn/private function-member [(bindings DeclarationBindings) (group RecGroup) (target i32/T)
-  (depth i32/T) (budget SignatureBudget) (ready bool/T :default false)]
+  (depth i32/T) (budget SignatureBudget) (ready bool/T :default false) (identity bool/T :default false)]
   (result/T (pair/T i32/T CallSignature) ExpressionError)
   (let/* [
     (groups (get bindings functions))
@@ -5702,7 +5783,12 @@
       (raise (variant ExpressionError CallbackSizeLimit (callback-size-limit))) ()))
     (local (new SignatureBudget (get budget left) depth))
     (mixed (has-continuation types group))
-    (shapes (try/result (group-members bindings group depth local mixed ready)))
+    (shapes (if identity
+      (let/* [
+        (sig (try/result (plain-function-type types first fail)))
+        (shape (try/result (signature-layout sig (variant SignatureScope Identity groups))))]
+        (array/literal _ (variant GroupMember Callable (with shape {label (source-aggregate bindings first)}))))
+      (try/result (group-members bindings group depth local mixed ready))))
     (stable (iter/all (iter/range 0 count) (lambda [i]
       (match (array/get shapes i)
         ((Callable shape) (stable-member bindings (+ first i) shape))

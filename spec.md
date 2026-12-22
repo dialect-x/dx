@@ -30,14 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure the nominal type markers emitted for deeply nested option and result signatures.
-Reduce repeated type argument bytes while preserving exact nominal identity across independently compiled Wasm modules.
+Measure the layout cost of copying shared type occurrences before recursive generic checks.
+Reuse the shared layout work while preserving the distinct occurrences needed to detect expanding recursive types.
 
 ## Bootstrap details
 
-Alias resolution keeps suspended bodies, checked wrappers and helper inputs on the type reader's explicit stack.
-A deep expansion indexes its active definitions and restores the enclosing path when it reaches another slot.
-Each expansion keeps its defining scope, written occurrence and callback checking mode.
+Large generic nominal markers now reference interned identities for their ordered type arguments.
+The Wasm reader names those identities when recovering a module and retains the exported type boundary.
+Rebuild both sides of a link when changing the encoding of a shared marker.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

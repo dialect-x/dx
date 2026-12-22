@@ -25,11 +25,20 @@ The same encoding applies to owners inside type arguments, including named funct
 The encoder keeps pending arguments and terminators in explicit frames so deep applications do not exhaust the Wasm call stack.
 The [identity tests](../compiler/identity.test.dx) check non-ASCII owners, 20,000 nested applications and a late local argument that suppresses the entire marker.
 
-For separately linkable types each byte maps to four parameter types using two bits per parameter.
+Small markers map each byte to four parameter types using two bits per parameter.
 Consecutive chunks of up to 32 bytes form sibling function types in the record’s recursion group.
-This preserves every input byte and bounds each marker signature at 128 parameters.
-It adds no instance field.
-Each retained specialization has its own marker, so a chain of nested nominal types can require a quadratic number of marker bytes.
+Large generic markers use a sibling function type that references an independently interned identity.
+Each identity encodes a constructor or qualified name and references the identities of its ordered type arguments.
+Name and argument continuations use distinct function signatures and deterministic chunks.
+The encoding preserves every distinguishing tag while allowing several specializations to share the same argument identity.
+Neither representation adds an instance field.
+
+Recompile both peers when exchanging types whose generic markers now use shared argument identities.
+The older flat marker and the reference to a shared identity have different Wasm recursion group types.
+The [generic record verifier](generic-records.mjs) checks independently emitted compact markers using raw and optimized modules.
+It distinguishes scalar types with the same storage, recursive argument owners, wide callback signatures and names that differ after a chunk boundary.
+A 256-level option signature emits under 64 KiB while retaining every intermediate wrapper type.
+The [recovery reader](../.claude/skills/dx/references/wasm-reader/groups.md) names shared markers and preserves their ordered references when rebuilding an exported type.
 
 The v0.2.0 compiler used `0xff` and the complete path for every owner.
 When upgrading one side of a Wasm boundary, recompile any v0.2.0 peer that shares a type containing a standard nominal marker.
@@ -100,6 +109,7 @@ Nullable and array layers have separate prefix bytes.
 A named type argument encodes its kind, UTF-8 package path, declared name and ordered arguments.
 Byte 0xff separates the name components and byte 0xfe closes the nested argument list.
 In the `Tag` fixture, with the same recursive record declaration loaded in both modules, the type section occupies 124 bytes for an i32 argument and 176 bytes for a nullable `app/a` record argument.
+Small arguments retain this flat representation.
 
 
 Callable arguments start with a distinct byte for a closure (36), native function (37) or continuation (38).

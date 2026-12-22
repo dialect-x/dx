@@ -8,7 +8,7 @@ import {fixture} from './fixture.mjs'
 
 const work = mkdtempSync(join(tmpdir(), 'dx-generic-records-'))
 try {
-  const {build, peer} = fixture(work)
+  const {build, peer, variants: optimizedImages} = fixture(work)
   const compile = source => new WebAssembly.Module(build('(import std/pair :as p) ' + source))
   // The result vector and raw Wasm parameter widths match in all three signatures.
   // Only the dX marker distinguishes the boolean positions.
@@ -268,6 +268,95 @@ try {
     const p = {...producers, [name]: producers[names[(i + 1) % names.length]]}
     assert.throws(() => new WebAssembly.Instance(clients, {p}), WebAssembly.LinkError)
   }
+  // Exercise the compact path with phantom arguments whose runtime record layout is identical.
+  const chain = (leaf, depth) => '(FnRef i32/T '.repeat(depth) + leaf + ')'.repeat(depth)
+  const deepTag = (left, right, consumer) => {
+    const long = 'Marker' + 'x'.repeat(64)
+    const wideArgs = '(FnRef ' + 'i32/T '.repeat(72)
+    const leaves = [
+      'i32/T', 'bool/T', left + '/Node', right + '/Node',
+      wideArgs + 'i32/T)', wideArgs + 'bool/T)',
+      left + '/' + long + 'A', left + '/' + long + 'B',
+    ]
+    const deepLibs = new Map(libs)
+    deepLibs.set('app/a', deepLibs.get('app/a') + ' (struct ' + long + 'A []) (struct ' + long + 'B [])')
+    const imports = consumer
+      ? '(import app/tag :as t) (import app/b :as ' + right + ') (import app/a :as ' + left + ')'
+      : '(import app/a :as ' + left + ') (import app/b :as ' + right + ') (import app/tag :as t)'
+    const declarations = leaves.map((leaf, i) => {
+      const type = '(t/Tag ' + chain(leaf, 48) + ')'
+      return consumer
+        ? '(import/fn factory' + i + ' "p" "make' + i + '" [] ' + type + ') ' +
+          '(fn read' + i + ' [] i32/T (get (factory' + i + ') value)) ' +
+          '(fn check' + i + ' [(x eq/T)] bool/T (ref/test ' + type + ' x)) ' +
+          '(fn cast' + i + ' [(x eq/T)] i32/T (get (ref/cast ' + type + ' x) value))'
+        : '(fn make' + i + ' [] ' + type + ' (new ' + type + ' ' + (i + 10) + '))'
+    })
+    const padding = consumer ? '(fn pad [] (array/T bool/T) (array/literal bool/T))' : ''
+    if (consumer) declarations.reverse()
+    return build([imports, padding, ...declarations].join('\n'), deepLibs)
+  }
+  const deepProviders = optimizedImages(deepTag('a', 'b', false))
+  const deepClients = optimizedImages(deepTag('first', 'second', true))
+  for (const provider of deepProviders) {
+    const p = new WebAssembly.Instance(new WebAssembly.Module(provider)).exports
+    const objects = Object.keys(p).map(name => p[name]())
+    for (const consumer of deepClients) {
+      const module = new WebAssembly.Module(consumer)
+      const linked = new WebAssembly.Instance(module, {p}).exports
+      for (const [i, value] of objects.entries()) {
+        assert.equal(linked['read' + i](), i + 10)
+        assert.equal(linked['cast' + i](value), i + 10)
+        for (const [j, other] of objects.entries()) {
+          assert.equal(linked['check' + i](other), Number(i === j))
+          if (i !== j) {
+            assert.throws(() => linked['cast' + i](other), WebAssembly.RuntimeError)
+            assert.throws(() => new WebAssembly.Instance(module, {p: {...p, ['make' + i]: p['make' + j]}}),
+              WebAssembly.LinkError)
+          }
+        }
+      }
+    }
+  }
+
+  const ring = (leaf, consumer) => {
+    const declarations = [
+      '(struct (Head A) [(tail (Nullable (Tail A))) (value i32/T)])',
+      '(struct (Tail A) [(head (Nullable (Head A)))])',
+    ]
+    const types = new Map([['app/ring', (consumer ? declarations.reverse() : declarations).join(' ')]])
+    const argument = chain(leaf, 48)
+    const local = '(import app/ring :as ' + (consumer ? 'r' : 'maker') + ')'
+    const marker = '(' + (consumer ? 'r' : 'maker') + '/Head ' + argument + ')'
+    return build(local + (consumer
+      ? '(import/fn make "provider" "make" [] ' + marker + ') ' +
+        '(fn read [] i32/T (get (make) value)) ' +
+        '(fn accepts [(x eq/T)] bool/T (ref/test ' + marker + ' x))'
+      : '(fn make [] ' + marker + ' (new ' + marker + ' (ref/null (maker/Tail ' + argument + ')) 37))'), types)
+  }
+  const rings = optimizedImages(ring('i32/T', false))
+  const otherRings = optimizedImages(ring('bool/T', false))
+  for (const client of optimizedImages(ring('i32/T', true))) {
+    const module = new WebAssembly.Module(client)
+    for (const producer of rings) {
+      const provider = new WebAssembly.Instance(new WebAssembly.Module(producer)).exports
+      const use = new WebAssembly.Instance(module, {provider}).exports
+      assert.equal(use.read(), 37)
+      assert.equal(use.accepts(provider.make()), 1)
+      for (const other of otherRings) {
+        const wrong = new WebAssembly.Instance(new WebAssembly.Module(other)).exports
+        assert.equal(use.accepts(wrong.make()), 0)
+        assert.throws(() => new WebAssembly.Instance(module, {provider: wrong}), WebAssembly.LinkError)
+      }
+    }
+  }
+
+  // Retaining every wrapper in a callback signature must not duplicate the entire argument chain.
+  const nested = '(-> (o/T '.repeat(256) + '(-> i32/T)' + ') i32/T)'.repeat(256)
+  const small = build('(import std/option :as o) (fn use [(x ' + nested + ')] unit/T ())')
+  assert(small.length < 65536, 'Nested option markers occupied ' + small.length + ' bytes')
+  new WebAssembly.Module(small)
+
   const callbacks = new Map([['app/box', '(struct (T A) [(value A)])']])
   const callbackModule = src => new WebAssembly.Module(build('(import app/box) ' + src, callbacks))
   const producer = new WebAssembly.Instance(callbackModule(`

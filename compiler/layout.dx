@@ -24,20 +24,20 @@
   (Array signature/Type)
   (Fields (array/T declaration/Field) (option/T signature/Type))
   (Cases (array/T declaration/Case) bool/T))
-(struct/private Node [(type signature/Type) (shape Shape) (marker (array/T i32/T))
+(struct/private Node [(type signature/Type) (shape Shape) (mut marker (array/T i32/T))
   (order i32/T) (mut low i32/T) (mut cycle bool/T) (mut index i32/T) (prior (Nullable Node))])
 
 ; Shares storage decisions across reachable functions.
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
-  (types signature/TypeStack) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))
+  (types signature/TypeStack) (identities identity/Plans) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))
   (mut prior (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut step i32/T) (mut suffix i32/T)
   (mut branch (Nullable signature/Type)) (mut branch-suffix i32/T) (mut right (Nullable signature/Type)) (mut weight i32/T)])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
-  (new T groups entry symbols heap (signature/type-stack) (map/create) 0 (list/empty)
+  (new T groups entry symbols heap (signature/type-stack) (identity/plans entry heap) (map/create) 0 (list/empty)
     (ref/null signature/Type) (ref/null signature/Type) 0 0
     (ref/null signature/Type) 0 (ref/null signature/Type) 0))
 
@@ -326,6 +326,11 @@
   (let/* [
     (heap (get state heap))
     (nodes (pop-group state root (vector/create)))
+    (_ (array/for-each nodes (lambda [node]
+      (match (get node shape)
+        ((:or (Fields _ _) (Cases _ _))
+          (set node marker (identity/planned-marker (get state identities) (get node type))))
+        (_ ())))))
     (explicit (if (= (map/size (get state groups)) 0) (variant _ None)
       (array/find-map nodes (lambda [node] (group-member state (get node type))))))]
     (match explicit
@@ -411,7 +416,7 @@
             ({head (Builtin) name "unit/T"} 125)
             (_ 127))))
           (if (array/any codes (lambda [code] (!= code 127))) codes (array/literal i32/T))))
-      (_ (identity/marker (get state entry) type))))
+      (_ (array/literal i32/T))))
     (head (layout-key state type))
     (prior (map/get-or (get state nodes) head (ref/null Node)))
     (node (new Node type shape marker order order (match shape ((:or (Closure _) (Native _ _) (Continuation _ _)) true) (_ false)) -1 prior))]
