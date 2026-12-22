@@ -322,3 +322,21 @@
 (export "copy-text" transfer/write-text) ; Copies a page of UTF-16 units.
 (export "size" transfer/byte-count) ; Counts bytes in the compiled module.
 (export "copy-bytes" transfer/write-bytes) ; Copies a page of compiled bytes.
+
+(fn/private supply-files [(table Files) (paths (array/T text/T)) (sources (array/T text/T)) (index i32/T)] unit/T
+  (if (= index (array/length paths)) ()
+    (do
+      (put table (array/get paths index) (array/get sources index))
+      (supply-files table paths sources (+ index 1)))))
+
+; Builds a command or plain module from parallel arrays of paths and source texts.
+; Includes standard modules under their std/ paths.
+(fn build-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T)) (command bool/T)]
+  (result/T byte-array/T text/T)
+  (if (= (array/length paths) (array/length sources))
+    (let/* [
+      (table (files))
+      (_ (supply-files table paths sources 0))
+      (workspace (loader table (files)))]
+      (if command (build-command entry workspace true) (compile-module entry workspace true)))
+    (variant _ Err "expected one source per path")))

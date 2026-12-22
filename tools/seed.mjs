@@ -1,11 +1,10 @@
 import {createHash} from 'node:crypto'
-import {linkSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const releases = 'https://github.com/dialect-x/dx/releases'
-const version = 'v0.3.0'
-const sha256 = '76b9154b1dc74653f563d6c84f2ca56a1c5fc2a9db159a26ee1110a869644877'
+const [version, sha256] = readFileSync(new URL('./seed.txt', import.meta.url), 'utf8').trim().split(/\s+/)
 
 async function download(request, url, signal) {
   const response = await request(url, {signal})

@@ -100,9 +100,10 @@ node tools/seed.mjs
 ./dx test README.md
 ```
 
-The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.2.0) and checks its SHA-256 digest against the value recorded in this checkout.
+The first command downloads the [compiler seed](https://github.com/dialect-x/dx/releases/tag/v0.3.0) and checks its SHA-256 digest against the value recorded in this checkout.
 The launcher builds the current compiler from source on first use and caches it.
 Skip the download if you already have a compatible `lib/dx.wasm`.
+On Linux amd64, [run `tools/bootstrap.sh`](docs/guide/compiler.md#bootstrap-the-standalone-compiler) in a fresh checkout to build and verify both compilers without Node.
 See [standalone setup](docs/guide/compiler.md#bootstrap-the-standalone-compiler) for offline builds.
 
 The [hello script](app/hello.dx) prints its first argument.

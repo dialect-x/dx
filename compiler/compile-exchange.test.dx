@@ -19,6 +19,20 @@
     ("command" (adapter/build-command "app.dx" session))
     (_ (trap))))
 
+(test "source arrays build both outputs and reject mismatched lengths"
+  (let/* [
+    (paths (array/literal text/T "app.dx"))
+    (sources (array/literal text/T (ordinary)))
+    (files (adapter/files))
+    (_ (adapter/put files "app.dx" (ordinary)))
+    (workspace (adapter/loader files (adapter/files)))]
+    (and
+      (equal/same (adapter/build-files "app.dx" paths sources false) (build "module" workspace))
+      (equal/same (adapter/build-files "app.dx" paths sources true) (build "command" workspace))
+      (match (adapter/build-files "app.dx" paths (array/literal text/T) true)
+        ((Err "expected one source per path") true)
+        (_ false)))))
+
 (fn/private pending-id [(session adapter/Workspace)] text/T
   (match (json/read (adapter/evaluation-request session))
     ((Ok request) (match (json/field request "id") ((Some (String id)) id) (_ (trap))))

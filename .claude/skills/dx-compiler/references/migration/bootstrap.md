@@ -2,6 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler testing](../migration.md) · [Glossary](../../../../../docs/glossary.md)
 
+On Linux amd64, run `tools/bootstrap.sh NEW_DIRECTORY [TRUSTED_COMMAND.wasm]` to reproduce both compilers without Node.
+The dX driver crosses the WasmGC module boundary with paths and source arrays so private workspace types stay inside the adapter.
+The native clean bootstrap compares both files against independent builds with Node absent from the driver's path.
+
 Use [the bootstrap helper](../../../../../tools/bootstrap.mjs) for a single local compiler build.
 For repeated edits prefer a trusted import-free adapter seed when available.
 After using a newer language feature in the compiler or its dependencies, build once with the [pinned release](../../../../../spec.md#current-bootstrap) before starting the full suite.

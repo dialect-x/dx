@@ -1,0 +1,25 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/result)
+(import std/text)
+
+; Builds a command or plain module with the preloaded in-memory compiler.
+(import/fn build-files "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
+  (result/T byte-array/T text/T))
+
+(fn/private read [(path text/T)] text/T
+  (match (cli/read-file-text path)
+    ((Ok source) source)
+    ((Err _) (do (cli/eprintln (text/format "Cannot read " path)) (cli/exit 1) (trap)))))
+
+; Reads the entry followed by its source dependencies and writes the compiler output.
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (entry (array/get args 0))
+    (paths (array/init (- (array/length args) 1) (lambda [i] (array/get args (+ i 1)))))
+    (sources (array/map paths read))]
+    (match (build-files entry paths sources (text/= entry "compiler/lookup.dx"))
+      ((Ok data) (cli/write-bytes data))
+      ((Err why) (do (cli/eprintln why) (cli/exit 1))))))

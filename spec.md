@@ -6,7 +6,8 @@ dX is a statically typed language that compiles S-expressions to WasmGC.
 The [self-hosted compiler](#self-hosting) in `compiler/` builds a standalone command and an [in-memory compiler](docs/guide/embedding.md).
 The [bootstrap checks](tests/bootstrap.mjs) rebuild both from the same sources and compare the resulting Wasm bytes.
 
-On a [fresh checkout](README.md#quick-start) without `lib/dx.wasm`, run `node tools/seed.mjs` from the repository root.
+On a [fresh Linux amd64 checkout](docs/guide/compiler.md#bootstrap-the-standalone-compiler), run `tools/bootstrap.sh` to build and verify both compilers without Node.
+Run `node tools/seed.mjs` to install just the seed when `lib/dx.wasm` is absent.
 With a trusted seed in place, leave `DX_COMPILER` unset so `./dx` rebuilds changed compiler sources.
 Use `./dx test --filter TEXT FILE` for a focused test and `./dx test` for discovery.
 The [test runner](.claude/skills/dx/references/commands/tests.md) can report the values of the first failed comparison in a final `and`.
@@ -22,7 +23,7 @@ Use [structural editing](.claude/skills/dx/references/commands/select.md) to que
 Use the [documentation index](docs/index.md) to find a guide and the [glossary](docs/glossary.md) to locate an implementation by term.
 The [bootstrap details](#bootstrap-details), [implementation notes](#implementation-notes) and [milestones](#milestones) describe coverage and remaining work.
 
-The [pinned seed](tools/seed.mjs) is [dX v0.3.0](https://github.com/dialect-x/dx/releases/tag/v0.3.0).
+The [pinned seed](tools/seed.txt) is [dX v0.3.0](https://github.com/dialect-x/dx/releases/tag/v0.3.0).
 The public compiler rebuilds itself byte for byte at `01680b53`.
 The [release run](https://github.com/dialect-x/dx/actions/runs/51013348536) checked every standard module, native commands, the Wasm runtime and installation on Linux and Apple Silicon macOS.
 The [external project checks](tests/release.sh) run an extensionless script through the installed launcher, including a spaced argument and a literal `--help`.
@@ -31,10 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Bootstrap the standalone command and in-memory compiler from the pinned seed without Node on Linux amd64.
-Compare both outputs with their own rebuilds in a clean checkout.
+Run a focused dX test file without Node on Linux amd64.
+Preserve named test selection, assertion diagnostics and process status for both passing and failing tests.
 
 ## Bootstrap details
+
+The [bootstrap driver](tools/bootstrap.dx) supplies the same source snapshot to an import-free compiler preloaded in Wasmtime.
+It uses WasmGC arrays of paths and source texts so the adapter can keep its workspace representation private.
+The launcher publishes both compilers together after the command reproduces itself and the adapter reproduces both outputs.
 
 The optional [Linux amd64 build host](.claude/skills/dx/references/commands/check.md#build-sessions) validates Wasm with the Wasmtime C API and replaces output through a private staging directory.
 Loose files can use the packaged or explicitly selected compiler without starting Node.

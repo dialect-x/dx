@@ -158,7 +158,32 @@ async function verify() {
   // Both adapter builds finish before the failure test edits compiler/adapter.dx.
   const pending = examples.filter(name => name !== 'hello.dx').map(name => () => buildExample(name))
   pending.unshift(() => build('launcher adapter', './dx', 'build', '--module', 'compiler/adapter.dx', '-o', adapter))
+  const verified = join(work, 'verified compilers')
+  const direct = includeNative && process.platform === 'linux' && process.arch === 'x64'
+  if (direct) pending.unshift(async () => {
+    const path = join(work, 'without node')
+    mkdirSync(path)
+    for (const tool of ['bash', 'cmp', 'cp', 'mkdir', 'mktemp', 'mv', 'rm', 'sha256sum', 'wasmtime']) linkTool(tool, path)
+    const options = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
+    writeFileSync(join(path, 'curl'), '#!/bin/bash\necho damaged\n', {mode: 0o755, flag: 'wx'})
+    const bad = spawnSync('bash', ['tools/bootstrap.sh', verified], options)
+    assert.equal(bad.status, 1, bad.stderr)
+    assert.match(bad.stderr, /Compiler seed checksum mismatch/)
+    assert.equal(existsSync(verified), false)
+    const commandSeed = WebAssembly.Module.exports(new WebAssembly.Module(readFileSync(seed)))
+      .some(item => item.name === '_start') ? resolve(seed) : compiler
+    const child = spawn('bash', ['tools/bootstrap.sh', verified, commandSeed], {...options, stdio: 'inherit'})
+    const [code] = await once(child, 'close')
+    assert.equal(code, 0, 'Bootstrap without Node failed')
+    const conflict = spawnSync('bash', ['tools/bootstrap.sh', verified], options)
+    assert.equal(conflict.status, 1)
+    assert.match(conflict.stderr, /Output already exists/)
+  })
   await runPool(pending, jobs, task => task())
+  if (direct) {
+    assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
+    assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
+  }
   const workers = Math.min(jobs, pending.length)
   const elapsed = ((performance.now() - start) / 1000).toFixed(3)
   console.log(`Example and adapter builds with ${workers} ${workers === 1 ? 'worker' : 'workers'} ${elapsed}s`)
