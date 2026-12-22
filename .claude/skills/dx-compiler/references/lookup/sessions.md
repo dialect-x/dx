@@ -35,7 +35,11 @@ The parsed document cache retains the original source and its lazy index only wh
 Compare the results with `reader/location` at every offset in `tests/line-index.test.dx` and exercise edited imports with `tests/editor.mjs`.
 When invoking the compiler binary directly, pass `type-at -- --offset N` or `definition-at -- --offset N` so the option parser leaves the coordinate marker intact.
 Use `--offsets N ...` in place of `--offset N` to share one pass across a batch.
-A successful internal build reply carries Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
+A mixed session returns Base64 Wasm and distinct paths from the same input list as one-shot builds, excluding absent files.
+Use `session publish ROOT STANDARD` for a dedicated binary build worker.
+A successful reply starts with `DXBUILD1 PATH_BYTES WASM_BYTES` and LF, followed by the NUL-separated absolute UTF-8 paths, raw Wasm and one final LF.
+Count bytes before looking for the final LF because paths and Wasm can contain line breaks.
+Keep the scalar evaluator enabled for both session modes and exercise a compile-time value before a frame larger than the pipe buffer.
 Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of the inspection reply cache.
 When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
 Exercise reordered imports followed by a leaf edit and compare both bytes and paths with a fresh build.

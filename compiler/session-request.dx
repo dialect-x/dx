@@ -1,12 +1,28 @@
 (import module)
 (import std/array)
+(import std/byte-array)
 (import std/iter)
 (import std/json)
 (import std/option)
 (import std/path)
 (import std/result)
 (import std/text)
+(import std/utf8)
 (import std/vector)
+
+; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.
+; The session adds the final LF after the payload.
+(fn publication [(bytes byte-array/T) (paths (array/T text/T))] (result/T byte-array/T text/T)
+  (let/* [
+    (_ (if (or (= (array/length paths) 0)
+      (array/any paths (lambda [name] (or (! (text/starts-with name "/")) (text/contains name "\u0000")))))
+      (raise "expected absolute build source paths") ()))
+    (names (try/result (utf8/encode (text/join paths "\u0000")) :map-error (lambda [_] "invalid build source path")))
+    (header (try/result (utf8/encode (text/format "DXBUILD1 " (byte-array/length names) " " (byte-array/length bytes) "\n"))
+      :map-error (lambda [_] "invalid build header")))]
+    (match (byte-array/concat (array/literal byte-array/T header names bytes))
+      ((Some frame) (variant _ Ok frame))
+      (_ (raise "build reply exceeds the byte limit")))))
 
 ; Carries a single unsaved entry and the inspection to run against it.
 (struct T [(source text/T) (query text/T)])

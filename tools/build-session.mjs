@@ -33,7 +33,7 @@ async function build() {
   try {
     const path = join(work, 'command.' + format)
     const inputs = [standalone, entry, ...reply.sources]
-    const bytes = Buffer.from(reply.wasm, 'base64')
+    const {bytes} = reply
     const binary = join(work, 'command.wasm')
     writeFileSync(binary, bytes, {flag: 'wx'})
     if (!WebAssembly.validate(bytes)) validateWithWasmtime(binary, bytes)

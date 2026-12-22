@@ -668,13 +668,18 @@
 
 ; A repeated build can replay the complete response after validating every input.
 ; Keep command and plain module outputs under separate keys.
-(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))]
+(fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))
+  (publish bool/T :default false)]
   (result/T byte-array/T text/T)
   (inspect-bytes cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
     (lambda [prepared files]
       (let/* [
         (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
         (present (array/filter files (lambda [file] (match (get file content) ((Some _) true) (_ false)))))
+        (_ (if publish
+          (let locate (get cache locate)
+            (return (session-request/publication bytes (array/map present (lambda [file] (locate (get file path)))))))
+          ()))
         (paths (array/map present (lambda [file] (json/quote (get file path)))))]
         (variant _ Ok (wasm-reply bytes (text/format "\",\"sources\":[" (text/join paths ",") "]}")))))))
 
@@ -909,9 +914,10 @@
   (let/* [
     (batch (match names ((:array "--batch" :rest files) files) (_ (array/literal text/T))))
     (batched (> (array/length batch) 0))
+    (publish (match names ((:array "publish" _ _) true) (_ false)))
     (checker (match names ((:array "check" :rest) true) (_ false)))
     (locate (match names
-      ((:array "check" root standard) (locations root standard false))
+      ((:array (:or "check" "publish") root standard) (locations root standard false))
       (_ (lambda [(answer text/T)] answer))))]
     (match (iter/try-fold (compile-host/lines (get entry host)) (fresh-session entry locate)
       (lambda [(cache SessionCache) (part (result/T text/T cli/TextReadError))] (result/T SessionCache text/T)
@@ -922,7 +928,11 @@
                 (do (cli/println "{\"ok\":true}") (variant _ Ok next))))
             ((None)
               (do
-                (cli/write-bytes (session-answer (reply cache line checker batched)))
+                (cli/write-bytes (session-answer (if publish
+                  (match line
+                    ((:or "build" "module") (build-reply cache (text/= line "module") :publish true))
+                    (_ (variant _ Err "expected build or module")))
+                  (reply cache line checker batched))))
                 (cli/print "\n")
                 (variant _ Ok cache)))))))
       ((Ok _) ())
@@ -1045,7 +1055,8 @@
     ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
     ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))
       (with input {host (compile-host/open false)}))
-    ((Session) :when (= (array/length names) 0) (with input {host (compile-host/open true)}))
+    ((Session) :when (match names ((:or (:array) (:array "publish" _ _)) true) (_ false))
+      (with input {host (compile-host/open true)}))
     (_ input))
     (match names
       ((:array "--table" :rest rest) :when (match query ((Tests) true) (_ false))
@@ -1140,9 +1151,9 @@
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false))
-        (match names ((:or (:array) (:array "check") (:array "check" _ _) (:array "--batch" _ :rest)) true) (_ false)))
+        (match names ((:or (:array) (:array "check") (:array (:or "check" "publish") _ _) (:array "--batch" _ :rest)) true) (_ false)))
         (session entry names)
-        (do (cli/eprintln "session [check [ROOT STANDARD] | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
+        (do (cli/eprintln "session [check [ROOT STANDARD] | publish ROOT STANDARD | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
     (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Bytes data)) (cli/write-bytes data))
@@ -1177,5 +1188,5 @@
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
         (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
-      (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session to allow only checker requests with optional display roots.")
+      (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests or publish ROOT STANDARD for binary builds.")
       run)))

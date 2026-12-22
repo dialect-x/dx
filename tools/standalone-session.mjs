@@ -21,13 +21,53 @@ export async function* protocolLines(input) {
   if (tail) yield tail
 }
 
+// Private builder replies mix LF-terminated diagnostics and scalar requests with binary frames.
+// Consume each body by byte count even when it includes newlines or spans many pipe buffers.
+async function* publicationReplies(input) {
+  let parts = [], size = 0, frame
+  for await (let chunk of input) {
+    while (chunk.length) {
+      const end = frame ? frame.total - size : chunk.indexOf(10)
+      if (end < 0 || end >= chunk.length) {
+        parts.push(chunk)
+        size += chunk.length
+        break
+      }
+      if (chunk[end] !== 10) throw new Error('Invalid build reply terminator')
+      const last = chunk.subarray(0, end)
+      const bytes = size ? Buffer.concat([...parts, last], size + end) : last
+      parts = []
+      size = 0
+      chunk = chunk.subarray(end + 1)
+      if (frame) {
+        const sources = bytes.toString('utf8', 0, frame.names).split('\0')
+        if (sources.some(path => !path.startsWith('/'))) throw new Error('Invalid build source path')
+        yield {ok: true, sources, bytes: bytes.subarray(frame.names)}
+        frame = undefined
+      } else {
+        const line = bytes.toString()
+        if (!line.startsWith('DXBUILD1 ')) {
+          yield line
+          continue
+        }
+        const match = /^DXBUILD1 ([1-9]\d*) ([1-9]\d*)$/.exec(line)
+        if (!match) throw new Error('Invalid build reply header')
+        const names = Number(match[1]), total = names + Number(match[2])
+        if (total > 2147483647) throw new Error('Oversized build reply')
+        frame = {names, total}
+      }
+    }
+  }
+  if (size || frame) throw new Error('Incomplete build reply')
+}
+
 /**
- * Runs a standalone compiler session with fixed grants and one JSON reply per request.
+ * Runs a standalone compiler session with fixed grants and JSON or binary publication replies.
  * Accepts an optional observer for the original reply line before decoding.
  */
-export function compilerSession(args) {
+export function compilerSession(args, publish = false) {
   const child = spawn('wasmtime', args)
-  const lines = protocolLines(child.stdout)
+  const lines = publish ? publicationReplies(child.stdout) : protocolLines(child.stdout)
   let diagnostic = ''
   let failure
   const record = error => { failure ??= error }
@@ -151,19 +191,21 @@ export function standaloneSession(compiler, entry, workspace, {checker = false, 
       const key = JSON.stringify([resolve(compiler), layout, identity])
       if (worker?.key !== key) {
         close()
-        const names = checker ? ['check', layout.root, dirname(standard)] : []
+        const names = checker || builder ? [checker ? 'check' : 'publish', layout.root, dirname(standard)] : []
         const options = checker ? {inputBytes: Buffer.byteLength(line)} : {builder, heap, scalar: 'session'}
         const args = compilerArgs(compiler, layout, 'session', names, options)
-        worker = {key, ...compilerSession(args)}
+        worker = {key, ...compilerSession(args, builder)}
       }
       let value = await worker.exchange(line)
-      if (!checker && (line === 'build' || line === 'module' || testRequest(line)) && value.startsWith('DXSCALAR1 ')) {
+      const scalar = () => typeof value === 'string' && value.startsWith('DXSCALAR1 ')
+      if (!checker && (line === 'build' || line === 'module' || testRequest(line)) && scalar()) {
         const answers = []
         do {
           const {answer} = answerScalar(value, answers)
           value = await worker.exchange(JSON.stringify(answer))
-        } while (value.startsWith('DXSCALAR1 '))
+        } while (scalar())
       }
+      if (builder && typeof value !== 'string') return value
       // Successful check replies already contain display paths and can pass through unchanged.
       if (checker && encoded && value.startsWith('{"ok":true')) return value
       reply = displaySessionReply(line, JSON.parse(value), layout)

@@ -31,10 +31,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure first replies and repeated builds in build sessions on Linux.
-Identify the work the JavaScript host still performs and move the next verified part to dX while preserving Wasm validation and atomic publication.
+Use the binary build worker from a Linux amd64 host without Node.
+Measure first replies and repeated edits against the current publisher and check output protection, validation and recovery after failed builds.
 
 ## Bootstrap details
+
+Dedicated build workers return raw Wasm and absolute input paths in a [binary frame](.claude/skills/dx-compiler/references/lookup/sessions.md).
+The compiler constructs and caches that frame while the host validates the module and publishes it by atomic rename.
+Mixed inspection sessions retain their JSON replies.
 
 Large generic nominal markers now reference interned identities for their ordered type arguments.
 The Wasm reader names those identities when recovering a module and retains the exported type boundary.

@@ -332,6 +332,12 @@ try {
     assert.equal(readFileSync(output, 'utf8'), '(fn value [] i32/T 45)')
     unlinkSync(output)
     await verify(46)
+    // Exercise scalar exchanges before a frame that spans multiple pipe buffers.
+    const large = '雪\\n'.repeat(40000)
+    writeFileSync(entry, '(fn answer [] i32/T (compile (+ 40 7))) (fn label [] text/T "' + large + '")')
+    await verify(47)
+    assert.ok(readFileSync(output).length > 131072)
+    await verify(47)
   } finally {
     worker.stdin.end()
     assert.deepEqual(await exit, [0, null])
