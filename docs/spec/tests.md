@@ -76,7 +76,11 @@ The compiler checks the whole file before selecting tests and emitting their tab
 The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
 The launcher checks a private copy before reusing a cached suite.
 For a loose suite it chooses the compiler heap size only after a cache miss.
-A new filter replaces only the previous filtered entry.
+For a loose source without expanded examples, the launcher keeps the full suite and up to two filtered builds.
+A new selection can replace the older filtered build.
+The quoted filter in the first line of the input record only helps locate a candidate.
+Verification uses the actual requested filter, module bytes and current inputs before running any tests.
+Markdown fences and expanded examples retain a single filtered build.
 If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
 An evaluation error returns the same source diagnostic as the general runner.
 

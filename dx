@@ -317,6 +317,10 @@ cached_inputs() {
   local LC_ALL=C leaf nested=
   builtin mapfile -t inputs < "$base.inputs" || return 1
   proof=${inputs[0]-}
+  if [[ $mode == test && -n ${filter_hint-} ]]; then
+    [[ $proof == "$filter_hint "* ]] || return 1
+    proof=${proof#"$filter_hint "}
+  fi
   # Reject an edited fence before hashing the compiler and imports.
   if [[ $mode == test && -n ${page_block-} ]]; then
     [[ $proof == "$page_digest "* ]] || return 1
@@ -1910,6 +1914,11 @@ prepare_library_suite() {
   fi
   return 0
 }
+# The quoted filter selects a slot and verify_inputs checks the original filter and module.
+has_test_filter() {
+  local first
+  [[ -f $1 && ! -L $1 ]] && IFS= read -r first <"$1" && [[ $first == "$filter_hint "* ]]
+}
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
@@ -1919,13 +1928,6 @@ run_focused_test() (
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "" --defer-heap && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
-  # Retain one full suite and the most recent filtered selection per entry or fence.
-  local selection=${filter:+selected}
-  if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
-  key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
-  key=${key%% *}
-  base=$cache/$key
-  if [[ -n $local_seed ]]; then base+=.local; fi
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
   stream_work "$cache/.suite-XXXXXXXX" || exit 2
@@ -1937,6 +1939,21 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
+  # Keep full suites separate from filtered selections.
+  local selection=${filter:+selected} filter_hint=
+  if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
+  key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
+  key=${key%% *}
+  if [[ -n $filter && -z $page_block && ${#source[@]} == 2 ]]; then
+    # Keep two loose selections and replace the older build when both slots are occupied.
+    local first=$cache/$key${local_seed:+.local}.inputs second=$cache/$key.next${local_seed:+.local}.inputs
+    printf -v filter_hint '%q' "$filter"
+    if ! has_test_filter "$first" && { has_test_filter "$second" || [[ $first -nt $second ]]; }; then
+      key+=.next
+    fi
+  fi
+  base=$cache/$key
+  if [[ -n $local_seed ]]; then base+=.local; fi
   if [[ -n $page_block ]]; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
@@ -1987,7 +2004,7 @@ run_focused_test() (
     record=$(<"$work/log")
     sum=$(sha256sum < "$run_module") || exit 2
     [[ ${record%%$'\n'*} == "dx-test-v1 ${sum%% *}" ]] || exit 2
-    printf '%s%s\n' "${page_digest:+$page_digest }" "${record#*$'\n'}" >"$work/inputs"
+    printf '%s%s%s\n' "${filter_hint:+$filter_hint }" "${page_digest:+$page_digest }" "${record#*$'\n'}" >"$work/inputs"
     cp -- "$run_module" "$work/staged" && mv -fT -- "$work/staged" "$base.wasm" &&
       mv -fT -- "$work/inputs" "$base.inputs" || :
     # The evaluator read the entry from disk, so verify its proof against the captured source.

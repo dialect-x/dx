@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce recompilation when alternating between two focused test filters in a loose dX suite.
-Measure the common case of rerunning one filter as well as switching back after a different selection.
-Keep storage bounded per entry and verify the selected tests against fresh runs after backdated source and import edits.
-Preserve the unfiltered suite and check that tests requiring custom host imports still follow the general runner.
+List a saved dX test file with an explicit workspace without Node on Linux amd64.
+Support `dx test --workspace DIR --list --filter TEXT FILE` for libraries importing sibling modules.
+Compare names, coordinates, empty selections and diagnostics with the general runner.
+Verify that narrowing the workspace rejects the sibling even after a successful listing and that listing never runs tests.
 
 ## Bootstrap details
 
@@ -125,6 +125,7 @@ Library suites and explicit workspace runs reuse the resident cache for the same
 On a verified hit, the dX test record reader runs the saved suite with fresh cases and reports the results without starting the compiler.
 The compiler checks the entire suite before selecting names, the engine isolates every case and dX reports failures from the matching source snapshot.
 Cache hits verify the filter and input hashes and always rerun the selected tests.
+The native launcher keeps up to two filtered builds alongside the complete suite for a loose dX file without expanded examples.
 
 The [bootstrap driver](tools/bootstrap.dx) supplies the same source snapshot to an import-free compiler preloaded in Wasmtime.
 It uses WasmGC arrays of paths and source texts so the adapter can keep its workspace representation private.

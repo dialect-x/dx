@@ -54,7 +54,7 @@ Focused tests can use compile-time expressions, including calls to imported dX f
 The same host runs [unsaved suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-` or `--stdin-file FILE.dx`.
 Use `dx test --workspace . --stdin-file app/value.test.dx` to check a draft that imports sibling libraries.
 Use `--filter`, `--seed` and `--cases` as usual.
-For loose files without an explicit workspace, the [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
+For loose files without an explicit workspace or expanded examples, the [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and up to two filtered selections per entry.
 Library and explicit workspace runs share the [resident cache](#test-sessions) for the same import root, entry and filter.
 A single run can skip compiler startup after verifying the cached module and all source inputs.
 It still runs the selected tests with the requested seed and case count.

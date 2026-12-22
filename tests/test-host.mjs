@@ -1067,19 +1067,33 @@ async function core() {
   compare(0, '--filter', 'value')
   const dir = join(cache, 'dx-test-v1')
   const records = readdirSync(dir).filter(name => name.endsWith('.wasm')).map(name => join(dir, name))
-  assert.equal(records.length, 4)
+  // Each compiler selection retains a full suite and two filtered builds.
+  assert.equal(records.length, 6)
   for (const path of records) utimesSync(path, 1, 1)
+  compare(1, '--filter', 'missing λ')
   compare(0, '--filter', 'value')
+  compare(1, '--cases', '3', '--seed', '2147483647')
   assert.ok(records.every(path => statSync(path).mtimeMs === 1000))
+  // A changed filter hint cannot make a passing selection stand in for a failing one.
+  const hints = readdirSync(dir).filter(name => name.endsWith('.inputs')).map(name => join(dir, name))
+  for (const hint of hints) {
+    const text = readFileSync(hint, 'utf8')
+    if (text.startsWith('value ')) writeFileSync(hint, 'trap ' + text.slice(6))
+  }
+  compare(1, '--filter', 'trap')
   for (const path of records) writeFileSync(path, readFileSync(path).subarray(0, 8))
   compare(0, '--filter', 'value')
   assert.equal(records.filter(path => statSync(path).size > 8).length, 2)
   writeFileSync(dependency, '(fn value [] i32/T 41)')
   utimesSync(dependency, 1, 1)
   compare(1, '--filter', 'value')
+  compare(0, '--filter', 'fresh')
+  compare(1, '--filter', 'value')
+  assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
   writeFileSync(entry, source + '\n(test "broken" absent)')
   utimesSync(entry, 1, 1)
   compare(1, '--filter', 'value')
+  compare(1, '--filter', 'fresh')
   writeFileSync(entry, '')
   compare(1)
   // A cold focused suite can evaluate an import before any discovery or resident session.
@@ -1097,6 +1111,14 @@ async function core() {
   const fallback = spawnSync(launcher, ['test', file], {cwd, env, encoding: 'utf8'})
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
+  compare(0, '--filter', 'pure')
+  // Keep quoted filters on one metadata line and treat shell punctuation as data.
+  writeFileSync(entry, '(test "a [x]*" true) (test "λ value" false)')
+  for (let round = 0; round < 2; round++) {
+    compare(0, '--filter', 'a [x]*')
+    compare(1, '--filter', 'λ value')
+  }
+  assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
   await sessions()
 }
 
