@@ -261,7 +261,7 @@
         (restore-pages page names (+ i 1))))))
 
 ; A saved suite can run without loading the compiler only after every input matches.
-(fn/private verified-source [(entry text/T) (library bool/T) (rows (array/T json/T))] (option/T text/T)
+(fn/private verified-source [(entry text/T) (library bool/T) (rows (array/T json/T)) (examples bool/T :default true)] (option/T text/T)
   (let/* [
     (local (root "." 3))
     (standard (root "std" 4))
@@ -285,7 +285,7 @@
     (_ (if (and verified layout) () (return (variant _ None))))
     (expected (try/option (map/get seen entry)))
     (physical (try/option (option/of-result (cli/read-file-text-at 3 entry :follow false))))
-    (source (if (text/contains physical "@example")
+    (source (if (and examples (text/contains physical "@example"))
       (option/value-or (comment/maybe-example-source physical) physical) physical))]
     (match expected
       ((String digest) :when (text/= (hash source) digest) (variant _ Some source))
@@ -293,6 +293,22 @@
 
 (fn/private read-rows [(data text/T)] (option/T (array/T json/T))
   (match (json/read data) ((Ok (Array rows)) (variant _ Some rows)) (_ (variant _ None))))
+
+; Binds a successful library check to the same compiler, entry and directory grants.
+(fn check-proof [(entry text/T) (dir text/T) (standard text/T) (compiler text/T) (report text/T)] text/T
+  (hash (text/format entry (nul) dir (nul) standard (nul) compiler (nul) report)))
+
+(fn/private checked [(entry text/T) (dir text/T) (standard text/T) (compiler text/T)] (option/T text/T)
+  (let/* [
+    (lines (cli/stdin-lines))
+    (proof (try/option (option/of-result (try/option (iter/next lines)))))
+    (report (try/option (option/of-result (try/option (iter/next lines)))))
+    (_ (if (and (option/is-none (iter/next lines)) (text/= proof (check-proof entry dir standard compiler report)))
+      () (return (variant _ None))))
+    (value (try/option (option/of-result (json/read report))))]
+    (match (json/field value "inputs")
+      ((Some (Array rows)) (verified-source entry true rows :examples false))
+      (_ (variant _ None)))))
 
 ; Binds the exact selection and compiler to a discovered library module.
 (fn library-proof [(entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
@@ -338,6 +354,8 @@
     ((:array "--load-library" entry standard compiler filter)
       (match (library-module entry standard compiler filter)
         ((Some _) ()) (_ (cli/exit 2))))
+    ((:array "--check-library" entry dir standard compiler)
+      (match (checked entry dir standard compiler) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--run" entry mode file seed cases)
       (match (run-saved entry (text/= mode "library") file seed cases) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--pages" dir std compiler filter :rest names)

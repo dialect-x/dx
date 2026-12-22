@@ -670,17 +670,22 @@ function checkExplicit() {
       }
     }
     // The default cache moves with this temporary installation.
-    function verifyMovedInstallation() {
+    function verifyMovedInstallation(library = false) {
       const moved = join(work, 'moved')
       const previous = readFileSync(log, 'utf8')
       renameSync(root, moved)
       try {
         execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
         const after = readFileSync(log, 'utf8')
-        assert.match(after.slice(previous.length), fresh)
+        // This minimal installation has no record verifier, so direct library checks must run again.
+        const direct = library && !fallback && process.platform === 'linux' && process.arch === 'x64'
+        const query = direct ? / --library check -- --locations [^\n]+\/moved\n$/ : fresh
+        assert.match(after.slice(previous.length), query)
         if (!fallback) {
           execFileSync(join(moved, 'dx'), ['check', 'checked/main.dx'], {cwd: app, env: {...env, ...options}})
-          assert.equal(readFileSync(log, 'utf8'), after)
+          const repeated = readFileSync(log, 'utf8').slice(after.length)
+          if (direct) assert.match(repeated, query)
+          else assert.equal(repeated, '')
         }
       } finally {
         renameSync(moved, root)
@@ -701,7 +706,7 @@ function checkExplicit() {
     writeFileSync(file, valid, {flag: 'wx'})
     writeFileSync(join(dir, 'dx.lib'), '(library "sample")', {flag: 'wx'})
     verify()
-    verifyMovedInstallation()
+    verifyMovedInstallation(true)
     verify()
     verifyMissingStandard()
     writeFileSync(join(dir, 'dx.lock'), '(broken)', {flag: 'wx'})

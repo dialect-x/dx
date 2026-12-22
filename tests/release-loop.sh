@@ -338,6 +338,9 @@ MD
     expect 1 wasmtime --invoke f loose.wasm 2>/dev/null
     printf '%s\n' 'check-source "(import provider/api)"' | dx check --workspace . --stdio loose/main.dx |
       grep -q '"ok":false'
+    expect '' dx check main.dx
+    expect '' dx check --workspace . consumer/use.dx
+    expect '' dx check --workspace . consumer/use.dx
     expect '' dx check --target app
     expect 42 dx run --target app
     dx build --target app -o target.wasm

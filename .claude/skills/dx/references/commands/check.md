@@ -41,6 +41,8 @@ Both modes return status 1 with a path, one-based line and Unicode scalar column
 Use `dx check` for full syntax and type checking.
 
 Use `./dx check FILE` to validate a library or script and its imports.
+Use `./dx check --workspace . app/main.dx` to allow imports from sibling libraries inside the workspace.
+On Linux amd64, both forms can check libraries without Node and reuse a successful check after verifying its inputs.
 It is silent on success and reports file compilation errors on stderr.
 The compiler checks every function body in the entry and reachable project modules without rendering WAT.
 [Standard imports](../../../../../docs/spec/lowering.md) supply declarations and signatures, so check a standard module directly to validate its bodies.

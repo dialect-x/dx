@@ -2,6 +2,13 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Single library checks
+
+The Linux amd64 launcher requests `check-inputs -- --library-proof ROOT REPO COMPILER_DIGEST` for a cacheable library check.
+The first line binds the second line's input report to the entry, grants and compiler.
+[The record verifier](../../../../../compiler/test-record.dx) reads both lines with `--check-library` and compares the original entry text without expanding example fences.
+Without a writable cache or verifier the launcher uses `check -- --locations ROOT REPO` for the same diagnostic paths.
+
 ## Builds from standard input
 
 With the native build host installed, the launcher passes `build -- --stream ROOT REPO` or `module -- --stream ROOT REPO` with `DX_SCALAR_HOST=binary`.

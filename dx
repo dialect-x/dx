@@ -2294,6 +2294,47 @@ reuse_file() {
   fi
   return 1
 }
+# Verify library inputs under the same separate directory grants used for compilation.
+check_library() (
+  local label=$entry compiler=$standalone session_image=$standalone dir heap work= digest key record=
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
+  local -a source=() query
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $entry != */-* && ! -L $repo/std &&
+     ( $standalone == /* || -n $local_seed ) ]] &&
+    stream_arguments "$entry" "$repo" "$workspace" "$standalone" &&
+    inspection_file "$workspace" --skip-size && (( ${#source[@]} == 3 )) || exit 2
+  if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
+  if [[ $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
+      digest=$(sha256sum <"$session_image") && key=$(printf '%s\0%s' "$dir" "$entry" | sha256sum); then
+    digest=${digest%% *}
+    record=$cache/${key%% *}
+    if [[ -f $record && ! -L $record ]] &&
+        "${wasm_runner[@]}" --dir "$dir::." --dir "$repo/std::std" "$reader" \
+          --check-library "${source[1]}" "$dir" "$repo" "$digest" 2>/dev/null <"$record" >/dev/null; then exit 0
+    fi
+    if ! mkdir -p -- "$cache" 2>/dev/null || ! stream_work "$cache/.check-XXXXXXXX"; then record=; fi
+  fi
+  if [[ -n $record ]]; then
+    # Keep the compiler digest paired with the exact bytes used to produce the proof.
+    if [[ -z $local_seed ]]; then
+      cp -- "$session_image" "$work/compiler.wasm" || exit 2
+      session_image=$work/compiler.wasm
+      local copy
+      copy=$(sha256sum <"$session_image") && [[ ${copy%% *} == "$digest" ]] || exit 2
+    fi
+    query=(check-inputs -- --library-proof "$dir" "$repo" "$digest")
+  else
+    stream_work || exit 2
+    query=(check -- --locations "$dir" "$repo")
+  fi
+  if "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen \
+      "${source[@]}" "${query[@]}" </dev/null >"$work/result" 2>"$work/error"; then
+    if [[ -n $record ]]; then mv -fT -- "$work/result" "$record" 2>/dev/null || :; fi
+    exit 0
+  elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
+  fi
+  exit 2
+)
 # Select a compiler and both import roots before consuming a source stream.
 prepare_stdin() {
   local snapshot
@@ -2367,7 +2408,12 @@ if [[ $mode == check ]]; then
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
   runner+=("" "$workspace" "$entry" "" "$format")
-  if [[ $format == check ]] && reuse_file; then exit 0; fi
+  if [[ $entry != - && -f ${entry%/*}/dx.lib ]]; then
+    if check_library; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
+    fi
+  elif [[ $format == check ]] && reuse_file; then exit 0
+  fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi
   exec node "${runner[@]}"
 fi

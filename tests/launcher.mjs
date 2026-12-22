@@ -1384,7 +1384,11 @@ function checkWarmInputs(mode) {
         writeFileSync(script, source)
         utimesSync(script, 1, 1)
         writeFileSync(join(folder, 'dx.lib'), '(library "app")', {flag: 'wx'})
-        assert.equal(verify(91), 'node fallback\n')
+        if (process.arch === 'x64') {
+          assert.equal(verify(), '')
+          writeFileSync(join(folder, 'dx.lib'), '(library')
+          assert.match(verify(1), /dx\.lib/)
+        } else assert.equal(verify(91), 'node fallback\n')
         const name = join(cache, 'nul.dx')
         writeFileSync(name, '(fn bad [] i32/T missing\0name)', {flag: 'wx'})
         assert.equal(invoke(['check', name], {selected: '', cold: true, status: 1}),
@@ -1451,7 +1455,11 @@ function checkWarmInputs(mode) {
     }
     const manifest = join(app, 'dx.lib')
     writeFileSync(manifest, '(library "sample")', {flag: 'wx'})
-    fallback()
+    if (mode === 'check' && process.arch === 'x64') {
+      assert.equal(invoke(args), '')
+      writeFileSync(manifest, '(library')
+      assert.match(invoke(args, {status: 1}), /dx\.lib/)
+    } else fallback()
     rmSync(manifest)
     const dep = join(app, 'answer.dx')
     const outside = join(cache, 'same bytes.dx')

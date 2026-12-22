@@ -32,15 +32,16 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support single-invocation `dx check FILE.dx` for local and workspace libraries without Node on Linux amd64.
-Compare successful checks and diagnostics with the general runner after source, manifest and lockfile edits.
-Preserve import boundaries and measure first and repeated checks on an external project.
+Support single-invocation Wasm command and module builds for local and workspace libraries without Node on Linux amd64.
+Compare bytes and diagnostics with the general runner, including compile-time expressions.
+Preserve previous outputs on failure, reject output aliases of inputs and measure first and repeated builds on an external project.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks, builds and inspections also accept stdin.
+Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.

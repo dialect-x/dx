@@ -598,7 +598,7 @@ function change(path, text) {
 }
 
 // Block the compiler once a complete native record has been published.
-function cachedSuite(expected, ...args) {
+function cachedCommand(expected, mode, ...args) {
   const path = mkdtempSync(join(cwd, 'verify suite '))
   const trace = join(path, 'compiler')
   writeFileSync(join(path, 'wasmtime'), `#!/bin/sh
@@ -608,11 +608,79 @@ esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
 `, {flag: 'wx', mode: 0o755})
   const env = {...blocked, PATH: path + ':' + blocked.PATH, TRACE: trace, ENGINE_PATH: process.env.PATH}
-  const got = spawnSync(launcher, ['test', '--compiler', compiler, ...args], {cwd, env, encoding: 'utf8'})
+  const got = spawnSync(launcher, [mode, '--compiler', compiler, ...args], {cwd, env, encoding: 'utf8'})
   assert.equal(existsSync(trace), false, existsSync(trace) ? readFileSync(trace, 'utf8') : '')
   assert.equal(got.status, expected.status, got.stdout + got.stderr)
   assert.equal(got.stdout, expected.stdout)
   assert.equal(got.stderr, expected.stderr)
+}
+
+function cachedSuite(expected, ...args) {
+  cachedCommand(expected, 'test', ...args)
+}
+
+function checkLibraries() {
+  const project = mkdtempSync(join(cwd, 'check project '))
+  const consumer = join(project, 'consumer')
+  const provider = join(project, 'provider')
+  mkdirSync(consumer)
+  mkdirSync(provider)
+  const entry = join(consumer, 'main.dx')
+  const manifest = join(consumer, 'dx.lib')
+  const lock = join(consumer, 'dx.lock')
+  const leaf = join(provider, 'api.dx')
+  const library = '(library "app" (depend dep (path "../provider")))'
+  const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
+  const value = '(fn value [] i32/T 42)'
+  writeFileSync(entry, code, {flag: 'wx'})
+  writeFileSync(manifest, library, {flag: 'wx'})
+  writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
+  writeFileSync(leaf, value, {flag: 'wx'})
+  function check(status, file = entry, workspace = project) {
+    const flags = workspace ? ['--workspace', workspace, file] : [file]
+    const expected = spawnSync(process.execPath,
+      [join(root, 'tools/standalone.mjs'), compiler, '', workspace, file, '', 'wasm'],
+      {cwd, env, encoding: 'utf8'})
+    assert.equal(expected.status, status, expected.stderr)
+    const actual = spawnSync(launcher, ['check', '--compiler', compiler, ...flags],
+      {cwd, env: blocked, encoding: 'utf8'})
+    assert.deepEqual([actual.status, actual.stdout, actual.stderr], [status, expected.stdout, expected.stderr])
+    if (!status) cachedCommand(expected, 'check', ...flags)
+  }
+  const directory = join(cache, 'dx-library-check-v1')
+  mkdirSync(directory, {recursive: true})
+  const prior = new Set(readdirSync(directory))
+  check(0)
+  const records = readdirSync(directory).filter(name => !prior.has(name))
+  assert.equal(records.length, 1)
+  change(join(directory, records[0]), 'damaged')
+  check(0)
+  check(1, entry, consumer)
+  change(entry, code.replace('api/value', 'api/missing'))
+  check(1)
+  change(entry, code)
+  change(leaf, value.replace('42', 'false'))
+  check(1)
+  change(leaf, value)
+  change(manifest, '(library')
+  check(1)
+  change(manifest, library)
+  writeFileSync(lock, 'broken', {flag: 'wx'})
+  check(1)
+  rmSync(lock)
+  check(0)
+  change(leaf, '; @example\n; ```dx\n; (test "bad" missing)\n; ```\n' + value)
+  check(0, leaf, '')
+  // An unusable cache still permits direct checks and source diagnostics.
+  for (const status of [0, 1]) {
+    if (status) change(leaf, value.replace('42', 'false'))
+    const options = {cwd, env: {...blocked, DX_CACHE_DIR: entry}, encoding: 'utf8'}
+    const got = spawnSync(launcher, ['check', '--compiler', compiler, leaf], options)
+    assert.equal(got.status, status, got.stderr)
+    assert.equal(got.stdout, '')
+    if (status) assert.ok(got.stderr.includes(leaf), got.stderr)
+    else assert.equal(got.stderr, '')
+  }
 }
 
 function libraryDiscovery() {
@@ -1016,7 +1084,7 @@ async function core() {
 // Pair shorter checks with longer ones to share the cost of building each private host.
 // The page checks invalidate the helper stamps and must run last in their checkout.
 const batches = [
-  {core, unsaved},
+  {core, unsaved, checks: checkLibraries},
   {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
   {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions},
   {discovery, modules: libraryDiscovery, pages: checkoutPages}
