@@ -91,7 +91,8 @@ Keep the manifest path beside the entry even when the grant covers sibling libra
 Keep `dx.lib` and `dx.lock` diagnostics relative to the resolver while expanding source positions against the active grants.
 A `DXFALLBACK` reply, a switch between library and loose entry or a replaced grant redirects the pending request and later lines to the general runner.
 Use `tests/commands.sh --native build-session` to compare saved and unsaved library edits with fresh checker replies and command and module builds with fresh Wasm bytes.
-Include a missing lockfile when checking output aliases because creating it changes the next library resolution.
+Check the missing lockfile beside the entry manifest through a directory alias because creating it changes the next library resolution.
+For nested libraries, distinguish that directory from the workspace root when checking output paths.
 The host retains the selected compiler across that switch and forwards each completed reply once.
 Preserve spaces in selector text and quoted overlays when normalizing argument separators.
 The launcher supplies the same display roots as one-shot queries.

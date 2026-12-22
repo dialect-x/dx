@@ -7,11 +7,16 @@ static bool distinct(const struct stat *previous, const char *name) {
   return !stat(name, &info) && !same(previous, &info);
 }
 
+static char *parent_path(const char *path) {
+  const char *slash = strrchr(path, '/');
+  return slash ? strndup(path, slash + 1 - path) : strdup(".");
+}
+
 // The output directory is pinned across staging, alias checks and rename.
 static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
-                    const char *names, size_t length, const void *bytes, size_t size, const struct stat *library) {
+                    const char *names, size_t length, const void *bytes, size_t size, bool library) {
   const char *leaf = strrchr(path, '/');
-  char *dir = leaf ? strndup(path, leaf + 1 - path) : strdup(".");
+  char *dir = parent_path(path);
   if (!dir) return false;
   leaf = leaf ? leaf + 1 : path;
   int parent = open(dir, O_PATH | O_DIRECTORY | O_CLOEXEC);
@@ -22,8 +27,13 @@ static bool publish(const char *path, const char *compiler, const char *seed, co
   bool ok = false;
   // An absent lockfile is still an input to library resolution.
   if (library && !strcmp(leaf, "dx.lock")) {
+    // The entry directory can be below the workspace grant.
     struct stat directory;
-    if (fstat(parent, &directory) || same(library, &directory)) goto done;
+    char *input = parent_path(entry);
+    if (!input) goto done;
+    bool allowed = !fstat(parent, &directory) && distinct(&directory, input);
+    free(input);
+    if (!allowed) goto done;
   }
   if (!mkdtemp(stage)) goto done;
   int work = open(stage, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -152,7 +162,7 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     result = REDIRECT;
     goto done;
   } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size,
-                     grants->library ? &grants->root : NULL))
+                     grants->library))
     puts("{\"ok\":true}");
   else invalid_output(args[OUTPUT]);
   result = DONE;

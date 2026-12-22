@@ -1716,7 +1716,7 @@ native_session() {
   host=$repo/lib/build-host
   session_image=
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
-        -x $host && -f $host && ! -L $host && ( -z $workspace || $mode == check ) &&
+        -x $host && -f $host && ! -L $host &&
         $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
       stream_arguments "$entry" "$repo" "${output-}" "$standalone" "$workspace" &&
@@ -2391,10 +2391,10 @@ if (( stdio )); then
   session=("$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}")
   if [[ -n $session_image ]]; then
     # Pass the selected compiler and its seed to both publishers when directory grants change.
-    exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" "$repo/tools" \
+    exec "$host" "${session[@]}" "$session_root" "$repo/std" "${entry%/*}/dx.lib" "$repo/tools" \
       ${local_seed:+"$session_image"} \
-      "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --dir "${entry%/*}::." --dir "$repo/std::std" \
-      "$session_image" --std-preopen "${session_source[@]}" session publish "${entry%/*}" "$repo"
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --dir "$session_root::." --dir "$repo/std::std" \
+      "$session_image" --std-preopen "${session_source[@]}" session publish "$session_root" "$repo"
   fi
   exec node "${session[@]}"
 fi

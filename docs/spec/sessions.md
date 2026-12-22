@@ -44,8 +44,10 @@ The session stores the complete encoded replies for command builds and module bu
 The launcher [validates the Wasm and checks the output path](../../tests/build-session.mjs) on every publication, including a repeated build after an independent change to the output.
 Successful builds report distinct input paths before namespace expansion, including manifests and present lockfiles.
 On Linux amd64 the native publisher accepts local library command and module builds under the same grants as the native checker.
-It verifies the directory identities and library layout before requesting a build and again before publishing the result.
-An output cannot alias a loaded input or occupy the library's reserved `dx.lock` path.
+With `--workspace DIR`, libraries can resolve sibling dependencies under that directory while loose files retain their own import root.
+The publisher verifies the directory identities and library layout before requesting a build and again before publishing the result.
+An output cannot alias a loaded input or occupy the reserved `dx.lock` path beside the entry manifest.
+The publisher compares directory identities so a link to the entry directory preserves that restriction.
 Field, argument and function result mismatches show both types using the caller’s import aliases.
 For a transitive standard type without a direct import, the standalone checker shows the conventional name such as `option/T`.
 It keeps `std/option/T` when another namespace owns `option`.

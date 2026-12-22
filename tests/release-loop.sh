@@ -314,11 +314,15 @@ MD
     printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/dx.lib
     printf '%s\n' check 'check-source "(import dep/api)\n(fn g [] i32/T (api/value))" type 2 5' |
       expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
+    printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --workspace . --module --stdio consumer/use.dx -o sibling.wasm
+    expect 42 wasmtime --invoke f sibling.wasm 2>/dev/null
     mkdir loose
     printf '%s\n' '(fn value [] bool/T true)' > loose/helper.dx
     printf '%s\n' '(fn value [] i32/T 42)' > helper.dx
     printf '%s\n' '(import helper)' '(fn f [] bool/T (helper/value))' > loose/main.dx
     printf 'check\n' | expect '{"ok":true}' dx check --workspace . --stdio loose/main.dx
+    printf 'build\n' | expect '{"ok":true}' dx build --workspace . --module --stdio loose/main.dx -o loose.wasm
+    expect 1 wasmtime --invoke f loose.wasm 2>/dev/null
     printf '%s\n' 'check-source "(import provider/api)"' | dx check --workspace . --stdio loose/main.dx |
       grep -q '"ok":false'
     expect '' dx check --target app

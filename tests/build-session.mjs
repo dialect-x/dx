@@ -68,31 +68,29 @@ function edit(file, text) {
 
 const select = name => '(library "app" (depend dep (path "' + name + '")))'
 
-function localLibrary(app, code, left, right) {
-  const project = mkdtempSync(join(app, 'local library '))
+function localLibrary(app, code, left, right, explicit) {
+  const workspace = explicit ? mkdtempSync(join(app, 'workspace ')) : ''
+  const project = mkdtempSync(join(workspace || app, 'local library '))
+  const root = workspace || project
+  const dependency = name => select(explicit ? '../' + name : name)
   const source = join(project, 'main.dx')
   const manifest = join(project, 'dx.lib')
   writeFileSync(source, code, {flag: 'wx'})
-  writeFileSync(manifest, select('left'), {flag: 'wx'})
+  writeFileSync(manifest, dependency('left'), {flag: 'wx'})
   for (const [name, body] of Object.entries({left, right})) {
-    mkdirSync(join(project, name))
-    writeFileSync(join(project, name, 'dx.lib'), '(library "' + name + '" (expose api))', {flag: 'wx'})
-    writeFileSync(join(project, name, 'api.dx'), body, {flag: 'wx'})
+    mkdirSync(join(root, name))
+    writeFileSync(join(root, name, 'dx.lib'), '(library "' + name + '" (expose api))', {flag: 'wx'})
+    writeFileSync(join(root, name, 'api.dx'), body, {flag: 'wx'})
   }
-  return {project, source, manifest, lock: join(project, 'dx.lock')}
+  return {project, root, workspace, dependency, source, manifest, lock: join(project, 'dx.lock')}
 }
 
 // Compare resident library edits with a new general checker on the same physical files.
 async function libraryChecks(launcher, app, blocked, regular, explicit) {
   const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
   const overlay = 'check-source ' + JSON.stringify(code.replace('i32/T', 'bool/T'))
-  const workspace = explicit ? mkdtempSync(join(app, 'workspace ')) : ''
-  const {project, source, manifest, lock} = localLibrary(workspace || app, code, '(fn value [] i32/T 42)', '(fn value [] bool/T true)')
-  const dependency = name => select(explicit ? '../' + name : name)
-  if (explicit) {
-    for (const name of ['left', 'right']) renameSync(join(project, name), join(workspace, name))
-    edit(manifest, dependency('left'))
-  }
+  const {project, root, workspace, dependency, source, manifest, lock} =
+    localLibrary(app, code, '(fn value [] i32/T 42)', '(fn value [] bool/T true)', explicit)
   const args = ['check', ...(explicit ? ['--workspace', '..'] : []), '--stdio', 'main.dx']
   const proc = spawn(launcher, args, {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
@@ -117,7 +115,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     edit(manifest, dependency('right'))
     await compare(false)
     assert.equal((await compare(true, overlay + ' type 2 5')).type, '(-> bool/T)')
-    const api = join(workspace || project, 'right/api.dx')
+    const api = join(root, 'right/api.dx')
     edit(api, '(fn value [] bool/T 42)')
     assert.ok((await compare(false, overlay)).diagnostic.startsWith(api + ':'))
     edit(api, '(fn value [] i32/T 42)')
@@ -138,7 +136,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(false)
     edit(source, code)
     const outside = explicit ? 'outside-workspace' : 'outside'
-    cpSync(join(workspace || project, 'left'), join(app, outside), {recursive: true, force: false, errorOnExist: true})
+    cpSync(join(root, 'left'), join(app, outside), {recursive: true, force: false, errorOnExist: true})
     edit(manifest, dependency('../' + outside))
     await compare(false)
     edit(manifest, dependency('left'))
@@ -187,13 +185,14 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
 }
 
 // Keep the publisher on its original grants and compare every successful revision with a fresh compiler.
-async function libraryBuilds(launcher, app, blocked, module) {
+async function libraryBuilds(launcher, app, blocked, module, explicit) {
   const value = number => '(fn value [] i32/T ' + number + ')'
   const body = '(import dep/api)\n(fn answer [] i32/T (compile (api/value)))'
   const code = module ? body : '(import std/cli)\n' + body + '\n(fn main [] unit/T (cli/println (answer)))'
-  const {project, source, manifest, lock} = localLibrary(app, code, value(41), value(42))
+  const {project, root, workspace, dependency, source, manifest, lock} =
+    localLibrary(app, code, value(41), value(42), explicit)
   const target = join(project, 'result.wasm')
-  const args = ['build', ...(module ? ['--module'] : []), '--stdio', source, '-o']
+  const args = ['build', ...(explicit ? ['--workspace', '..'] : []), ...(module ? ['--module'] : []), '--stdio', source, '-o']
   const proc = spawn(launcher, [...args, target], {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = protocolLines(proc.stdout)
@@ -210,29 +209,30 @@ async function libraryBuilds(launcher, app, blocked, module) {
       assert.match(result.diagnostic, error)
       assert.deepEqual(bytes, previous)
     } else {
-      assert.deepEqual(bytes, compileStandalone(standalone, source, module ? 'module' : 'build'))
+      assert.deepEqual(bytes, compileStandalone(standalone, source, module ? 'module' : 'build',
+        {layout: sourceLayout(source, workspace)}))
     }
     return bytes
   }
   try {
     const first = await build()
     await build()
-    edit(manifest, select('right'))
+    edit(manifest, dependency('right'))
     const second = await build()
     assert.notDeepEqual(second, first)
-    const api = join(project, 'right/api.dx')
+    const api = join(root, 'right/api.dx')
     edit(api, value('true'))
     await build(/api\.dx/)
     edit(api, value(43))
     assert.notDeepEqual(await build(), second)
     edit(manifest, '(')
     await build(/dx\.lib/)
-    edit(manifest, select('left'))
+    edit(manifest, dependency('left'))
     writeFileSync(lock, 'stale', {flag: 'wx'})
     await build(/dx\.lock/)
     unlinkSync(lock)
     assert.deepEqual(await build(), first)
-    for (const path of [source, manifest, join(project, 'left/dx.lib'), join(project, 'left/api.dx')]) {
+    for (const path of [source, manifest, join(root, 'left/dx.lib'), join(root, 'left/api.dx')]) {
       unlinkSync(target)
       linkSync(path, target)
       await build(/Invalid output path/)
@@ -242,6 +242,13 @@ async function libraryBuilds(launcher, app, blocked, module) {
   } finally {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
+  }
+  if (explicit) {
+    // A parent workspace without its own manifest has no reserved lockfile.
+    const other = join(workspace, 'dx.lock')
+    const reply = execFileSync(launcher, [...args, other], {cwd: project, env: blocked, input: 'build\n'})
+    assert.deepEqual(JSON.parse(reply), {ok: true})
+    assert.deepEqual(readFileSync(other), readFileSync(target))
   }
   const alias = join(project, 'alias')
   symlinkSync('.', alias)
@@ -287,8 +294,10 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
-  for (const explicit of [false, true]) await libraryChecks(launcher, app, blocked, regular, explicit)
-  for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module)
+  for (const explicit of [false, true]) {
+    await libraryChecks(launcher, app, blocked, regular, explicit)
+    for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module, explicit)
+  }
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
   const directory = join(cache, 'dx-compiler-v1')
