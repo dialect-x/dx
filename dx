@@ -236,10 +236,7 @@ focused_test() {
     esac
     shift
   done
-  if [[ -n $unsaved ]]; then
-    (( ! resident )) || return 1
-  elif [[ -n $test_workspace ]] && (( ! resident )); then return 1
-  fi
+  [[ -z $unsaved ]] || (( ! resident )) || return 1
   [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo" "$test_workspace"
 }
 if [[ $mode == test ]] && ! test_listing "$@"; then
@@ -1876,23 +1873,30 @@ run_focused_test() (
   report_tests "$work" "$run_module" "$first_seed" "$cases"
 )
 # Keep the compiler worker on the same verified checkout generation as the fallback.
-resident_test() {
+session_test() {
   local session_image=$test_compiler compiler=$test_compiler heap dir entry
-  local -a source=() fallback
-  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --saved-test || return 1
+  local -a source=() fallback=() host=("$repo/lib/test-host")
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --saved-test || return 2
   if [[ -n $local_seed ]]; then
     session_image=
     session_compiler
   fi
-  fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
-    --seed "$first_seed" --cases "$cases" "$label")
+  if (( resident )); then
+    host+=(--stdio)
+    fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
+      --seed "$first_seed" --cases "$cases" "$label")
+  else
+    host+=(--report "" 2 "$repo/lib/test-output.wasm" --reply --once)
+  fi
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-resident-v1
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
   export DX_TEST_CACHE=$cache
-  exec "$repo/lib/test-host" --stdio "$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/dx.lib" "$test_workspace" "$repo/tools" \
-    "${#fallback[@]}" "${fallback[@]}" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
-    --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}" \
-    session -- tests "$label" "$filter" "$first_seed" "$cases"
+  host+=("$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/dx.lib" "$test_workspace" "$repo/tools"
+    "${#fallback[@]}" ${fallback[@]+"${fallback[@]}"} "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary
+    --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}"
+    session -- tests "$label" "$filter" "$first_seed" "$cases")
+  if (( resident )); then exec "${host[@]}"; fi
+  "${host[@]}" </dev/null
 }
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {
@@ -2216,7 +2220,10 @@ if [[ $mode == test ]]; then
     if run_input_test; then exit 0
     elif [[ $? != 2 ]]; then exit 1
     fi
-  elif (( resident )); then resident_test || :
+  elif (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]; then
+    if session_test; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
   elif run_focused_test; then exit 0
   elif [[ $? != 2 ]]; then exit 1
   fi

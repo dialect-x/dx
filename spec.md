@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support single saved library suites in native `dx test FILE.dx` on Linux amd64, including `--workspace DIR`.
-Check dependency edits, lockfile changes and filtered results against the general runner.
-Keep cached suites separate across workspace selections and verify first and repeated invocations without Node.
+Support compile-time expressions in library suites during native test discovery on Linux amd64.
+Exercise mixed loose and library suites, filtered selections and edits to imported functions without Node.
+Preserve discovery order, error reporting and the guarantee that fallback never repeats an executed test.
 
 ## Bootstrap details
 
@@ -55,7 +55,7 @@ On Linux amd64 the packaged [selector](.claude/skills/dx/references/commands/sel
 A rejected edit leaves stdout empty.
 Piped checks and checked edits resolve imported diagnostics against the workspace grant without Node.
 
-[Focused tests](docs/spec/tests.md#native-focused-tests) can evaluate compile-time expressions in loose files with the Linux amd64 test host.
+[Focused tests](docs/spec/tests.md#native-focused-tests) can evaluate compile-time expressions in loose files and library suites with the Linux amd64 test host.
 The host checks the saved inputs again after evaluation and preserves the diagnostic when a computation traps.
 [Unsaved suites](docs/spec/tests.md#unsaved-native-tests) use a private source snapshot for evaluation and failure excerpts without touching saved test records.
 
@@ -97,7 +97,8 @@ On a new session's first execution the host checks the selected compiler and the
 The compiler keeps the source ranges and requests new test results on every run.
 Large import-free suites can run independent tests in parallel while preserving declaration order and the first failing seed.
 
-The optional [Linux amd64 test host](docs/spec/tests.md#native-focused-tests) runs a single loose file of import-free tests without Node.
+The optional [Linux amd64 test host](docs/spec/tests.md#native-focused-tests) runs a single loose file or library suite of import-free tests without Node.
+Library suites and explicit workspace runs reuse the resident cache for the same import root, entry and filter.
 The compiler checks the entire suite before selecting names, the engine isolates every case and dX reports failures from the matching source snapshot.
 Cache hits verify the filter and input hashes and always rerun the selected tests.
 

@@ -317,6 +317,10 @@ MD
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --workspace . --module --stdio consumer/use.dx -o sibling.wasm
     expect 42 wasmtime --invoke f sibling.wasm 2>/dev/null
     printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
+    local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
+    expect "$passed" dx test --workspace . consumer/value.test.dx
+    expect "$passed" dx test --workspace . consumer/value.test.dx
+    expect "$passed" dx test --workspace . --filter answer consumer/value.test.dx
     printf 'list\ntest\n' | expect "${listing/answer.test.dx:3/consumer\/value.test.dx:2}"$'\n'"${result/answer.test.dx/consumer\/value.test.dx}" \
       dx test --workspace . --stdio consumer/value.test.dx
     mkdir loose

@@ -198,12 +198,22 @@
       (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter)))) ())
     result))
 
+; Relays one compiler session reply after the host has finished executing the suite.
+(fn/private relay [] unit/T
+  (let/* [
+    (reply (require (json/read (require (cli/read-stdin-text)))))
+    (status (require (json/decode-field reply "status" json/decode-i32)))
+    (out (require (json/decode-field reply "stdout" json/decode-text)))
+    (err (require (json/decode-field reply "stderr" json/decode-text)))]
+    (do (cli/print out) (cli/eprint err) (cli/exit status))))
+
 ; Reports one compiled suite, a Markdown page or a discovery plan with a combined summary.
 (fn main [] unit/T
   (let/* [
     (lines (cli/stdin-lines))
     (empty (new Counts 0 0 0))
     (counts (match (cli/args)
+      ((:array "--reply") (do (relay) empty))
       ((:array "--batch" seed cases)
         (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
           (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (new Run (integer seed) (integer cases) lines) empty)))

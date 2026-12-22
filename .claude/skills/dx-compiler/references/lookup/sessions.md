@@ -42,6 +42,9 @@ Use [the external project comparisons](../../../../../tests/test-host.mjs) to ch
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
+For a single library or workspace suite, `test-host --report` uses `--once` with no fallback command and sends the completed reply to `test-output.wasm --reply`.
+Reserve host status 2 for a redirect before execution.
+Compare both launcher paths with `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs library workspace`.
 For a library, the launcher passes `--library` after the entry relative to the workspace or the entry directory.
 The native hosts share [directory identity checks](../../../../../tools/compiler-worker.h) for the import root, standard library and explicit workspace.
 Pass the manifest path beside the physical entry and preserve the original workspace spelling in the fallback command.

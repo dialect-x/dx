@@ -57,7 +57,12 @@ The launcher never reads or updates saved test records for these requests.
 
 ## Native focused tests
 
-With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the launcher compiles a loose file with `tests -- --table --proof ROOT REPO COMPILER LABEL FILTER`.
+On Linux amd64, `dx test FILE.dx` uses the [resident test protocol](#resident-test-execution) for a library or an explicit workspace.
+The launcher sends one test request and the [dX reporter](../../compiler/test-output.dx) relays its stdout, stderr and status without directory access.
+The import root and relative entry participate in cache selection so a narrower workspace cannot reuse a wider grant.
+Only a redirect before execution permits replay through the general runner.
+
+With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the launcher compiles a loose file outside an explicit workspace with `tests -- --table --proof ROOT REPO COMPILER LABEL FILTER`.
 The compiler checks the whole file before selecting tests and emitting their table and source ranges.
 The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
 The launcher checks a private copy before reusing a cached suite.

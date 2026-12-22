@@ -48,17 +48,19 @@ The test runner reports the operands of failed primitive numeric and text equali
 
 On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
 Rebuild the host after updating the compiler tools.
-It runs a single loose dX file without Node when the selected tests have no host imports.
+It runs a single loose file or library suite without Node when the selected tests have no host imports.
+Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
 Focused tests can use compile-time expressions, including calls to imported dX functions.
 The same host runs [unsaved loose suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-` or `--stdin-file FILE.dx`.
 Use `--filter`, `--seed` and `--cases` as usual.
-The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
+For loose files without an explicit workspace, the [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
+Library and explicit workspace runs share the [resident cache](#test-sessions) for the same import root, entry and filter.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.
 Repeated listings check the selected compiler and all source inputs before reusing names, even when an edit preserves file timestamps.
 Run `./dx test` with optional directories and filters to execute import-free suites without Node.
 Discovered loose suites support compile-time evaluation through the native host.
 Discovery still reports errors in files with no matching tests.
-Host imports and library suites with compile-time evaluation still use the general runner.
+During discovery, host imports and library suites with compile-time evaluation still use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.

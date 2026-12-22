@@ -414,7 +414,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
 
 enum reply { DONE, REDIRECT, FAILED };
 
-static enum reply test(struct session *s, struct worker w, const char *request) {
+static enum reply test(struct session *s, struct worker w, const char *request, FILE *out) {
   if (!current(s)) return REDIRECT;
   bool first = !s->attempted && s->compiler && s->path && *s->path && !strcmp(request, "test");
   if (first) s->attempted = true;
@@ -447,8 +447,7 @@ static enum reply test(struct session *s, struct worker w, const char *request) 
   }
   // DXFALLBACK and responses from older compilers go to the general runner.
   if (n > 0 && !strncmp(line, "{\"status\":", 10)) {
-    fputs(line, stdout);
-    result = DONE;
+    result = fputs(line, out) == EOF ? FAILED : DONE;
   }
 done:
   free(metadata);
@@ -457,12 +456,12 @@ done:
 }
 
 // The launcher passes a counted fallback command followed by the complete compiler invocation.
-static int serve(struct session *s, int argc, char **argv) {
+static int serve(struct session *s, int argc, char **argv, FILE *out, bool once) {
   enum { ROOT = 4, STANDARD, MANIFEST, WORKSPACE, TOOLS, COUNT, FALLBACK };
   if (argc <= FALLBACK) return 2;
   char *end;
   long count = strtol(argv[COUNT], &end, 10);
-  if (*end || count <= 0 || count >= argc - FALLBACK) return 2;
+  if (*end || (once ? count != 0 : count <= 0) || count >= argc - FALLBACK) return 2;
   char **runner = argv + FALLBACK + count;
   char **fallback = argv + COUNT;
   memmove(fallback, argv + FALLBACK, count * sizeof *fallback);
@@ -474,9 +473,17 @@ static int serve(struct session *s, int argc, char **argv) {
   s->compiler = input.compiler;
   bool redirected = !capture(&s->grants, s->dirs, input, argv[WORKSPACE]) ||
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
+  if (once && redirected) return 2;
   struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
   if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
+  if (once) {
+    enum reply result = test(s, w, "test", out);
+    stop(w);
+    free(s->path);
+    // Only a redirect before execution permits another runner to try this suite.
+    return result == DONE ? 0 : result == REDIRECT ? 2 : 1;
+  }
   char line[5];
   int used;
   bool cr = false;
@@ -485,7 +492,7 @@ static int serve(struct session *s, int argc, char **argv) {
                           !memcmp(line, "list", 4) ? "list" : NULL;
     if (!request) puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test or list\\n\"}");
     else {
-      enum reply result = redirected ? REDIRECT : test(s, w, request);
+      enum reply result = redirected ? REDIRECT : test(s, w, request, out);
       if (result != DONE && !redirected) {
         stop(w);
         clear(s);
@@ -569,7 +576,7 @@ static void output(wasm_engine_t *engine, const char *stage, int argc, char **ar
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   wasi_config_t *wasi = wasi_config_new();
   require(wasi_config_set_argv(wasi, argc, (const char **)argv));
-  require(wasi_config_preopen_dir(wasi, stage, ".", false));
+  if (*stage) require(wasi_config_preopen_dir(wasi, stage, ".", false));
   wasm_byte_vec_t input;
   wasm_byte_vec_new(&input, size, (const wasm_byte_t *)data);
   free(data);
@@ -619,7 +626,8 @@ int main(int argc, char **argv) {
   s.engine = wasm_engine_new_with_config(config);
   if (!s.engine) return 1;
   int status = 2;
-  if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
+  if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv, out, false);
+  else if (reporter && !strcmp(argv[1], "--once")) status = serve(&s, argc, argv, out, true);
   else if (argc >= 5 && (!strcmp(argv[1], "--batch") || !strcmp(argv[1], "--page")))
     status = run_batch(out, &s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"));
   else if (argc == 4) {
