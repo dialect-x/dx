@@ -309,7 +309,7 @@ check_process_script() (
 
   # Reject incomplete or malformed lists before executing even a valid first grant.
   local encoded status
-  for encoded in '' '/usr/bin/printf' '/usr/bin/printf\0' '/usr/bin/printf\0relative\0\0' '/usr/bin/printf\0\0extra\0'; do
+  for encoded in '' '/usr/bin/printf' '/usr/bin/printf\0' '/usr/bin/printf\0relative\0\0' '/usr/bin/printf\0\0extra\0' '/usr/bin/printf\0\0BAD=NAME\0\0' '/usr/bin/printf\0\x001BAD\0\0'; do
     printf '%b' "$encoded" >| paths
     status=0
     "$1" /usr/bin/printf unexpected 3< original.wasm 4>/dev/null 5< paths >| out 2>| err || status=$?
@@ -461,6 +461,52 @@ check_library_process() (
   grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' measured
 )
 
+# Check both sides of the child call with a different environment on every cache hit.
+check_process_environment() (
+  mkdir "$work/process environment"
+  cd "$work/process environment"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  export DX_VISIBLE='first λ' DX_HIDDEN=private DX_EMPTY=
+  unset DX_ABSENT
+  cat > show.dx <<'DX'
+(import std/cli)
+(import std/clock)
+(import std/process)
+
+(fn/private show [(name text/T)] unit/T
+  (cli/println (match (cli/env name) ((Some value) value) (_ "missing"))))
+
+; Prints the guest values and the entire child environment.
+(fn main [] unit/T
+  (do
+    (show "DX_VISIBLE")
+    (show "DX_HIDDEN")
+    (show "DX_EMPTY")
+    (show "DX_ABSENT")
+    (match (process/run "/usr/bin/env" (array/literal text/T))
+      ((Ok (Exited 0)) ())
+      ((Err (Denied)) (cli/println "denied"))
+      (_ (cli/exit 2)))))
+DX
+  sed '/(show "DX_VISIBLE")/i\    (clock/now)' show.dx > timed.dx
+  local -a flags=(--allow-run /usr/bin/env)
+  local -a names=(--env DX_VISIBLE --env DX_ABSENT --env DX_EMPTY --env DX_VISIBLE)
+  expect $'first λ\nmissing\n\nmissing\nDX_VISIBLE=first λ\nDX_EMPTY=' dx run "${flags[@]}" "${names[@]}" show.dx
+  local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  export DX_VISIBLE=$'new=2\nline' DX_ABSENT=present
+  expect $'new=2\nline\nmissing\n\npresent\nDX_VISIBLE=new=2\nline\nDX_ABSENT=present\nDX_EMPTY=' dx run "${flags[@]}" "${names[@]}" show.dx
+  expect $'missing\nprivate\nmissing\nmissing\nDX_HIDDEN=private' dx run "${flags[@]}" --env DX_HIDDEN show.dx
+  expect $'missing\nmissing\nmissing\nmissing' dx run "${flags[@]}" show.dx
+  expect $'missing\nprivate\nmissing\nmissing\ndenied' dx run --env DX_HIDDEN show.dx
+  [[ original.wasm -ef ${records[0]} ]]
+  expect $'missing\nprivate\nmissing\nmissing\nDX_HIDDEN=private' dx run "${flags[@]}" --allow-clock --env DX_HIDDEN timed.dx
+  unset DX_HIDDEN
+  expect $'missing\nmissing\nmissing\nmissing' dx run "${flags[@]}" --allow-clock --env DX_HIDDEN timed.dx
+  expect $'missing\nmissing\n\nmissing\nDX_EMPTY=' dx run --source-map "${flags[@]}" --allow-clock --env DX_EMPTY timed.dx
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
@@ -469,6 +515,7 @@ check_release_loop() {
   check_timed_script
   check_mapped_process
   check_library_process
+  check_process_environment
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

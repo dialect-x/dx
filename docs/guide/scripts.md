@@ -114,6 +114,8 @@ The command forwards arguments, standard streams and the guest exit status.
 
 Scripts start with an empty guest environment.
 Use `./dx run --env LANG script.dx` to make `(cli/env "LANG")` available.
+The installed Linux process runners give each child the same granted variables as the script.
+Repeat `--env` for additional names.
 When packaging, `./dx build --env LANG script.dx --format native` records the name and reads its value at launch.
 
 ## Native build tools

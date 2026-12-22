@@ -22,7 +22,7 @@ const options = {cwd, encoding: 'utf8', env: {...process.env, DX_COMPILER: stand
 const run = (cmd, ...args) => execFileSync(cmd, args, options)
 // Both launchers read the same entry but their cached proofs name different standard library roots.
 function launcher(path, cache) {
-  const env = {...options.env, DX_CACHE_DIR: join(work, cache)}
+  const env = {...options.env, DX_BENCH_VALUE: 'hello', DX_CACHE_DIR: join(work, cache)}
   return (args, input) => execFileSync(path, args, {...options, env, input})
 }
 const current = launcher('./dx', 'current')
@@ -94,6 +94,8 @@ try {
     for (const [name, args] of [
       ['directory', ['--read-dir', dir, 'app/list-directory.dx']],
       ['process', ['--allow-run', '/bin/echo', 'app/capture.dx', '/bin/echo', 'hello']],
+      ['process environment', ['--env', 'DX_BENCH_VALUE', '--allow-run', '/usr/bin/printenv',
+        'app/capture.dx', '/usr/bin/printenv', 'DX_BENCH_VALUE']],
     ]) {
       tasks.push([name + ' full', () => current(['run', ...args]), 'hello\n'])
       if (baseline) tasks.push([name + ' baseline', () => baseline(['run', ...args]), 'hello\n'])

@@ -235,8 +235,11 @@ Both `process-host` and `clock-process-host` link `dx_process_v1.run`.
 The latter also links the monotonic clock after the launcher checks `--allow-clock`.
 On each invocation the process runners read exact absolute paths from descriptor 5 and close the descriptor before starting the guest.
 Both installed and native runners use NUL-terminated paths followed by an empty terminator.
-An empty list denies every request.
-The installed script runners expose no host environment or network grants.
+An empty executable list denies every request.
+An optional second list on descriptor 5 contains only the names requested with `--env`.
+The host reads the current values once and supplies the same environment to the guest and every child.
+It skips absent names and preserves empty values.
+The installed script runners expose no network grants.
 For mapped runs the installed runner sends trap offsets over descriptor 4 and keeps the guest’s stderr separate.
 Additional grants or a missing script host select the temporary runner.
 Other custom imports still use the general runner.

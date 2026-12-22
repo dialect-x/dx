@@ -75,6 +75,7 @@ All accept `--source-map` for annotated traps.
 For scripts that only need child processes, use `dx run --allow-run /absolute/program script.dx` without Node or the SDK.
 The same grants work with local and workspace library commands.
 Repeat `--allow-run` before the script name for each additional executable.
+Use `--env NAME` to share a variable with the script and its children.
 Add `--allow-clock` to time child processes as in [the timing example](../../app/time.dx).
 Use `--source-map` with either form to show dX locations when the script traps.
 Keep the SDK and C compiler for additional grants and native builds.

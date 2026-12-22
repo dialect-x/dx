@@ -453,7 +453,14 @@ invalid:
 }
 
 // Runs a script with the grants selected by its installed entry point.
-int installed_script(const char *directory, bool writable, char *paths, bool clock_enabled);
+int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
+                     const char *allowed);
+
+// Accept only the environment name grammar understood by the launcher.
+static bool environment_name(const char *name) {
+  return *name && (*name < '0' || *name > '9') &&
+    !name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")];
+}
 
 // Read the private grant list once and close the descriptor before starting the guest.
 static int process_script(bool clock_enabled) {
@@ -465,11 +472,18 @@ static int process_script(bool clock_enabled) {
   bool valid = read_source(5, paths, size) && paths[size - 1] == 0;
   close(5);
   size_t at = 0;
-  while (valid && at < size - 1) {
+  while (valid && at < size && paths[at]) {
     valid = paths[at] == '/';
     at += strlen(paths + at) + 1;
   }
-  int status = valid && at == size - 1 ? installed_script(NULL, false, paths, clock_enabled) : 2;
+  // The empty path ends the executable list and an optional second list contains names.
+  int status = 2;
+  if (valid && at < size) {
+    if (at < size - 1) at++;
+    const char *names = paths + at;
+    while (at < size && environment_name(paths + at)) at += strlen(paths + at) + 1;
+    if (at == size - 1) status = installed_script(NULL, false, paths, clock_enabled, names);
+  }
   free(paths);
   return status;
 }
@@ -477,14 +491,14 @@ static int process_script(bool clock_enabled) {
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
   const char *name = argc ? basename(argv[0]) : "";
-  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL, true);
+  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL, true, "");
   if (!strcmp(name, "process-host")) return process_script(false);
   if (!strcmp(name, "clock-process-host")) return process_script(true);
   const bool writable = !strcmp(name, "write-host");
   if (writable || !strcmp(name, "read-host")) {
     const char *directory = getenv("DX_SCRIPT_DIRECTORY");
     if (!directory || !*directory) return 2;
-    return installed_script(directory, writable, NULL, false);
+    return installed_script(directory, writable, NULL, false, "");
   }
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)

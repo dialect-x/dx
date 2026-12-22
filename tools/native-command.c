@@ -44,18 +44,21 @@ static bool use_cache(void) {
 #endif
 }
 
-#ifndef DX_INSTALLED_HOST
-static void grant_environment(wasi_config_t *wasi) {
-  static const char *const allowed[] = {
-#include "env-names.h"
-  };
-  const char *names[sizeof allowed / sizeof *allowed];
-  const char *values[sizeof allowed / sizeof *allowed];
+// Snapshot the current grants once for WASI and every child of this invocation.
+static char **grant_environment(wasi_config_t *wasi, const char *allowed, bool children) {
+  size_t capacity = 0;
+  for (const char *p = allowed; *p; p += strlen(p) + 1) capacity++;
+  if (!capacity && !children) return NULL;
+  const char **names = calloc(capacity + 1, sizeof *names);
+  const char **values = calloc(capacity + 1, sizeof *values);
+  char **env = children ? calloc(capacity + 1, sizeof *env) : NULL;
+  if (!names || !values || (children && !env)) exit(1);
   size_t count = 0;
-  for (size_t i = 0; allowed[i]; i++) {
-    const char *value = getenv(allowed[i]);
+  for (const char *name = allowed; *name; name += strlen(name) + 1) {
+    const char *value = getenv(name);
     if (value) {
-      names[count] = allowed[i];
+      if (env && asprintf(&env[count], "%s=%s", name, value) < 0) exit(1);
+      names[count] = name;
       values[count++] = value;
     }
   }
@@ -63,26 +66,36 @@ static void grant_environment(wasi_config_t *wasi) {
     fputs("Granted environment must be valid UTF-8\n", stderr);
     exit(1);
   }
+  free(names);
+  free(values);
+  return env;
 }
 
+#ifndef DX_INSTALLED_HOST
+#include "env-names.h"
 int main(void) {
+  const char *allowed = (const char *)dx_env_names;
+#ifdef DX_PROCESS
+  const char *paths = (const char *)dx_paths;
+#else
+  const char *paths = NULL;
+#endif
   const char *directory = (const char *)dx_directory;
   const bool writable = dx_writable;
 #ifdef DX_CLOCK
   const bool clock_enabled = true;
 #endif
 #else
-// The launcher supplies fresh grants and never forwards its environment.
-int installed_script(const char *directory, bool writable, char *paths, bool clock_enabled) {
+// The launcher supplies the grant names afresh for this invocation.
+int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
+                     const char *allowed) {
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   wasi_config_t *wasi = wasi_config_new();
-#ifndef DX_INSTALLED_HOST
-  grant_environment(wasi);
-#endif
+  char **env = grant_environment(wasi, allowed, paths != NULL);
   if (directory && *directory && !wasi_config_preopen_dir(wasi, directory, ".", writable)) {
     fprintf(stderr, "Could not preopen granted directory: %s\n", directory);
     return 1;
@@ -95,11 +108,8 @@ int installed_script(const char *directory, bool writable, char *paths, bool clo
   check(wasmtime_linker_define_wasi(linker), NULL);
 
 #ifdef DX_PROCESS
-#ifdef DX_INSTALLED_HOST
-  if (paths) link_process(linker, paths);
-#else
-  link_process(linker, (char *)dx_paths);
-#endif
+  struct process_grants grants = {paths, env};
+  if (paths) link_process(linker, &grants);
 #endif
 #ifdef DX_TCP_PORT
   tcp_server_t server = {.listener = -1, .peer = -1};
@@ -134,5 +144,9 @@ int installed_script(const char *directory, bool writable, char *paths, bool clo
   wasmtime_linker_delete(linker);
   wasmtime_store_delete(store);
   wasm_engine_delete(engine);
+  if (env) {
+    for (size_t i = 0; env[i]; i++) free(env[i]);
+    free(env);
+  }
   return 0;
 }

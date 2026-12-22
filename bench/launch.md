@@ -23,10 +23,10 @@ The report includes the compiled Wasm size and separate medians for the cached s
 ### Source scripts with host grants
 
 Run `node bench/warm-run.mjs --runs-only --grants 9 [BASELINE]` on Linux x86-64 with the [native build prerequisites](../docs/guide/scripts.md#native-build-tools) and the shared library from the same SDK.
-This adds two scripts to the ordinary warm comparison.
+This adds three runs to the ordinary warm comparison.
 One lists a temporary directory containing a single file.
-The other captures the output of `/bin/echo`.
-Both must print exactly `hello` followed by a newline.
+The other two capture the output of `/bin/echo` and read a granted variable through `/usr/bin/printenv`.
+Each must print exactly `hello` followed by a newline.
 Keep each launcher’s matching C sources and headers when comparing revisions.
 
 ### Reusing compiled guest code across script hosts
@@ -35,7 +35,7 @@ The embedded runner can reuse the same verified Wasm as an ordinary run.
 On Linux a directory grant does not change the cached command for a loose script.
 Use a fresh absolute `DX_CACHE_DIR` and block `node` on the second run to check reuse when the directory changes.
 Use `tests/commands.sh --native directory files` to check access rights on the reused command.
-It still validates the engine features and builds a fresh host with the requested grants.
+Each invocation validates the engine features and passes fresh grants to the selected host.
 Wasmtime 48.0.11 includes the executable’s modification time in its cache directory name.
 A new timestamp per temporary executable prevented reuse across launches.
 Giving the temporary runner the linked SDK library’s timestamp lets Wasmtime reuse compiled guest code.

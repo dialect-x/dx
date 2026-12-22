@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support explicit `--env NAME` grants for the installed Linux amd64 process runners without compiling a temporary host.
-Pass only the requested variables to the script and its children.
-Compare absent, empty and changed values across cache hits with the temporary runner, including commands that read the clock.
+Run scripts with environment grants and either a directory grant or the monotonic clock on installed Linux amd64 hosts without building a temporary runner.
+Keep directory paths separate from guest arguments and the granted environment.
+Verify read-only and writable access, explicit environment names and clock checks on cache hits.
 
 ## Bootstrap details
 
@@ -216,6 +216,7 @@ The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` th
 Source-mapped process scripts support both combinations in loose files and library entry files.
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.
 Local and workspace library builds record the retained clock and process imports so later runs can use the installed hosts with fresh grants.
+Installed process runners pass the current values of explicit `--env` grants to the guest and its children without saving the values in cache records.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

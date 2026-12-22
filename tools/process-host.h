@@ -31,9 +31,14 @@ static int32_t drain_output(int fd, char *buffer, uint32_t limit) {
   }
 }
 
-static int32_t launch(char **argv, int32_t limit, const char *paths) {
+struct process_grants {
+  const char *paths;
+  char **env;
+};
+
+static int32_t launch(char **argv, int32_t limit, const struct process_grants *grants) {
   bool allowed = false;
-  for (const char *p = paths; *p; p += strlen(p) + 1) {
+  for (const char *p = grants->paths; *p; p += strlen(p) + 1) {
     if (strcmp(argv[0], p) == 0) {
       allowed = true;
       break;
@@ -41,27 +46,9 @@ static int32_t launch(char **argv, int32_t limit, const char *paths) {
   }
   if (!allowed) return -1;
 
-  static const char *const names[] = {
-#ifdef DX_INSTALLED_HOST
-    NULL
-#else
-#include "env-names.h"
-#endif
-  };
-  char *env[sizeof names / sizeof *names] = {NULL};
-  size_t count = 0;
   int error = 0;
-  for (size_t i = 0; names[i]; ++i) {
-    const char *value = getenv(names[i]);
-    if (!value) continue;
-    if (asprintf(&env[count], "%s=%s", names[i], value) < 0) {
-      error = ENOMEM;
-      break;
-    }
-    count++;
-  }
   int output[2] = {-1, -1};
-  if (!error && limit >= 0 && pipe2(output, O_CLOEXEC) < 0) error = errno;
+  if (limit >= 0 && pipe2(output, O_CLOEXEC) < 0) error = errno;
   pid_t child;
   posix_spawn_file_actions_t actions;
   if (!error) {
@@ -74,11 +61,10 @@ static int32_t launch(char **argv, int32_t limit, const char *paths) {
           error = posix_spawn_file_actions_addclose(&actions, output[1]);
       }
       if (!error) error = posix_spawn_file_actions_addclosefrom_np(&actions, 3);
-      if (!error) error = posix_spawn(&child, argv[0], &actions, NULL, argv, env);
+      if (!error) error = posix_spawn(&child, argv[0], &actions, NULL, argv, grants->env);
       posix_spawn_file_actions_destroy(&actions);
     }
   }
-  while (count) free(env[--count]);
   if (output[1] >= 0) close(output[1]);
   if (error) {
     if (output[0] >= 0) close(output[0]);
@@ -100,8 +86,8 @@ static int32_t launch(char **argv, int32_t limit, const char *paths) {
   return -256 - ECHILD;
 }
 
-static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit, const char *paths) {
-  if (!paths[0]) return -1;
+static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit, const struct process_grants *grants) {
+  if (!grants->paths[0]) return -1;
   if (size > 1048576) return -3;
   if (!size || limit < -1 || limit > INT32_MAX - 4) return -2;
   wasmtime_extern_t item;
@@ -123,7 +109,7 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
     argv[count++] = buffer + i;
   }
   argv[count] = NULL;
-  return launch(argv, limit, paths);
+  return launch(argv, limit, grants);
 }
 
 static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
@@ -133,10 +119,10 @@ static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
   return NULL;
 }
 
-static void link_process(wasmtime_linker_t *linker, char *paths) {
+static void link_process(wasmtime_linker_t *linker, struct process_grants *grants) {
   wasm_functype_t *type = wasm_functype_new_2_1(
     wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32());
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "run", 3,
-    type, process_callback, paths, NULL), NULL);
+    type, process_callback, grants, NULL), NULL);
   wasm_functype_delete(type);
 }

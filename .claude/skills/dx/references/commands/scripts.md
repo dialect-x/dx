@@ -72,7 +72,7 @@ The script itself needs separate grants.
 This path supports Wasm, WAT and native builds.
 For a command that imports a sibling library, run `dx run --workspace . app/main.dx` from the workspace root.
 On Linux amd64 with the native hosts installed, library builds and runs can share a verified command under `dx-library-build-v1`.
-This path supports WASI Preview 1 functions and the [monotonic clock](grants.md#monotonic-clock).
+This path supports WASI Preview 1 functions, the [monotonic clock](grants.md#monotonic-clock) and [child processes](processes.md#child-processes).
 The general runner shares unmapped builds and runs in `_build/dx-standalone-v2/`.
 The launcher verifies the compiler, workspace and input contents on each invocation and applies the current runtime grants.
 It compiles again if a record is missing, damaged or stale.
@@ -159,10 +159,11 @@ A loose Wasm or WAT build can publish a command with custom imports without star
 Unused imports disappear before the compiler decides whether to cache the command for direct execution.
 Running a script with retained function imports outside WASI Preview 1 uses the ordinary host selection path.
 
-Directory grants and reachable clock or process imports select a temporary C runner on Linux x86-64.
+On Linux amd64 the installed runners support a directory grant, the monotonic clock or child processes with optional clock and environment grants.
+Each invocation reads the current values of the granted variables.
+Additional grants or a missing runner select a temporary C runner.
 It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.
 It reads the validated module on a separate descriptor, closes it before execution and leaves stdin available to the script.
-Each run builds a new host with its own grants.
 When the SDK supports caching, the host uses Wasmtime’s default compilation cache for guest code.
 The temporary executable takes the linked runtime’s timestamp so separate processes share the same engine cache directory.
 Cache configuration errors leave execution available without caching.

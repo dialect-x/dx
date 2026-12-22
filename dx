@@ -3178,11 +3178,9 @@ report_trace() {
   fi
   exit "$1"
 }
-# Terminate each exact executable path and the whole list with NUL.
-write_programs() {
-  local path
-  for path in "${programs[@]}"; do printf '%s\0' "$path" || return 1; done
-  printf '\0'
+# Terminate each grant and the whole list with NUL.
+write_grants() {
+  printf '%s\0' "$@" ''
 }
 # Keep the guest streams separate from the private module and optional trap offsets.
 run_embedded() {
@@ -3241,11 +3239,15 @@ else
     fi
     # The command proof identifies imports while each invocation supplies its own exact grants.
     if [[ $mode == run && $process == true && $tcp == false &&
-          -z $grant_dir && ${#grants[@]} == 0 && $tcp_port == 0 && $listen_port == 0 ]]; then
+          -z $grant_dir && $tcp_port == 0 && $listen_port == 0 ]]; then
       process_host=$repo/lib/process-host
       if (( needs_clock && allow_clock )); then process_host=$repo/lib/clock-process-host; fi
       if [[ -x $process_host && -f $process_host && ! -L $process_host ]]; then
-        write_programs > "$work/run-paths"
+        # Only names cross the private descriptor so values stay out of files and caches.
+        {
+          write_grants "${programs[@]}"
+          if (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi
+        } > "$work/run-paths"
         run_embedded "$process_host" "$@" 5< "$work/run-paths"
       fi
     fi
@@ -3268,10 +3270,10 @@ else
       optimization=-O0
     fi
     [[ -f $runtime ]] || { echo 'Set WASMTIME_C_API to the unpacked Wasmtime v48.0.11 C API SDK.' >&2; exit 2; }
-    { for name in ${grants[@]+"${grants[@]}"}; do printf '"%s",\n' "$name"; done; echo NULL; } > "$work/env-names.h"
+    write_grants "${grants[@]}" | xxd -i -n dx_env_names > "$work/env-names.h"
     printf '%s\0' "$grant_dir" | xxd -i -n dx_directory > "$work/directory.h"
     printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
-    write_programs | xxd -i -n dx_paths > "$work/run-paths.h"
+    write_grants "${programs[@]}" | xxd -i -n dx_paths > "$work/run-paths.h"
     if [[ $format == native ]]; then
       xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
     fi
