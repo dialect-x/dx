@@ -10,6 +10,7 @@
 (import std/reader)
 (import std/result)
 (import std/text)
+(import std/vector)
 
 (fn/private files [(client text/T) (settings text/T) (cache (option/T source/Cache) :default (variant _ None))]
   (result/T source/Program source/Error)
@@ -260,6 +261,32 @@
           (! (ref/same initial other))
           (! (ref/same initial (resolve (symbol/for-pass index) first))))))
     (_ false)))
+
+(test "client edits reuse checked JSON tables until the imported data changes"
+  (let/* [
+    (history (pipeline/history))
+    (seen ((vector/create body/Passive)))
+    (original "{\"sites\":[{\"port\":80}]}")
+    (attempt (lambda [(value text/T) (data text/T)]
+      (let/* [
+        (entry (text/format "(import \"settings.json\" :as cfg) (fn read [] i32/T " value ")"))
+        (input (try/result (files entry data) :map-error source/format-error))
+        (ready (try/result (pipeline/prepare-edit history input "function" "")))]
+        (pipeline/with-build ready true (lambda [graph index _ _ _]
+          (let/* [
+            (owner (get (get (array/get (get graph units) 1) body) owner))
+            (item (match (symbol/lookup index owner (variant _ Elements) "rows-0") ((Ok found) found) (_ (trap))))
+            (table (match (symbol/checked-table index item) ((Some saved) saved) (_ (trap))))]
+            (do (vector/push seen table) (variant _ Ok (byte-array/literal)))))))))
+    (read "(get (immutable-array/get (cfg/sites) 0) port)")]
+    (and
+      (result/is-ok (attempt "0" original))
+      (result/is-err (attempt "false" original))
+      (result/is-ok (attempt read original))
+      (result/is-ok (attempt read "{\"sites\":[{\"port\":443}]}"))
+      (= (vector/length seen) 3)
+      (ref/same (vector/get seen 0) (vector/get seen 1))
+      (! (ref/same (vector/get seen 1) (vector/get seen 2))))))
 
 (test "JSON row errors point at the incompatible key, value or closing brace"
   (and

@@ -530,6 +530,20 @@
 (fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
   (! (ref/is-null (previous-scope index previous unit))))
 
+; Reuses checked JSON rows after a revision plan preserves this unit and all its imports.
+; Keep the new map independent of the baseline and replay checks for editor queries.
+(fn reuse-tables [(index T) (previous T) (unit source/Unit)] unit/T
+  (if (observes-positions index) ()
+    (array/for-each (get (get unit body) declarations) (lambda [form]
+      (match (get form value)
+        ((Group 40 (:array {value (Symbol "passive-elements/private")} {value (Symbol name)} :rest))
+          (let key (pair/make (get (get unit body) owner) name)
+            (match (map/get (get previous tables) key)
+              ((Some table) :when (ref/same form (get (get table item) form))
+                (map/put (get index tables) key table))
+              (_ ()))))
+        (_ ()))))))
+
 ; A second use justifies retaining facts about this unit's own syntax.
 ; A trait imported by an unchanged unit can still be replaced or disappear.
 (fn/private pending [(index T) (previous T) (unit source/Unit)] (array/T reader/Form)

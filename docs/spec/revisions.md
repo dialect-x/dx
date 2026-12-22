@@ -88,7 +88,10 @@ The compiler resolves that layout once, checks each field and validates each con
 Within a pass it shares the completed entries between the declaration, array constructor and segment drop.
 Each use still resolves the segment name and reports the reference.
 The [symbol index](../../compiler/symbol.dx) skips reuse for direct queries in the declaring file and when checking the entries produces editor reports.
-A new pass starts with an empty table cache, including after edits to a mapped file.
+A new pass starts with an empty table cache.
+A build can copy checked rows from a successful baseline when the [revision plan](../../compiler/revision.dx) preserves the mapped unit and all its imports.
+The declaration must still be the same source form.
+Changing the mapped file or recording editor positions requires a fresh check.
 
 The [editor checker](../../compiler/position.dx) finishes recording position reports before a checked snapshot becomes available for queries.
 Inspecting a type cannot append reports through an earlier signature context.

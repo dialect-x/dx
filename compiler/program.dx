@@ -7,6 +7,7 @@
 (import growth)
 (import global :as cell)
 (import memory)
+(import module)
 (import name)
 (import std/reader)
 (import record)
@@ -471,7 +472,8 @@
           ; A planned edit retains unit identity only for an unchanged import closure.
           ; No layout growth cycle can cross back from that closure.
           (shared (match dependencies
-            ((Some {baseline-index (Some old)}) (symbol/retains-unit index old unit))
+            ((Some {baseline-index (Some old)}) :when (symbol/retains-unit index old unit)
+              (do (if (module/mapped owner) (symbol/reuse-tables index old unit) ()) true))
             (_ false)))
           (group (declarations))
           (imports (get group imports))
