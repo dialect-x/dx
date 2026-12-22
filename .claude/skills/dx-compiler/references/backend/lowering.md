@@ -65,6 +65,11 @@ To demonstrate a regression against the previous emitter, run the new test in a 
 Check instantiation separately in the [proposal tests](../../../../../tests/commands/proposals.sh).
 Some engines delay passive segment evaluation until its first use.
 
+The [emitter](../../../../../compiler/emit.dx) reuses successful layouts within one plan while its heap indices and each frame’s inference bindings remain stable.
+A source offset picks a cache slot.
+Check both the type and binding identities because two types can share an offset and one generic body can have several specializations.
+Run `./dx test tests/standalone/specialization.test.dx tests/generic-apply.test.dx` after changing this lookup.
+
 When testing deep type graphs, expose the root in a reachable function signature.
 An unused declaration can disappear before layout and a successful type check alone does not exercise emission.
 Inspect the emitted type section for dependency order and recursion groups as in the [pipeline tests](../../../../../compiler/pipeline.test.dx).

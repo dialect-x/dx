@@ -57,6 +57,10 @@
 ; Retain the function index even when closures load their code pointer from a global.
 (struct/private Adapter [(index i32/T) (slot i32/T)])
 
+; Layout depends on the exact checked type and the type arguments of this specialization.
+; A plan owns one heap and each lowering frame receives fixed inference bindings.
+(struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
+
 (struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
@@ -64,7 +68,8 @@
   (indices (map/T text/T i32/T)) (delayed (option/T (vector/T text/T))) (pending-calls (vector/T PendingCall))
   (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))
   ; Index the shared helpers by the number of text operands.
-  (format-slots (array/T i32/T))])
+  (format-slots (array/T i32/T))
+  (layouts (array/T (Nullable Layout)))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
@@ -3875,7 +3880,23 @@
   (if (specialization/closed type) (signature/underlying type) (specialize state type)))
 
 (fn/private layout [(state State) (type signature/Type)] (result/T binary/Value signature/Error)
-  (storage/value (get (get state plan) types) (concrete state type)))
+  (let/* [
+    (plan (get state plan))
+    (layouts (get plan layouts))
+    (bindings (get state bindings))
+    ; The source offset selects a slot and cannot establish either identity.
+    (i (i32/& (get (get type token) start) (- (array/length layouts) 1)))
+    (previous (array/get layouts i))]
+    (match previous
+      ((non-null {type before bindings known :value})
+        :when (and (ref/same type before) (ref/same bindings known)) value)
+      (_ (let value (storage/value (get plan types) (concrete state type))
+        (do (match value
+          ((Ok _) (match previous
+            ((non-null slot) (do (set slot type type) (set slot bindings bindings) (set slot value value)))
+            (null (array/set layouts i (ref/nullable (new Layout type bindings value))))))
+          (_ ()))
+          value))))))
 
 ; Maps any nonzero i32 on the stack to one.
 (fn/private normalize-boolean [(out (vector/T i32/T))] unit/T
@@ -4735,7 +4756,8 @@
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (if suite (variant _ Some (vector/create)) (variant _ None))
-      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)))
+      (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)
+      (array/new-default (Nullable Layout) 64)))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]

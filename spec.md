@@ -35,8 +35,8 @@ Keep each case’s own callback permissions and check setup before the match.
 
 ## Bootstrap details
 
-The [Wasm guide](docs/guide/wasm.md#build-selected-functions) shows how to build a selected function with its reachable host calls.
-The standalone compiler and the in-memory adapter support the same selection.
+The [emitter](.claude/skills/dx-compiler/references/backend/lowering.md) reuses a successful Wasm layout within one build when the checked type and specialization bindings are identical.
+The [specialization tests](tests/standalone/specialization.test.dx) exercise a generic closure with scalar and reference payloads.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -29,6 +29,28 @@
 (test "recursive default methods can reset a receiver to a constant and its wrapper"
   (= (method Branch count-leaves true 5) 32))
 
+(type/alias/private (Parcel A) (Box A))
+(enum/private (Slot A) (Stored A) (Empty))
+
+(fn/private (unpack A) [(input A) (store bool/T)] A
+  (let/* [
+    (box (new (Parcel A) input))
+    (slot (if store (variant (Slot A) Stored (get box item)) (variant _ Empty)))
+    (restore (lambda [(item (Slot A))] A
+      (match item
+        ((Stored value) value)
+        ((Empty) input))))]
+    (restore slot)))
+
+(test "a generic closure uses the layout of each specialized payload and capture"
+  (let/* [
+    (xs (array/literal i32/T 13 21))
+    (box (new Box "inside"))]
+    (and (= (unpack 42 true) 42)
+      (unpack true false)
+      (ref/same (unpack xs true) xs)
+      (ref/same (unpack box false) box))))
+
 (struct/private (Duo A B) [(left A) (right B)])
 
 (test "a nested layout can wrap a value shared with an earlier argument"
