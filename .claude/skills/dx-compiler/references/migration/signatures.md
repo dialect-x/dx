@@ -19,6 +19,8 @@ Ordinary annotations and type arguments use no resolver.
 Keep all three contexts distinct in the cache of closed aliases.
 Check a forwarding alias first as a result, then as a field, a parameter and an ordinary type argument.
 Exercise deeply nested syntax with `./dx test --filter 'deep annotations' compiler/signature.test.dx compiler/revision.test.dx`.
+Measure checking, querying and module emission separately when a deep annotation slows the suite.
+For a layout key change, compare the emitted bytes for deeply nested arrays and native function references with the current compiler.
 Compare a successful edit, an invalid leaf and a repair in the same session.
 Preserve the distinction between callback inputs and ordinary results in the [annotation reader](../../../../../compiler/signature.dx).
 Compare declaration identity separately from rendered text.

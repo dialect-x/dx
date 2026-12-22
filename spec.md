@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Compare the costs of listing and running cached suites on a prepared checkout.
-Use the measurements to identify which remaining host work can move into dX without delaying the first result.
+Measure branching type layouts and repeated specializations now that single-argument chains lower faster.
+Preserve recursive groups, sibling order and diagnostic positions when sharing layout work.
 
 ## Bootstrap details
 
-The bundled test walker excludes ordinary files before it sorts a directory.
-It still visits regular directories, preserves test order and reports errors on the same paths.
+Layout reuses the key of an adjacent type while descending or unwinding a chain of single-argument types.
+The compiler still compares complete types within each hash bucket.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
