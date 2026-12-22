@@ -48,6 +48,8 @@ Warm two permutations of the same exports and verify both independently with com
 The `mapped-build` query returns three [frames](../../../../../tools/standalone.mjs) containing the raw command, a JSON array of distinct paths and the ordered [marker stream](../../../../../compiler/line-map.dx).
 Each frame starts with its decimal byte count and a newline.
 With `--trace ROOT REPO SNAPSHOT` or `--stream ROOT REPO SNAPSHOT` the compiler also writes a `dx-trace-v1` header and input proof to stderr for a loose WASI command.
+Use `--entry FILE --library mapped-build -- --stream ROOT REPO` for local libraries and substitute `--trace` for runs.
+Omit the compiler snapshot because library resolution must check the manifest and optional lockfile each time.
 For retained custom host imports, `--stream` emits the frames without a proof and `--trace` defers to the general runner.
 The launcher verifies the digest of the entire response before saving the frames and proof as `.frames` and `.inputs`.
 It uses rename-only moves from the private work directory when available.

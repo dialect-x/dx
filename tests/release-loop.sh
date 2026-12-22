@@ -318,6 +318,40 @@ MD
       grep -Fq '(import "wasi:clocks/monotonic-clock@0.2.0" "now"' live.wat
       if compgen -G "$DX_CACHE_DIR/dx-run-v1/*.inputs" >/dev/null; then exit 1; fi
     )
+    # A library must recheck its dependency and lockfile before mapping the next command.
+    (
+      mkdir -p 'mapped library/provider' 'mapped library/out'
+      cd 'mapped library'
+      export DX_CACHE_DIR="$PWD/cache"
+      printf '%s\n' '(library "mapped" (depend dep (path "provider")))' > dx.lib
+      printf '%s\n' '(library "provider" (expose api))' > provider/dx.lib
+      printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > provider/api.dx
+      printf '%s\n' '(import dep/api)' '(fn main [] unit/T (do (api/fail (compile (+ 20 22))) ()))' > main.dx
+      local line
+      for line in 1 2; do
+        expect '' dx build --source-map main.dx -o out/app.wasm
+        if wasmtime out/app.wasm 2>| frames; then exit 1; fi
+        [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
+        expect "../provider/api.dx:$line:40" dx locate "${BASH_REMATCH[1]}" < out/app.wasm.map
+        if dx run --source-map main.dx 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
+        [[ $(<trace) == *"provider/api.dx:$line:40"$'\n  1: main.dx:2:24' ]]
+        if [[ $line == 1 ]]; then
+          cp -p provider/api.dx previous
+          { printf '\n'; cat previous; } >| provider/api.dx
+          touch -r previous provider/api.dx
+        fi
+      done
+      [[ ! -e $DX_CACHE_DIR/dx-trace-v1 ]]
+      if dx build --source-map main.dx -o dx.lock 2> rejected; then exit 1; else [[ $? == 2 ]]; fi
+      [[ ! -e dx.lock && ! -e dx.lock.map ]]
+      cp out/app.wasm saved
+      cp out/app.wasm.map saved.map
+      printf '%s\n' stale > dx.lock
+      if dx build --source-map main.dx -o out/app.wasm 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+      grep -Fq 'dx.lock: remove stale dx.lock' diagnostic
+      cmp saved out/app.wasm
+      cmp saved.map out/app.wasm.map
+    )
     # Resolve the trap after a supplementary character using the generated sidecar.
     (
       mkdir -p mapped/out
@@ -392,6 +426,11 @@ SH
         check_mapped_trap 2 xxxxxxx
         check_mapped_trap 2 xxxxxxx
         if compgen -G "$DX_CACHE_DIR/dx-trace-v1/.trace.*" >/dev/null; then exit 1; fi
+        # A new manifest takes precedence over an otherwise valid loose command.
+        printf '%s\n' 'broken' > dx.lib
+        if dx run --source-map "$entry" 2> manifest-error; then exit 1; else [[ $? == 1 ]]; fi
+        grep -Fq 'dx.lib' manifest-error
+        rm dx.lib
       )
       # Guest output and an explicit exit must survive the trace reader byte for byte.
       cat > exit.dx <<'DX'

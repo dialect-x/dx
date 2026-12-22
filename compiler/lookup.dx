@@ -1475,9 +1475,13 @@
         (locate (locations (array/get names 1) (array/get names 2) true))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
-    ((Mapped) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
+    ((Mapped) :when (and (get entry separate) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:or (:array (:or "--stream" "--trace") _ _) (:array (:or "--stream" "--trace") _ _ _)) true) (_ false)))
+      (match names
+        ((:array (:or "--stream" "--trace") _ _) true)
+        ; Only loose inputs use the trace cache proof.
+        ((:array (:or "--stream" "--trace") _ _ _) (! (get entry library)))
+        (_ false)))
       (let/* [
         (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
         (locate (locations (array/get names 1) (array/get names 2) false))

@@ -27,7 +27,9 @@ A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
 The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as the guest runs and inspects only its final 128 KiB for a trap naming the command.
 It runs without directory grants and passes the reported offsets to the mapper in frame order.
-On Linux amd64 with wasm-tools the default compiler can run a loose WASI command with source locations without Node.
+On Linux amd64 with wasm-tools the default compiler can build mapped commands and run mapped WASI commands without Node for loose files and local libraries.
+For a library, the compiler resolves the manifest, optional lockfile and imports on every invocation.
+Adding a manifest takes precedence over an existing loose command in the cache.
 The [mapper](../../tools/mapped.dx) reads the original compiler frames followed by the decimal offsets reported by the trace reader or the embedded runner.
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.

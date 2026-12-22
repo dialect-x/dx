@@ -2631,11 +2631,16 @@ mapped_compile() {
   local root=${entry%/*} name=${entry##*/} compiler=$standalone status=0 snapshot
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default && -z $target_name$workspace &&
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
-     $root != *::* && $repo != *::* ]] && loose_directory "$root" && proof_directory "$root" &&
+     $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key
-  local -a proof=()
-  if [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
+  local -a proof=() source=(--entry "$name")
+  if [[ -f $root/dx.lib && ! -L $root/dx.lib ]]; then
+    (cd -P -- "$root" && [[ $PWD == "$root" ]]) || return 1
+    source+=(--library)
+  elif ! loose_directory "$root"; then
+    return 1
+  elif [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
     cached_trace "${key%% *}" 2>/dev/null && return 0
     if [[ -e $work/mapping ]]; then rm -f -- "$work/mapping" || return 1; fi
@@ -2659,11 +2664,11 @@ mapped_compile() {
     diagnostic=1
   fi
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    --entry "$name" mapped-build -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
+    "${source[@]}" mapped-build -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
 }
-# Compile a loose entry and keep both artifacts in the pinned output directory until validation.
+# Compile the entry and keep both artifacts in the pinned output directory until validation.
 mapped_build() {
   local root=${entry%/*} leaf=${output##*/} directory run_module path trace_base=
   [[ -n $output_parent ]] && type -P realpath tail >/dev/null &&
@@ -2674,6 +2679,11 @@ mapped_build() {
   "${plain_compiler[@]}" "$run_module" "$root" "$repo" "$directory" "$leaf" <"$work/mapping" >"$work/pair" &&
     head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
     validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
+  # A missing lockfile still participates in library resolution.
+  if [[ ( $leaf == dx.lib || $leaf == dx.lock ) && -f $output_parent/dx.lib ]]; then
+    echo "Invalid output path: $output" >&2
+    exit 2
+  fi
   for path in "$output_parent/$leaf" "$output_parent/$leaf.map"; do
     if [[ -L $path || ( -e $path && ( ! -f $path || ! -w $path || $entry -ef $path ||
           $local_seed -ef $path || $standalone -ef $path ) ) ]]; then

@@ -32,19 +32,18 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support `dx build --source-map` without Node for local library commands on Linux amd64.
-Resolve library inputs using the existing manifest and lockfile checks.
-Compare the module and sidecar with the general runner across output directories and check an imported trap after an edit.
-Keep workspace dependencies and custom host execution on their existing paths.
+Support `dx build --source-map` and `dx run --source-map` with `--workspace DIR` for library commands on Linux amd64 without Node.
+Resolve sibling imports under the physical workspace root and preserve the caller's working directory for trap locations.
+Compare both artifacts with the general runner and test a dependency edit, an entry outside the workspace and a retained custom host call.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks, builds and inspections also accept stdin.
-A loose `.dx` file can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
-A loose WASI command can also use `dx run --source-map` without Node and resolves positions only after a trap.
-Mapped builds and runs share verified commands and source positions across output destinations.
+Loose files and local library commands can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
+A WASI command in either layout can also use `dx run --source-map` without Node and resolves positions only after a trap.
+For loose files, mapped builds and runs share verified commands and source positions across output destinations.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Loose Wasm and WAT builds can publish commands with custom host imports while keeping them out of the direct-run cache.
