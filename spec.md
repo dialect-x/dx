@@ -30,14 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep the known inner case of a returned helper under consecutive standard options.
-Distinguish an empty inner option from a missing outer value and preserve effects on each reachable path.
+Keep a known null or non-null case when a producer returns a nullable helper.
+Distinguish a present null from a missing option and check the producer's setup on both paths.
 
 ## Bootstrap details
 
-An expression that always exits cannot supply a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) by falling through.
-Check explicit returns separately, including ones in conditions and eager operands.
-An unused inline callback stays dormant when every returning path ignores it.
+A match on a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) keeps the possible tags of nested standard options.
+A choice between `None` and `Some (Some h)` cannot reach a `Some (None)` arm even when the flag is unknown.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

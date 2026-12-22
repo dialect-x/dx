@@ -374,6 +374,29 @@
                 (and (text/contains type "(o/T ") (bool/= (text/contains type "(call 1)") (text/contains s "(seed)"))))
               (_ false)))))))))
 
+(test "a nested optional helper distinguishes two fallbacks even when the outer flag is unknown"
+  (let/* [
+    (cases (receiver/nested-branches))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 128)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 32)
+      (array/all cases (lambda [item]
+        (let/* [
+          (s (get item text))
+          (uses-host (text/contains s (if (text/contains s "(x)") "(h read local)" "(h local read)")))
+          (read (if (text/contains s "(keep true true)") uses-host
+            (if (text/contains s "(keep true false)") (text/contains s "((Some (None)) (read))")
+              (text/contains s "((None) (read))"))))]
+          (and
+            (set/insert seen s)
+            (or (! (text/contains s "(keep flag true)")) (! uses-host))
+            (application item (if read 1 0) (if read 7 3) "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "4 14" type)) (text/contains type "(o/T (o/T "))
+              (_ false)))))))))
+
 (test "closed and generic wrapper aliases keep the selected callback and its invocation row"
   (let/* [
     (cases (receiver/wrapped-aliases))

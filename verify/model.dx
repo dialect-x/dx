@@ -277,6 +277,8 @@
       (register "receiver" "optional-helpers" 392 rows skip-invocation)
       (register "receiver" "option-branches" 192 rows
         (change "(selected-helper scope (if flag yes no) resolve)" "(selected-helper scope no resolve)"))
+      (register "receiver" "nested-branches" 128 rows
+        (change "(option/value-or (merge-known left right (vector/create)) allowed)" "left"))
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "wrapped-aliases" 192 rows skip-invocation)

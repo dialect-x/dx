@@ -150,6 +150,11 @@ Vary the flag, the callback row, the fallback and the arguments, including a cap
 The mutation follows the false branch for both flag values.
 Its witness calls the second input of the present helper and reaches a host read.
 
+Run `node verify/effect.mjs --model nestedBranches --mutate` for 128 programs that distinguish an absent outer option, an empty inner option and a helper.
+The last 32 programs take an unknown outer flag and a known inner flag.
+Only an absent outer option can call the host in these programs.
+The mutation keeps the true branch alone and misses the outer fallback that executes on input zero.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

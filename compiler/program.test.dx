@@ -10931,6 +10931,32 @@
       (fails full (text/replace dep "(prepare)"
         "(do (prepare) (try/option (variant (option/T i32/T) None)))") route))))
 
+(test "nested helper options keep known cases inside an unknown choice"
+  (let/* [
+    (dep (text/format
+      "(import std/option) "
+      "(type/alias Work (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(type/alias Plan (option/T (option/T Work))) "
+      "(fn choose [(flag bool/T)] Plan :effects [] "
+      "  (if flag (variant _ Some (variant _ Some (lambda [x y] (y)))) (variant _ None)))"))
+    (run (lambda [(source text/T) (hit text/T) (missing text/T)]
+      (check (text/format "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(flag bool/T)] i32/T :effects [] "
+        "  (match (dep/choose flag) ((Some (Some h)) " hit ") ((Some (None)) (read)) ((None) " missing ")))")
+        source)))
+    (bad (lambda [(source text/T) (hit text/T) (missing text/T)]
+      (match (run source hit missing)
+        ((Err {message message}) (text/contains message "root -> read -> env.read"))
+        (_ false))))
+    (local "(h read local)")]
+    (and
+      (result/is-ok (run dep local "0"))
+      (bad dep "(h local read)" "0")
+      (bad dep local "(read)")
+      (bad (text/replace dep "(variant _ None)" "(variant _ Some (variant _ None))") local "0")
+      (bad (text/replace dep "(if flag"
+        "(if (do (return (variant _ Some (variant _ None))) flag)") local "0"))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

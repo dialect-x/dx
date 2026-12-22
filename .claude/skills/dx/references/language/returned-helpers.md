@@ -57,6 +57,7 @@ A stored field still needs fixed permissions.
 Use a standard option for a lookup that may fail.
 Unwrap the result with a match or `try/option`.
 If a known flag selects a final `Some` or `None`, a match counts only calls on the reachable path.
+When the choice is between `None` and `Some (Some sample)`, the `Some (None)` arm stays unreachable even with an unknown flag.
 The producer and its arguments still run even if no helper is returned.
 In this example `sampler` chooses how to take a measurement.
 The selected helper uses the effects of `measure` when `collect` invokes it.

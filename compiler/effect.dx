@@ -721,26 +721,40 @@
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
-; A call can fix the outer option case without changing the callback's declared permissions.
-; A return or propagation inside the producer can bypass its final constructor.
+; The producer's declared targets apply at the leaf, even when an inner tag is unknown.
+(fn/private granted-option [(scope Scope) (type signature/Type) (expr body/Expr)
+  (resolve (-> reader/Form (option/T body/Argument))) (allowed Known)] Known
+  (match (default/payload type)
+    ((non-null inner)
+      (let tail (selected-helper scope (helper-tail expr (list/empty)) resolve)
+        (match (get tail op)
+          ((Variant _ tag values)
+            (let payload (match values
+              ((:array value)
+                (list/prepend (new Callback 0 (granted-option scope inner value resolve allowed)) (list/empty)))
+              (_ (list/empty)))
+              (option/value-or (aggregate type (variant _ Choices (list/prepend (new Payload tag payload) (list/empty)))) allowed)))
+          ; The tag on one path can rule out a nested case even when the guard is unknown.
+          ((:or (If _ yes no) (Primitive "select" (:array yes no _)))
+            (let/* [
+              (left (granted-option scope type yes resolve allowed))
+              (right (granted-option scope type no resolve allowed))]
+              (option/value-or (merge-known left right (vector/create)) allowed)))
+          (_ allowed))))
+    (_ allowed)))
+
+; Check the whole producer because a return or propagation can bypass the final constructor.
 (fn/private granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))
   (bound signature/Effects) (slots Callbacks)] (option/T Known)
   (let/* [
     (checked (get view checked))
     (sig (get checked signature))
     (type (get sig result))
-    (allowed (permitted-value (get sig body-context) type bound slots))
-    (unknown (variant option/T Some allowed))]
-    (if (and (tagged-option type) (optional-callback type) (no-early-exit expr))
-      (let tail (selected-helper scope (helper-tail expr (list/empty))
-        (lambda [token] (returned-argument checked token args)))
-        (match (get tail op)
-          ((Variant _ tag values)
-            (let payload (if (= (array/length values) 0) (list/empty)
-              (list/prepend (new Callback 0 allowed) (list/empty)))
-              (aggregate type (variant _ Choices (list/prepend (new Payload tag payload) (list/empty))))))
-          (_ unknown)))
-      unknown)))
+    (allowed (permitted-value (get sig body-context) type bound slots))]
+    (variant _ Some
+      (if (and (tagged-option type) (optional-callback type) (no-early-exit expr))
+        (granted-option scope type expr (lambda [token] (returned-argument checked token args)) allowed)
+        allowed))))
 
 ; A mapper receives the already evaluated error in slot zero.
 ; Share the same bounds, specialization and cycle checks as an ordinary call.
