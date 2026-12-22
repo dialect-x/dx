@@ -1007,7 +1007,7 @@ async function checkCheckout(shim, jobs) {
     }
     // Dependency queries can prepare the checkout compiler and share it with other queries.
     const graph = mkdtempSync(join(work, 'dependency cache '))
-    read('first', 1, 'deps', graph)
+    read('first', coldLaunches, 'deps', graph)
     read('first', 0, 'deps', graph)
     read('first', 0, 'check', graph)
     // Both manifest selection and compilation must use the verified published command.
@@ -1035,7 +1035,7 @@ async function checkCheckout(shim, jobs) {
     writeFileSync(standard, '(fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
     read('other', 1, 'target', targets)
-    read('other', 1, 'deps', graph)
+    read('other', coldLaunches, 'deps', graph)
     read('other', 0, 'deps', graph)
     read('other', coldLaunches)
     read('other', 0)
@@ -1211,6 +1211,26 @@ async function checkCheckout(shim, jobs) {
     const run = ['run', 'app.dx']
     const canBootstrap = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
     if (canBootstrap) {
+      // Compare independent first inspections against the explicit command, including diagnostics.
+      const lookupInput = '(import std/cli) (fn show [] unit/T (cli/println "hello"))'
+      for (const [args, input, status] of [
+        [['type', 'app.dx', '1', '5'], '', 0],
+        [['type', '-', '1', '22'], lookupInput, 0],
+        [['definition', '-', '1', '40'], lookupInput, 0],
+        [['type', '-', '1', '5'], '(fn bad [] i32/T missing)', 1],
+      ]) {
+        const reference = spawnSync(dx, [args[0], '--compiler', local, ...args.slice(1)], {...ordinary, input})
+        assert.equal(reference.status, status, reference.stderr)
+        const cache = mkdtempSync(join(work, 'cold inspection '))
+        writeFileSync(launches, '')
+        const result = spawnSync(dx, args, {...ordinary, input, env: {...env, DX_CACHE_DIR: cache}})
+        assert.equal(result.status, status, result.stderr)
+        assert.equal(result.stdout, reference.stdout)
+        assert.equal(result.stderr, reference.stderr)
+        assert.equal(readFileSync(launches, 'utf8'), '')
+        const lookup = join(root, 'compiler/lookup.dx')
+        assert.equal(readFileSync(join(cache, 'dx-run-v1/lookup.dx.key'), 'utf8'), hash(lookup) + ' ' + lookup + '\n')
+      }
       for (const mode of ['run', 'check', 'build']) {
         const fresh = mkdtempSync(join(work, 'cold ' + mode + ' '))
         writeFileSync(launches, '')

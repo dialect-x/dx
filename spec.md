@@ -32,11 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Remove the Node startup from a first Linux amd64 checkout inspection when wasm-tools is available.
-Exercise file and stdin type queries, imported definitions and rejected inputs.
-Preserve the workspace grant, compiler diagnostics and warm cache reuse.
+Resolve a first checkout target on Linux amd64 from an empty cache without Node when wasm-tools is available.
+Check cold and repeated target requests, a damaged published compiler and backdated source edits.
+Preserve target diagnostics and keep fallback available for unsupported hosts.
 
 ## Bootstrap details
+
+On Linux amd64 with wasm-tools, file and stdin [inspections](docs/spec/launcher.md) and dependency queries can build the checkout compiler on first use without Node.
+Checkout search, selection and formatting use the same build functions directly.
 
 On Linux amd64 with wasm-tools, [repair and formatting](docs/spec/launcher.md) can build their shared dX tool from the bundled seed without Node even when the checkout compiler cannot build.
 
