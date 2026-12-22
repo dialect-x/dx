@@ -104,6 +104,11 @@ function cachedDiscovery() {
   writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
+  *"/test-record.wasm "*)
+    if test -f "$TRACE.fail"; then
+      printf 'partial output'
+      exit 1
+    fi ;;
 esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
 `, {flag: 'wx', mode: 0o755})
@@ -165,6 +170,26 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   const afterRun = list(0)
   assert.equal(afterRun.stdout, cold.stdout)
   assert.equal(afterRun.calls, '')
+  // Mix completed ranges and misses at both ends of a parallel listing.
+  const files = Array.from({length: 35}, (_, i) => 'range ' + String(i).padStart(2, '0') + '.test.dx')
+  for (const name of files) writeFileSync(join(project, name), '(test "range" true)', {flag: 'wx'})
+  const serial = list(0, '--jobs', '1')
+  assert.equal(serial.stdout.trim().split('\n').length, files.length + 2)
+  const parallel = list(0, '--jobs', '3')
+  assert.equal(parallel.stdout, serial.stdout)
+  assert.equal(parallel.calls, '')
+  for (const i of [0, 34]) writeFileSync(join(project, files[i]), '(test "changed" true)')
+  const partial = list(0, '--jobs', '3')
+  assert.equal(partial.stdout, list(0, '--jobs', '1').stdout)
+  assert.match(partial.calls, /range 00/)
+  assert.match(partial.calls, /range 34/)
+  assert.doesNotMatch(partial.calls, /range 17/)
+  // Failed readers must discard all partial output before recompiling the original files.
+  writeFileSync(trace + '.fail', '', {flag: 'wx'})
+  const failed = list(0, '--jobs', '3')
+  rmSync(trace + '.fail')
+  assert.equal(failed.stdout, partial.stdout)
+  assert.match(failed.calls, /range 17/)
   // The bytes still match after the import moves outside the suite's directory grant.
   const outside = join(cwd, 'outside.dx')
   writeFileSync(outside, code, {flag: 'wx'})

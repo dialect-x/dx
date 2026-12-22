@@ -9,7 +9,9 @@ The walker visits regular `*.test.dx` files in directory order and merges them w
 Each absolute path keeps its first position and its last display spelling.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.
-It shares each input digest only within the directory grant that validated the path.
+The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to the compiler's own suites.
+Each reader shares input digests only within the directory grant that validated the path.
+If any reader fails, the launcher discards every partial result and sends the original list to the compiler.
 Library entries also require the same workspace, manifest and lockfile state.
 The launcher batches consecutive misses under identical directory grants and preserves diagnostics from files with no selected names.
 A successful compilation publishes a complete listing and never persists test outcomes.

@@ -32,14 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm discovery time when shared cache records contain full Wasm modules.
-Measure listing and filtered execution on linux.local with both listing-only and full caches.
-Preserve input and payload verification before extending native execution to unfiltered directories.
+Run unfiltered directories of import-free suites without Node on Linux amd64.
+Preserve discovery order, file diagnostics and host fallback before execution.
+Measure cold and warm runs and avoid recompiling unchanged suites.
 
 ## Bootstrap details
 
 [Filtered discovery](docs/spec/tests.md#native-test-discovery) runs selected import-free suites across directories and libraries without Node on Linux amd64.
-The launcher skips unselected suites after checking their listings.
+The launcher checks large listings in parallel within the requested job limit and skips unselected suites.
+A failed cache reader discards the partial plan before the compiler rechecks the original files.
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) lists files and directories without Node on Linux amd64 after running `tools/test-host.sh`.
