@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Build JSON Pointers from decoded tokens and validation issues.
-Check escaping, malformed text, input ownership and the cost for existing clients.
+Reduce temporary allocations in the dX formatter and delimiter repair.
+Keep formatted bytes, edit positions and diagnostics unchanged.
 
 ## Bootstrap details
 
-The [Wasm test runner](.claude/skills/dx-compiler/references/migration/wasm.md) can use up to three workers for `wasm-interface`.
-Use `--jobs 1` before the group names for a single trace with one shared reader.
+[`json-pointer/of-tokens`](.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) constructs a path from decoded keys, integer indices or the segments of a validation issue.
+It copies the displayed keys and reports malformed text at UTF-16 offsets in the escaped spelling.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -13,6 +13,13 @@
     (v/each (v/field "port" (lambda [s] (get s port))
       (v/between 1 65535 "invalid port")))))
 
+(test "path segments display field names and decimal indices without escaping"
+  (and
+    (text/= (text/of (variant v/Segment Field "~/")) "~/")
+    (text/= (text/of (variant v/Segment Field "")) "")
+    (text/= (text/of (variant v/Segment Index 0)) "0")
+    (text/= (text/of (variant v/Segment Index 2147483647)) "2147483647")))
+
 (test "domain failures preserve the path after typed decoding"
   (match ((json/read-as Config) "{\"servers\":[{\"port\":443},{\"port\":0}]}")
     ((Ok value)

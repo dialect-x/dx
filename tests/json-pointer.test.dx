@@ -1,8 +1,10 @@
 (import std/array)
+(import std/gen)
 (import std/json)
 (import std/json-pointer :as pointer)
 (import std/result)
 (import std/text)
+(import std/validation :as v)
 
 (fn/private parse [(s text/T)] pointer/T
   (match (pointer/try-parse s) ((Ok pointer) pointer) (_ (trap))))
@@ -50,6 +52,125 @@
       (rejects (text/slice-code-units "/🍋" 0 2) 1)
       (rejects (ref/cast text/T (u16-array/literal 47 56320)) 1))))
 
+(test "decoded JSON Pointer tokens distinguish an empty path from an empty key"
+  (let spelling (lambda [(tokens (array/T text/T)) (expected text/T)]
+    (match (pointer/of-tokens tokens)
+      ((Ok p) (text/= (text/of p) expected))
+      (_ false)))
+    (and
+      (spelling (array/literal text/T) "")
+      (spelling (array/literal _ "") "/")
+      (spelling (array/literal _ "" "" "0") "///0")
+      (spelling (array/literal _ "a/b" "~1" "#%2F" "🍋\u0000") "/a~1b/~01/#%2F/🍋\u0000"))))
+
+(struct/private Token [(buffer u16-array/T) (unit i32/T) (mut calls i32/T)])
+
+(fn/private render [(token Token)] text/T
+  (do
+    (set token calls (+ (get token calls) 1))
+    (u16-array/set (get token buffer) 0 (get token unit))
+    (ref/cast text/T (get token buffer))))
+
+(impl text/Display Token (display render))
+
+(test "construction freezes each displayed token before reusing its buffer and stops at an error"
+  (let/* [
+    (shared (u16-array/literal 0))
+    (first (new Token shared 97 0))
+    (second (new Token shared 47 0))
+    (bad (new Token shared 55296 0))
+    (skipped (new Token shared 98 0))
+    (made (pointer/of-tokens (array/literal _ first second)))
+    (invalid (pointer/of-tokens (array/literal _ second bad skipped)))]
+    (and
+      (= (get first calls) 1) (= (get second calls) 2)
+      (= (get bad calls) 1) (= (get skipped calls) 0)
+      (match invalid ((Err 4) true) (_ false))
+      (match made
+        ((Ok p)
+          (and (text/= (text/of p) "/a/~1")
+            (match (pointer/resolve p (document "{\"a\":{\"/\":true}}"))
+              ((Ok (Bool true)) true)
+              (_ false))))
+        (_ false)))))
+
+(test "JSON Pointer construction reports UTF-16 offsets in the escaped spelling"
+  (let/* [
+    (high (ref/cast text/T (u16-array/literal 55296)))
+    (low (ref/cast text/T (u16-array/literal 56320)))
+    (bad (text/join (array/literal _ "~/x" high low high) ""))
+    (path (array/literal v/Segment (variant _ Index 42) (variant _ Field (text/join (array/literal _ "/bad" low) ""))))]
+    (and
+      (match (pointer/of-tokens (array/literal _ high low)) ((Err 1) true) (_ false))
+      (match (pointer/of-tokens (array/literal _ "🍋/~" "" bad low)) ((Err 16) true) (_ false))
+      (match (pointer/of-tokens path) ((Err 9) true) (_ false)))))
+
+(test "JSON Pointers keep both lookup keys and spelling independent of mutable inputs"
+  (let/* [
+    (units (u16-array/literal 97))
+    (key (ref/cast text/T units))
+    (tokens (array/literal _ key "~"))
+    (path (array/literal v/Segment (variant _ Field key) (variant _ Field "~")))
+    (direct (pointer/of-tokens tokens))
+    (from-path (pointer/of-tokens path))
+    (input (document "{\"a\":{\"~\":42}}"))
+    (check (lambda [(result (result/T pointer/T i32/T))]
+      (match result
+        ((Ok p)
+          (and (text/= (text/of p) "/a/~0")
+            (match (pointer/resolve p input) ((Ok (Number "42")) true) (_ false))))
+        (_ false))))]
+    (do
+      (array/set tokens 1 "other")
+      (array/set path 1 (variant v/Segment Index 1))
+      (u16-array/set units 0 98)
+      (and (check direct) (check from-path)))))
+
+(test "a validation issue locates the rejected value in the original JSON"
+  (let input (document "[443,0]")
+    (match ((json/decode (array/T i32/T)) input)
+      ((Ok ports)
+        (match (v/try-check (v/each (v/between 1 65535 "invalid port")) ports)
+          ((Err {issues (:array issue)})
+            (match (pointer/of-tokens (get issue path))
+              ((Ok p) (match (pointer/resolve p input) ((Ok (Number "0")) true) (_ false)))
+              (_ false)))
+          (_ false)))
+      (_ false))))
+
+(test "JSON Pointer validation paths can identify absent fields"
+  (let/* [
+    (missing (variant json/DecodeError MissingField "~/"))
+    (item (variant json/DecodeError AtIndex 12 missing))
+    (error (v/of-json-error (variant json/DecodeError AtField "a/b" item)))
+    (input (document "{\"a/b\":[0,1,2,3,4,5,6,7,8,9,10,11,{}]}"))]
+    (and
+      (match (pointer/of-tokens (get (array/get (get (v/root-error "root") issues) 0) path))
+        ((Ok p) (text/= (text/of p) ""))
+        (_ false))
+      (match (pointer/of-tokens (get (array/get (get error issues) 0) path))
+        ((Ok p)
+          (and
+            (text/= (text/of p) "/a~1b/12/~0~1")
+            (match (pointer/resolve p input) ((Err (MissingField 2)) true) (_ false))))
+        (_ false)))))
+
+(test "generated JSON Pointer spellings and lookups round trip decoded keys" [seed]
+  (let/* [
+    (part (gen/choose (array/literal _ "a" "~" "/" "~1" "🍋" "\u0000" "%2F" "é" "e\u0301")))
+    (word (gen/map (gen/array part 8) (lambda [pieces] (text/join pieces ""))))
+    (keys (gen/sample (gen/array word 12) seed))
+    (expected (text/join (array/map keys (lambda [key]
+      (text/format "/" (text/replace (text/replace key "~" "~0") "/" "~1")))) ""))
+    (leaf (variant json/T Number "42"))
+    (root (array/fold-right keys leaf (lambda [key value]
+      (variant json/T Object (array/literal _ (new json/Member key value))))))
+    (selects (lambda [(p pointer/T)]
+      (match (pointer/resolve p root) ((Ok value) (ref/same value leaf)) (_ false))))]
+    (match (pointer/of-tokens keys)
+      ((Ok p) (and (text/= (text/of p) expected) (selects p) (selects (parse (text/of p)))))
+      (_ false))))
+
 (test "duplicate names fail only when a JSON Pointer selects the ambiguous field"
   (let value (document "{\"a\":{\"k\":1,\"\\u006b\":2,\"b\":true}}")
     (and
@@ -78,9 +199,12 @@
     (n 4096)
     (source (text/join (array/repeat "/0" n) ""))
     (key (parse source))
+    (issue (new v/Issue (array/repeat (variant v/Segment Index 0) n) "deep"))
     (input (text/format (text/join (array/repeat "[" n) "") "12" (text/join (array/repeat "]" n) "")))]
     (and
       (ref/same (text/of key) source)
+      (match (pointer/of-tokens (array/repeat "0" n)) ((Ok p) (text/= (text/of p) source)) (_ false))
+      (match (pointer/of-tokens (get issue path)) ((Ok p) (text/= (text/of p) source)) (_ false))
       (match (pointer/resolve key (document input))
         ((Ok (Number "12")) true)
         (_ false)))))

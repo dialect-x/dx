@@ -68,6 +68,62 @@
   (if (= (text/code-unit-length s) 0) (variant _ Ok (new T s (array/literal text/T)))
     (if (= (text/code-unit-at s 0) 47) (scan s (vector/create) 1 1 0) (raise 0))))
 
+; Counts units in the escaped spelling to reserve the output and locate malformed text.
+; A negative offset indicates that the size exceeded the same signed limit as a text builder.
+(fn/private measure [(s text/T) (at i32/T) (offset i32/T)] (result/T i32/T i32/T)
+  (if (< offset 0) (trap)
+    (match (if (= at (text/code-unit-length s)) -1 (text/code-unit-at s at))
+      (-1 (variant _ Ok offset))
+      ((:or 47 126) (measure s (+ at 1) (+ offset 2)))
+      ((:range 55296 57343)
+        (match (text/scalar-at s at)
+          ((Some _) (measure s (+ at 2) (+ offset 2)))
+          (_ (raise offset))))
+      (_ (measure s (+ at 1) (+ offset 1))))))
+
+(fn/private escape [(out u16-array/T) (s text/T) (i i32/T) (at i32/T)] i32/T
+  (if (= i (text/code-unit-length s)) at
+    (match (text/code-unit-at s i)
+      ((:as (:or 47 126) c)
+        (do
+          (u16-array/set out at 126)
+          (u16-array/set out (+ at 1) (if (= c 47) 49 48))
+          (escape out s (+ i 1) (+ at 2))))
+      ((:as _ c) (do (u16-array/set out at c) (escape out s (+ i 1) (+ at 1)))))))
+
+; Bulk copy is valid when the only added units are token separators.
+(fn/private finish [(tokens (array/T text/T)) (units i32/T) (plain bool/T)] T
+  (let/* [
+    (out (u16-array/repeat 0 units))
+    (_ (array/fold tokens 0 (lambda [at s]
+      (do
+        (u16-array/set out at 47)
+        (if plain
+          (do
+            (u16-array/copy out (+ at 1) (ref/cast u16-array/T s) 0 (text/code-unit-length s))
+            (+ (+ at 1) (text/code-unit-length s)))
+          (escape out s 0 (+ at 1)))))))]
+    (new T (ref/cast text/T out) tokens)))
+
+; Copies each token before displaying the next because the caller may reuse a packed buffer.
+(fn/private (collect (A text/Display)) [(items (array/T A)) (tokens (array/T text/T)) (i i32/T)
+  (offset i32/T) (plain bool/T)] (result/T T i32/T)
+  (if (= i (array/length items)) (variant _ Ok (finish tokens offset plain))
+    (let/* [
+      (s (text/of (array/get items i)))
+      (n (text/code-unit-length s))
+      (start (+ offset 1))
+      (end (try/result (measure s 0 start)))
+      (_ (array/set tokens i (text/slice-code-units s 0 n)))]
+      (collect items tokens (+ i 1) end (and plain (= (- end start) n))))))
+
+; Builds a plain JSON Pointer from a sequence of decoded tokens.
+; Displays tokens once from left to right, copies their text and escapes `~` as `~0` and `/` as `~1`.
+; An empty array selects the root and an empty token names the empty object key.
+; Stops at the first unpaired surrogate and reports its zero-based UTF-16 offset in the escaped spelling.
+(fn (of-tokens (A text/Display)) [(items (array/T A))] (result/T T i32/T)
+  (collect items (array/repeat "" (array/length items)) 0 0 true))
+
 ; An object lookup must distinguish an absent field from an ambiguous one.
 (fn/private member [(fields (array/T json/Member)) (key text/T) (token i32/T) (i i32/T) (found i32/T)]
   (result/T json/T Error)

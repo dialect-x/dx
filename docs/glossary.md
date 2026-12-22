@@ -211,6 +211,7 @@ Use [`std/iter`](../std/iter.dx) to compose steps or collect a result.
 
 A [JSON Pointer](../.claude/skills/dx/references/standard-library/json-pointer.md) identifies a value by a sequence of object keys or array indices.
 The [resolver](../std/json-pointer.dx) interprets `/servers/0/port` by following `servers`, then `0` and then `port`.
+Use [`json-pointer/of-tokens`](../.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) to build a pointer from the path of a validation issue.
 
 ### Lambda
 

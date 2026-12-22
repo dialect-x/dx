@@ -73,6 +73,7 @@ Pass a `v/Error` to `json/write` for a report with `issues` and `truncated`.
 Each issue includes a `reason` and a `path` containing strings for fields and numbers for indices.
 `v/of-json-error` converts a `json/DecodeError` to a single issue, retaining missing field names and omitting rejected tokens.
 Custom reasons remain visible.
+Pass `(get issue path)` to [`json-pointer/of-tokens`](json-pointer.md#build-a-pointer) to build a JSON Pointer, including the name of a missing field.
 
 The configuration command accepts `--json` to write an empty report to stdout on success or an error report to stderr with exit status 1 on failure.
 Input and syntax failures use an empty path.

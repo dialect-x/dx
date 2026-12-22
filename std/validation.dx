@@ -7,7 +7,13 @@
 (import std/text)
 
 ; Identifies a record field or a zero-based array index.
+; Displays as the raw field name or the decimal index.
 (enum Segment (Field text/T) (Index i32/T))
+
+(fn/private segment-text [(segment Segment)] text/T
+  (match segment ((Field name) name) ((Index at) (text/of-i32 at))))
+
+(impl text/Display Segment (display segment-text))
 
 (fn/private segment-value [(segment Segment)] json/T
   (match segment

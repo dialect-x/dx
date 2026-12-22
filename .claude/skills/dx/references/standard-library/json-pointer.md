@@ -3,7 +3,7 @@
 [Standard library](../standard-library.md) · [JSON](json.md) · [Glossary](../../../../../docs/glossary.md#json-pointer)
 
 Use `std/json-pointer` when a key or an index depends on the input document.
-Parse the path once and apply it to each [JSON value](json.md).
+Parse the path or [build it from tokens](#build-a-pointer) once and apply it to each [JSON value](json.md).
 
 ```dx
 (import std/json)
@@ -40,6 +40,56 @@ Use `text/of` on a pointer to recover its original spelling.
 
 Decode a JSON string before parsing a pointer stored in it.
 The parser does not accept URI fragments such as `#/servers/0`.
+
+## Build a pointer
+
+Pass an array of decoded tokens to `pointer/of-tokens`.
+Use text for field names or an integer array for a sequence of indices.
+The constructor displays each token once from left to right using `text/Display`.
+The constructor writes `~` as `~0` and `/` as `~1`, so a literal `~1` becomes `~01`.
+An empty array selects the document root and a single empty token selects the empty key.
+
+```dx
+(import std/json)
+(import std/json-pointer :as pointer)
+(import std/text)
+
+(test "look up a path containing slash and tilde"
+  (match (pointer/of-tokens (array/literal _ "a/b" "~1"))
+    ((Ok path)
+      (and
+        (text/= (text/of path) "/a~1b/~01")
+        (match (json/read "{\"a/b\":{\"~1\":42}}")
+          ((Ok value) (match (pointer/resolve path value) ((Ok (Number "42")) true) (_ false)))
+          (_ false))))
+    (_ false)))
+```
+
+Pass `(get issue path)` directly to `pointer/of-tokens` for a [validation issue](validation.md).
+A validation segment displays as the raw field name or the decimal array index.
+A missing field still has a path even though resolving that path in the original document fails.
+
+```dx
+(import std/json)
+(import std/json-pointer :as pointer)
+(import std/text)
+(import std/validation :as v)
+
+(struct/private Server [(port i32/T)] :derive [json/Decode])
+
+(test "name the missing port of the first server"
+  (match ((json/read-as (array/T Server)) "[{}]")
+    ((Err (Decode error))
+      (let issue (array/get (get (v/of-json-error error) issues) 0)
+        (match (pointer/of-tokens (get issue path))
+          ((Ok path) (text/= (text/of path) "/0/port"))
+          (_ false))))
+    (_ false)))
+```
+
+`pointer/of-tokens` copies the displayed keys and returns `(result/T pointer/T i32/T)`.
+It stops at the first unpaired surrogate and reports its zero-based UTF-16 offset in the escaped pointer, counting the slashes before each token.
+As with parsed pointers, the container determines whether a token names a field or an array element.
 
 ## Lookups
 
