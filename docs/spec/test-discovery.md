@@ -30,6 +30,9 @@ The compiler builds an independent source graph per suite and returns its module
 The [command tests](../../tests/dx-test.mjs) compare the framed bytes with individual compilations across an intervening failure.
 The runner gives each case a fresh instance and reports results in discovery order.
 Imported suites run serially.
+The native test host loads independent modules concurrently within the requested worker limit and the available CPU set.
+It waits for all loads to finish and checks their status in input order before instantiating any suite.
+A later unsupported import can still send the entire batch to the general runner without replaying a test.
 The runner shares workers across ready suites without Wasm imports.
 It splits large selections at test boundaries and drains pending results before a host call, a file error or the next validation batch.
 All seeds of a property run in order and stop at the first failure.

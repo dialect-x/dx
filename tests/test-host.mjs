@@ -1253,6 +1253,24 @@ async function core() {
     assert.equal(batch.status, 2)
     assert.equal(batch.stdout.length, 0)
   }
+  // Instantiating this suite before the whole batch is accepted would trap.
+  const early = mkdtempSync(join(cwd, 'early'))
+  const missing = mkdtempSync(join(cwd, 'missing'))
+  const startTrap = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (table (export "dx.test:early") 1 funcref)
+    (func $start unreachable) (start $start))`})
+  writeFileSync(join(early, 'suite.wasm'), startTrap, {flag: 'wx'})
+  // The first input error decides between a file failure and a request for fallback.
+  for (const mode of ['--batch', '--page']) {
+    for (const jobs of ['1', '2', '12']) {
+      for (const [status, left, right] of [[1, missing, stages[1]], [2, stages[1], missing]]) {
+        const result = spawnSync(join(cwd, 'lib/test-host'),
+          [mode, '0', '1', jobs, early, stages[0], left, right], {env: blocked, encoding: 'utf8'})
+        const error = status === 1 ? `${missing}/suite.wasm: No such file or directory\n` : ''
+        assert.deepEqual([result.status, result.stdout, result.stderr], [status, '', error])
+      }
+    }
+  }
   // Cross a suite boundary with properties, seed wraparound, traps and a mix of module sizes.
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
   const expected = rows(full)

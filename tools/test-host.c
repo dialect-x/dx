@@ -1,6 +1,7 @@
 // Executes an import-free dX test table and streams JSON results to the dX reporter.
 #define _GNU_SOURCE
 #include "compiler-worker.h"
+#include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <sched.h>
@@ -186,6 +187,7 @@ struct batch {
   uint64_t count;
   atomic_uint_fast64_t next;
   char **rows;
+  int status, open_error;
 };
 
 // A worker owns every seed of one test up to its first failure.
@@ -216,27 +218,36 @@ static void *drain(void *data) {
   return NULL;
 }
 
+// Include the calling thread in both the requested limit and the affinity mask.
+static int worker_count(int limit, uint64_t total) {
+  if (limit < 2 || total < 2) return 1;
+  cpu_set_t mask;
+  if (sched_getaffinity(0, sizeof mask, &mask)) return 1;
+  int cpus = CPU_COUNT(&mask);
+  if (limit > cpus) limit = cpus;
+  return (uint64_t)limit > total ? (int)total : limit;
+}
+
+// The caller drains any remaining work even if the host cannot create threads.
+static void parallel(int limit, void *(*work)(void *), void *queue) {
+  pthread_t *workers = limit > 1 ? calloc(limit - 1, sizeof *workers) : NULL;
+  int started = 0;
+  while (workers && started + 1 < limit && !pthread_create(&workers[started], NULL, work, queue)) started++;
+  work(queue);
+  while (started) require(!pthread_join(workers[--started], NULL));
+  free(workers);
+}
+
 // Move on as soon as every test has an owner, even if earlier tests are still running.
 static void schedule(struct batch *suites, int count, int limit) {
   uint64_t total = 0;
   for (int i = 0; i < count; i++) total += suites[i].count;
-  if (limit < 2 || total < 2) return;
-  cpu_set_t mask;
-  if (sched_getaffinity(0, sizeof mask, &mask)) return;
-  int cpus = CPU_COUNT(&mask);
-  if (limit > cpus) limit = cpus;
-  if ((uint64_t)limit > total) limit = total;
+  limit = worker_count(limit, total);
   if (limit < 2) return;
-  pthread_t *workers = calloc(limit - 1, sizeof *workers);
-  if (!workers) return;
   for (int i = 0; i < count; i++)
     suites[i].rows = calloc(suites[i].count, sizeof *suites[i].rows);
   struct queue queue = {suites, count};
-  int started = 0;
-  while (started + 1 < limit && !pthread_create(&workers[started], NULL, drain, &queue)) started++;
-  drain(&queue);
-  while (started) require(!pthread_join(workers[--started], NULL));
-  free(workers);
+  parallel(limit, drain, &queue);
 }
 
 static void release_rows(struct batch *b) {
@@ -522,13 +533,59 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   return 0;
 }
 
-static FILE *staged(const char *dir, const char *file, const char *mode) {
+struct loading {
+  struct session *session;
+  struct batch *suites;
+  char **dirs;
+  int count;
+  bool page;
+  atomic_int next;
+};
+
+static int load_suite(struct session *s, struct batch *suite, const char *dir, bool page) {
   char *path;
-  if (asprintf(&path, "%s/%s", dir, file) < 0) return NULL;
-  FILE *stream = fopen(path, mode);
-  if (!stream) perror(path);
+  if (asprintf(&path, "%s/suite.wasm", dir) < 0) return 1;
+  FILE *in = fopen(path, "rb");
+  if (!in) suite->open_error = errno;
   free(path);
-  return stream;
+  if (!in) return 1;
+  struct stat info;
+  if (fstat(fileno(in), &info) || info.st_size <= 0) {
+    fclose(in);
+    return 1;
+  }
+  size_t size = info.st_size;
+  void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
+  fclose(in);
+  if (data == MAP_FAILED) return 1;
+  wasmtime_error_t *error = wasmtime_module_new(s->engine, data, size, &suite->module);
+  munmap(data, size);
+  suite->engine = s->engine;
+  suite->seed = s->seed;
+  suite->cases = s->cases;
+  atomic_init(&suite->next, 0);
+  // A name filter can leave some Markdown blocks with no test table.
+  if (!error) suite->count = slots(suite->module);
+  if (error || !import_free(suite->module) || (!page && !suite->count)) {
+    if (error) wasmtime_error_delete(error);
+    return 2;
+  }
+  return 0;
+}
+
+// Each worker owns its module and status until the main thread joins the pool.
+static void *load_suites(void *data) {
+  struct loading *q = data;
+  for (;;) {
+    int i = atomic_fetch_add_explicit(&q->next, 1, memory_order_relaxed);
+    if (i >= q->count) return NULL;
+    q->suites[i].status = load_suite(q->session, &q->suites[i], q->dirs[i], q->page);
+    if (q->suites[i].status) {
+      // Earlier slots already have owners and still take precedence.
+      atomic_store_explicit(&q->next, q->count, memory_order_relaxed);
+      return NULL;
+    }
+  }
 }
 
 // Hold the checked modules until every suite can run without fallback.
@@ -538,29 +595,14 @@ static int run_batch(FILE *out, struct session *s, int limit, int count, char **
   struct batch *suites = calloc(count, sizeof *suites);
   if (!suites) return 1;
   int status = 1;
+  struct loading queue = {s, suites, dirs, count, page, 0};
+  parallel(worker_count(limit, count), load_suites, &queue);
+  // Preserve the first error in input order regardless of completion order.
   for (int i = 0; i < count; i++) {
-    FILE *in = staged(dirs[i], "suite.wasm", "rb");
-    if (!in) goto done;
-    struct stat info;
-    if (fstat(fileno(in), &info) || info.st_size <= 0) {
-      fclose(in);
-      goto done;
-    }
-    size_t size = info.st_size;
-    void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
-    fclose(in);
-    if (data == MAP_FAILED) goto done;
-    wasmtime_error_t *error = wasmtime_module_new(s->engine, data, size, &suites[i].module);
-    munmap(data, size);
-    suites[i].engine = s->engine;
-    suites[i].seed = s->seed;
-    suites[i].cases = s->cases;
-    atomic_init(&suites[i].next, 0);
-    // A name filter can leave some Markdown blocks with no test table.
-    if (!error) suites[i].count = slots(suites[i].module);
-    if (error || !import_free(suites[i].module) || (!page && !suites[i].count)) {
-      if (error) wasmtime_error_delete(error);
-      status = 2;
+    if (suites[i].status) {
+      if (suites[i].open_error)
+        fprintf(stderr, "%s/suite.wasm: %s\n", dirs[i], strerror(suites[i].open_error));
+      status = suites[i].status;
       goto done;
     }
   }

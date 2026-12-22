@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile native test module loading separately from test execution and reporting on Linux amd64.
-Reduce time spent preparing a large batch within the requested worker limit.
-Check all modules before running any test, keep errors in order and never replay an executed test on fallback.
-Compare first and repeated runs with identical module bytes.
+Profile repeated execution of the installed test suite with Wasmtime caches warm.
+Identify the costliest suites and separate instance creation from test work.
+Reduce repeated execution time while preserving fresh instances, property seed order, trap diagnostics and the requested worker limit.
 
 ## Bootstrap details
 
@@ -244,12 +243,8 @@ During a build the compiler resolves one layout per mapped JSON table and shares
 Each field still has its own source location and type check.
 After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.md) when the revision plan preserves the declaration and its imports.
 The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
-With Bash 5.1 or newer, [native test discovery](docs/spec/test-discovery.md) starts new work as each group finishes and reports results in input order.
-On Linux amd64, grouped test listings use a larger compiler heap when the worker memory budget permits it.
-Single-file builds keep their own heap settings.
-After two successful loose sibling listings with identical imported units, a worker can reuse checked functions from those imports.
-New test bodies and entry functions still receive a fresh check.
-On Linux amd64 with Bash 5.1 or newer, test module compilation also refills available worker slots while retaining discovery order.
+On Linux amd64, [native test discovery](docs/spec/test-discovery.md) shares checked imports between sibling suites and schedules module builds as workers become available.
+The native test host loads independent modules concurrently and checks their status in discovery order before running any test.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
