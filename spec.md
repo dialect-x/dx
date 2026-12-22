@@ -30,8 +30,8 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Avoid revisiting the same closed type arguments while preparing shared types for emission.
-Then remeasure constructor counts on wide and shared type inputs and preserve the occurrence checks that detect recursive growth.
+Reuse constructor counts on shared type inputs while preserving the distinct occurrences used by recursive growth checks.
+Compare repeated constructor counts on wide, deep and branching types.
 
 ## Bootstrap details
 
@@ -42,6 +42,9 @@ Rebuild both sides of a link when changing the encoding of a shared marker.
 The layout resolver follows direct argument dependencies without copying the descendants of shared type aliases.
 When a dependency can introduce a new application, the resolver separates the remaining occurrences before checking recursive growth.
 Wide function signatures match their projected slots in order, with a bounded search when the order differs.
+
+The closed-type check remembers completed branches of shared type aliases during emission.
+It still follows aliases to find variables and associated types in later slots.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

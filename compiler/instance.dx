@@ -66,24 +66,61 @@
 
 (struct/private Remaining [(args (array/T signature/Type)) (next i32/T) (rest (Nullable Remaining))])
 
-(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T) (rest (Nullable Remaining))] bool/T
+(enum/private ClosedCheck (Complete) (Open) (Deferred))
+
+; A direct walk handles small branch counts.
+(fn/private closed-arguments [(args (array/T signature/Type)) (i i32/T) (rest (Nullable Remaining))
+  (branches i32/T)] ClosedCheck
   (if (= i (array/length args))
     (match rest
-      (null true)
-      ((non-null frame) (closed-arguments (get frame args) (get frame next) (get frame rest))))
+      (null (variant _ Complete))
+      ((non-null frame) (closed-arguments (get frame args) (get frame next) (get frame rest) branches)))
     (let next (+ i 1)
       (match (signature/underlying (array/get args i))
-        ({head (:or (Variable _ _) (Projection _ _ _))} false)
-        ({args (:array)} (closed-arguments args next rest))
+        ({head (:or (Variable _ _) (Projection _ _ _))} (variant _ Open))
+        ({args (:array)} (closed-arguments args next rest branches))
         ({args nested}
-          (closed-arguments nested 0 (if (= next (array/length args)) rest
-            (ref/nullable (new Remaining args next rest)))))))))
+          (if (= next (array/length args)) (closed-arguments nested 0 rest branches)
+            (if (= branches 0) (variant _ Deferred)
+              (closed-arguments nested 0 (ref/nullable (new Remaining args next rest)) (- branches 1)))))))))
+
+(struct/private ClosedFrame [(type signature/Type) (slot i32/T) (mut next i32/T) (rest (Nullable ClosedFrame))])
+(type/alias/private ClosedTypes (array/T (Nullable signature/Type)))
+
+; Cache completed checks using object identity within this traversal.
+(fn/private closed-resume [(memo ClosedTypes) (pending (Nullable ClosedFrame))] bool/T
+  (match pending
+    (null true)
+    ((non-null frame)
+      (let/* [
+        (type (get frame type))
+        (i (get frame next))
+        (args (get type args))]
+        (if (= i (array/length args))
+          (do (array/set memo (get frame slot) (ref/nullable type))
+            (closed-resume memo (get frame rest)))
+          (do (set frame next (+ i 1))
+            (closed-type memo (signature/underlying (array/get args i)) pending)))))))
+
+(fn/private closed-type [(memo ClosedTypes) (type signature/Type) (pending (Nullable ClosedFrame))] bool/T
+  (match type
+    ({head (:or (Variable _ _) (Projection _ _ _))} false)
+    ({args (:array)} (closed-resume memo pending))
+    (_ (let slot (i32/& (+ (* 31 (get (get type token) start)) (array/length (get type args)))
+      (- (array/length memo) 1))
+      (if (ref/same (array/get memo slot) (ref/nullable type)) (closed-resume memo pending)
+        (closed-resume memo (ref/nullable (new ClosedFrame type slot 0 pending))))))))
 
 ; Tests whether a type is independent of all remaining variables and projections.
 (fn closed [(type signature/Type)] bool/T
-  (match (signature/underlying type)
-    ({head (:or (Variable _ _) (Projection _ _ _))} false)
-    ({:args} (closed-arguments args 0 (ref/null Remaining)))))
+  (let base (signature/underlying type)
+    (match base
+      ({head (:or (Variable _ _) (Projection _ _ _))} false)
+      ({:args} (match (closed-arguments args 0 (ref/null Remaining) 32)
+        ((Complete) true)
+        ((Open) false)
+        ((Deferred) (closed-type (array/new-default (Nullable signature/Type) 256)
+          base (ref/null ClosedFrame))))))))
 
 (fn/private edge [(graph Graph) (origin T) (apply-type (-> signature/Type signature/Type)) (expr body/Expr)]
   (result/T unit/T signature/Error)

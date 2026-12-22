@@ -656,6 +656,14 @@
           (! (instance/closed (nest-result x y 20000))))))
     (_ false)))
 
+(test "closed emission types share repeated branches and check a late variable"
+  (match (check "(fn (f A) [(x i32/T) (y A)] A y)")
+    ((Ok {parameters (:array {type x} {type y})})
+      (let shared (double-input x 28)
+        (and (instance/closed shared)
+          (! (instance/closed (nest-input shared (nest-input x y 1) 1))))))
+    (_ false)))
+
 (test "closed emission types exclude variables and projections in later alias arguments"
   (match (check (text/format
     "(trait Read (type Item)) (impl Read i32/T (type Item bool/T)) "
