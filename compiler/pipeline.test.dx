@@ -470,6 +470,24 @@
           (_ false)))
       (_ false))))
 
+(test "the generated test table keeps imported record identities local"
+  (let/* [
+    (code (text/format "(namespace shapes :as m (struct Example [(flag bool/T)])) "
+      "(fn/private read [(x m/Example)] bool/T (get x flag)) "
+      "(test \"record\" (read (new m/Example true)))"))
+    (prepared (editor code))
+    (wide (lambda [(table bool/T)]
+      (match (suite/build (get prepared graph) (get prepared index) :table table)
+        ((Ok bytes)
+          (match (wasm/type-section bytes)
+            ((Ok {:types}) (array/any types (lambda [item]
+              (match (get item composite)
+                ((Function {:parameters results (Empty)}) (> (list/length parameters) 8))
+                (_ false)))))
+            (_ (trap))))
+        (_ (trap)))))]
+    (and (wide false) (! (wide true)))))
+
 (test "the runner table follows active tables without changing standalone test exports"
   (let/* [
     (rows (array/init 32 (lambda [i] (text/format "(test \"case " i "\" (table/call slots 0 [] bool/T))"))))

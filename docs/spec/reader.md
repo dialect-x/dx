@@ -67,6 +67,9 @@ The [identity encoder](../../compiler/identity.dx) distinguishes standard owners
 See [nominal record identity](../../verify/abi.md#nominal-record-identity) for the byte format and compatibility with older modules.
 The [binary writer](../../compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
 Modules and commands can number distinct marker chunks locally when their only exports are scalar functions and linear memories.
+The generated test table also permits local numbering when its functions have scalar slots and their assigned signatures have no parent or other declared group members.
+Source code cannot address this table.
+User tables and exported failure readers still require full markers.
 They must also import no globals, tags or tables and pass no references across function imports.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
 A local function export keeps full markers if it has a preassigned signature or recursive function types are available for interning.

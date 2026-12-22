@@ -4863,7 +4863,7 @@
     (table (match mode ((Suite true) (vector/length (get plan tables))) (_ -1)))
     ; The first test name is already reserved against conflicting memory exports.
     (published (if (< table 0) slots
-      (array/literal binary/External (new binary/External (array/get names 0) (variant _ Table) table))))]
+      (array/literal binary/External (new binary/External (array/get names 0) (variant _ TestTable indices) table))))]
     (variant _ Ok (binary/module (if (< table 0) names (array/literal _)) functions (get plan heap) (array/of-vector (get plan globals))
       (memory/layouts (get plan memories)) command (if (< table 0) indices (array/literal _)) startup published (memory/with-passive (get plan memories) data)
       (array/map (array/of-vector (get plan elements)) (lambda [slot] (get slot segment)))

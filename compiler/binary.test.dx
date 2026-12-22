@@ -644,6 +644,27 @@
     (and (= (apply width (variant _ Table)) 128)
       (= (apply width (variant _ Tag)) 128))))
 
+(test "only generated tables of isolated scalar test signatures permit local markers"
+  (let/* [
+    (width (lambda [(linked bool/T) (ordinary bool/T)]
+      (let/* [
+        (heap (marked-heap))
+        (empty (array/literal binary/Value))
+        (result (array/literal binary/Value (variant _ I32)))
+        (callback (new binary/Member {shape (variant _ Native 0 result false (variant _ None)) marker (array/literal _)}))
+        (index (binary/next-index heap))
+        (_ (binary/group heap (if linked (array/literal _ callback callback) (array/literal _ callback))))
+        (_ (binary/declare-function heap 0 index))
+        (type (variant binary/Value Nullable -16))
+        (_ (binary/add-table heap type false (i64/from-i32 1) (variant _ None) (variant _ Local (array/literal _ 208 112))))
+        (kind (if ordinary (variant binary/ExternalKind Table) (variant _ TestTable (array/literal _ (variant _ Local 0)))))
+        (name (new binary/External "dx.test:sample" kind 0))
+        (item (binary/single-result empty (variant _ I32) empty (array/literal _ 65 1)))]
+        (parameter-count (binary/module (array/literal _) (array/literal _ item) heap :externals (array/literal _ name))))))]
+    (and (= (apply width false false) 2)
+      (= (apply width false true) 128)
+      (= (apply width true false) 128))))
+
 (test "only closed unmarked scalar callbacks can supply a direct signature from a singleton group"
   (let/* [
     (word (variant binary/Value I32))

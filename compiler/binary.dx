@@ -1143,7 +1143,8 @@
     (do (unsigned payload index) (section out id payload))))
 
 ; Selects a Wasm index space for a command export.
-(enum ExternalKind (Table) (Global) (Tag))
+; A test table contains only the listed functions and cannot be named by user code.
+(enum ExternalKind (Table) (TestTable (array/T FunctionSlot)) (Global) (Tag))
 
 ; Associates a host label with a slot in the selected index space.
 (struct External [(label text/T) (kind ExternalKind) (slot i32/T)])
@@ -1286,6 +1287,24 @@
     (= (vector/length (get heap snapshots)) 0)
     (vector/all (get heap imports) (lambda [item]
       (and (array/all (get item parameters) scalar) (array/all (get item results) scalar))))))
+
+; Only the generated test table is inaccessible to user code.
+(fn/private private-externals [(heap Heap) (items (array/T Function)) (externals (array/T External))] bool/T
+  (match externals
+    ((:array) true)
+    ((:array {kind (TestTable tests)})
+      ; The generated tests return bool/T and take at most one scalar seed.
+      ; Their assigned callback signatures may carry the fixed boolean marker.
+      (array/all tests (lambda [test]
+        (match test
+          ((Local i)
+            (let item (array/get items i)
+              (and (array/all (get item results) scalar) (array/all (get item parameters) scalar)
+                (match (map/get (get heap callbacks) i)
+                  ((Some code) (! (set/contains (get heap linked-signatures) (get code signature))))
+                  (_ false)))))
+          (_ false)))))
+    (_ false)))
 
 ; Host aliases have passed the import checks.
 ; A callback can override the declared result and recursive interning can add siblings.
@@ -1488,9 +1507,9 @@
         ())
       (set types count (- (vector/length entries) (get heap grouped)))
       ; A command exports its scalar wrapper in place of the final function.
-      (if (and (> (get heap grouped) 0) (= (array/length externals) 0)
-        (= table-imports 0) (= imported 0) (private-markers heap)
-        (scalar-exports heap items base (if command last (+ last 1)) slot))
+      (if (and (> (get heap grouped) 0) (= table-imports 0) (= imported 0) (private-markers heap)
+        (scalar-exports heap items base (if command last (+ last 1)) slot)
+        (private-externals heap items externals))
         (set types numbers (ref/nullable (marker-numbers entries))) ())
       (if (> import-count 0) (section out 2 imports) ())
       (section out 3 functions)
@@ -1513,7 +1532,7 @@
         (vector/fold (get (array/get memories i) names) () (lambda [_ name]
           (publish name 2 i)))))
       (array/for-each externals (lambda [item]
-        (publish (get item label) (match (get item kind) ((Table) 1) ((Global) 3) ((Tag) 4)) (get item slot))))
+        (publish (get item label) (match (get item kind) ((:or (Table) (TestTable _)) 1) ((Global) 3) ((Tag) 4)) (get item slot))))
       (array/for-each explicit (lambda [name]
         (match (map/get pending name)
           ((Some item) :when (>= (get item kind) 0) (write-export exports name (get item kind) (get item index)))
