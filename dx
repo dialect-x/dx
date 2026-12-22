@@ -379,10 +379,10 @@ prepare_stream_tool() {
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
   if cached_entry 2>/dev/null; then return 0; fi
-  # Build the matcher with the checkout compiler before touching the query stream.
+  # Build the tool before touching the input stream.
   # Verify the published proof again because the checkout can change during compilation.
-  if [[ -n $local_seed && $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
-    DX_STREAM_TOOL="$entry" "$repo/dx" build "$entry" -o "$work/new.wasm" </dev/null >/dev/null 2>&1 &&
+  if [[ $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
+    DX_COMPILER= DX_STREAM_TOOL="$entry" "$repo/dx" build "$entry" -o "$work/new.wasm" </dev/null >/dev/null 2>&1 &&
       cached_inputs 2>/dev/null
     return
   fi
@@ -1316,6 +1316,15 @@ else
   if [[ $mode == check && $stdio == 0 && $entry == ../* ]]; then relative_query "$entry" || :; fi
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
 fi
+stream_build=
+if [[ $mode == build && $compiler_choice == default && ${DX_STREAM_TOOL-} == "$entry" ]]; then
+  case $entry in
+    # Repair and formatting must still work when the checkout compiler cannot build.
+    "$repo/tools/preview.dx") stream_build=preview; local_seed= ;;
+    "$repo/tools/search.dx") stream_build=search ;;
+    "$repo/tools/select.dx") stream_build=select ;;
+  esac
+fi
 runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
   runner=("$repo/tools/local-compiler.mjs" --invoke)
@@ -1415,7 +1424,7 @@ refresh_file() (
     # The compiler still decides whether a direct result can be used.
     if [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
       # Search declares host imports for directory callbacks that its stream command drops.
-      [[ $entry == "$repo/tools/search.dx" && ${DX_STREAM_TOOL-} == "$entry" ]] || file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
+      [[ $stream_build == search ]] || file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
@@ -1448,7 +1457,8 @@ refresh_file() (
   fi
   # A byte-identical checkout command can reuse the bootstrap engine on the high-memory tier.
   if large_inspection "$entry" 2>/dev/null ||
-     { [[ -n $command_hash && $command_hash == "${snapshot%% *}" ]] &&
+     { [[ ( -n $command_hash && $command_hash == "${snapshot%% *}" ) ||
+          $stream_build == preview ]] &&
        large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
@@ -2075,8 +2085,8 @@ if (( stream )); then
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'
 else
-  # An internal matcher build leaves fallback and diagnostics to the original query.
-  if [[ -n ${DX_STREAM_TOOL-} && $DX_STREAM_TOOL == "$entry" ]]; then exit 2; fi
+  # An internal tool build leaves fallback and diagnostics to the original request.
+  if [[ -n $stream_build ]]; then exit 2; fi
   if [[ $format == wat && $compiler_format != wat ]] && ! host_wat_proof; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})

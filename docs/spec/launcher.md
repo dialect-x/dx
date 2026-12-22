@@ -75,6 +75,8 @@ The launcher checks the output lengths and compares each source with its open fi
 The [editing tests](../../tests/select.mjs) cover a closed output pipe.
 
 Linux checkouts with `sha256sum` can reuse the same [preview command](../../tools/preview.dx) across repairs and formatting checks.
+On Linux amd64 with wasm-tools, the first repair or formatting check can build it directly from the bundled seed without Node.
+This keeps repairs available when the checkout compiler sources are broken.
 The [launcher](../../dx) verifies a private copy against the current seed, command and imported sources.
 If it cannot verify the command, the [source reader](../../compiler/span.dx) can still repair it from the original input.
 

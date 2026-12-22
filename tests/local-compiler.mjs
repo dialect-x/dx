@@ -126,10 +126,18 @@ function checkSourcePreviews(launches) {
   const fixed = input + ')'
   const log = join(options.DX_CACHE_DIR, 'engine.log')
   options.SESSION_LOG = log
+  writeFileSync(launches, '')
   assert.equal(run(['fix', '-'], input), fixed)
+  const native = process.arch === 'x64' && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
+  if (native) {
+    // The checkout compiler is broken here, so both tools must build directly from the seed.
+    const cache = mkdtempSync(join(work, 'format cache '))
+    execFileSync(dx, ['fmt', '--check', 'app.dx'], {cwd: app, env: {...env, DX_CACHE_DIR: cache}})
+    assert.equal(readFileSync(launches, 'utf8'), '')
+  }
   delete options.SESSION_LOG
   const calls = readFileSync(log, 'utf8')
-  const build = calls.split('\n').find(line => line.endsWith(' --entry preview.dx build-inputs'))
+  const build = calls.split('\n').find(line => / --entry preview\.dx build-inputs(?: -- --proof |$)/.test(line))
   const mib = bootstrapMiB === 1536 ? bootstrapMiB : 128
   assert.ok(build?.includes(' -O gc-heap-initial-size=' + mib * 2 ** 20 + ' '), calls)
   writeFileSync(launches, '')
@@ -153,11 +161,15 @@ function checkSourcePreviews(launches) {
 
   writeFileSync(dependency, '(fn label [] text/T "one")', {flag: 'wx'})
   writeFileSync(tool, '(import std/cli) (import preview-label) (fn main [] unit/T (cli/print (preview-label/label)))')
+  writeFileSync(launches, '')
   assert.equal(run(['fix', '-'], input), 'one')
+  if (native) assert.equal(readFileSync(launches, 'utf8'), '')
   assert.equal(run(['fix', '--compiler', local, '-'], input), fixed)
   writeFileSync(dependency, '(fn label [] text/T "two")')
   utimesSync(dependency, 1, 1)
+  writeFileSync(launches, '')
   assert.equal(run(['fix', '-'], input), 'two')
+  if (native) assert.equal(readFileSync(launches, 'utf8'), '')
 
   // A failed build must leave the input stream intact for the live reader.
   writeFileSync(tool, input)

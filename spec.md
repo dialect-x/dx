@@ -32,11 +32,13 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run a first checkout fix and format on Linux amd64 without Node when wasm-tools is available.
-Keep the preview command buildable from the bundled seed even if the checkout compiler sources are broken.
-Check streamed and file inputs, backdated edits and the fallback when a preview cannot be built.
+Remove the Node startup from a first Linux amd64 checkout inspection when wasm-tools is available.
+Exercise file and stdin type queries, imported definitions and rejected inputs.
+Preserve the workspace grant, compiler diagnostics and warm cache reuse.
 
 ## Bootstrap details
+
+On Linux amd64 with wasm-tools, [repair and formatting](docs/spec/launcher.md) can build their shared dX tool from the bundled seed without Node even when the checkout compiler cannot build.
 
 On Linux amd64 with wasm-tools, checkout [searches and selections](docs/spec/launcher.md) can build their dX commands on first use without Node.
 The launcher verifies the saved inputs before handing over a file, pipe or session.
