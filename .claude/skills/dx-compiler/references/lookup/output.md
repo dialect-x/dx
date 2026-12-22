@@ -50,6 +50,8 @@ Each frame starts with its decimal byte count and a newline.
 With `--trace ROOT REPO SNAPSHOT` or `--stream ROOT REPO SNAPSHOT` the compiler also writes a `dx-trace-v1` header and input proof to stderr for a loose WASI command.
 For retained custom host imports, `--stream` emits the frames without a proof and `--trace` defers to the general runner.
 The launcher verifies the digest of the entire response before saving the frames and proof as `.frames` and `.inputs`.
+It uses rename-only moves from the private work directory when available.
+Across mounts or with older versions of `mv`, it stages both files beside the cache entry before renaming them in order.
 To test reuse, count mapped compilations in the [installed launcher checks](../../../../../tests/release-loop.sh) and truncate only the marker tail to force a miss.
 The marker count and every field use unsigned LEB128.
 Each marker has a body ordinal, a byte offset from the first instruction and a source number.

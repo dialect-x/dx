@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the first-build cost of saving verified commands on Linux amd64.
-Measure compiler snapshot, input hashing and publication costs separately on linux.local.
-Compare cold and warm loose builds and runs with identical output and retain the checks for changed inputs, damaged records and custom host imports.
+Support `dx build --source-map` without Node for local library commands on Linux amd64.
+Resolve library inputs using the existing manifest and lockfile checks.
+Compare the module and sidecar with the general runner across output directories and check an imported trap after an edit.
+Keep workspace dependencies and custom host execution on their existing paths.
 
 ## Bootstrap details
 

@@ -379,6 +379,19 @@ SH
         printf '%064d\n' 0 >| "$base.inputs"
         check_mapped_trap 2 xxxx
         DX_CACHE_DIR="$PWD/before" check_mapped_trap 2 xxxxx
+        # A failed proof rename must leave the private trap data usable.
+        rm "$base.inputs"
+        mkdir "$base.inputs"
+        check_mapped_trap 2 xxxxxx
+        rmdir "$base.inputs"
+        # Simulate a separate cache mount or mv without rename-only support.
+        local mover
+        mover=$(type -P mv)
+        printf '#!/bin/bash\n[[ $1 != --no-copy ]] || exit 1\nexec %q "$@"\n' "$mover" > monitor/mv
+        chmod +x monitor/mv
+        check_mapped_trap 2 xxxxxxx
+        check_mapped_trap 2 xxxxxxx
+        if compgen -G "$DX_CACHE_DIR/dx-trace-v1/.trace.*" >/dev/null; then exit 1; fi
       )
       # Guest output and an explicit exit must survive the trace reader byte for byte.
       cat > exit.dx <<'DX'

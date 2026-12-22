@@ -2607,14 +2607,24 @@ cached_trace() {
 }
 # Publish the frames before their proof, on the filesystem that owns the cache.
 save_trace() (
-  local base=$1 stage digest header
+  local base=$1 cache=${1%/*} digest message stage
   umask 077
-  IFS= read -r header <"$work/error" && [[ $header == 'dx-trace-v1 '* ]] || exit 1
-  digest=$(sha256sum <"$work/mapping") && [[ $header == "dx-trace-v1 ${digest%% *}" ]] || exit 1
-  mkdir -p -- "${base%/*}" && stage=$(mktemp -d "${base%/*}/.trace.XXXXXXXX") || exit 1
-  trap 'rm -rf -- "$stage"' EXIT
-  cp -- "$work/mapping" "$stage/frames" && tail -n +2 "$work/error" >"$stage/inputs" &&
-    mv -fT -- "$stage/frames" "$base.frames" && mv -fT -- "$stage/inputs" "$base.inputs"
+  message=$(< "$work/error")
+  [[ $message == 'dx-trace-v1 '*$'\n'* ]] || exit 1
+  digest=$(sha256sum <"$work/mapping") && [[ ${message%%$'\n'*} == "dx-trace-v1 ${digest%% *}" ]] || exit 1
+  [[ -d $cache ]] || mkdir -p -- "$cache" || exit 1
+  cp -- "$work/mapping" "$work/trace.frames" &&
+    printf '%s\n' "${message#*$'\n'}" >"$work/trace.inputs" || exit 1
+  # Reuse the private work directory when both renames can stay on one filesystem.
+  if mv --no-copy -fT -- "$work/trace.frames" "$base.frames"; then
+    mv --no-copy -fT -- "$work/trace.inputs" "$base.inputs"
+  else
+    # Older mv versions and separate cache mounts need a private stage beside the record.
+    stage=$(mktemp -d "$cache/.trace.XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$stage"' EXIT
+    cp -- "$work/trace.frames" "$work/trace.inputs" "$stage/" &&
+      mv -fT -- "$stage/trace.frames" "$base.frames" && mv -fT -- "$stage/trace.inputs" "$base.inputs"
+  fi
 )
 # Keep source names and markers from the exact compilation that produced the guest.
 mapped_compile() {
@@ -2626,7 +2636,7 @@ mapped_compile() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key
   local -a proof=()
   if [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
-     type -P sha256sum cp tail mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
+     type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
     cached_trace "${key%% *}" 2>/dev/null && return 0
     if [[ -e $work/mapping ]]; then rm -f -- "$work/mapping" || return 1; fi
     trace_base=$cache/${key%% *}
