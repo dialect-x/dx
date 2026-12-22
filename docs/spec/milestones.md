@@ -19,7 +19,9 @@ Use dX for the portable command logic and keep the engine integration small.
 
 Verify Apple Silicon coverage separately on a native macOS host.
 
-Start with the [resident build path](index.md#iteration-and-execution), where the first reply spends most of its time loading the host and starting the compiler.
+The Linux amd64 package passed the development loop and exceeded the first-reply target for command, module and large module builds.
+See the [release notes](../../releases/v0.4.0.md) for the upgrade path and the commands that still use Node.
+Repeat the [installed package checks](../../tests/release-loop.sh) and [bootstrap](../../tools/bootstrap.sh) before tagging.
 Use the [benchmark guide](../../bench/README.md) to record the host, toolchain and cache state.
 
 ## Feature milestones

@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Recheck the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) against the latest Linux amd64 package.
-Compare resident build and test timings with the published release on linux.local.
-Verify an upgrade with a live older session and rerun installed test discovery and execution without Node.
-Record any remaining release gaps separately from follow-up work.
+Run the named test in the release notes with the installed Linux amd64 test host and Node blocked.
+Preserve Markdown source locations in diagnostics and compare discovery, filtering and execution with the general host.
+Keep the example executable as part of the installed package checks.
 
 ## Bootstrap details
 
@@ -129,6 +128,8 @@ It still follows aliases to find variables and associated types in later slots.
 Constructor counts reuse completed subtrees within a branching input.
 Each occurrence spends its full budget, including arguments behind a named native type during growth checks.
 Heap layout also retains completed counts across lookups while type arguments stay fixed.
+
+The [v0.4.0 release notes](releases/v0.4.0.md) cover the Linux amd64 development loop and upgrade path.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
