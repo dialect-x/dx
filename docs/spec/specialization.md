@@ -16,6 +16,10 @@ The [specialization checker](../../compiler/instance.dx) reuses the generic refe
 Each edit still resolves method calls and checks for growing types in the current program.
 The [editor tests](../../compiler/pipeline.test.dx) change a caller to select an expanding default method in an unchanged dependency.
 
+The [signature checker](../../compiler/signature.dx) can reuse the checked body of a repeated unary alias when its constructors accept any well-formed argument.
+It visits up to two arguments directly and uses the same left-to-right order for wider constructors.
+Each application still rebuilds the written type and its expansion with fresh occurrences.
+
 Heap layout follows reachable type dependencies with an explicit stack.
 Long record chains no longer consume a compiler call frame per field.
 Recursive groups preserve declaration identity, nullability and the ordering of array and record layouts.

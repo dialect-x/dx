@@ -3175,6 +3175,15 @@
     (and (equal/same (output (editor (compact "(FnRef A i32/T)")) false) expected)
       (equal/same (output (editor (compact "(Pick (FnRef A i32/T) A)")) false) expected))))
 
+(test "repeated aliases rebind narrow and wide slots in declaration order"
+  (let/* [
+    (wrap (lambda [(t text/T)]
+      (text/format "(FnRef (array/T " t ") (FnRef bool/T " t ") " t ")")))
+    (use (lambda [(t text/T)] (text/format "(fn use [(x " t ")] unit/T ())")))
+    (alias (text/format "(type/alias (Wrap A) " (wrap "A") ") " (use "(Wrap (Wrap i32/T))")))
+    (direct (use (wrap (wrap "i32/T"))))]
+    (equal/same (output (editor alias) false) (output (editor direct) false))))
+
 (test "generic expansion guards inspect and emit a finite chain in either slot with a compound sibling"
   (let run (lambda [(left text/T) (right text/T)]
     (let/* [

@@ -670,7 +670,12 @@
     ({head (Substitution _)} true)
     ({head (Alias _ body) args (:array arg)} (and (repeatable arg) (repeatable body)))
     ({head (Builtin) name (:or "Nullable" ":wasm/exact")} false)
-    ({head (:or (Builtin) (Named _)) :args} (array/all args repeatable))
+    ({head (:or (Builtin) (Named _)) :args}
+      (match args
+        ((:array) true)
+        ((:array arg) (repeatable arg))
+        ((:array a b) (and (repeatable a) (repeatable b)))
+        (_ (array/all args repeatable))))
     (_ false)))
 
 ; Recognizes a checked unary alias whose body permits any well-formed argument.
@@ -688,6 +693,7 @@
     (args (match (get type args)
       ((:array) (array/literal Type))
       ((:array arg) (array/literal Type (rebind index arg bound)))
+      ((:array a b) (array/literal Type (rebind index a bound) (rebind index b bound)))
       ((:as _ items) (array/map items (lambda [arg] (rebind index arg bound))))))
     (head (get type head))]
     (do

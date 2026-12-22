@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of resolving compact generic aliases before layout.
-Measure repeated template checks and parameter rebinding on finite chains in both argument orders.
-Keep recursive expansion diagnostics, type identity and inferred field locations intact.
+Recheck the Linux amd64 v0.4.0 development loop with the latest compiler and test scheduler.
+Compare installed test discovery, first replies and warm edits with the published package and verify emitted bytes after a failed edit and recovery.
+Use the measurements to select the next improvement to everyday development.
 
 ## Bootstrap details
 
@@ -245,6 +245,7 @@ After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.m
 The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
 On Linux amd64, [native test discovery](docs/spec/test-discovery.md) shares checked imports between sibling suites and schedules module builds as workers become available.
 The native test host loads independent modules concurrently and checks their status in discovery order before running any test.
+The signature checker handles small constructors directly when rebinding repeated unary aliases.
 The [layout resolver](docs/spec/specialization.md) reuses keys for nested built-in types and projected fields that share the same constructor and argument array.
 The [line index](docs/spec/embedding.md) shares row lookup across coordinate systems and skips surrogate searches at line starts and in documents without pairs.
 
