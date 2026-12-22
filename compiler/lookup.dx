@@ -6,6 +6,7 @@
 (import binary)
 (import function)
 (import library)
+(import library-input)
 (import manifest)
 (import module)
 (import signature)
@@ -86,16 +87,10 @@
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
 
-(fn/private read-error [(error cli/TextReadError)] text/T
-  (match error
-    ((Io 44) "not found")
-    ((Io code) (text/format "cannot read file (WASI errno " code ")"))
-    ((InvalidUtf8 at) (text/format "invalid UTF-8 at byte " at))))
-
 (fn/private read [(separate bool/T) (path text/T)] (result/T text/T text/T)
   (result/map-error (if (and separate (text/starts-with path "std/"))
     (cli/read-file-text-at 4 (text/slice path 4 (text/code-unit-length path)))
-    (cli/read-file-text path)) read-error))
+    (cli/read-file-text path)) library-input/read-error))
 
 ; Library resolution can inspect files that never become imported namespaces.
 (struct/private InputFile [(path text/T) (content (option/T source/Source))])
@@ -110,17 +105,8 @@
           (let/* [
             (name (if (text/starts-with file "std/") (text/format "./" file) file))
             (snapshot (option/map content (lambda [data] (source/create name data))))]
-            (vector/push items (new InputFile name snapshot)))))))
-    (file (path/resolve dir "dx.lock"))
-    (input (match (cli/read-file-text file)
-      ((Ok text) (variant option/T Some text))
-      ; WASI Preview 1 returns ENOENT when an editable project has no lockfile.
-      ((Err (Io 44)) (variant _ None))
-      (_ (raise (text/format file ": cannot read lockfile")))))
-    (_ (record file input))]
-    (library/resolve dir (lambda [(path text/T)] (result/T text/T text/T)
-      (let data (try/result (read false path))
-        (do (record path (variant _ Some data)) (variant _ Ok data)))) input workspace)))
+            (vector/push items (new InputFile name snapshot)))))))]
+    (library-input/load dir workspace record)))
 
 (struct/private Input [(entry (option/T text/T)) (standard bool/T) (separate bool/T) (block bool/T) (library bool/T) (table bool/T) (test-label (option/T text/T)) (host (option/T compile-host/T))])
 
@@ -416,8 +402,7 @@
       ((:or (Deps) (DepsJson))
         (let/* [
           (dir (option/value-or (get request entry) "."))
-          (libraries (try/result (libraries dir (variant _ None) manifest-root)))
-          (report (library/report libraries (match query ((DepsJson) true) (_ false))))]
+          (report (try/result (library-input/report dir manifest-root (match query ((DepsJson) true) (_ false)))))]
           (return (variant _ Ok (variant _ Lines (array/literal text/T report))))))
       (_ ())))
     (files ((vector/create InputFile)))
@@ -650,7 +635,7 @@
       ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
       (_ (let/* [
         (target (watch entry path (variant _ None)))
-        (data (try/result (cli/read-file-snapshot-at (get target directory) (get target path)) :map-error read-error))
+        (data (try/result (cli/read-file-snapshot-at (get target directory) (get target path)) :map-error library-input/read-error))
         (watched (with target {saved (variant _ Some (get data saved))}))]
         (new CachedFile (get data text) watched position)))))]
     (do
@@ -777,7 +762,7 @@
               ((Some old) :when (match (cli/file-matches-at 3 path (get old saved) :follow false)
                 ((Ok true) true)
                 (_ false)) old)
-              (_ (try/result (cli/read-file-snapshot-at 3 path :follow false) :map-error read-error))))))]
+              (_ (try/result (cli/read-file-snapshot-at 3 path :follow false) :map-error library-input/read-error))))))]
           (do
             (map/put current path item)
             (variant _ Ok (get item text))))))))

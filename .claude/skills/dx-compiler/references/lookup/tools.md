@@ -48,7 +48,9 @@ Use [range.dx](../../../../../compiler/range.dx) for the separate stdin inspecti
 
 Run `node tests/deps.mjs --compiler dx.wasm` to compare local reports and diagnostics with the default launcher.
 Use `deps` or `deps-json` on the standalone command with the library directory in `--entry` relative to the workspace preopen.
-The launcher passes `-- --manifest-root DIR` after `target`, `deps` or `deps-json` to recognize duplicate WIT paths even when a relative path steps above the workspace and back into it.
+The default Linux amd64 launcher runs [dependency-report.dx](../../../../../compiler/dependency-report.dx) for library graphs.
+Keep manifest and lockfile reads in [library-input.dx](../../../../../compiler/library-input.dx) so the command and the compiler agree on missing files and workspace boundaries.
+When invoking the full compiler, the launcher passes `-- --manifest-root DIR` after `target`, `deps` or `deps-json` to recognize duplicate WIT paths even when a relative path steps above the workspace and back into it.
 Use this root only when comparing paths and keep all loader paths relative to the preopen.
 Keep [manifest parsing](../../../../../compiler/manifest.dx) independent of file access.
 The [library graph](../../../../../compiler/library.dx) takes a loader and checks workspace boundaries before requesting a manifest.

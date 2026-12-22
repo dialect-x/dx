@@ -44,8 +44,10 @@ try {
   }
   copyFileSync(join(root, 'tools/installed-builtin-help.mjs'), join(destination, 'tools/builtin-help.mjs'), constants.COPYFILE_EXCL)
   writeFileSync(join(destination, 'lib/dx.wasm'), bytes, {flag: 'wx'})
-  const target = compileStandalone(compiler, join(root, 'compiler/target-entry.dx'), 'build')
-  writeFileSync(join(destination, 'lib/target-entry.wasm'), target, {flag: 'wx'})
+  for (const name of ['target-entry', 'dependency-report']) {
+    const command = compileStandalone(compiler, join(root, 'compiler', name + '.dx'), 'build')
+    writeFileSync(join(destination, 'lib', name + '.wasm'), command, {flag: 'wx'})
+  }
   const catalog = compileStandalone(compiler, join(root, 'pkg/catalog.dx'), 'module')
   writeFileSync(join(destination, 'lib/catalog.wasm'), catalog, {flag: 'wx'})
   const discovery = compileStandalone(compiler, join(root, 'tools/test-discovery.dx'), 'module')

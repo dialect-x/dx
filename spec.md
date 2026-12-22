@@ -32,15 +32,16 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce startup time for local and workspace dependency reports on Linux amd64.
-Measure `dx deps` and `dx deps --json` against the full compiler on the same manifests.
-Reuse the compiler's library graph and reporting code.
-Verify output and diagnostic parity after edits to sibling manifests and lockfiles and keep explicit compiler selection intact.
+Reduce the time to repeat `dx check --target NAME` on Linux amd64.
+Share verified checks with the resolved entry file while keeping cold command checks fast.
+Verify that backdated manifest and source edits, broken targets and workspace boundaries still produce the same diagnostics.
+Compare cold and warm checks with the existing combined compiler request.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
+A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
 Loose scripts and library entry files that use only WASI Preview 1 and the monotonic clock can run without Node using `--allow-clock`.
 The native installation includes a clock-only runner that needs no C compiler or SDK at run time.

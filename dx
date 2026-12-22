@@ -1442,7 +1442,7 @@ verified_checkout() {
     return 1
   fi
 }
-target_compiler() {
+manifest_compiler() {
   local published
   # The command substitution owns the staging directory until its exit trap runs.
   work=
@@ -1477,18 +1477,22 @@ session_compiler() {
     exit 2
   fi
 }
-# Read the current manifest with the same parser as the selected default compiler.
-command_entry() (
-  local standalone=$1 entry=$repo/compiler/target-entry.dx mode=run local_seed= work= run_module=$repo/lib/target-entry.wasm
-  cd -P -- . || exit 1
+# Verify the helper against the selected checkout compiler or use the bundled command.
+prepare_manifest_tool() {
+  local standalone=$1 entry=$repo/compiler/$2.dx mode=run local_seed=
+  run_module=$repo/lib/$2.wasm
   if [[ -f $repo/tools/bootstrap.mjs ]]; then
-    stream_work || exit 1
-    run_module=$work/target-entry.wasm
+    stream_work || return 1
+    run_module=$work/$2.wasm
     if ! cached_entry; then
-      refresh_file && cached_inputs || exit 1
+      refresh_file && cached_inputs || return 1
     fi
   fi
-  [[ -f $run_module && ! -L $run_module ]] || exit 1
+  [[ -f $run_module && ! -L $run_module ]]
+}
+command_entry() (
+  local work= run_module
+  cd -P -- . && prepare_manifest_tool "$1" target-entry || exit 1
   "${wasm_runner[@]}" --dir .::. "$run_module" "$PWD" "$2" </dev/null
 )
 resolve_target() {
@@ -1538,7 +1542,9 @@ dependencies() {
     exit 0
   fi
   if [[ -n $local_seed ]]; then
-    if [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+      compiler=$(manifest_compiler)
+    elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
       checkout_for_query
     else
       compiler=$(node "$repo/tools/local-compiler.mjs")
@@ -1593,6 +1599,12 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  local run_module
+  if [[ $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
+     prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
+    "${wasm_runner[@]}" --dir "$root::." "$run_module" "$root" "$entry" "$query"
+    exit
+  fi
   if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
   "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
   exit
@@ -1705,7 +1717,7 @@ target_name=
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
-  if [[ -n $local_seed ]]; then standalone=$(target_compiler); fi
+  if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
   # Try the combined command check before requesting a plan for the general runner.
   if [[ $mode == check && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
         -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -f dx.lib && ! -L dx.lib ]] &&

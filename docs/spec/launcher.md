@@ -91,6 +91,9 @@ A later command that needs the general runner can reuse those bytes after checki
 The [launcher](../../dx) locates the source and passes the same inspection arguments directly to dX or through the [workspace helper](../../tools/type.mjs).
 On Linux amd64 with wasm-tools and sha256sum, file and stdin inspections can build the checkout compiler from an empty cache before reading the query.
 Dependency queries and command target selection share this path.
+For `dx deps` and `dx deps --json` the default Linux amd64 launcher uses a [dX reporter](../../compiler/dependency-report.dx) built with the compiler's [library loader](../../compiler/library-input.dx).
+The reporter receives only the workspace directory and reads the current manifests and lockfile on every request.
+An explicit compiler handles its own reports.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
 The [compiler](../../compiler/lookup.dx) resolves the target and checks its entry in one invocation with the manifest directory and standard library as separate grants.
 The launcher accepts the `checked` reply only on success and handles components and nonregular entries through the ordinary target plan.

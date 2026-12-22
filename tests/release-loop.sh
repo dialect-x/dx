@@ -766,6 +766,7 @@ SH
 #!/bin/bash
 case " $* " in
   *'/target-entry.wasm '*) echo entry >> plans ;;
+  *'/dependency-report.wasm '*) echo report >> reports ;;
   *' target -- --manifest-root '*) echo compiler >> plans ;;
 esac
 exec "$REAL_WASMTIME" "$@"
@@ -790,6 +791,35 @@ SH
       cmp rejected-error explicit-error
       cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler\ncompiler'
       cp -p first-manifest dx.lib
+      local selected=$1
+      compare_report() {
+        local expected=$1 status=0
+        shift
+        dx deps "$@" >| actual-report 2>| actual-error || status=$?
+        [[ $status == "$expected" ]]
+        status=0
+        dx deps --compiler "$selected" "$@" >| full-report 2>| full-error || status=$?
+        [[ $status == "$expected" ]]
+        cmp actual-report full-report
+        cmp actual-error full-error
+      }
+      compare_report 0 provider
+      compare_report 0 --workspace . consumer
+      compare_report 0 --workspace . --json consumer
+      cp -p provider/dx.lib original-provider
+      sed 's/"provider"/"provider2"/' original-provider >| provider/dx.lib
+      touch -r original-provider provider/dx.lib
+      compare_report 0 --workspace . --json consumer
+      grep -Fq '"provider2"' actual-report
+      printf '%s\n' '(library' >| provider/dx.lib
+      compare_report 1 --workspace . consumer
+      cp -p original-provider provider/dx.lib
+      printf '%s\n' stale > consumer/dx.lock
+      compare_report 1 --workspace . --json consumer
+      grep -Fq 'stale dx.lock' actual-error
+      rm consumer/dx.lock
+      compare_report 0 --workspace . consumer
+      [[ $(wc -l < reports) == 7 ]]
     )
     (
       export DX_CACHE_DIR="$PWD/target clock" CC=false WASMTIME_C_API="$PWD/missing"
