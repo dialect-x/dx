@@ -256,6 +256,12 @@ export function checkScopedFile(compile) {
     compare(257, [i, 257 - i, 0], 1)
     compare(257, [i, 257 - i], 0, 128 + i)
   }
+  // A full first read can compare the entire scratch page or detect an extra byte.
+  compare(page, [page, 0], 1)
+  compare(page, [page], 0, page - 1)
+  compare(page - 1, [page], 0)
+  compare(page + 1, [page, 1, 0], 1)
+  compare(page + 1, [page, 1], 0, page)
   // A short first read leaves an unaligned offset for the next complete scratch page.
   compare(page, [1, page - 1, 0], 1)
   compare(page + 1, [1, page, 0], 1)
@@ -291,6 +297,8 @@ export function checkScopedFile(compile) {
   const sample = 'a'.repeat(4095) + '🙂' + 'é' + 'b'.repeat(12282) + '🙂' + 'z'.repeat(4097)
   const bytes = new TextEncoder().encode(sample)
   const saved = readAsset(bytes, [3, 4093, 1, 4096, 4096, 4096, 4096, 3, 0], api.capture)
+  // A single comparison read crosses the 16 KiB boundary between saved pages.
+  assert.equal(readAsset(bytes, [bytes.length, 0], () => api.matches(saved)), 1)
   assert.equal(api.units(saved), sample.length)
   for (let i = 0; i < sample.length; i++) assert.equal(api.unit(saved, i), sample.charCodeAt(i))
   for (const index of [0, 2, 3, 7, 8, 4095, 4096, 4097, 8191, 8192, 16383, 16384, 16385, bytes.length - 1]) {

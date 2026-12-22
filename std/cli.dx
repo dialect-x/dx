@@ -310,13 +310,13 @@
         (i64/= (array/get words (+ i 7)) (memory/load-i64 scratch (+ start 56)))
         (matches-words words (+ at 64) (+ start 64) (- left 64))))))
 
-; Keep the first read small for early mismatches and allow later reads to fill the scratch page.
+; Compare a full scratch page at a time, including the first read.
 ; One extra byte suffices to detect a longer file.
 (fn/private matches-file [(fd i32/T) (length i64/T) (compare (-> i64/T i32/T bool/T)) (offset i64/T)]
   (result/T bool/T i32/T)
   (let/* [
     (left (i64/- length offset))
-    (limit (if (i64/= offset (i64/from-i32 0)) 4096 65520))
+    (limit 65520)
     (count (if (i64/< left (i64/from-i32 limit)) (+ (i64/low-bits left) 1) limit))
     (n (try/result (read-scratch fd 16 count)))
     (end (i64/+ offset (i64/from-i32 n)))]
