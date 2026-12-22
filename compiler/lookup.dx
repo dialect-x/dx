@@ -189,8 +189,7 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format (module/display owner) "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Bytes byte-array/T) (WithProof byte-array/T text/T)
-  (Mapping byte-array/T line-map/T))
+(enum/private Output (Lines (array/T text/T)) (Bytes byte-array/T) (WithProof byte-array/T text/T))
 
 ; Collect physical inputs before expanding views and count each inline namespace's file once.
 (fn/private source-files [(graph source/Program) (files (vector/T InputFile))] (array/T InputFile)
@@ -252,11 +251,12 @@
     (sums (text/builder))
     (paths (text/builder))
     (seen ((set/create text/T)))
-    (header (match query ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
+    (header (match query ((Mapped) "dx-trace-v1 ") ((ModuleInputs) "dx-module-v1 ") ((Tests) "dx-test-v1 ") (_ "dx-run-v1 ")))
     (first (match module
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
     (_ (match query
+      ((Mapped) (text/append sums "dx-trace-v1\n"))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
       (_ ())))
     (_ (text/append sums (text/format first "  -\n" (array/get compiler 0) "\n")))
@@ -418,7 +418,7 @@
           (_ (variant option/T Some (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read source"))))))
       (_ (variant _ None))))
     (original (try/result (program request (match query
-      ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs)) (variant _ Some files))
+      ((:or (Tests) (TestList) (CheckInputs) (BuildInputs) (EmitInputs) (ModuleInputs) (ComponentInputs) (Mapped)) (variant _ Some files))
       (_ (variant _ None))) :reuse reuse :overlay overlay :example example)))
     ; Compare the graph read under these grants before trusting cached names or skipping type checks.
     (inputs (match saved
@@ -529,8 +529,11 @@
           (mapping (line-map/create))
           (bytes (try/result (match command-hosts
             ((Some hosts) (build/command input index (variant _ Some mapping) :hosts hosts))
-            (_ (build/command input index (variant _ Some mapping))))))]
-          (variant _ Ok (variant _ Mapping bytes mapping))))
+            (_ (build/command input index (variant _ Some mapping))))))
+          (data (try/result (mapped-data bytes mapping)))]
+          (variant _ Ok (match proof
+            ((Some stamp) (variant _ WithProof data (try/result (input-proof query stamp original files :module data))))
+            (_ (variant _ Bytes data))))))
       ((ComponentInputs)
         (let/* [
           (core (try/result (build/component input index)))
@@ -1395,29 +1398,21 @@
         (_ (trap))))]
       (discover select record entry first filter labels documents (+ i 1) next))))
 
-; Counts the decimal header, newline and payload of a mapped build frame.
-(fn/private framed-size [(data byte-array/T)] i32/T
-  (let n (byte-array/length data)
-    (+ (+ (text/code-unit-length (text/of-i32 n)) 1) n)))
-
-; The binary evaluator needs an outer length after its final compile-time exchange.
-(fn/private mapped-reply [(data byte-array/T) (mapping line-map/T) (binary bool/T)] unit/T
+; Binds the executable, source labels and position markers to one sequence of framed bytes.
+(fn/private mapped-data [(data byte-array/T) (mapping line-map/T)] (result/T byte-array/T text/T)
   (let/* [
     (out ((vector/create i32/T)))
     (paths (encoded (line-map/stream mapping (lambda [word] (binary/unsigned out word)))))
-    (markers (byte-array/create (vector/length out)))]
-    (do
-      (vector/pack-into out markers 0)
-      (if binary
-        (cli/println (text/format "DXWASM1 " (+ (+ (framed-size data) (framed-size paths)) (framed-size markers)))) ())
-      (frame data false)
-      (frame paths false)
-      (frame markers false))))
+    (markers (byte-array/create (vector/length out)))
+    (_ (vector/pack-into out markers 0))
+    (header (lambda [(bytes byte-array/T)] (encoded (text/format (byte-array/length bytes) "\n"))))]
+    (result/of-option (byte-array/concat (array/literal byte-array/T
+      (header data) data (header paths) paths (header markers) markers))
+      "mapped build exceeds the byte array limit")))
 
 (fn/private binary-reply [(entry Input) (locate (-> text/T text/T)) (reply (result/T Output text/T))
   (tag text/T :default "DXWASM1 ")] unit/T
   (match reply
-    ((Ok (Mapping data mapping)) (mapped-reply data mapping true))
     ((Ok (Bytes data))
       (do (cli/println (text/format tag (byte-array/length data))) (cli/write-bytes data)))
     ((Ok (WithProof data record))
@@ -1481,20 +1476,25 @@
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
     ((Mapped) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:array (:or "--stream" "--trace") _ _) true) (_ false)))
+      (match names ((:or (:array (:or "--stream" "--trace") _ _) (:array "--trace" _ _ _)) true) (_ false)))
       (let/* [
-        (trace (text/= (array/get names 0) "--trace"))
         (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
         (locate (locations (array/get names 1) (array/get names 2) false))
         (input (if binary (with entry {host (compile-host/open true)}) entry))
         (hosts ((vector/create text/T)))
-        (reply (if trace (batch input owner query (array/literal text/T) :command-hosts hosts)
-          (batch input owner query (array/literal text/T))))
+        (reply (match names
+          ((:array "--trace" root repo compiler)
+            (let path (option/value-or (get entry entry) "")
+              (batch input owner query (array/literal text/T) :command-hosts hosts
+                :proof (new InputProof path root repo compiler))))
+          ((:array "--trace" _ _) (batch input owner query (array/literal text/T) :command-hosts hosts))
+          (_ (batch input owner query (array/literal text/T)))))
         ; Only the general runner may select a host for a retained custom import.
         (_ (if (standard-hosts hosts) () (cli/exit 2)))]
         (if binary (binary-reply entry locate reply)
           (match (show-diagnostic entry locate reply)
-            ((Ok (Mapping data mapping)) (mapped-reply data mapping false))
+            ((Ok (Bytes data)) (cli/write-bytes data))
+            ((Ok (WithProof data record)) (do (cli/eprintln record) (cli/write-bytes data)))
             (_ (cli/exit 2))))))
     ((:or (BuildInputs) (ModuleInputs)) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
@@ -1556,7 +1556,6 @@
     (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
       ((Ok (Bytes data)) (cli/write-bytes data))
-      ((Ok (Mapping data mapping)) (mapped-reply data mapping false))
       ; Keep the input proof separate from the binary without a writable directory grant.
       ((Ok (WithProof data record))
         (do

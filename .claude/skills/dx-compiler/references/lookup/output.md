@@ -47,6 +47,9 @@ Warm two permutations of the same exports and verify both independently with com
 
 The `mapped-build` query returns three [frames](../../../../../tools/standalone.mjs) containing the raw command, a JSON array of distinct paths and the ordered [marker stream](../../../../../compiler/line-map.dx).
 Each frame starts with its decimal byte count and a newline.
+With `--trace ROOT REPO SNAPSHOT` the compiler also writes a `dx-trace-v1` header and input proof to stderr for a direct WASI run.
+The launcher verifies the digest of the entire response before saving the frames and proof as `.frames` and `.inputs`.
+To test reuse, count mapped compilations in the [installed launcher checks](../../../../../tests/release-loop.sh) and truncate only the marker tail to force a miss.
 The marker count and every field use unsigned LEB128.
 Each marker has a body ordinal, a byte offset from the first instruction and a source number.
 Source zero restores the first marker of this body.

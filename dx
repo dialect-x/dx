@@ -260,6 +260,7 @@ verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
+    if [[ $mode == trace ]]; then printf 'dx-trace-v1\n'; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -307,7 +308,9 @@ cached_inputs() {
   # A cache hit still needs the standard preopen, even without standard imports.
   [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
   if [[ $mode != check ]]; then
-    [[ -f $base.wasm && ! -L $base.wasm ]] || return 1
+    local artifact=$base.wasm
+    if [[ $mode == trace ]]; then artifact=$base.frames; fi
+    [[ -f $artifact && ! -L $artifact ]] || return 1
   fi
   # Read the path list once and check each basename with the same ASCII grammar as saveProof.
   local -a inputs
@@ -354,7 +357,8 @@ cached_inputs() {
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
-    cp -- "$base.wasm" "$run_module" && core_binary < "$run_module" || return 1
+    cp -- "$artifact" "$run_module" || return 1
+    if [[ $mode != trace ]]; then core_binary < "$run_module" || return 1; fi
     if [[ ${2-} == --capture ]]; then
       local actual
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
@@ -2596,6 +2600,22 @@ else
   stage_output || work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
 fi
+# A mapped command is reusable only with its original source names and marker stream.
+cached_trace() {
+  local mode=trace run_module=$work/mapping
+  cached_inputs --key "$1" --check-times
+}
+# Publish the frames before their proof, on the filesystem that owns the cache.
+save_trace() (
+  local base=$1 stage digest header
+  umask 077
+  IFS= read -r header <"$work/error" && [[ $header == 'dx-trace-v1 '* ]] || exit 1
+  digest=$(sha256sum <"$work/mapping") && [[ $header == "dx-trace-v1 ${digest%% *}" ]] || exit 1
+  mkdir -p -- "${base%/*}" && stage=$(mktemp -d "${base%/*}/.trace.XXXXXXXX") || exit 1
+  trap 'rm -rf -- "$stage"' EXIT
+  cp -- "$work/mapping" "$stage/frames" && tail -n +2 "$work/error" >"$stage/inputs" &&
+    mv -fT -- "$stage/frames" "$base.frames" && mv -fT -- "$stage/inputs" "$base.inputs"
+)
 # Keep source names and markers from the exact compilation that produced the guest.
 mapped_compile() {
   local root=${entry%/*} name=${entry##*/} compiler=$standalone status=0 snapshot
@@ -2603,10 +2623,25 @@ mapped_compile() {
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && loose_directory "$root" && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-trace-v1 key
+  local -a proof=()
+  if [[ $1 == --trace && $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
+     type -P sha256sum cp tail mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
+    cached_trace "${key%% *}" 2>/dev/null && return 0
+    if [[ -e $work/mapping ]]; then rm -f -- "$work/mapping" || return 1; fi
+    trace_base=$cache/${key%% *}
+    if [[ -n $local_seed ]]; then trace_base+=.local; fi
+  fi
   if [[ -n $local_seed ]]; then
     compiler=$work/dx.wasm
     prepare_checkout "$compiler" --capture || return 1
+    snapshot=${snapshot#*$'\n'}
+  elif [[ $1 == --trace && -n $trace_base ]]; then
+    compiler=$work/dx.wasm
+    cp -- "$standalone" "$compiler" && snapshot=$(sha256sum <"$compiler") || return 1
+    snapshot="${snapshot%% *}  $standalone"
   fi
+  if [[ $1 == --trace && -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2614,7 +2649,7 @@ mapped_compile() {
     diagnostic=1
   fi
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    --entry "$name" mapped-build -- "$1" "$root" "$repo" </dev/null >"$work/mapping" 2>"$work/error" || status=$?
+    --entry "$name" mapped-build -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
 }
@@ -2644,7 +2679,7 @@ mapped_build() {
 if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped_build || :; fi
 # Extract only the executable frame and leave the position reader cold until a trap.
 mapped_run() {
-  local run_module size directory
+  local run_module size directory trace_base=
   type -P realpath stat >/dev/null && IFS= read -r -d '' directory < <(realpath -ze -- .) &&
     stream_arguments "$directory" && mapped_compile --trace || return 1
   {
@@ -2652,6 +2687,7 @@ mapped_run() {
       head -c "$size" >"$work/command.wasm"
   } <"$work/mapping" && [[ $(stat -c %s "$work/command.wasm") == "$size" ]] &&
     validate_core "$work/command.wasm" || return 1
+  if [[ -n $trace_base ]]; then save_trace "$trace_base" 2>/dev/null || :; fi
   if [[ -z $grant_dir ]]; then
     prepare_stream_tool trace || return 1
     trace_reader=$run_module

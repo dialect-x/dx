@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce repeated `dx run --source-map` startup time on Linux amd64 by reusing verified mapped commands.
-Bind the Wasm and position data to the same compiler and source inputs and keep mapped results separate from ordinary run records.
-Verify cache hits, changed imports with preserved timestamps, corrupt records and newly reachable custom host calls.
-Compare warm successful and trapped runs on linux.local.
+Share verified compilations between `dx build --source-map` and `dx run --source-map` for loose WASI commands on Linux amd64.
+Regenerate the module URL and sidecar paths for each output destination.
+Verify both command orders, changed imports and custom host fallback with Node blocked on the direct path.
+Measure repeated builds on linux.local.
 
 ## Bootstrap details
 
@@ -44,6 +44,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 Checks, builds and inspections also accept stdin.
 A loose `.dx` file can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
 A loose WASI command can also use `dx run --source-map` without Node and resolves positions only after a trap.
+Repeated mapped runs verify the command and source positions together against the compiler and source inputs.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Loose Wasm and WAT builds can publish commands with custom host imports while keeping them out of the direct-run cache.

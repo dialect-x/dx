@@ -1094,7 +1094,9 @@ function checkDirectBuilds() {
   try {
     checkPublication()
     if (process.platform === 'linux' && process.arch === 'x64') {
-      const tools = ['realpath', 'head', 'tail']
+      const tools = ['realpath', 'head', 'tail', 'mkdir', 'sha256sum']
+      const cache = mkdtempSync(join(work, 'mapped cache '))
+      const original = readFileSync(helper)
       const path = join(app, "λ !'()*#.dx")
       const args = ['build', '--source-map', path, '-o', output]
       for (const name of tools) linkTool(name)
@@ -1109,17 +1111,22 @@ function checkDirectBuilds() {
         assert.equal(invoke(args, {selected: ''}), '')
         assert.deepEqual(pair.map(file => readFileSync(file)), reference)
         const mappedRun = ['run', '--source-map', path]
+        env.DX_CACHE_DIR = cache
         const trap = invoke(mappedRun, {selected: '', status: 134})
+        assert.ok(readdirSync(join(cache, 'dx-trace-v1')).some(name => name.endsWith('.inputs')))
         const location = encodeURIComponent(basename(path)) + ':1:' + (program.indexOf('(trap)') + 1)
         assert.ok(trap.endsWith('dX source locations\n  0: ' + location + '\n'), trap)
-        // The direct runner must hand live clock imports back for grant checks.
-        writeFileSync(path, '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
+        // A backdated dependency can make a clock import reachable in a cached command.
+        writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
+        utimesSync(helper, 1, 1)
         const clock = spawnSync(dx, mappedRun, {
           cwd: app, encoding: 'utf8', env: {...env, PATH: process.env.PATH, DX_COMPILER: ''},
         })
         assert.equal(clock.status, 1, clock.stderr)
         assert.match(clock.stderr, /requires --allow-clock/)
       } finally {
+        delete env.DX_CACHE_DIR
+        writeFileSync(helper, original)
         for (const name of tools) rmSync(join(bin, name))
         for (const file of [path, output, output + '.map']) rmSync(file, {force: true})
       }

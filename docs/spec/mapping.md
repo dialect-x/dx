@@ -31,6 +31,12 @@ On Linux amd64 with wasm-tools the default compiler can run a loose WASI command
 The [mapper](../../tools/mapped.dx) reads the original compiler frames followed by the decimal offsets reported by the trace reader or the embedded runner.
 It resolves source paths relative to the physical working directory without reopening the sources.
 A successful run skips this step entirely.
+
+Repeated mapped runs can reuse all three compiler frames from the `dx-trace-v1` cache.
+The launcher checks the command, paths and markers together against the compiler and source inputs.
+It verifies content digests even when timestamps are unchanged.
+A failed check triggers a fresh compilation and another check of the retained host imports.
+Ordinary runs keep separate records.
 The installation includes both readers and the checkout builds them on demand.
 Both the CLI and embedded runner preserve the guest’s exit status.
 [Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.

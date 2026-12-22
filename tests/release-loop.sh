@@ -332,8 +332,42 @@ MD
       if wasmtime "$module" 2> frames; then exit 1; fi
       [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
       expect '../fail.dx:1:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
-      if dx run --source-map "$entry" > trap-out 2> trap-error; then exit 1; else [[ $? == 134 ]]; fi
-      [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:1:40\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
+      # Count only mapped compiles so a cache hit can still run the guest and resolve its trap.
+      (
+        export DX_CACHE_DIR="$PWD/cache"
+        mkdir "$DX_CACHE_DIR" monitor
+        cat > monitor/wasmtime <<'SH'
+#!/bin/bash
+case " $* " in *" mapped-build "*) printf x >> "${0%/*}/compiles" ;; esac
+SH
+        printf 'exec %q "$@"\n' "$(type -P wasmtime)" >> monitor/wasmtime
+        chmod +x monitor/wasmtime
+        export PATH="$PWD/monitor:$PATH"
+        local key base
+        key=$(printf '%s' "$PWD/$entry" | sha256sum)
+        base=$DX_CACHE_DIR/dx-trace-v1/${key%% *}
+        check_mapped_trap() {
+          if dx run --source-map "$entry" >| trap-out 2>| trap-error; then exit 1; else [[ $? == 134 ]]; fi
+          [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:'"$1"$':40\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
+          [[ $(<monitor/compiles) == "$2" ]]
+        }
+        check_mapped_trap 1 x
+        [[ -s $base.frames && -s $base.inputs && ! -e $DX_CACHE_DIR/dx-run-v1/${key%% *}.inputs ]]
+        check_mapped_trap 1 x
+        # Truncate only the marker tail, leaving a complete runnable module.
+        truncate -s -1 "$base.frames"
+        check_mapped_trap 1 xx
+        cp -p fail.dx before
+        { printf '\n'; cat before; } >| fail.dx
+        touch -r before fail.dx
+        check_mapped_trap 2 xxx
+        if dx run "$entry" 2> plain-error; then exit 1; else [[ $? == 134 ]]; fi
+        [[ $(<plain-error) != *'dX source locations'* ]]
+        check_mapped_trap 2 xxx
+        printf '%064d\n' 0 >| "$base.inputs"
+        check_mapped_trap 2 xxxx
+        DX_CACHE_DIR="$PWD/before" check_mapped_trap 2 xxxxx
+      )
       # Guest output and an explicit exit must survive the trace reader byte for byte.
       cat > exit.dx <<'DX'
 (import std/cli)

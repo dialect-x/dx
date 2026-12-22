@@ -67,7 +67,7 @@ In that case the trace may show the function body even though the sidecar maps t
 It keeps the program’s exit status and leaves no map file.
 Put `--source-map` before the source file.
 After the file, it is an ordinary script argument.
-Leave the flag off for the fastest cached run.
+Mapped runs of loose WASI commands reuse a separate cache of verified commands and source positions.
 On Linux amd64 with wasm-tools, the default compiler can run loose WASI commands with source locations without Node.
 The embedded runner also supports this path for a directory grant.
 Custom host calls such as clock access still require the general runner and their usual grants.
