@@ -108,9 +108,55 @@ MD
   grep -Fq 'sample.md:2:15: FAIL other' diagnostic
 )
 
+# A shared import invalidates its dependents even when the modification time goes backwards.
+check_shared_fences() (
+  mkdir "$work/shared"
+  cd "$work/shared"
+  export DX_CACHE_DIR=$PWD/cache
+  printf '%s\n' '(fn n [] i32/T 1)' > shared.dx
+  cat > shared.md <<'MD'
+~~~dx
+(import shared)
+(test "first" (= (compile (shared/n)) 1))
+~~~
+~~~dx
+(import shared)
+(test "second" (= (shared/n) 1))
+~~~
+MD
+  local ok=$'ok shared.md · first\nok shared.md · second\n2 passed, 0 failed, 0 file errors'
+  expect "$ok" dx test shared.md
+  local files=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
+  [[ ${#files[@]} == 2 ]]
+  ln "${files[0]}" first
+  ln "${files[1]}" second
+  expect "$ok" dx test shared.md
+  [[ first -ef ${files[0]} && second -ef ${files[1]} ]]
+  mv shared.dx actual.dx
+  ln -s actual.dx shared.dx
+  expect "$ok" dx test shared.md
+  [[ ! first -ef ${files[0]} && ! second -ef ${files[1]} ]]
+  mv -T actual.dx shared.dx
+  ln "${files[0]}" refreshed-first
+  ln "${files[1]}" refreshed-second
+  printf '%s\n' 'broken' >| "${files[0]%.wasm}.inputs"
+  expect "$ok" dx test shared.md
+  [[ ! refreshed-first -ef ${files[0]} && refreshed-second -ef ${files[1]} ]]
+  printf '\0asm\1\0\0\0' >| "${files[1]}"
+  expect "$ok" dx test shared.md
+  [[ ! refreshed-second -ef ${files[1]} ]]
+  printf '%s\n' '(fn n [] i32/T 2)' >| shared.dx
+  touch -d @1 shared.dx
+  if dx test shared.md > output 2> failures; then exit 1; fi
+  [[ $(<output) == '0 passed, 2 failed, 0 file errors' ]]
+  grep -Fq 'shared.md:3:15: FAIL first' failures
+  grep -Fq 'shared.md:7:16: FAIL second' failures
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 check_release_loop() {
   check_page_cache
+  check_shared_fences
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

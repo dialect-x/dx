@@ -262,11 +262,7 @@ verify_inputs() {
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
-      if [[ -n $page_snapshot ]]; then
-        sha256sum - || exit 1
-        printf '%s\n' "$page_snapshot"
-      else sha256sum - "$1" || exit 1
-      fi
+      sha256sum - "$1" || exit 1
       printf '%s  %s\n' "$page_digest" "$2"
       if (( $# > 2 )); then sha256sum "${@:3}"; fi
     else sha256sum - "$@"
@@ -1653,14 +1649,6 @@ run_focused_test() (
   base=$cache/$key
   if [[ -n $local_seed ]]; then base+=.local; fi
   umask 077
-  # A page worker already owns a private directory for the verified copy.
-  if [[ -n $page_snapshot ]]; then
-    run_module=$target/suite.wasm
-    if cached_inputs --key "$key" 2>/dev/null; then
-      mv -- "$page_block" "$target/source" || exit 2
-      exit 0
-    fi
-  fi
   mkdir -p -- "$cache" 2>/dev/null && stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
@@ -1838,6 +1826,16 @@ test_limit() {
   fi
   return 0
 }
+# Verify all cached modules against one snapshot and one set of import hashes.
+restore_page() {
+  local entry dir cache=$DX_CACHE_DIR/dx-test-v1
+  local -a source=()
+  [[ $cache == /* && $cache != *::* && -d $cache && -f $repo/lib/test-record.wasm &&
+     ! -L $repo/lib/test-record.wasm ]] && inspection_file "" --saved-test &&
+    [[ ${#source[@]} == 2 && ! -e $dir/dx.lib && ! -L $dir/dx.lib ]] && proof_directory "$dir" || return 1
+  "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" --dir "$dir::." --dir "$stage::stage" \
+    "$repo/lib/test-record.wasm" --page "$entry" "$repo/std" "$snapshot" "$filter" "$count" </dev/null
+}
 # Prepare every block before execution so a host fallback cannot replay earlier tests.
 run_page() {
   local count=$1 stage=$work session_image=$work/dx.wasm k retry=0 failed=0 limit status=0 snapshot
@@ -1849,9 +1847,16 @@ run_page() {
   fi
   cp -- "$test_compiler" "$session_image" && snapshot=$(sha256sum <"$session_image") || return 2
   snapshot="${snapshot%% *}  $test_compiler"
+  if (( count )); then
+    local -a directories=()
+    for (( k=0; k<count; k++ )); do directories+=("$stage/$k"); done
+    mkdir -- "${directories[@]}" || return 2
+    restore_page 2>/dev/null || :
+  fi
   for (( k=0; k<count; k++ )); do
+    [[ -f $stage/$k/suite.wasm ]] && continue
     (
-      mkdir "$stage/$k" && mv -- "$stage/$k.block" "$stage/$k/input" || exit 2
+      mv -- "$stage/$k.block" "$stage/$k/input" || exit 2
       if run_focused_test "$stage/$k" "$stage/$k/input" "$snapshot" 2>"$stage/$k.log"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
       else exit 2

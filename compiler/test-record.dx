@@ -84,26 +84,27 @@
         (map/put (get grant directories) parent entries)
         (variant _ Some entries))))))
 
-(fn/private matches [(grant Root) (name text/T) (expected json/T)] bool/T
+(fn/private file-hash [(grant Root) (name text/T)] (option/T text/T)
   (match (map/get (get grant hashes) name)
-    ((Some known) (match expected ((String hash) (text/= hash known)) (_ false)))
+    ((Some known) (variant _ Some known))
     (_ (let/* [
-      (_ (if (or (text/= name ".") (text/= name "..") (text/starts-with name "../")
-        (text/starts-with name "/") (! (text/= (path/normalize name) name))) (return false) ()))
-      (items (match (children grant (path/parent name)) ((Some items) items) (_ (return false))))
-      (leaf (option/value-or (path/file-name name) ""))]
-      (match (map/get items leaf)
-        ((None) (match expected ((Null) true) (_ false)))
-        ((Some (File))
-          (match expected
-            ((String hash)
-              (match (cli/read-file-bytes-at (get grant fd) name 16777216 :follow false)
-                ((Ok data)
-                  (let actual (sha256/hex data)
-                    (do (map/put (get grant hashes) name actual) (text/= hash actual))))
-                (_ false)))
-            (_ false)))
-        (_ false))))))
+      (items (try/option (children grant (path/parent name))))
+      (leaf (try/option (path/file-name name)))
+      (_ (match (map/get items leaf) ((Some (File)) ()) (_ (return (variant _ None)))))
+      (data (try/option (option/of-result (cli/read-file-bytes-at (get grant fd) name 16777216 :follow false))))
+      (actual (sha256/hex data))]
+      (do (map/put (get grant hashes) name actual) (variant _ Some actual))))))
+
+(fn/private matches [(grant Root) (name text/T) (expected json/T)] bool/T
+  (if (or (text/= name ".") (text/= name "..") (text/starts-with name "../")
+    (text/starts-with name "/") (! (text/= (path/normalize name) name))) false
+    (match expected
+      ((String hash) (match (file-hash grant name) ((Some actual) (text/= hash actual)) (_ false)))
+      ((Null)
+        (match (children grant (path/parent name))
+          ((Some items) (! (map/contains items (option/value-or (path/file-name name) ""))))
+          (_ false)))
+      (_ false))))
 
 (fn/private valid [(local Root) (standard Root) (entry text/T) (workspace text/T) (inputs json/T)] bool/T
   (match inputs
@@ -168,9 +169,83 @@
     (let name (array/get names i)
       (do (map/put roots name (root name (+ 5 i))) (grants roots names (+ i 1))))))
 
-; Verifies discovery records under the cache, standard and suite preopens.
+; Read regular files without following the final path component.
+(fn/private bytes [(fd i32/T) (name text/T)] (option/T byte-array/T)
+  (match (cli/path-kind-at fd name)
+    ((Ok (File)) (option/of-result (cli/read-file-bytes-at fd name 16777216 :follow false)))
+    (_ (variant _ None))))
+
+; Only loose source paths accepted by the launcher's input verifier are eligible.
+(fn/private component [(s text/T) (i i32/T)] bool/T
+  (if (= i (text/code-unit-length s)) (> i 0)
+    (match (text/code-unit-at s i)
+      ((:or (:range 48 57) (:range 65 90) (:range 97 122) 45 95) (component s (+ i 1)))
+      (_ false))))
+
+(fn/private import-sum [(local Root) (standard Root) (name text/T)] (option/T text/T)
+  (let/* [
+    (_ (if (> (text/code-unit-length name) 4096) (return (variant _ None)) ()))
+    (std (text/starts-with name "std/"))
+    (grant (if std standard local))
+    (file (if std (text/slice name 4 (text/code-unit-length name)) name))
+    (stem (match (text/split file ".")
+      ((:array base "dx") base)
+      ((:array base (:or "csv" "json")) :when (! std) base)
+      (_ (return (variant _ None)))))
+    (_ (if (or (text/starts-with name "compiler/") (and std (text/contains stem "/"))
+      (! (array/all (text/split stem "/") (lambda [part] (component part 0)))))
+      (return (variant _ None)) ()))
+    (digest (try/option (file-hash grant file)))]
+    (variant _ Some (text/format digest "  " (get grant prefix) file "\n"))))
+
+(struct/private Page [(entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
+
+(fn/private hash [(s text/T)] text/T
+  (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
+
+; The first line carries the padded source digest and the proof of all ordered inputs.
+; Stage the module last so an interrupted read or write always leaves a cache miss.
+(fn/private restore [(page Page) (i i32/T)] (option/T unit/T)
+  (let/* [
+    (entry (get page entry))
+    (filter (get page filter))
+    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected") "." i)))
+    (record (try/option (bytes 3 (text/format key ".inputs"))))
+    (inputs (try/option (option/of-result (utf8/decode record))))
+    (length (text/code-unit-length inputs))
+    (_ (if (and (> length 0) (text/ends-with inputs "\n")) () (return (variant _ None))))
+    (lines (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
+    (source (try/option (bytes 6 (text/format i ".block"))))
+    (digest (sha256/hex source))
+    (proof (match (text/split (array/get lines 0) " ")
+      ((:array first sum) :when (text/= first digest) sum)
+      (_ (return (variant _ None)))))
+    (module (try/option (bytes 3 (text/format key ".wasm"))))
+    (header (try/option (byte-array/slice module 0 8)))
+    (_ (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) () (return (variant _ None))))
+    (sums (text/builder))
+    (_ (text/append sums (text/format "dx-test-v1 " filter "\n" (sha256/hex module) "  -\n"
+      (get page compiler) "\n" digest "  " entry "\n")))
+    (names (try/option (array/slice lines 1 (array/length lines))))
+    (_ (if (array/all names (lambda [name]
+      (match (import-sum (get page local) (get page standard) name)
+        ((Some line) (do (text/append sums line) true))
+        (_ false)))) () (return (variant _ None))))
+    (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))
+    (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format i "/source") source))))]
+    (option/of-result (cli/replace-file-at 6 (text/format i "/suite.wasm") module))))
+
+(fn/private restore-page [(page Page) (size i32/T) (i i32/T)] unit/T
+  (if (>= i size) ()
+    (let _ (restore page i) (restore-page page size (+ i 1)))))
+
+; Verifies discovery records or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--page" entry std compiler filter count)
+      (match (text/parse-i32 count)
+        ((Some size) (restore-page (new Page entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
+        (_ (cli/exit 2))))
     ((:array mode cwd std compiler filter :rest names)
       (let/* [
         (roots ((map/create text/T Root)))

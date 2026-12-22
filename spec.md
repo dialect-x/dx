@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce native test startup for Markdown pages with many independent fences.
-Measure unchanged runs and single-fence edits against the general runner on Linux amd64.
-Share work across cache hits while preserving per-fence invalidation, diagnostics and fallback before execution.
+Use the native Markdown test runner from a Linux amd64 source checkout with current native hosts.
+Verify that the launcher selects the current compiler after an edit and refuses stale helper behavior.
+Compare discovery, filtering and execution with the installed runner and keep the general runner available for unsupported requests.
 
 ## Bootstrap details
 
@@ -135,6 +135,8 @@ Each block has a separate namespace and keeps its original positions.
 Execution reuses compiled Wasm per fence after verifying its padded source, compiler, filter, imports and module bytes.
 Tests run with the current seed and case count.
 The native host checks every module before execution and the reporter emits results in fence order.
+A single dX process verifies cached modules across a page and shares import digests within that request.
+Only missing or invalid blocks need compiler workers.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
