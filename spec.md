@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce the cost of repeatedly compiling Wasm recovery fixtures that edit the same file.
-Compare each rebuilt module and its diagnostics with a fresh run and keep runtime instances isolated.
+Move position query argument parsing into dX and measure how often a query still needs Node.
+Keep source ranges, error statuses and editor responses consistent for files and standard input.
 
 ## Bootstrap details
 
-The [emitter](.claude/skills/dx-compiler/references/backend/lowering.md) dispatches on the operation tag before inspecting call targets or primitive names.
-Private visitors share immutable success results for the lifetime of one emission.
+[Wasm recovery tests](tests/cli-recovery.mjs) rebuild successive edits through one compiler session.
+The [effect verifier](verify/effects.md) instantiates each program with fresh host callbacks and can reuse an adjacent module when the emitted bytes match.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -72,6 +72,8 @@ Only this internal batch session accepts a module request with an unsaved entry.
 For each program the verifier inspects effects and types, runs any unbounded module and checks the declared bound.
 When an inspection and a module request use the same source, the compiler can reuse checked functions.
 The verifier reads newly emitted modules directly from compiler replies.
+Adjacent programs in the same model can reuse a compiled `WebAssembly.Module` when their emitted bytes match exactly.
+Each program still gets a fresh instance and host callbacks.
 Progress lines from different models can interleave.
 
 ## Read the summary

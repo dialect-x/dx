@@ -44,12 +44,14 @@ function executeProgram(reply, sample, runtime) {
   assert.equal(reply.ok, true, text + '\n' + reply.diagnostic)
   let reads = 0, ticks = 0
   const bytes = Buffer.from(reply.wasm, 'base64')
+  // Adjacent programs can emit identical bytes even when their source differs.
+  // Reuse only the validated module and instantiate it with fresh imports for every program.
   if (sameAsPrevious) assert.ok(bytes.equals(runtime.previous), 'Equivalent programs emitted different Wasm bytes\n' + text)
+  else if (!runtime.previous?.equals(bytes)) runtime.module = new WebAssembly.Module(bytes)
   runtime.previous = bytes
   runtime.evidence?.modules.push(bytes)
-  const module = new WebAssembly.Module(bytes)
   let inputs, steps, events
-  const instance = new WebAssembly.Instance(module, {env: {read(value, item) {
+  const instance = new WebAssembly.Instance(runtime.module, {env: {read(value, item) {
     events?.push('read')
     reads++
     if (steps) {

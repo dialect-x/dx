@@ -6,6 +6,8 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {root, file, compileFile, run, launch, selected as compiler} from './cli-fixture.mjs'
 import {moduleCompiler} from './fixture.mjs'
+import {compilerArgs} from '../tools/standalone.mjs'
+import {compilerSession} from '../tools/standalone-session.mjs'
 import {standaloneReader} from '../tools/reader.mjs'
 
 assert.equal(run(`
@@ -158,6 +160,22 @@ const binaryPath = join(root, 'out.wasm')
   }
 }
 const {reverse, recoveredModules, checkContinuations} = recoveryFixtures(root, compiler, compile)
+
+// Each edit of the same recovered file can use one Wasmtime compiler session.
+// Keep distinct entry files and the launcher round trips on their one-shot paths.
+const privateEntry = 'private-functions.dx'
+const session = compilerSession(compilerArgs(compiler, {root, file: privateEntry}, 'session', [], {builder: true}))
+await using builds = {request: session.request, [Symbol.asyncDispose]: session.finish}
+async function buildRecovered(source, path = privateEntry) {
+  const entry = file(path, source)
+  if (path !== privateEntry) return new WebAssembly.Module(compileFile('--file', entry))
+  const reply = await builds.request('module')
+  assert.equal(reply.ok, true, reply.diagnostic)
+  const bytes = Buffer.from(reply.wasm, 'base64')
+  file('out.wasm', bytes)
+  return new WebAssembly.Module(bytes)
+}
+
 {
   // A UTF-8 sequence in the label and a surrogate pair in the source cross transfer pages.
   const label = 'λx' + '🙂'.repeat(16384)
@@ -368,7 +386,7 @@ for (const [result, produce, consume] of [
     '(module (type $s (struct (field i32))) (func (export "run") (result i32) i32.const 42 struct.new $s struct.get $s 0))'})
   const record = reverse('run')
   assert.equal(record.status, 0, record.stderr)
-  assert.equal(new WebAssembly.Instance(buildRecovered(record.stdout)).exports.run(), 42)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(record.stdout)).exports.run(), 42)
 }
 {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -378,7 +396,7 @@ for (const [result, produce, consume] of [
         i32.const 0 array.get $a i32x4.extract_lane 3))`})
   const vector = reverse('load')
   assert.equal(vector.status, 0, vector.stderr)
-  assert.equal(new WebAssembly.Instance(buildRecovered(vector.stdout)).exports.load(), 0x706f6e6d)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(vector.stdout)).exports.load(), 0x706f6e6d)
 }
 {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -390,7 +408,7 @@ for (const [result, produce, consume] of [
   const hooks = reverse('hook')
   assert.equal(hooks.status, 0, hooks.stderr)
   assert.match(hooks.stdout, /byte-array\/literal/)
-  assert.equal(new WebAssembly.Instance(buildRecovered(hooks.stdout)).exports.hook()(), -1)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(hooks.stdout)).exports.hook()(), -1)
 }
 {
   execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
@@ -405,7 +423,7 @@ for (const [result, produce, consume] of [
         i32.const 41 local.get 0 local.get 1 array.get $hooks call_ref $step))`})
   const typed = reverse('hooks', 'use')
   assert.equal(typed.status, 0, typed.stderr)
-  const {hooks, use} = new WebAssembly.Instance(buildRecovered(typed.stdout)).exports
+  const {hooks, use} = new WebAssembly.Instance(await buildRecovered(typed.stdout)).exports
   const entries = hooks()
   assert.equal(use(entries, 0), 42)
   assert.throws(() => use(entries, 1), WebAssembly.RuntimeError)
@@ -421,7 +439,7 @@ for (const [result, produce, consume] of [
         i32.const 21 local.get 0 table.get $slots call_ref $step))`})
   const typed = reverse('slots', 'run')
   assert.equal(typed.status, 0, typed.stderr)
-  const {slots, run} = new WebAssembly.Instance(buildRecovered(typed.stdout)).exports
+  const {slots, run} = new WebAssembly.Instance(await buildRecovered(typed.stdout)).exports
   assert.equal(run(0), 42)
   assert.throws(() => run(1), WebAssembly.RuntimeError)
   slots.set(1, slots.get(0))
@@ -438,7 +456,7 @@ for (const [result, produce, consume] of [
         local.get 1 local.get 0 array.get $dst))`})
   const result = reverse('copy')
   assert.equal(result.status, 0, result.stderr)
-  const {copy} = new WebAssembly.Instance(buildRecovered(result.stdout)).exports
+  const {copy} = new WebAssembly.Instance(await buildRecovered(result.stdout)).exports
   assert.equal(copy(0), null)
   assert.equal(copy(1), 42)
   assert.throws(() => copy(2), WebAssembly.RuntimeError)
@@ -450,7 +468,7 @@ for (const [result, produce, consume] of [
   const packed = reverse('run')
   assert.equal(packed.status, 0, packed.stderr)
   assert.match(packed.stdout, /:packed 8/)
-  assert.equal(new WebAssembly.Instance(buildRecovered(packed.stdout)).exports.run(), 42)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(packed.stdout)).exports.run(), 42)
 }
 {
   const wat = String.raw`(module
@@ -1135,7 +1153,7 @@ execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
 const escapedExport = reverse(escapedLabel)
 assert.equal(escapedExport.status, 0, escapedExport.stderr)
 assert.ok(escapedExport.stdout.includes(String.raw`"🙂\u0022\u005c\u0000\u001f\u007fend"`))
-assert.equal(new WebAssembly.Instance(buildRecovered(escapedExport.stdout)).exports[escapedLabel](), 42)
+assert.equal(new WebAssembly.Instance(await buildRecovered(escapedExport.stdout)).exports[escapedLabel](), 42)
 execFileSync('wasm-tools', ['parse', shared, '-o', binaryPath])
 const original = new WebAssembly.Module(readFileSync(binaryPath))
 const missingSelection = reverse('two', 'absent')
@@ -1146,7 +1164,7 @@ const selection = reverse('two', 'uno', 'one', 'two')
 assert.equal(selection.status, 0, selection.stderr)
 assert.equal((selection.stdout.match(/\(fn\/private /g) ?? []).length, 4)
 assert.equal((selection.stdout.match(/\(global \(mut /g) ?? []).length, 1)
-const rebuilt = buildRecovered(selection.stdout, 'shared.dx')
+const rebuilt = await buildRecovered(selection.stdout, 'shared.dx')
 assert.deepEqual(WebAssembly.Module.exports(rebuilt).map(e => e.name), ['two', 'uno', 'one'])
 for (const module of [original, rebuilt]) {
   const api = new WebAssembly.Instance(module).exports
@@ -1161,7 +1179,7 @@ execFileSync('wasm-tools', ['parse', file('host-start.wat', `(module
 const hostStart = new WebAssembly.Module(readFileSync(binaryPath))
 const recoveredStart = reverse('read')
 assert.equal(recoveredStart.status, 0, recoveredStart.stderr)
-for (const module of [hostStart, buildRecovered(recoveredStart.stdout, 'host-start.dx')]) {
+for (const module of [hostStart, await buildRecovered(recoveredStart.stdout, 'host-start.dx')]) {
   let calls = 0
   const error = new Error('startup failed')
   const env = {boot() { if (++calls === 2) throw error }}
@@ -1194,7 +1212,7 @@ const trapStart = startModule([0])
 writeFileSync(binaryPath, trapStart)
 const trapSource = reverse('read')
 assert.equal(trapSource.status, 0, trapSource.stderr)
-for (const module of [new WebAssembly.Module(trapStart), buildRecovered(trapSource.stdout, 'trap-start.dx')]) {
+for (const module of [new WebAssembly.Module(trapStart), await buildRecovered(trapSource.stdout, 'trap-start.dx')]) {
   assert.throws(() => new WebAssembly.Instance(module), WebAssembly.RuntimeError)
 }
 checkFloatRecovery(root, recoveredModules, compile)
@@ -1258,17 +1276,14 @@ assert.match(allLocals.stdout, /\(import std\/pair\)/)
 const onlyAnswer = reverse('answer')
 assert.equal(onlyAnswer.status, 0, onlyAnswer.stderr)
 assert.doesNotMatch(onlyAnswer.stdout, /fn\/private (?:unused|twice|idle) /)
-function buildRecovered(source, path = 'private-functions.dx') {
-  return new WebAssembly.Module(compileFile('--file', file(path, source)))
-}
-const hiddenModule = buildRecovered(allLocals.stdout)
+const hiddenModule = await buildRecovered(allLocals.stdout)
 assert.deepEqual(WebAssembly.Module.exports(hiddenModule), [{name: 'answer', kind: 'function'}])
 const observed = []
 const host = {visit(n) { observed.push(n) }}
 assert.equal(new WebAssembly.Instance(hiddenModule, {host}).exports.answer(), 42)
 assert.deepEqual(observed, [])
 // Expose the private definitions in a test copy to exercise their bodies and native result order.
-const probe = buildRecovered(allLocals.stdout + '\n(export/values "probe" unused) (export/values "idle" idle)')
+const probe = await buildRecovered(allLocals.stdout + '\n(export/values "probe" unused) (export/values "idle" idle)')
 const probeApi = new WebAssembly.Instance(probe, {host}).exports
 assert.deepEqual(probeApi.probe(21), [42, -9007199254740993n])
 probeApi.idle()
@@ -1279,7 +1294,7 @@ execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
 const noExports = reverse()
 assert.equal(noExports.status, 0, noExports.stderr)
 assert.match(noExports.stdout, /\(fn\/private hidden /)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(noExports.stdout)), [])
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(noExports.stdout)), [])
 
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
   `(module (func (export "ok") (result i32) i32.const 42)
@@ -1287,7 +1302,7 @@ execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input:
 const withMask = reverse()
 assert.equal(withMask.status, 0, withMask.stderr)
 assert.match(withMask.stdout, /\(i8x16\/bitmask /)
-assert.equal(new WebAssembly.Instance(buildRecovered(withMask.stdout)).exports.ok(), 42)
+assert.equal(new WebAssembly.Instance(await buildRecovered(withMask.stdout)).exports.ok(), 42)
 assert.doesNotMatch(reverse('ok').stdout, /bitmask/)
 
 for (const module of recoveredModules(`(module
@@ -1352,7 +1367,7 @@ for (const body of [
   assert.match(failure.stderr, /unsupported/)
   const selected = reverse('ok')
   assert.equal(selected.status, 0, selected.stderr)
-  assert.equal(new WebAssembly.Instance(buildRecovered(selected.stdout)).exports.ok(), 42)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(selected.stdout)).exports.ok(), 42)
 }
 
 // An unused function keeps its open callback group only in whole-module recovery.
@@ -1366,7 +1381,7 @@ assert.match(completeGroup.stdout, /\(wasm\/rec \[/)
 assert.doesNotMatch(withoutGroup.stdout, /\(fn\/type |\(wasm\/rec /)
 for (const result of [completeGroup, withoutGroup]) {
   assert.equal(result.status, 0, result.stderr)
-  assert.equal(new WebAssembly.Instance(buildRecovered(result.stdout)).exports.ok(), 42)
+  assert.equal(new WebAssembly.Instance(await buildRecovered(result.stdout)).exports.ok(), 42)
 }
 
 const localFields = `
@@ -1381,8 +1396,8 @@ const localFields = `
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${localFields})`})
 const localSource = reverse()
 assert.equal(localSource.status, 0, localSource.stderr)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(localSource.stdout)), [])
-const localProbe = buildRecovered(localSource.stdout + `
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(localSource.stdout)), [])
+const localProbe = await buildRecovered(localSource.stdout + `
   (export "heap" (memory heap)) (export "callbacks" (table callbacks)) (export "problem" (tag problem))`)
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${localFields}
   (export "heap" (memory $heap)) (export "callbacks" (table $callbacks)) (export "problem" (tag $problem)))`})
@@ -1411,11 +1426,11 @@ const privateGlobals = `
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${privateGlobals})`})
 const globalsOnly = reverse()
 assert.equal(globalsOnly.status, 0, globalsOnly.stderr)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(globalsOnly.stdout)), [])
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(globalsOnly.stdout)), [])
 const cellNames = ['base', 'word', 'sum', 'copy', 'negative']
 const dxCells = cellNames.map(name => `(export "${name}" (global ${name}))`).join('\n')
 const watCells = cellNames.map(name => `(export "${name}" (global $${name}))`).join('\n')
-const cellProbe = buildRecovered(globalsOnly.stdout + '\n' + dxCells)
+const cellProbe = await buildRecovered(globalsOnly.stdout + '\n' + dxCells)
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${privateGlobals} ${watCells})`})
 for (const module of [new WebAssembly.Module(readFileSync(binaryPath)), cellProbe]) {
   for (const seed of [11n, (1n << 63n) - 2n]) {
@@ -1447,13 +1462,13 @@ const exportFloat = floatCases.map((_, i) => `(export "g${i}" (global $g${i}))`)
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${floatFields})`})
 const privateFloats = reverse()
 assert.equal(privateFloats.status, 0, privateFloats.stderr)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(privateFloats.stdout)), [])
-const floatModules = [buildRecovered(privateFloats.stdout + '\n' + exportFloat.replaceAll('$g', 'g'))]
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(privateFloats.stdout)), [])
+const floatModules = [await buildRecovered(privateFloats.stdout + '\n' + exportFloat.replaceAll('$g', 'g'))]
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${floatFields} ${exportFloat})`})
 floatModules.push(new WebAssembly.Module(readFileSync(binaryPath)))
 const selectedFloats = reverse(...floatCases.map((_, i) => `g${i}`))
 assert.equal(selectedFloats.status, 0, selectedFloats.stderr)
-floatModules.push(buildRecovered(selectedFloats.stdout))
+floatModules.push(await buildRecovered(selectedFloats.stdout))
 const bitProbes = floatCases.map(([width], i) =>
   `(import "cells" "g${i}" (global $g${i} ${i % 3 === 0 ? width : `(mut ${width})`}))`)
 const bitReads = floatCases.map(([width], i) =>
@@ -1484,8 +1499,8 @@ const vectorExports = '(export "fixed" (global $fixed)) (export "cell" (global $
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${vectorFields})`})
 const privateVectors = reverse()
 assert.equal(privateVectors.status, 0, privateVectors.stderr)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(privateVectors.stdout)), [])
-const vectors = [buildRecovered(privateVectors.stdout + '\n(export "fixed" (global fixed)) (export "cell" (global cell))'),
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(privateVectors.stdout)), [])
+const vectors = [await buildRecovered(privateVectors.stdout + '\n(export "fixed" (global fixed)) (export "cell" (global cell))'),
   ...recoveredModules(`(module ${vectorFields} ${vectorExports})`, ['cell', 'fixed'])]
 const importedVectors = recoveredModules(`(module
   (import "env" "fixed" (global $a v128)) (import "env" "cell" (global $b (mut v128)))
@@ -1535,8 +1550,8 @@ const referenceGlobals = `
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${referenceGlobals})`})
 const privateRefs = reverse()
 assert.equal(privateRefs.status, 0, privateRefs.stderr)
-assert.deepEqual(WebAssembly.Module.exports(buildRecovered(privateRefs.stdout)), [])
-const refProbe = buildRecovered(privateRefs.stdout + `
+assert.deepEqual(WebAssembly.Module.exports(await buildRecovered(privateRefs.stdout)), [])
+const refProbe = await buildRecovered(privateRefs.stdout + `
   (export "target" (global target)) (export "copy" (global copy))
   (export "empty" (global empty)) (export "packed" (global packed))`)
 execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: `(module ${referenceGlobals}
