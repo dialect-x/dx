@@ -64,6 +64,7 @@ Both runners select the checkout compiler before assigning each suite a private 
 Use `--compiler FILE.wasm` to select a specific compiler.
 The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
+Run `node tests/launcher.mjs --compiler FILE.wasm --builds` for direct publication, stdin builds and Linux amd64 source maps with wasm-tools.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
 For Linux check or script startup changes, also run `tests/commands.sh local-compiler` to exercise the checkout path.
 Verify a fast hit with Node blocked and verify fallback with a backdated edit of the same size.

@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the edit and test cycle for direct builds and source maps on Linux amd64.
-Provide a focused launcher check that uses the same assertions as full integration.
-Compare elapsed time with the existing cache group and verify that both paths catch a deliberately displaced script location.
+Extend the [JSON content mapper](docs/spec/data-imports.md) to accept finite fractional and exponent values as `f64/T`.
+Keep integer tokens subject to the signed 32-bit range and preserve the distinction between integer and floating-point types in homogeneous arrays and records.
+Check signed zero, rounding, overflow diagnostics and source positions through the public compiler and editor queries.
+Verify that unused settings leave a standalone stripped command unchanged.
 
 ## Bootstrap details
 
@@ -233,6 +234,7 @@ Mapped builds and runs of loose `.dx` commands also share a compilation when a s
 For repeated mapped builds, source checkouts verify the mapper and guest in parallel and regenerate paths for the requested output.
 Mapped builds and runs also accept extensionless scripts with a shebang and preserve the interpreter line in source positions.
 The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) reproduced both compilers from v0.3.0 and verified the packaged tools against all five resident workloads.
+Use `node tests/launcher.mjs --compiler FILE.wasm --builds` for a focused check of direct builds, publication and source locations.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

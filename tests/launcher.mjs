@@ -16,8 +16,8 @@ import {workerData} from 'node:worker_threads'
 import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || ![undefined, '--cache', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--cache | --previews | --listings]')
+if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--builds | --cache | --previews | --listings]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const home = workerData?.home ?? mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
@@ -1120,6 +1120,7 @@ function checkMappedLibrary(workspace) {
 // Test a distribution before the Node executable is available.
 function checkDirectBuilds() {
   const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
+  if (focus === '--builds') assert.equal(validator.status, 0, 'Direct build checks require wasm-tools')
   if (validator.status !== 0) return
   const tool = join(bin, 'wasm-tools')
   const helper = join(app, 'constant.dx')
@@ -3339,6 +3340,11 @@ function checkTestDescriptor() {
 }
 
 async function checkDirect() {
+  if (focus === '--builds') {
+    checkDirectBuilds()
+    console.log('Standalone direct build checks passed')
+    return
+  }
   checkTestListings()
   if (focus !== '--listings') {
     checkStreamLoading()
