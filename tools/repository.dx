@@ -78,12 +78,15 @@
         (visit kinds items scan walk (+ i 1) fd (or (apply scan item) prior))))))
 
 ; Visits streamed files (`f`) and granted directories (`d`) in the original argument order.
+; The `frames` tag denotes explicit files only and never opens a directory.
 ; Returns `None` before the first callback on invalid tags or directory spans.
 (fn batch [(kinds text/T) (items (array/T source-batch/File))
   (scan (-> source-batch/File bool/T)) (walk (-> i32/T text/T Progress unit/T))] (option/T bool/T)
-  (if (and (= (text/code-unit-length kinds) (array/length items)) (valid kinds items 0))
-    (variant _ Some (visit kinds items scan walk 0 3 false))
-    (variant _ None)))
+  (match kinds
+    ("frames" (variant _ Some (array/fold items false (lambda [found file] (or (apply scan file) found)))))
+    (_ :when (and (= (text/code-unit-length kinds) (array/length items)) (valid kinds items 0))
+      (variant _ Some (visit kinds items scan walk 0 3 false)))
+    (_ (variant _ None))))
 
 ; Records the complete output for one file before visiting the next.
 (fn published [(progress Progress) (path text/T)] unit/T

@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Use the same bounded file stream for wide `dx search` and `dx select` requests on Linux amd64.
-Compare matches, diagnostics and status with the general runner on repeated paths and malformed input.
-Keep single-file grants narrow and measure both commands on the standard library.
+Keep `dx search` and `dx select` on the dX path when explicit file lists exceed the 8 MiB stream limit on Linux amd64.
+Process bounded groups without losing matches or replaying published results.
+Check no-match status, malformed input and files larger than one group with Node unavailable.
 
 ## Bootstrap details
 
@@ -44,7 +44,8 @@ Checks, builds and inspections also accept stdin.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
-On Linux, [format checks](docs/spec/formatting.md) accept long lists of regular files without Node and preserve diagnostic order across groups.
+On Linux amd64 the [native host](docs/spec/launcher.md) can stream long lists of explicit files to search, selection and formatting checks without granting access to the parent directories.
+[Format checks](docs/spec/formatting.md) preserve diagnostic order across multiple groups.
 The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.

@@ -56,7 +56,8 @@
     (_ (do (cli/exit 4) (trap)))))
 
 ; Reads a bounded stream or exits with status 4 to retry the original file list.
-(fn read [(args (array/T text/T))] (array/T File)
-  (require (match (cli/read-stdin-bytes 524288)
-    ((Ok bytes) (split bytes args))
+; A framed stream carries its lengths in the payload and takes only labels as arguments.
+(fn read [(args (array/T text/T)) (frames bool/T :default false)] (array/T File)
+  (require (match (cli/read-stdin-bytes (if frames 8388608 524288))
+    ((Ok bytes) (if frames (framed bytes args) (split bytes args)))
     (_ (variant _ None)))))

@@ -90,22 +90,32 @@ check_stream_group() {
   files=()
   sources=()
 }
+stream_regular_files() {
+  local path
+  for path in "$@"; do
+    [[ $path != - && -f $path && ! -L $path && -r $path ]] || return 1
+  done
+}
+# The native host opens only the listed files and sends their byte counts with the data.
+can_frame_sources() {
+  [[ $# -gt 16 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
+}
+# Status 4 requests a retry before the reader has published any output.
+frame_sources() {
+  local status=0
+  builtin printf '%s\0' "$@" | "$repo/lib/build-host" --sources |
+    "${plain_compiler[@]}" "$run_module" ${options[@]+"${options[@]}"} frames "$@" || status=$?
+  if [[ $status != 4 ]]; then exit "$status"; fi
+}
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
   local work= run_module path sizes size status i=0 count=0 total=0 result=0
-  local -a lengths=() files=() sources=()
+  local -a lengths=() files=() sources=() options=()
   stream_arguments "$@" && format_paths "$@" && type -P wasmtime >/dev/null || return 0
-  for path in "$@"; do
-    [[ -f $path && ! -L $path && -r $path ]] || return 0
-  done
+  stream_regular_files "$@" || return 0
   if [[ $OSTYPE != linux* && $# -gt 16 ]]; then return 0; fi
   if ! prepare_stream_tool preview; then release_stream_tool; return 0; fi
-  if [[ $# -gt 16 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]; then
-    status=0
-    builtin printf '%s\0' "$@" | "$repo/lib/build-host" --sources |
-      "${plain_compiler[@]}" "$run_module" frames "$@" || status=$?
-    if [[ $status != 4 ]]; then exit "$status"; fi
-  fi
+  if can_frame_sources "$@"; then frame_sources "$@"; fi
   # A missing host or a frame over the byte limit can still use bounded groups.
   if [[ $OSTYPE == linux* && $# -ge 4 ]]; then
     sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
@@ -161,7 +171,13 @@ stream_files() {
       maximum=524288
     fi
   fi
-  (( $# >= 2 && $# <= limit )) && stream_arguments "${options[@]}" "$@" || return 0
+  (( $# >= 2 )) && stream_arguments "${options[@]}" "$@" || return 0
+  if can_frame_sources "$@" && stream_regular_files "$@"; then
+    if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then frame_sources "$@"; fi
+    release_stream_tool
+    return 0
+  fi
+  (( $# <= limit )) || return 0
   for path in "$@"; do
     if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
       kinds+=f

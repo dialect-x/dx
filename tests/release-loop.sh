@@ -393,6 +393,18 @@ DX
       local paths=() i
       for ((i=0; i<70; i++)); do paths+=(consumer/use.dx); done
       dx fmt --check "${paths[@]}"
+      local value='(fn value [] i32/T 42)'
+      expect $'provider/api.dx\n./provider/api.dx' dx search -i -l 'FN VALUE' provider/api.dx "${paths[@]}" ./provider/api.dx
+      expect "$value"$'\n'"$value" dx select --forms '(form fn value)' provider/api.dx "${paths[@]}" provider/api.dx
+      if dx search absent "${paths[@]}" > misses; then exit 1; else [[ $? == 1 && ! -s misses ]]; fi
+      if dx select '(form fn absent)' "${paths[@]}" > misses-select; then exit 1; else [[ $? == 1 && ! -s misses-select ]]; fi
+      printf '\377' > invalid-source.dx
+      if dx select --forms '(form fn value)' provider/api.dx "${paths[@]}" invalid-source.dx > matches 2> diagnostic; then
+        exit 1
+      else [[ $? == 2 ]]
+      fi
+      cmp matches - <<< "$value"
+      cmp diagnostic - <<< 'The encoded data was not valid for encoding utf-8'
       printf '; comment\0text\n(do\n1)\n' > bad-format.dx
       if dx fmt --check bad-format.dx "${paths[@]}" bad-format.dx 2> issues; then exit 1; fi
       cmp issues - <<< $'bad-format.dx\nbad-format.dx'

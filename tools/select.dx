@@ -220,7 +220,7 @@
           (_ :when (= (array/length roots) 0) (select-file mode label request groups (variant _ None)))
           ("directory" (repository/directories roots (walk mode request groups)))
           (_ (source-batch/require
-            (repository/batch label (source-batch/read roots)
+            (repository/batch label (source-batch/read roots :frames (text/= label "frames"))
               (lambda [file] (select-file mode (get file label) request groups (variant _ Some file)))
               (walk mode request groups))))))]
         ; Distinguish a staged miss from a failed stream that the host can retry.

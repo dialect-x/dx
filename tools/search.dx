@@ -434,7 +434,7 @@
 ; Validate the complete batch before printing anything that a retry could repeat.
 (fn/private files [(p Pattern) (list bool/T) (fold bool/T) (kinds text/T) (args (array/T text/T))] bool/T
   (let/* [
-    (files (source-batch/read args))
+    (files (source-batch/read args :frames (text/= kinds "frames")))
     (start (get p start))
     (end (lambda [(file source-batch/File)] (+ start (- (get file end) (get file start)))))
     (scan (lambda [(file source-batch/File)]

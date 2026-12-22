@@ -50,6 +50,17 @@
           (text/= (text/of-builder seen) "a3rootb4roota")))
       (_ false))))
 
+(test "a framed query keeps early matches and visits repeated paths without directory grants"
+  (let seen (text/builder)
+    (match (batch/framed (byte-array/literal 0 0 0 0 0 0 0 0 0 0 0 0) (array/literal _ "a" "b" "b"))
+      ((Some items)
+        (and (option/value-or (repository/batch "frames" items
+          (lambda [file]
+            (do (text/append seen (get file label)) (text/= (get file label) "a")))
+          (lambda [_ _ _] unit/T (trap))) false)
+          (text/= (text/of-builder seen) "abb")))
+      (_ false))))
+
 (test "invalid mixed inputs reject the whole list before any callback"
   (match (batch/split (byte-array/literal 97 98) (array/literal _ "first" "1" "second" "2"))
     ((Some items)
