@@ -129,7 +129,10 @@ Zero means the worker has checked the snapshot and the host should reuse the las
 For the internal `edit` request alone, the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
 The first little-endian u32 gives the first UTF-16 byte offset.
 For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
-Independent little-endian i32 operands fill the space between the offsets and the first UTF-16 unit.
+Independent little-endian i32 operands and operator codes fill the space between the offsets and the first UTF-16 unit.
+When extending [operator reuse](../../../../../compiler/literal-pool.dx), verify the replacement against the checked primitive because local bindings can shadow ordinary operators.
+Exercise shadowing with a function whose result differs from the primitive.
+Keep operations with failure snapshots, specialized zero tests or traps out of the shared dispatcher.
 When changing scalar lowering, check both directions of edits through zero against fresh code.
 The [emitter](../../../../../compiler/emit.dx) must exclude a replacement that could change the choice of instruction.
 Only this frame permits a single private `dx.text` memory import.

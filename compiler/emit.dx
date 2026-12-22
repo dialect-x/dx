@@ -62,7 +62,7 @@
 ; A plan owns one heap and each lowering frame receives fixed inference bindings.
 (struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
 
-(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T))
+(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T))
 
 (struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
@@ -335,7 +335,7 @@
         (let count (text/code-unit-length s)
           (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))
     ; The final text offset precedes the scalar words so all loads have fixed addresses.
-    (words (array/count-if slots (lambda [item] (match item ((Word _ _) true) (_ false)))))
+    (words (array/count-if slots (lambda [item] (match item ((Word _ _ _) true) (_ false)))))
     (entries (+ size words))
     (directory (if (and use-cache (option/is-some pool) (<= entries 524287)
       (<= length (- 2097152 (* 4 (+ entries 1))))) (* 4 (+ entries 1)) 0))
@@ -345,12 +345,13 @@
       (array/fold slots (pair/make 0 directory) (lambda [pos slot]
         (match slot
           ((Global index) (do (binary/define-global (get plan heap) index) pos))
-          ((Word index value)
+          ((Word index value operator)
             (let code ((vector/create i32/T))
               (do
-                (if (= directory 0) (constant code value)
+                (if (= directory 0) (if operator (vector/push code value) (constant code value))
                   (do (constant code 0) (vector/push code 40) (vector/push code 2)
-                    (binary/unsigned code (* 4 (+ (+ size 1) index)))))
+                    (binary/unsigned code (* 4 (+ (+ size 1) index)))
+                    (if operator (do (vector/push code 16) (binary/function-index code (+ helper 1))) ())))
                 (binary/define-instructions (get plan heap) (array/of-vector code))
                 pos)))
           ((Text s)
@@ -374,7 +375,13 @@
             (_ (variant _ Some (memory/literal-slot (get plan memories) bytes)))))
           (body (text-op/literal (get plan heap) (get plan globals) data size))]
           (do (vector/push out body)
-            (vector/push (get plan queue) (variant _ Callback body "text/literal"))))))))
+            (vector/push (get plan queue) (variant _ Callback body "text/literal"))
+            (if (and (> directory 0) (array/any slots (lambda [item]
+              (match item ((Word _ _ true) true) (_ false)))))
+              (let dispatch (operator-dispatch)
+                (do (vector/push out dispatch)
+                  (vector/push (get plan queue) (variant _ Callback dispatch "test/operator"))))
+              ())))))))
 
 (fn/private read-global [(state State) (target cell/T) (out (vector/T i32/T))] (result/T unit/T signature/Error)
   (variant _ Ok (load-global out (try/result (global-slot state target)))))
@@ -1530,6 +1537,30 @@
     (binary/unsigned out (array/length targets))
     (array/for-each targets (lambda [depth] (binary/unsigned out depth)))
     (binary/unsigned out fallback)))
+
+; Select the current operation after evaluating both operands exactly once.
+; The outer block sends unknown or trapping opcodes to unreachable.
+(fn/private operator-dispatch [] binary/Function
+  (let/* [
+    (out ((vector/create i32/T)))
+    (i32 (variant binary/Value I32))
+    (codes (literal-pool/operators))
+    (count (array/length codes))
+    (first (array/get codes 0))
+    (last (array/get codes (- count 1)))
+    (targets (array/repeat count (+ 1 (- last first))))]
+    (do
+      (iter/for-each (iter/range 0 (+ count 1)) (lambda [_]
+        (do (vector/push out 2) (vector/push out 64))))
+      (iter/for-each (iter/range 0 count) (lambda [i]
+        (array/set targets (- (array/get codes i) first) i)))
+      (load out 2) (constant out first) (vector/push out 107)
+      (emit-table out targets count)
+      (array/for-each codes (lambda [code]
+        (do (vector/push out 11) (load out 0) (load out 1)
+          (vector/push out code) (vector/push out 15))))
+      (vector/push out 11) (vector/push out 0)
+      (binary/single-result (array/repeat i32 3) i32 (array/literal _) (array/of-vector out)))))
 
 (fn/private jump [(state State) (index i32/T) (part declaration/Pattern) (table JumpTable)]
   (result/T unit/T signature/Error)
@@ -2918,6 +2949,14 @@
       {op (Text "")})) 2)
     (_ 1)))
 
+(fn/private defer-word [(state State) (index i32/T) (value i32/T) (operator bool/T)] bool/T
+  (and (>= index 0)
+    (match (get (get state plan) delayed)
+      ((Some items)
+        (do (binary/defer-instructions (get state out) (vector/length items))
+          (vector/push items (variant _ Word index value operator)) true))
+      (_ (trap)))))
+
 ; Only direct scalar operands can bypass lowering after a numeric edit.
 ; Leave constants used by the local, array and pattern optimizations inline.
 (fn/private delayed-operand [(state State) (expr body/Expr) (nonzero bool/T)] bool/T
@@ -2926,13 +2965,7 @@
       (let plan (get state plan)
         (match (get plan trace)
           ((Some trace) :when (match (get (get expr form) value) ((Number _ _) true) (_ false))
-            (let index (literal-pool/operand trace (get state source) (get expr form) value nonzero)
-              (and (>= index 0)
-                (match (get plan delayed)
-                  ((Some items)
-                    (do (binary/defer-instructions (get state out) (vector/length items))
-                      (vector/push items (variant _ Word index value)) true))
-                  (_ (trap))))))
+            (defer-word state (literal-pool/operand trace (get state source) (get expr form) value nonzero) value false))
           (_ false))))
     (_ false)))
 
@@ -2985,9 +3018,15 @@
 
 (fn/private scalar-code [(state State) (form reader/Form) (code i32/T)] unit/T
   (let out (get state out)
-    (if (scalar-op/can-trap code)
-      (do (mark state out form) (vector/push out code) (restore state))
-      (vector/push out code))))
+    (do
+      (match (get (get state plan) trace)
+        ((Some trace) :when (! (get state initializer))
+          (if (defer-word state (literal-pool/operator trace (get state source) form code) code true)
+            (return ()) ()))
+        (_ ()))
+      (if (scalar-op/can-trap code)
+        (do (mark state out form) (vector/push out code) (restore state))
+        (vector/push out code)))))
 
 (enum/private ScalarStep
   (Done)

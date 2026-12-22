@@ -1258,12 +1258,12 @@ async function sessions() {
   })
   // Change UTF-16 units, offsets and code while a large selected test retains the same name.
   const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
-  const pooled = (value, op = '=', left = 1, right = 1) => `(import std/text)
-(fn/private keep [] bool/T (if (= ${left} ${right}) true false))
+  const pooled = (value, op = '=', keep = '(if (= 1 1) true false)', count = 1) => `(import std/text)
+(fn/private keep [] bool/T ${keep})
 (global (mut count) i32/T 0)
 (test "focus pool" [seed]
   (do (global/set count (+ (global/get count) 1))
-    (and (keep) (= (global/get count) 1)
+    (and (keep) (= (global/get count) ${count})
       (= (text/code-unit-length "${'x'.repeat(135000)}") 135000)
       (= (text/code-unit-length "") 0)
       ${terms}
@@ -1279,8 +1279,39 @@ async function sessions() {
     await check(0)
     for (const [a, b, status] of [[-2147483648, 2147483647, 1], [63, 63, 0], [64, 0, 1],
       [0, 0, 0], [2147483648, 0, 1], [1, 1, 0]]) {
-      change(entry, pooled('🙂', '=', a, b))
+      change(entry, pooled('🙂', '=', `(if (= ${a} ${b}) true false)`))
       await check(status)
+    }
+    // The same operand expressions must run once in order across every dispatch target.
+    const compare = ['<', '<=', '>', '>=', 'i32/less-unsigned', 'i32/less-equal-unsigned',
+      'i32/greater-unsigned', 'i32/greater-equal-unsigned']
+    const math = ['+', '-', '*', 'i32/&', 'i32/|', 'i32/^', 'i32/<<', 'i32/>>', 'i32/>>>',
+      'i32/rotate-left', 'i32/rotate-right']
+    const operations = offset => {
+      const choose = (ops, i) => ops[(i + offset) % ops.length]
+      const a = -19, b = 3
+      const values = [a + b, a - b, a * b, a & b, a | b, a ^ b, a << b, a >> b, a >>> b,
+        (a << b) | (a >>> (32 - b)), (a >>> b) | (a << (32 - b))]
+      const predicates = [1, 1, 0, 0, 0, 0, 1, 1]
+      return '(and ' + math.map((_, i) =>
+        `(= (${choose(math, i)} ${a} ${b}) ${choose(values, i)})`).join(' ') + ' ' +
+        compare.map((_, i) => `(= (if (${choose(compare, i)} ${a} ${b}) 1 0) ${choose(predicates, i)})`).join(' ') + ')'
+    }
+    for (const offset of [0, 1, 0]) {
+      change(entry, pooled('🙂', '=', operations(offset)))
+      await check(0)
+    }
+    for (const [op, expected] of [['-', -1], ['+', 3], ['*', 2]]) {
+      const ordered = `(do (global/set count 0)
+        (= (${op} (do (global/set count (+ (global/get count) 1)) (global/get count))
+          (do (global/set count (* (global/get count) 2)) (global/get count))) ${expected}))`
+      change(entry, pooled('🙂', '=', ordered, 2))
+      await check(0)
+    }
+    for (const sign of ['<', '>', '<']) {
+      const shadow = `(let > (lambda [(a i32/T) (b i32/T)] true) (${sign} 1 2))`
+      change(entry, pooled('🙂', '=', shadow))
+      await check(0)
     }
     change(entry, pooled('🙂 with a longer tail'))
     await check(0)

@@ -145,6 +145,11 @@ Each text replacement must cover every load of the old text and preserve distinc
 A changed pattern, an empty replacement or a collision with an existing literal requires fresh lowering.
 Direct i32 operands of binary scalar operations and primitive test comparisons can change independently, even when two operands had the same value.
 A change that enables or disables a zero comparison optimization needs fresh lowering.
+A transient module can also take its binary i32 operator from the pool.
+Ordering comparisons can replace one another, as can addition, subtraction, multiplication, bitwise operations, shifts and rotations.
+The compiler verifies that the new token resolves to the primitive in the checked body.
+A shadowing declaration, a change to equality or a potentially trapping operation requires fresh lowering.
+Each operand still runs once in source order.
 Array indices and other literals outside these operand positions keep their ordinary lowering rules.
 The host copies the current pool into private memory before instantiating each case, including after undo.
 The loader caches the resulting text references within that instance.

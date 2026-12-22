@@ -226,12 +226,12 @@
 
 ; A zero frame retains both code and data, while a literal edit needs a new pool.
 (fn/private repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
-  (pool (option/T emit/Pool))] (option/T byte-array/T)
+  (pool (option/T emit/Pool)) (items program/Checked)] (option/T byte-array/T)
   (if (same-tests state input tests) (variant _ Some (byte-array/literal))
     (let/* [
       (target (try/option pool))
       (old (try/option (get state lowered)))
-      (data (try/option (literal-pool/refresh (get old trace) (get old input) (get old tests) input tests)))]
+      (data (try/option (literal-pool/refresh (get old trace) (get old input) (get old tests) input tests (get items functions))))]
       (do (set target bytes data)
         (variant _ Some (byte-array/clone (get old bytes)))))))
 
@@ -255,7 +255,7 @@
           ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
           (_ ())))
         (reuse (match host
-          ((Some state) :when eligible (repeat state input tests pool))
+          ((Some state) :when eligible (repeat state input tests pool items))
           (_ (variant _ None))))
         (result (assemble input index items tests true dependencies defer reuse pool))
         (_ (match result
