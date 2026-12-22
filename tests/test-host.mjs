@@ -515,7 +515,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
 
 // Compare both output streams on each edit against a fresh execution.
 async function resident(options, environment, script, suite = file) {
-  const child = spawn(launcher, ['test', '--stdio', ...options, suite], {cwd, env: environment, timeout: 60000})
+  const child = spawn(launcher, ['test', ...options, '--stdio', suite], {cwd, env: environment, timeout: 60000})
   const replies = protocolLines(child.stdout)
   const closed = once(child, 'close')
   let errors = ''
@@ -640,6 +640,54 @@ async function librarySessions() {
     change(leaf, '(fn value [] i32/T 41)')
     await check(1)
     await check(0, 'list')
+  }, suite)
+}
+
+async function workspaceSessions() {
+  const workspace = 'test workspace'
+  const suite = workspace + '/consumer/value.test.dx'
+  const source = join(cwd, suite)
+  const project = join(cwd, workspace, 'consumer')
+  const provider = join(cwd, workspace, 'provider')
+  const api = join(provider, 'api.dx')
+  const manifest = join(project, 'dx.lib')
+  const library = '(library "demo" (depend dep (path "../provider")))'
+  const code = '(import dep/api)\n(test "value" (= 42 (api/value)))'
+  const options = ['--workspace', workspace]
+  mkdirSync(project, {recursive: true})
+  mkdirSync(provider)
+  writeFileSync(manifest, library, {flag: 'wx'})
+  writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
+  writeFileSync(api, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(source, code, {flag: 'wx'})
+  await resident(options, blocked, async check => {
+    await check(0, 'list')
+    await check(0)
+    change(api, '(fn value [] i32/T 41)')
+    await check(1)
+    await check(0, 'list')
+    change(api, '(fn value [] i32/T true)')
+    await check(1, 'list')
+    await check(1)
+    change(api, '(fn value [] i32/T 42)')
+    await check(0)
+  }, suite)
+  // Restore the library after fallback so the original workspace is needed again.
+  await resident(options, env, async check => {
+    await check(0)
+    rmSync(manifest)
+    await check(1)
+    writeFileSync(manifest, library, {flag: 'wx'})
+    await check(0, 'list')
+    await check(0)
+  }, suite)
+  rmSync(manifest)
+  writeFileSync(join(project, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
+  change(source, code.replace('dep/api', 'leaf').replace('api/value', 'leaf/value'))
+  await resident(options, blocked, async check => {
+    await check(0)
+    change(source, code.replace('dep/api', 'provider/api'))
+    await check(1)
   }, suite)
 }
 
@@ -819,7 +867,7 @@ async function core() {
 const batches = [
   {core, unsaved},
   {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
-  {filtered: filteredDiscovery, examples: sourceExamples},
+  {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions},
   {discovery, pages: checkoutPages}
 ]
 const checks = Object.assign(Object.create(null), ...batches)

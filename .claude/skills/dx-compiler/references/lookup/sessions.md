@@ -42,7 +42,9 @@ Use [the external project comparisons](../../../../../tests/test-host.mjs) to ch
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
-For a library, the launcher passes `--library` after the entry and keeps the manifest directory separate from the standard library grant.
+For a library, the launcher passes `--library` after the entry relative to the workspace or the entry directory.
+The native hosts share [directory identity checks](../../../../../tools/compiler-worker.h) for the import root, standard library and explicit workspace.
+Pass the manifest path beside the physical entry and preserve the original workspace spelling in the fallback command.
 The host checks whether a regular manifest is still present for a library or absent for a loose file.
 The compiler tracks the manifest and lockfile contents as part of the snapshot.
 Only the dedicated test session enables example expansion in its snapshot cache.

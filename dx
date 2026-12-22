@@ -237,10 +237,10 @@ focused_test() {
     shift
   done
   if [[ -n $unsaved ]]; then
-    (( ! resident )) && stream_arguments "$test_workspace" || return 1
-  elif [[ -n $test_workspace ]]; then return 1
+    (( ! resident )) || return 1
+  elif [[ -n $test_workspace ]] && (( ! resident )); then return 1
   fi
-  [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo"
+  [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo" "$test_workspace"
 }
 if [[ $mode == test ]] && ! test_listing "$@"; then
   discover=0 listing=run page_stamp=
@@ -1877,19 +1877,19 @@ run_focused_test() (
 )
 # Keep the compiler worker on the same verified checkout generation as the fallback.
 resident_test() {
-  local session_image=$test_compiler heap dir entry
+  local session_image=$test_compiler compiler=$test_compiler heap dir entry
   local -a source=() fallback
-  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "" --saved-test || return 1
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --saved-test || return 1
   if [[ -n $local_seed ]]; then
     session_image=
     session_compiler
   fi
-  fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" --stdio --filter "$filter"
+  fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
     --seed "$first_seed" --cases "$cases" "$label")
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-resident-v1
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
   export DX_TEST_CACHE=$cache
-  exec "$repo/lib/test-host" --stdio "$first_seed" "$cases" "$dir" "$repo/std" "$repo/tools" \
+  exec "$repo/lib/test-host" --stdio "$first_seed" "$cases" "$dir" "$repo/std" "${entry%/*}/dx.lib" "$test_workspace" "$repo/tools" \
     "${#fallback[@]}" "${fallback[@]}" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}" \
     session -- tests "$label" "$filter" "$first_seed" "$cases"

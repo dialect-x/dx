@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support explicit workspaces in native `dx test --stdio` on Linux amd64.
-Compare listings and test results with the general runner after sibling library edits.
-Preserve the workspace during fallback and keep loose test files confined to their own directories.
+Support single saved library suites in native `dx test FILE.dx` on Linux amd64, including `--workspace DIR`.
+Check dependency edits, lockfile changes and filtered results against the general runner.
+Keep cached suites separate across workspace selections and verify first and repeated invocations without Node.
 
 ## Bootstrap details
 
@@ -168,7 +168,7 @@ Overlapping roots and explicit paths share a single discovery order.
 An absolute `--compiler` path or `DX_COMPILER` selects a prebuilt compiler for these requests without displacing the default compiler's cached suites.
 The [native test host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run independent batches in private checkouts and accept `--jobs 1` for serial verification.
 
-Resident `dx test --stdio` sessions for local libraries track the manifest and lockfile alongside the source files.
+Resident `dx test --stdio` sessions for local and workspace libraries track the manifest and lockfile alongside the source files.
 A switch between a loose file and a library redirects the session before executing a test.
 Both `list` and `test` reflect edits to entry-module `@example` fences and preserve their physical source coordinates.
 

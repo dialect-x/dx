@@ -74,6 +74,8 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 ## Resident test execution
 
 On Linux amd64, the native test host can retain one compiled suite for `dx test --stdio FILE.dx`.
+With `--workspace DIR`, the native host grants the workspace to libraries and the entry directory to loose files.
+The host checks the manifest beside the entry and forwards the original workspace to the general runner if the layout changes.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
 A resident test session watches the physical entry and uses [the comment parser](../../std/comment.dx) to expose its marked `@example` fences.
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.

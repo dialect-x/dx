@@ -316,6 +316,9 @@ MD
       expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --workspace . --module --stdio consumer/use.dx -o sibling.wasm
     expect 42 wasmtime --invoke f sibling.wasm 2>/dev/null
+    printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
+    printf 'list\ntest\n' | expect "${listing/answer.test.dx:3/consumer\/value.test.dx:2}"$'\n'"${result/answer.test.dx/consumer\/value.test.dx}" \
+      dx test --workspace . --stdio consumer/value.test.dx
     mkdir loose
     printf '%s\n' '(fn value [] bool/T true)' > loose/helper.dx
     printf '%s\n' '(fn value [] i32/T 42)' > helper.dx

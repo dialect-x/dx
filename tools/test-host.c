@@ -273,11 +273,12 @@ struct session {
   uint8_t *bytes;
   size_t size;
   int32_t seed, cases;
-  const char *root, *standard, *tools, *compiler;
+  const char *tools, *compiler;
   char *path, identity[65];
-  bool attempted, library;
-  char *manifest;
-  struct stat dir, std, image;
+  bool attempted;
+  char **dirs;
+  struct grants grants;
+  struct stat image;
 };
 
 static bool current(struct session *s) {
@@ -285,9 +286,7 @@ static bool current(struct session *s) {
   if (s->compiler && (stat(s->compiler, &info) || !same(&s->image, &info) ||
       s->image.st_size != info.st_size || s->image.st_ctim.tv_sec != info.st_ctim.tv_sec ||
       s->image.st_ctim.tv_nsec != info.st_ctim.tv_nsec)) return false;
-  if (stat(s->root, &info) || !same(&s->dir, &info) ||
-      stat(s->standard, &info) || !same(&s->std, &info)) return false;
-  return same_layout(s->manifest, s->library);
+  return unchanged(s->dirs, &s->grants);
 }
 
 static void clear(struct session *s) {
@@ -322,7 +321,7 @@ static void selection(struct session *s, const char *entry, const char *filter) 
   char key[65] = {0};
   char *args[] = {"sha256sum", "-z", "-", "--", (char *)s->compiler, NULL};
   struct worker hash = start(args, true);
-  bool ok = fprintf(hash.send, "%s%c%s%c%s%c%s", s->root, 0, s->standard, 0, entry, 0, filter) > 0;
+  bool ok = fprintf(hash.send, "%s%c%s%c%s%c%s", s->dirs[0], 0, s->dirs[1], 0, entry, 0, filter) > 0;
   if (digest(hash, ok, key, s->identity) && current(s) &&
       asprintf(&s->path, "%s/%s", cache, key) < 0) s->path = NULL;
 }
@@ -459,23 +458,21 @@ done:
 
 // The launcher passes a counted fallback command followed by the complete compiler invocation.
 static int serve(struct session *s, int argc, char **argv) {
-  if (argc < 10) return 2;
+  enum { ROOT = 4, STANDARD, MANIFEST, WORKSPACE, TOOLS, COUNT, FALLBACK };
+  if (argc <= FALLBACK) return 2;
   char *end;
-  long count = strtol(argv[7], &end, 10);
-  if (*end || count <= 0 || count >= argc - 8) return 2;
-  char **runner = argv + 8 + count;
-  char **fallback = argv + 7;
-  memmove(fallback, argv + 8, count * sizeof *fallback);
+  long count = strtol(argv[COUNT], &end, 10);
+  if (*end || count <= 0 || count >= argc - FALLBACK) return 2;
+  char **runner = argv + FALLBACK + count;
+  char **fallback = argv + COUNT;
+  memmove(fallback, argv + FALLBACK, count * sizeof *fallback);
   fallback[count] = NULL;
-  s->root = argv[4];
-  s->standard = argv[5];
-  s->tools = argv[6];
-  if (asprintf(&s->manifest, "%s/dx.lib", s->root) < 0) return 1;
+  s->dirs = argv + ROOT;
+  s->tools = argv[TOOLS];
   // An explicitly selected compiler may be replaced while the worker is resident.
   struct session_input input = session_input(runner);
   s->compiler = input.compiler;
-  s->library = input.library;
-  bool redirected = stat(s->root, &s->dir) || stat(s->standard, &s->std) ||
+  bool redirected = !capture(&s->grants, s->dirs, input, argv[WORKSPACE]) ||
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
   struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
@@ -502,7 +499,6 @@ static int serve(struct session *s, int argc, char **argv) {
   }
   stop(w);
   free(s->path);
-  free(s->manifest);
   return 0;
 }
 

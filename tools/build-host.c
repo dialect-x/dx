@@ -96,28 +96,6 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-struct grants {
-  struct stat root, standard, workspace;
-  const char *requested;
-  bool library;
-};
-
-static bool capture(struct grants *grants, char **dirs, char **runner, const char *workspace) {
-  grants->requested = workspace && *workspace ? workspace : NULL;
-  grants->library = session_input(runner).library;
-  return !stat(dirs[0], &grants->root) && !stat(dirs[1], &grants->standard) &&
-    (!grants->requested || (!stat(workspace, &grants->workspace) &&
-      (!grants->library || same(&grants->workspace, &grants->root))));
-}
-
-static bool unchanged(char **dirs, const struct grants *grants) {
-  struct stat info;
-  return !stat(dirs[0], &info) && same(&grants->root, &info) &&
-    !stat(dirs[1], &info) && same(&grants->standard, &info) &&
-    (!grants->requested || (!stat(grants->requested, &info) && same(&grants->workspace, &info))) &&
-    same_layout(dirs[2], grants->library);
-}
-
 enum reply { DONE, REDIRECT, FAILED };
 
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
@@ -190,7 +168,7 @@ static int serve_checks(char **args) {
   char *workspace = getenv("DX_CHECK_WORKSPACE");
   char *fallback[] = {"node", args[3], args[4], args[5], workspace ? workspace : "", NULL};
   struct grants grants;
-  bool native = capture(&grants, args, args + 6, workspace);
+  bool native = capture(&grants, args, session_input(args + 6), workspace);
   struct worker w = start(native ? args + 6 : fallback, native);
   signal(SIGPIPE, SIG_IGN);
   bool cr = false;
@@ -241,7 +219,7 @@ int main(int argc, char **argv) {
   char **runner = argv + RUNNER;
   char *image = *argv[SEED] ? *runner++ : NULL;
   if (!*runner) return 2;
-  if (!capture(&grants, argv + ROOT, runner, argv[WORKSPACE])) return 1;
+  if (!capture(&grants, argv + ROOT, session_input(runner), argv[WORKSPACE])) return 1;
   struct worker w = start(runner, false);
   signal(SIGPIPE, SIG_IGN);
   wasm_config_t *config = command_config(false);

@@ -42,6 +42,29 @@ static bool same_layout(const char *manifest, bool library) {
   return library && S_ISREG(info.st_mode);
 }
 
+// Both launchers pass the import root, standard directory and entry manifest in that order.
+struct grants {
+  struct stat root, standard, workspace;
+  const char *requested;
+  bool library;
+};
+
+static bool capture(struct grants *grants, char **dirs, struct session_input input, const char *workspace) {
+  grants->requested = workspace && *workspace ? workspace : NULL;
+  grants->library = input.library;
+  return !stat(dirs[0], &grants->root) && !stat(dirs[1], &grants->standard) &&
+    (!grants->requested || (!stat(workspace, &grants->workspace) &&
+      (!grants->library || same(&grants->workspace, &grants->root))));
+}
+
+static bool unchanged(char **dirs, const struct grants *grants) {
+  struct stat info;
+  return !stat(dirs[0], &info) && same(&grants->root, &info) &&
+    !stat(dirs[1], &info) && same(&grants->standard, &info) &&
+    (!grants->requested || (!stat(grants->requested, &info) && same(&grants->workspace, &info))) &&
+    same_layout(dirs[2], grants->library);
+}
+
 struct worker {
   pid_t pid;
   FILE *send, *receive;

@@ -206,7 +206,9 @@ Each run creates fresh test instances.
 Close unused sessions to release the compiler heap even if you only requested listings.
 
 On Linux amd64, rebuild the optional host with `tools/test-host.sh` after updating the compiler tools.
-For a loose file or a local library, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
+For a loose file or a library, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
+Use `dx test --workspace . --stdio app/value.test.dx` to let a library import sibling dependencies inside the workspace.
+A loose test file still resolves local imports under its own directory.
 Both `list` and `test` pick up edits to `@example` fences in the entry module without restarting the session.
 The first `test` request can reuse a saved module after checking the compiler, filter and every source by content.
 Cases run again with the current seed and case count.
