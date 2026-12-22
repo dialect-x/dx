@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Build loose Wasm and WAT commands with a current explicit compiler on Linux amd64 without starting Node for the first build.
-Check output identity, reuse across builds and runs, source and compiler replacement and fallback for older compilers.
-Keep existing artifacts intact after diagnostics or printer failures.
+Build loose Wasm and WAT modules with an explicit current compiler on Linux amd64 without starting Node for the first build.
+Preserve the distinction between module exports and runnable commands.
+Check source changes, compiler replacement, printer failures and fallback for compilers without module input reports.
+Measure both first builds and reuse between output formats.
 
 ## Bootstrap details
 
@@ -225,6 +226,8 @@ Loose `.dx` runs can request verified input records from an explicit current com
 Changing the compiler bytes at the same path invalidates the saved result even if the timestamp is unchanged.
 Loose file checks can also request input reports directly from a selected compiler on Linux amd64.
 The launcher falls back to the general runner if the compiler cannot report inputs.
+On Linux amd64 a selected current compiler can also build loose Wasm and WAT commands without Node.
+The same command record serves output in both formats and later runs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

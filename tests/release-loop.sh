@@ -621,7 +621,25 @@ check_selected_compiler() (
   touch -r before dep.dx
   expect '' dx check --compiler "$selected" check.dx
   [[ ! original.inputs -ef ${checks[0]} ]]
+  printf '%s\n' '(import dep)' '(import std/cli)' '(fn main [] unit/T (cli/println (dep/value)))' > command.dx
+  dx build --compiler "$selected" command.dx -o command.wasm
+  expect 2 wasmtime command.wasm
+  local commands=("$DX_CACHE_DIR"/dx-run-v1/*.wasm)
+  [[ ${#commands[@]} == 1 && -s ${commands[0]} ]]
+  ln "${commands[0]}" first.wasm
+  DX_COMPILER=$selected dx build command.dx --format wat -o command.wat
+  wasm-tools print --name-unnamed command.wasm | cmp command.wat -
+  expect 2 dx run --compiler "$selected" command.dx
+  [[ first.wasm -ef ${commands[0]} ]]
+  printf '%s\n' '(fn value [] i32/T 3)' >| dep.dx
+  touch -r before dep.dx
+  dx build --compiler "$selected" command.dx -o changed.wasm
+  expect 3 wasmtime changed.wasm
+  [[ ! first.wasm -ef ${commands[0]} ]]
+  ln "${commands[0]}" edited.wasm
+  expect '' dx check --compiler "$selected" check.dx
   ln "${checks[0]}" edited.inputs
+
   local -a flags=(--allow-run /usr/bin/printf)
   expect first dx run --compiler "$selected" "${flags[@]}" capture.dx /usr/bin/printf first
   local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
@@ -639,6 +657,12 @@ check_selected_compiler() (
   if dx run invalid.dx > invalid-output 2> invalid-error; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s invalid-output && $(<invalid-error) == "$PWD/invalid.dx:1:20: unbound name 'bad'" ]]
 
+  cp changed.wasm saved.wasm
+  if dx build invalid.dx -o changed.wasm > failed-output 2> failed-error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s failed-output ]]
+  cmp invalid-error failed-error
+  cmp changed.wasm saved.wasm
+
   # A valid empty custom section changes the selected compiler's digest but keeps its behavior.
   cp -p selected.wasm initial.wasm
   printf '\000\001\000' >> selected.wasm
@@ -646,6 +670,9 @@ check_selected_compiler() (
   expect '' dx check check.dx
   [[ ! edited.inputs -ef ${checks[0]} ]]
   ln "${checks[0]}" replaced.inputs
+  dx build command.dx --format wat -o changed.wat
+  wasm-tools print --name-unnamed changed.wasm | cmp changed.wat -
+  [[ ! edited.wasm -ef ${commands[0]} ]]
   expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
   [[ ! original.wasm -ef ${records[0]} ]]
   ln "${records[0]}" replaced.wasm
@@ -663,6 +690,9 @@ check_selected_compiler() (
   [[ ! -s result && $(<diagnostic) == fallback && replaced.wasm -ef ${records[0]} ]]
   if PATH="$PWD/fallback:$PATH" dx check check.dx > no-report 2> legacy-error; then exit 1; else [[ $? == 91 ]]; fi
   [[ ! -s no-report && $(<legacy-error) == fallback && replaced.inputs -ef ${checks[0]} ]]
+  if PATH="$PWD/fallback:$PATH" dx build command.dx -o changed.wasm > no-build 2> old-error; then exit 1; else [[ $? == 91 ]]; fi
+  [[ ! -s no-build && $(<old-error) == fallback ]]
+  cmp changed.wasm saved.wasm
 )
 
 # Compare standalone and resident outputs with the three reference modules.
