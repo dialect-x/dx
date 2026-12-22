@@ -545,8 +545,55 @@ DX
   export DX_VALUE=timed
   expect $'hidden\ntimed\nmissing\ndenied' dx run --allow-clock --env DX_VALUE timed.dx
   expect $'hidden\nabsent\nmissing\ndenied' dx run --allow-clock timed.dx
+  expect $'hidden\ntimed\noriginal\ndenied' dx run --allow-clock --read-dir "$path" --env DX_VALUE timed.dx
   if dx run --env DX_VALUE timed.dx > out 2> error; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+)
+
+# The preopen applies to the guest while a child keeps the launcher's working directory.
+check_combined_grants() (
+  mkdir "$work/combined grants"
+  cd "$work/combined grants"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  mkdir first second
+  printf one > first/data
+  printf two > second/data
+  cat > child.dx <<'DX'
+(import std/cli)
+(import std/clock)
+(import std/process)
+
+; Checks guest file access before launching children with the current grants.
+(fn main [] unit/T
+  (do
+    (cli/println (match (cli/read-file-text "data") ((Ok data) data) (_ "missing")))
+    (cli/println (match (cli/write-file "data" (byte-array/literal 88)) ((Ok _) "changed") (_ "read only")))
+    (match (process/run "/usr/bin/pwd" (array/literal text/T))
+      ((Ok (Exited 0)) ())
+      ((Err (Denied)) (cli/println "no pwd"))
+      (_ (cli/exit 2)))
+    (match (process/run "/usr/bin/env" (array/literal text/T))
+      ((Ok (Exited 0)) ())
+      ((Err (Denied)) (cli/println "no env"))
+      (_ (cli/exit 2)))))
+DX
+  sed '/^  (do$/a\    (clock/now)' child.dx > timed.dx
+  local -a flags=(--allow-run /usr/bin/pwd --allow-run /usr/bin/env --env DX_LABEL)
+  export DX_LABEL='value λ'
+  expect $'one\nread only\n'"$PWD"$'\nDX_LABEL=value λ' dx run --read-dir first "${flags[@]}" child.dx
+  expect $'one\nread only\nno pwd\nno env' dx run --read-dir first child.dx
+  if dx run --write-dir first "${flags[@]}" timed.dx > out 2> error; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s out && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+  local records=("$DX_CACHE_DIR"/dx-clock-process-v1/*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  expect $'two\nchanged\n'"$PWD"$'\nDX_LABEL=value λ' dx run --write-dir second --allow-clock "${flags[@]}" timed.dx
+  export DX_LABEL=again
+  expect $'X\nread only\nno pwd\nDX_LABEL=again' dx run --read-dir second --allow-clock --allow-run /usr/bin/env --env DX_LABEL timed.dx
+  expect $'one\nread only\n'"$PWD"$'\nno env' dx run --read-dir first --allow-clock --allow-run /usr/bin/pwd timed.dx
+  [[ original.wasm -ef ${records[0]} && $(<first/data) == one && $(<second/data) == X ]]
+  expect $'one\nread only\n'"$PWD"$'\nDX_LABEL=again' dx run --source-map --read-dir first --allow-clock "${flags[@]}" timed.dx
+  expect $'X\nread only\nno pwd\nno env' dx run --source-map --read-dir second --allow-clock timed.dx
 )
 
 # Compare standalone and resident outputs with the three reference modules.
@@ -559,6 +606,7 @@ check_release_loop() {
   check_library_process
   check_process_environment
   check_directory_environment
+  check_combined_grants
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

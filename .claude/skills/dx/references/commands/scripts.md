@@ -159,10 +159,11 @@ A loose Wasm or WAT build can publish a command with custom imports without star
 Unused imports disappear before the compiler decides whether to cache the command for direct execution.
 Running a script with retained function imports outside WASI Preview 1 uses the ordinary host selection path.
 
-On Linux amd64 the installed runners support a directory grant, the monotonic clock or child processes with optional clock access.
-All accept explicit environment grants.
+On Linux amd64 the installed runners combine a directory grant with the monotonic clock, child processes and explicit environment grants.
 Each invocation reads the current values of the granted variables.
-Additional grants or a missing runner select a temporary C runner.
+A directory grant changes what the Wasm guest sees at `.`.
+A child process keeps the launcher’s working directory and runs with the host user’s access.
+Network grants or a missing runner select a temporary C runner.
 It links the SDK’s `libwasmtime.so` when present and falls back to `libwasmtime.a`.
 It reads the validated module on a separate descriptor, closes it before execution and leaves stdin available to the script.
 When the SDK supports caching, the host uses Wasmtime’s default compilation cache for guest code.

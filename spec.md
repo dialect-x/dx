@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Combine directory access with the monotonic clock and child processes on the installed Linux amd64 runner without a temporary C build.
-Verify read-only and writable preopens, executable checks, clock denial and environment changes on cached and mapped commands.
-Preserve the script’s working directory when launching children.
+Reduce Linux amd64 startup time for repeated loose scripts using an explicit current compiler through `--compiler` or `DX_COMPILER`.
+Reuse verified command records for clock and process imports without starting Node on cache hits.
+Check compiler replacement at the same path, changed grants and fallback for compilers that lack input reports.
+Measure with the [warm launch benchmark](bench/launch.md#source-scripts-with-host-grants).
 
 ## Bootstrap details
 
@@ -219,6 +220,8 @@ Local and workspace library builds record the retained clock and process imports
 Installed process runners pass the current values of explicit `--env` grants to the guest and its children without saving the values in cache records.
 Directory and clock runners also accept environment grants.
 Directory paths travel separately from the script’s arguments and environment.
+The installed directory runners can also link the clock and child process imports.
+A directory preopen leaves child processes in the launcher’s working directory.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -3228,23 +3228,25 @@ else
       echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
       exit 2
     fi
-    # The entry point selects the available imports and directory permissions.
+    # The entry point selects directory permissions independently of retained imports.
     if [[ $mode == run && $tcp == false && $tcp_port == 0 && $listen_port == 0 ]]; then
-      script_host=
-      if [[ -n $grant_dir && ${#host_flags[@]} == 0 && ${#programs[@]} == 0 ]]; then
+      script_imports=wasi
+      if [[ $process == true ]]; then
+        script_imports=process-host
+        if (( needs_clock )); then script_imports=clock-process-host; fi
+      elif (( needs_clock )); then script_imports=clock-host
+      fi
+      script_host=$repo/lib/$script_imports
+      if [[ -n $grant_dir ]]; then
         script_host=$repo/lib/read-host
         if (( dir_writable )); then script_host=$repo/lib/write-host; fi
-      elif [[ -z $grant_dir && $process == true ]]; then
-        script_host=$repo/lib/process-host
-        if (( needs_clock && allow_clock )); then script_host=$repo/lib/clock-process-host; fi
-      elif [[ -z $grant_dir && $needs_clock == 1 && $allow_clock == 1 && ${#programs[@]} == 0 ]]; then
-        script_host=$repo/lib/clock-host
       fi
       if [[ -x $script_host && -f $script_host && ! -L $script_host ]]; then
         # Keep paths separate from arguments and environment values out of files and caches.
         {
-          if [[ -n $grant_dir ]]; then write_grants "$grant_dir"
-          else write_grants "${programs[@]}"
+          if [[ -n $grant_dir ]]; then printf '%s\0%s\0' "$grant_dir" "$script_imports"; fi
+          if [[ $process == true ]]; then write_grants "${programs[@]}"
+          else write_grants
           fi
           if (( ${#grants[@]} )); then write_grants "${grants[@]}"; fi
         } > "$work/script-grants"

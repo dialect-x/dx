@@ -230,11 +230,14 @@ The script entry points dispatch by executable name before parsing host options 
 Each reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
 The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
-Only the `write-host` entry point enables mutation and neither directory runner links the clock import.
+Only the `write-host` entry point enables mutation.
+The launcher supplies the directory runners with the retained imports so they can link the clock, process calls or both.
 Both `process-host` and `clock-process-host` link `dx_process_v1.run`.
 The latter also links the monotonic clock after the launcher checks `--allow-clock`.
 Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
-The first list contains one directory path for directory runners, no paths for the clock runner or exact absolute executable paths for process runners.
+Directory runners first read the preopen path and import selection as two NUL-terminated strings.
+The import selection is `wasi`, `clock-host`, `process-host` or `clock-process-host`.
+The executable list contains only exact absolute paths and must be empty when the command does not import process calls.
 An empty executable list denies every child request.
 An optional second list contains only the names requested with `--env`.
 Each entry ends in NUL and an empty entry terminates each list.
@@ -242,7 +245,7 @@ The host reads the current values once and supplies the same environment to the 
 It skips absent names and preserves empty values.
 The installed script runners expose no network grants.
 For mapped runs the installed runner sends trap offsets over descriptor 4 and keeps the guest’s stderr separate.
-Additional grants or a missing script host select the temporary runner.
+Network grants or a missing script host select the temporary runner.
 Other custom imports still use the general runner.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 

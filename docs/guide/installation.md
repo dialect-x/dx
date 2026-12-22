@@ -70,15 +70,15 @@ Add `--source-map` before the source file to build a sidecar or annotate traps i
 For commands using `std/clock`, use `dx run --allow-clock script.dx` or `dx run --allow-clock --target NAME`.
 For commands that read files, use `dx run --read-dir DIR script.dx`.
 Use `dx run --write-dir DIR script.dx` when the command also needs to create or modify files.
-The installed runners for a single clock or directory grant need no C compiler or SDK at run time.
-Either runner accepts `--env NAME` for each variable the script needs and `--source-map` for annotated traps.
-For scripts that only need child processes, use `dx run --allow-run /absolute/program script.dx` without Node or the SDK.
+Installed runners can combine directory, clock and environment grants with child processes without Node or a C build.
+Use `dx run --allow-run /absolute/program script.dx` to grant an exact executable path.
+A directory grant affects the Wasm guest and leaves the child’s working directory and host permissions unchanged.
 The same grants work with local and workspace library commands.
 Repeat `--allow-run` before the script name for each additional executable.
 Use `--env NAME` to share a variable with the script and its children.
 Add `--allow-clock` to time child processes as in [the timing example](../../app/time.dx).
-Use `--source-map` with either form to show dX locations when the script traps.
-Keep the SDK and C compiler for additional grants and native builds.
+Use `--source-map` to show dX locations when the script traps.
+Keep the SDK and C compiler for network grants and native builds.
 Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as TCP.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
