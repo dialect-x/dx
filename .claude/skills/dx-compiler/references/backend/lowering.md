@@ -65,6 +65,12 @@ To demonstrate a regression against the previous emitter, run the new test in a 
 Check instantiation separately in the [proposal tests](../../../../../tests/commands/proposals.sh).
 Some engines delay passive segment evaluation until its first use.
 
+Keep one unguarded arm per operation in `emit` so the self-hosted compiler can use a single tag table.
+Match call targets in `emit-call` and primitive names in `emit-primitive`.
+Check argument order with the [lazy fallback tests](../../../../../tests/lazy-defaults.test.dx).
+When profiling an optimized command, compare the code section with the actual build before using a named copy.
+Requesting a source map can change instructions as well as custom sections.
+
 The [emitter](../../../../../compiler/emit.dx) reuses successful layouts within one plan while its heap indices and each frame’s inference bindings remain stable.
 A source offset picks a cache slot.
 Check both the type and binding identities because two types can share an offset and one generic body can have several specializations.

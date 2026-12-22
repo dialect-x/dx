@@ -32,11 +32,14 @@
 
 (fn/private offset [(item symbol/Definition)] i32/T (get (get item token) start))
 
+(fn/private argument-key [(types (array/T signature/Type)) (i i32/T) (code i32/T)] i32/T
+  (if (= i (array/length types)) code
+    (argument-key types (+ i 1) (+ (* code 31) (signature/type-key (array/get types i))))))
+
 ; Groups specializations by declaration offset and the shallow hashes of their arguments.
 ; Callers check declaration identity and full type equality within each bucket.
 (fn key [(target symbol/Definition) (types (array/T signature/Type))] i32/T
-  (array/fold types (offset target) (lambda [code type]
-    (+ (* code 31) (signature/type-key type)))))
+  (argument-key types 0 (offset target)))
 
 ; Resolve collisions by declaration identity, including names at equal offsets in different files.
 (fn/private local [(graph Graph) (target symbol/Definition)] (option/T Pending)

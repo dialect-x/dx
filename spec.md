@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated work in the emitter when rebuilding a test module after an edit.
-Measure both saved sessions and fresh commands and check that emission and diagnostics stay identical.
+Reduce the cost of repeatedly compiling Wasm recovery fixtures that edit the same file.
+Compare each rebuilt module and its diagnostics with a fresh run and keep runtime instances isolated.
 
 ## Bootstrap details
 
-The [`array/count-if` traversal](.claude/skills/dx/references/standard-library/packed.md#array-traversal) counts matching elements without allocating a filtered array.
-The compiler and verification suites use it for predicates over arrays.
+The [emitter](.claude/skills/dx-compiler/references/backend/lowering.md) dispatches on the operation tag before inspecting call targets or primitive names.
+Private visitors share immutable success results for the lifetime of one emission.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

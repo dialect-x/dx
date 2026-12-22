@@ -69,7 +69,9 @@
   (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))
   ; Index the shared helpers by the number of text operands.
   (format-slots (array/T i32/T))
-  (layouts (array/T (Nullable Layout)))])
+  (layouts (array/T (Nullable Layout)))
+  ; Private visitors inspect these immutable successes only for their values.
+  (fallthrough (result/T bool/T signature/Error)) (completed (result/T unit/T signature/Error))])
 (struct/private Capture [(outer i32/T) (local i32/T) (type binary/Value)])
 ; A native result follows the right spine of pair/T.
 ; An internal join can split either field according to its consumer.
@@ -452,7 +454,7 @@
 
 (fn/private emit-arguments [(state State) (args (array/T body/Argument)) (i i32/T)]
   (result/T bool/T signature/Error)
-  (if (= i (array/length args)) (variant _ Ok false)
+  (if (= i (array/length args)) (get (get state plan) fallthrough)
     (if (try/result (strict state (get (array/get args i) value) false)) (variant _ Ok true)
       (emit-arguments state args (+ i 1)))))
 
@@ -472,7 +474,7 @@
         (if (or done (try/result (strict state (get arg value) false))) (variant _ Ok true)
           (do
             (array/set temps (get arg slot) (try/result (store state (array/get types (get arg slot)))))
-            (variant _ Ok false)))))))]
+            (get (get state plan) fallthrough)))))))]
       (do (if stopped () (array/for-each temps (lambda [index] (load out index))))
         (variant _ Ok stopped)))))
 
@@ -618,14 +620,14 @@
       ((:or (Do steps) (Interrupted _ steps))
         (local-steps state results (variant _ Sequence steps 0 tail rest)))
       (_ :when (and (match rest ((Done) true) (_ false)) (> (array/length (get results slots)) 1))
-        (do (try/result (emit-results state expr results :tail tail)) (variant _ Ok false)))
+        (do (try/result (emit-results state expr results :tail tail)) (get (get state plan) fallthrough)))
       (_ (local-operand state results rest expr tail)))))
 
 ; Store a local only after its initializer completes.
 ; Only a binding body or the final step of a sequence inherits tail position.
 (fn/private local-steps [(state State) (results Results) (pending LocalStep)] (result/T bool/T signature/Error)
   (match pending
-    ((Done) (variant _ Ok false))
+    ((Done) (get (get state plan) fallthrough))
     ((Evaluate expr tail rest) (evaluate-step state results expr tail rest))
     ; Keep one operand on the stack across later initializers or discard all of them.
     ((Operands args i keep rest)
@@ -851,7 +853,7 @@
       (if (and (conditional-slot state index) (! (accepts-null state type)))
         (vector/push (get state out) 212)
         ())
-      (variant _ Ok false))))
+      (get (get state plan) fallthrough))))
 
 ; A selected arm initializes its bindings before any use.
 ; A binding or alias saved inside a predicate can still be read after the conditional ends.
@@ -2086,7 +2088,9 @@
 (fn/private instance [(state State) (form reader/Form) (target symbol/Definition) (types (array/T signature/Type))
   (boundary bool/T :default false) (callback (option/T StaticArgument) :default (variant _ None))]
   (result/T Work signature/Error)
-  (let concrete (array/map types (lambda [type] (inference/substitute (get state bindings) type)))
+  ; A monomorphic call has no type arguments to substitute or copy.
+  (let concrete (if (= (array/length types) 0) types
+    (array/map types (lambda [type] (inference/substitute (get state bindings) type))))
     ; Reject growing instantiations before adding a recursive edge.
     (if (and (> (array/length concrete) 0) (specialization/expanding (get state origin) target concrete))
       (raise (signature/problem (get state source) form "expanding generic call is unsupported"))
@@ -2952,7 +2956,7 @@
 ; Postorder traversal preserves eager evaluation and the source of each trapping instruction.
 (fn/private scalar-steps [(state State) (steps ScalarStep)] (result/T bool/T signature/Error)
   (match steps
-    ((Done) (variant _ Ok false))
+    ((Done) (get (get state plan) fallthrough))
     ((Right expr form code rest) (scalar-input state expr (variant _ Write form code rest)))
     ((Write form code rest)
       (do (scalar-code state form code) (scalar-steps state rest)))))
@@ -3242,14 +3246,14 @@
             (restart state loop site args (+ i 1) (list/prepend destination slots))))))))
 
 (fn/private expression [(state State) (expr body/Expr) (tail bool/T)] (result/T unit/T signature/Error)
-  (do (try/result (strict state expr tail)) (variant _ Ok ())))
+  (do (try/result (strict state expr tail)) (get (get state plan) completed)))
 
 (fn/private emit-value [(state State) (expr body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (match (get expr op)
     ((Local token) (read-binding state token (get expr type)))
     (_ :when (get (get state plan) command)
       (match (fold/scalar expr)
-        ((non-null {value n}) (do (constant (get state out) n) (variant _ Ok false)))
+        ((non-null {value n}) (do (constant (get state out) n) (get (get state plan) fallthrough)))
         (_ (emit state expr tail))))
     (_ (emit state expr tail))))
 
@@ -3478,23 +3482,193 @@
       (vector/push out 11)
       (variant _ Ok false))))
 
+; Native tail calls take precedence over unary chains and ordinary calls.
+(fn/private emit-call [(state State) (expr body/Expr) (callee body/Expr) (args (array/T body/Argument))
+  (tail bool/T)] (result/T bool/T signature/Error)
+  (match (get callee op)
+    ((Function target types)
+      (let/* [
+        (params (get (get callee type) args))
+        (site (get expr form))
+        (_ (if (and tail (native-body state) (= (array/length types) 0))
+          (do
+            (if (try/result (strict-arguments state params args)) (return (variant _ Ok true)) ())
+            (instruction-hints state site)
+            (try/result (native-call state target true))
+            (return (variant _ Ok true))) ()))
+        (_ (match args
+          ((:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}})
+            (return (unary-calls state expr tail (list/empty))))
+          ((:array {slot 0 value {op (Variant _ item (:array payload))}} {slot 1 value fallback})
+            (match target
+              ({owner (:as (:or "std/option" "std/result") owner)
+                token {value (Symbol (:as (:or "value-or-else" "or-else") name))}}
+                :when (= (get item index) (if (text/= owner "std/option") 1 0))
+                (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
+              (_ ())))
+          (_ ())))
+        (callback (static-argument state args (array/length args)))
+        (work (try/result (instance state site target types :callback callback)))]
+        (do
+          (match (get state recursion)
+            ((Some loop) :when (and tail (! (native-body state)) (can-reuse work (get loop entry))
+              (! (hinted-call site)))
+              (return (restart state loop site args 0 (list/empty))))
+            (_ ()))
+          (if (try/result (call-arguments state params args callback)) (return (variant _ Ok true)) ())
+          (mark state (get state out) site)
+          (instruction-hints state site)
+          (let stopped (try/result (named-call state work tail))
+            (do (restore state) (variant _ Ok stopped))))))
+    ((Lambda _ _) :when (match args ((:array {value {op (Call {op (Lambda _ _)} _)}}) true) (_ false))
+      (locals state expr tail (ordinary)))
+    ((Local _) :when (match args ((:array {value {op (Call _ (:array _))}}) true) (_ false))
+      (unary-calls state expr tail (list/empty)))
+    (_ (ordinary-invoke state expr callee args tail))))
+
+; Group unguarded names before arity checks so dispatch can skip unrelated lengths.
+(fn/private emit-primitive [(state State) (expr body/Expr) (name text/T) (args (array/T body/Expr))
+  (tail bool/T)] (result/T bool/T signature/Error)
+  (let out (get state out)
+    (let (emitted (result/T unit/T signature/Error)) (match name
+      ((:or "cont/bind" "cont/resume") (continuation state expr name args))
+      ("atomic/fence"
+        (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
+          (variant _ Ok (binary/unit out))))
+      ((:or "i64/from-bits" "f64/from-bits")
+        (let floating (text/= name "f64/from-bits")
+          (match args
+            ((:array {op (Int high)} {op (Int low)})
+              (variant _ Ok (wide-constant out (i64/from-bits high low) floating)))
+            ((:array high low)
+              (do (try/result (expression state high false))
+                (vector/push out 173)
+                (vector/push out 66) (vector/push out 32) (vector/push out 134)
+                (try/result (expression state low false))
+                (vector/push out 173)
+                (vector/push out 132)
+                (variant _ Ok (if floating (vector/push out 191) ()))))
+            (_ (trap)))))
+      ("text/format" (return (format-text state args tail)))
+      ("select"
+        (do
+          (if (get (get state plan) command)
+            (let keep (fold/selected (array/get args 2))
+              (if (>= keep 0)
+                (return (local-steps (live-scope state expr) (ordinary) (variant _ Operands args 0 keep (variant _ Done))))
+                ())) ())
+          (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+          (vector/push out 28)
+          (binary/unsigned out 1)
+          (variant _ Ok (binary/value out (try/result (layout state (get expr type)))))))
+      ("and" (logical state args 0 true tail))
+      ("or" (logical state args 0 false tail))
+      ((:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units")
+        (return (text-operation state expr name args tail)))
+      ((:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
+        "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"
+        "packed-array/get" "packed-array/get-signed" "packed-array/set" "packed-array/fill" "packed-array/copy")
+        (match args
+          ((:array {op (Local token)} {op (Int 0)})
+            :when (and (text/= name "array/get") (local-cell state token))
+            (return (read-binding state token (get expr type))))
+          ((:array {op (Local token)} {op (Int 0)} value)
+            :when (and (text/= name "array/set") (local-cell state token))
+            (let index (try/result (slot state token (get value type)))
+              (do (try/result (expression state value false))
+                (binary/local-set out index)
+                (variant _ Ok (binary/unit out)))))
+          ((:array {op (Primitive (:or "array/literal" "packed-array/literal") items)})
+            :when (and (get (get state plan) command)
+              (or (text/= name "array/length") (text/= name "packed-array/length")))
+            (literal-read state items -1 0 false))
+          ((:array {op (Primitive (:or "array/literal" "packed-array/literal") items) type type} {op (Int i)})
+            ; A declared array's name does not encode the width needed to fold a packed read.
+            :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items))
+              (or (text/= name "array/get") (text/= name "packed-array/get") (text/= name "packed-array/get-signed"))
+              (! (signature/named-array (signature/underlying type))))
+            (literal-read state items i (array-type/packed-limit (get (signature/ordinary-reference type) name))
+              (text/= name "packed-array/get-signed")))
+          (_ (array-operation state expr name args))))
+      ("ref/null"
+        (match (try/result (layout state (get expr type)))
+          ((ExactRef index true)
+            (do (vector/push out 208)
+              (variant _ Ok (binary/exact-heap out index))))
+          ((Nullable index)
+            (do (vector/push out 208)
+              (variant _ Ok (binary/signed out index))))
+          (_ (trap))))
+      ((:or "any/of-extern" "extern/of-any" "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned")
+        :when (= (array/length args) 1)
+        (do (try/result (expression state (array/get args 0) false))
+          (vector/push out 251)
+          (variant _ Ok (vector/push out (match name
+            ("any/of-extern" 26)
+            ("extern/of-any" 27)
+            ("i31/from-i32" 28)
+            ("i32/from-i31" 29)
+            (_ 30))))))
+      ((:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") :when (= (array/length args) 1)
+        (expression state (array/get args 0) tail))
+      ("cont/new" :when (= (array/length args) 1)
+        (do (try/result (expression state (array/get args 0) false))
+          (vector/push out 224)
+          (variant _ Ok (binary/unsigned out (try/result (callback-index state (get expr type)))))))
+      ((:or "i64/high-bits" "i64/low-bits" "f64/high-bits" "f64/low-bits") :when (= (array/length args) 1)
+        (let/* [
+          (arg (array/get args 0))
+          (high (text/ends-with name "/high-bits"))]
+          (match (get arg op)
+            ((:or (Int64 bits) (Float64 bits))
+              (variant _ Ok (constant out (if high (i64/high-bits bits) (i64/low-bits bits)))))
+            (_ (do (try/result (expression state arg false))
+              (if (text/starts-with name "f64/") (vector/push out 189) ())
+              (if high (do (vector/push out 66) (vector/push out 32) (vector/push out 136)) ())
+              (variant _ Ok (vector/push out 167)))))))
+      (_
+        (let op (scalar-op/opcode name)
+          (do (match op
+            ((Some (:or 188 189 190 191)) :when (reinterpret-constant out (array/get args 0))
+              (return (variant _ Ok false)))
+            ((Some code) :when (= (array/length args) 2)
+              (return (scalar-pair state (get expr form) code
+                (array/get args 0) (array/get args 1) (variant _ Done))))
+            (_ ()))
+            (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
+            (match op
+              ((Some code) (variant _ Ok (scalar-code state (get expr form) code)))
+              ((None)
+                (match (scalar-op/saturating name)
+                  ((Some code)
+                    (do (vector/push out 252)
+                      (variant _ Ok (vector/push out code))))
+                  ((None) (raise (signature/problem (get state source) (get expr form)
+                    (text/format "unsupported primitive " name)))))))))))
+      (do (try/result emitted) (get (get state plan) fallthrough)))))
+
+; Keep one unguarded arm per operation so the compiler can emit a single tag table.
+; Inspect call targets and primitive names only after selecting their operation.
 (fn/private emit [(state State) (input body/Expr) (tail bool/T)] (result/T bool/T signature/Error)
   (let/* [
     (expr (match (get input op)
       ((Call _ _) (demand/simplify (direct-call state input) scalar-op/discardable))
       (_ input)))
-    (out (get state out))]
-    (let (emitted (result/T unit/T signature/Error)) (match (fold/control expr (get (get state plan) command))
+    (out (get state out))
+    (op (fold/control expr (get (get state plan) command)))]
+    (let (emitted (result/T unit/T signature/Error)) (match op
+      ((Call callee args) (return (emit-call state expr callee args tail)))
+      ((Primitive name args) (return (emit-primitive state expr name args tail)))
       ((Compile _) (raise (signature/problem (get state source) (get expr form) "compile requires a build-time evaluator")))
       ((TryOption target value fallback) (return (propagate state target value 0 fallback)))
       ((TryResult target value mapper) (return (propagate state target value 1 mapper)))
-      ((:as (:or (Let _ _) (Do _) (Interrupted _ _)) op)
-        (return (locals state (with-op expr op) tail (ordinary))))
-      ((Call {op (Lambda _ _)} (:array {value {op (Call {op (Lambda _ _)} _)}}))
-        (return (locals state expr tail (ordinary))))
+      ((Let _ _) (return (locals state (with-op expr op) tail (ordinary))))
+      ((Do _) (return (locals state (with-op expr op) tail (ordinary))))
+      ((Interrupted _ _) (return (locals state (with-op expr op) tail (ordinary))))
       ((TestEqual comparison renderer) (compare-test state comparison renderer))
       ((Try body arms) (return (catch-arms state (get expr type) body arms tail)))
-      ((:or (Switch _ _ args) (ResumeThrow _ args)) (continuation state expr "cont/resume" args))
+      ((Switch _ _ args) (continuation state expr "cont/resume" args))
+      ((ResumeThrow _ args) (continuation state expr "cont/resume" args))
       ((Suspend tag args)
         (do (try/result (suspend-raw state tag args))
           (let count (array/length (get tag replies))
@@ -3556,7 +3730,10 @@
             (variant _ Ok (binary/unit out)))))
       ((Absent)
         (variant _ Ok (gc out 1 (binary/case-type (try/result (enum-group state (get expr type))) 0))))
-      ((:or (Present _) (Variant _ _ _) (New _) (NewDescribed _ _)) (construct state expr (list/empty)))
+      ((Present _) (construct state expr (list/empty)))
+      ((Variant _ _ _) (construct state expr (list/empty)))
+      ((New _) (construct state expr (list/empty)))
+      ((NewDescribed _ _) (construct state expr (list/empty)))
       ((With base inputs) (copy-record state base inputs))
       ((Get _ _ _) (reads state expr (list/empty)))
       ((Set base _ field value) (assignment state base field value (list/empty)))
@@ -3637,14 +3814,6 @@
             (try/result (memory/bulk (get (get state plan) memories) (get (get state plan) symbols) op out))
             (if bounds (restore state) ())
             (variant _ Ok (binary/unit out)))))
-      ((Primitive "cont/new" (:array callback))
-        (do (try/result (expression state callback false))
-          (vector/push out 224)
-          (variant _ Ok (binary/unsigned out (try/result (callback-index state (get expr type)))))))
-      ((Primitive (:as (:or "cont/bind" "cont/resume") name) args) (continuation state expr name args))
-      ((Primitive "atomic/fence" _)
-        (do (vector/push out 254) (vector/push out 3) (vector/push out 0)
-          (variant _ Ok (binary/unit out))))
       ((WideArithmetic code args)
         (do (try/result (wide-arithmetic state code args))
           (pack-results state (get expr type) 2)))
@@ -3660,86 +3829,6 @@
             (try/result (memory/access (get (get state plan) memories) (get (get state plan) symbols) item op out))
             (if bounds (restore state) ())
             (variant _ Ok (if (get (get op operation) store) (binary/unit out) ())))))
-      ((Primitive (:as (:or "i64/from-bits" "f64/from-bits") name) args)
-        (let floating (text/= name "f64/from-bits")
-          (match args
-            ((:array {op (Int high)} {op (Int low)})
-              (variant _ Ok (wide-constant out (i64/from-bits high low) floating)))
-            ((:array high low)
-              (do (try/result (expression state high false))
-                (vector/push out 173)
-                (vector/push out 66) (vector/push out 32) (vector/push out 134)
-                (try/result (expression state low false))
-                (vector/push out 173)
-                (vector/push out 132)
-                (variant _ Ok (if floating (vector/push out 191) ()))))
-            (_ (trap)))))
-      ((Primitive (:as (:or "i64/high-bits" "i64/low-bits" "f64/high-bits" "f64/low-bits") name) (:array arg))
-        (let high (text/ends-with name "/high-bits")
-          (match (get arg op)
-            ((:or (Int64 bits) (Float64 bits))
-              (variant _ Ok (constant out (if high (i64/high-bits bits) (i64/low-bits bits)))))
-            (_ (do (try/result (expression state arg false))
-              (if (text/starts-with name "f64/") (vector/push out 189) ())
-              (if high (do (vector/push out 66) (vector/push out 32) (vector/push out 136)) ())
-              (variant _ Ok (vector/push out 167)))))))
-      ((Primitive "text/format" args) (return (format-text state args tail)))
-      ((Primitive "select" args)
-        (do
-          (if (get (get state plan) command)
-            (let keep (fold/selected (array/get args 2))
-              (if (>= keep 0)
-                (return (local-steps (live-scope state expr) (ordinary) (variant _ Operands args 0 keep (variant _ Done))))
-                ())) ())
-          (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-          (vector/push out 28)
-          (binary/unsigned out 1)
-          (variant _ Ok (binary/value out (try/result (layout state (get expr type)))))))
-      ((Primitive "and" args) (logical state args 0 true tail))
-      ((Primitive "or" args) (logical state args 0 false tail))
-      ((Primitive (:as (:or "text/code-unit-length" "text/code-unit-at" "text/=" "text/slice" "text/from-code-units") name) args)
-        (return (text-operation state expr name args tail)))
-      ((Primitive "array/get" (:array {op (Local token)} {op (Int 0)})) :when (local-cell state token)
-        (return (read-binding state token (get expr type))))
-      ((Primitive "array/set" (:array {op (Local token)} {op (Int 0)} value)) :when (local-cell state token)
-        (let index (try/result (slot state token (get value type)))
-          (do (try/result (expression state value false))
-            (binary/local-set out index)
-            (variant _ Ok (binary/unit out)))))
-      ((Primitive (:or "array/length" "packed-array/length")
-        (:array {op (Primitive (:or "array/literal" "packed-array/literal") items)}))
-        :when (get (get state plan) command)
-        (literal-read state items -1 0 false))
-      ((Primitive (:as (:or "array/get" "packed-array/get" "packed-array/get-signed") name)
-        (:array {op (Primitive (:or "array/literal" "packed-array/literal") items) type type} {op (Int i)}))
-        ; A declared array's name does not encode the width needed to fold a packed read.
-        :when (and (get (get state plan) command) (i32/less-unsigned i (array/length items))
-          (! (signature/named-array (signature/underlying type))))
-        (literal-read state items i (array-type/packed-limit (get (signature/ordinary-reference type) name))
-          (text/= name "packed-array/get-signed")))
-      ((Primitive (:as (:or "array/literal" "array/new-default" "array/repeat" "array/get" "array/length"
-        "array/set" "array/fill" "array/copy" "packed-array/literal" "packed-array/repeat" "packed-array/length"
-        "packed-array/get" "packed-array/get-signed" "packed-array/set" "packed-array/fill" "packed-array/copy") name) args)
-        (array-operation state expr name args))
-      ((Primitive (:as (:or "any/of-extern" "extern/of-any" "i31/from-i32" "i32/from-i31" "i32/from-i31-unsigned") name) (:array arg))
-        (do (try/result (expression state arg false))
-          (vector/push out 251)
-          (variant _ Ok (vector/push out (match name
-            ("any/of-extern" 26)
-            ("extern/of-any" 27)
-            ("i31/from-i32" 28)
-            ("i32/from-i31" 29)
-            (_ 30))))))
-      ((Primitive "ref/null" _)
-        (match (try/result (layout state (get expr type)))
-          ((ExactRef index true)
-            (do (vector/push out 208)
-              (variant _ Ok (binary/exact-heap out index))))
-          ((Nullable index)
-            (do (vector/push out 208)
-              (variant _ Ok (binary/signed out index))))
-          (_ (trap))))
-      ((Primitive (:or "ref/widen" "ref/nullable" "eq/of-ref" "any/of-ref") (:array arg)) (expression state arg tail))
       ((Descriptor target arg)
         (do
           (try/result (expression state arg false))
@@ -3766,25 +3855,6 @@
           (if test-only () (mark state out (get expr form)))
           (cast out test-only (try/result (layout state target)) :exact exact)
           (variant _ Ok (if test-only () (restore state)))))
-      ((Primitive name args)
-        (let op (scalar-op/opcode name)
-          (do (match op
-            ((Some (:or 188 189 190 191)) :when (reinterpret-constant out (array/get args 0))
-              (return (variant _ Ok false)))
-            ((Some code) :when (= (array/length args) 2)
-              (return (scalar-pair state (get expr form) code
-                (array/get args 0) (array/get args 1) (variant _ Done))))
-            (_ ()))
-            (try/result (array/try-for-each args (lambda [arg] (expression state arg false))))
-            (match op
-              ((Some code) (variant _ Ok (scalar-code state (get expr form) code)))
-              ((None)
-                (match (scalar-op/saturating name)
-                  ((Some code)
-                    (do (vector/push out 252)
-                      (variant _ Ok (vector/push out code))))
-                  ((None) (raise (signature/problem (get state source) (get expr form)
-                    (text/format "unsupported primitive " name))))))))))
       ((Method decl name receiver instances inputs args)
         (let work (try/result (method-work (get state plan) (get state origin) decl name
           (specialize state receiver) (array/map inputs (lambda [type] (specialize state type)))
@@ -3793,40 +3863,14 @@
             (mark state out (get expr form))
             (let stopped (queued-call state work tail)
               (do (restore state) (return (variant _ Ok stopped)))))))
-      ((Call {op (Function target (:array)) type sig} args) :when (and tail (native-body state))
-        (do (if (try/result (strict-arguments state (get sig args) args)) (return (variant _ Ok true)) ())
-          (instruction-hints state (get expr form))
-          (try/result (native-call state target true))
-          (return (variant _ Ok true))))
-      ((Call {op (Function _ _)} (:array {value {op (Call {op (:or (Function _ _) (Local _))} (:array _))}}))
-        (return (unary-calls state expr tail (list/empty))))
-      ((Call {op (Function {owner (:as (:or "std/option" "std/result") owner)
-        token {value (Symbol (:as (:or "value-or-else" "or-else") name))}} _)}
-        (:array {slot 0 value {op (Variant _ item (:array payload))}} {slot 1 value fallback}))
-        :when (= (get item index) (if (text/= owner "std/option") 1 0))
-        (return (recovered state (get expr type) (text/= name "or-else") (get item index) payload fallback tail)))
-      ((Call {op (Function target types) type signature} args)
-        (let/* [
-          (callback (static-argument state args (array/length args)))
-          (work (try/result (instance state (get expr form) target types :callback callback)))]
-          (do
-            (match (get state recursion)
-              ((Some loop) :when (and tail (! (native-body state)) (can-reuse work (get loop entry))
-                (! (hinted-call (get expr form))))
-                (return (restart state loop (get expr form) args 0 (list/empty))))
-              (_ ()))
-            (if (try/result (call-arguments state (get signature args) args callback)) (return (variant _ Ok true)) ())
-            (mark state out (get expr form))
-            (instruction-hints state (get expr form))
-            (let stopped (try/result (named-call state work tail))
-              (do (restore state) (return (variant _ Ok stopped)))))))
       ; An erased host reference and its typed version share the native adapter.
-      ((Native target _) :when (function/imports-values target)
-        (let slot (try/result (export-slot (get state plan) target true))
-          (variant _ Ok (binary/reference (get (get state plan) heap) out slot))))
       ((Native target types)
         (let/* [
           (plan (get state plan))
+          (_ (if (function/imports-values target)
+            (let slot (try/result (export-slot plan target true))
+              (do (binary/reference (get plan heap) out slot) (return (variant _ Ok false))))
+            ()))
           (parts (get (concrete state (get expr type)) args))
           (_ (match (try/result (direct-host plan target (vector-result parts)))
             ((Some {:index}) (do (binary/reference (get plan heap) out (variant _ Host index)) (return (variant _ Ok false))))
@@ -3851,10 +3895,8 @@
             (if (= i selected) () (vector/push out 26))
             (variant _ Ok (+ i 1))))))
           (variant _ Ok ())))
-      ((Call {op (Local _)} (:array {value {op (Call _ (:array _))}}))
-        (return (unary-calls state expr tail (list/empty))))
-      ((Call callee args) (return (ordinary-invoke state expr callee args tail)))
-      ((:or (Function _ _) (Lambda _ _)) (closure state expr))
+      ((Function _ _) (closure state expr))
+      ((Lambda _ _) (closure state expr))
       ((Default)
         (match (get (get expr form) value)
           ((Text value) (variant _ Ok (literal state value)))
@@ -3869,7 +3911,7 @@
           (_ (raise (signature/problem (get state source) (get expr form) "unsupported default")))))
       ((If _ _ _) (return (branch-steps out tail (ordinary) false (list/prepend (variant _ Arm state expr) (list/empty)))))
       ((Trap) (variant _ Ok ())))
-      (do (try/result emitted) (variant _ Ok false)))))
+      (do (try/result emitted) (get (get state plan) fallthrough)))))
 
 ; Method instances must retain fresh identities for recursive growth checks.
 (fn/private specialize [(state State) (type signature/Type)] signature/Type
@@ -4757,7 +4799,7 @@
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) (map/create)
       (if suite (variant _ Some (vector/create)) (variant _ None))
       (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)
-      (array/new-default (Nullable Layout) 64)))
+      (array/new-default (Nullable Layout) 64) (variant _ Ok false) (variant _ Ok ())))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
       (vector/push (bucket (get plan items) (offset (get (get item signature) definition))) item))))
     (_ (try/result (array/try-for-each first (lambda [type]

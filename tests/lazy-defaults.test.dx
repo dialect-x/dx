@@ -15,6 +15,22 @@
       ((None) true)
       (_ false))))
 
+(test "known successes still evaluate callback arguments in source order"
+  (let/* [
+    (log (array/literal _ 0))
+    (first (o/value-or-else (variant o/T Some (record log 1 40))
+      (record log 2 (lambda [] i32/T (trap)))))
+    (next (r/or-else (variant (r/T i32/T text/T) Ok (record log 3 (+ first 1)))
+      (record log 4 (lambda [(error text/T)] (r/T i32/T bool/T) (trap)))))
+    (last (o/value-or-else
+      :fallback (record log 5 (lambda [] i32/T (trap)))
+      :value (variant o/T Some (record log 6 42))))]
+    (and
+      (= first 40)
+      (match next ((Ok 41) true) (_ false))
+      (= last 42)
+      (= (array/get log 0) 123456))))
+
 (test "each input runs once before its selected fallback"
   (let/* [
     (log (array/literal _ 0))
