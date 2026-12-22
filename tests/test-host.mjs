@@ -417,6 +417,15 @@ try {
   compare(1, '--filter', 'value')
   writeFileSync(entry, '')
   compare(1)
+  // A cold focused suite can evaluate an import before any discovery or resident session.
+  writeFileSync(entry, '(import leaf)\n(test "computed" (= (compile (+ (leaf/value) 1)) 42))')
+  compare(0)
+  compare(0, '--filter', 'computed')
+  writeFileSync(dependency, '(fn value [] i32/T 40)')
+  utimesSync(dependency, 1, 1)
+  compare(1, '--filter', 'computed')
+  writeFileSync(entry, '(test "computed" (= (compile (i32/div 1 0)) 42))')
+  compare(1)
   // A filtered suite can eliminate a host requirement.
   writeFileSync(entry, '(import/fn read "extra" "read" [] bool/T) (test "pure" true) (test "foreign" (read))')
   compare(0, '--filter', 'pure')

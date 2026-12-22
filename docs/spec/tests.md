@@ -38,6 +38,8 @@ The compiler checks the whole file before selecting tests and emitting their tab
 The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
 The launcher checks a private copy before reusing a cached suite.
 A new filter replaces only the previous filtered entry.
+If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
+An evaluation error returns the same source diagnostic as the general runner.
 
 The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
 For every selected test and property seed it creates a fresh store and instance.

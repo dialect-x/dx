@@ -48,7 +48,8 @@ The test runner reports the operands of failed primitive numeric and text equali
 
 On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
 Rebuild the host after updating the compiler tools.
-It runs a single loose dX file without Node when the selected tests have no host imports or compile-time evaluation requests.
+It runs a single loose dX file without Node when the selected tests have no host imports.
+Focused tests can use compile-time expressions, including calls to imported dX functions.
 Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.

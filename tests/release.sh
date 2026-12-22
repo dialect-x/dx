@@ -138,13 +138,23 @@ if [[ ${2-} == --native ]]; then
     bash "$bundle/tools/test-host.sh"
     node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
     mkdir "$work/no-node"
-    printf '#!/bin/sh\nexit 42\n' > "$work/no-node/node"
+    : > "$work/no-node/calls"
+    cat > "$work/no-node/node" <<'BLOCK'
+#!/bin/sh
+echo "Unexpected Node invocation: $1" >> "${0%/*}/calls"
+exit 42
+BLOCK
     chmod +x "$work/no-node/node"
     (
-      export PATH="$work/no-node:$PATH"
+      # Keep the earlier general runner from warming any dX command or tool cache.
+      export PATH="$work/no-node:$PATH" DX_CACHE_DIR="$work/native cache"
       expect 'two words' ./greet 'two words'
       expect 42 dx run main.dx
       dx check main.dx
+      dx check - <<< '(fn value [] i32/T 42)'
+      expect '{"ok":true,"source":"(fn f [] i32/T 42)"}' dx check --stdio main.dx <<'DX'
+check-source "(fn f [] i32/T true)" patch (replace (atom true) 42)
+DX
       printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
       dx build main.dx -o checked.wasm
       cmp main.wasm checked.wasm
@@ -209,6 +219,12 @@ if [[ ${2-} == --native ]]; then
       cmp main.wasm resident.wasm
       printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o resident.wasm
       cmp answer.wasm resident.wasm
+      printf '%s\n' '(import answer)' '(test "constant" (= (compile (answer/value)) 42))' > constant.test.dx
+      expect $'ok constant.test.dx · constant\n1 passed, 0 failed, 0 file errors' dx test constant.test.dx
+      if [[ -s $work/no-node/calls ]]; then
+        cat "$work/no-node/calls" >&2
+        exit 1
+      fi
     )
   fi
   dx build main.dx --format native -o main

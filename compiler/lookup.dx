@@ -1108,6 +1108,10 @@
 (fn/private no-tests [(filter text/T)] text/T
   (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
 
+(fn/private binary-test [(entry Input)] bool/T
+  (and (get entry table) (! (get entry block))
+    (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false))))
+
 (fn/private one-shot [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))]
   (result/T Output text/T)
   (match names
@@ -1124,7 +1128,11 @@
             (match reply
               ((Err message)
                 (match (session-request/test-error label message)
-                  ((Some error) (do (cli/eprintln error) (cli/exit 3) reply))
+                  ((Some error)
+                    (do
+                      (cli/eprintln error)
+                      (if (binary-test entry) (variant _ Ok (variant _ Lines (array/literal text/T "DXERROR1")))
+                        (do (cli/exit 3) reply))))
                   (_ reply)))
               (_ reply))))
         (_ (raise "tests --proof requires --entry"))))
@@ -1389,8 +1397,7 @@
       ; Keep the input proof separate from the binary without a writable directory grant.
       ((Ok (WithProof data record))
         (do
-          (if (and (get entry table) (! (get entry block))
-            (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+          (if (binary-test entry)
             (cli/println (text/format "DXTEST1 " (byte-array/length data))) ())
           (cli/eprintln record)
           (cli/write-bytes data)))
