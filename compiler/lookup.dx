@@ -186,7 +186,7 @@
     (name (match (get (get item token) value) ((Symbol label) label) (_ (trap))))]
     (text/format (if (text/= owner "") "" (text/format (module/display owner) "/")) name " " (function/render sig))))
 
-(enum/private Output (Lines (array/T text/T)) (Module byte-array/T) (WithProof byte-array/T text/T)
+(enum/private Output (Lines (array/T text/T)) (Bytes byte-array/T) (WithProof byte-array/T text/T)
   (Mapping byte-array/T line-map/T))
 
 ; Collect physical inputs before expanding views and count each inline namespace's file once.
@@ -488,8 +488,8 @@
           (bytes (try/result (suite/build input index (get request table) test-filter :defer table)
             :map-error signature/format-error))
           (module (try/result (test-module bytes table (source-files original files))))]
-          (variant _ Ok (variant _ Module module))))
-      ((Plain) (variant _ Ok (variant _ Module (try/result (build/plain input index)))))
+          (variant _ Ok (variant _ Bytes module))))
+      ((Plain) (variant _ Ok (variant _ Bytes (try/result (build/plain input index)))))
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
@@ -499,9 +499,7 @@
         (let/* [
           (core (try/result (build/component input index)))
           (inputs (try/result (source-inputs original files)))]
-          (variant _ Ok (variant _ Lines (array/literal text/T
-            (text/format "{\"wasm\":\"" (base64/encode (get core bytes)) "\",\"inputs\":" inputs
-              ",\"hosts\":" (component-imports core) "}"))))))
+          (variant _ Ok (input-reply (get core bytes) inputs (text/format ",\"hosts\":" (component-imports core))))))
       ((:or (BuildInputs) (EmitInputs) (ModuleInputs))
         (let/* [
           (hosts ((vector/create text/T)))
@@ -515,12 +513,11 @@
             ((Some stamp)
               (variant _ WithProof bytes (if (vector/all hosts (lambda [owner] (text/= owner "wasi_snapshot_preview1")))
                 (try/result (input-proof query stamp original files :module bytes)) "")))
-            ((None) (variant _ Lines (array/literal text/T
-              (text/format "{\"wasm\":\"" (base64/encode bytes) "\",\"inputs\":" (try/result (source-inputs original files)) "}"))))))))
+            ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
-        (variant _ Ok (variant _ Module (try/result (build/command input index)))))
+        (variant _ Ok (variant _ Bytes (try/result (build/command input index)))))
       ((Emit)
-        (variant _ Ok (variant _ Module (try/result (build/selected input index start names)))))
+        (variant _ Ok (variant _ Bytes (try/result (build/selected input index start names)))))
       (_ (variant _ Ok (variant _ Lines
         (try/result (array/try-map names (lambda [name] (resolve index start query name))))))))))
 
@@ -548,6 +545,10 @@
       (base64/encode-into bytes out start)
       (byte-array/copy out end after 0 (byte-array/length after))
       out)))
+
+; Include the final newline in the byte count used by framed batches.
+(fn/private input-reply [(bytes byte-array/T) (inputs text/T) (extra text/T :default "")] Output
+  (variant _ Bytes (wasm-reply bytes (text/format "\",\"inputs\":" inputs extra "}\n") "{\"wasm\":\"")))
 
 (fn/private watch [(entry Input) (path text/T) (saved (option/T cli/FileContent))] Watched
   (if (and (get entry separate) (text/starts-with path "std/"))
@@ -945,7 +946,7 @@
       (do
         (match (batch current (variant _ None) query (array/literal text/T)
           :reuse documents :example (array/maybe-get blocks at))
-          ((Ok (Module data)) (frame data false))
+          ((Ok (Bytes data)) (frame data false))
           ((Ok (Lines (:array listing))) (frame (encoded (text/format listing "\n")) false))
           ((Err message) (frame (encoded message) true))
           (_ (trap)))
@@ -960,7 +961,7 @@
     (output (try/result (batch current (variant _ None) (variant _ ModuleInputs) (array/literal text/T)
       :reuse documents)))]
     (match output
-      ((Lines (:array answer)) (variant _ Ok (encoded answer)))
+      ((Bytes answer) (variant _ Ok answer))
       (_ (trap)))))
 
 ; A tool can select the next module after reading an earlier result.
@@ -968,8 +969,9 @@
   (let documents (source/cache)
     (match (cli/fold-stdin-lines () (lambda [_ line] (result/T unit/T text/T)
       (do
-        (cli/write-bytes (session-answer (module-report entry first documents line)))
-        (cli/print "\n")
+        (match (module-report entry first documents line)
+          ((Ok answer) (cli/write-bytes answer))
+          ((Err message) (cli/println (session-failure message))))
         (variant _ Ok ()))))
       ((Ok _) ())
       ((Err _) (do (cli/eprintln "cannot read module requests") (cli/exit 1))))))
@@ -1143,7 +1145,7 @@
         (do (cli/eprintln "session [check [ROOT STANDARD] | -- --batch FILE ...] requires --entry without --from or --test-block") (cli/exit 1))))
     (_ (match (compile-host/finish (get entry host) (one-shot entry owner query names))
       ((Ok (Lines answers)) (array/for-each answers cli/println))
-      ((Ok (Module data)) (cli/write-bytes data))
+      ((Ok (Bytes data)) (cli/write-bytes data))
       ((Ok (Mapping data mapping))
         (let/* [
           (out ((vector/create i32/T)))

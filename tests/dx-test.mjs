@@ -458,16 +458,18 @@ async function moduleBatch(compiler, module) {
   compareBatch(compiler, module, files, undefined, ['module-inputs', 'module', 'build'])
   // A failed request must leave the next sibling available.
   const sequence = [files[0], '../outside.dx', 'absent.dx', files[1], files[2]]
-  const replies = compileStandalone(compiler, paths[0], 'module-inputs', {
+  const stream = compileStandalone(compiler, paths[0], 'module-inputs', {
     names: ['--', '--stream'],
     source: sequence.map(file => 'entry ' + file + '\n').join(''),
-  }).toString().trimEnd().split('\n')
+  }).toString()
+  const replies = stream.split('\n')
+  assert.equal(replies.pop(), '')
   assert.equal(replies.length, sequence.length)
-  assert.equal(replies[0], compileStandalone(compiler, paths[0], 'module-inputs').toString().trimEnd())
+  assert.equal(replies[0] + '\n', compileStandalone(compiler, paths[0], 'module-inputs').toString())
   assert.match(JSON.parse(replies[1]).diagnostic, /sibling/)
   assert.equal(JSON.parse(replies[2]).diagnostic, 'absent.dx: not found')
   assert.match(JSON.parse(replies[3]).diagnostic, /broken λ.dx/)
-  assert.equal(replies[4], compileStandalone(compiler, paths[2], 'module-inputs').toString().trimEnd())
+  assert.equal(replies[4] + '\n', compileStandalone(compiler, paths[2], 'module-inputs').toString())
   const read = () => withToolModules(compiler, workerHeap, async load => {
     const values = []
     for (const path of paths) values.push(new WebAssembly.Instance(await load(path)).exports.value())

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Write compiler input reports directly to their UTF-8 buffers.
-Preserve the bytes of streamed and framed replies and measure the effect on compiler rebuilds.
+Prove separator placement and escape widths in the compiled JSON Pointer writer.
+Check the public constructor against malformed UTF-16 and the solver's counterexamples.
 
 ## Bootstrap details
 
-[Inline enum factories](verify/records.md#enum-returns-from-inline-factories) preserve the callback targets of each case across explicit returns and propagation.
-A known failure can select its case without admitting the unreachable fallthrough.
+Compiler input reports use the session's byte writer to place Base64 directly in the UTF-8 reply.
+Framed batches count the final newline and streams preserve both success and diagnostic line endings.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
