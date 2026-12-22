@@ -175,7 +175,11 @@
     (reject-json "{\"n\":{\"a\":1,\"\\u0061\":2}}" "1:13: duplicate JSON record field \"a\"")
     (reject-json "{\"n\":{\"1\":0}}" "1:7: expected a JSON record field name that is one dX symbol")
     (reject-json "{\"n\":{\"p\":true,\"q\":null}}" "1:20: expected a string")
-    (reject-json "{\"n\":{\"p\":[]}}" "1:11: expected a string")
+    (reject-json "{\"n\":{\"p\":[]}}" "1:11: expected a nonempty JSON array")
+    (reject-json "{\"n\":{\"p\":[0,1.0]}}" "1:14: expected i32/T to match the first JSON array element")
+    (reject-json "{\"n\":{\"p\":[\"🍋\",1]}}" "1:16: expected text/T")
+    (reject-json "{\"n\":{\"p\":[[1]]}}" "1:12: expected a string")
+    (reject-json "{\"n\":[{\"p\":[1]}]}" "1:12: expected a string")
     (reject-json "{\"n\":{\"p\":{}}}" "1:11: expected a string")
     (reject-json "{\"n\":{\"p\":-2147483649}}" "1:11: expected a signed 32-bit JSON integer")))
 

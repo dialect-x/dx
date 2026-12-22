@@ -21,7 +21,8 @@ The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair acro
 Use `(json/read-object source :locate-arrays true)` to locate the immediate items of array members without parsing the values twice.
 The [settings mapper](data-imports.md) uses these ranges to diagnose incompatible elements.
 Pass `:locate-fields true` to `json/read-object` for the immediate fields of object members such as the `port` in `{"server":{"port":80}}`.
-The [settings mapper](data-imports.md#single-records) uses those ranges for field definitions.
+Pass `:locate-field-arrays true` to retain those fields and the immediate elements of arrays in them.
+The [settings mapper](data-imports.md#single-records) uses those ranges for field definitions and element diagnostics.
 Pass `:locate-rows true` to either reader to retain the immediate fields of object elements, including their original key and value ranges.
 Object roots also retain the containing array locations.
 Locations stop at the row fields even when a field itself contains an array of objects.

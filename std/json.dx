@@ -429,10 +429,11 @@
 (struct LocatedMember [(key text/T) (value T) (start i32/T) (key-end i32/T)
   (value-start i32/T) (end i32/T) (elements (array/T LocatedElement)) (members (array/T LocatedMember))])
 
-; Both object values and array rows stop after their immediate fields.
-(fn/private immediate-members [(s text/T) (at i32/T) (value T) (none (array/T LocatedMember))] (array/T LocatedMember)
+; Only requested object fields retain one more level of array positions.
+(fn/private immediate-members [(s text/T) (at i32/T) (value T) (none (array/T LocatedMember))
+  (arrays bool/T :default false)] (array/T LocatedMember)
   (match value
-    ((Object fields) (locate-members s at fields none))
+    ((Object fields) (locate-members s at fields none :arrays arrays))
     (_ none)))
 
 ; Use the closing brace after the final located field without scanning the value again.
@@ -457,7 +458,7 @@
 
 (fn/private locate-members [(s text/T) (at i32/T) (members (array/T Member))
   (no-members (array/T LocatedMember)) (arrays bool/T :default false) (rows bool/T :default false)
-  (fields bool/T :default false)] (array/T LocatedMember)
+  (fields bool/T :default false) (field-arrays bool/T :default false)] (array/T LocatedMember)
   (let/* [
     (cursor (new Cursor at))
     (none (array/literal LocatedElement))]
@@ -467,7 +468,7 @@
         (key-end (quoted-end s (+ start 1)))
         (value-start (skip-space s (+ (skip-space s key-end) 1)))
         (value (get member value))
-        (children (if fields (immediate-members s value-start value no-members) no-members))
+        (children (if fields (immediate-members s value-start value no-members :arrays field-arrays) no-members))
         (elements (if arrays
           (match value
             ((Array values) (locate-elements s value-start values rows))
@@ -492,12 +493,14 @@
 ; Set `:locate-arrays true` to retain locations for the immediate elements of array values.
 ; Set `:locate-rows true` to locate those elements and the immediate fields of each object element.
 ; Set `:locate-fields true` to locate the immediate fields of object values independently of the array options.
+; Set `:locate-field-arrays true` to locate object fields and the immediate elements of their array values.
 (fn read-object [(s text/T) (locate-arrays bool/T :default false) (locate-rows bool/T :default false)
-  (locate-fields bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
+  (locate-fields bool/T :default false) (locate-field-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
     ((Object members)
       (variant _ Ok (locate-members s (skip-space s 0) members (array/literal LocatedMember)
-        :arrays (or locate-arrays locate-rows) :rows locate-rows :fields locate-fields)))
+        :arrays (or locate-arrays locate-rows) :rows locate-rows
+        :fields (or locate-fields locate-field-arrays) :field-arrays locate-field-arrays)))
     (_ (raise (skip-space s 0)))))
 
 (fn/private pad [(out text/Builder) (levels i32/T)] unit/T

@@ -36,6 +36,18 @@
     (ref/same (cfg/preferred) (other/preferred))
     (text/= (get (cfg/preferred) label) "Café 🍋")))
 
+(test "JSON record fields share immutable scalar arrays across aliases"
+  (let/* [
+    (network (cfg/network))
+    (ports (get network ports))]
+    (and
+      (ref/same network (other/network))
+      (ref/same ports (get (other/network) ports))
+      (= (immutable-array/get ports 1) 443)
+      (immutable-array/get (get network secure) 1)
+      (text/= (immutable-array/get (get network names) 1) "🍋")
+      (f64/= (immutable-array/get (get network weights) 1) (f64/literal 100)))))
+
 (fn/private port [(server cfg/Row-servers)] i32/T (get server port))
 
 (test "JSON rows retain input order and match fields by decoded name across aliases"

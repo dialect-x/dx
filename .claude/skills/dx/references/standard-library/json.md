@@ -85,7 +85,10 @@ Read `(get entry members)` for those fields in source order, including duplicate
 Each field has the same absolute ranges as a top-level member.
 Other values and unrequested objects have an empty `members` array.
 This option is independent of `:locate-arrays` and `:locate-rows`.
-A field keeps its complete value without further locations inside it.
+By default a field keeps its complete value without further locations inside it.
+Use `:locate-field-arrays true` to request field locations and the immediate elements of array fields together.
+For `{"network":{"ports":[80,443]}}`, the `ports` member then has two entries in `elements`.
+This leaves top-level arrays and objects inside array fields unexpanded.
 
 ```dx
 (import std/json)

@@ -10,6 +10,7 @@
   "copy": [false, true],
   "labels": ["0012", "\ud83c\udf4b\n(trap)", ""],
   "preferred": {"p\u006frt": 443, "label": "Café 🍋", "tls": true},
+  "network": {"ports": [80, 443], "secure": [false, true], "names": ["one", "🍋"], "weights": [0.5, 1e2]},
   "servers": [
     {"p\u006frt": 80, "label": "http", "tls": false},
     {"tls": true, "label": "Café 🍋", "port": 443},

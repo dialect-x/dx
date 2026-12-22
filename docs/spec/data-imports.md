@@ -102,7 +102,7 @@ An array can contain up to 10,000 items, the same limit as a WasmGC fixed array 
 
 ## Single records
 
-Group related settings in an object with scalar fields.
+Group related settings in an object with scalar or array fields.
 For example, save this as `settings.json`.
 
 ```json
@@ -127,7 +127,10 @@ A second key such as `backup` declares its own type `Record-backup`, even if the
 A definition query on `port` in `(get server port)` takes you to the original quoted field.
 
 A record has 1 to 10,000 distinct fields.
-Each field holds a string, boolean, signed 32-bit integer or finite double.
+Each field holds a string, boolean, signed 32-bit integer, finite double or nonempty array of one of those scalar types.
+For example, `{"network":{"ports":[80,443]}}` gives `(get (cfg/network) ports)` the type `(immutable-array/T i32/T)`.
+All aliases share the same immutable array.
+The compiler points to the opening bracket of an empty array or the first element whose type differs.
 The decoded name must be one dX symbol such as `port-id`.
 A number, a keyword such as `:port` or a name with a space cannot serve as a field name.
 The compiler treats `"p\u006frt"` and `"port"` as the same name.
@@ -161,7 +164,7 @@ The getter `(cfg/servers)` returns an `(immutable-array/T cfg/Row-servers)` in i
 
 This returns `443` even though the second row lists its fields in a different order.
 The compiler matches decoded names, so `"p\u006frt"` and `"port"` name the same field.
-The [rules for record fields](#single-records) apply to each row.
+The [rules for record field names](#single-records) apply to each row, but row fields must be scalar.
 
 Each array key declares a distinct record type named `Row-` followed by the exact key.
 Two imports of the same file share that type and the array for that key.
@@ -180,7 +183,7 @@ A field named `port` in a different table or a top-level getter with the same na
 ## Other values
 
 The root object can hold scalars, records and arrays of scalars or records.
-Nested arrays and `null` are unsupported.
+Arrays of arrays, objects inside records and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 
 The compiler treats string contents as literal text.

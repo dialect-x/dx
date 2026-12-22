@@ -336,6 +336,17 @@
           {key "b" value-start 57 end 59 elements (:array)})) true)
         (_ false)))))
 
+(test "JSON field array locations are absolute and stop before object element fields"
+  (let input "{\"a\":{\"🍋\":[1, \"abc\", {\"x\":2}]}, \"b\":[3]}"
+    (match (json/read-object input :locate-field-arrays true)
+      ((Ok (:array
+        {key "a" members (:array {key "🍋" elements (:array
+          {start 12 end 13 value (Number "1")}
+          {start 15 end 20 value (String "abc")}
+          {start 22 end 29 members (:array)})})}
+        {key "b" elements (:array)})) true)
+      (_ false))))
+
 (test "JSON object fields preserve decoded duplicates, source spellings and absolute UTF-16 ranges"
   (let input " \r\n{\"🍋\": { \"\\u0078\" : \"🙂\", \"x\": {\"z\":\"},[\"}, \"a\":[7] \r\n }, \"m\": {}, \"n\":0 } "
     (match (json/read-object input :locate-fields true :locate-arrays true)
