@@ -32,14 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run unsaved loose suites through `dx test -` and `dx test --stdin-file FILE.dx` on Linux amd64 without Node.
-Keep source input separate from evaluator replies and preserve the caller’s diagnostic label, imports, filters and property settings.
-Exercise malformed input, failed computations and recovery without reusing or overwriting saved test artifacts.
+Run the packaged stdin editing pipeline on Linux amd64 without Node.
+Pipe a loose source through `dx fix -`, `dx rename -`, `dx select --check --source`, `dx fmt -` and `dx check -`.
+Preserve binding capture checks, diagnostic labels and the no-output guarantee on rejected patches.
 
 ## Bootstrap details
 
 [Focused tests](docs/spec/tests.md#native-focused-tests) can evaluate compile-time expressions in loose files with the Linux amd64 test host.
 The host checks the saved inputs again after evaluation and preserves the diagnostic when a computation traps.
+[Unsaved suites](docs/spec/tests.md#unsaved-native-tests) use a private source snapshot for evaluation and failure excerpts without touching saved test records.
 
 [Managed installation](docs/guide/installation.md) and upgrades use wasm-tools and GNU mv on Linux amd64 without Node.
 With the Wasmtime C API SDK configured, the installer builds and exercises the native session hosts before switching the launcher.

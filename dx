@@ -202,10 +202,15 @@ focused_test() {
      -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-host && ! -L $repo/lib/test-output.wasm ]] || return 1
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  label= filter= first_seed=0 cases=100 resident=0
+  label= filter= first_seed=0 cases=100 resident=0 unsaved= test_workspace=
+  if [[ ${1-} == --workspace && -n ${2-} ]]; then test_workspace=$2; shift 2; fi
   while (( $# )); do
     case $1 in
       --stdio) (( ! resident )) || return 1; resident=1 ;;
+      -) [[ -z $label ]] || return 1; label='<stdin>'; unsaved=stdin ;;
+      --stdin-file)
+        [[ -z $label && ${2-} == *.dx ]] || return 1
+        label=$2; unsaved=block; shift ;;
       --filter|--cases|--seed)
         (( $# >= 2 )) || return 1
         case $1 in
@@ -220,6 +225,10 @@ focused_test() {
     esac
     shift
   done
+  if [[ -n $unsaved ]]; then
+    (( ! resident )) && stream_arguments "$test_workspace" || return 1
+  elif [[ -n $test_workspace ]]; then return 1
+  fi
   [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo"
 }
 if [[ $mode == test ]] && ! test_listing "$@"; then
@@ -1048,7 +1057,8 @@ session_compiler() {
   if verified_checkout || bootstrap_session; then
     if exec {fd}<"$work/dx.wasm"; then
       standalone=$published
-      session_image=/proc/$$/fd/$fd
+      # A subshell owns its new descriptors even though $$ still names its parent.
+      session_image=/proc/${BASHPID:-$$}/fd/$fd
     fi
   elif [[ $? == 1 ]]; then
     release_stream_tool
@@ -1481,6 +1491,33 @@ refresh_file() (
   fi
   exit 2
 )
+# An unsaved suite gets one source snapshot and no saved test record.
+run_input_test() (
+  local compiler=$test_compiler session_image=$test_compiler work= root dir entry heap status=0
+  local -a source=()
+  [[ ! -d /dev/stdin && ! -L $repo/std && ! -L $repo/tools ]] || exit 2
+  if [[ $unsaved == block ]]; then
+    inspection_file "$test_workspace" --test-block 2>/dev/null && [[ ${#source[@]} == 2 ]] || exit 2
+    source+=(--test-block)
+    test_workspace=$dir
+  fi
+  if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
+  stdin_workspace "$test_workspace" || exit 2
+  mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
+  "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
+    "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "$root" "$repo" "$filter" \
+    >"$work/suite.wasm" 2>"$work/log" || status=$?
+  if [[ $status == 1 && -s $work/log ]]; then cat "$work/log" >&2; exit 1; fi
+  if [[ $status == 0 ]] && core_binary <"$work/suite.wasm" &&
+      "$repo/lib/test-host" "$work/suite.wasm" "$first_seed" "$cases" >"$work/results"; then
+    mv -- "$work/stream/input" "$work/source" || exit 1
+    "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "$label" "$filter" "$first_seed" "$cases" </dev/null
+    exit $?
+  fi
+  # Older compilers and suites with host imports still need the original bytes.
+  node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/stream/input" || exit 1
+)
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
@@ -1767,6 +1804,10 @@ if [[ $mode == test ]]; then
     if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
     if list_discovered; then exit 0
     elif [[ $? == 1 ]]; then exit 1
+    fi
+  elif [[ -n $unsaved ]]; then
+    if run_input_test; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
     fi
   elif (( resident )); then resident_test || :
   elif run_focused_test; then exit 0

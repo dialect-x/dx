@@ -221,6 +221,10 @@ DX
       cmp answer.wasm resident.wasm
       printf '%s\n' '(import answer)' '(test "constant" (= (compile (answer/value)) 42))' > constant.test.dx
       expect $'ok constant.test.dx · constant\n1 passed, 0 failed, 0 file errors' dx test constant.test.dx
+      expect $'ok <stdin> · piped\n1 passed, 0 failed, 0 file errors' dx test - <<< '(test "piped" true)'
+      expect $'ok answer.test.dx · draft\n1 passed, 0 failed, 0 file errors' dx test --stdin-file answer.test.dx \
+        <<< '(import answer) (test "draft" (= (compile (answer/value)) 42))'
+      expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test answer.test.dx
       if [[ -s $work/no-node/calls ]]; then
         cat "$work/no-node/calls" >&2
         exit 1

@@ -31,6 +31,15 @@ A worker can move to the next suite while earlier tests finish.
 The host writes the buffered results in declaration order.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
 
+## Unsaved native tests
+
+The Linux amd64 test host runs loose suites from `dx test -` and `dx test --stdin-file FILE.dx`.
+An anonymous suite sees an empty import directory unless the caller supplies `--workspace`.
+A named suite resolves imports beside its entry and can replace the source of an existing test in memory.
+The compiler reads a private snapshot through a separate directory grant so standard input stays available for compile-time replies.
+The reporter uses that same snapshot for failure excerpts.
+The launcher never reads or updates saved test records for these requests.
+
 ## Native focused tests
 
 With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the launcher compiles a loose file with `tests -- --table --proof ROOT REPO COMPILER LABEL FILTER`.

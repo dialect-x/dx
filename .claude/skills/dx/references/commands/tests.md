@@ -50,6 +50,7 @@ On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in 
 Rebuild the host after updating the compiler tools.
 It runs a single loose dX file without Node when the selected tests have no host imports.
 Focused tests can use compile-time expressions, including calls to imported dX functions.
+The same host runs [unsaved loose suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-` or `--stdin-file FILE.dx`.
 Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.

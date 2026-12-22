@@ -22,12 +22,12 @@ const dependency = join(cwd, 'leaf.dx')
 const launcher = join(cwd, 'dx')
 
 // Compare the entire public response with the general runner on the same sources.
-function compareAt(directory, status, ...args) {
+function compareInput(directory, input, status, ...args) {
   const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
-    {cwd: directory, env, encoding: 'utf8'})
+    {cwd: directory, input, env, encoding: 'utf8'})
   assert.equal(expected.status, status, expected.stdout + expected.stderr)
   for (const flags of [[], ['--compiler', compiler]]) {
-    const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, env: blocked, encoding: 'utf8'})
+    const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, input, env: blocked, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
     assert.equal(got.stdout, expected.stdout)
     assert.equal(got.stderr, expected.stderr)
@@ -35,8 +35,42 @@ function compareAt(directory, status, ...args) {
   return expected
 }
 
+function compareAt(directory, status, ...args) {
+  return compareInput(directory, undefined, status, ...args)
+}
+
 function compare(status, ...options) {
   compareAt(cwd, status, ...options, file)
+}
+
+function unsaved() {
+  const project = mkdtempSync(join(cwd, 'unsaved '))
+  const dir = 'nested dir'
+  const name = dir + '/draft.test.dx'
+  const named = ['--stdin-file', name]
+  const saved = '(test "on disk" true)'
+  mkdirSync(join(project, dir))
+  writeFileSync(join(project, dir, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(join(project, name), saved, {flag: 'wx'})
+  compareAt(project, 0, name)
+  const records = join(cache, 'dx-test-v1')
+  const snapshot = () => readdirSync(records).sort().map(path => [path, readFileSync(join(records, path))])
+  const before = snapshot()
+  const run = (source, status, ...args) => compareInput(project, source, status, ...args)
+  const source = '(import leaf)\n(test "pick λ" (= (compile (leaf/value)) 42))\n(test "skip" false)'
+  run(source, 0, '--filter', 'pick', ...named)
+  run(source, 0, '--workspace', dir, '--filter', 'pick', '-')
+  run('(test "wrap" [seed] (= -1 seed))', 1, '--cases', '2', '--seed', '-1', '-')
+  run('(test "trap" (trap))', 1, ...named)
+  run('(test "bad" (= 1 (compile (i32/div 1 0))))', 1, '-')
+  run('(test "bad" missing)', 1, ...named)
+  run(saved, 1, '--filter', 'absent', '-')
+  run('', 1, '-')
+  run(Buffer.of(0xff), 1, ...named)
+  run('(test "recovered" true)', 0, '-')
+  assert.equal(readFileSync(join(project, name), 'utf8'), saved)
+  assert.deepEqual(snapshot(), before)
+  compareAt(project, 0, name)
 }
 
 function discovery() {
@@ -433,6 +467,7 @@ try {
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
   await sessions()
+  unsaved()
   discovery()
   filteredDiscovery()
   cachedDiscovery()
