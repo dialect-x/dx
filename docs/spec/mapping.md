@@ -29,6 +29,7 @@ The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as th
 It runs without directory grants and passes the reported offsets to the mapper in frame order.
 On Linux amd64 with wasm-tools the default compiler can build mapped commands and run mapped WASI commands without Node for loose files and local or workspace library commands.
 A current compiler selected through `--compiler` or `DX_COMPILER` can also build and run loose `.dx` commands directly.
+Both compiler selections support extensionless scripts with a shebang and count the interpreter line in reported positions.
 The launcher reuses the mapped command only while the selected compiler and reported inputs match.
 A source checkout verifies the cached mapper and guest in parallel before rendering output for the requested directory and filename.
 If the mapper fails verification, the launcher rebuilds it with the checkout seed.

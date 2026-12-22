@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support direct mapped builds and trap reports for extensionless scripts with a shebang on Linux amd64.
-Exercise both the default and explicit compiler with Node blocked.
-Check script line numbers, imports with the same stem, changed interpreter lines and fallback after removal of the shebang.
-Compare the map and trap locations with the general runner.
+Recheck the [v0.4.0 Linux amd64 milestone](docs/spec/milestones.md#v040-release-milestone) against the latest packaged command.
+Compare resident checks, builds and tests with v0.3.0 on linux.local and verify replies, emitted bytes and recovery after errors.
+Rehearse the managed upgrade with a live session and verify both self-hosted compiler rebuilds from the pinned seed.
+Record the measured results and resolve any regressions before tagging.
 
 ## Bootstrap details
 
@@ -232,6 +232,7 @@ Loose `--module` builds also share a verified compilation across Wasm and WAT, s
 Extensionless scripts with a shebang can use the same direct checks, runs and builds with a selected compiler.
 Mapped builds and runs of loose `.dx` commands also share a compilation when a selected compiler reports the mapping inputs.
 For repeated mapped builds, source checkouts verify the mapper and guest in parallel and regenerate paths for the requested output.
+Mapped builds and runs also accept extensionless scripts with a shebang and preserve the interpreter line in source positions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

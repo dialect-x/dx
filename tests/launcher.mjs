@@ -1141,11 +1141,15 @@ function checkDirectBuilds() {
         const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
         writeFileSync(path, program, {flag: 'wx'})
         // Exercise the independent map writer at the same physical output path.
-        execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'), compiler, output,
-          '', path, join(cache, 'reference.wasm'), 'wasm', '--source-map'],
-          {cwd: app, env: {...env, PATH: process.env.PATH}})
         const pair = [output, output + '.map']
-        const reference = pair.map(file => readFileSync(file))
+        const referencePair = entry => {
+          const binary = join(cache, 'reference.wasm')
+          execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'), compiler, output,
+            '', entry, binary, 'wasm', '--source-map'], {cwd: app, env: {...env, PATH: process.env.PATH}})
+          rmSync(binary)
+          return pair.map(file => readFileSync(file))
+        }
+        const reference = referencePair(path)
         const locations = bytes => {
           const map = new SourceMap(JSON.parse(bytes))
           return Array.from({length: reference[0].length}, (_, i) => map.findEntry(0, i))
@@ -1167,6 +1171,38 @@ function checkDirectBuilds() {
         const location = encodeURIComponent(basename(path)) + ':1:' + (program.indexOf('(trap)') + 1)
         for (const report of [selectedTrap, trap]) {
           assert.ok(report.endsWith('dX source locations\n  0: ' + location + '\n'), report)
+        }
+        // The script and its same-named import must retain distinct source labels.
+        const script = join(app, 'constant')
+        const build = ['build', '--source-map', script, '-o', output]
+        const run = ['run', '--source-map', script]
+        const body = '(fn main [] unit/T (do (constant/get) (trap)))'
+        writeFileSync(script, '#!/usr/bin/env dx\n(import constant)\n' + body, {flag: 'wx'})
+        try {
+          for (const line of [3, 4]) {
+            if (line === 4) {
+              writeFileSync(script, '#!/opt/dx\r\n\n(import constant)\n' + body)
+              utimesSync(script, 1, 1)
+            }
+            const expected = referencePair(script)
+            assert.ok(JSON.parse(expected[1]).sources.includes('constant'))
+            for (const selected of ['', compiler]) {
+              for (const file of pair) rmSync(file)
+              assert.equal(invoke(build, {selected}), '')
+              assert.deepEqual(pair.map(file => readFileSync(file)), expected)
+              const trap = invoke(run, {selected, status: 134})
+              assert.ok(trap.endsWith('  0: constant:' + line + ':' + (body.indexOf('(trap)') + 1) + '\n'), trap)
+            }
+          }
+          const saved = pair.map(file => readFileSync(file))
+          writeFileSync(script, body)
+          utimesSync(script, 1, 1)
+          for (const command of [build, run]) {
+            assert.match(invoke(command, {status: 2}), /extensionless script with a shebang/)
+          }
+          assert.deepEqual(pair.map(file => readFileSync(file)), saved)
+        } finally {
+          rmSync(script)
         }
         // A backdated dependency can make a clock import reachable in a cached command.
         writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
