@@ -39,6 +39,8 @@
 (fn source [(state (option/T T))] (result/T text/T cli/TextReadError)
   (match state
     ((Some {source (Some code)}) (variant _ Ok code))
+    ; A binary worker needs standard input for the evaluator's replies.
+    ((Some {mode "binary"}) (cli/read-file-text-at 5 "input" :follow false))
     ((Some host) (let code (try/result (cli/read-stdin-text))
       (do (set host source (variant _ Some code)) (variant _ Ok code))))
     (_ (cli/read-stdin-text))))

@@ -1781,6 +1781,22 @@ prepare_stdin() {
   case $standalone in /*) ;; *) standalone=$PWD/${standalone#./} ;; esac
 }
 query_stdin() {
+  local host=$repo/lib/build-host
+  if [[ $1 != check && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
+        -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+    # Reserve the worker's stdin for scalar replies and keep one snapshot for any fallback.
+    mkdir -- "$work/stream" && cat >"$work/stream/input" || exit 1
+    if "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+        --dir "$root::." --dir "$repo/std::std" --dir "$work/stream::stream" \
+        "$standalone" --std-preopen "$1" -- --stream "$root" "$repo" >"$2" 2>"$work/error"; then
+      return 0
+    elif [[ $? == 1 && -s $work/error ]]; then cat "$work/error" >&2; exit 1
+    fi
+    query_stream "$@" <"$work/stream/input"
+  else query_stream "$@"
+  fi
+}
+query_stream() {
   local prefix
   local -a args=("${plain_compiler[@]}")
   if [[ $1 != check ]]; then args+=(--env DX_SCALAR_HOST=once); fi

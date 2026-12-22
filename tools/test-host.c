@@ -380,40 +380,9 @@ static char *restore(struct session *s) {
   return NULL;
 }
 
-static bool frame_size(const char *header, ssize_t length, size_t *size) {
-  char canonical[32];
-  return length > 0 && sscanf(header, "DXTEST1 %10zu", size) == 1 && *size <= INT_MAX &&
-    snprintf(canonical, sizeof canonical, "DXTEST1 %zu\n", *size) == length &&
-    !memcmp(canonical, header, length);
-}
-
-// Finish compile-time requests before forwarding a saved suite to the batch staging directory.
-static int prepare(char *tools, char **args) {
-  signal(SIGPIPE, SIG_IGN);
-  struct worker w = start(args, false);
-  char *header = NULL;
-  ssize_t n = response(w, tools, &header);
-  size_t left;
-  bool ok = frame_size(header, n, &left) && left;
-  free(header);
-  while (ok && left) {
-    unsigned char buf[16384];
-    size_t count = left < sizeof buf ? left : sizeof buf;
-    ok = fread(buf, 1, count, w.receive) == count && fwrite(buf, 1, count, stdout) == count;
-    left -= count;
-  }
-  fclose(w.send);
-  if (ok) ok = fgetc(w.receive) == EOF && !ferror(w.receive) && !fflush(stdout);
-  fclose(w.receive);
-  int status;
-  pid_t pid;
-  do pid = waitpid(w.pid, &status, 0); while (pid < 0 && errno == EINTR);
-  return ok && pid == w.pid && WIFEXITED(status) && !WEXITSTATUS(status) ? 0 : 2;
-}
-
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
-  if (!frame_size(header, length, &size)) return false;
+  if (!frame_size("DXTEST1 ", header, length, &size)) return false;
   // A zero frame confirms the worker checked every input of the retained suite.
   uint8_t *bytes;
   if (!size) {
@@ -603,7 +572,7 @@ done:
 /** Runs compiled suites or retains a module between test requests. */
 int main(int argc, char **argv) {
   if (argc < 4) return 2;
-  if (!strcmp(argv[1], "--prepare")) return prepare(argv[2], argv + 3);
+  if (!strcmp(argv[1], "--prepare")) return prepare("DXTEST1 ", argv[2], argv + 3);
   struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
                       .cases = (int32_t)strtol(argv[3], NULL, 10)};
   if (s.cases <= 0) return 2;

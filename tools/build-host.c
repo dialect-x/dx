@@ -201,6 +201,7 @@ static int serve_checks(char **args) {
 
 // Read CR immediately and consume its optional LF even when it arrives in a separate write.
 int main(int argc, char **argv) {
+  if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
   if (argc <= RUNNER) return 2;
   struct stat root, standard;

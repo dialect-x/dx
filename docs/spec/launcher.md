@@ -156,6 +156,8 @@ For example, `dx build --module counter.dx -o - | dx recover - increment | dx bu
 The compiler resolves standard imports directly and loose local imports only under an explicit `--workspace DIR`.
 It labels stream diagnostics `<stdin>` and rejects empty input so an upstream failure cannot turn into an empty module.
 The launcher bypasses the file cache for this virtual entry.
+The optional [native build host](../../tools/build-host.sh) captures that entry once and evaluates [compile-time expressions](compile.md#evaluation) without Node on Linux amd64.
+If the compiler declines the native protocol, the ordinary driver reads the same snapshot.
 
 The self-hosted launcher runs executable scripts beginning with `#!/usr/bin/env dx`.
 The launcher and formatter recognize `#!` only as the first two bytes, with no leading byte order mark or intervening NUL.

@@ -2,6 +2,14 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Builds from standard input
+
+With the native build host installed, the launcher passes `build -- --stream ROOT REPO` or `module -- --stream ROOT REPO` with `DX_SCALAR_HOST=binary`.
+Descriptor 5 grants the source snapshot named `input` separately from workspace and standard imports.
+The [shared worker](../../../../../tools/compiler-worker.h) answers scalar requests, then checks the byte count in the `DXWASM1` frame before the launcher validates the staged Wasm.
+A `DXERROR1` reply reports a resolved diagnostic on stderr.
+An unsupported protocol can retry from the same snapshot.
+
 ## Native test discovery and execution
 
 The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.

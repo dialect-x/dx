@@ -64,6 +64,41 @@ static ssize_t response(struct worker w, const char *tools, char **header) {
   return n;
 }
 
+static bool frame_size(const char *tag, const char *header, ssize_t length, size_t *size) {
+  char canonical[32];
+  size_t prefix = strlen(tag);
+  return length > 0 && (size_t)length > prefix && !memcmp(header, tag, prefix) &&
+    sscanf(header + prefix, "%10zu", size) == 1 && *size <= INT_MAX &&
+    snprintf(canonical, sizeof canonical, "%s%zu\n", tag, *size) == length &&
+    !memcmp(canonical, header, length);
+}
+
+// Finish compile-time requests before forwarding one module to its private staging file.
+static int prepare(const char *tag, char *tools, char **args) {
+  signal(SIGPIPE, SIG_IGN);
+  struct worker w = start(args, false);
+  char *header = NULL;
+  ssize_t n = response(w, tools, &header);
+  size_t left = 0;
+  bool diagnostic = n == 9 && !memcmp(header, "DXERROR1\n", 9);
+  bool ok = diagnostic || (frame_size(tag, header, n, &left) && left);
+  free(header);
+  while (ok && left) {
+    unsigned char buf[16384];
+    size_t count = left < sizeof buf ? left : sizeof buf;
+    ok = fread(buf, 1, count, w.receive) == count && fwrite(buf, 1, count, stdout) == count;
+    left -= count;
+  }
+  fclose(w.send);
+  if (ok) ok = fgetc(w.receive) == EOF && !ferror(w.receive) && !fflush(stdout);
+  fclose(w.receive);
+  int status;
+  pid_t pid;
+  do pid = waitpid(w.pid, &status, 0); while (pid < 0 && errno == EINTR);
+  if (!ok || pid != w.pid || !WIFEXITED(status) || WEXITSTATUS(status)) return 2;
+  return diagnostic ? 1 : 0;
+}
+
 // A replacement worker receives the outstanding request before any later pipelined request.
 static bool forward(struct worker w, const char *request) {
   if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return false;

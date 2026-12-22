@@ -148,6 +148,30 @@ if [[ ${2-} == --native ]]; then
       printf 'check\r\ntype 5 34\rcheck' | expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}\n{"ok":true}' dx check --stdio main.dx
       dx build main.dx -o checked.wasm
       cmp main.wasm checked.wasm
+      # A failed evaluation must leave stdout empty and the next source independent.
+      if dx build --module - >failed.wasm 2>failed.err <<< '(fn value [] i32/T (compile (i32/div 1 0)))'; then
+        echo 'Expected compile-time evaluation to trap' >&2
+        exit 1
+      fi
+      [[ ! -s failed.wasm ]]
+      grep -Fxq '<stdin>:1:21: compile-time expression trapped' failed.err
+      dx build --workspace . --module - >nested.wasm <<< '(import answer) (fn value [] i32/T (compile (+ (answer/value) (compile 0))))'
+      cmp literal.wasm nested.wasm
+      dx build - >calculated.wasm <<< '(import std/cli) (fn main [] unit/T (cli/println (compile (+ 40 2))))'
+      expect 42 wasmtime calculated.wasm
+      printf '%s\n' '(fn f [] i32/T true)' >broken.dx
+      if dx build --workspace . --module - >broken.wasm 2>broken.err <<< '(import broken) (fn value [] i32/T (compile (broken/f)))'; then
+        echo 'Expected an error in the imported file' >&2
+        exit 1
+      fi
+      [[ ! -s broken.wasm ]]
+      grep -Fxq "$PWD/broken.dx:1:16: function result expects i32/T, got bool/T" broken.err
+      if printf '\377' | dx build --module - >invalid.wasm 2>invalid.err; then
+        echo 'Expected the compiler to reject invalid UTF-8' >&2
+        exit 1
+      fi
+      [[ ! -s invalid.wasm ]]
+      grep -Fxq '<stdin>: invalid UTF-8 at byte 0' invalid.err
       expect '(fn f [] i32/T 42)' dx fmt - <<< '(fn f [] i32/T 42)'
       dx fmt --check answer.dx
       dx help std/array >array-help

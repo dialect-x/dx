@@ -32,11 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Build core Wasm from stdin with compile-time scalar expressions without Node on Linux amd64.
-Use the native evaluator with a single source snapshot and preserve request identity, diagnostics and binary output.
-Compare the packaged result with a literal module and test recovery after evaluation fails.
+Install and upgrade the managed Linux amd64 toolchain without invoking Node.
+Exercise replacement, unchanged releases and failed upgrades with Node blocked and preserve the active toolchain on failure.
+Verify the installed command in a private home directory.
 
 ## Bootstrap details
+
+The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for `dx build -` and `dx build --module -` without Node.
+The compiler reads a private source snapshot separately from scalar replies and keeps the `<stdin>` diagnostic label.
+The launcher validates the resulting Wasm before publication.
 
 The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose Linux amd64 projects without Node.
 A cold checkout can start the checker directly from its seed before running any build session.

@@ -216,7 +216,13 @@ function invalidFrames() {
   const bin = join(cwd, 'bin')
   mkdirSync(bin)
   writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
-  writeFileSync(join(bin, 'wasmtime'), '#!/bin/sh\nread -r request && cat frame\n', {flag: 'wx', mode: 0o755})
+  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" --stream "*) echo stream >> calls; cat frame ;;
+  *" session publish "*) read -r request && cat frame ;;
+  *) PATH="$REAL_PATH" exec wasmtime "$@" ;;
+esac
+`, {flag: 'wx', mode: 0o755})
   const saved = readFileSync(output)
   const names = Buffer.from(entry)
   const invalid = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 255, 0])
@@ -228,6 +234,17 @@ function invalidFrames() {
     assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic: index ? 'Build worker failed' : 'Invalid standalone Wasm output'})
     assert.deepEqual(readFileSync(output), saved)
   }
+  // A truncated or overlong frame must retry with the original stdin bytes.
+  writeFileSync(join(cwd, 'calls'), '', {flag: 'wx'})
+  const wasm = invalid.subarray(0, 8)
+  const environment = {...process.env, REAL_PATH: process.env.PATH, PATH: bin + ':' + process.env.PATH}
+  for (const size of ['9', '7', '08']) {
+    writeFileSync(join(cwd, 'frame'), Buffer.concat([Buffer.from('DXWASM1 ' + size + '\n'), wasm]))
+    const bytes = execFileSync(dx, ['build', '--module', '-'],
+      {cwd, input: '(fn answer [] i32/T 42)', env: environment, timeout: 30000})
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.answer(), 42)
+  }
+  assert.equal(readFileSync(join(cwd, 'calls'), 'utf8'), 'stream\n'.repeat(3))
 }
 
 // Only declared files may start a new session and every switch must pick up current inputs.
