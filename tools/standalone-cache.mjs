@@ -1,4 +1,4 @@
-import {lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
+import {existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -68,12 +68,10 @@ function load(path, key, entry, layout, locate, seed, last) {
 /**
  * Reuses only successful checks and builds from the selected compiler and current source snapshots.
  * Without a compiler callback a miss returns a function to accept the corresponding batch report.
+ * A read-only lookup exits before hashing the compiler when both module slots are absent.
  */
-export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout, last) {
+export function cachedCompilation(compiler, entry, layout, query, names, locate, compile, checkout, last, reuseOnly = false) {
   entry = join(realpathSync(dirname(resolve(entry))), basename(entry))
-  // Checkout selection already fixed this generation, including the bytes to stage on a miss.
-  const {bytes: binary, digest: compilerHash} = checkout ?? readCompiler(compiler, last)
-  const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   // Several tools can request different exports from the same file.
   const base = query === 'build'
     ? join(cacheDir, 'dx-standalone-v2', hash(entry))
@@ -82,10 +80,14 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
   // Keep both modules and share a hit when compiler bytes and all inputs agree.
   const slots = query !== 'module' ? ['.bin']
     : resolve(compiler) === bundled ? ['.seed.bin', '.bin'] : ['.bin', '.seed.bin']
+  if (reuseOnly && !slots.some(suffix => existsSync(base + suffix))) return
+  // Checkout selection already fixed this generation, including the bytes to stage on a miss.
+  const {bytes: binary, digest: compilerHash} = checkout ?? readCompiler(compiler, last)
+  const key = hash(JSON.stringify([compilerHash, layout, query, names]))
   for (const suffix of slots) {
     const hit = load(base + suffix, key, entry, layout, locate, query === 'build' ? binary : null, last?.input)
     // A self-hosted build can reproduce the seed exactly.
-    if (hit) return {...hit, compilerHash, sameCompiler: binary.equals(hit.bytes)}
+    if (hit) return {...hit, compilerHash, sameCompiler: binary?.equals(hit.bytes) ?? false}
   }
 
   function accept(report) {
@@ -102,6 +104,7 @@ export function cachedCompilation(compiler, entry, layout, query, names, locate,
     publish(base + slots[0], record)
     return {bytes, inputs, compilerHash, hosts, sameCompiler}
   }
+  if (reuseOnly) return
   if (!compile) return {accept}
   const {seed, close, fail} = stageCompiler(compiler, binary)
   try {

@@ -5,7 +5,7 @@ import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
 import {catalogReader} from './documentation.mjs'
-import {bundledDiscovery} from './test-discovery.mjs'
+import {bundledDiscovery, preparedDiscovery} from './test-discovery.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {testRunner} from './test-runtime.mjs'
@@ -128,7 +128,7 @@ async function test(list, reply) {
       if (!standalone.lowMemory) standalone.largeTests ||= largeTest(entry, info)
       return
     }
-    if (walker === undefined) walker = bundledDiscovery() ?? null
+    if (walker === undefined) walker = bundledDiscovery() ?? preparedDiscovery(standalone.seedDigest) ?? null
     if (walker) {
       walker(path, discover)
       return

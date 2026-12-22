@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Prepare the dX discovery module during checkout setup so directory tests can reuse it.
-Avoid a compiler process during discovery and check the total wall time of both individual files and large suite trees.
+Reduce the startup cost of the prepared dX test walker for warm directory runs.
+Compare path validation and host calls separately and keep explicit-file tests on their current path.
 
 ## Bootstrap details
 
-Installed test commands find directory suites with a [bundled dX walker](.claude/skills/dx/references/commands/tests.md).
-They use the same traversal as search and retain the host's validation of explicit paths.
+The [checkout setup](docs/guide/compiler.md#bootstrap-the-standalone-compiler) can prepare dX suite discovery with `node tools/seed.mjs --prepare`.
+Directory tests verify the cached module's inputs and use the host walker on a miss.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

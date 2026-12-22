@@ -20,6 +20,9 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
 Run these commands from the repository root with Bash, Node.js and Wasmtime available.
 For a fresh checkout, `node tools/seed.mjs` installs the pinned command directly at `lib/dx.wasm`.
+Run `node tools/seed.mjs --prepare` after installing the seed to build the dX test discovery module in the checkout cache.
+Directory tests reuse it while its source inputs match.
+Repeat preparation after editing the discovery module or its dependencies.
 It refuses to replace an existing file.
 For an offline build from a trusted local command or in-memory compiler, use the following commands instead.
 

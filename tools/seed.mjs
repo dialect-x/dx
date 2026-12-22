@@ -54,13 +54,17 @@ async function install(output) {
 }
 
 if (import.meta.main) {
-  const [output = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))] = process.argv.slice(2)
-  if (!output || output.startsWith('-') || process.argv.length > 3) {
-    console.error('Usage: node tools/seed.mjs [OUTPUT.wasm]')
-    process.exit(output === '--help' ? 0 : 2)
-  }
+  const files = process.argv.slice(2)
+  const [output = fileURLToPath(new URL('../lib/dx.wasm', import.meta.url))] = files
   try {
-    await install(output)
+    if (files.length === 1 && output === '--prepare') {
+      const {prepareDiscovery} = await import('./test-discovery.mjs')
+      prepareDiscovery()
+      console.log('Prepared dX test discovery')
+    } else if (!output || output.startsWith('-') || files.length > 1) {
+      console.error('Usage: node tools/seed.mjs [OUTPUT.wasm | --prepare]')
+      process.exitCode = output === '--help' ? 0 : 2
+    } else await install(output)
   } catch (error) {
     console.error(error.message)
     process.exitCode = 1

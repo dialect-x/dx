@@ -273,10 +273,10 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
   }
 }
 
-function cached(compiler, entry, layout, query, names = [], {checkout, heap, last, streamTool} = {}) {
+function cached(compiler, entry, layout, query, names = [], {checkout, heap, last, streamTool, prepared} = {}) {
   checkGrants(layout.root)
   return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
-    seed => {
+    prepared ? undefined : seed => {
       // Wasmtime keys compiled code by the initial heap size.
       // Repairs use the seed directly while search and selection verify the checkout command.
       const usesSeed = checkout ? checkout.digest === checkout.compilerHash : streamTool
@@ -289,7 +289,7 @@ function cached(compiler, entry, layout, query, names = [], {checkout, heap, las
         if (query !== 'check' || !error.message.startsWith("lookup: invalid kind 'check-inputs', expected one of ")) throw error
         compileStandalone(seed, entry, 'check', {layout})
       }
-    }, checkout, last)
+    }, checkout, last, prepared)
 }
 
 /** Returns the compiled bytes and input digests of a command. */
@@ -306,6 +306,13 @@ export function componentSnapshot(compiler, entry, layout) {
 export function toolModule(compiler, entry, names, heap) {
   const query = names === undefined ? 'module' : 'emit'
   return new WebAssembly.Module(cached(compiler, entry, sourceLayout(entry), query, names, {heap}).bytes)
+}
+
+/** Loads a current tool module without launching the compiler. */
+export function preparedToolModule(compiler, entry, digest) {
+  const checkout = digest === undefined ? undefined : {digest}
+  const artifact = cached(compiler, entry, sourceLayout(entry), 'module', [], {prepared: true, checkout})
+  if (artifact?.bytes) return new WebAssembly.Module(artifact.bytes)
 }
 
 /** Explains a protocol mismatch without silently replacing the caller's chosen compiler. */

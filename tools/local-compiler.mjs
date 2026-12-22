@@ -17,7 +17,7 @@ export function localCommand(last) {
     const selected = selection(last)
     if (selected) {
       const {compiler, checkout} = selected
-      return {compiler, digest: checkout?.digest, bytes: checkout?.bytes, verified: checkout?.verified}
+      return {compiler, digest: checkout?.digest, seedDigest: checkout?.compilerHash, bytes: checkout?.bytes, verified: checkout?.verified}
     }
   } catch (error) {
     throw Object.assign(new Error(rebuildError(error)), {exitCode: 1})

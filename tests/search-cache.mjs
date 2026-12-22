@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync} from 'node:fs'
+import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -162,6 +162,29 @@ try {
   assert.equal(files.length, 1)
   writeFileSync(join(cache, files[0]), 'broken')
   assert.equal(run(), expected)
+  writeFileSync(join(work, 'lib/dx.wasm'), readFileSync(compiler))
+  const moduleUrl = pathToFileURL(join(work, 'tools/test-discovery.mjs')).href
+  const prepared = (wanted, env) => {
+    const script = `import {preparedDiscovery} from ${JSON.stringify(moduleUrl)}
+      if (Boolean(preparedDiscovery()) !== ${wanted}) throw Error('wrong discovery cache state')`
+    execFileSync(process.execPath, ['--input-type=module', '-e', script], {...options, env})
+  }
+  prepared(false, warm.env)
+  execFileSync(process.execPath, ['tools/seed.mjs', '--prepare'], options)
+  prepared(true, warm.env)
+  const helper = join(work, 'tools/repository-path.dx')
+  const original = readFileSync(helper, 'utf8')
+  assert.match(original, /"_build"/)
+  writeFileSync(helper, original.replace('"_build"', '"_other"'))
+  utimesSync(helper, 1, 1)
+  prepared(false, warm.env)
+  writeFileSync(helper, original)
+  prepared(true, warm.env)
+  const suite = 'tree/example.test.dx'
+  writeFileSync(join(work, suite), '(test "prepared discovery" true)', {flag: 'wx'})
+  const test = ['test', '--list', 'tree']
+  const listing = execFileSync(dx, test, options)
+  assert.equal(execFileSync(dx, test, warm), listing)
 } finally {
   rmSync(work, {recursive: true, force: true})
 }
