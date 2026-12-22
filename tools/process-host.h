@@ -32,9 +32,6 @@ static int32_t drain_output(int fd, char *buffer, uint32_t limit) {
 }
 
 static int32_t launch(char **argv, int32_t limit, const char *paths) {
-#ifdef DX_INSTALLED_HOST
-  if (strcmp(argv[0], paths)) return -1;
-#else
   bool allowed = false;
   for (const char *p = paths; *p; p += strlen(p) + 1) {
     if (strcmp(argv[0], p) == 0) {
@@ -44,7 +41,6 @@ static int32_t launch(char **argv, int32_t limit, const char *paths) {
   }
   if (!allowed) return -1;
 
-#endif
   static const char *const names[] = {
 #ifdef DX_INSTALLED_HOST
     NULL

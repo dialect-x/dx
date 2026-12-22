@@ -73,8 +73,8 @@ int main(void) {
 #endif
 #else
 // The launcher supplies fresh grants and never forwards its environment.
-int installed_script(const char *directory, bool writable, char *program) {
-  const bool clock_enabled = !directory && !program;
+int installed_script(const char *directory, bool writable, char *paths) {
+  const bool clock_enabled = !directory && !paths;
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
@@ -97,7 +97,7 @@ int installed_script(const char *directory, bool writable, char *program) {
 
 #ifdef DX_PROCESS
 #ifdef DX_INSTALLED_HOST
-  if (program) link_process(linker, program);
+  if (paths) link_process(linker, paths);
 #else
   link_process(linker, (char *)dx_paths);
 #endif

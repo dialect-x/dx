@@ -3159,6 +3159,12 @@ report_trace() {
   fi
   exit "$1"
 }
+# Terminate each exact executable path and the whole list with NUL.
+write_programs() {
+  local path
+  for path in "${programs[@]}"; do printf '%s\0' "$path" || return 1; done
+  printf '\0'
+}
 # Keep the guest streams separate from the private module and optional trap offsets.
 run_embedded() {
   local executable=$1 status=0
@@ -3214,12 +3220,13 @@ else
         DX_SCRIPT_DIRECTORY=$grant_dir run_embedded "$directory_host" "$@"
       fi
     fi
-    # The command proof identifies imports while each invocation supplies its own exact grant.
+    # The command proof identifies imports while each invocation supplies its own exact grants.
     if [[ $mode == run && $process == true && ${#host_flags[@]} == 1 &&
-          -z $grant_dir && ${#grants[@]} == 0 && ${#programs[@]} -le 1 &&
+          -z $grant_dir && ${#grants[@]} == 0 &&
           $tcp_port == 0 && $listen_port == 0 && -x $repo/lib/process-host &&
           -f $repo/lib/process-host && ! -L $repo/lib/process-host ]]; then
-      DX_SCRIPT_PROGRAM=${programs[0]-} run_embedded "$repo/lib/process-host" "$@"
+      write_programs > "$work/run-paths"
+      run_embedded "$repo/lib/process-host" "$@" 5< "$work/run-paths"
     fi
     # The installed clock host has no directory, environment, process or network grants.
     if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&
@@ -3243,7 +3250,7 @@ else
     { for name in ${grants[@]+"${grants[@]}"}; do printf '"%s",\n' "$name"; done; echo NULL; } > "$work/env-names.h"
     printf '%s\0' "$grant_dir" | xxd -i -n dx_directory > "$work/directory.h"
     printf 'static const bool dx_writable = %s;\n' "$dir_writable" >> "$work/directory.h"
-    { for path in "${programs[@]}"; do printf '%s\0' "$path"; done; printf '\0'; } | xxd -i -n dx_paths > "$work/run-paths.h"
+    write_programs | xxd -i -n dx_paths > "$work/run-paths.h"
     if [[ $format == native ]]; then
       xxd -i -n dx_program "$work/command.wasm" > "$work/program.h"
     fi

@@ -275,7 +275,7 @@ DX
   cmp trap-error write-error
 )
 
-# Reuse one command while changing the exact child grant and arguments.
+# Reuse one command while changing the exact child grants and arguments.
 check_process_script() (
   mkdir "$work/process project"
   cp "${BASH_SOURCE[0]%/*}/../app/capture.dx" "$work/process project/"
@@ -290,7 +290,14 @@ check_process_script() (
   [[ ${#records[@]} == 1 && -s ${records[0]} ]]
   ln "${records[0]}" original.wasm
   expect 'second' dx run --allow-run /usr/bin/printf capture.dx /usr/bin/printf '%s' second
-  if DX_SCRIPT_PROGRAM="$program" dx run capture.dx "$program" > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
+  local other="$PWD/"$'child\nnext line'
+  ln "$program" "$other"
+  expect '<last><--allow-run>' dx run --allow-run "$program" --allow-run "$other" capture.dx -- "$other" last --allow-run
+  expect '<first>' dx run --allow-run "$other" --allow-run /usr/bin/env capture.dx "$other" first
+  expect '' dx run --allow-run "$other" --allow-run /usr/bin/env capture.dx /usr/bin/env
+  if dx run --allow-run "$program" --allow-run /usr/bin/env capture.dx "$other" > changed 2> removed; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s changed && $(<removed) == "requires --allow-run $other" ]]
+  if dx run capture.dx "$program" > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
   [[ ! -s output && $(<error) == "requires --allow-run $program" ]]
   if dx run --allow-run "$program" capture.dx "$PWD/./child λ" > alias 2> denied; then exit 1; else [[ $? == 2 ]]; fi
   [[ ! -s alias && $(<denied) == "requires --allow-run $PWD/./child λ" ]]
@@ -299,13 +306,40 @@ check_process_script() (
   expect '' dx run --allow-run /usr/bin/env capture.dx /usr/bin/env
   expect '<again>' dx run --allow-run "$program" capture.dx "$program" again
   [[ original.wasm -ef ${records[0]} ]]
+
+  # Reject incomplete or malformed lists before executing even a valid first grant.
+  local encoded status
+  for encoded in '' '/usr/bin/printf' '/usr/bin/printf\0' '/usr/bin/printf\0relative\0\0' '/usr/bin/printf\0\0extra\0'; do
+    printf '%b' "$encoded" >| paths
+    status=0
+    "$1" /usr/bin/printf unexpected 3< original.wasm 4>/dev/null 5< paths >| out 2>| err || status=$?
+    [[ $status == 2 && ! -s out && ! -s err ]]
+  done
+
+  cat > pair.dx <<'DX'
+(import std/process)
+(import std/cli)
+
+; Requests two executables from one command instance.
+(fn main [] unit/T
+  (do
+    (match (process/run "/usr/bin/printf" (array/literal text/T "first "))
+      ((Ok (Exited 0)) ())
+      (_ (cli/exit 1)))
+    (match (process/run "/usr/bin/echo" (array/literal text/T "second"))
+      ((Ok (Exited 0)) ())
+      ((Err (Denied)) (cli/println "denied"))
+      (_ (cli/exit 1)))))
+DX
+  expect 'first second' dx run --allow-run /usr/bin/echo --allow-run /usr/bin/printf pair.dx
+  expect 'first denied' dx run --allow-run /usr/bin/printf --allow-run /usr/bin/printf pair.dx
 )
 
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_directory_script
-  check_process_script
+  check_process_script "${1%/*}/process-host"
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

@@ -442,18 +442,33 @@ invalid:
   return 1;
 }
 
-// Runs a script with a directory, a process grant or the monotonic clock.
-int installed_script(const char *directory, bool writable, char *program);
+// Runs a script with a directory, process grants or the monotonic clock.
+int installed_script(const char *directory, bool writable, char *paths);
+
+// Read the private grant list once and close the descriptor before starting the guest.
+static int process_script(void) {
+  struct stat info;
+  if (fstat(5, &info) || !S_ISREG(info.st_mode) || info.st_size < 1) return 2;
+  size_t size = info.st_size;
+  char *paths = malloc(size);
+  if (!paths) return 2;
+  bool valid = read_source(5, paths, size) && paths[size - 1] == 0;
+  close(5);
+  size_t at = 0;
+  while (valid && at < size - 1) {
+    valid = paths[at] == '/';
+    at += strlen(paths + at) + 1;
+  }
+  int status = valid && at == size - 1 ? installed_script(NULL, false, paths) : 2;
+  free(paths);
+  return status;
+}
 
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
   const char *name = argc ? basename(argv[0]) : "";
   if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL);
-  if (!strcmp(name, "process-host")) {
-    char *program = getenv("DX_SCRIPT_PROGRAM");
-    if (!program || (*program && *program != '/')) return 2;
-    return installed_script(NULL, false, program);
-  }
+  if (!strcmp(name, "process-host")) return process_script();
   const bool writable = !strcmp(name, "write-host");
   if (writable || !strcmp(name, "read-host")) {
     const char *directory = getenv("DX_SCRIPT_DIRECTORY");

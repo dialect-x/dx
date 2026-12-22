@@ -232,7 +232,9 @@ The clock runner links the monotonic clock without granting directory access.
 Both directory runners receive the current path in the private host variable `DX_SCRIPT_DIRECTORY` and preopen it as `.`.
 Only the `write-host` entry point enables mutation and neither directory runner links the clock import.
 Only the process runner links `dx_process_v1.run`.
-It compares each child executable against the current `DX_SCRIPT_PROGRAM` path and denies every request when the launcher supplies an empty path.
+On each invocation it reads exact absolute paths from descriptor 5 and closes the descriptor before starting the guest.
+Both installed and native runners use NUL-terminated paths followed by an empty terminator.
+An empty list denies every request.
 The installed script runners expose no host environment or network grants.
 For mapped runs the installed runner sends trap offsets over descriptor 4 and keeps the guest’s stderr separate.
 Additional grants or a missing script host select the temporary runner.

@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support repeated `--allow-run` grants in the installed Linux amd64 process runner.
-Keep the grant list separate from guest arguments and the environment seen by children.
-Verify changes to the list across cache hits, including paths containing spaces and newlines.
+Run [the timing command](app/time.dx) with `--allow-clock` and `--allow-run` on Linux amd64 without Node or a per-invocation C build.
+Verify that the retained clock and process imports select the combined runner and that each grant is checked independently on cache hits.
+Compare child output, elapsed-time reporting and exit status with the general runner.
 
 ## Bootstrap details
 
@@ -210,8 +210,8 @@ Use `tests/release.sh --jobs 1 release --native` to reproduce both checks serial
 On Linux amd64, `dx run --read-dir DIR FILE.dx` and `dx run --write-dir DIR FILE.dx` use separate installed entry points for a single directory grant.
 Each runner preopens the requested directory on every invocation and keeps script arguments separate from the grant.
 
-A loose Linux amd64 script that adds only `std/process` to WASI can run with a single `--allow-run` grant without Node or a C build.
-The launcher verifies the process command separately and supplies the exact executable path afresh on every run.
+A loose Linux amd64 script that adds only `std/process` to WASI can run with repeated `--allow-run` grants without Node or a C build.
+The launcher verifies the process command separately and supplies the exact executable paths afresh on every run.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

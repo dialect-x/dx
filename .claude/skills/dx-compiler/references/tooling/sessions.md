@@ -104,7 +104,7 @@ Use [the shared engine options](../../../../../tools/scalar-options.txt) and the
 Rebuild with `tools/build-host.sh` after changing the options, host or script runners.
 It links [the native command runner](../../../../../tools/native-command.c) into the publisher and installs hard links named `lib/clock-host`, `lib/process-host`, `lib/read-host` and `lib/write-host`.
 When adding an entry point, update `.gitignore` and check `git status --short` after rebuilding the host.
-Use `CC=false` and a missing `WASMTIME_C_API` path to verify execution with a clock, single executable or single directory grant independently of the temporary runner.
+Use `CC=false` and a missing `WASMTIME_C_API` path to verify execution with a clock grant, repeated executable grants or a single directory grant independently of the temporary runner.
 Test with Node blocked on the resident command and compare against fresh builds that retain their regular evaluator.
 The [installed checks](../../../../../tests/build-session.mjs) also pipeline a failed computation and verify recovery.
 
