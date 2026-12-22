@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure branching type layouts and repeated specializations now that single-argument chains lower faster.
-Preserve recursive groups, sibling order and diagnostic positions when sharing layout work.
+Measure repeated visits to shared branching type shapes.
+Keep complete type equality and the order of recursive Wasm definitions when reusing layout work.
 
 ## Bootstrap details
 
-Layout reuses the key of an adjacent type while descending or unwinding a chain of single-argument types.
-The compiler still compares complete types within each hash bucket.
+Layout key reuse now follows the first compound argument of a type with several slots.
+The saved edge weight includes the remaining siblings so moving through native signatures and closures preserves the original keys.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

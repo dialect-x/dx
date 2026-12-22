@@ -31,13 +31,13 @@
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
   (types signature/TypeStack) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))
-  (mut unary (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut suffix i32/T)])
+  (mut prior (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut step i32/T) (mut suffix i32/T)])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
   (new T groups entry symbols heap (signature/type-stack) (map/create) 0 (list/empty)
-    (ref/null signature/Type) (ref/null signature/Type) 0))
+    (ref/null signature/Type) (ref/null signature/Type) 0 0))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -67,28 +67,37 @@
         (chain-key work nested 0 (sibling-key work args (+ slot 1) (+ code 1)) (ref/nullable part)))
       (_ (chain-key work args (+ slot 1) code last)))))
 
-; Each unary edge adds one compound and leaves the endpoint unchanged.
-; Follow the last edge in either direction as layout enters and finishes nested nodes.
-(fn/private unary-suffix [(state T) (type signature/Type) (child signature/Type)] i32/T
-  (if (ref/same (get state unary) (ref/nullable type)) (get state suffix)
-    (let suffix (if (ref/same (get state child) (ref/nullable type)) (- (get state suffix) 31)
-      (if (ref/same (get state unary) (ref/nullable child)) (+ (get state suffix) 31)
-        (chain-key (get state types) (get child args) 0 1 (ref/nullable child))))
-      (do
-        (set state unary (ref/nullable type))
-        (set state child (ref/nullable child))
-        (set state suffix suffix)
-        suffix))))
+; Reuse the endpoint and count when two lookups follow the same compound edge.
+(fn/private adjacent-suffix [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
+  (let suffix (if (ref/same (get state child) (ref/nullable type))
+    (- (get state suffix) (* 31 (get state step)))
+    (if (ref/same (get state prior) (ref/nullable child))
+      (+ (get state suffix) (* 31 step))
+      (chain-key (get state types) (get child args) 0 step (ref/nullable child))))
+    (do
+      (set state prior (ref/nullable type))
+      (set state child (ref/nullable child))
+      (set state step step)
+      (set state suffix suffix)
+      suffix)))
+
+; Only arguments after the first compound child contribute to the edge's weight.
+(fn/private first-compound-key [(state T) (type signature/Type) (args (array/T signature/Type))
+  (slot i32/T) (code i32/T)] i32/T
+  (if (= slot (array/length args)) code
+    (match (signature/underlying (array/get args slot))
+      ((:as {native-id null args (:array _ :rest)} child)
+        (let step (sibling-key (get state types) args (+ slot 1) 1)
+          (+ (* code 31) (adjacent-suffix state type child step))))
+      (_ (first-compound-key state type args (+ slot 1) code)))))
 
 (fn/private layout-key [(state T) (type signature/Type)] i32/T
   (let code (signature/type-key type)
     (match (signature/underlying type)
-      ((:as {native-id null args (:array item)} base)
-        (match (signature/underlying item)
-          ((:as {native-id null args (:array _ :rest)} child)
-            (+ (* code 31) (unary-suffix state base child)))
-          (_ code)))
-      ({native-id null :args} (chain-key (get state types) args 0 code (ref/null signature/Type)))
+      ((:as {native-id null args (:as (:array _ :rest) args)} base)
+        (if (ref/same (get state prior) (ref/nullable base))
+          (+ (* code 31) (get state suffix))
+          (first-compound-key state base args 0 code)))
       (_ code))))
 
 ; Only the type key is shared within a bucket.

@@ -793,6 +793,25 @@
         (_ false))
       (valid "i64/T"))))
 
+(test "deep annotations keep compound siblings across native layout lookups"
+  (let/* [
+    (depth 512)
+    (left (text/join (array/repeat "(FnRef " depth) ""))
+    (build (lambda [(header text/T) (sibling text/T) (leaf text/T)]
+      (let code (text/format header "(fn use [(x " left leaf
+        (text/join (array/repeat (text/format " " sibling ")") depth) "") ")] unit/T ())")
+        (match (source/single (source/create "app.dx" code))
+          ((Ok input) (build/module (build/cache) input))
+          (_ (trap))))))
+    (direct (build "" "(array/T i64/T)" "i32/T"))
+    (aliased (build "(type/alias Wide (array/T i64/T))\n" "Wide" "i32/T"))
+    (changed (build "" "(array/T f32/T)" "i32/T"))]
+    (and
+      (result/is-ok direct)
+      (result/is-ok changed)
+      (equal/same direct aliased)
+      (! (equal/same direct changed)))))
+
 (test "resident module builds keep one independent baseline through failed edits without recording cursors"
   (let/* [
     (history (pipeline/history))
