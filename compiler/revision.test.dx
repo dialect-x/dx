@@ -812,6 +812,26 @@
       (equal/same direct aliased)
       (! (equal/same direct changed)))))
 
+(test "deep native layouts keep leading siblings through nullable references"
+  (let/* [
+    (depth 512)
+    (suffix (text/join (array/repeat "))" depth) ""))
+    (build (lambda [(header text/T) (sibling text/T)]
+      (let/* [
+        (prefix (text/join (array/repeat (text/format "(FnRef " sibling " (Nullable ") depth) ""))
+        (code (text/format header "(fn use [(x " prefix "(FnRef i32/T)" suffix ")] unit/T ())"))]
+        (match (source/single (source/create "app.dx" code))
+          ((Ok input) (build/module (build/cache) input))
+          (_ (trap))))))
+    (direct (build "" "(array/T (array/T i64/T))"))
+    (aliased (build "(type/alias Wide (array/T (array/T i64/T)))\n" "Wide"))
+    (changed (build "" "(array/T (array/T f32/T))"))]
+    (and
+      (result/is-ok direct)
+      (result/is-ok changed)
+      (equal/same direct aliased)
+      (! (equal/same direct changed)))))
+
 (test "resident module builds keep one independent baseline through failed edits without recording cursors"
   (let/* [
     (history (pipeline/history))

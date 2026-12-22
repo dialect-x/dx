@@ -24,6 +24,9 @@ Exercise deeply nested syntax with `./dx test --filter 'deep annotations' compil
 Measure checking, querying and module emission separately when a deep annotation slows the suite.
 For a layout key change, compare the emitted bytes for deeply nested arrays and native function references with the current compiler.
 Use a compound callback slot on each side of a scalar sibling and include a compound sibling to exercise the count used when the traversal moves back to its parent.
+Compare nullable and exact wrappers with scalar and compound siblings in both slot orders.
+Verify the original layout keys at and around the compound-count limit because output comparisons can miss changes to bucket placement.
+Exercise long alias chains in both declaration orders on the default guest stack.
 Compare a successful edit, an invalid leaf and a repair in the same session.
 Preserve the distinction between callback inputs and ordinary results in the [annotation reader](../../../../../compiler/signature.dx).
 Compare declaration identity separately from rendered text.

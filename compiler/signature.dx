@@ -1300,6 +1300,9 @@
 ; Starts an empty stack for counting constructors across related types.
 (fn type-stack [] TypeStack (new TypeStack (array/literal Type)))
 
+; Bounds the number of visible constructor occurrences in one compound count.
+(fn compound-limit [] i32/T 65536)
+
 ; Count resolved constructors, ignoring the written inputs of aliases.
 ; For equality a named native declaration determines every slot, even when its slots are absent here.
 (fn/private count-compounds [(work TypeStack) (args (array/T Type)) (i i32/T) (size i32/T) (n i32/T) (opaque bool/T)] i32/T
@@ -1313,7 +1316,7 @@
         ({args (:array)} (count-compounds work args next size n opaque))
         ({native-id (non-null _)} :when opaque (count-compounds work args next size n opaque))
         ; Stop measuring a shared alias graph before its expanded tree can dominate a cheap exact check.
-        (_ :when (>= n 65536) -1)
+        (_ :when (>= n (compound-limit)) -1)
         (_ :when (= next (array/length args)) (count-compounds work (get part args) 0 size (+ n 1) opaque))
         (_ (let slots (get work slots)
           (do

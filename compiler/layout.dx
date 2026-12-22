@@ -31,13 +31,15 @@
 ; Tracks concrete types and the active stack of Tarjan's component search.
 (struct/opaque T [(groups record/Groups) (entry text/T) (symbols symbol/T) (heap binary/Heap)
   (types signature/TypeStack) (nodes (map/T i32/T (Nullable Node))) (mut count i32/T) (mut stack (list/T Node))
-  (mut prior (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut step i32/T) (mut suffix i32/T)])
+  (mut prior (Nullable signature/Type)) (mut child (Nullable signature/Type)) (mut step i32/T) (mut suffix i32/T)
+  (mut branch (Nullable signature/Type)) (mut branch-suffix i32/T) (mut right (Nullable signature/Type)) (mut weight i32/T)])
 
 ; Prepares layout for one module.
 ; Binds the entry namespace and symbol index to the module's heap registry.
 (fn create [(entry text/T) (symbols symbol/T) (heap binary/Heap) (groups record/Groups)] T
   (new T groups entry symbols heap (signature/type-stack) (map/create) 0 (list/empty)
-    (ref/null signature/Type) (ref/null signature/Type) 0 0))
+    (ref/null signature/Type) (ref/null signature/Type) 0 0
+    (ref/null signature/Type) 0 (ref/null signature/Type) 0))
 
 ; Lowers record operations.
 ; Pairs the resolved declaration fields with the assigned heap index.
@@ -73,12 +75,47 @@
     (- (get state suffix) (* 31 (get state step)))
     (if (ref/same (get state prior) (ref/nullable child))
       (+ (get state suffix) (* 31 step))
-      (chain-key (get state types) (get child args) 0 step (ref/nullable child))))
+      (if (ref/same (get state branch) (ref/nullable child))
+        (+ (get state branch-suffix) (* 31 step))
+        (chain-key (get state types) (get child args) 0 step (ref/nullable child)))))
     (do
       (set state prior (ref/nullable type))
       (set state child (ref/nullable child))
       (set state step step)
       (set state suffix suffix)
+      suffix)))
+
+; Count wrapper edges skipped by walk and assigned while preserving the final constructor.
+(fn/private follow-edge [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
+  (match child
+    ({head (Builtin) name (:or "Nullable" ":wasm/exact") args (:array inner)}
+      (match (signature/underlying inner)
+        ((:as {native-id null args (:array _ :rest)} part)
+          (follow-edge state type part (+ step 1)))
+        (_ (adjacent-suffix state type child step))))
+    (_ (adjacent-suffix state type child step))))
+
+; Keep the last binary branch across visits to its unary siblings.
+; Subtract the current root and left subtree on descent and restore them on ascent.
+; An oversized right subtree remains oversized on ascent and must be recounted on descent.
+(fn/private branch-key [(state T) (type signature/Type) (left signature/Type) (right signature/Type)] i32/T
+  (let/* [
+    (work (get state types))
+    (prior (get state weight))
+    (weight (if (and (>= prior 0) (ref/same (get state right) (ref/nullable type)))
+      (- (- prior 1) (signature/compound-count work left))
+      (if (ref/same (get state branch) (ref/nullable right))
+        (let/* [
+          (other (signature/compound-count work (array/get (get right args) 0)))
+          (total (+ (+ prior 1) other))]
+          (if (or (< prior 0) (< other 0) (> total (signature/compound-limit))) -1 total))
+        (signature/compound-count work right))))
+    (suffix (follow-edge state type left (+ 1 weight)))]
+    (do
+      (set state branch (ref/nullable type))
+      (set state branch-suffix suffix)
+      (set state right (ref/nullable right))
+      (set state weight weight)
       suffix)))
 
 ; Only arguments after the first compound child contribute to the edge's weight.
@@ -87,8 +124,12 @@
   (if (= slot (array/length args)) code
     (match (signature/underlying (array/get args slot))
       ((:as {native-id null args (:array _ :rest)} child)
-        (let step (sibling-key (get state types) args (+ slot 1) 1)
-          (+ (* code 31) (adjacent-suffix state type child step))))
+        (+ (* code 31)
+          (if (and (= slot 0) (= (array/length args) 2))
+            (match (signature/underlying (array/get args 1))
+              ((:as {native-id null args (:array _ :rest)} right) (branch-key state type child right))
+              (_ (follow-edge state type child 1)))
+            (follow-edge state type child (sibling-key (get state types) args (+ slot 1) 1)))))
       (_ (first-compound-key state type args (+ slot 1) code)))))
 
 (fn/private layout-key [(state T) (type signature/Type)] i32/T
