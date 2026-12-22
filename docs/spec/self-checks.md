@@ -49,8 +49,11 @@ The Linux jobs run in parallel on the same downloaded candidate.
 One reproduces the compiler byte for byte and runs the Wasm checks while the other tests the downloaded compiler in an isolated checkout.
 The native checks use the checksum-verified Wasmtime C API SDK.
 A separate job downloads the seed and the toolchain archive and verifies both checksums in a fresh checkout.
-The [archive test](../../tests/release.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
-It checks source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
+The [archive test](../../tests/release.sh) checks both published digests and the release channel before running two independent checks.
+The [installer check](../../tests/install.sh) exercises upgrades and failed downloads while the [project check](../../tests/release-project.sh) compares the bundled compiler with the seed and exercises a separate project through `PATH`.
+On Linux amd64 with multiple CPUs, both jobs run at once with separate temporary homes and caches.
+Use `tests/release.sh --jobs 1 release --native` to reproduce the checks serially or `--jobs 2` to request parallel execution.
+The project check covers source tools, resident editor queries, repeated module builds, Wasm output, cache removal and a native build that runs without tools on the search path.
 The workflow publishes `dx-tools.tar.gz` alongside `dx.wasm` and their SHA-256 files.
 Downloads from the latest release channel check `dx.wasm.sha256` before execution.
 The [bootstrap test](../../tests/bootstrap.mjs) requires that candidate to reproduce its own bytes.

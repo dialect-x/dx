@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the Linux amd64 release verification loop.
-Measure the installed package checks by phase, then overlap independent work in isolated directories or share repeated setup.
-Retain the fresh installation, upgrade, cache reset, external project and blocked Node checks and compare serial and parallel results.
+Reduce startup overhead for repeated native runs of loose dX test suites on Linux amd64.
+Measure a directory of small suites and a mixed set of cache hits and misses.
+Verify unchanged modules in batches while keeping each directory grant separate and running every selected test with the requested seed and case count.
 
 ## Bootstrap details
 
@@ -201,6 +201,9 @@ On Linux amd64, `dx test --workspace DIR --list --filter TEXT FILE.dx` lists a s
 The native test host lists and runs multiple dX suites and directories under the same workspace while preserving argument order and per-file diagnostics.
 A batch of explicit library suites with verified modules can run without starting the compiler or walking directories.
 Repeated library listings verify the compiler, workspace and current input bytes before reusing names and positions.
+
+The Linux amd64 [release checks](docs/spec/self-checks.md) verify the managed installation and the unpacked project concurrently on multicore hosts.
+Use `tests/release.sh --jobs 1 release --native` to reproduce both checks serially.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
