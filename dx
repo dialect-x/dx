@@ -1260,6 +1260,26 @@ collect_listings() {
   pids=()
   (( ! retry ))
 }
+# Refill one discovery slot while slower groups continue writing their own results.
+collect_listing_slot() {
+  local finished status=0 i
+  if (( limit > 1 && (BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)) )); then
+    wait -n -p finished "${pids[@]}" 2>/dev/null || status=$?
+    if [[ -n ${finished-} ]]; then
+      for i in "${!pids[@]}"; do
+        if [[ ${pids[i]} == "$finished" ]]; then
+          unset 'pids[i]'
+          if (( status == 3 )); then failed=1
+          elif (( status != 0 )); then retry=1; break
+          fi
+          return 0
+        fi
+      done
+    fi
+  fi
+  # Drain the batch on fallback, on older Bash or when wait could not select a child.
+  collect_listings
+}
 # Bound concurrent compilers by the CPU and memory available to this process.
 test_limit() {
   local value
@@ -2530,7 +2550,7 @@ list_discovered() (
     list_suites "${group[@]}" >"$work/$j.out" 2>"$work/$j.err" &
     pids+=("$!")
     j=$((j+1))
-    if (( ${#pids[@]} == limit )); then collect_listings || exit 2; fi
+    if (( ${#pids[@]} == limit )); then collect_listing_slot || exit 2; fi
   done
   collect_listings || exit 2
   finish_listings

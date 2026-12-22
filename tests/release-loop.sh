@@ -750,9 +750,32 @@ check_selected_compiler() (
   cmp mapped.wasm.map saved-mapped.map
 )
 
+# Check ordered output and diagnostics across more discovery groups than workers.
+check_listing_slots() (
+  local project dir
+  project=$(mktemp -d)
+  trap 'rm -rf -- "$project"' EXIT
+  cd "$project"
+  for dir in a b c d e; do
+    mkdir "$dir"
+    printf '%s\n' '(test "same" true)' >"$dir/one.test.dx"
+  done
+  expect $'a/one.test.dx:1:14 same\nb/one.test.dx:1:14 same\nc/one.test.dx:1:14 same\nd/one.test.dx:1:14 same\ne/one.test.dx:1:14 same' \
+    dx test --list --jobs 2 --filter same .
+  printf '%s\n' '(test "same" missing)' >|b/one.test.dx
+  printf '%s\n' '(test "same" 4)' >|d/one.test.dx
+  if DX_CACHE_DIR="$PWD/parallel" dx test --list --jobs 2 . >parallel.out 2>parallel.err; then exit 1; fi
+  if DX_CACHE_DIR="$PWD/serial" dx test --list --jobs 1 . >serial.out 2>serial.err; then exit 1; fi
+  cmp parallel.out serial.out
+  cmp parallel.err serial.err
+  grep -Fq 'b/one.test.dx' parallel.err
+  grep -Fq 'd/one.test.dx' parallel.err
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_listing_slots
   check_directory_script
   check_process_script "${1%/*}/process-host"
   check_timed_script
