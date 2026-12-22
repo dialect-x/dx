@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Build local libraries through native `dx build --stdio` on Linux amd64.
-Compare command and module bytes with fresh builds after dependency, manifest and lockfile edits.
-Preserve the previous output on failure and reject output aliases of sources and project metadata.
+Support explicit workspaces in native `dx check --stdio` on Linux amd64.
+Resolve sibling libraries inside the workspace while keeping loose entries confined to their own directories.
+Compare saved and unsaved requests with the general checker and verify that replacement of a granted directory redirects the session.
 
 ## Bootstrap details
 
@@ -46,6 +46,8 @@ Repair and formatting use the bundled seed even when the checkout compiler canno
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.
 The optional native build host supports compile-time expressions.
+On Linux amd64, [resident Wasm builds](docs/spec/sessions.md) support local library commands and modules under the same directory grants as the checker.
+A failed request preserves the previous output and the publisher rejects aliases of loaded inputs and the library's lockfile path.
 Single-file Wasm and WAT builds [publish by rename](docs/spec/launcher.md#single-file-publication) on Linux amd64.
 The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.
 

@@ -9,7 +9,7 @@ static bool distinct(const struct stat *previous, const char *name) {
 
 // The output directory is pinned across staging, alias checks and rename.
 static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
-                    const char *names, size_t length, const void *bytes, size_t size) {
+                    const char *names, size_t length, const void *bytes, size_t size, const struct stat *library) {
   const char *leaf = strrchr(path, '/');
   char *dir = leaf ? strndup(path, leaf + 1 - path) : strdup(".");
   if (!dir) return false;
@@ -20,6 +20,11 @@ static bool publish(const char *path, const char *compiler, const char *seed, co
   char stage[96];
   snprintf(stage, sizeof stage, "/proc/self/fd/%d/.dx-build-XXXXXX", parent);
   bool ok = false;
+  // An absent lockfile is still an input to library resolution.
+  if (library && !strcmp(leaf, "dx.lock")) {
+    struct stat directory;
+    if (fstat(parent, &directory) || same(library, &directory)) goto done;
+  }
   if (!mkdtemp(stage)) goto done;
   int work = open(stage, O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
   if (work < 0) goto cleanup;
@@ -81,19 +86,29 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-static bool unchanged(char **dirs, const struct stat *root, const struct stat *standard, bool library) {
+struct grants {
+  struct stat root, standard;
+  bool library;
+};
+
+static bool capture(struct grants *grants, char **dirs, char **runner) {
+  grants->library = session_input(runner).library;
+  return !stat(dirs[0], &grants->root) && !stat(dirs[1], &grants->standard);
+}
+
+static bool unchanged(char **dirs, const struct grants *grants) {
   struct stat info;
-  return !stat(dirs[0], &info) && same(root, &info) &&
-    !stat(dirs[1], &info) && same(standard, &info) &&
-    same_layout(dirs[2], library);
+  return !stat(dirs[0], &info) && same(&grants->root, &info) &&
+    !stat(dirs[1], &info) && same(&grants->standard, &info) &&
+    same_layout(dirs[2], grants->library);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
 
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
-                        const struct stat *root, const struct stat *standard) {
-  if (!unchanged(args + ROOT, root, standard, false)) return REDIRECT;
+                        const struct grants *grants) {
+  if (!unchanged(args + ROOT, grants)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
   if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return FAILED;
   char *header = NULL;
@@ -128,10 +143,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
       goto done;
     }
     puts("{\"ok\":false,\"diagnostic\":\"Invalid standalone Wasm output\"}");
-  } else if (!unchanged(args + ROOT, root, standard, false)) {
+  } else if (!unchanged(args + ROOT, grants)) {
     result = REDIRECT;
     goto done;
-  } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size))
+  } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size,
+                     grants->library ? &grants->root : NULL))
     puts("{\"ok\":true}");
   else invalid_output(args[OUTPUT]);
   result = DONE;
@@ -157,9 +173,8 @@ static bool exchange_check(struct worker w, const char *request, size_t size, bo
 // Retain a single compiler until the source layout changes or it declines a request.
 static int serve_checks(char **args) {
   char *fallback[] = {"node", args[3], args[4], args[5], "", NULL};
-  struct stat source, std;
-  bool library = session_input(args + 6).library;
-  bool native = !stat(args[0], &source) && !stat(args[1], &std);
+  struct grants grants;
+  bool native = capture(&grants, args, args + 6);
   struct worker w = start(native ? args + 6 : fallback, native);
   signal(SIGPIPE, SIG_IGN);
   bool cr = false;
@@ -181,7 +196,7 @@ static int serve_checks(char **args) {
       continue;
     }
     if (c == EOF && !used) break;
-    if (native && (!unchanged(args, &source, &std, library) ||
+    if (native && (!unchanged(args, &grants) ||
                    !exchange_check(w, request, used, true))) {
       stop(w);
       w = start(fallback, false);
@@ -205,12 +220,12 @@ int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
   if (argc <= RUNNER) return 2;
-  struct stat root, standard;
-  if (stat(argv[ROOT], &root) || stat(argv[STANDARD], &standard)) return 1;
+  struct grants grants;
   // A checkout can hold an unlinked compiler copy for both workers while protecting the published path.
   char **runner = argv + RUNNER;
   char *image = *argv[SEED] ? *runner++ : NULL;
   if (!*runner) return 2;
+  if (!capture(&grants, argv + ROOT, runner)) return 1;
   struct worker w = start(runner, false);
   signal(SIGPIPE, SIG_IGN);
   wasm_config_t *config = command_config(false);
@@ -226,7 +241,7 @@ int main(int argc, char **argv) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else {
-      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &root, &standard);
+      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants);
       if (reply == REDIRECT && !redirected) {
         stop(w);
         w = start(fallback, false);

@@ -1,6 +1,6 @@
 import {once} from 'node:events'
 import {lstatSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync} from 'node:fs'
-import {dirname, join} from 'node:path'
+import {basename, dirname, join} from 'node:path'
 import {protocolLines, standaloneSession} from './standalone-session.mjs'
 import {checkoutCompiler, printWat, validateWithWasmtime} from './standalone.mjs'
 
@@ -38,6 +38,11 @@ async function build() {
     writeFileSync(binary, bytes, {flag: 'wx'})
     if (!WebAssembly.validate(bytes)) validateWithWasmtime(binary, bytes)
     if (format === 'wat') printWat(binary, path)
+    // A library reads its lockfile even when it is absent.
+    if (basename(output) === 'dx.lock' && reply.sources.some(file => basename(file) === 'dx.lib') &&
+        sameFile(statSync(dirname(output), {bigint: true}), dirname(entry))) {
+      throw new Error('Invalid output path: ' + output)
+    }
     const previous = lstatSync(output, {bigint: true, throwIfNoEntry: false})
     if (previous) {
       if (seed) inputs.push(seed)

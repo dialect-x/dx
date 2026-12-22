@@ -311,6 +311,10 @@ MD
     expect 42 dx run --target app
     dx build --target app -o target.wasm
     expect 42 wasmtime target.wasm
+    printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
+    cmp target.wasm resident.wasm
+    printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o library.wasm
+    expect 42 wasmtime --invoke value library.wasm 2>/dev/null
     printf '%s\n' '(import answer) (import std/cli)' \
       '(fn main [] unit/T (cli/println (compile (answer/value))))' >| main.dx
     expect 42 dx run --target app
