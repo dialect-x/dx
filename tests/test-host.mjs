@@ -26,7 +26,7 @@ function compareInput(directory, input, status, ...args) {
   const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
     {cwd: directory, input, env, encoding: 'utf8'})
   assert.equal(expected.status, status, expected.stdout + expected.stderr)
-  const choices = args.at(-1)?.endsWith('.md') ? [[]] : [[], ['--compiler', compiler]]
+  const choices = args.some(arg => /\.md$/i.test(arg)) ? [[]] : [[], ['--compiler', compiler]]
   for (const flags of choices) {
     const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, input, env: blocked, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
@@ -56,6 +56,20 @@ function checkoutPages() {
   compareAt(cwd, 0, '--filter', 'second', page)
   compareAt(cwd, 0, '--jobs', '2', page)
   compareAt(cwd, 1, '--list', '--filter', 'absent', page)
+  const folder = 'more pages'
+  const other = folder + '/other.MD'
+  const empty = folder + '/empty.md'
+  mkdirSync(join(cwd, folder))
+  writeFileSync(join(cwd, folder, 'helper.dx'), '(fn value [] bool/T true)', {flag: 'wx'})
+  writeFileSync(join(cwd, other), '~~~dx\n(import helper)\n(test "猫" (helper/value))\n~~~\n', {flag: 'wx'})
+  writeFileSync(join(cwd, empty), '', {flag: 'wx'})
+  compareAt(cwd, 0, '--list', '--jobs', '2', page, other, './' + page, empty)
+  compareAt(cwd, 0, '--list', '--jobs', '1', '--filter', '猫', page, empty, other)
+  compareAt(cwd, 1, '--list', '--filter', 'absent', other, page)
+  compareAt(cwd, 1, '--list', empty, './' + empty)
+  writeFileSync(join(cwd, empty), fence.replace('true', 'missing') + fence)
+  compareAt(cwd, 1, '--list', other, empty, page)
+  compareAt(cwd, 1, '--list', '--filter', 'absent', empty, page)
   const run = (environment, ...args) =>
     spawnSync(launcher, ['test', ...args, page], {cwd, env: environment, encoding: 'utf8'})
   const lookup = join(cwd, 'compiler/lookup.dx')

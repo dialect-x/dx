@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-List tests from several explicit Markdown pages without Node on Linux amd64.
-Share one checkout compiler across the request and preserve input order, duplicate handling, filtering and diagnostics.
-Compare with the general runner and keep unsupported combinations on that path.
+Execute tests from several explicit Markdown pages without Node on Linux amd64.
+Preflight all selected modules before starting tests so a fallback cannot replay earlier effects.
+Share the compiler across pages, retain per-fence cache checks and verify ordered reports and totals against the general runner.
 
 ## Bootstrap details
 
@@ -137,9 +137,12 @@ Tests run with the current seed and case count.
 The native host checks every module before execution and the reporter emits results in fence order.
 A single dX process verifies cached modules across a page and shares import digests within that request.
 Only missing or invalid blocks need compiler workers.
-A source checkout pins one verified compiler for the page and uses its digest across runs.
+A source checkout pins one verified compiler for the request and uses its digest across runs.
 Rebuild with `tools/test-host.sh` after changing helper sources or the standard library.
 Missing or stale helpers leave the page to the general runner.
+`dx test --list guide.md examples.md` combines explicit pages in input order.
+A repeated path keeps its first position and last spelling.
+The runner reports valid tests alongside errors and diagnoses an empty selection once.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

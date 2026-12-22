@@ -1119,13 +1119,14 @@
   (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
 
 ; Each fence has an independent namespace and shares only the parsed import cache.
-(fn/private list-blocks [(entry Input) (label text/T) (filter text/T)] unit/T
+(fn/private list-blocks [(entry Input) (label text/T) (filter text/T) (partial bool/T)] unit/T
   (let/* [
     (request (with entry {test-label (variant _ Some label)}))
     (documents (source/cache))
     (input (match (cli/read-stdin-text) ((Ok value) value) (_ (return (cli/exit 2)))))
     (blocks (match (session-request/blocks input) ((Ok values) values) (_ (return (cli/exit 2)))))
-    (status (array/fold blocks 1 (lambda [previous block]
+    ; Only the caller can diagnose an empty selection across multiple pages.
+    (status (array/fold blocks (if partial 0 1) (lambda [previous block]
       (match (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
         :reuse documents :example (variant _ Some block) :test-filter filter)
         ((Ok (Lines lines))
@@ -1431,8 +1432,8 @@
             ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
         (_ (cli/exit 2))))
     ((TestList) :when (and (get entry block) (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:array "--display-blocks" _ _) true) (_ false)))
-      (list-blocks entry (array/get names 1) (array/get names 2)))
+      (match names ((:array (:or "--display-blocks" "--partial-blocks") _ _) true) (_ false)))
+      (list-blocks entry (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks")))
     ((TestList) :when (match names ((:array (:or "--discover" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
       (match names
         ((:array mode root repo compiler heap filter :rest labels)

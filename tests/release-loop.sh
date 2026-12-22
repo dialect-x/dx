@@ -188,6 +188,11 @@ MD
 MD
   expect $'examples.md:4:11 猫\nexamples.md:9:11 猫' dx test --list --filter 猫 examples.md
   expect 'examples.md:10:15 extra' dx test --filter extra --list examples.md
+  expect $'./release.md:20:16 answer\nexamples.md:4:11 猫\nexamples.md:9:11 猫\nexamples.md:10:15 extra' \
+    dx test --list --jobs 2 release.md examples.md ./release.md
+  expect 'release.md:20:16 answer' dx test --list --filter answer examples.md release.md
+  if dx test --list guide.MD release.md > pages.out 2> pages.err; then exit 1; fi
+  [[ $(<pages.err) == "guide.MD:8:15: unbound name 'missing'" && $(<pages.out) == 'release.md:20:16 answer' ]]
   cat guide.MD examples.md > mixed.md
   if dx test --list mixed.md > mixed.out 2> mixed.err; then exit 1; fi
   [[ $(<mixed.err) == "mixed.md:8:15: unbound name 'missing'" ]]

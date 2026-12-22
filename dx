@@ -185,9 +185,11 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
-  if [[ $compiler_choice == default && ${#test_roots[@]} == 1 &&
-        ${test_roots[0]} == *.[mM][dD] && ${test_roots[0]} != -* &&
-        -f ${test_roots[0]} && ! -L ${test_roots[0]} ]]; then
+  if [[ $compiler_choice == default && ${test_roots[0]-} == *.[mM][dD] &&
+        ( $list == 1 || ${#test_roots[@]} == 1 ) && ! -d ${test_roots[0]} ]]; then
+    for path in "${test_roots[@]}"; do
+      [[ $path == *.[mM][dD] && $path != -* && -f $path && ! -L $path ]] || return 1
+    done
     label=${test_roots[0]} unsaved=page test_workspace=
     if (( list )); then listing=page; fi
     return 0
@@ -1137,6 +1139,84 @@ list_input() {
   fi
   exit 1
 }
+# Wait for every worker before removing scratch files or redirecting the complete request.
+collect_listings() {
+  local pid
+  for pid in "${pids[@]}"; do
+    if wait "$pid"; then :
+    elif [[ $? == 3 ]]; then failed=1
+    else retry=1
+    fi
+  done
+  pids=()
+  (( ! retry ))
+}
+# Bound concurrent compilers by the CPU and memory available to this process.
+test_limit() {
+  local value
+  limit=$(nproc 2>/dev/null) || limit=1
+  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
+  if (( ! test_jobs )); then
+    (( limit > 12 )) && limit=12
+    if available_memory 2>/dev/null; then
+      (( limit > value / 1048576 )) && limit=$((value / 1048576))
+    else limit=1
+    fi
+  fi
+  return 0
+}
+# Publish in input order and diagnose an empty selection once across all files.
+finish_listings() {
+  if (( ${#out[@]} )); then
+    cat "${out[@]}" >"$work/list" || exit 2
+    if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
+    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 1; fi
+    if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
+  fi
+  if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
+  exit 1
+}
+# Each worker sees only its own page directory and the standard library.
+list_page() (
+  local label=$1 entry dir heap
+  local -a source=()
+  inspection_file "" --test-block 2>/dev/null || exit 2
+  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
+    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
+)
+# Stage all replies so an unsupported page can redirect the entire request.
+list_pages() {
+  local i limit retry=0 failed=0
+  local -a files=() out=() err=() pids=()
+  if (( ${#test_roots[@]} == 1 )); then
+    if list_page "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
+    elif [[ $? == 3 ]]; then failed=1
+    else return 2
+    fi
+    cat "$work/list" || return 1
+    if (( failed )); then cat "$work/error" >&2; return 1; fi
+    return 0
+  fi
+  if [[ -z $page_stamp ]]; then
+    cp -- "$test_compiler" "$work/dx.wasm" || return 2
+    test_compiler=$work/dx.wasm
+  fi
+  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
+    >"$work/files" </dev/null 2>/dev/null || return 2
+  mapfile -d '' -t files <"$work/files" || return 2
+  (( ${#files[@]} > 1 )) || return 2
+  test_limit
+  for (( i=1; i<${#files[@]}; i++ )); do
+    out+=("$work/$i.out")
+    err+=("$work/$i.err")
+    list_page "${files[i]}" "$i" --partial-blocks >"$work/$i.out" 2>"$work/$i.err" &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+  done
+  collect_listings || return 2
+  finish_listings
+}
 # Keep the private checkout compiler outside the writable block directory.
 page_test() (
   local work= snapshot page_stamp=
@@ -1152,18 +1232,10 @@ page_test() (
   page_request
 )
 page_request() (
-  local work= page_root=. entry dir status=0
-  local -a source=()
+  local work= page_root=.
   stream_work || exit 2
   if [[ $listing == page ]]; then
-    stream_arguments "$label" "$filter" && inspection_file "" --test-block 2>/dev/null || exit 2
-    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/blocks" 2>/dev/null || exit 2
-    "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
-      "${source[@]}" --test-block test-list -- --display-blocks "$label" "$filter" \
-      <"$work/blocks" >"$work/list" 2>"$work/error" || status=$?
-    [[ $status == 0 || $status == 3 ]] || exit 2
-    cat "$work/list" || exit 1
-    if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
+    list_pages
   else
     local count
     [[ $work == /* && $work != *::* ]] || exit 2
@@ -1763,18 +1835,6 @@ list_suites() {
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
     "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
-# Wait for every worker before removing scratch files or redirecting the complete request.
-collect_listings() {
-  local pid
-  for pid in "${pids[@]}"; do
-    if wait "$pid"; then :
-    elif [[ $? == 3 ]]; then failed=1
-    else retry=1
-    fi
-  done
-  pids=()
-  (( ! retry ))
-}
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {
   local file dir
@@ -1830,20 +1890,6 @@ cached_listings() {
     result+=("${chunk[@]:1}")
   done
   files=("${result[@]}")
-}
-# Bound concurrent compilers by the CPU and memory available to this process.
-test_limit() {
-  local value
-  limit=$(nproc 2>/dev/null) || limit=1
-  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
-  if (( ! test_jobs )); then
-    (( limit > 12 )) && limit=12
-    if available_memory 2>/dev/null; then
-      (( limit > value / 1048576 )) && limit=$((value / 1048576))
-    else limit=1
-    fi
-  fi
-  return 0
 }
 # Verify all cached modules against one snapshot and one set of import hashes.
 restore_page() {
@@ -1993,14 +2039,7 @@ list_discovered() (
     if (( ${#pids[@]} == limit )); then collect_listings || exit 2; fi
   done
   collect_listings || exit 2
-  if (( j )); then
-    cat "${out[@]}" >"$work/list" || exit 2
-    if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
-    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 2; fi
-    if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
-  fi
-  if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
-  exit 1
+  finish_listings
 )
 if [[ $mode == test ]]; then
   if (( discover )); then

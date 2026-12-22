@@ -245,6 +245,9 @@ On Linux amd64 the native hosts list tests across all fences in a loose Markdown
 A source checkout uses the current compiler and checks the native helpers before running the page.
 After changing helper sources or the standard library, rebuild with `tools/test-host.sh` to resume native execution.
 Use `--filter` to match names across fences.
+List several pages together with `dx test --list guide.md examples.md`.
+Repeated paths keep their first position and use the last spelling supplied.
+A page with errors still contributes its valid listings and the command exits with status 1.
 Run them with `dx test guide.md` and use `--jobs N` to limit parallel work.
 Each fence has its own namespace and cache entry.
 Reports follow fence order and count a page with several compilation errors as one file error.
