@@ -4,7 +4,7 @@
 
 ## Native test discovery
 
-On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test --list` and `dx test --filter TEXT`.
+On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test`, including `--list` and `--filter TEXT`.
 The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
@@ -18,8 +18,11 @@ A successful compilation publishes a complete listing and never persists test ou
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
 A request that needs the documentation reader switches to the general runner before any output is published.
 
-With a nonempty filter, discovery returns the matching files and all file diagnostics in order.
+For execution, discovery returns each file containing selected tests and all file diagnostics in order.
+An empty filter selects every test.
 The launcher prepares the selected modules in parallel and reuses verified loose file modules.
+When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
+The launcher verifies the module proof again because this compiler invocation reads the entry from disk.
 It recompiles selected library suites under their own manifest grants.
 The host checks every module before running any test so a later host import can redirect the whole request safely.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.

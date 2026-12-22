@@ -180,7 +180,7 @@ test_discovery() {
     shift
   done
   if (( ! list )); then
-    [[ -n $filter && -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
+    [[ -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
        -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
     action=--selected
   fi
@@ -1504,14 +1504,22 @@ run_focused_test() (
     "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
       "$work/dx.wasm" --std-preopen "${source[@]}" --test-block tests -- --table \
       --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
-    if [[ $status == 3 ]]; then print_diagnostic <"$work/log" >&2; exit 1; fi
-    [[ $status == 0 ]] && core_binary < "$run_module" || exit 2
+    if [[ $status == 4 && -n $target ]]; then
+      "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+        --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen "${source[@]}" tests -- --table \
+        --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || exit 2
+    elif [[ $status == 3 ]]; then print_diagnostic <"$work/log" >&2; exit 1
+    elif [[ $status != 0 ]]; then exit 2
+    fi
+    core_binary < "$run_module" || exit 2
     record=$(<"$work/log")
     sum=$(sha256sum < "$run_module") || exit 2
     [[ ${record%%$'\n'*} == "dx-test-v1 ${sum%% *}" ]] || exit 2
     printf '%s\n' "${record#*$'\n'}" >"$work/inputs"
     cp -- "$run_module" "$work/staged" && mv -fT -- "$work/staged" "$base.wasm" &&
       mv -fT -- "$work/inputs" "$base.inputs" || :
+    # The evaluator read the entry from disk, so verify its proof against the captured source.
+    if [[ $status == 4 ]]; then cached_inputs --key "$key" || exit 2; fi
   fi
   cmp -s -- "$entry" "$work/source" || exit 2
   if [[ -n $target ]]; then

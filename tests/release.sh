@@ -145,6 +145,7 @@ if [[ ${2-} == --native ]]; then
       expect "answer.test.dx:3:16 answer" dx test --list
       expect "answer.test.dx:3:16 answer" dx test --list --filter answer
       expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer
+      expect $'ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors' dx test
       printf 'build\r\nbuild\rbuild' | expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
       cmp main.wasm resident.wasm
       printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o resident.wasm

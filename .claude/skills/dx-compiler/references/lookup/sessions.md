@@ -2,17 +2,21 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-## Native test listings and filtered runs
+## Native test discovery and execution
 
 The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.
 In its NUL-delimited output, an empty path introduces the ready text for a contiguous group of hits.
 Every other path still requires a compiler.
 A fully cached listing can finish without launching the compiler.
 
-Pass `--selected` in place of `--discover` to both the record reader and the compiler to prepare filtered execution.
+Pass `--selected` in place of `--discover` to both the record reader and the compiler to prepare execution with an optional filter.
 An empty path from the reader then introduces one matching label.
 The launcher combines these hits with the compiler's NUL-terminated entries prefixed by `T` for a suite or `E` for a diagnostic.
 The host preflights all selected modules before execution and the reporter uses each entry's zero-based position to find its source and results.
+
+If a loose suite defers compile-time evaluation, `test-host --prepare` invokes `tests -- --table --proof` with `DX_SCALAR_HOST=binary` and the saved entry.
+The worker reserves stdin for evaluation replies and returns a counted `DXTEST1` frame after all scalar requests.
+Stderr holds the ordinary input proof for revalidation before the module enters the batch.
 
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
 Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.

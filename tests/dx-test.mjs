@@ -1046,6 +1046,10 @@ async function checkBatches() {
     assert.equal(mixed.stderr, serial.stderr)
     if (process.env.DX_COMPILER) {
       const compiler = resolve(process.env.DX_COMPILER)
+      // Populate full module records for the general runner's concurrent decode check.
+      const broad = general(1, '--jobs', '2', 'batch')
+      assert.equal(broad.stdout, serial.stdout)
+      assert.equal(broad.stderr, serial.stderr)
       const entries = batch.filter(file => readArtifact(cache(file))).map(file => ({file: join(cwd, file)}))
       await checkTestSnapshot(compiler)
       await checkCachedBatch(compiler, entries.slice(0, 5))

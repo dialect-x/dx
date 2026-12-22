@@ -1164,6 +1164,11 @@
   (let entry (match query
     ; Raw binary frames cannot share stdout with compile-time evaluation requests.
     ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
+    ; Saved suites can use stdin for evaluation replies when the source comes from disk.
+    ((Tests) :when (and (! (get input block))
+      (match names ((:array "--table" "--proof" _ _ _ _ _) true) (_ false))
+      (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+      (with input {host (compile-host/open true)}))
     ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))
       (with input {host (compile-host/open false)}))
     ((Session) :when (match names ((:or (:array) (:array "publish" _ _) (:array "tests" _ _ _ _)) true) (_ false))
@@ -1337,7 +1342,13 @@
             (frame (encoded paths) false)
             (frame markers false))))
       ; Keep the input proof separate from the binary without a writable directory grant.
-      ((Ok (WithProof data record)) (do (cli/eprintln record) (cli/write-bytes data)))
+      ((Ok (WithProof data record))
+        (do
+          (if (and (get entry table) (! (get entry block))
+            (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+            (cli/println (text/format "DXTEST1 " (byte-array/length data))) ())
+          (cli/eprintln record)
+          (cli/write-bytes data)))
       ((Err message) (do (cli/eprintln message) (cli/exit 1)))))))
 
 ; Inspects a program during compiler migration.

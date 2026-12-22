@@ -32,18 +32,20 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run unfiltered directories of import-free suites without Node on Linux amd64.
-Preserve discovery order, file diagnostics and host fallback before execution.
-Measure cold and warm runs and avoid recompiling unchanged suites.
+Reduce warm unfiltered test time on Linux amd64.
+Schedule independent suites within the job limit after checking every module and keep the first failing seed and discovery order.
+Measure full runs against the general runner and compare both output streams.
 
 ## Bootstrap details
 
-[Filtered discovery](docs/spec/tests.md#native-test-discovery) runs selected import-free suites across directories and libraries without Node on Linux amd64.
+[Native test discovery](docs/spec/tests.md#native-test-discovery) runs import-free suites across directories and libraries without Node on Linux amd64.
+Use `./dx test` to run all discovered tests or `--filter TEXT` to select names.
+The native evaluator handles compile-time expressions in discovered loose files and the launcher verifies the returned module against its input proof.
 The launcher checks large listings in parallel within the requested job limit and skips unselected suites.
 A failed cache reader discards the partial plan before the compiler rechecks the original files.
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
 
-[Native test discovery](docs/spec/tests.md#native-test-discovery) lists files and directories without Node on Linux amd64 after running `tools/test-host.sh`.
+Run `tools/test-host.sh` to install the optional native test helpers.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.
 Loose files and library suites share listing records with the general runner.
 The [record reader](compiler/test-record.dx) verifies shared inputs once per directory grant and sends only misses to the compiler.
