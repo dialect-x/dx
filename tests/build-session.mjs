@@ -29,7 +29,7 @@ const fresh = (format, ...flags) => {
   return readFileSync(file)
 }
 
-// Prepare the compiler once, then require a verified checkout hit with Node unavailable.
+// Require a cold rebuild, verified reuse and cache repair with Node unavailable.
 async function checkoutBuilds() {
   const root = join(cwd, 'checkout')
   const app = join(cwd, 'app')
@@ -57,7 +57,7 @@ async function checkoutBuilds() {
   writeFileSync(join(app, 'value.dx'), '(fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
   cpSync(standalone, compiler, {force: false, errorOnExist: true})
   execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
-  success(invoke(regular))
+  success(invoke())
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
   const directory = join(cache, 'dx-compiler-v1')
@@ -65,7 +65,27 @@ async function checkoutBuilds() {
   const published = join(directory, name)
   const image = readFileSync(published)
   const seedBytes = readFileSync(compiler)
+  const runs = join(cache, 'dx-run-v1')
+  const proof = join(runs, readdirSync(runs).find(file => file.endsWith('.inputs')))
+  const before = readFileSync(proof)
   success(invoke())
+  const initial = readFileSync(source)
+  writeFileSync(source, Buffer.concat([initial, Buffer.from('\n; Changed input.\n')]))
+  utimesSync(source, 1, 1)
+  // Change the input between compilation and publication, after the seed captured its bytes.
+  const validator = join(bin, 'wasm-tools')
+  writeFileSync(validator, '#!/bin/sh\nPATH="$REAL_PATH" wasm-tools "$@" || exit 1\necho "; Edited during validation." >> "$EDIT_SOURCE"\n', {flag: 'wx', mode: 0o755})
+  const raced = invoke({...blocked, REAL_PATH: regular.PATH, EDIT_SOURCE: source})
+  unlinkSync(validator)
+  assert.equal(raced.status, 45, raced.stderr)
+  assert.match(readFileSync(source, 'utf8'), /Edited during validation/)
+  assert.deepEqual(readFileSync(proof), before)
+  assert.deepEqual(readFileSync(output), bytes)
+  success(invoke())
+  assert.notDeepEqual(readFileSync(proof), before)
+  writeFileSync(source, initial)
+  success(invoke())
+  assert.deepEqual(readFileSync(proof), before)
   // Both the compiler inputs and the published image are checked by content.
   for (const file of [source, compiler, published]) {
     const original = readFileSync(file)
@@ -74,17 +94,16 @@ async function checkoutBuilds() {
     writeFileSync(file, damaged)
     utimesSync(file, 1, 1)
     const stale = invoke()
-    assert.equal(stale.status, 45, stale.stderr)
+    if (file === source) {
+      assert.equal(stale.status, 1, stale.stderr)
+      assert.match(stale.stderr, /^Could not rebuild the dX compiler with lib\/dx\.wasm\.\ncompile-host\.dx:1:/)
+      assert.deepEqual(readFileSync(proof), before)
+    } else if (file === compiler) assert.equal(stale.status, 45, stale.stderr)
+    else success(stale)
     assert.deepEqual(readdirSync(scratch), [])
     assert.deepEqual(readFileSync(output), bytes)
-    if (file === source) {
-      const failed = invoke(regular)
-      assert.equal(failed.status, 1, failed.stderr)
-      assert.match(failed.stderr, /compile-host\.dx/)
-      assert.deepEqual(readFileSync(output), bytes)
-    }
+    assert.equal(readdirSync(cache).some(file => file.startsWith('.bootstrap-')), false)
     if (file === published) {
-      success(invoke(regular))
       assert.deepEqual(readFileSync(file), original)
     } else {
       writeFileSync(file, original)

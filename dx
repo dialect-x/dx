@@ -939,12 +939,36 @@ target_compiler() {
   else node "$repo/tools/local-compiler.mjs" --save-run
   fi
 }
+# Build the command in a private cache and verify its proof before sharing either file.
+bootstrap_session() {
+  local cache=${DX_CACHE_DIR:-$repo/_build} mode=run local_seed= entry=$repo/compiler/lookup.dx
+  release_stream_tool
+  work=
+  [[ $cache == /* && /$cache/ != */../* && ! -L $repo/compiler ]] &&
+    type -P sha256sum wasm-tools mv rm >/dev/null &&
+    mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" &&
+    stream_work "$cache/.bootstrap-XXXXXXXX" || return 2
+  local DX_CACHE_DIR=$work standalone=$repo/lib/dx.wasm run_module=$work/command.wasm snapshot base
+  refresh_file --bootstrap || return $?
+  cached_checkout "$work/dx.wasm" --capture 2>/dev/null || return 2
+  published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
+  base=$(printf '%s' "$entry" | sha256sum) || return 2
+  base=dx-run-v1/${base%% *}
+  mv -fT -- "$work/$base.wasm" "$cache/$base.wasm" &&
+    mv -fT -- "$work/$base.inputs" "$cache/$base.inputs" &&
+    mv -fT -- "$work/command.wasm" "$published" || return 2
+}
 # An open descriptor keeps the verified bytes alive after removing the temporary directory.
 session_compiler() {
   local work= published fd
-  if verified_checkout && exec {fd}<"$work/dx.wasm"; then
-    standalone=$published
-    session_image=/proc/$$/fd/$fd
+  if verified_checkout || bootstrap_session; then
+    if exec {fd}<"$work/dx.wasm"; then
+      standalone=$published
+      session_image=/proc/$$/fd/$fd
+    fi
+  elif [[ $? == 1 ]]; then
+    release_stream_tool
+    exit 1
   fi
   release_stream_tool
   if [[ -z $session_image ]]; then
@@ -1264,7 +1288,7 @@ refresh_file() (
     type -P wasm-tools >/dev/null || exit 2
     # Avoid compiling twice when the entry likely needs a host or a build-time evaluator.
     # The compiler still decides whether a direct result can be used.
-    if [[ -n $first_proof && $name != *.json && $name != *.csv ]]; then
+    if [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
       file_excludes $'(compile\n(import/fn\nstd/clock\nstd/tcp\nstd/process' "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
@@ -1330,7 +1354,20 @@ refresh_file() (
   else
     status=$?
   fi
-  if [[ $status == 3 && -s $work/error ]]; then print_diagnostic < "$work/error" >&2; exit 1; fi
+  if [[ $status == 3 && -s $work/error ]]; then
+    if [[ ${1-} == --bootstrap ]]; then
+      echo 'Could not rebuild the dX compiler with lib/dx.wasm.' >&2
+      # Only shorten the leading source location, preserving quoted text and NULs.
+      { if IFS= read -r -d '' message; then
+          printf '%s\0' "${message#"$dir/"}"
+          print_diagnostic
+        else printf '%s' "${message#"$dir/"}"
+        fi
+      } < "$work/error" >&2
+    else print_diagnostic < "$work/error" >&2
+    fi
+    exit 1
+  fi
   [[ $status == 1 ]] || exit 2
   IFS= read -r -d '' message < "$work/error" || :
   if [[ ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
