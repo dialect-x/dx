@@ -165,10 +165,11 @@ MD
   grep -Fq 'shared.md:7:16: FAIL second' failures
 )
 
-# Compare standalone and resident outputs with the three reference modules.
-check_release_loop() {
-  check_page_cache
-  check_shared_fences
+# Keep this cache and the build comparison independent of other release fixtures.
+check_module_examples() (
+  mkdir "$work/module-examples"
+  cd "$work/module-examples"
+  export DX_CACHE_DIR=$PWD/cache
   cat > documented.dx <<'DX'
 ; @example
 ; ~~~dx
@@ -176,9 +177,33 @@ check_release_loop() {
 ; ~~~
 (fn/private yes [] bool/T true)
 (test "ordinary" true)
+(fn main [] unit/T ())
 DX
   expect $'documented.dx:3:18 answer\ndocumented.dx:6:18 ordinary' dx test --list documented.dx
   expect 'documented.dx:3:18 answer' dx test --filter answer --list documented.dx
+  local expected=$'ok documented.dx · answer\nok documented.dx · ordinary\n2 passed, 0 failed, 0 file errors'
+  expect "$expected" dx test documented.dx
+  local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
+  [[ ${#modules[@]} == 1 ]]
+  ln "${modules[0]}" saved-example
+  expect "$expected" dx test documented.dx
+  [[ saved-example -ef ${modules[0]} ]]
+  dx build documented.dx -o documented.wasm
+  sed 's/(yes))/missing)/' documented.dx > changed.dx
+  touch -r documented.dx changed.dx
+  mv changed.dx documented.dx
+  if dx test documented.dx > invalid.out 2> invalid.err; then exit 1; fi
+  grep -Fq "unbound name 'missing'" invalid.err
+  dx check documented.dx
+  dx build documented.dx -o revised.wasm
+  cmp documented.wasm revised.wasm
+)
+
+# Compare standalone and resident outputs with the three reference modules.
+check_release_loop() {
+  check_page_cache
+  check_shared_fences
+  check_module_examples
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

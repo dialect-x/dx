@@ -58,7 +58,7 @@ Repeated listings check the selected compiler and all source inputs before reusi
 Run `./dx test` with optional directories and filters to execute import-free suites without Node.
 Discovered loose suites support compile-time evaluation through the native host.
 Discovery still reports errors in files with no matching tests.
-Host imports, documentation examples and library suites with compile-time evaluation still use the general runner.
+Host imports and library suites with compile-time evaluation still use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
@@ -230,11 +230,12 @@ Place `@example` on its own line immediately before a fenced dX test in the modu
 ````
 
 All marked examples share the file’s imports, private declarations and ordinary tests.
-On Linux amd64 with native test helpers, `./dx test --list app/in-range.dx` discovers them without Node.
+On Linux amd64 with native test helpers, `./dx test --list app/in-range.dx` discovers them and `./dx test app/in-range.dx` runs them without Node.
+The cache tracks the expanded module and its imports by content.
+Ordinary builds ignore the examples.
 Use distinct test names in that file.
 `--list` and failures report the original source coordinates.
 Unmarked fences, detached comments and tail comments stay inert.
-Ordinary builds ignore the examples.
 Pass a module explicitly because directory discovery visits only `*.test.dx` files.
 
 ## Testing Markdown

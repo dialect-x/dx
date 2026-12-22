@@ -16,13 +16,16 @@ Library entries also require the same workspace, manifest and lockfile state.
 The launcher batches consecutive misses under identical directory grants and preserves diagnostics from files with no selected names.
 A successful compilation publishes a complete listing and never persists test outcomes.
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
-A request that needs the documentation reader switches to the general runner before any output is published.
+For loose dX modules, [`std/comment`](../../std/comment.dx) exposes runnable documentation examples alongside ordinary tests.
+The launcher keeps the physical source for edit checks and hashes the expanded module for cache verification.
+The reporter reads the same expanded source for failure excerpts.
 
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.
 An empty filter selects every test.
 The launcher prepares the selected modules in parallel and reuses verified loose file modules.
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
-The launcher verifies the module proof again because this compiler invocation reads the entry from disk.
+When the compiler reads the entry from disk, the launcher verifies the module proof again.
+Documentation examples use a private source snapshot instead.
 It recompiles selected library suites under their own manifest grants.
 The host checks every module before running any test so a later host import can redirect the whole request safely.
 A single pool of workers claims individual tests across the prepared suites within the job limit.

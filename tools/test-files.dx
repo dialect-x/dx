@@ -2,6 +2,7 @@
 (import std/array)
 (import std/byte-array)
 (import std/cli)
+(import std/comment)
 (import std/iter)
 (import std/json)
 (import std/map)
@@ -95,6 +96,13 @@
 (fn main [] unit/T
   (let args (cli/args)
     (match args
+      ((:array "--module")
+        (match (cli/read-stdin-text)
+          ((Ok source)
+            (match (comment/maybe-example-source source)
+              ((Some expanded) (cli/print expanded))
+              (_ (cli/exit 3))))
+          (_ (cli/exit 2))))
       ((:array mode) :when (or (text/= mode "--extract") (text/= mode "--examples"))
         (match (cli/read-stdin-text)
           ((Ok source) (example "" source (text/= mode "--examples")))

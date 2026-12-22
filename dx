@@ -1735,21 +1735,32 @@ run_input_test() (
   # Older compilers and suites with host imports still need the original bytes.
   node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
 )
+# Keep the physical module for edit detection and compile its examples as one private block.
+expand_module_examples() {
+  [[ -f $repo/lib/test-files.wasm && ! -L $repo/lib/test-files.wasm ]] || return 1
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || return 1
+  fi
+  mkdir -- "$work/stream" || return 1
+  if "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --module <"$work/source" >"$work/stream/input" 2>/dev/null; then
+    (( ${#source[@]} == 2 )) || return 1
+    page_block=$work/stream/input
+    mv -- "$work/source" "$work/module" && cp -- "$page_block" "$work/source" || return 1
+  elif [[ $? != 3 ]]; then return 1
+  fi
+}
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
-  local standalone=$test_compiler run_module status=0 record target=${1-} page_block=${2-} page_snapshot=${3-} page_digest=
+  local standalone=$test_compiler run_module status=0 record target=${1-} fence=${2-}
+  local page_block=$fence page_snapshot=${3-} page_digest=
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "" --saved-test && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
   # Retain one full suite and the most recent filtered selection per entry or fence.
   local selection=${filter:+selected}
-  if [[ -n $page_block ]]; then
-    sum=$(sha256sum <"$page_block") || exit 2
-    page_digest=${sum%% *}
-    if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
-  fi
+  if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
   key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
   key=${key%% *}
   base=$cache/$key
@@ -1759,9 +1770,15 @@ run_focused_test() (
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -z $page_block ]]; then
-    if [[ -n $target ]]; then mkdir -- "$target" || exit 2
-    else file_excludes '@example' "$work/source" || exit 2
+    if [[ -n $target ]]; then mkdir -- "$target" || exit 2; fi
+    if ! file_excludes '@example' "$work/source"; then
+      local page_stamp=
+      expand_module_examples || exit 2
     fi
+  fi
+  if [[ -n $page_block ]]; then
+    sum=$(sha256sum <"$page_block") || exit 2
+    page_digest=${sum%% *}
   fi
   if (( ${#source[@]} != 2 )); then
     # Library manifests and absent lockfiles need their own input report.
@@ -1817,9 +1834,11 @@ run_focused_test() (
     if [[ $status == 4 ]]; then cached_inputs --key "$key" || exit 2; fi
   fi
   cmp -s -- "${page_block:-$entry}" "$work/source" || exit 2
+  if [[ -f $work/module ]]; then cmp -s -- "$entry" "$work/module" || exit 2; fi
   if [[ -n $target ]]; then
     cmp -s -- "$standalone" "$session_image" || exit 2
-    if [[ -n $page_block ]]; then cp -- "$run_module" "$target/" || exit 2
+    # Only Markdown fences already have a source snapshot in the page directory.
+    if [[ -n $fence ]]; then cp -- "$run_module" "$target/" || exit 2
     else cp -- "$work/source" "$run_module" "$target/" || exit 2
     fi
     exit 0

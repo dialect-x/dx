@@ -59,16 +59,42 @@ function sourceExamples() {
   for (const ending of ['\n', '\r\n', '\r']) {
     writeFileSync(path, lines.join(ending))
     compareAt(directory, 0, '--list', name)
+    compareAt(directory, 0, name)
   }
+  compareAt(directory, 0, '--filter', 'marked', name)
+  compareAt(directory, 1, '--filter', 'detached', name)
   compareAt(directory, 0, '--list', '--filter', 'marked', name)
   compareAt(directory, 1, '--list', '--filter', 'detached', name)
   writeFileSync(path, lines.join('\n').replace('"marked" (answer)', '"marked" missing'))
   utimesSync(path, 1, 1)
   compareAt(directory, 1, '--list', name)
+  compareAt(directory, 1, '--filter', 'ordinary', name)
   writeFileSync(path, '(test "ordinary" true)\n; prose @example\n; ~~~dx\n; (test "bad" missing)\n; ~~~\n(fn value [] bool/T true)')
   compareAt(directory, 0, '--list', name)
   writeFileSync(path, '(fn value [] text/T "@example")\n(test "ordinary" true)')
   compareAt(directory, 0, '--list', name)
+  compareAt(directory, 0, name)
+
+  const helper = join(directory, 'leaf.dx')
+  const module = 'example.test.dx'
+  const example = join(directory, module)
+  const source = ['(import leaf)', '; @example', '; ~~~dx', '; (test "computed"',
+    ';   (= (compile (leaf/value)) 42))', '; ~~~', '(fn value [] i32/T 42)', '(test "plain" true)'].join('\r\n')
+  writeFileSync(helper, '(fn value [] i32/T 42)', {flag: 'wx'})
+  writeFileSync(example, source, {flag: 'wx'})
+  compareAt(directory, 0, module)
+  compareAt(directory, 0, '.')
+  writeFileSync(helper, '(fn value [] i32/T 41)')
+  utimesSync(helper, 1, 1)
+  compareAt(directory, 1, module)
+  compareAt(directory, 1, '--jobs', '2', name, module)
+  writeFileSync(example, source.replace('42))', '41))'))
+  utimesSync(example, 1, 1)
+  compareAt(directory, 0, module)
+  compareAt(directory, 0, '--jobs', '1', '.')
+  writeFileSync(example, source.replace('42))', 'missing))'))
+  utimesSync(example, 1, 1)
+  compareAt(directory, 1, module)
 }
 
 function checkoutPages() {
