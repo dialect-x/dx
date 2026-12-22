@@ -14,10 +14,14 @@
 ; Represents a namespace import.
 ; Records its target, local alias, origin and source form.
 (struct Binding [(target text/T) (alias text/T) (inline bool/T) (form reader/Form)])
+; Retains exports, candidates for packed traits and eager standard library declarations in source order.
+; The eager subset covers host imports and functions with explicit effects in files without compile forms.
+; Keeps malformed declarations for the checks that report their diagnostics.
+(struct Selection [(forms (array/T reader/Form)) (exports (array/T reader/Form)) (traits (array/T reader/Form)) (eager (array/T reader/Form))])
 ; Inspects a single namespace.
 ; Keeps its identity, imports and declarations together.
 (struct T [(owner text/T) (name (option/T text/T)) (explicit bool/T)
-  (imports (array/T Binding)) (declarations (array/T reader/Form))])
+  (imports (array/T Binding)) (declarations (array/T reader/Form)) (mut selected (Nullable Selection))])
 ; Collects namespaces from a single file.
 ; Groups the entry namespace with its inline children.
 (struct File [(entry T) (namespaces (array/T T))])
@@ -39,7 +43,35 @@
 
 (fn/private finish [(owner text/T) (body Scope)] T
   (new T owner (get body name) (get body explicit)
-    (array/of-vector (get body imports)) (array/of-vector (get body declarations))))
+    (array/of-vector (get body imports)) (array/of-vector (get body declarations)) (ref/null Selection)))
+
+; Checks whether a function declaration carries an explicit effect row.
+(fn explicit-effects [(fields (array/T reader/Form))] bool/T
+  (match fields ((:array _ _ _ _ {value (Keyword "effects")} :rest) true) (_ false)))
+
+; Shares declaration subsets until a transformation replaces the namespace's forms.
+(fn selection [(body T)] Selection
+  (let forms (get body declarations)
+    (match (get body selected)
+      ((non-null old) :when (ref/same forms (get old forms)) old)
+      (_
+        (let/* [
+          (exports ((vector/create reader/Form)))
+          (traits ((vector/create reader/Form)))
+          (eager ((vector/create reader/Form)))
+          (_ (array/for-each forms (lambda [form]
+            (match (get form value)
+              ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest))
+                (vector/push exports form))
+              ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
+                (vector/push eager form))
+              ((Group 40 (:as (:array {value (Symbol (:or "fn" "fn/private"))} :rest) fields)) :when (explicit-effects fields)
+                (vector/push eager form))
+              ((Group 40 (:array {value (Symbol tag)} :rest)) :when (text/starts-with tag "trait/")
+                (vector/push traits form))
+              (_ ())))))
+          (out (new Selection forms (array/of-vector exports) (array/of-vector traits) (array/of-vector eager)))]
+          (do (set body selected (ref/nullable out)) out))))))
 
 ; Validates an import path.
 ; Checks its spelling before resolving it against a source root.

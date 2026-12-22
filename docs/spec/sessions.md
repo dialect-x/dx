@@ -3,6 +3,10 @@
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
 The [REPL loader](../../compiler/lookup.dx) uses the same saved file contents as editor requests when checking standard library imports.
+The [namespace collector](../../compiler/module.dx) remembers which declarations can provide exports, packed traits or standard library functions that need checking before use.
+These lists preserve source order and malformed forms so later passes can report their original diagnostics.
+The compiler treats declaration arrays as immutable and rebuilds the lists when an editor query or trait expansion replaces the array.
+Files that may contain compile-time evaluation still use the full standard library declaration scan.
 The [launcher tests](../../tests/launcher.mjs) edit a dependency without changing its length or timestamp and corrupt a UTF-8 character across a read boundary.
 
 The [file watcher](../../compiler/lookup.dx) compares each file with an [immutable copy](../../std/cli.dx) of its bytes, reading four 64-bit words at a time where possible.

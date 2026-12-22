@@ -4,6 +4,26 @@
 (import std/option)
 (import std/result)
 
+(test "declaration selections follow replacements and keep invalid exports and trait modifiers"
+  (match (reader/read "(export) (fn f [] unit/T :effects [] ()) (trait/bad&view) (import/values) (export/values) (fn g [] unit/T ())")
+    ((Ok doc)
+      (match (module/collect "root" (get doc roots))
+        ((Ok {:entry})
+          (let/* [
+            (prior (module/selection entry))
+            (rewritten (with entry {declarations (array/literal reader/Form (array/get (get entry declarations) 5))}))]
+            (and (ref/same prior (module/selection entry))
+              (match prior
+                ({exports (:array first last) traits (:array _) eager (:array fn-form host)}
+                  (and (< (get first start) (get last start)) (< (get fn-form start) (get host start))))
+                (_ false))
+              (match (module/selection rewritten)
+                ({exports (:array) traits (:array) eager (:array)} true)
+                (_ false))
+              (ref/same prior (module/selection entry)))))
+        (_ false)))
+    (_ false)))
+
 (test "bindings retain source order, repeated occurrences and separate alias scopes"
   (match (reader/read "(import a/b) (namespace n :as x (import a/b :as x)) (import a/b)")
     ((Err _) false)

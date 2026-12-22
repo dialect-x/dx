@@ -2,6 +2,7 @@
 (import compile-request)
 (import declaration)
 (import name)
+(import module)
 (import source)
 (import std/reader)
 (import signature)
@@ -775,9 +776,8 @@
         (_ (text/slice name 4 (text/code-unit-length name))))
       name)))
 
-; Inspects declarations associated with a resolved definition.
-; @returns all forms in the declaring namespace in source order.
-(fn declarations [(index T) (item Definition)] (array/T reader/Form)
+; Returns the export forms in the declaring namespace in source order.
+(fn exports [(index T) (item Definition)] (array/T reader/Form)
   (match (scope-at index (get item owner))
-    ((non-null scope) (get (get (get scope unit) body) declarations))
+    ((non-null scope) (get (module/selection (get (get scope unit) body)) exports))
     (null (trap))))

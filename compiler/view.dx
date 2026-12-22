@@ -321,7 +321,7 @@
 ; Register the trait and the packed type before resolving parents across namespaces.
 (fn/private headers-in [(unit source/Unit)] source/Unit
   (let body (get unit body)
-    (if (! (array/any (get body declarations) is-object)) unit
+    (if (! (array/any (get (module/selection body) traits) is-object)) unit
       (let out ((vector/create Form))
         (do
           (array/for-each (get body declarations) (lambda [form]
@@ -373,7 +373,7 @@
     (forms (get body declarations))
     (imports ((vector/create module/Binding)))
     (out ((vector/create Form)))]
-    (if (! (array/any forms is-packed)) (variant _ Ok unit)
+    (if (! (array/any (get (module/selection body) traits) is-packed)) (variant _ Ok unit)
       (do
         (array/for-each (get body imports) (lambda [binding] (vector/push imports binding)))
         (try/result (array/try-for-each forms (lambda [form]
@@ -395,7 +395,7 @@
 
 ; Checks whether any declaration requires a preliminary header index.
 (fn needs-expansion [(input source/Program)] bool/T
-  (array/any (get input units) (lambda [unit] (array/any (get (get unit body) declarations) is-packed))))
+  (array/any (get input units) (lambda [unit] (array/any (get (module/selection (get unit body)) traits) is-packed))))
 
 ; Lowers packed traits after resolving the original declarations and object headers.
 (fn expand [(index symbol/T) (input source/Program)] (result/T source/Program signature/Error)

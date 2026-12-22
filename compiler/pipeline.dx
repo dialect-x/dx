@@ -144,7 +144,7 @@
     (file (get unit source))
     (exports ((vector/create graph/Export)))
     (externals ((vector/create graph/External)))
-    (_ (try/result (array/try-for-each (get (get unit body) declarations)
+    (_ (try/result (array/try-for-each (get (module/selection (get unit body)) exports)
       (lambda [(form reader/Form)] (result/T unit/T signature/Error)
         (match (get form value)
           ((Group 40 (:array {value (Symbol (:as (:or "export" "export/values") op))}
@@ -179,10 +179,7 @@
     (do
       (try/result (array/try-for-each units (lambda [(unit source/Unit)] (result/T unit/T text/T)
         (if (and (! (ref/same entry unit))
-          (array/any (get (get unit body) declarations) (lambda [form]
-            (match (get form value)
-              ((Group 40 (:array {value (Symbol (:or "export" "export/values"))} :rest)) true)
-              (_ false)))))
+          (> (array/length (get (module/selection (get unit body)) exports)) 0))
           (do (try/result (namespace-exports unit index false (set/create))) (variant _ Ok ()))
           (variant _ Ok ())))))
       (variant _ Ok exports))))

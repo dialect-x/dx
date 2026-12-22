@@ -1,4 +1,5 @@
 (import memory-op)
+(import module)
 (import binary)
 (import global :as cell)
 (import std/reader)
@@ -109,7 +110,7 @@
   (result/T (vector/T text/T) signature/Error)
   (let names ((vector/create text/T))
     (do
-      (try/result (array/try-for-each (symbol/declarations symbols item)
+      (try/result (array/try-for-each (symbol/exports symbols item)
         (lambda [(form reader/Form)] (result/T unit/T signature/Error)
           (match (get form value)
             ((Group 40 (:array {value (Symbol "export")} {value (Text label)}
@@ -512,7 +513,7 @@
 ; Retains the memory exported by a live WASI Preview 1 provider.
 ; Even proc_exit requires the caller's memory export in Wasmtime.
 (fn retain-wasi [(state T) (symbols symbol/T) (host symbol/Definition)] (result/T unit/T signature/Error)
-  (array/try-for-each (symbol/declarations symbols host)
+  (array/try-for-each (symbol/exports symbols host)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
         ((Group 40 (:array {value (Symbol "export")} {value (Text "memory")}
@@ -524,7 +525,7 @@
 
 ; Retains an explicit export even when no live function reads the memory.
 (fn retain-exports [(state T) (symbols symbol/T) (entry source/Unit)] (result/T unit/T signature/Error)
-  (array/try-for-each (get (get entry body) declarations)
+  (array/try-for-each (get (module/selection (get entry body)) exports)
     (lambda [(form reader/Form)] (result/T unit/T signature/Error)
       (match (get form value)
         ((Group 40 (:array {value (Symbol "export")} {value (Text label)}
