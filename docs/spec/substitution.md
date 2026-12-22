@@ -73,6 +73,11 @@ Discarding the result still checks host calls made while building it.
 The [factoryReturns model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks both orders of a choice between a named factory and an inline factory with an early return.
 The [inlineFactories model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks distinct captured values at one lambda site, shadowing, discarded results and early returns.
 
+An inline factory can return a record whose immutable fields hold callbacks.
+For each field the checker combines possible targets from explicit returns and reachable fallthrough.
+A mutable field can change before invocation and stays unresolved.
+The [recordReturns model](../../verify/records.md#nested-results-and-record-updates) swaps the fields between the two paths and checks each projection separately.
+
 Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.
 The [helperResults model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
 

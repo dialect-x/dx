@@ -115,6 +115,12 @@ Run `node verify/effect.mjs --model recordResults --mutate` for 256 programs ret
 Exercise closures and native references in fixed and generic records with positional and reordered named initializers.
 Reversing the field identities must expose an unpermitted call.
 
+Run `node verify/effect.mjs --model recordReturns --mutate` for 512 programs with an explicit return inside the inline factory.
+In 256 conditional cases the fallthrough swaps the two callback fields.
+Both inputs execute, so the checker must account for a host read on either path.
+The other 256 cases return unconditionally and leave the swapped pair unreachable.
+Ignoring the early return must expose a host read through a field that holds a local function on fallthrough.
+
 Run `node verify/effect.mjs --model recordUpdates --mutate` for 32 writes through an alias of a returned record.
 The mutable field remains unresolved while the immutable sibling retains its target.
 In eight rejected programs the mutable field holds a local replacement that returns 3 without calling the host.

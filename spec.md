@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow callbacks lifted from records returned early by inline factories.
-Keep mutable fields unresolved and check conditional returns against actual host reads.
+Follow callbacks carried by enum cases returned early from inline factories.
+Include both orders of the cases and keep propagated errors and absent values sound.
 
 ## Bootstrap details
 
-The [formatter](std/formatter.dx) links each opener to its enclosing form and reuses two common roles throughout a scan.
-Successful closing delimiters need no temporary result object.
+[Inline factories](docs/spec/substitution.md) preserve the targets of immutable callback fields across early record returns.
+The [verification model](verify/records.md#nested-results-and-record-updates) exercises the returned and fallthrough records separately.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

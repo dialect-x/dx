@@ -2691,6 +2691,18 @@
       "  (produce (lambda [] (do (return a) b))))"))]
     (proof-change gate "" before (text/replace before "(return a)" "(return b)") "root -> read -> env.read")))
 
+(test "editing a record returned early by an imported inline factory rechecks its caller"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (apply (get (provider/choose local read) left)))"))
+    (before (text/format
+      "(struct Pair [(left (-> i32/T)) (right (-> i32/T))]) "
+      "(fn/private (visit A B) [(item A) (k (-> A B))] B (k item)) "
+      "(fn choose [(a (-> i32/T)) (b (-> i32/T))] Pair "
+      "  (visit a (lambda [f] (do (return (new Pair f b)) (new Pair b f)))))"))]
+    (proof-change gate "" before (text/replace before "Pair f b" "Pair b f") "root -> read -> env.read")))
+
 (test "editing only a returned lambda invalidates the proof of an unread mixed row input"
   (let/* [
     (gate (text/format

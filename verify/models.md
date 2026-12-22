@@ -93,7 +93,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Field paths and nested records](records.md#field-paths-and-nested-records) | `paths`, `records`, `nested` |
 | [Computed receivers and mutable fields](records.md#computed-receivers-and-mutable-fields) | `computedReceivers`, `mutable` |
 | [Aggregate inputs and matches](records.md#aggregate-inputs-and-matches) | `aggregateInputs`, `matchedInputs`, `projectedInputs` |
-| [Nested results and record updates](records.md#nested-results-and-record-updates) | `nestedResults`, `recordResults`, `recordUpdates`, `caseResults` |
+| [Nested results and record updates](records.md#nested-results-and-record-updates) | `nestedResults`, `recordResults`, `recordReturns`, `recordUpdates`, `caseResults` |
 | [Paired and optional result storage](storage.md#paired-and-optional-result-storage) | `pairedStorage`, `optionalResultStorage` |
 | [Result fields, writes and payloads](storage.md#result-fields-writes-and-payloads) | `resultFields`, `resultWrites`, `resultPayloads` |
 | [Effects during storage](storage.md#effects-during-storage) | `storageSetup` |

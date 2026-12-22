@@ -16118,6 +16118,30 @@
       (result/is-ok (check (text/replace (text/replace code "(Link _ h)" "(Link (Link _ h) _)")
         "new Hook read" "new Hook local") dep)))))
 
+(test "an early record from an inline factory keeps field effects separate across imports"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
+    (prefix (text/format
+      "(import dep :as api) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(struct Pair [(left (-> i32/T)) (mut right (-> i32/T))]) "
+      "(fn root [(flag bool/T)] i32/T :effects [] (let pair (api/visit read "
+      "(lambda [f] (let saved f (let f local "
+      "(new Pair (if flag (return (new Pair saved f)) f) saved))))) "))
+    (code (text/format prefix "(apply (get pair left))))"))
+    (discard (text/format prefix "3))"))
+    (denied (lambda [(source text/T) (reason text/T)]
+      (match (check source dep)
+        ((Err {message message}) (text/contains message reason))
+        (_ false))))]
+    (and
+      (result/is-ok (check discard dep))
+      (result/is-ok (check (text/replace code ":effects []" ":effects [read]") dep))
+      (result/is-ok (check (text/replace code "Pair saved f" "Pair f saved") dep))
+      (denied code "root -> read -> env.read")
+      (denied (text/replace code "get pair left" "get pair right") "root -> indirect call")
+      (denied (text/replace discard "Pair saved f" "Pair (do (read) saved) f")
+        "root -> api/visit -> read -> env.read"))))
+
 (test "record results of different lambdas keep field identity across imported calls"
   (let/* [
     (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")

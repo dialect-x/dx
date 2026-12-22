@@ -2428,7 +2428,7 @@
             ((Some value) (variant _ Predicate value))
             (_ (variant _ Closure)))) ()))
         (single-result (single-exit body))
-        (_ (if (or single-result (signature/callable output)) () (return (variant _ Closure))))
+        (_ (if (or single-result (joins-returns output)) () (return (variant _ Closure))))
         (tokens (result-parameters bindings (get scope context) params body))
         (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key) (variant _ Empty)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]

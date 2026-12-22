@@ -160,6 +160,8 @@
       (register "callback-result" "record-results" 256 rows
         (change "(new Field (get (array/get items i) field) child)"
           "(new Field (get (array/get items (- 1 i)) field) child)"))
+      (register "callback-result" "record-returns" 512 rows
+        (change "(exits bindings inner body :reachable true)" "(array/literal body/Expr (body/result-tail body))"))
       (register "callback-result" "case-results" 48 rows
         (change "(new Callback i child)" "(new Callback (- 1 i) child)"))
       (register "result-mapper" "chained-results" 256 rows

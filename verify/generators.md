@@ -69,8 +69,8 @@ The [tests](factory.test.dx) distinguish reads in each constructor and at invoca
 The [captured guard model](captured-guard.dx) reuses the factory predictions for two calls to one producer.
 The [generator tests](captured-guard.test.dx) check the order of results and the input that reaches each denied read.
 
-The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults` and `caseResults`.
-Their 402 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
+The [dX callback result models](callback-result.dx) generate `nestedResults`, `recordResults`, `recordReturns` and `caseResults`.
+Their 914 programs check which callbacks survive a generic call and replay every rejected program with an input that actually reads the host.
 The same module generates `inlineFactories`, `factoryInputs`, `factoryReturns` and `helperResults` for 358 programs that construct or return callbacks.
 The 96 `duplicateTargets` programs compare repeated inputs with a different choice across two invocations.
 It also generates 160 distinct `matchedInputs` programs that select callbacks from enum arguments.

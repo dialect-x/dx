@@ -106,7 +106,9 @@
 ; Checks a repeated callback beside a choice of two callbacks in both visit orders.
 (fn duplicate-targets [] (array/T Case) (array/init 96 duplicate-target))
 
-(fn/private record-result [(i i32/T)] Case
+(enum/private RecordExit (Final) (Branch) (Early))
+
+(fn/private record-result [(i i32/T) (exit RecordExit)] Case
   (let/* [
     (native (bit i 7))
     (generic (bit i 6))
@@ -119,20 +121,36 @@
     (type (arrow native))
     (decl (if generic "(struct (Pair A) [(left A) (right A)])"
       (text/format "(struct Pair [(left " type ") (right " type ")])")))
-    (literal (text/format "(lambda [(f " type ")] (new Pair " (fields swap named) "))"))
+    (branch (match exit ((Branch) true) (_ false)))
+    (pair (text/format "(new Pair " (fields swap named) ")"))
+    (other (text/format "(new Pair " (fields (! swap) named) ")"))
+    (body (match exit
+      ((Final) pair)
+      ((Branch) (text/format "(do (if flag (return " pair ") ()) " other ")"))
+      ((Early) (text/format "(do (return " pair ") " other ")"))))
+    (literal (text/format "(lambda [(f " type ")] " body ")"))
     (arg (target native incoming))
     (make (if alias (text/format "(let build " literal " (visit " arg " build))")
       (text/format "(visit " arg " " literal ")")))
+    (chosen (selected incoming saved swap right))
     (source (text/format (prelude) decl "\n" (visit)
-      "(fn root [] i32/T :effects []\n"
+      "(fn root " (if branch "[(flag bool/T)]" "[]") " i32/T :effects []\n"
       "  (let/* [\n"
       "    (saved " (target native saved) ")\n"
       "    (pair " make ")]\n"
       "    (apply (get pair " (if right "right" "left") "))))"))]
-    (predict source (array/literal _ (invoke 0 (selected incoming saved swap right))))))
+    (if branch
+      (predict source (array/literal _ (invoke 0 (selected incoming saved (! swap) right)) (invoke 1 chosen))
+        (if chosen 1 0))
+      (predict source (array/literal _ (invoke 0 chosen))))))
 
 ; Tracks the selected callback in fixed and generic records with positional and named fields.
-(fn record-results [] (array/T Case) (array/init 256 record-result))
+(fn record-results [] (array/T Case)
+  (array/init 256 (lambda [i] (record-result i (variant _ Final)))))
+
+; Swaps the callbacks on fallthrough and checks a second set with no reachable fallthrough.
+(fn record-returns [] (array/T Case)
+  (array/init 512 (lambda [i] (record-result i (if (< i 256) (variant _ Branch) (variant _ Early))))))
 
 (fn/private case-result [(i i32/T)] Case
   (let/* [
