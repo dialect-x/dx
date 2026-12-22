@@ -1408,7 +1408,8 @@
       (leaf (option/value-or (path/file-name label) ""))
       (single (text/= mode "--list-file"))
       (select (text/= mode "--selected"))
-      (name (if single first (if (text/starts-with first "std/") (text/format "std/" leaf) leaf)))
+      (parent (path/parent first))
+      (name (if single first (if (text/= parent ".") leaf (path/join parent leaf))))
       (next (match (discovered record entry name label filter documents)
         ((Ok (Lines (:array))) :when single (do (cli/eprintln (no-tests filter)) 3))
         ((Ok (Lines lines))
@@ -1558,7 +1559,7 @@
       (list-blocks entry (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks")))
     ((TestList) :when (match names
       ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
-      ((:array (:or "--discover" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
+      ((:array (:or "--discover" "--discover-workspace" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
       (match names
         ((:array mode root repo compiler heap filter :rest labels)
           (discover mode

@@ -163,7 +163,8 @@ test_discovery() {
   local list=0 path args=1 has_page=0
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  filter= test_jobs=0 first_seed=0 cases=100 action=--discover
+  filter= test_jobs=0 first_seed=0 cases=100 action=--discover discovery_workspace=
+  if [[ ${1-} == --workspace && -n ${2-} ]]; then discovery_workspace=$2; shift 2; fi
   test_roots=() test_grants=()
   while (( $# )); do
     if (( args )); then
@@ -186,7 +187,10 @@ test_discovery() {
     test_roots+=("$1")
     shift
   done
-  if (( ! list )); then
+  if [[ -n $discovery_workspace ]]; then
+    (( list && ! has_page )) && stream_arguments "$discovery_workspace" || return 1
+    action=--discover-workspace
+  elif (( ! list )); then
     [[ -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
        -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
     action=--selected
@@ -1263,9 +1267,9 @@ finish_listings() {
 }
 # Compile siblings together under one import grant with the heap of a focused suite.
 list_suites() {
-  local label=$1 dir entry heap=134217728
+  local label=$1 dir entry heap=134217728 compiler=$session_image
   local -a source=()
-  inspection_file "" --saved-test || return 2
+  inspection_file "${discovery_workspace:-}" --saved-test || return 2
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
     "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
@@ -2106,11 +2110,21 @@ cached_listings() {
   (( ${#files[@]} > 1 )) || return 1
   local total=0 weight
   local -a roots=() grants=() costs=(0)
+  if [[ $action == --discover-workspace ]]; then
+    local root
+    workspace_root "$discovery_workspace" || return 1
+    roots+=("$root")
+    grants+=(--dir "$root::workspace")
+    seen[$root]=1
+  fi
   [[ -n $digest && -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] || return 1
   for file in "${files[@]:1}"; do
     [[ $file == /* ]] || file=$PWD/${file#./}
     dir=${file%/*}
     [[ -n $dir && $dir != *::* ]] || return 1
+    if [[ $action == --discover-workspace ]]; then
+      [[ $file == "${root%/}/"* && ! -L $file ]] || return 1
+    fi
     # Compiler suites link much of the compiler and cluster together in discovery order.
     weight=1
     if [[ $dir == "$repo/compiler" ]]; then weight=16; fi

@@ -81,7 +81,9 @@ The entry selects the saved source and the label preserves the caller's spelling
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
 Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.
 The compiler reads the graph under the entry and standard grants and compares the input report before accepting cached rows.
-Each label supplies the display name and its leaf selects the source inside that grant.
+For `--discover-workspace`, the reader receives the workspace before the suite directories and checks each manifest beside its entry.
+Pass the compiler the full workspace-relative library entry and only the containing directory grant for loose suites.
+Each label supplies the display name and its leaf selects a sibling of the first entry.
 The compiler shares parsed imports and keeps checking siblings after a diagnostic.
 Status 3 reports suite errors and status 2 asks the launcher to discard staged output and use the general runner.
 Use [the external project comparisons](../../../../../tests/test-host.mjs) to check both streams and exit status with Node blocked.

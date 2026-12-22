@@ -8,7 +8,7 @@ On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [direc
 The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
 Explicit Markdown pages, loose dX files and directories can share one listing or execution request.
-Only the walker receives all directory grants.
+The walker receives the directory roots while each compiler receives the import grant for its group of sibling files.
 It collects `*.test.dx` files from directories and includes Markdown pages only when named explicitly.
 The native host checks the imports of all selected suites before it runs the first test.
 A module and its documentation examples form one suite while each Markdown fence forms a separate suite.
@@ -66,7 +66,10 @@ The launcher never reads or updates saved test records for these requests.
 
 ## Native focused tests
 
-On Linux amd64, `dx test --workspace DIR --list FILE.dx` checks one saved suite without Node and prints matching test names and source positions without executing tests.
+On Linux amd64, `dx test --workspace DIR --list FILE.dx` prints matching names and positions without executing tests or starting Node.
+With the native walker installed, a workspace listing can combine several dX files and directories.
+Libraries can import siblings under the workspace while loose suites keep their own directory grant.
+File errors leave successful listings visible and suppress the empty selection message.
 For libraries, the native reader verifies the workspace, compiler and input digests before reusing names and positions.
 Each listing preserves the caller's path spelling in the output.
 

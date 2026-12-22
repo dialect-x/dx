@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-List multiple explicit saved dX suites under one workspace without Node on Linux amd64.
-Preserve argument order, report file errors alongside valid listings and apply the empty selection diagnostic across the whole request.
-Reuse verified workspace listings while keeping each loose file confined to its own directory.
+Run multiple saved dX suites under one explicit workspace without Node on Linux amd64.
+Pass the same library grant to discovery, compilation and cache verification while keeping loose imports local.
+Compare filters, test failures, file errors and output order with the general runner and reject stale modules after an import edit or a narrower grant.
 
 ## Bootstrap details
 
@@ -198,6 +198,7 @@ A switch between a loose file and a library redirects the session before executi
 Both `list` and `test` reflect edits to entry-module `@example` fences and preserve their physical source coordinates.
 
 On Linux amd64, `dx test --workspace DIR --list --filter TEXT FILE.dx` lists a saved suite without Node.
+With the native walker installed, listings can combine multiple dX suites and directories while preserving argument order and per-file diagnostics.
 Repeated library listings verify the compiler, workspace and current input bytes before reusing names and positions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
