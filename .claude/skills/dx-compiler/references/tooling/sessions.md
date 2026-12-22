@@ -101,7 +101,9 @@ The [native publisher](../../../../../tools/build-host.c) sets `DX_SCALAR_HOST=b
 Read each `DXSCALAR2 ID SNAPSHOT KIND SIZE` line followed by exactly SIZE bytes of core Wasm.
 Return `DXRESULT2 ID SNAPSHOT STATUS HEX` on one line with a dash for an empty payload.
 Use [the shared engine options](../../../../../tools/scalar-options.txt) and the trusted wrapper for the requested type.
-Rebuild with `tools/build-host.sh` after changing the options or host.
+Rebuild with `tools/build-host.sh` after changing the options, host or clock-only script runner.
+It links [the native command runner](../../../../../tools/native-command.c) into the publisher and installs a second hard link named `lib/clock-host`.
+Use `CC=false` and a missing `WASMTIME_C_API` path to verify clock-only execution independently of the temporary runner.
 Test with Node blocked on the resident command and compare against fresh builds that retain their regular evaluator.
 The [installed checks](../../../../../tests/build-session.mjs) also pipeline a failed computation and verify recovery.
 

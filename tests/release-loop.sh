@@ -328,7 +328,7 @@ MD
       }
       denied_clock
       [[ -s $record.wasm && -s $record.inputs ]]
-      expect ran dx run --allow-clock measured.dx
+      CC=false WASMTIME_C_API="$PWD/missing" expect ran dx run --allow-clock measured.dx
       denied_clock
       # Relabelling a clock proof as a plain command cannot make it executable.
       cp "$record.inputs" "$plain.inputs"
@@ -345,6 +345,37 @@ MD
       dx build live.dx --format wat -o live.wat
       grep -Fq '(import "wasi:clocks/monotonic-clock@0.2.0" "now"' live.wat
       if compgen -G "$DX_CACHE_DIR/dx-run-v1/*.inputs" >/dev/null; then exit 1; fi
+    )
+    # Host options must remain ordinary guest arguments and every run receives fresh grants.
+    (
+      export DX_SAMPLE=visible
+      printf open > sample.txt
+      cat > clock-script.dx <<'DX'
+(import std/cli)
+(import std/clock)
+(import std/text)
+(fn main [] unit/T
+  (do
+    (clock/now)
+    (cli/println (match (cli/args) ((:array a b) (text/format a "|" b)) (_ "missing")))
+    (cli/println (match (cli/env "DX_SAMPLE") ((Some value) value) (_ "hidden")))
+    (cli/println (match (cli/read-file-text "sample.txt") ((Ok value) value) (_ "closed")))
+    (cli/eprint (match (cli/read-stdin-text) ((Ok value) value) (_ "failed")))
+    (cli/exit 37)))
+DX
+      clock_io() {
+        local input=$1 expected=$2
+        shift 2
+        if printf '%s' "$input" | dx run --allow-clock "$@" >| clock-out 2>| clock-err; then
+          exit 1
+        else [[ $? == 37 ]]
+        fi
+        cmp clock-out - <<< "$expected"
+        printf '%s' "$input" | cmp clock-err -
+      }
+      CC=false WASMTIME_C_API="$PWD/missing" clock_io 'input 🙂' $'--sources|foo bar\nhidden\nclosed' clock-script.dx --sources 'foo bar'
+      clock_io next $'--format|--literal\nvisible\nopen' --env DX_SAMPLE --read-dir . clock-script.dx --format --literal
+      CC=false WASMTIME_C_API="$PWD/missing" clock_io last $'--check|λ\nhidden\nclosed' clock-script.dx --check λ
     )
     # A library must recheck its dependency and lockfile before mapping the next command.
     (

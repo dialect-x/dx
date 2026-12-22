@@ -7,7 +7,9 @@
 #ifndef DX_SCRIPT
 #include "program.h"
 #endif
+#ifndef DX_CLOCK_HOST
 #include "directory.h"
+#endif
 
 #include "command-engine.h"
 #ifdef DX_TCP_PORT
@@ -40,6 +42,7 @@ static bool use_cache(void) {
 #endif
 }
 
+#ifndef DX_CLOCK_HOST
 static void grant_environment(wasi_config_t *wasi) {
   static const char *const allowed[] = {
 #include "env-names.h"
@@ -61,16 +64,22 @@ static void grant_environment(wasi_config_t *wasi) {
 }
 
 int main(void) {
+#else
+// Runs the prebuilt script host without a directory or environment grant.
+int clock_script(void) {
+#endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   wasi_config_t *wasi = wasi_config_new();
+#ifndef DX_CLOCK_HOST
   grant_environment(wasi);
   if (*dx_directory && !wasi_config_preopen_dir(wasi, (const char *)dx_directory, ".", dx_writable)) {
     fprintf(stderr, "Could not preopen granted directory: %s\n", dx_directory);
     return 1;
   }
+#endif
   wasi_config_inherit_argv(wasi);
   wasi_config_inherit_stdin(wasi);
   wasi_config_inherit_stdout(wasi);

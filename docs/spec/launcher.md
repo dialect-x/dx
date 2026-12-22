@@ -213,6 +213,11 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 On Linux amd64 a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before invoking the embedded host.
+On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host` and `lib/build-host` as hard links to one executable.
+The clock entry point dispatches by executable name before parsing host options so script arguments pass through unchanged.
+It reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
+It exposes no directory, environment, process or network grants.
+Additional grants, mapped runs or a missing clock host select the temporary runner.
 Other custom imports still use the general runner.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 

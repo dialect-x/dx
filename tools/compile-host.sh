@@ -13,7 +13,11 @@ while read -r key value; do
   [[ $key =~ ^-[A-Z]$ && $value =~ ^[a-z0-9=,-]+$ ]] || exit 1
   printf '"%s", "%s",\n' "$key" "$value"
 done < "$tools/scalar-options.txt" > "$work/scalar-options.h"
-"${CC:-cc}" -I"$work" -std=c11 -O2 -s -I"$sdk/include" "$tools/$host.c" "$sdk/lib/libwasmtime.a" \
+sources=("$tools/$host.c")
+if [[ $host == build-host ]]; then
+  sources+=(-DDX_CLOCK_HOST -DDX_SCRIPT -DDX_CLOCK "$tools/native-command.c")
+fi
+"${CC:-cc}" -I"$work" -std=c11 -O2 -s -I"$sdk/include" "${sources[@]}" "$sdk/lib/libwasmtime.a" \
   -ldl -lm -lpthread -o "$work/$host"
 if [[ $host == test-host ]]; then
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools/../compiler::." --dir "$tools/../std::std" \
@@ -25,5 +29,10 @@ if [[ $host == test-host ]]; then
   mv -T -- "$work/test-record.wasm" "$lib/test-record.wasm"
   mv -T -- "$work/test-files.wasm" "$lib/test-files.wasm"
   mv -T -- "$work/test-output.wasm" "$lib/test-output.wasm"
+fi
+if [[ $host == build-host ]]; then
+  # Both entry points share a single copy of the statically linked engine.
+  ln -- "$work/$host" "$work/clock-host"
+  mv -T -- "$work/clock-host" "$lib/clock-host"
 fi
 mv -T -- "$work/$host" "$lib/$host"

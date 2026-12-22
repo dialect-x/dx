@@ -441,8 +441,12 @@ invalid:
   return 1;
 }
 
-// Read CR immediately and consume its optional LF even when it arrives in a separate write.
+// Runs a clock-only script with the original argument vector.
+int clock_script(void);
+
 int main(int argc, char **argv) {
+  // Select the entry point before interpreting any script arguments as host options.
+  if (argc && !strcmp(basename(argv[0]), "clock-host")) return clock_script();
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)
       if (!strcmp(argv[i], "stage-frames")) return format_files(argv + 2, argv + i + 1, argc - i - 1);

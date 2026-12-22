@@ -52,7 +52,9 @@ Source scripts run via `dx run FILE.dx` and packaged native commands still use t
 
 For source commands, pass `--allow-clock` before the entry file.
 Native builds record this permission at packaging time.
-Both use the Linux x86-64 embedded host with the Wasmtime C SDK and cannot combine this adapter with stack switching.
+Both use the Linux x86-64 embedded host and cannot combine this adapter with stack switching.
+The installed clock-only runner needs the Wasmtime C SDK at installation time.
+For additional grants, mapped runs or native builds, keep the SDK and C compiler available.
 A reachable read without the grant fails before execution.
 On Linux amd64, the default compiler can run loose scripts that need only WASI Preview 1 and the monotonic clock without Node.
 A cached command still needs the grant on each run.

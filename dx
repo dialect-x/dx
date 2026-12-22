@@ -2941,11 +2941,19 @@ elif [[ $format == wat ]]; then
   publish_core "$work/command.wat"
 else
   if [[ $format == native || $mode == run ]]; then
-    [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || { echo 'The embedded command runner currently supports Linux x86-64.' >&2; exit 2; }
     # The pinned C SDK can compile continuation opcodes but aborts on execution.
     if ! wasm-tools validate --features all,-stack-switching "$work/command.wasm"; then
       echo 'The embedded runner requires a module valid without stack switching. Use dx run without a directory grant or build portable Wasm.' >&2
       exit 2
+    fi
+    # The installed clock host has no directory, environment, process or network grants.
+    if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&
+          -z $grant_dir && ${#grants[@]} == 0 && ${#programs[@]} == 0 && ${#map_flags[@]} == 0 &&
+          $tcp_port == 0 && $listen_port == 0 && -x $repo/lib/clock-host &&
+          -f $repo/lib/clock-host && ! -L $repo/lib/clock-host ]]; then
+      "$repo/lib/clock-host" "$@" 3< "$work/command.wasm"
+      exit $?
     fi
     sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
     # A temporary runner can use the SDK in place.

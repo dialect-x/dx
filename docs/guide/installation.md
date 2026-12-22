@@ -67,7 +67,9 @@ Help, search, formatting and [structural edits](../../.claude/skills/dx/referenc
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
 Add `--source-map` before the source file to build a sidecar or annotate traps in a WASI command.
-For loose scripts using `std/clock`, use `dx run --allow-clock script.dx` with the Wasmtime C SDK installed.
+For loose scripts using `std/clock`, use `dx run --allow-clock script.dx`.
+The native installation includes a clock-only runner that needs no C compiler or SDK at run time.
+Keep the SDK and C compiler for additional grants, mapped clock runs and native builds.
 Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as subprocesses.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
