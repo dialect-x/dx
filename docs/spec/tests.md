@@ -25,6 +25,10 @@ When a loose suite needs compile-time evaluation, the host answers the compiler'
 The launcher verifies the module proof again because this compiler invocation reads the entry from disk.
 It recompiles selected library suites under their own manifest grants.
 The host checks every module before running any test so a later host import can redirect the whole request safely.
+A single pool of workers claims individual tests across the prepared suites within the job limit.
+Each worker tries the seeds of one property in order until the first failure or the case limit.
+A worker can move to the next suite while earlier tests finish.
+The host writes the buffered results in declaration order.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
 
 ## Native focused tests

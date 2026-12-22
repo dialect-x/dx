@@ -203,37 +203,68 @@ static void *checks(void *data) {
   }
 }
 
-static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
-                    int32_t seed, int32_t cases, size_t bytes) {
-  enum { limit = 12 };
-  uint64_t count = bytes > 256 * 1024 ? slots(module) : 0;
+struct queue {
+  struct batch *suites;
+  int count;
+};
+
+static void *drain(void *data) {
+  struct queue *q = data;
+  for (int i = 0; i < q->count; i++) {
+    if (q->suites[i].rows) checks(&q->suites[i]);
+  }
+  return NULL;
+}
+
+// Move on as soon as every test has an owner, even if earlier tests are still running.
+static void schedule(struct batch *suites, int count, int limit) {
+  uint64_t total = 0;
+  for (int i = 0; i < count; i++) total += suites[i].count;
+  if (limit < 2 || total < 2) return;
   cpu_set_t mask;
-  int cpus = count > 1 && !sched_getaffinity(0, sizeof mask, &mask) ? CPU_COUNT(&mask) : 1;
-  char **rows = cpus > 1 ? calloc(count, sizeof *rows) : NULL;
-  if (rows) {
-    struct batch batch = {engine, module, seed, cases, count, 0, rows};
-    pthread_t workers[limit - 1];
-    int started = 0;
-    // The caller drains the same queue even if no thread can be created.
-    while (started + 1 < limit && started + 1 < cpus && (uint64_t)started + 1 < count) {
-      if (pthread_create(&workers[started], NULL, checks, &batch)) break;
-      started++;
-    }
-    checks(&batch);
-    while (started) require(!pthread_join(workers[--started], NULL));
-  } else count = 1;
+  if (sched_getaffinity(0, sizeof mask, &mask)) return;
+  int cpus = CPU_COUNT(&mask);
+  if (limit > cpus) limit = cpus;
+  if ((uint64_t)limit > total) limit = total;
+  if (limit < 2) return;
+  pthread_t *workers = calloc(limit - 1, sizeof *workers);
+  if (!workers) return;
+  for (int i = 0; i < count; i++)
+    suites[i].rows = calloc(suites[i].count, sizeof *suites[i].rows);
+  struct queue queue = {suites, count};
+  int started = 0;
+  while (started + 1 < limit && !pthread_create(&workers[started], NULL, drain, &queue)) started++;
+  drain(&queue);
+  while (started) require(!pthread_join(workers[--started], NULL));
+  free(workers);
+}
+
+static void release_rows(struct batch *b) {
+  if (!b->rows) return;
+  for (uint64_t i = 0; i < b->count; i++) free(b->rows[i]);
+  free(b->rows);
+}
+
+static bool report(FILE *out, struct batch *b) {
+  uint64_t count = b->count ? b->count : 1;
   fputc('[', out);
   for (uint64_t i = 0; i < count; ++i) {
     // Missing buffers identify tests that never started, so no test is replayed.
-    if (rows && rows[i]) {
-      fputs(rows[i], out);
-      free(rows[i]);
-    } else {
-      for (int32_t step = 0; run(out, engine, module, i, &count, seed, step, cases); step++) {}
+    if (b->rows && b->rows[i]) fputs(b->rows[i], out);
+    else {
+      for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases); step++) {}
     }
   }
-  free(rows);
   return fputs("]\n", out) >= 0 && !fflush(out);
+}
+
+static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
+                    int32_t seed, int32_t cases, size_t bytes) {
+  struct batch batch = {engine, module, seed, cases, bytes > 256 * 1024 ? slots(module) : 0, 0, NULL};
+  schedule(&batch, 1, 12);
+  bool ok = report(out, &batch);
+  release_rows(&batch);
+  return ok;
 }
 
 struct session {
@@ -521,10 +552,10 @@ static FILE *staged(const char *dir, const char *file, const char *mode) {
 }
 
 // Hold the checked modules until every suite can run without fallback.
-static int run_batch(struct session *s, int count, char **dirs) {
+static int run_batch(struct session *s, int limit, int count, char **dirs) {
+  if (limit < 1) return 2;
   if (!count) return 0;
-  struct suite { wasmtime_module_t *module; size_t size; };
-  struct suite *suites = calloc(count, sizeof *suites);
+  struct batch *suites = calloc(count, sizeof *suites);
   if (!suites) return 1;
   int status = 1;
   for (int i = 0; i < count; i++) {
@@ -535,28 +566,34 @@ static int run_batch(struct session *s, int count, char **dirs) {
       fclose(in);
       goto done;
     }
-    size_t size = suites[i].size = info.st_size;
+    size_t size = info.st_size;
     void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
     fclose(in);
     if (data == MAP_FAILED) goto done;
     wasmtime_error_t *error = wasmtime_module_new(s->engine, data, size, &suites[i].module);
     munmap(data, size);
-    if (error || !import_free(suites[i].module) || !slots(suites[i].module)) {
+    suites[i].engine = s->engine;
+    suites[i].seed = s->seed;
+    suites[i].cases = s->cases;
+    atomic_init(&suites[i].next, 0);
+    if (error || !import_free(suites[i].module) || !(suites[i].count = slots(suites[i].module))) {
       if (error) wasmtime_error_delete(error);
       status = 2;
       goto done;
     }
   }
   // After execution starts an error must never replay earlier suites.
+  schedule(suites, count, limit);
   for (int i = 0; i < count; i++) {
     FILE *out = staged(dirs[i], "results", "wx");
     if (!out) goto done;
-    bool ok = execute(out, s->engine, suites[i].module, s->seed, s->cases, suites[i].size);
+    bool ok = report(out, &suites[i]);
     if (fclose(out) || !ok) goto done;
   }
   status = 0;
 done:
   for (int i = 0; i < count; i++) {
+    release_rows(&suites[i]);
     if (suites[i].module) wasmtime_module_delete(suites[i].module);
   }
   free(suites);
@@ -576,7 +613,7 @@ int main(int argc, char **argv) {
   if (!s.engine) return 1;
   int status = 2;
   if (!strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
-  else if (!strcmp(argv[1], "--batch")) status = run_batch(&s, argc - 4, argv + 4);
+  else if (argc >= 5 && !strcmp(argv[1], "--batch")) status = run_batch(&s, atoi(argv[4]), argc - 5, argv + 5);
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }

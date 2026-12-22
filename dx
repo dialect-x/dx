@@ -1648,7 +1648,7 @@ run_plan() {
     if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
   done
   collect_listings || return 2
-  "$repo/lib/test-host" --batch "$first_seed" "$cases" "${suites[@]}" || status=$?
+  "$repo/lib/test-host" --batch "$first_seed" "$cases" "$limit" "${suites[@]}" || status=$?
   if [[ $status == 2 ]]; then return 2; fi
   [[ $status == 0 ]] || return 1
   # Only a preflight failure may ask the launcher to retry with another runner.

@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm unfiltered test time on Linux amd64.
-Schedule independent suites within the job limit after checking every module and keep the first failing seed and discovery order.
-Measure full runs against the general runner and compare both output streams.
+Reduce native host time on a warm full checkout run.
+Measure module preparation separately from test execution and optimize the larger cost.
+Keep a fresh store and instance for each test and property seed and verify serial and parallel outputs against the general runner.
 
 ## Bootstrap details
 
@@ -44,6 +44,8 @@ The native evaluator handles compile-time expressions in discovered loose files 
 The launcher checks large listings in parallel within the requested job limit and skips unselected suites.
 A failed cache reader discards the partial plan before the compiler rechecks the original files.
 The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
+A shared worker pool runs independent tests across suites within the job limit.
+Each property keeps its seeds in order through the first failure.
 
 Run `tools/test-host.sh` to install the optional native test helpers.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.

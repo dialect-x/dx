@@ -61,7 +61,8 @@ Host imports, documentation examples and library suites with compile-time evalua
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
-The runner prepares at most 32 suites at a time.
+Native discovery checks all selected modules before running tests and shares the execution limit across suites.
+The general runner prepares at most 32 suites at a time.
 Up to four uncached loose files in one directory can share a compiler invocation.
 A serial run compiles each file independently.
 Spare workers can run independent tests from several ready suites without Wasm imports.
