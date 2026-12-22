@@ -1541,6 +1541,27 @@ collect_listings() {
   pids=()
   (( ! retry ))
 }
+# Check each directory once and let dX merge consecutive cache hits in discovery order.
+cached_listings() {
+  local file dir
+  local -A seen=()
+  local -a roots=() grants=()
+  [[ -n $digest && -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] || return 1
+  for file in "${files[@]:1}"; do
+    [[ $file == /* ]] || file=$PWD/${file#./}
+    dir=${file%/*}
+    [[ -n $dir && $dir != *::* ]] || return 1
+    [[ -z ${seen[$dir]-} ]] || continue
+    seen[$dir]=1
+    [[ $(cd -P -- "$dir" && pwd -P) == "$dir" ]] || return 1
+    roots+=("$dir")
+    grants+=(--dir "$dir::suite${#roots[@]}")
+  done
+  "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}" \
+    "$repo/lib/test-record.wasm" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}" \
+    <"$work/files" >"$work/plan" || return 1
+  mapfile -d '' -t files <"$work/plan"
+}
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
   local work= i=1 j=0 limit size value failed=0 retry=0 dir file
@@ -1561,6 +1582,7 @@ list_discovered() (
   "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" \
     "${test_roots[@]}" >"$work/files" </dev/null 2>/dev/null || exit 2
   mapfile -d '' -t files <"$work/files" || exit 2
+  cached_listings 2>/dev/null || :
   (( ${#files[@]} )) || exit 2
   limit=$(nproc 2>/dev/null) || limit=1
   (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
@@ -1579,6 +1601,13 @@ list_discovered() (
   (( size > 16 )) && size=16
   while (( i < ${#files[@]} )); do
     file=${files[i]}
+    if [[ -z $file ]]; then
+      out+=("$work/$j.out")
+      printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
+      i=$((i+2))
+      j=$((j+1))
+      continue
+    fi
     dir=${file%/*}
     [[ $dir != "$file" ]] || dir=.
     group=("$file")
@@ -1587,7 +1616,7 @@ list_discovered() (
     if [[ ! $dir -ef $repo/compiler ]]; then
       while (( i < ${#files[@]} && ${#group[@]} < size )); do
         file=${files[i]}
-        [[ ( ${file%/*} == "$dir" || ( $file != */* && $dir == . ) ) && ! -L $file ]] || break
+        [[ -n $file && ( ${file%/*} == "$dir" || ( $file != */* && $dir == . ) ) && ! -L $file ]] || break
         group+=("$file")
         i=$((i+1))
       done
@@ -1601,7 +1630,8 @@ list_discovered() (
   done
   collect_listings || exit 2
   if (( j )); then
-    cat "${out[@]}" >"$work/list" && cat "${err[@]}" >&2 || exit 2
+    cat "${out[@]}" >"$work/list" || exit 2
+    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 2; fi
     if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
   fi
   if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi

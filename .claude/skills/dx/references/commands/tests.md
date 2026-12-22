@@ -52,6 +52,7 @@ It runs a single loose dX file without Node when the selected tests have no host
 Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.
+Repeated listings check the selected compiler and all source inputs before reusing names, even when an edit preserves file timestamps.
 Running a directory, executing library suites and checking documentation examples still use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.

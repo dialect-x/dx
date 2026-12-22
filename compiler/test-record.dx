@@ -1,0 +1,179 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/directory)
+(import std/equal)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/path)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(fn/private nul [] text/T
+  (text/from-code-units (array/literal i32/T 0) 0 1))
+
+; Selects the v4 record for one installation and physical entry.
+(fn slot [(standard text/T) (entry text/T)] text/T
+  (let key (text/format "standalone" (nul) standard (nul) entry)
+    (match (utf8/encode key)
+      ((Ok bytes) (text/format (sha256/hex bytes) ".bin"))
+      (_ (trap)))))
+
+(fn/private header-end [(data byte-array/T) (i i32/T)] (option/T i32/T)
+  (if (= i (byte-array/length data)) (variant _ None)
+    (if (= (byte-array/get data i) 10) (variant _ Some i) (header-end data (+ i 1)))))
+
+; Reads a complete v4 listing only after verifying its digest, compiler and current input report.
+; The optional module payload participates in the digest even when only names are requested.
+(fn display [(record byte-array/T) (compiler text/T) (workspace text/T) (validate (-> json/T bool/T)) (label text/T) (filter text/T)]
+  (option/T (array/T text/T))
+  (let/* [
+    (digest (try/option (byte-array/slice record 0 32)))
+    (data (try/option (byte-array/slice record 32 (byte-array/length record))))
+    (_ (if (equal/same digest (sha256/digest data)) () (return (variant _ None))))
+    (end (try/option (header-end data 0)))
+    (header (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 end))))))
+    (value (try/option (option/of-result (json/read header))))
+    (_ (if (option/is-some (json/field value "selection"))
+      (return (variant _ None)) ()))
+    (_ (match (json/field value "compiler")
+      ((Some (String hash)) :when (text/= hash compiler) ())
+      (_ (return (variant _ None)))))
+    (_ (match (json/field value "workspace")
+      ((None) :when (text/= workspace "") ())
+      ((Some (String root)) :when (text/= root workspace) ())
+      (_ (return (variant _ None)))))
+    (_ (if (validate (try/option (json/field value "inputs"))) () (return (variant _ None))))
+    (rows (match (json/field value "tests")
+      ((Some (Array items)) items)
+      (_ (return (variant _ None)))))]
+    (option/of-result (array/try-map (array/filter rows (lambda [row]
+      (match row
+        ((Array (:array (String name) :rest)) (text/contains name filter))
+        (_ true))))
+      (lambda [row] (result/T text/T unit/T)
+        (match row
+          ((Array (:array (String name) _ (Number line) (Number column) _ _))
+            (variant _ Ok (text/format label ":" line ":" column " " name)))
+          (_ (variant _ Err ()))))))))
+
+; Each memoized read belongs to the directory grant that validated the name.
+(struct/private Root [(prefix text/T) (fd i32/T) (hashes (map/T text/T text/T))
+  (directories (map/T text/T (map/T text/T directory/Kind)))])
+
+(fn/private root [(name text/T) (fd i32/T)] Root
+  (new Root (if (text/= name "/") name (text/format name "/")) fd (map/create) (map/create)))
+
+; Check every parent component before allowing a nested input to share a digest.
+(fn/private children [(grant Root) (parent text/T)] (option/T (map/T text/T directory/Kind))
+  (match (map/get (get grant directories) parent)
+    ((Some known) (variant _ Some known))
+    (_ (let/* [
+      (_ (if (text/= parent ".") ()
+        (let above (try/option (children grant (path/parent parent)))
+          (match (map/get above (try/option (path/file-name parent)))
+            ((Some (Directory)) ())
+            (_ (return (variant _ None)))))))
+      (items (try/option (option/of-result (cli/read-directory-at (get grant fd) parent))))
+      (entries ((map/create text/T directory/Kind)))]
+      (do
+        (array/for-each items (lambda [item] (map/put entries (get item name) (get item kind))))
+        (map/put (get grant directories) parent entries)
+        (variant _ Some entries))))))
+
+(fn/private matches [(grant Root) (name text/T) (expected json/T)] bool/T
+  (match (map/get (get grant hashes) name)
+    ((Some known) (match expected ((String hash) (text/= hash known)) (_ false)))
+    (_ (let/* [
+      (_ (if (or (text/= name ".") (text/= name "..") (text/starts-with name "../")
+        (text/starts-with name "/") (! (text/= (path/normalize name) name))) (return false) ()))
+      (items (match (children grant (path/parent name)) ((Some items) items) (_ (return false))))
+      (leaf (option/value-or (path/file-name name) ""))]
+      (match (map/get items leaf)
+        ((None) (match expected ((Null) true) (_ false)))
+        ((Some (File))
+          (match expected
+            ((String hash)
+              (match (cli/read-file-bytes-at (get grant fd) name 16777216 :follow false)
+                ((Ok data)
+                  (let actual (sha256/hex data)
+                    (do (map/put (get grant hashes) name actual) (text/= hash actual))))
+                (_ false)))
+            (_ false)))
+        (_ false))))))
+
+(fn/private valid [(local Root) (standard Root) (entry text/T) (workspace text/T) (inputs json/T)] bool/T
+  (match inputs
+    ((Object rows)
+      (and
+        (match (json/field inputs entry) ((Some (String _)) true) (_ false))
+        (or (text/= workspace "")
+          (and (option/is-some (json/field inputs (path/join workspace "dx.lib")))
+            (option/is-some (json/field inputs (path/join workspace "dx.lock")))))
+        (array/all rows (lambda [row]
+          (let/* [
+            (name (get row key))
+            (grant (if (text/starts-with name (get standard prefix)) standard local))
+            (prefix (get grant prefix))]
+            (and (text/starts-with name prefix)
+              (matches grant (text/slice name (text/code-unit-length prefix) (text/code-unit-length name))
+                (get row value))))))))
+    (_ false)))
+
+(struct/private Request [(cwd text/T) (std text/T) (compiler text/T) (filter text/T)
+  (standard Root) (roots (map/T text/T Root))])
+
+(fn/private lookup [(request Request) (label text/T)] (option/T (array/T text/T))
+  (let/* [
+    (entry (path/resolve (get request cwd) label))
+    (parent (path/parent entry))
+    (local (try/option (map/get (get request roots) parent)))
+    (key (slot (get request std) entry))
+    (data (try/option (option/of-result (cli/read-file-bytes-at 3 key 16777216 :follow false))))
+    (items (try/option (children local ".")))
+    (workspace (match (map/get items "dx.lib")
+      ((None) "")
+      ((Some (File)) parent)
+      (_ (return (variant _ None)))))]
+    (display data (get request compiler) workspace
+      (lambda [inputs] (valid local (get request standard) entry workspace inputs)) label (get request filter))))
+
+(fn/private field [(value text/T)] unit/T
+  (do (cli/print value) (cli/write-bytes (byte-array/literal 0))))
+
+; An empty path introduces a contiguous run of ready output.
+(fn/private flush [(out text/Builder)] unit/T
+  (if (= (text/builder-length out) 0) () (do (field "") (field (text/of-builder out)))))
+
+(fn/private plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder)] unit/T
+  (if (= i (array/length files)) (flush out)
+    (let label (array/get files i)
+      (if (text/= label "") (flush out)
+        (match (lookup request label)
+          ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line (nul)))))
+            (do
+              (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
+              (plan request files (+ i 1) out)))
+          (_ (do (flush out) (field label) (plan request files (+ i 1) (text/builder)))))))))
+
+(fn/private grants [(roots (map/T text/T Root)) (names (array/T text/T)) (i i32/T)] unit/T
+  (if (= i (array/length names)) ()
+    (let name (array/get names i)
+      (do (map/put roots name (root name (+ 5 i))) (grants roots names (+ i 1))))))
+
+; Verifies discovery records under the cache, standard and suite preopens.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array cwd std compiler filter :rest names)
+      (let/* [
+        (roots ((map/create text/T Root)))
+        (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
+        (files (text/split source (nul)))]
+        (do
+          (grants roots names 0)
+          (field (array/get files 0))
+          (plan (new Request cwd std compiler filter (root std 4) roots) files 1 (text/builder)))))
+    (_ (cli/exit 2))))

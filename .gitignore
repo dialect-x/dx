@@ -6,6 +6,7 @@
 /lib/test-host
 /lib/test-output.wasm
 /lib/test-files.wasm
+/lib/test-record.wasm
 /lib/tzdata/
 /.mooncakes/
 /.local/

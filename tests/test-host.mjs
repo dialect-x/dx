@@ -70,6 +70,84 @@ function discovery() {
   assert.match(list(1, '--filter', 'other', '.').stderr, /invalid UTF-8/)
 }
 
+// Count compiler requests separately from discovery and cache checks.
+function cachedDiscovery() {
+  const project = mkdtempSync(join(cwd, 'cached project '))
+  const trace = join(project, 'calls')
+  const storage = join(project, '_build')
+  const env = {...blocked, DX_CACHE_DIR: storage, TRACE: trace, ENGINE_PATH: process.env.PATH}
+  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" test-list "*) echo "$*" >> "$TRACE" ;;
+esac
+PATH="$ENGINE_PATH" exec wasmtime "$@"
+`, {flag: 'wx', mode: 0o755})
+  writeFileSync(trace, '', {flag: 'wx'})
+  const list = (status, ...args) => {
+    writeFileSync(trace, '')
+    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--list', ...args],
+      {cwd: project, env, encoding: 'utf8'})
+    assert.equal(got.status, status, got.stdout + got.stderr)
+    return {...got, calls: readFileSync(trace, 'utf8')}
+  }
+  const leaf = join(project, 'leaf.dx')
+  const code = '(fn value [] i32/T 42)'
+  writeFileSync(leaf, code, {flag: 'wx'})
+  writeFileSync(join(project, 'a.test.dx'), '(import leaf) (test "one" (= 42 (leaf/value)))', {flag: 'wx'})
+  writeFileSync(join(project, 'steady.test.dx'), '(test "steady" true)', {flag: 'wx'})
+  const cold = list(0)
+  assert.match(cold.calls, /steady\.test\.dx/)
+  const warm = list(0, '--filter', 'one', '.', './a.test.dx')
+  assert.equal(warm.stdout, './' + cold.stdout.split('\n')[0] + '\n')
+  assert.equal(warm.calls, '')
+  const records = join(storage, 'dx-tests-v4')
+  const record = readdirSync(records).map(name => join(records, name))
+    .find(path => readFileSync(path).includes('a.test.dx'))
+  const damaged = readFileSync(record)
+  damaged[0] ^= 1
+  writeFileSync(record, damaged)
+  const repaired = list(0)
+  assert.equal(repaired.stdout, cold.stdout)
+  assert.match(repaired.calls, /a\.test\.dx/)
+  assert.doesNotMatch(repaired.calls, /steady\.test\.dx/)
+  writeFileSync(leaf, code.replace('42', 'xx'))
+  utimesSync(leaf, 1, 1)
+  const edited = list(1, '--filter', 'steady')
+  assert.match(edited.stderr, /leaf\.dx/)
+  assert.match(edited.stdout, /steady/)
+  assert.match(edited.calls, /a\.test\.dx/)
+  assert.doesNotMatch(edited.calls, /steady\.test\.dx/)
+  writeFileSync(leaf, code)
+  const manifest = join(project, 'dx.lib')
+  writeFileSync(manifest, '(', {flag: 'wx'})
+  assert.match(list(1).stderr, /dx\.lib/)
+  writeFileSync(manifest, '(library "cached")')
+  const library = list(0)
+  assert.equal(library.stdout, cold.stdout)
+  assert.match(library.calls, /steady\.test\.dx/)
+  assert.equal(list(0).calls, '')
+  const lock = join(project, 'dx.lock')
+  writeFileSync(lock, '(broken)', {flag: 'wx'})
+  utimesSync(lock, 1, 1)
+  assert.match(list(1).stderr, /dx\.lock/)
+  rmSync(lock)
+  rmSync(manifest)
+  assert.equal(list(0).stdout, cold.stdout)
+  // A complete execution record supplies the same listing without running its tests again.
+  const complete = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, '.'],
+    {cwd: project, env, encoding: 'utf8'})
+  assert.equal(complete.status, 0, complete.stderr)
+  const afterRun = list(0)
+  assert.equal(afterRun.stdout, cold.stdout)
+  assert.equal(afterRun.calls, '')
+  // The bytes still match after the import moves outside the suite's directory grant.
+  const outside = join(cwd, 'outside.dx')
+  writeFileSync(outside, code, {flag: 'wx'})
+  rmSync(leaf)
+  symlinkSync(outside, leaf)
+  assert.match(list(1).stderr, /leaf/)
+}
+
 // Compare both output streams on each edit against a fresh execution.
 async function resident(options, environment, script) {
   const child = spawn(launcher, ['test', '--stdio', ...options, file], {cwd, env: environment, timeout: 60000})
@@ -267,6 +345,7 @@ try {
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
   await sessions()
   discovery()
+  cachedDiscovery()
   console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})

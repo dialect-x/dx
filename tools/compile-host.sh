@@ -20,6 +20,9 @@ if [[ $host == test-host ]]; then
     "$lib/dx.wasm" --std-preopen --entry test-output.dx build </dev/null >"$work/test-output.wasm"
   wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools::." --dir "$tools/../std::std" \
     "$lib/dx.wasm" --std-preopen --entry test-files.dx build </dev/null >"$work/test-files.wasm"
+  wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y --dir "$tools/../compiler::." --dir "$tools/../std::std" \
+    "$lib/dx.wasm" --std-preopen --entry test-record.dx build </dev/null >"$work/test-record.wasm"
+  mv -T -- "$work/test-record.wasm" "$lib/test-record.wasm"
   mv -T -- "$work/test-files.wasm" "$lib/test-files.wasm"
   mv -T -- "$work/test-output.wasm" "$lib/test-output.wasm"
 fi

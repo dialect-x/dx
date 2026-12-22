@@ -11,6 +11,8 @@
 (import suite)
 (import symbol)
 (import test-case)
+(import test-record)
+(import std/json)
 (import std/array)
 (import std/byte-array)
 (import std/equal)
@@ -202,13 +204,14 @@
       (_ (trap))))
     (inputs "{\"a.dx\":\"sum\"}")
     (record (suite/record tests "compiler" "heap" inputs))
-    (read (lambda [] (suite/saved-display record "compiler" inputs "./a.dx" "two")))]
+    (valid (lambda [(value json/T)] (match (json/write value) ((Ok saved) (text/= saved inputs)) (_ false))))
+    (read (lambda [] (test-record/display record "compiler" "" valid "./a.dx" "two")))]
     (and
       (match (read)
         ((Some lines) (equal/same lines (suite/display tests "./a.dx" "two")))
         (_ false))
-      (option/is-none (suite/saved-display record "other" inputs "./a.dx" "two"))
-      (option/is-none (suite/saved-display record "compiler" "{}" "./a.dx" "two"))
+      (option/is-none (test-record/display record "other" "" valid "./a.dx" "two"))
+      (option/is-none (test-record/display record "compiler" "" (lambda [_] false) "./a.dx" "two"))
       (do
         (byte-array/set record 0 (i32/^ (byte-array/get record 0) 1))
         (option/is-none (read))))))

@@ -4,8 +4,13 @@
 
 ## Native test listings
 
+The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.
+In its NUL-delimited output, an empty path introduces the ready text for a contiguous group of hits.
+Every other path still requires a compiler.
+A fully cached request can finish without launching the compiler.
+
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
-The fifth descriptor holds the optional listing cache for loose files.
+Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.
 The compiler reads the graph under the entry and standard grants and compares the input report before accepting cached rows.
 Each label supplies the display name and its leaf selects the source inside that grant.
 The compiler shares parsed imports and keeps checking siblings after a diagnostic.

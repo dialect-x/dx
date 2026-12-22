@@ -7,11 +7,12 @@
 On Linux amd64, [tools/test-host.sh](../../tools/test-host.sh) builds the [directory walker](../../tools/test-files.dx) for `dx test --list`.
 The walker visits regular `*.test.dx` files in directory order and merges them with explicit files.
 Each absolute path keeps its first position and its last display spelling.
-The launcher sends consecutive siblings to one compiler under the same directory grant.
-Before filtering, the compiler checks the input graph and preserves diagnostics from files with no selected names.
-Loose files share the general runner's `dx-tests-v4` records.
-The compiler checks the complete record digest, selected compiler and ordered input hashes before reusing a listing.
-It publishes a complete listing on a miss and never persists test outcomes.
+The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
+It verifies the full record digest, selected compiler and input hashes before filtering names.
+It shares each input digest only within the directory grant that validated the path.
+Library entries also require the same workspace, manifest and lockfile state.
+The launcher batches consecutive misses under identical directory grants and preserves diagnostics from files with no selected names.
+A successful compilation publishes a complete listing and never persists test outcomes.
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
 A request that needs the documentation reader switches to the general runner before any output is published.
 

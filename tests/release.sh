@@ -143,6 +143,7 @@ if [[ ${2-} == --native ]]; then
     (
       export PATH="$work/no-node:$PATH"
       expect "answer.test.dx:3:16 answer" dx test --list
+      expect "answer.test.dx:3:16 answer" dx test --list --filter answer
       printf 'build\r\nbuild\rbuild' | expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
       cmp main.wasm resident.wasm
       printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o resident.wasm

@@ -32,14 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Speed up repeated native test listings by sharing input validation across suites.
-Avoid starting a compiler for every group of unchanged files and keep backdated edits, changed directory grants and damaged records observable.
+Run filtered selections from discovered test files without Node on Linux amd64.
+Use checked listings to skip unselected suites, preserve file diagnostics and combine results in discovery order without replaying tests.
 
 ## Bootstrap details
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) lists files and directories without Node on Linux amd64 after running `tools/test-host.sh`.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.
-Loose files share listing records with the general runner.
+Loose files and library suites share listing records with the general runner.
+The [record reader](compiler/test-record.dx) verifies shared inputs once per directory grant and sends only misses to the compiler.
 
 [Native test sessions](docs/spec/tests.md#resident-test-execution) reuse the last compiled module after checking the source snapshot.
 On a new session's first execution the host checks the selected compiler and the worker checks every source before reusing a saved suite.

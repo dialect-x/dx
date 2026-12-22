@@ -15,6 +15,7 @@
 (import std/path)
 (import suite)
 (import test-output)
+(import test-record)
 (import symbol)
 (import build)
 (import evaluation)
@@ -312,7 +313,7 @@
           (path/join base answer) (path/resolve base answer))))))
 
 ; A saved test listing carries a checked entry and its complete dependency table.
-(struct/private Listing [(standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
+(struct/private Listing [(workspace text/T) (standard text/T) (slot text/T) (compiler text/T) (heap text/T) (locate (-> text/T text/T))])
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -418,7 +419,8 @@
             (if (text/= (get record slot) "") ()
               (match (cli/read-file-bytes-at 5 (get record slot) 16777216 :follow false)
                 ((Ok bytes)
-                  (match (suite/saved-display bytes (get record compiler) report
+                  (match (test-record/display bytes (get record compiler) (get record workspace)
+                    (lambda [inputs] (match (json/write inputs) ((Ok saved) (text/= saved report)) (_ false)))
                     (option/value-or (get request test-label) "") test-filter)
                     ((Some lines) (return (variant _ Ok (variant _ Lines lines))))
                     (_ ())))
@@ -495,7 +497,7 @@
                 (match saved
                   ((None) (variant _ Lines lines))
                   ((Some record)
-                    (let bytes (suite/record tests (get record compiler) (get record heap) inputs)
+                    (let bytes (suite/record tests (get record compiler) (get record heap) inputs :workspace (get record workspace))
                       (if (text/= (get record slot) "")
                         (variant _ WithProof
                           (encoded (if (= 0 (array/length lines)) "" (text/format (text/join lines "\n") "\n")))
@@ -1121,7 +1123,7 @@
       :when (and (get entry separate) (option/is-some (get entry entry)) (! (get entry block))
         (! (get entry library)) (match query ((TestList) true) (_ false)))
       (let reply (batch (with entry {test-label (variant _ Some label)}) owner query (array/literal text/T)
-        :test-filter filter :saved (variant _ Some (new Listing (path/join standard "std") "" compiler heap (locations root standard false))))
+        :test-filter filter :saved (variant _ Some (new Listing "" (path/join standard "std") "" compiler heap (locations root standard false))))
         (match reply
           ((Err message)
             (match (session-request/test-error label message)
@@ -1235,13 +1237,6 @@
               (lambda [_] "cannot write evaluation reply"))))))
       (variant _ Ok (cli/println (try/result (expression-type cache modules source)))))))
 
-(fn/private listing-slot [(record Listing) (name text/T)] text/T
-  (let/* [
-    (nul (text/from-code-units (array/literal i32/T 0) 0 1))
-    (locate (get record locate))
-    (key (text/format "standalone" nul (get record standard) nul (locate name)))]
-    (text/format (sha256/hex (encoded key)) ".bin")))
-
 (fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache)]
   (result/T Output text/T)
   (let/* [
@@ -1256,8 +1251,8 @@
       (do (cli/exit 2) (raise "documentation test"))
       (batch request (variant _ None) (variant _ TestList) (array/literal text/T)
         :reuse documents :test-filter filter :example (variant _ Some code)
-        :saved (if (or (get entry library) (text/= (get record compiler) "")) (variant _ None)
-          (variant _ Some (with record {slot (listing-slot record name)})))))))
+        :saved (if (text/= (get record compiler) "") (variant _ None)
+          (variant _ Some (with record {slot (test-record/slot (get record standard) (apply (get record locate) name))})))))))
 
 ; Consecutive siblings share a grant and parsed imports while keeping independent diagnostics.
 (fn/private discover [(record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
@@ -1286,7 +1281,7 @@
     ((TestList) :when (match names ((:array "--discover" _ _ _ _ _ _ :rest) true) (_ false))
       (match names
         ((:array _ root repo compiler heap filter :rest labels)
-          (discover (new Listing (path/join repo "std") "" compiler heap (locations root repo false)) entry
+          (discover (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap (locations root repo false)) entry
             (option/value-or (get entry entry) "") filter labels (source/cache) 0 0))
         (_ (trap))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))

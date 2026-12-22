@@ -39,7 +39,7 @@ const standard = readdirSync(join(root, 'std'), {withFileTypes: true})
 mkdirSync(destination)
 try {
   for (const dir of ['std', 'tools', 'tools/operation', 'compiler', 'lib']) mkdirSync(join(destination, dir))
-  for (const file of ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'compiler/span.dx', 'compiler/test-output.dx', ...standard, ...tools.map(name => join('tools', name))]) {
+  for (const file of ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'compiler/span.dx', 'compiler/test-output.dx', 'compiler/test-record.dx', ...standard, ...tools.map(name => join('tools', name))]) {
     copyFileSync(join(root, file), join(destination, file), constants.COPYFILE_EXCL)
   }
   copyFileSync(join(root, 'tools/installed-builtin-help.mjs'), join(destination, 'tools/builtin-help.mjs'), constants.COPYFILE_EXCL)
