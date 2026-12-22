@@ -366,12 +366,74 @@ check_timed_script() (
   [[ ! -s relabel && $(<reason) == 'Monotonic clock access requires --allow-clock' ]]
 )
 
+# Keep child streams and source positions stable across grant changes and mapped builds.
+check_mapped_process() (
+  mkdir "$work/mapped child"
+  cd "$work/mapped child"
+  export CC=false WASMTIME_C_API="$PWD/missing-sdk" DX_CACHE_DIR=$PWD/cache
+  cat > child.dx <<'DX'
+(import std/cli)
+(import std/clock)
+(import std/process)
+
+; Traps after a successful child and reports a missing grant without starting it.
+(fn main [] unit/T
+  (do
+    (cli/eprintln "before child")
+    (match (process/run "/usr/bin/printf" (array/literal text/T "child output"))
+      ((Ok (Exited 0)) (trap))
+      ((Err (Denied)) (cli/println "denied"))
+      (_ (cli/exit 2)))))
+DX
+  sed '/(cli\/eprintln/i\    (clock/now)' child.dx > timed.dx
+  local name kind status
+  local -a flags records
+  for name in child timed; do
+    flags=(--source-map)
+    kind=process-trace
+    if [[ $name == timed ]]; then
+      kind=clock-process-trace
+      flags+=(--allow-clock)
+      dx build --source-map timed.dx -o timed.wasm
+      [[ -s timed.wasm.map ]]
+      if dx run --source-map --allow-run /usr/bin/printf timed.dx > missing 2> reason; then exit 1; else [[ $? == 1 ]]; fi
+      [[ ! -s missing && $(<reason) == 'Monotonic clock access requires --allow-clock' ]]
+    fi
+    status=0
+    dx run "${flags[@]}" --allow-run /usr/bin/printf "$name.dx" > "$name.out" 2> "$name.err" || status=$?
+    [[ $status == 1 && $(<"$name.out") == 'child output' ]]
+    grep -Fxq 'before child' "$name.err"
+    grep -Fxq "  0: $name.dx:7:3" "$name.err"
+    records=("$DX_CACHE_DIR/dx-$kind-v1/"*.frames)
+    [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+    ln "${records[0]}" "$name.frames"
+    expect denied dx run "${flags[@]}" --allow-run /usr/bin/false "$name.dx" 2> "$name.denied"
+    [[ $(<"$name.denied") == 'before child' ]]
+    status=0
+    dx run "${flags[@]}" --allow-run /usr/bin/printf "$name.dx" > "$name.again" 2> "$name.trace" || status=$?
+    [[ $status == 1 && $name.frames -ef ${records[0]} ]]
+    cmp "$name.out" "$name.again"
+    cmp "$name.err" "$name.trace"
+  done
+
+  # Library runs still report retained imports when no loose-file proof is available.
+  printf '%s\n' '(library "scripts")' > dx.lib
+  expect denied dx run --source-map child.dx 2> library-denied
+  [[ $(<library-denied) == 'before child' ]]
+  status=0
+  dx run --source-map --allow-clock --allow-run /usr/bin/printf timed.dx > library-out 2> library-error || status=$?
+  [[ $status == 1 ]]
+  cmp timed.out library-out
+  cmp timed.err library-error
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_directory_script
   check_process_script "${1%/*}/process-host"
   check_timed_script
+  check_mapped_process
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

@@ -39,7 +39,9 @@ A successful run skips this step entirely.
 Mapped builds and runs of loose WASI commands share all three compiler frames in the `dx-trace-v1` cache.
 Each build regenerates the module URL, sidecar file name and relative source paths for the physical output directory.
 A loose command that also reads the monotonic clock uses the separate `dx-clock-trace-v1` cache.
-Every run checks `--allow-clock` before launching the embedded host, including hits from a previous mapped build.
+Mapped scripts that launch children use `dx-process-trace-v1` or `dx-clock-process-trace-v1` when they also read the clock.
+Every run checks any required `--allow-clock` grant before launching the embedded host, including hits from a previous mapped build.
+The process runner checks the current executable grants on every child call.
 A build with other retained custom host imports can publish its module and map but cannot create a direct-run record.
 The launcher checks the command, paths and markers together against the compiler and source inputs.
 It verifies content digests even when timestamps are unchanged.

@@ -271,7 +271,7 @@ verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
-    if [[ $mode == trace || $mode == clock-trace || $mode == clock || $mode == process || $mode == clock-process ]]; then printf 'dx-%s-v1\n' "$mode"; fi
+    if [[ $mode == trace || $mode == *-trace || $mode == clock || $mode == process || $mode == clock-process ]]; then printf 'dx-%s-v1\n' "$mode"; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -320,7 +320,7 @@ cached_inputs() {
   [[ -d $repo/std && -r $repo/std && -x $repo/std ]] || return 1
   if [[ $mode != check ]]; then
     local artifact=$base.wasm
-    if [[ $mode == trace || $mode == clock-trace ]]; then artifact=$base.frames; fi
+    if [[ $mode == trace || $mode == *-trace ]]; then artifact=$base.frames; fi
     [[ -f $artifact && ! -L $artifact ]] || return 1
   fi
   # Read the path list once and check each basename with the same ASCII grammar as saveProof.
@@ -373,7 +373,7 @@ cached_inputs() {
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
     cp -- "$artifact" "$run_module" || return 1
-    if [[ $mode != trace && $mode != clock-trace ]]; then core_binary < "$run_module" || return 1; fi
+    if [[ $mode != trace && $mode != *-trace ]]; then core_binary < "$run_module" || return 1; fi
     if [[ ${2-} == --capture ]]; then
       local actual
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
@@ -2877,10 +2877,13 @@ fi
 # A mapped command is reusable only with its original source names and marker stream.
 cached_trace() {
   local mode=trace run_module=$work/mapping
-  if cached_inputs --key "$1" --check-times; then return 0; fi
-  mode=clock-trace
-  cached_inputs --key "$1" --check-times || return 1
-  trace_mode=clock-trace
+  for mode in trace clock-trace process-trace clock-process-trace; do
+    if [[ -d ${cache%/*}/dx-$mode-v1 ]] && cached_inputs --key "$1" --check-times; then
+      trace_mode=$mode
+      return 0
+    fi
+  done
+  return 1
 }
 # Publish the frames before their proof, on the filesystem that owns the cache.
 save_trace() (
@@ -2961,9 +2964,13 @@ mapped_compile() {
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
   local header
-  if IFS= read -r header < "$work/error" && [[ $header == dx-clock-trace-v1 || $header == "dx-clock-trace-v1 "* ]]; then
-    trace_mode=clock-trace
-    if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-clock-trace-v1/${trace_base##*/}; fi
+  if IFS= read -r header < "$work/error"; then
+    case ${header%% *} in
+      dx-clock-trace-v1) trace_mode=clock-trace ;;
+      dx-process-trace-v1) trace_mode=process-trace ;;
+      dx-clock-process-trace-v1) trace_mode=clock-process-trace ;;
+    esac
+    if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-$trace_mode-v1/${trace_base##*/}; fi
   fi
 }
 # Compile the entry and keep both artifacts in the pinned output directory until validation.
@@ -3095,9 +3102,12 @@ if (( stream )); then
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
-  if [[ $trace_mode == clock-trace ]]; then imports='true false false'
-  else imports='false false false'
-  fi
+  case $trace_mode in
+    clock-trace) imports='true false false' ;;
+    process-trace) imports='false true false' ;;
+    clock-process-trace) imports='true true false' ;;
+    trace) imports='false false false' ;;
+  esac
 elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
   imports=$command_imports
 elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $repo/lib/build-host ) ]] && build_target; then

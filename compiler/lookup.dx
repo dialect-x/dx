@@ -227,7 +227,7 @@
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
 (fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
-  (module (option/T byte-array/T) :optional) (filter text/T :default "") (clock bool/T :default false) (process bool/T :default false)]
+  (module (option/T byte-array/T) :optional) (filter text/T :default "") (tag text/T :default "")]
   (result/T text/T text/T)
   (let/* [
     (inputs (source-files graph files))
@@ -239,10 +239,7 @@
     (paths (text/builder))
     (seen ((set/create text/T)))
     (header (match query
-      ((BuildInputs) :when (and clock process) "dx-clock-process-v1 ")
-      ((BuildInputs) :when clock "dx-clock-v1 ")
-      ((BuildInputs) :when process "dx-process-v1 ")
-      ((Mapped) (if clock "dx-clock-trace-v1 " "dx-trace-v1 "))
+      ((:or (BuildInputs) (Mapped)) :when (! (text/= tag "")) (text/format tag " "))
       ((ModuleInputs) "dx-module-v1 ")
       ((Tests) "dx-test-v1 ")
       (_ "dx-run-v1 ")))
@@ -250,10 +247,7 @@
       ((Some bytes) (sha256/hex bytes))
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
     (_ (match query
-      ((BuildInputs) :when (and clock process) (text/append sums "dx-clock-process-v1\n"))
-      ((BuildInputs) :when clock (text/append sums "dx-clock-v1\n"))
-      ((BuildInputs) :when process (text/append sums "dx-process-v1\n"))
-      ((Mapped) (text/append sums (if clock "dx-clock-trace-v1\n" "dx-trace-v1\n")))
+      ((:or (BuildInputs) (Mapped)) :when (! (text/= tag "")) (text/append sums (text/format tag "\n")))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
       (_ ())))
     (_ (text/append sums (text/format first "  -\n" (array/get compiler 0) "\n")))
@@ -321,12 +315,6 @@
 (fn/private standard-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host] (text/= (get host module) "wasi_snapshot_preview1"))))
 
-; Call only after excluding plain WASI commands.
-(fn/private clock-hosts [(hosts (vector/T emit/HostFunction))] bool/T
-  (vector/all hosts (lambda [host]
-    (or (text/= (get host module) "wasi_snapshot_preview1")
-      (clock-host host)))))
-
 (fn/private clock-host [(host emit/HostFunction)] bool/T
   (session-request/clock-import (get host module) (get host name)))
 
@@ -337,6 +325,15 @@
   (vector/all hosts (lambda [host]
     (or (text/= (get host module) "wasi_snapshot_preview1")
       (or (clock-host host) (process-host host))))))
+
+; Plain WASI commands retain their original untagged checksum sequence.
+(fn/private script-tag [(hosts (vector/T emit/HostFunction)) (mapped bool/T)] text/T
+  (let/* [
+    (clock (vector/any hosts clock-host))
+    (process (vector/any hosts process-host))]
+    (if (or mapped (or clock process))
+      (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if mapped "trace-" "") "v1")
+      "")))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -544,10 +541,8 @@
           (bytes (try/result (build/command input index (variant _ Some mapping) :hosts hosts)))
           (data (try/result (mapped-data bytes mapping)))]
           (variant _ Ok (match proof
-            ((Some stamp) :when (standard-hosts hosts)
-              (variant _ WithProof data (try/result (input-proof query stamp original files :module data))))
-            ((Some stamp) :when (clock-hosts hosts)
-              (variant _ WithProof data (try/result (input-proof query stamp original files :module data :clock true))))
+            ((Some stamp) :when (script-hosts hosts)
+              (variant _ WithProof data (try/result (input-proof query stamp original files :module data :tag (script-tag hosts true)))))
             (_ (variant _ Bytes data))))))
       ((ComponentInputs)
         (let/* [
@@ -566,8 +561,7 @@
           (variant _ Ok (match proof
             ((Some stamp)
               (variant _ WithProof bytes (if (script-hosts hosts)
-                (try/result (input-proof query stamp original files :module bytes
-                  :clock (vector/any hosts clock-host) :process (vector/any hosts process-host)))
+                (try/result (input-proof query stamp original files :module bytes :tag (script-tag hosts false)))
                 (text/format "dx-build-v1 " (sha256/hex bytes)))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
@@ -1534,13 +1528,14 @@
                 :proof (new InputProof path root repo compiler))))
           ((:array "--trace" _ _) (batch input owner query (array/literal text/T) :command-hosts hosts))
           (_ (batch input owner query (array/literal text/T)))))
-        ; A direct clock run must identify the host even when no cache proof is available.
+        ; A direct run must identify custom hosts even when no cache proof is available.
         (_ (if (and (text/= (array/get names 0) "--trace") (! (standard-hosts hosts)))
-          (if (clock-hosts hosts)
-            (match reply
-              ((Ok (WithProof _ record)) :when (text/starts-with record "dx-clock-trace-v1 ") ())
-              ((Ok _) (cli/eprintln "dx-clock-trace-v1"))
-              (_ ()))
+          (if (script-hosts hosts)
+            (let tag (script-tag hosts true)
+              (match reply
+                ((Ok (WithProof _ record)) :when (text/starts-with record (text/format tag " ")) ())
+                ((Ok _) (cli/eprintln tag))
+                (_ ())))
             (cli/exit 2))
           ()))]
         (if binary (binary-reply entry locate reply)

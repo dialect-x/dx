@@ -116,7 +116,7 @@ Compilation or validation failure preserves the previous pair.
 The two renames are separate and readers can observe the new map before the new module.
 For [mapped runs](mapping.md) the compiler checks the imports that survive tree shaking.
 The launcher extracts and validates the executable frame and retains the complete compiler response for a possible trap.
-Components and mapped commands with custom host imports beyond the monotonic clock still use the general runner.
+Components and mapped commands with custom host imports beyond the monotonic clock and child processes still use the general runner.
 Search, selection and preview commands use the same private build and input verification functions without starting a second launcher.
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.

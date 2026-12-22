@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend the Linux amd64 `--source-map` runner to loose scripts that launch child processes, including scripts that read the monotonic clock.
-Keep Node and per-invocation C builds out of this path.
-Compare trap locations, standard streams and grant changes on fresh and cached runs.
+Run local and workspace library commands that launch children without Node or a per-invocation C build on Linux amd64.
+Carry process and clock requirements through the library command cache.
+Check arguments, child output, exit status and changed grants after a build and on repeated runs.
 
 ## Bootstrap details
 
@@ -213,6 +213,8 @@ Each runner preopens the requested directory on every invocation and keeps scrip
 A loose Linux amd64 script that adds only `std/process` to WASI can run with repeated `--allow-run` grants without Node or a C build.
 The launcher verifies the process command separately and supplies the exact executable paths afresh on every run.
 The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
+Source-mapped process scripts support both combinations in loose files and library entry files.
+Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
