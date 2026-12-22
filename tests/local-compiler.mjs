@@ -1012,14 +1012,15 @@ async function checkCheckout(shim, jobs) {
     read('first', 0, 'check', graph)
     // Both manifest selection and compilation must use the verified published command.
     const targets = mkdtempSync(join(work, 'target cache '))
+    const targetLaunches = process.arch === 'x64' ? coldLaunches : 1
     if (spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0) {
-      read('first', 1, 'target', targets)
+      read('first', targetLaunches, 'target', targets)
       read('first', 0, 'target', targets)
       const dir = join(targets, 'dx-compiler-v1')
       const published = join(dir, readdirSync(dir)[0])
       const bytes = readFileSync(published)
       writeFileSync(published, Buffer.alloc(bytes.length))
-      read('first', 1, 'target', targets)
+      read('first', targetLaunches, 'target', targets)
       assert.deepEqual(readFileSync(published), bytes)
     }
     read('first', coldLaunches)
@@ -1034,7 +1035,7 @@ async function checkCheckout(shim, jobs) {
     read('first', 0)
     writeFileSync(standard, '(fn read [] text/T "other")')
     utimesSync(standard, originalTime, originalTime)
-    read('other', 1, 'target', targets)
+    read('other', targetLaunches, 'target', targets)
     read('other', coldLaunches, 'deps', graph)
     read('other', 0, 'deps', graph)
     read('other', coldLaunches)
@@ -1211,6 +1212,39 @@ async function checkCheckout(shim, jobs) {
     const run = ['run', 'app.dx']
     const canBootstrap = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
     if (canBootstrap) {
+      if (process.arch === 'x64') {
+        // A real manifest diagnostic must survive an empty cache without invoking the host.
+        const project = mkdtempSync(join(work, 'cold target '))
+        writeFileSync(join(project, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
+        writeFileSync(join(project, 'main.dx'), '(import helper) (fn main [] unit/T (helper/value))', {flag: 'wx'})
+        const helper = join(project, 'helper.dx')
+        writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
+        const cache = join(project, 'cache')
+        const checkTarget = () => spawnSync(dx, ['check', '--target', 'app'], {
+          cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+        })
+        writeFileSync(launches, '')
+        for (let i = 0; i < 2; i++) {
+          const result = checkTarget()
+          assert.equal(result.status, 0, result.stderr)
+          assert.equal(result.stdout + result.stderr, '')
+        }
+        writeFileSync(helper, '(fn value [] unit/T missing)')
+        utimesSync(helper, 1, 1)
+        const failed = checkTarget()
+        assert.equal(failed.status, 1, failed.stderr)
+        assert.equal(failed.stdout, '')
+        assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
+        for (const mode of ['check', 'build', 'run']) {
+          const result = spawnSync(dx, [mode, '--target', 'missing'], {
+            cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+          })
+          assert.equal(result.status, 1, result.stderr)
+          assert.equal(result.stdout, '')
+          assert.equal(result.stderr, "dx.lib:1:1: unknown target 'missing'\n")
+        }
+        assert.equal(readFileSync(launches, 'utf8'), '')
+      }
       // Compare independent first inspections against the explicit command, including diagnostics.
       const lookupInput = '(import std/cli) (fn show [] unit/T (cli/println "hello"))'
       for (const [args, input, status] of [

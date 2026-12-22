@@ -55,11 +55,12 @@ An unchanged release with the hosts already installed skips compilation.
 ### Working without Node
 
 With the native hosts installed, run loose scripts, check and build commands and Wasm modules, discover tests and run them.
+In a library directory, `dx check --target NAME` checks a local command target without Node.
 Use `--stdio` for resident check, build and test sessions.
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
-Keep Node.js 26 available for operations such as dependency downloads, Markdown tests, tests with host imports and sessions that resolve library manifests.
+Keep Node.js 26 available for operations such as dependency downloads, command target builds and runs, Markdown tests, tests with host imports and sessions that resolve library manifests.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill
