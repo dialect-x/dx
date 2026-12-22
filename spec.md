@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce temporary allocations in the dX formatter and delimiter repair.
-Keep formatted bytes, edit positions and diagnostics unchanged.
+Follow callbacks lifted from records returned early by inline factories.
+Keep mutable fields unresolved and check conditional returns against actual host reads.
 
 ## Bootstrap details
 
-[`json-pointer/of-tokens`](.claude/skills/dx/references/standard-library/json-pointer.md#build-a-pointer) constructs a path from decoded keys, integer indices or the segments of a validation issue.
-It copies the displayed keys and reports malformed text at UTF-16 offsets in the escaped spelling.
+The [formatter](std/formatter.dx) links each opener to its enclosing form and reuses two common roles throughout a scan.
+Successful closing delimiters need no temporary result object.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

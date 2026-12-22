@@ -1,7 +1,6 @@
 (import std/array)
 (import std/ascii)
 (import std/line-index)
-(import std/list)
 (import std/markdown)
 (import std/reader)
 (import std/result)
@@ -15,10 +14,12 @@
 (struct Insertion [(offset i32/T) (closers text/T)])
 
 (enum/private Role (Head) (Sequential) (Bindings) (Body) (Ordinary))
-(struct/private Frame [(start i32/T) (close i32/T) (margin i32/T) (mut role Role) (mut children i32/T)])
+; Each opener points directly to the enclosing frame.
+(struct/private Frame [(outer (Nullable Frame)) (start i32/T) (close i32/T) (margin i32/T)
+  (mut role Role) (mut children i32/T)])
 (struct/private State [(source text/T) (out text/Builder) (mut from i32/T)
-  (mut frames (list/T Frame)) (mut margin i32/T) (mut first i32/T) (newline text/T) (strict bool/T)
-  (repair bool/T) (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
+  (mut frames (Nullable Frame)) (mut margin i32/T) (mut first i32/T) (newline text/T) (strict bool/T)
+  (head Role) (ordinary Role) (repair bool/T) (mut last-code i32/T) (edits (Nullable (vector/T Insertion)))])
 
 (fn/private char [(c i32/T)] text/T
   (text/from-code-units (array/literal i32/T c) 0 1))
@@ -49,12 +50,12 @@
   (or (= start end) (and (= (text/code-unit-at s start) 32) (plain-spaces s (+ start 1) end))))
 
 ; A run of leading closers aligns with the outermost opening line it closes.
-(fn/private margin [(s text/T) (at i32/T) (frames (list/T Frame)) (aligned i32/T)] i32/T
+(fn/private margin [(s text/T) (at i32/T) (frames (Nullable Frame)) (aligned i32/T)] i32/T
   (if (= at (text/code-unit-length s)) aligned
     (match (text/code-unit-at s at)
       ((:or 41 93 125)
         (match frames
-          ((Link frame rest) (margin s (+ at 1) rest (get frame margin)))
+          ((non-null frame) (margin s (+ at 1) (get frame outer) (get frame margin)))
           (_ 0)))
       (_ aligned))))
 
@@ -65,19 +66,19 @@
       ((non-null edits) (vector/push edits (new Insertion at closers)))
       (_ ()))))
 
-(fn/private closers [(frames (list/T Frame)) (out text/Builder)] text/T
+(fn/private closers [(frames (Nullable Frame)) (out text/Builder)] text/T
   (match frames
-    ((Empty) (text/of-builder out))
-    ((Link top rest)
-      (do (text/append out (char (get top close))) (closers rest out)))))
+    (null (text/of-builder out))
+    ((non-null top)
+      (do (text/append out (char (get top close))) (closers (get top outer) out)))))
 
 ; Flush pending closers ahead of trailing separators and comments.
 (fn/private finish [(state State)] unit/T
   (match (get state frames)
-    ((Empty) ())
+    (null ())
     ((:as _ frames) (do
       (insert state (get state last-code) (closers frames (text/builder)))
-      (set state frames (list/empty))))))
+      (set state frames (ref/null Frame))))))
 
 (fn/private declaration [(s text/T) (at i32/T)] bool/T
   (and (= (text/code-unit-at s at) 40)
@@ -101,14 +102,14 @@
     (s (get state source))
     (at (skip-indent s start))
     (frames (get state frames))
-    (parent (match frames ((Link top _) (+ 2 (get top margin))) (_ 0)))
+    (parent (match frames ((non-null top) (+ 2 (get top margin))) (_ 0)))
     (blank (or (= at (text/code-unit-length s)) (match (text/code-unit-at s at) ((:or 10 13) true) (_ false))))
     (width (if blank 0 (margin s at frames parent)))
     (aligned (and (= width (- at start)) (plain-spaces s start at)))]
     (do
       (if (get state repair)
         (if (or blank (= (text/code-unit-at s at) 59)) ()
-          (if (and (= at start) (match frames ((Link _ _) true) (_ false)))
+          (if (and (= at start) (! (ref/is-null frames)))
             (if (declaration s at) (finish state) (raise (new Error at "unclear declaration boundary")))
             (if aligned () (raise (new Error at "ambiguous indentation")))))
         (if aligned () (replace state start at (spaces width))))
@@ -149,47 +150,49 @@
       (_ ()))
     ()))
 
+; Share the two common immutable roles across tokens in a scan.
 ; Track direct children so nested forms cannot split an enclosing binding.
 (fn/private child [(state State) (at i32/T) (end i32/T) (c i32/T)] Role
   (do
     (set state last-code end)
-    (let role (if (= c 40) (variant Role Head) (variant _ Ordinary))
+    (let role (if (= c 40) (get state head) (get state ordinary))
       (match (get state frames)
-        ((Empty) role)
-        ((Link parent rest)
+        (null role)
+        ((non-null parent)
           (do
             (set parent children (+ 1 (get parent children)))
             (match (get parent role)
               ((Bindings) (do (if (= c 40) (split state at parent) ()) role))
               ((Ordinary) role)
               ((Head)
-                (do (set parent role (variant _ Ordinary))
-                  (head state parent at end (and (! (get state repair)) (match rest ((Empty) true) (_ false)))) role))
+                (do (set parent role (get state ordinary))
+                  (head state parent at end (and (! (get state repair)) (ref/is-null (get parent outer)))) role))
               ((Sequential)
-                (do (set parent role (variant _ Ordinary))
+                (do (set parent role (get state ordinary))
                   (if (= c 91) (variant _ Bindings) role)))
-              ((Body) (do (set parent role (variant _ Ordinary)) (split state at parent) role)))))))))
+              ((Body) (do (set parent role (get state ordinary)) (split state at parent) role)))))))))
 
-(fn/private close [(state State) (at i32/T) (c i32/T)] (result/T unit/T Error)
+; Only a failed close needs a diagnostic object.
+(fn/private close [(state State) (at i32/T) (c i32/T)] (Nullable Error)
   (match (get state frames)
-    ((Empty) :when (! (get state strict)) (variant _ Ok ()))
-    ((Empty) (raise (new Error at (text/format "unexpected '" (char c) "'"))))
-    ((Link top rest)
+    (null :when (! (get state strict)) (ref/null Error))
+    (null (ref/nullable (new Error at (text/format "unexpected '" (char c) "'"))))
+    ((non-null top)
       :when (and (get state repair) (= c 93) (= (get top close) 41) (= (get top children) 2)
-        (match rest ((Link bindings _) (match (get bindings role) ((Bindings) true) (_ false))) (_ false)))
+        (match (get top outer) ((non-null {role (Bindings)}) true) (_ false)))
       (do
         (insert state at ")")
-        (set state frames rest)
+        (set state frames (get top outer))
         (close state at c)))
-    ((Link top rest)
+    ((non-null top)
       (if (and (get state strict) (!= c (get top close)))
-        (raise (new Error at (text/format "expected '" (char (get top close)) "', found '" (char c) "'")))
+        (ref/nullable (new Error at (text/format "expected '" (char (get top close)) "', found '" (char c) "'")))
         (do
-          (set state frames rest)
+          (set state frames (get top outer))
           (match (get top role)
-            ((Bindings) (match rest ((Link parent _) (set parent role (variant _ Body))) (_ ())))
+            ((Bindings) (match (get top outer) ((non-null parent) (set parent role (variant _ Body))) (_ ())))
             (_ ()))
-          (variant _ Ok ()))))))
+          (ref/null Error))))))
 
 (fn/private quote-end [(s text/T) (at i32/T)] i32/T
   (if (>= at (text/code-unit-length s)) -1
@@ -206,7 +209,7 @@
     (do
       (if (get state repair) (finish state) ())
       (match (get state frames)
-        ((Link frame _) :when (get state strict) (raise (new Error (get frame start)
+        ((non-null frame) :when (get state strict) (raise (new Error (get frame start)
           (text/format "unclosed '" (char (text/code-unit-at s (get frame start))) "'"))))
         (_ (variant _ Ok (if (= 0 (get state from)) s
           (do
@@ -219,12 +222,15 @@
         ((:or 10 13) (try/result (next-line state at)))
         (59 (text/line-end s next))
         ((:or 9 32 44) next)
-        ((:or 41 93 125) (do (try/result (close state at c)) (set state last-code next) next))
+        ((:or 41 93 125)
+          (match (close state at c)
+            ((non-null error) (raise error))
+            (null (do (set state last-code next) next))))
         ((:or 40 91 123)
           (let/* [
             (role (child state at next c))
-            (frame (new Frame at (if (= c 40) 41 (+ c 2)) (get state margin) role 0))]
-            (do (set state frames (list/prepend frame (get state frames))) next)))
+            (frame (new Frame (get state frames) at (if (= c 40) 41 (+ c 2)) (get state margin) role 0))]
+            (do (set state frames (ref/nullable frame)) next)))
         (34 (let end (quote-end s next)
           (if (and (< end 0) (get state strict)) (raise (new Error at "unterminated string"))
             (do (child state at (if (< end 0) next end) c) (if (< end 0) (text/line-end s next) end)))))
@@ -234,7 +240,8 @@
 
 (fn/private run [(source text/T) (strict bool/T) (repair bool/T)
   (edits (Nullable (vector/T Insertion)))] (result/T text/T Error)
-  (let state (new State source (text/builder) 0 (list/empty) 0 0 (first-newline source 0) strict repair 0 edits)
+  (let state (new State source (text/builder) 0 (ref/null Frame) 0 0 (first-newline source 0) strict
+    (variant _ Head) (variant _ Ordinary) repair 0 edits)
     (scan state source (if (text/starts-with source "#!") (text/line-end source 2) (try/result (line state 0))))))
 
 ; Formats dX source with two-space continuation lines and one binding per line.

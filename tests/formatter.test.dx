@@ -76,6 +76,14 @@
     ((Err {offset at message message}) (text/= (reader/diagnostic "x" source at message) expected))
     (_ false)))
 
+(test "sibling binding lists resume their own enclosing frames after a close or repair"
+  (and
+    (formats "(f [\n (let/* [(x 1)] x)\n ] (let/* [(y 2)] y))"
+      "(f [\n  (let/* [\n    (x 1)]\n    x)\n] (let/* [\n  (y 2)]\n  y))")
+    (repairs "(fn a [] i32/T (let/* [(x 1] x\n(fn b [] i32/T (let/* [(y 2] y"
+      "(fn a [] i32/T (let/* [(x 1)] x))\n(fn b [] i32/T (let/* [(y 2)] y))")
+    (refuses "(let/* [(x 1] x)\n(let/* [(y 2} y)" "x:2:13: expected ')', found '}'")))
+
 (test "formatting preserves hexadecimal tokens while delimiter repair checks their width"
   (and
     (formats "(f\n0x0000Ff 0x100000000)" "(f\n  0x0000Ff 0x100000000)")
