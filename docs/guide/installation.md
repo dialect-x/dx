@@ -10,8 +10,8 @@ To upgrade without Node, rerun the quick installer from the main branch.
 The installer verifies the compiler with wasm-tools before exercising the packaged launcher.
 Without wasm-tools the installer uses Node.js 26 or later.
 Some commands still use Node, including dependency downloads, documentation tests and sessions requiring library manifests.
-The native build and test hosts are optional and require separate setup for each toolchain.
-It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
+
+The installer places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
 Unset `DX_COMPILER` to use the bundled compiler.
 
@@ -31,6 +31,18 @@ The installer and updater download the archive and its SHA-256 checksum from the
 They check the archive and compile a small example before switching the launcher.
 Previously installed toolchains remain under `~/.local/share/dx/toolchains` so running commands can finish.
 Source checkouts and manually unpacked bundles are managed separately.
+
+## Native sessions on Linux amd64
+
+Bundles after v0.3.0 include the sources for the native session hosts.
+To build them during installation, export `WASMTIME_C_API` with the absolute path to the unpacked Wasmtime v48.0.11 C API SDK before running the quick installer.
+Install wasm-tools and a C compiler available as `cc` or set `CC` to the compiler executable.
+If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
+
+The installer builds and checks the hosts before switching the launcher.
+Keep the SDK configured for future release upgrades.
+If setup fails, the old launcher stays active.
+An unchanged release with the hosts already installed skips compilation.
 
 ## Install the dX skill
 

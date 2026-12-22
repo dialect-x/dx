@@ -32,14 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Enable native check, build and test sessions in managed Linux amd64 installations with a configured Wasmtime C API SDK.
-Stage the helpers before switching releases and exercise them in a temporary home with Node blocked.
-Preserve the active installation on setup failure.
+Run and build saved Linux amd64 scripts containing compile-time expressions with Node blocked.
+Reuse the native evaluator for loose files and preserve diagnostics, import tracking, directory grants and output validation.
+Check the packaged command on both cold and warm runs.
 
 ## Bootstrap details
 
 [Managed installation](docs/guide/installation.md) and upgrades use wasm-tools and GNU mv on Linux amd64 without Node.
-The installer validates the compiler and smoke tests each release before replacing the active launcher.
+With the Wasmtime C API SDK configured, the installer builds and exercises the native session hosts before switching the launcher.
+Running `dx upgrade` can add those hosts to an existing installation of the same release.
 
 The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for `dx build -` and `dx build --module -` without Node.
 The compiler reads a private source snapshot separately from scalar replies and keeps the `<stdin>` diagnostic label.

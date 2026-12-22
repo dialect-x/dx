@@ -2,6 +2,8 @@
 set -euC -o pipefail
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 export RELEASE=$(cd -- "$1" && pwd)
+sdk=${WASMTIME_C_API:-${XDG_DATA_HOME:-$HOME/.local/share}/dx/wasmtime-v48.0.11}
+unset WASMTIME_C_API
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 export HOME="$work/home with spaces" DX_CACHE_DIR="$work/cache"
@@ -99,5 +101,36 @@ printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/pr
 chmod +x sample.dx
 [[ $(./sample.dx) == 42 ]]
 [[ $(dx run sample.dx) == 42 ]]
+if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  # Request native sessions for an already installed archive.
+  if WASMTIME_C_API="$work/missing" dx upgrade 2> sdk.log; then exit 1; fi
+  grep -Fq WASMTIME_C_API sdk.log
+  [[ $(readlink "$bin") == "$updated" && $(dx run sample.dx) == 42 ]]
+  export WASMTIME_C_API=$sdk
+  dx upgrade
+  active=$(readlink "$bin")
+  [[ $active != "$updated" && -x $updated ]]
+  CC=false dx upgrade
+  [[ $(readlink "$bin") == "$active" ]]
+  printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx
+  [[ $(dx check --stdio sample.dx <<<check) == '{"ok":true}' ]]
+  [[ $(dx build --stdio sample.dx -o main.wasm <<<build) == '{"ok":true}' ]]
+  [[ $(wasmtime main.wasm) == 42 ]]
+  dx test --stdio answer.test.dx <<<test | grep -F '"status":0'
+  echo old >| "${active%/*}/archive.sha256"
+  if WASMTIME_C_API= dx upgrade 2> missing.log; then exit 1; fi
+  grep -Fq WASMTIME_C_API missing.log
+  if CC=false dx upgrade; then exit 1; fi
+  [[ $(readlink "$bin") == "$active" ]]
+  dx test answer.test.dx | grep -F '1 passed, 0 failed'
+  # Exercise the quick installer with the SDK present from the start.
+  (
+    export HOME="$work/fresh home"
+    mkdir -p "$HOME"
+    bash < "$repo/install.sh"
+    "$HOME/.local/bin/dx" test answer.test.dx | grep -F '1 passed, 0 failed'
+    [[ ! -s $HOME/node.log ]]
+  )
+fi
 [[ ! -s $HOME/node.log ]]
 echo 'Managed dX installation, upgrade and failed downloads passed'

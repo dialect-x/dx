@@ -55,9 +55,17 @@ install_dx() (
   local pattern='^([0-9a-f]{64})  dx-tools[.]tar[.]gz$'
   [[ $checksum =~ $pattern ]] || { echo 'Invalid release checksum.' >&2; exit 1; }
   hash=${BASH_REMATCH[1]}
-  if [[ -n $previous && -x $previous && $(cat "${previous%/*}/archive.sha256") == "$hash" ]]; then
+  local sessions=false installed=false
+  if $native && [[ -n ${WASMTIME_C_API-} ]]; then sessions=true; fi
+  if [[ -n $previous && -x ${previous%/*}/dx-tools/lib/build-host ]]; then installed=true; fi
+  if [[ -n $previous && -x $previous && $(cat "${previous%/*}/archive.sha256") == "$hash" ]] &&
+    { ! $sessions || $installed || [[ ! -f ${previous%/*}/dx-tools/tools/compile-host.sh ]]; }; then
     echo "dX is up to date at $bin"
     exit 0
+  fi
+  if $installed && ! $sessions; then
+    echo 'Upgrading native sessions requires wasm-tools and WASMTIME_C_API.' >&2
+    exit 1
   fi
   fetch_dx "$release/dx-tools.tar.gz" "$work/dx-tools.tar.gz"
   (cd "$work" && printf '%s\n' "$checksum" | "${verify[@]}")
@@ -70,6 +78,13 @@ install_dx() (
   # Catch a damaged compiler before the launcher can try a different host.
   if $native; then
     wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$tools/lib/dx.wasm"
+  fi
+  # Older archives predate the optional session hosts.
+  if $sessions && { $installed || [[ -f $tools/tools/compile-host.sh ]]; }; then
+    bash "$tools/tools/build-host.sh" </dev/null
+    bash "$tools/tools/test-host.sh" </dev/null
+    [[ -x $tools/lib/build-host && -x $tools/lib/test-host ]] ||
+      { echo 'Missing native session executable.' >&2; exit 1; }
   fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }
@@ -90,7 +105,15 @@ LAUNCH
     unset DX_COMPILER
     cd "$work"
     printf '%s\n' '(import std/array)' '(fn main [] unit/T ())' > smoke.dx
-    DX_CACHE_DIR="$PWD/cache" "$stage/launch" run smoke.dx
+    export DX_CACHE_DIR="$PWD/cache"
+    "$stage/launch" run smoke.dx
+    if [[ -x $tools/lib/build-host ]]; then
+      [[ $("$stage/launch" check --stdio smoke.dx <<<check) == '{"ok":true}' ]] &&
+        [[ $("$stage/launch" build --stdio smoke.dx -o smoke.wasm <<<build) == '{"ok":true}' ]] ||
+        { echo 'Native session check failed.' >&2; exit 1; }
+      printf '%s\n' '(test "smoke" true)' > smoke.test.dx
+      "$stage/launch" test smoke.test.dx >/dev/null
+    fi
   )
   link=$(mktemp -d "${bin%/*}/.dx.XXXXXXXXXX")
   ln -s -- "$stage/launch" "$link/dx"
