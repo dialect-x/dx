@@ -164,7 +164,10 @@ Resolve helper rows and fixed imports in the defining scope of each alias.
 An alias has no producer parameters to capture.
 Write an arrow that mentions `(call seed)` directly on the producer.
 Match `Some` or use `try/option` to extract the helper.
-An empty option contributes no invocation, but still check the effects of evaluating the producer and any fallback.
+When the producer returns a known `Some` or `None`, check only the reachable match arms.
+A known boolean argument can select the constructor in a final `if`.
+Keep the helper’s declared permissions on a present value and count calls in the producer and its arguments in either case.
+Check both possibilities when the flag is unknown or another exit can bypass the constructor.
 When a match binds the non-null helper or `ref/require-non-null` narrows it, instantiate the local rows at each invocation.
 Check effects from the null branch separately.
 Use the ordinary helper rules for data and callback positions, including result case selection.

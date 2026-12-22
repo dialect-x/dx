@@ -10898,6 +10898,39 @@
       (bad named "(row E) (row 0)" "task" "duplicate callback row position 0")
       (bad plain "(row 1)" "task" "outside the helper inputs"))))
 
+(test "a returned option skips unreachable calls and keeps setup, fallback and unknown cases"
+  (let/* [
+    (dep (text/format
+      "(import std/option) (import/fn prepare \"env\" \"prepare\" [] i32/T) "
+      "(type/alias Choice (option/T (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)]))) "
+      "(fn make [(flag bool/T)] Choice :effects [prepare] "
+      "  (do (prepare) (let result (if flag (variant _ Some (lambda [x y] (y))) (variant _ None)) result)))"))
+    (call (lambda [(flag text/T) (some text/T) (none text/T) (effects text/T)]
+      (text/format "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(input bool/T)] i32/T :effects [" effects "] "
+        "  (match (dep/make " flag ") ((Some h) " some ") ((None) " none ")))")))
+    (fails (lambda [(input text/T) (library text/T) (path text/T)]
+      (match (check input library)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (empty (call "false" "(h local read)" "(local)" "dep/prepare"))
+    (full (call "true" "(h read local)" "(read)" "dep/prepare"))
+    (route "root -> read -> env.read")]
+    (and
+      (result/is-ok (check empty dep))
+      (result/is-ok (check full dep))
+      (fails (call "false" "(h local read)" "(local)" "") dep "root -> dep/make -> dep/prepare -> env.prepare")
+      (fails (call "(do (read) false)" "(h local read)" "(local)" "dep/prepare") dep route)
+      (fails (call "input" "(h local read)" "(local)" "dep/prepare") dep route)
+      (fails (call "input" "(h read local)" "(read)" "dep/prepare") dep route)
+      (fails (call "true" "(h local read)" "(local)" "dep/prepare") dep route)
+      (fails (call "false" "(h read local)" "(read)" "dep/prepare") dep route)
+      (fails empty (text/replace dep "(prepare)"
+        "(do (prepare) (return (variant _ Some (lambda [x y] (y)))))") route)
+      (fails full (text/replace dep "(prepare)" "(do (prepare) (return (variant _ None)))") route)
+      (fails full (text/replace dep "(prepare)"
+        "(do (prepare) (try/option (variant (option/T i32/T) None)))") route))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

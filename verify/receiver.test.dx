@@ -350,6 +350,30 @@
                   (text/contains type (if (text/contains source "(lower) (x)") "(call 2) (row 0)" "(call 2) (row 1)"))))
               (_ false)))))))))
 
+(test "a known option branch keeps exactly the calls of the selected helper or fallback"
+  (let/* [
+    (cases (receiver/option-branches))
+    (seen ((set/create text/T)))]
+    (and
+      (= (array/length cases) 192)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 56)
+      (array/all cases (lambda [item]
+        (let/* [
+          (s (get item text))
+          (some (text/contains s " true)"))
+          (host (text/contains s (if (text/contains s "(x)") "(h read local)" "(h local read)")))
+          (calls (if some (+ (if host 1 0) (if (text/contains s ":seed read ") 1 0))
+            (if (text/contains s "((None) (read))") 1 0)))
+          (local (if (and some (text/contains s "(seed)")) 6 3))]
+          (and
+            (set/insert seen s)
+            (application item calls (+ local (* 4 calls)) "root -> read")
+            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+            (match (get item queries)
+              ((:array (:array "4 14" type))
+                (and (text/contains type "(o/T ") (bool/= (text/contains type "(call 1)") (text/contains s "(seed)"))))
+              (_ false)))))))))
+
 (test "closed and generic wrapper aliases keep the selected callback and its invocation row"
   (let/* [
     (cases (receiver/wrapped-aliases))

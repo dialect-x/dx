@@ -721,6 +721,27 @@
     ((Empty) (resume-value bindings scope stack prior))
     (_ (resume-value bindings scope stack (variant _ None)))))
 
+; A call can fix the outer option case without changing the callback's declared permissions.
+; A return or propagation inside the producer can bypass its final constructor.
+(fn/private granted-result [(scope Scope) (view View) (expr body/Expr) (args (array/T body/Argument))
+  (bound signature/Effects) (slots Callbacks)] (option/T Known)
+  (let/* [
+    (checked (get view checked))
+    (sig (get checked signature))
+    (type (get sig result))
+    (allowed (permitted-value (get sig body-context) type bound slots))
+    (unknown (variant option/T Some allowed))]
+    (if (and (tagged-option type) (optional-callback type) (no-early-exit expr))
+      (let tail (selected-helper scope (helper-tail expr (list/empty))
+        (lambda [token] (returned-argument checked token args)))
+        (match (get tail op)
+          ((Variant _ tag values)
+            (let payload (if (= (array/length values) 0) (list/empty)
+              (list/prepend (new Callback 0 allowed) (list/empty)))
+              (aggregate type (variant _ Choices (list/prepend (new Payload tag payload) (list/empty))))))
+          (_ unknown)))
+      unknown)))
+
 ; A mapper receives the already evaluated error in slot zero.
 ; Share the same bounds, specialization and cycle checks as an ordinary call.
 (fn/private named-result [(bindings inference/T) (scope Scope) (item symbol/Definition)
@@ -733,7 +754,7 @@
       (match (signature/permissions (get sig result))
         ((non-null allowed)
           :when (array/all (contracts-of (get sig result)) (lambda [entry] (= (array/length (get (get entry permissions) calls)) 0)))
-          (resume-value bindings scope stack (variant _ Some (permitted-value (get sig body-context) (get sig result) allowed (list/empty)))))
+          (resume-value bindings scope stack (granted-result scope view expr args allowed (list/empty))))
         ; A closed dispatcher has one environment per specialization regardless of the discarded inputs.
         (_ :when (get view dispatch)
           (arguments bindings scope (new Invocation sig expr view types (array/literal body/Argument)) 0 (list/empty) stack))
@@ -1049,8 +1070,8 @@
         ((:as _ kind) (return (resume-value bindings scope stack (variant _ Some (relay-value sig args kind)))))))
       (_ (match (signature/permissions (get sig result))
         ((non-null bound)
-          (let value (permitted-value (get sig body-context) (get sig result) bound args)
-            (return (resume-value bindings scope stack (variant _ Some value)))))
+          (return (resume-value bindings scope stack
+            (granted-result scope view (get call expr) (get call args) bound args))))
         (_ ())))
       (key (symbol/result-key (get sig definition)))
       (factory (get scope factory))

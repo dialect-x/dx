@@ -2512,6 +2512,19 @@
       (proof-change gate "" before (text/replace before "call x" "call y") "root -> read -> env.read")
       (proof-change gate "" before (text/replace before "row 0" "row 1") "root -> read -> env.read"))))
 
+(test "switching a returned option case rechecks a match across an import"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] (match (provider/make false) ((Some h) (h local read)) (_ (local))))"))
+    (before (text/format
+      "(import std/option) (fn make [(flag bool/T)] "
+      "(option/T (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) :effects [] "
+      "(if flag (variant _ Some (lambda [a b] (b))) (variant _ None)))"))
+    (after (text/replace before "(if flag (variant _ Some (lambda [a b] (b))) (variant _ None))"
+      "(if flag (variant _ None) (variant _ Some (lambda [a b] (b))))"))]
+    (proof-change gate "" before after "root -> read -> env.read")))
+
 (test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
   (let/* [
     (gate (text/format

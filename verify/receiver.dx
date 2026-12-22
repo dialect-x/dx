@@ -505,6 +505,42 @@
 ; Checks result case permissions independently of the capture and invocation in the other case.
 (fn result-helpers [] (array/T Case) (array/init 512 result-helper))
 
+; Only a selected helper can call the seed and the local row.
+(fn/private option-branch [(index i32/T)] Case
+  (let/* [
+    (captured (>= index 64))
+    (i (if captured (- index 64) index))
+    (right (bit i 1))
+    (read-left (bit i 2))
+    (present (bit i 3))
+    (fallback (bit i 4))
+    (saved (bit i 5))
+    (seed-read (bit i 6))
+    (slot (if right "(row 1)" "(row 0)"))
+    (arrow (lambda [(display bool/T)]
+      (let seed (if captured (if display "(call 1) " "(call seed) ") "")
+        (policy-type "i32/T" right (if display slot "") (text/format seed slot)))))
+    (pick (if right "(y)" "(x)"))
+    (task (if captured (text/format "(+ (seed) " pick ")") pick))
+    (prefix (text/format
+      "(import std/option :as o)\n"
+      "(import/fn read \"env\" \"read\" [] i32/T)\n"
+      "(fn local [] i32/T 3)\n"
+      "(fn/private keep [(flag bool/T)" (if captured " (seed (-> i32/T))" "") "] (o/T " (arrow false) ") "
+      ":effects [] (if flag (variant _ Some (lambda [x y] " task ")) (variant _ None)))"))
+    (call (text/format "(keep " (if captured (text/format ":seed " (argument seed-read) " :flag ") "")
+      (if present "true" "false") ")"))
+    (arms (text/format " ((Some h) (h " (argument read-left) " " (argument (! read-left))
+      ")) ((None) (" (argument fallback) ")))"))
+    (body (if saved (text/format " (let saved " call " (match saved" arms ")") (text/format " (match " call arms)))
+    (calls (if present (reads seed-read (if right (! read-left) read-left)) (if fallback 1 0)))
+    (type (text/format "(-> bool/T " (if captured "(-> i32/T :effects [(row 1)]) " "") "(o/T " (arrow true) ") :effects [])"))]
+    (application (variant _ Returned) prefix body (bit i 0) calls (if (and captured present) 6 3)
+      (array/literal _ (query "4 14" type)) 0 :reports (variant _ Some (new Reports "(effects)")))))
+
+; Checks both arms of a match on a returned optional helper with a known flag.
+(fn option-branches [] (array/T Case) (array/init 192 option-branch))
+
 ; Compare the written wrapper, a closed forwarding alias and a generic alias.
 ; Each result case chooses a different input at invocation.
 (fn/private wrapped-alias [(index i32/T)] Case

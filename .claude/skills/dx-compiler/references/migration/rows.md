@@ -74,6 +74,9 @@ A returned helper uses the same `proof-inputs` and `RowInput` targets as a check
 Use `returnedHelpers` to check alias expansion and fresh substitution on the second call.
 Run `nullableHelpers` to check the same rows after narrowing a nullable result and to exercise effects on the null path.
 Use `optionalHelpers` for consecutive standard options and a nullable payload.
+Use `optionBranches` to compare direct and saved matches on both cases.
+In `effect/granted-result`, preserve a known outer constructor separately from the declared callback targets.
+Check for exits in the entire producer before selecting the tail and test that changing only the producer’s case invalidates imported callers.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
 For `resultHelpers`, preserve each payload in `effect/Contract` and pass it to `proof-inputs`.
 Use the whole result for early exits and the selected arrow for callback positions.

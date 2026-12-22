@@ -30,13 +30,14 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep a known standard option case when a function returns a helper.
-Skip a callback in an unreachable match arm without losing setup effects or calls on an unknown case.
+Keep the known inner case of a returned helper under consecutive standard options.
+Distinguish an empty inner option from a missing outer value and preserve effects on each reachable path.
 
 ## Bootstrap details
 
-Run `tools/check-docs.sh --source` for formatting and public declaration checks across the checkout.
-The [link checker](pkg/README.md) accepts `--all-first` to check all links before checking routes through the same pages.
+When a producer returns an [optional helper](docs/spec/helper-positions.md#rows-on-returned-helpers), a known boolean argument can select the final constructor.
+A match checks calls on the reachable path, including effects of the producer and its arguments.
+Another exit or an unknown flag keeps both cases in play.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
