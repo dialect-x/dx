@@ -138,6 +138,12 @@ A source, manifest or lockfile change invalidates saved replies.
 The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
 Restart the session to use a different compiler binary.
 
+On Linux amd64, run `tools/build-host.sh` with the Wasmtime v48.0.11 C API SDK in `WASMTIME_C_API` to build the optional `lib/build-host` publisher.
+Run it again after updating the compiler tools.
+It uses Wasmtime and dX directly for resident Wasm builds of loose files with the packaged compiler or an absolute `--compiler` path.
+Checkout compiler selection, workspace and library builds, WAT output and the compiler directory still use the Node host.
+A scalar evaluation request, changed directory grant or unsupported Wasm proposal can switch a running session to Node.
+
 The session stages output beside the destination and renames it into place.
 Choose a regular file in a writable directory.
 Run `tests/commands.sh build-session` to verify dependency edits, compiler and assembler failures, repair and output parity.

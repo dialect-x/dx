@@ -1442,7 +1442,20 @@ if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv )
   exit 2
 fi
 if (( stdio )); then
-  exec node "$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" ${module_flags[@]+"${module_flags[@]}"}
+  session=("$repo/tools/build-session.mjs" "$entry" "$output" "$format" "$standalone" "$workspace" "$local_seed" "${module_flags[0]-}")
+  host=$repo/lib/build-host
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $format == wasm && $standalone == /* &&
+        -x $host && -f $host && ! -L $host && -z $workspace && -z $local_seed &&
+        $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
+        $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
+      stream_arguments "$entry" "$repo" "$output" "$standalone" &&
+      loose_directory "${entry%/*}" && [[ ! ${entry%/*} -ef $repo/std ]]; then
+    # Pass the original session invocation so a change of grants or a scalar request can switch workers.
+    exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=session --dir "${entry%/*}::." --dir "$repo/std::std" \
+      "$standalone" --std-preopen --entry "${entry##*/}" session publish "${entry%/*}" "$repo"
+  fi
+  exec node "${session[@]}"
 fi
 check_destination() {
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-compiler-v1 destination=$output alias

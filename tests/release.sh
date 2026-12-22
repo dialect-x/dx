@@ -4,6 +4,7 @@ if [[ $# != 1 && ( $# != 2 || ${2-} != --native ) ]]; then
   echo 'Usage: tests/release.sh RELEASE_DIRECTORY [--native]' >&2
   exit 2
 fi
+tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
 (
   cd -- "$release"
@@ -132,6 +133,20 @@ rm -r -- "$bundle/_build"
 cmp "$release/dx.wasm" "$bundle/lib/dx.wasm"
 expect 42 dx run main.dx
 if [[ ${2-} == --native ]]; then
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    bash "$bundle/tools/build-host.sh"
+    node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
+    mkdir "$work/no-node"
+    printf '#!/bin/sh\nexit 42\n' > "$work/no-node/node"
+    chmod +x "$work/no-node/node"
+    (
+      export PATH="$work/no-node:$PATH"
+      printf 'build\r\nbuild\rbuild' | expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
+      cmp main.wasm resident.wasm
+      printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o resident.wasm
+      cmp answer.wasm resident.wasm
+    )
+  fi
   dx build main.dx --format native -o main
   PATH='' expect 42 ./main
 fi

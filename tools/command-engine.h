@@ -30,7 +30,7 @@ static void check(wasmtime_error_t *error, wasm_trap_t *trap) {
   exit(1);
 }
 
-static wasm_engine_t *command_engine(bool cache) {
+static inline wasm_config_t *command_config(bool cache) {
   wasm_config_t *config = wasm_config_new();
   wasmtime_config_wasm_gc_set(config, true);
   wasmtime_config_wasm_memory64_set(config, true);
@@ -52,7 +52,11 @@ static wasm_engine_t *command_engine(bool cache) {
 #else
   (void)cache;
 #endif
-  return wasm_engine_new_with_config(config);
+  return config;
+}
+
+static inline wasm_engine_t *command_engine(bool cache) {
+  return wasm_engine_new_with_config(command_config(cache));
 }
 
 // Take ownership of a seekable Wasm file and close it before guest code runs.
@@ -72,7 +76,7 @@ static inline wasmtime_module_t *read_command(wasm_engine_t *engine, FILE *file)
   return module;
 }
 
-static void run_start(wasmtime_context_t *context, wasmtime_instance_t *instance) {
+static inline void run_start(wasmtime_context_t *context, wasmtime_instance_t *instance) {
   wasm_trap_t *trap = NULL;
   wasmtime_extern_t start;
   if (!wasmtime_instance_export_get(context, instance, "_start", 6, &start)

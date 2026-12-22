@@ -930,7 +930,10 @@
               (do
                 (cli/write-bytes (session-answer (if publish
                   (match line
-                    ((:or "build" "module") (build-reply cache (text/= line "module") :publish true))
+                    ((:or "build" "module")
+                      (result/map-error (build-reply cache (text/= line "module") :publish true)
+                        (lambda [message]
+                          (option/value-or (session-request/inspection-error (get entry entry) message locate) message))))
                     (_ (variant _ Err "expected build or module")))
                   (reply cache line checker batched))))
                 (cli/print "\n")

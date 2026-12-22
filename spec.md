@@ -31,10 +31,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Use the binary build worker from a Linux amd64 host without Node.
-Measure first replies and repeated edits against the current publisher and check output protection, validation and recovery after failed builds.
+Run compile-time scalar expressions in native build sessions without Node.
+Keep the evaluator isolated, bind answers to the exact request and test failure recovery with pipelined builds.
 
 ## Bootstrap details
+
+The optional [Linux amd64 build host](.claude/skills/dx/references/commands/check.md#build-sessions) validates Wasm with the Wasmtime C API and replaces output through a private staging directory.
+Loose files can use the packaged or explicitly selected compiler without starting Node.
+A compile-time scalar request, a change of directory grants or a proposal outside the validator's supported features can switch the session to the regular publisher.
 
 Dedicated build workers return raw Wasm and absolute input paths in a [binary frame](.claude/skills/dx-compiler/references/lookup/sessions.md).
 The compiler constructs and caches that frame while the host validates the module and publishes it by atomic rename.

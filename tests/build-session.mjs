@@ -3,7 +3,7 @@ import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
-import {linkSync, symlinkSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
+import {linkSync, mkdirSync, renameSync, symlinkSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {protocolLines} from '../tools/standalone-session.mjs'
@@ -12,7 +12,8 @@ import {fileURLToPath} from 'node:url'
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
 
-const dx = fileURLToPath(new URL('../dx', import.meta.url))
+const installed = process.argv[4] === '--launcher'
+const dx = installed ? process.argv[5] : fileURLToPath(new URL('../dx', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx build session-'))
 // Hard links require the compiler and its output to share a filesystem.
 const standalone = join(cwd, 'compiler.wasm')
@@ -25,6 +26,54 @@ const fresh = (format, ...flags) => {
   const file = join(cwd, 'fresh.' + format)
   execFileSync(dx, ['build', ...flags, entry, '-o', file, '--format', format], {cwd})
   return readFileSync(file)
+}
+
+// Replace the granted directory before queuing two more build requests.
+async function replacedDirectory() {
+  const root = join(cwd, 'source')
+  const path = join(root, 'main.dx')
+  const save = n => {
+    mkdirSync(root)
+    writeFileSync(path, '(fn value [] i32/T ' + n + ')', {flag: 'wx'})
+  }
+  save(41)
+  const proc = spawn(dx, ['build', '--module', '--stdio', path, '-o', output], {cwd})
+  const closed = once(proc, 'close')
+  const replies = protocolLines(proc.stdout)
+  try {
+    proc.stdin.write('build\r')
+    assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true})
+    const value = () => new WebAssembly.Instance(new WebAssembly.Module(readFileSync(output))).exports.value()
+    assert.equal(value(), 41)
+    renameSync(root, root + '-old')
+    save(42)
+    proc.stdin.write('\nbuild\nbuild\n')
+    for (let i = 0; i < 2; i++) assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true})
+    assert.equal(value(), 42)
+  } finally {
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+}
+
+// The validator must reject an invalid section after a correct core Wasm header.
+// Incomplete payloads must never reach the output directory.
+function invalidFrames() {
+  const bin = join(cwd, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
+  writeFileSync(join(bin, 'wasmtime'), '#!/bin/sh\nread -r request && cat frame\n', {flag: 'wx', mode: 0o755})
+  const saved = readFileSync(output)
+  const names = Buffer.from(entry)
+  const invalid = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 255, 0])
+  for (const [index, bytes] of [invalid, saved.subarray(0, 8)].entries()) {
+    const header = Buffer.from('DXBUILD1 ' + names.length + ' 10\n')
+    writeFileSync(join(cwd, 'frame'), Buffer.concat([header, names, bytes, Buffer.from('\n')]), {flag: index ? 'w' : 'wx'})
+    const reply = execFileSync(dx, ['build', '--stdio', entry, '-o', output],
+      {cwd, input: 'build\n', env: {...process.env, PATH: bin + ':' + process.env.PATH}})
+    assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic: index ? 'Build worker failed' : 'Invalid standalone Wasm output'})
+    assert.deepEqual(readFileSync(output), saved)
+  }
 }
 
 // Only declared files may start a new session and every switch must pick up current inputs.
@@ -345,6 +394,8 @@ try {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
+  await replacedDirectory()
+  if (installed) invalidFrames()
   await mixedBuilds()
   await batchBuilds()
 } finally {
