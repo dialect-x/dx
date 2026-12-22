@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of the first Linux amd64 checkout run with an empty compiler cache.
-Compare identical inputs and outputs against the previous launcher on the same host.
-Keep the compiler proof, stale input checks and general runner reuse intact.
+Run a first checkout search on Linux amd64 without Node when wasm-tools is available.
+Verify the tool against its sources before use and keep the warm path fast.
+Exercise backdated edits and confirm that an unavailable tool never consumes piped input before fallback.
 
 ## Bootstrap details
 

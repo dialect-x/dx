@@ -1453,9 +1453,15 @@ refresh_file() (
     if [[ $mode != check ]]; then
       message=$(< "$work/error")
       # A command requiring a custom host has no run proof.
-      [[ $message == "dx-$mode-v1 "* ]] &&
-        cp -- "$work/$result" "$run_module" 2>/dev/null && validate_core "$run_module" &&
-        key=$(sha256sum < "$run_module") && [[ ${message%%$'\n'*} == "dx-$mode-v1 ${key%% *}" ]] || exit 2
+      [[ $message == "dx-$mode-v1 "* ]] && cp -- "$work/$result" "$run_module" 2>/dev/null || exit 2
+      # Wasmtime just validated and executed the private seed whose digest starts the snapshot.
+      if [[ ${1-} == --bootstrap ]] && type -P cmp >/dev/null && cmp -s -- "$work/dx.wasm" "$run_module"; then
+        core_binary < "$run_module" || exit 2
+        key=${snapshot%% *}
+      else
+        validate_core "$run_module" && key=$(sha256sum < "$run_module") || exit 2
+      fi
+      [[ ${message%%$'\n'*} == "dx-$mode-v1 ${key%% *}" ]] || exit 2
       printf '%s\n' "${message#*$'\n'}" >"$work/inputs" && mv -fT -- "$work/$result" "$base.wasm" 2>/dev/null || exit 0
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then

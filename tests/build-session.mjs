@@ -108,15 +108,25 @@ async function checkoutBuilds() {
   const initial = readFileSync(source)
   writeFileSync(source, Buffer.concat([initial, Buffer.from('\n; Changed input.\n')]))
   utimesSync(source, 1, 1)
-  // Change the input between compilation and publication, after the seed captured its bytes.
-  const validator = join(bin, 'wasm-tools')
-  writeFileSync(validator, '#!/bin/sh\nPATH="$REAL_PATH" wasm-tools "$@" || exit 1\necho "; Edited during validation." >> "$EDIT_SOURCE"\n', {flag: 'wx', mode: 0o755})
-  const raced = invoke({...blocked, REAL_PATH: regular.PATH, EDIT_SOURCE: source})
-  unlinkSync(validator)
-  assert.equal(raced.status, 45, raced.stderr)
-  assert.match(readFileSync(source, 'utf8'), /Edited during validation/)
-  assert.deepEqual(readFileSync(proof), before)
-  assert.deepEqual(readFileSync(output), bytes)
+  // Change a captured input before publication on both the exact and changed seed paths.
+  const compare = image.equals(seedBytes) && spawnSync('bash', ['-c', 'type -P cmp'], {env: regular}).status === 0
+  for (const tool of compare ? ['cmp', 'wasm-tools'] : ['wasm-tools']) {
+    // A custom section changes the seed bytes without changing compiler behavior.
+    if (tool === 'wasm-tools') writeFileSync(compiler, Buffer.concat([seedBytes, Buffer.from([0, 2, 1, 120])]))
+    const validator = join(bin, tool)
+    writeFileSync(validator, `#!/bin/sh
+PATH="$REAL_PATH" ${tool} "$@" || exit 1
+echo "; Edited during ${tool}." >> "$EDIT_SOURCE"
+`, {flag: 'wx', mode: 0o755})
+    const raced = invoke({...blocked, REAL_PATH: regular.PATH, EDIT_SOURCE: source})
+    unlinkSync(validator)
+    writeFileSync(compiler, seedBytes)
+    assert.equal(raced.status, 45, raced.stderr)
+    assert.ok(readFileSync(source, 'utf8').includes('Edited during ' + tool))
+    assert.deepEqual(readFileSync(proof), before)
+    assert.deepEqual(readFileSync(published), image)
+    assert.deepEqual(readFileSync(output), bytes)
+  }
   success(invoke())
   assert.notDeepEqual(readFileSync(proof), before)
   writeFileSync(source, initial)

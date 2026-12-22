@@ -1204,10 +1204,28 @@ async function checkCheckout(shim, jobs) {
         writeFileSync(launches, '')
         const args = [mode, 'app.dx']
         if (mode === 'build') args.push('-o', join(fresh, 'app.wasm'))
-        const result = spawnSync(dx, args, {...ordinary, env: {...env, DX_CACHE_DIR: fresh}})
+        const coldEnv = {...env, DX_CACHE_DIR: fresh}
+        // A check emits no application binary, so only a changed compiler needs validation.
+        const validations = join(fresh, 'validations')
+        if (mode === 'check') {
+          writeFileSync(join(fresh, 'wasm-tools'), `#!/bin/sh
+if [ "$1" = validate ]; then echo validate >> "$DX_VALIDATIONS"; fi
+PATH="$DX_ORIGINAL_PATH" exec wasm-tools "$@"
+`, {flag: 'wx', mode: 0o755})
+          writeFileSync(validations, '', {flag: 'wx'})
+          Object.assign(coldEnv, {DX_VALIDATIONS: validations, DX_ORIGINAL_PATH: env.PATH, PATH: fresh + ':' + env.PATH})
+        }
+        const result = spawnSync(dx, args, {...ordinary, env: coldEnv})
         assert.equal(result.status, 0, result.stderr)
         assert.equal(readFileSync(launches, 'utf8'), '', mode)
-        assert.equal(readdirSync(join(fresh, 'dx-compiler-v1')).length, 1)
+        const commands = join(fresh, 'dx-compiler-v1')
+        const files = readdirSync(commands)
+        assert.equal(files.length, 1)
+        if (mode === 'check') {
+          const same = readFileSync(join(commands, files[0])).equals(readFileSync(local))
+          const cmp = spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0
+          assert.equal(readFileSync(validations, 'utf8'), same && cmp ? '' : 'validate\n')
+        }
       }
     }
     writeFileSync(launches, '')
