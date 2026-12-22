@@ -1378,7 +1378,7 @@
 (fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache)]
   (result/T Output text/T)
   (let/* [
-    (standard (text/starts-with name "std/"))
+    (standard (and (! (get entry library)) (text/starts-with name "std/")))
     (file (if standard (text/slice name 4 (text/code-unit-length name)) name))
     (code (match (cli/read-file-text-at (if standard 4 3) file :follow false)
       ((Ok source) source)
@@ -1400,14 +1400,17 @@
     (do (cli/print (text/format tag value)) (cli/write-bytes (byte-array/literal 0)))))
 
 ; Consecutive siblings share a grant and parsed imports while keeping independent diagnostics.
-(fn/private discover [(select bool/T) (record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
+(fn/private discover [(mode text/T) (record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
   (documents source/Cache) (i i32/T) (status i32/T)] unit/T
   (if (= i (array/length labels)) (if (= status 0) () (cli/exit status))
     (let/* [
       (label (array/get labels i))
       (leaf (option/value-or (path/file-name label) ""))
-      (name (if (text/starts-with first "std/") (text/format "std/" leaf) leaf))
+      (single (text/= mode "--list-file"))
+      (select (text/= mode "--selected"))
+      (name (if single first (if (text/starts-with first "std/") (text/format "std/" leaf) leaf)))
       (next (match (discovered record entry name label filter documents)
+        ((Ok (Lines (:array))) :when single (do (cli/eprintln (no-tests filter)) 3))
         ((Ok (Lines lines))
           (do
             (if select
@@ -1418,7 +1421,7 @@
           (let message (option/value-or (session-request/test-error label why) why)
             (do (if select (plan-item "E" message) (cli/eprintln message)) 3)))
         (_ (trap))))]
-      (discover select record entry first filter labels documents (+ i 1) next))))
+      (discover mode record entry first filter labels documents (+ i 1) next))))
 
 ; Binds the executable, source labels and position markers to one sequence of framed bytes.
 (fn/private mapped-data [(data byte-array/T) (mapping line-map/T)] (result/T byte-array/T text/T)
@@ -1553,10 +1556,12 @@
     ((TestList) :when (and (get entry block) (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array (:or "--display-blocks" "--partial-blocks") _ _) true) (_ false)))
       (list-blocks entry (array/get names 1) (array/get names 2) (text/= (array/get names 0) "--partial-blocks")))
-    ((TestList) :when (match names ((:array (:or "--discover" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
+    ((TestList) :when (match names
+      ((:array "--list-file" _ _ _ _ _ _) (and (get entry separate) (option/is-some (get entry entry))))
+      ((:array (:or "--discover" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
       (match names
         ((:array mode root repo compiler heap filter :rest labels)
-          (discover (text/= mode "--selected")
+          (discover mode
             (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap (locations root repo false)) entry
             (option/value-or (get entry entry) "") filter labels (source/cache) 0 0))
         (_ (trap))))

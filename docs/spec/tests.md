@@ -66,6 +66,10 @@ The launcher never reads or updates saved test records for these requests.
 
 ## Native focused tests
 
+On Linux amd64, `dx test --workspace DIR --list FILE.dx` checks one saved suite without Node and prints matching test names and source positions without executing tests.
+For libraries, the native reader verifies the workspace, compiler and input digests before reusing names and positions.
+Each listing preserves the caller's path spelling in the output.
+
 On Linux amd64, `dx test FILE.dx` uses the [resident test protocol](#resident-test-execution) for a library or an explicit workspace.
 The launcher sends one test request and the [dX reporter](../../compiler/test-output.dx) relays its stdout, stderr and status without directory access.
 The import root and relative entry participate in cache selection so a narrower workspace cannot reuse a wider grant.

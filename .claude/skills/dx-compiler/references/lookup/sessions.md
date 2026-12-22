@@ -72,6 +72,12 @@ Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs modules` to verify 
 A framed evaluation failure becomes an error in the suite's discovery slot before the native host executes any tests.
 Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs filtered examples workspace` to compare imported computations, example fences and unsaved library sources with the general runner.
 
+For `test-list -- --list-file ROOT REPO COMPILER HEAP FILTER LABEL`, pass the full workspace-relative library entry via `--entry`.
+An empty compiler digest disables record creation.
+Check record publication with `node tests/dx-test.mjs` in a clean checkout without the optional native reader and check reuse with `node tests/test-host.mjs cache workspace` after building it.
+The workspace reader checks the manifest and lockfile beside the entry even when the grant starts several directories above it.
+The entry selects the saved source and the label preserves the caller's spelling.
+
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
 Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.
 The compiler reads the graph under the entry and standard grants and compares the input report before accepting cached rows.

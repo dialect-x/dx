@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-List a saved dX test file with an explicit workspace without Node on Linux amd64.
-Support `dx test --workspace DIR --list --filter TEXT FILE` for libraries importing sibling modules.
-Compare names, coordinates, empty selections and diagnostics with the general runner.
-Verify that narrowing the workspace rejects the sibling even after a successful listing and that listing never runs tests.
+List multiple explicit saved dX suites under one workspace without Node on Linux amd64.
+Preserve argument order, report file errors alongside valid listings and apply the empty selection diagnostic across the whole request.
+Reuse verified workspace listings while keeping each loose file confined to its own directory.
 
 ## Bootstrap details
 
@@ -197,6 +196,9 @@ The [native test host checks](.claude/skills/dx-compiler/references/tooling/comm
 Resident `dx test --stdio` sessions for local and workspace libraries track the manifest and lockfile alongside the source files.
 A switch between a loose file and a library redirects the session before executing a test.
 Both `list` and `test` reflect edits to entry-module `@example` fences and preserve their physical source coordinates.
+
+On Linux amd64, `dx test --workspace DIR --list --filter TEXT FILE.dx` lists a saved suite without Node.
+Repeated library listings verify the compiler, workspace and current input bytes before reusing names and positions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

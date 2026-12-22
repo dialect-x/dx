@@ -134,16 +134,22 @@ fi
 # Keep probable saved hits on the runner's verified cache path.
 # A newer timestamp can justify checking for an edit, never accepting a cache hit.
 test_listing() {
-  [[ $compiler_choice == default ]] || return 1
-  workspace= filter= label='<stdin>'
-  if [[ -z $local_seed ]]; then shift 2; fi
+  workspace= filter= label='<stdin>' test_compiler=$repo/lib/dx.wasm
+  if [[ -z $local_seed ]]; then
+    [[ ${1-} == --compiler && ${2-} == /* && -f $2 ]] || return 1
+    test_compiler=$2
+    shift 2
+  fi
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
   if [[ $# -ge 4 && $1 == --filter && $3 == --list ]]; then filter=$2; shift 3
   elif [[ $# -ge 4 && $1 == --list && $2 == --filter ]]; then filter=$3; shift 3
   elif [[ ${1-} == --list ]]; then shift
   else return 1
   fi
-  if [[ $# == 2 && $1 == --stdin-file && $2 == *.dx ]]; then listing=block; label=$2
+  if [[ $# == 1 && -n $workspace && $1 == *.dx && $1 != -* && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    listing=workspace; label=$1
+  elif [[ $compiler_choice != default ]]; then return 1
+  elif [[ $# == 2 && $1 == --stdin-file && $2 == *.dx ]]; then listing=block; label=$2
   elif [[ $# == 1 && $1 == - ]]; then listing=stdin
   elif [[ $# == 1 && -z $workspace && $1 == *.dx && $1 != -* && ! -f $repo/lib/test-files.wasm &&
           $1 -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then listing=saved; label=$1
@@ -1146,6 +1152,40 @@ test_diagnostic() {
   fi
   cat "$1" >&2
 }
+# A saved library keeps its workspace-relative entry when resolving sibling imports.
+list_workspace() (
+  local compiler=$test_compiler work dir entry heap=134217728 status=0
+  local -a source=()
+  [[ ! -L $repo/std && ! -L $repo/tools && ! -L $repo/tools/test.mjs ]] &&
+    stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" &&
+    inspection_file "$workspace" --saved-test && stream_work || exit 2
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
+  local -a grant=()
+  if [[ ${source[2]-} == --library && $cache != *::* && ! -L $cache ]] &&
+      { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+      { [[ -n $local_seed ]] || { cp -- "$compiler" "$work/dx.wasm" && compiler=$work/dx.wasm; }; } &&
+      digest=$(sha256sum <"$compiler"); then
+    digest=${digest%% *}
+    grant=(--dir "$cache::cache")
+    if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
+        "${wasm_runner[@]}" "${grant[@]}" --dir "$repo/std::std" --dir "$dir::." \
+        "$repo/lib/test-record.wasm" --workspace "$dir" "$repo/std" "$entry" "$digest" "$label" "$filter" \
+        </dev/null >"$work/list" 2>/dev/null; then
+      cat "$work/list" || exit 1
+      exit 0
+    fi
+  else digest=
+  fi
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${grant[@]}" "$compiler" --std-preopen \
+    "${source[@]}" test-list -- --list-file "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$label" \
+    </dev/null >"$work/list" 2>"$work/error" || status=$?
+  case $status in
+    0) cat "$work/list" ;;
+    3) cat "$work/error" >&2; exit 1 ;;
+    *) exit 2 ;;
+  esac
+)
 # Unsaved listings never create or reuse a saved test artifact.
 list_input() {
   local work root probe compiler=$repo/lib/dx.wasm status=0 dir entry
@@ -1326,6 +1366,10 @@ if [[ $mode == test && $listing != run ]]; then
   if [[ $listing == page ]]; then
     if page_test; then exit 0
     elif [[ $? != 2 ]]; then exit 1
+    fi
+  elif [[ $listing == workspace ]]; then
+    if list_workspace; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
     fi
   elif [[ $listing == saved ]]; then
     if list_saved 3>&2 2>/dev/null; then exit 0

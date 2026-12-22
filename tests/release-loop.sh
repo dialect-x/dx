@@ -653,6 +653,7 @@ DX
       expect '' dx run --allow-clock provider/clock.dx
     )
     printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
+    expect 'consumer/value.test.dx:2:16 answer' dx test --workspace . --list consumer/value.test.dx
     local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
     expect "$passed" dx test --workspace . consumer/value.test.dx
     expect "$passed" dx test --workspace . consumer/value.test.dx

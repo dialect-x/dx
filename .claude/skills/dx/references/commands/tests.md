@@ -50,6 +50,7 @@ On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in 
 Rebuild the host after updating the compiler tools.
 It runs a single loose file or library suite without Node when the selected tests have no host imports.
 Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
+Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.
 Focused tests can use compile-time expressions, including calls to imported dX functions.
 The same host runs [unsaved suites](../../../../../docs/spec/tests.md#unsaved-native-tests) with `-` or `--stdin-file FILE.dx`.
 Use `dx test --workspace . --stdin-file app/value.test.dx` to check a draft that imports sibling libraries.
