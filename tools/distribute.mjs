@@ -23,9 +23,9 @@ const tools = [
   'artifact.mjs', 'build-session.mjs', 'cache-dir.mjs', 'check-session.mjs', 'check-source.mjs', 'compile-evaluator.mjs', 'component.mjs',
   'documentation.mjs', 'eval.mjs', 'eval-runtime.mjs', 'fetch.mjs', 'fix.mjs', 'help.mjs', 'indent-dx.mjs', 'local-compiler.mjs',
   'reader.mjs', 'search.mjs', 'select.mjs', 'source-map.mjs', 'standalone-cache.mjs',
-  'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test-runtime.mjs', 'test.mjs',
+  'standalone-session.mjs', 'standalone.mjs', 'test-compiler.mjs', 'test-discovery.mjs', 'test-runtime.mjs', 'test.mjs',
   'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
-  'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx',
+  'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'repository-path.dx',
   'revision.dx', 'search.dx', 'select.dx', 'selector-cache.dx', 'source-batch.dx', 'source-map.dx', 'wasm-to-dx.dx',
   'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
@@ -44,6 +44,8 @@ try {
   writeFileSync(join(destination, 'lib/dx.wasm'), bytes, {flag: 'wx'})
   const catalog = compileStandalone(compiler, join(root, 'pkg/catalog.dx'), 'module')
   writeFileSync(join(destination, 'lib/catalog.wasm'), catalog, {flag: 'wx'})
+  const discovery = compileStandalone(compiler, join(root, 'tools/test-discovery.dx'), 'module')
+  writeFileSync(join(destination, 'lib/test-discovery.wasm'), discovery, {flag: 'wx'})
   const help = compileStandalone(compiler, join(root, 'pkg/help.dx'), 'build')
   writeFileSync(join(destination, 'lib/help.wasm'), help, {flag: 'wx'})
   // Expand shared operation examples once for the dX command and the fallback reader.

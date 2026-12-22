@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Move test suite discovery into the dX command without adding a second compiler launch.
-Preserve discovery order, explicit paths, diagnostics and access to the standard library.
+Prepare the dX discovery module during checkout setup so directory tests can reuse it.
+Avoid a compiler process during discovery and check the total wall time of both individual files and large suite trees.
 
 ## Bootstrap details
 
-The test runner compares each freshly read compiler with the image it already verified and shares a scratch buffer for input validation.
-The cache tests cover compiler replacement after a worker starts.
+Installed test commands find directory suites with a [bundled dX walker](.claude/skills/dx/references/commands/tests.md).
+They use the same traversal as search and retain the host's validation of explicit paths.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

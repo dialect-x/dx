@@ -118,12 +118,12 @@ export function checkCompilerTools(command, adapter, standardLibrary, {sources} 
   const conversion = readFile('tools/json-sexp.dx')
   const cases = conversionCases(flags)
   const path = 'tools/search.dx'
-  const scanner = Object.fromEntries([path, 'tools/repository.dx', 'tools/source-batch.dx'].map(name => [name, readFile(name)]))
+  const scanner = Object.fromEntries([path, 'tools/repository.dx', 'tools/repository-path.dx', 'tools/source-batch.dx'].map(name => [name, readFile(name)]))
   // The current compiler must supply exact source hashes even if the launcher can use an older seed.
   const {inputs} = JSON.parse(compileStandalone(command, path, 'check-inputs'))
   const files = new Map(inputs)
   assert.equal(files.size, inputs.length)
-  assert.ok(files.has('search.dx') && files.has('repository.dx') && files.has('source-batch.dx'))
+  assert.ok(files.has('search.dx') && files.has('repository.dx') && files.has('repository-path.dx') && files.has('source-batch.dx'))
   assert.ok(inputs.some(([name]) => name.startsWith('std/')))
   for (const [name, digest] of files) {
     const source = name.startsWith('std/') ? standardLibrary[name] : scanner['tools/' + name]

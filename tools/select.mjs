@@ -45,7 +45,7 @@ export function replaceFile(path, before, after) {
 
 // Directory searches enter source files by default.
 // Only run an adapter for a directly requested file or an explicit filename filter.
-// Mirror repository/directory-label when the host enumerates a directory.
+// Mirror repository-path/directory-label when the host enumerates a directory.
 function directoryPrefix(path) {
   const parts = path.split('/').filter(part => part && part !== '.')
   return (path.startsWith('/') ? '/' : '') + (parts.length ? parts.join('/') + '/' : '')

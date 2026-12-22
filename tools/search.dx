@@ -1,4 +1,5 @@
 (import repository)
+(import repository-path)
 (import source-batch)
 (import std/array)
 (import std/cli)
@@ -289,7 +290,7 @@
 ; Discovers files under a search root.
 ; Visits each eligible path through the host and traps on traversal errors.
 (fn walk [(root text/T)] unit/T
-  (iter/for-each (repository/files (repository/directory-label root) read)
+  (iter/for-each (repository-path/files (repository-path/directory-label root) read)
     (lambda [step]
       (match step
         ((Ok item) (visit (get item path)))
@@ -422,11 +423,11 @@
   (-> i32/T text/T repository/Progress unit/T)
   (lambda [directory label progress]
     (let/* [
-      (root (repository/directory-label label))
+      (root (repository-path/directory-label label))
       (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
         (cli/read-directory-at directory path)))
-      (entries (repository/files "." read))
-      (all (if skills (iter/chain entries (repository/files ".claude/skills" read)) entries))]
+      (entries (repository-path/files "." read))
+      (all (if skills (iter/chain entries (repository-path/files ".claude/skills" read)) entries))]
       (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step))))))
 
 ; Keep the original bytes for literal matches and restart each file at line one.
@@ -464,7 +465,7 @@
   (escapes (array/T byte-array/T)) (mut size i32/T) (mut width i32/T)])
 
 (fn/private label [(root Root) (path text/T)] text/T
-  (repository/label (get root base) path))
+  (repository-path/label (get root base) path))
 
 ; Holds one unpublished reply independently of the file and directory buffers.
 (memory pending 0)
@@ -600,10 +601,10 @@
           (cli/eprintln "Expected relative paths after DIR -- in a search session.")
           (cli/exit 2)
           (array/literal Root))
-        (let prefix (repository/directory-label base)
+        (let prefix (repository-path/directory-label base)
           (array/map paths (lambda [path] (new Root 3 prefix path false))))))
     (_ (array/map-indexed args (lambda [i path]
-      (new Root (+ 3 i) (repository/directory-label path) "." false))))))
+      (new Root (+ 3 i) (repository-path/directory-label path) "." false))))))
 
 ; Keep the scan offset fixed for the lifetime of a session, including after memory grows.
 (fn/private session [(flags text/T) (roots (array/T Root))] unit/T

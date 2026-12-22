@@ -1,4 +1,4 @@
-(import repository)
+(import repository-path)
 (import std/cli)
 (import std/command)
 (import std/directory)
@@ -17,7 +17,7 @@
   (iter/for-each (if first (iter/take files 1) files) show))
 
 (fn/private run [(first bool/T) (suffixes (array/T text/T)) (source (option/T text/T)) (root text/T)] unit/T
-  (let files (repository/files root cli/read-directory :suffixes suffixes)
+  (let files (repository-path/files root cli/read-directory :suffixes suffixes)
     (match source
       ((None) (list-files first files))
       ((Some s)

@@ -94,7 +94,7 @@ For `export/values`, the type query shows the dX function signature before host 
 
 Use `./dx definition FILE LINE COLUMN` on a local variable, function reference, record field, enum case, named type, trait or trait member.
 It prints the absolute path, line and column of the declared name as `PATH:LINE:COLUMN`.
-For example, `./dx definition tools/find-files.dx 19 20` follows `repository/files` to `tools/repository.dx:18:5`.
+For example, `./dx definition tools/find-files.dx 19 20` follows `repository-path/files` to `tools/repository.dx:18:5`.
 The same one-based coordinates apply to both commands.
 Imported aliases, generic functions, inline namespaces and source-backed standard library functions work.
 A primitive instruction or a position without a target exits with status 1.

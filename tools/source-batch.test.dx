@@ -1,18 +1,38 @@
 (import repository)
+(import repository-path)
 (import source-batch :as batch)
 (import std/array)
+(import std/directory)
 (import std/option)
 (import std/result)
 (import std/text)
 
 (test "directory labels retain parent steps across links"
   (and
-    (text/= (repository/directory-label ".//.") ".")
-    (text/= (repository/directory-label "//./") "/")
-    (text/= (repository/directory-label "./.././std//") "../std")
-    (text/= (repository/directory-label "a/../b/..") "a/../b/..")
-    (text/= (repository/directory-label "/link//.././src/") "/link/../src")
-    (text/= (repository/directory-label "🙂/../..././.kept") "🙂/../.../.kept")))
+    (text/= (repository-path/directory-label ".//.") ".")
+    (text/= (repository-path/directory-label "//./") "/")
+    (text/= (repository-path/directory-label "./.././std//") "../std")
+    (text/= (repository-path/directory-label "a/../b/..") "a/../b/..")
+    (text/= (repository-path/directory-label "/link//.././src/") "/link/../src")
+    (text/= (repository-path/directory-label "🙂/../..././.kept") "🙂/../.../.kept")))
+
+(test "visible suite discovery sorts children and retains directory errors in order"
+  (let/* [
+    (item (lambda [(name text/T) (kind directory/Kind)] directory/Entry (new directory/Entry name kind)))
+    (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+      (match path
+        ("." (variant _ Ok (array/literal directory/Entry
+          (item "\ue000.test.dx" (variant _ File)) (item "nested" (variant _ Directory))
+          (item "😀.test.dx" (variant _ File)) (item "linked.test.dx" (variant _ Symlink))
+          (item "a.test.dx" (variant _ File)) (item ".hidden" (variant _ Directory))
+          (item "bad" (variant _ Directory)) (item "ordinary.dx" (variant _ File)))))
+        ("nested" (variant _ Ok (array/literal directory/Entry (item "inside.test.dx" (variant _ File)))))
+        ("bad" (variant _ Err (variant _ Io 44)))
+        (_ (trap)))))]
+    (match (array/of-iter (repository-path/files "." read :suffixes (array/literal text/T ".test.dx")))
+      ((:array (Ok {path "a.test.dx"}) (Err {path "bad" cause (Io 44)})
+        (Ok {path "nested/inside.test.dx"}) (Ok {path "😀.test.dx"}) (Ok {path "\ue000.test.dx"})) true)
+      (_ false))))
 
 (test "mixed inputs advance the preopen only for directories and keep earlier matches"
   (let/* [

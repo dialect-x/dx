@@ -5,6 +5,8 @@
 Use `./dx test [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]`.
 With no paths the runner searches the working directory.
 It walks directories in sorted order for `*.test.dx` files and skips hidden entries, `_build`, `node_modules` and symlinks encountered during traversal.
+Installed distributions use a bundled dX module for traversal.
+A source checkout without that module uses the host walker.
 An explicit source file can have any name.
 A `.md` path selects [documentation tests](#testing-markdown).
 Use `--` before a path starting with a dash.

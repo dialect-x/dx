@@ -5,6 +5,7 @@ import {readdirSync, statSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {isTestFile, readFile} from './check-source.mjs'
 import {catalogReader} from './documentation.mjs'
+import {bundledDiscovery} from './test-discovery.mjs'
 import {availableParallelism} from 'node:os'
 import {compileTests, compileTestSource} from './test-compiler.mjs'
 import {testRunner} from './test-runtime.mjs'
@@ -117,6 +118,7 @@ async function test(list, reply) {
   } : console
   const standalone = {...options, isolateWasi: !!reply}
   const files = new Map()
+  let walker
   function discover(path) {
     const info = statSync(path)
     if (session && !info.isFile()) throw new Error(path + ': expected one regular file')
@@ -124,6 +126,11 @@ async function test(list, reply) {
       const entry = resolve(path)
       files.set(entry, path)
       if (!standalone.lowMemory) standalone.largeTests ||= largeTest(entry, info)
+      return
+    }
+    if (walker === undefined) walker = bundledDiscovery() ?? null
+    if (walker) {
+      walker(path, discover)
       return
     }
     const entries = readdirSync(path, {withFileTypes: true})

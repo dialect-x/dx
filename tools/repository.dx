@@ -1,3 +1,4 @@
+(import repository-path)
 (import source-batch)
 (import std/array)
 (import std/cli)
@@ -5,46 +6,8 @@
 (import std/iter)
 (import std/json)
 (import std/option)
-(import std/path)
 (import std/result)
 (import std/text)
-
-; Keeps each parent step because a preceding component may be a symbolic link.
-; Only the display label changes, leaving the original directory grant intact.
-(fn directory-label [(path text/T)] text/T
-  (let/* [
-    (parts (array/filter (text/split path "/")
-      (lambda [part] (! (or (text/= part "") (text/= part "."))))))
-    (relative (text/join parts "/"))]
-    (if (text/starts-with path "/") (text/format "/" relative)
-      (if (text/= relative "") "." relative))))
-
-(fn/private visible [(item directory/Visit)] bool/T
-  (let name (get item name)
-    (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules")))))
-
-(fn/private matches [(name text/T) (items (array/T text/T)) (i i32/T)] bool/T
-  (if (= i (array/length items)) false
-    (if (text/ends-with name (array/get items i)) true
-      (matches name items (+ i 1)))))
-
-; Shares file selection across repository tools.
-; Streams visible files matching the optional suffixes and retains traversal errors.
-(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))] (iter/T directory/Step)
-  (let steps (directory/walk root read :descend visible)
-    (iter/filter steps (lambda [step]
-      (match step
-        ((Err _) true)
-        ((Ok item)
-          (match (get item kind)
-            ((File)
-              (and (visible item)
-                (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
-            (_ false))))))))
-
-; Labels a relative input using the caller’s directory name without the synthetic dot prefix.
-(fn label [(base text/T) (relative text/T)] text/T
-  (if (text/= base ".") relative (path/join base relative)))
 
 ; Visits a named file or walks the visible files in a directory under a retained grant.
 ; The callback receives the relative path and whether the caller named that file directly.
@@ -52,7 +15,7 @@
 (fn try-visit [(fd i32/T) (base text/T) (relative text/T)
   (read directory/Reader) (visit (-> text/T bool/T (result/T unit/T text/T))) (optional bool/T :default false)] (result/T unit/T text/T)
   (let/* [
-    (name (directory-label relative))
+    (name (repository-path/directory-label relative))
     ; A non-directory ancestor and a regular file can both fail a directory open with NOTDIR.
     (kind (if (text/= relative ".") (variant (result/T directory/Kind i32/T) Ok (variant _ Directory))
       (cli/path-kind-at fd relative)))]
@@ -61,13 +24,13 @@
       ((Ok (File)) :when (! (or (text/ends-with relative "/") (text/ends-with relative "/.") (text/ends-with relative "/..")))
         (visit relative true))
       ((Ok (Directory))
-        (iter/try-for-each (files name read)
+        (iter/try-for-each (repository-path/files name read)
           (lambda [step]
             (match step
               ((Ok {:path}) (visit path false))
-              ((Err {:path}) (raise (text/format "Cannot read " (label base path))))))))
+              ((Err {:path}) (raise (text/format "Cannot read " (repository-path/label base path))))))))
       ((Err (:or 44 54)) :when optional (variant _ Ok ()))
-      (_ (raise (text/format "Cannot read " (label base relative)))))))
+      (_ (raise (text/format "Cannot read " (repository-path/label base relative)))))))
 
 ; Checks the path arguments following the directory grant and separator.
 (fn valid-paths [(paths (array/T text/T))] bool/T

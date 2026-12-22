@@ -126,7 +126,7 @@ function edit(file, before, after, check) {
 try {
   copyFileSync(join(root, 'dx'), dx, constants.COPYFILE_EXCL)
   copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'selector-input.dx', 'sexp.dx'])
-  copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository.dx'])
+  copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository-path.dx'])
   copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx'])
   mkdirSync(join(work, 'tree'))
   for (const name of ['file', '.hidden', '_build']) writeFileSync(join(work, 'tree', name), 'needle')
@@ -134,7 +134,7 @@ try {
   edit('tools/search.dx', 'start start 1 0', 'start start 2 0', () => {
     assert.equal(run(), 'tree/file:2:needle\n')
   })
-  edit('tools/repository.dx', '"_build"', '"_other"', () => {
+  edit('tools/repository-path.dx', '"_build"', '"_other"', () => {
     assert.equal(run(), 'tree/_build:1:needle\n' + expected)
   })
   // Locate the public predicate independently of its private search helpers.

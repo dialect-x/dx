@@ -43,7 +43,7 @@ Try `./dx effects app/serve.dx main respond` to compare the server with its host
 
 ## Look up a declaration
 
-Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository/files` in `tools/repository.dx`.
+Run `./dx definition tools/find-files.dx 19 20` to find the declaration of `repository-path/files` in `tools/repository.dx`.
 Try `12 69` to trace `problem` back to the match pattern on line 11.
 Compare `12 78` and `13 39` to see which record declares each `path` field.
 

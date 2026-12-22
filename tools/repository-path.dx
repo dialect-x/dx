@@ -1,0 +1,42 @@
+(import std/array)
+(import std/directory)
+(import std/iter)
+(import std/path)
+(import std/text)
+
+; Keeps each parent step because a preceding component may be a symbolic link.
+; Only the display label changes, leaving the original directory grant intact.
+(fn directory-label [(path text/T)] text/T
+  (let/* [
+    (parts (array/filter (text/split path "/")
+      (lambda [part] (! (or (text/= part "") (text/= part "."))))))
+    (relative (text/join parts "/"))]
+    (if (text/starts-with path "/") (text/format "/" relative)
+      (if (text/= relative "") "." relative))))
+
+(fn/private visible [(item directory/Visit)] bool/T
+  (let name (get item name)
+    (! (or (text/starts-with name ".") (text/= name "_build") (text/= name "node_modules")))))
+
+(fn/private matches [(name text/T) (items (array/T text/T)) (i i32/T)] bool/T
+  (if (= i (array/length items)) false
+    (if (text/ends-with name (array/get items i)) true
+      (matches name items (+ i 1)))))
+
+; Shares file selection across repository tools.
+; Streams visible files matching the optional suffixes and retains traversal errors.
+(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))] (iter/T directory/Step)
+  (let steps (directory/walk root read :descend visible)
+    (iter/filter steps (lambda [step]
+      (match step
+        ((Err _) true)
+        ((Ok item)
+          (match (get item kind)
+            ((File)
+              (and (visible item)
+                (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
+            (_ false))))))))
+
+; Labels a relative input using the caller’s directory name without the synthetic dot prefix.
+(fn label [(base text/T) (relative text/T)] text/T
+  (if (text/= base ".") relative (path/join base relative)))

@@ -1,4 +1,5 @@
 (import repository)
+(import repository-path)
 (import selector-cache :as cache)
 (import revision)
 (import source-batch)
@@ -183,7 +184,7 @@
     ((Err _) (repository/resume progress))
     ((Ok {:name}) :when (bool/! (cache/included name (get request file))) ())
     ((Ok {:path :name})
-      (let label (repository/label root path)
+      (let label (repository-path/label root path)
         (match (get request action)
           ((Files) (do (list-file mode label) (repository/published progress path)))
           ((Replace _) :when project (fail (read-only-message name)))
@@ -200,8 +201,8 @@
   (let project (projected (option/value-or (get request file) ""))
     (lambda [directory label progress]
       (let/* [
-        (root (repository/directory-label label))
-        (steps (repository/files "." (lambda [path] (cli/read-directory-at directory path))))]
+        (root (repository-path/directory-label label))
+        (steps (repository-path/files "." (lambda [path] (cli/read-directory-at directory path))))]
         (iter/for-each steps (lambda [step]
           (visit mode root request groups project directory progress step)))))))
 
@@ -264,7 +265,7 @@
   (base text/T) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
   (let/* [
     (file (get request file))
-    (label (repository/label base relative))
+    (label (repository-path/label base relative))
     (action (get request action))]
     (match action
       (_ :when (! (cache/included label file)) (variant _ Ok ()))
@@ -314,7 +315,7 @@
 (fn/private session [(root text/T) (paths (array/T text/T))] unit/T
   (if (! (repository/valid-paths paths)) (fail "Expected relative paths after DIR -- in a selector session.")
     (let/* [
-      (base (repository/directory-label root))
+      (base (repository-path/directory-label root))
       (cache (cache/create))
       (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
       (iter/for-each requests (lambda [request]

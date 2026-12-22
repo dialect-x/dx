@@ -2877,13 +2877,39 @@ function linkTool(tool) {
   symlinkSync(resolve(path), join(bin, tool))
 }
 
+function checkInstalledTestDiscovery() {
+  const suite = 'discovery'
+  const files = ['a.test.dx', 'nested/b.test.dx', '😀.test.dx', '\ue000.test.dx']
+  for (const dir of [suite, suite + '/nested', suite + '/.hidden', suite + '/node_modules', suite + '/_build']) {
+    mkdirSync(join(app, dir))
+  }
+  try {
+    for (const [index, file] of files.entries()) {
+      write(suite + '/' + file, '(test "suite ' + index + '" true)')
+    }
+    for (const dir of ['.hidden', 'node_modules', '_build']) write(suite + '/' + dir + '/broken.test.dx', '(')
+    symlinkSync('nested', join(app, suite, 'linked'))
+    symlinkSync('a.test.dx', join(app, suite, 'ignored.test.dx'))
+    const alias = './' + suite + '/a.test.dx'
+    const args = ['test', '--list', suite, alias]
+    const expected = files.map((file, i) => (i === 0 ? alias : suite + '/' + file) + ':1:17 suite ' + i + '\n').join('')
+    assert.equal(invoke(args, {selected: ''}), expected)
+    assert.equal(invoke(args), expected)
+    assert.equal(invoke(['test', '--list', suite + '/linked'], {selected: ''}),
+      suite + '/linked/b.test.dx:1:17 suite 1\n')
+    assert.match(invoke(['test', '--list', suite + '/missing'], {selected: '', status: 1}), /^ENOENT: .*missing'/)
+  } finally {
+    rmSync(join(app, suite), {recursive: true})
+  }
+}
+
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.mjs')
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'trace.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dx.wasm', 'help.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const catalog = new WebAssembly.Module(readFileSync(join(checkout, 'lib/catalog.wasm')))
   assert.deepEqual(WebAssembly.Module.imports(catalog), [])
@@ -2927,6 +2953,7 @@ async function checkLauncher() {
   // Copy the direct commands before Node becomes available on the private path.
   const sessions = copy('sessions')
   symlinkSync(process.execPath, join(bin, 'node'))
+  checkInstalledTestDiscovery()
   // On a small CPU budget another worker slows concurrent compiler rebuilds.
   const split = bootstrapJobs() >= 6
   await runWorkerCheck(import.meta.url, {home, work: sessions, split}, () =>
