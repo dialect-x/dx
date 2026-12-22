@@ -18,6 +18,11 @@ A [directed graph](../../std/digraph.dx) uses the same bounded snapshot protocol
 Each key consumes a slot before its contents and the evaluator never follows edges.
 The total counts distinct nodes, including isolated nodes and keys beyond the first 64 buckets.
 
+A [radix trie](../../std/radix-trie.dx) uses `radix-trie/size` for the distinct key count and `radix-trie/preview` for a bounded snapshot.
+Each stored key consumes one slot and follows the nested text limit.
+The evaluator visits at most 64 nodes including the root and scans at most 64 buckets per branch through `map/preview`.
+Unvisited keys contribute to the omitted count even when the snapshot is empty.
+
 A [bitset](../../std/bitset.dx) tracks its member count on successful insertions and removals.
 The [preview planner](../../compiler/preview.dx) reads that count and requests a bounded snapshot using the same accessors as a hash set.
 Only the first 64 words contribute indices, so the omitted count includes members at index 2,048 or higher.

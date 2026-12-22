@@ -1,5 +1,6 @@
 (import std/array)
 (import std/iter)
+(import std/list)
 (import std/map)
 (import std/option)
 (import std/text)
@@ -74,6 +75,37 @@
 (fn of-iter [(keys (iter/T text/T))] T
   (let tree (create)
     (do (iter/for-each keys (lambda [key] (do (insert tree key) ()))) tree)))
+
+; Charge each node when it enters the stack so pending siblings share the same bound.
+(fn/private collect-preview [(pending (list/T Node)) (room i32/T) (limit i32/T) (out (vector/T text/T))] unit/T
+  (match pending
+    ((Empty) ())
+    ((Link node rest)
+      (do
+        (if (get node terminal) (vector/push out (get node key)) ())
+        (if (= (vector/length out) limit) ()
+          (match (get node children)
+            ((Some table) :when (> room 0)
+              (let/* [
+                (needed (- limit (vector/length out)))
+                (entries (map/preview table (if (< room needed) room needed)))
+                (next (array/fold-right entries rest (lambda [edge stack] (list/prepend (get edge second) stack))))]
+                (collect-preview next (- room (array/length entries)) limit out)))
+            (_ (collect-preview rest room limit out))))))))
+
+; Returns a snapshot of up to `limit` distinct keys with each prefix before its extensions.
+; Sibling order is unspecified.
+; Visits at most `max(64, limit)` nodes and uses `map/preview` to bound each branch scan.
+; Deep or sparse branches can yield fewer keys or none.
+; A nonpositive limit gives an empty array.
+(fn preview [(tree T) (limit i32/T)] (array/T text/T)
+  (if (or (<= limit 0) (= (size tree) 0)) (array/literal text/T)
+    (let/* [
+      (out ((vector/create text/T)))
+      (bound (if (< limit 64) 64 limit))]
+      (do
+        (collect-preview (list/prepend (get tree root) (list/empty)) (- bound 1) limit out)
+        (array/of-vector out)))))
 
 (fn/private boundary [(s text/T) (at i32/T)] bool/T
   (and (i32/less-equal-unsigned at (text/code-unit-length s))

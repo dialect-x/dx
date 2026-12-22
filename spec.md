@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Preview radix trie keys in `dx eval` within the existing display budget.
-Report the exact key count even when a sparse branch limits the sample.
+Count matches in verification suites without creating a filtered array.
+Exercise the existing `fold/count-if` on these workloads and measure compilation time, emitted size and execution.
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helper-positions.md) follows `try/result` and `try/option` before a producer returns a helper.
-An [error mapper](.claude/skills/dx/references/language/result-helpers.md#mapping-an-error-to-a-helper) can build a checked helper from data even when the caller has yet to supply the error.
+The [evaluator](.claude/skills/dx/references/commands/previews.md) previews distinct radix trie keys within the shared display budget.
+The [library snapshot](.claude/skills/dx/references/standard-library/source.md) visits a bounded number of nodes and preserves stored prefixes before their extensions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

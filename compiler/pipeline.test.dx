@@ -3454,6 +3454,28 @@
       ((Ok (Compiled _ (Indexed "digraph" 0 (:array (Leaf "text/T"))) {strings true})) true)
       (_ false))))
 
+(test "radix trie snapshots expose text keys through aliases and reject opaque lookalikes"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (match file
+        ("std/demo.dx" (variant _ Ok (text/format
+          "(import std/radix-trie :as trie) (type/alias Routes trie/T) "
+          "(fn get [] (Nullable Routes) (ref/null Routes))")))
+        ((:or "std/radix-trie.dx" "std/other.dx") (variant _ Ok (text/format
+          "(struct/opaque T [(hidden (-> i32/T))]) "
+          "(fn size [(a T)] i32/T 0) "
+          "(fn preview [(a T) (n i32/T)] (array/T text/T) (array/literal text/T))")))
+        (_ (trap)))))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo" "std/other") load (evaluation/cache))))]
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled _ (Indexed "radix-trie" 0 (:array (Leaf "text/T"))) {strings true})) true)
+        (_ false))
+      (match (evaluation/evaluate "(ref/null other/T)" :imports imports)
+        ((Err "cannot display evaluation result of type (Nullable other/T)") true)
+        (_ false)))))
+
 (test "a transitive bitset alias uses the public member count and snapshot"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

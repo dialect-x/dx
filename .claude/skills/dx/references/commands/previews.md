@@ -142,6 +142,15 @@ $ ./dx eval --import std/digraph '(let g ((digraph/create i32/T)) (do (digraph/c
 (digraph 1 2 4) : (digraph/T i32/T)
 ```
 
+A [radix trie](../standard-library/source.md) shows distinct keys with each stored prefix before its extensions.
+Each key uses one slot and sibling order is unspecified.
+The preview visits at most 64 nodes and scans at most 64 buckets per branch, so it can omit keys even with slots left.
+
+```console
+$ ./dx eval --import std/radix-trie --import std/iter '(radix-trie/of-iter (iter/of-array (array/literal _ "/api/" "/" "/")))'
+(radix-trie "/" "/api/") : radix-trie/T
+```
+
 An ordered tree shows one `[key value]` per occurrence in ascending key order.
 The key and value each cost one slot before the evaluator visits their contents.
 When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
@@ -223,7 +232,7 @@ An isolated surrogate within that budget appears as a JSON escape.
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
 An absent outer array has value `null` in display text and omits length and truncation metadata.
-Present arrays, vectors, line indexes, sorted arrays, bags, bitsets, hash sets, hash maps, directed graphs, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
+Present arrays, vectors, line indexes, sorted arrays, bags, bitsets, hash sets, hash maps, directed graphs, radix tries, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 
 ```sh

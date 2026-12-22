@@ -15,6 +15,9 @@ For a few keys, a linear scan with `text/starts-with` can be faster.
   (let routes (trie/of-iter (iter/of-array (array/literal _ "/" "/api/" "/api/v2/")))
     (and
       (! (trie/contains routes "/api/v2/list"))
+      (match (trie/preview routes 2)
+        ((:array "/" "/api/") true)
+        (_ false))
       (match (trie/maybe-longest-prefix routes "/api/v2/list")
         ((Some "/api/v2/") true)
         (_ false))
@@ -35,6 +38,12 @@ Matching starts at that position and exact membership checks the whole suffix.
 An offset outside the text or inside a surrogate pair produces no match.
 Matching is case-sensitive and performs no normalization.
 The [lookup benchmark](../../../../../bench/workloads.md#stored-prefix-lookup) compares repeated longest-prefix queries with a linear scan.
+
+Use `(trie/preview routes limit)` to inspect up to `limit` distinct keys without querying a specific path.
+The snapshot lists stored prefixes before their extensions and leaves sibling order unspecified.
+It visits at most `max(64, limit)` nodes including the root and bounds each branch scan with `map/preview`.
+A sparse or deep trie can yield fewer keys or none.
+A nonpositive limit gives an empty array.
 
 ## Reading source revisions
 

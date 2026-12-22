@@ -115,9 +115,9 @@
   (let id (get state next)
     (do (set state next (+ id 1)) id)))
 
-; Bitsets and line indexes expose integer positions without an item type parameter.
-(fn/private index-type [(layer signature/Type)] signature/Type
-  (signature/make (get layer source) (get layer token) "i32/T" (variant _ Builtin) (array/literal signature/Type)))
+; Some collections have a fixed item type instead of a type parameter.
+(fn/private builtin-item [(layer signature/Type) (name text/T)] signature/Type
+  (signature/make (get layer source) (get layer token) name (variant _ Builtin) (array/literal signature/Type)))
 
 ; Only the logical item type contributes to the preview.
 (fn/private sequence [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
@@ -163,7 +163,7 @@
 (fn/private use-hidden [(state State) (type signature/Type)] unit/T
   (do (signature/any-part type (lambda [part] (do (use-owner state part) false))) ()))
 
-; Hash collections and bitsets provide a bounded snapshot independently of their total size.
+; Hash collections, tries and bitsets provide a bounded snapshot independently of their total size.
 (fn/private snapshot [(state State) (id i32/T) (prefix text/T) (arg text/T)
   (types (array/T signature/Type))] text/T
   (let/* [
@@ -189,7 +189,7 @@
     (_ (if (<= depth (limit))
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix (if (text/= kind "bitset") "count" "size") " a)")) ()))
     (source (match kind
-      ((:or "map" "set" "digraph" "bitset") :when (< depth (limit)) (snapshot state id prefix arg types))
+      ((:or "map" "set" "digraph" "bitset" "radix-trie") :when (< depth (limit)) (snapshot state id prefix arg types))
       (_ arg)))
     (fields (try/result (array/try-init (array/length types) (lambda [(i i32/T)] (result/T Shape text/T)
       (let/* [
@@ -199,7 +199,7 @@
         (if (>= at (limit)) (variant _ Ok (variant _ Cut))
           (let read (match kind
             ("map" (text/format "(get (array/get a i) " (array/get names i) ")"))
-            ((:or "set" "digraph" "bitset") "(array/get a i)")
+            ((:or "set" "digraph" "bitset" "radix-trie") "(array/get a i)")
             (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
@@ -258,7 +258,7 @@
         (sequence state layer depth "vector" :item item))
       ({head (Named {owner "std/line-index" token {value (Symbol "T")} private false
         form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
-        (sequence state layer depth "line-index" :item (index-type layer)))
+        (sequence state layer depth "line-index" :item (builtin-item layer "i32/T")))
       ({head (Named {owner "std/bag" token {value (Symbol "T")}}) args (:array item)}
         (sequence state layer depth "bag" :item item))
       ({head (Named {owner "std/sorted-array" token {value (Symbol "T")}}) args (:array item key)}
@@ -283,7 +283,10 @@
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner "std/bitset" token {value (Symbol "T")}})}
-        (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ (index-type layer))))
+        (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ (builtin-item layer "i32/T"))))
+      ({head (Named {owner "std/radix-trie" token {value (Symbol "T")} private false
+        form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
+        (indexed state layer depth "radix-trie" (array/literal text/T) (array/literal _ (builtin-item layer "text/T"))))
       ({head (Named {owner "std/digraph" token {value (Symbol "T")}}) args (:array item)}
         (indexed state layer depth "digraph" (array/literal text/T) (array/literal _ item)))
       ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}

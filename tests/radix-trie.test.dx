@@ -65,6 +65,35 @@
       (equal/same (trie/maybe-shortest-prefix tree query) (array/maybe-get matches 0))
       (equal/same (trie/maybe-longest-prefix tree query) (array/maybe-get matches (- (array/length matches) 1))))))
 
+(test "key previews visit stored prefixes before extensions and never expose split nodes"
+  (let/* [
+    (keys (array/literal _ "" "x🍋" "x🍋a" "x🍋b"))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (snapshot (trie/preview tree 2147483647))]
+    (and
+      (= (array/length (trie/preview (trie/create) 4)) 0)
+      (= (array/length (trie/preview tree 0)) 0)
+      (= (array/length (trie/preview tree -1)) 0)
+      (equal/same (trie/preview tree 2) (array/literal _ "" "x🍋"))
+      (equal/same (array/sorted snapshot) keys)
+      (trie/insert tree "x🍊")
+      (equal/same (array/sorted (trie/preview tree 16)) (array/literal _ "" "x🍊" "x🍋" "x🍋a" "x🍋b"))
+      (equal/same (array/sorted snapshot) keys)
+      (do (array/set snapshot 0 "changed") (trie/contains tree ""))
+      (! (trie/contains tree "x"))
+      (= (trie/size tree) 5))))
+
+(test "key previews bound the number of visited nodes including the root"
+  (let/* [
+    (keys (array/init 80 (lambda [i]
+      (ref/cast text/T (u16-array/repeat (if (< i 40) 97 98) (+ i 1))))))
+    (tree (trie/of-iter (iter/of-array keys)))
+    (snapshot (trie/preview tree 65))]
+    (and
+      (= (array/length snapshot) 64)
+      (array/all snapshot (lambda [key] (trie/contains tree key)))
+      (= (trie/size tree) 80))))
+
 (test "insertion order and duplicate keys agree with a linear prefix scan" [seed]
   (let/* [
     (letter (gen/choose (array/literal _ "a" "b" "/" "🍊" "🍋" "中")))
@@ -75,6 +104,7 @@
     (ordered (trie/of-iter (iter/of-array sorted)))]
     (and
       (= (trie/size tree) (array/length sorted))
+      (equal/same (array/sorted (trie/preview tree 32)) sorted)
       (array/all keys (lambda [key] (and (trie/contains tree key) (trie/contains ordered key))))
       (array/all queries (lambda [q] (and (agrees tree sorted q) (agrees ordered sorted q)))))))
 

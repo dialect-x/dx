@@ -615,7 +615,7 @@ function checkSortedArrayPreviews() {
 
 async function checkSnapshotPreviews() {
   const args = ['eval', '--import', 'std/map', '--import', 'std/set', '--import', 'std/iter',
-    '--import', 'std/bitset', '--import', 'std/digraph', '--import', 'std/option']
+    '--import', 'std/bitset', '--import', 'std/digraph', '--import', 'std/option', '--import', 'std/radix-trie']
   const item = '(let m ((map/create i32/T text/T)) (do (map/put m 2 "first") (map/put m 2 "λ🙂") m))'
   assert.equal(invoke([...args, item]), '(map [2 "λ🙂"]) : (map/T i32/T text/T)\n')
   const table = '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 10) (lambda [x] (map/put m x (+ x 1)))) m))'
@@ -631,17 +631,23 @@ async function checkSnapshotPreviews() {
   const nodes = (n, key = 'i') => '(let g ((digraph/create i32/T)) (do (iter/for-each (iter/range 0 ' + n +
     ') (lambda [i] (do (digraph/add-node g ' + key + ') ()))) g))'
   const key = '(let g ((digraph/create (option/T i32/T))) (do (digraph/add-node g (variant _ Some 4)) g))'
+  const trie = '(let t (radix-trie/create) (do (radix-trie/insert t "") (radix-trie/insert t "🙂") (radix-trie/insert t "🙂") t))'
+  const keys = (n, code = '97', size = '(+ i 1)') => '(radix-trie/of-iter (iter/map (iter/range 0 ' + n +
+    ') (lambda [i] (ref/cast text/T (u16-array/repeat ' + code + ' ' + size + ')))))'
   const input = ['((map/create i32/T i32/T))', values(0), table, values(20), sparse, nested,
     wrap(15, table), wrap(16, item), wrap(16, '((map/create i32/T (-> i32/T)))'), item,
     bits(2048, 31, 31, 2047), bits(4095), dense, wrap(16, dense), '(ref/null bitset/T)', bits(32, 1),
     '((digraph/create i32/T))', nodes(16), nodes(20), nodes(65, '(+ 64 (* 128 i))'),
     wrap(1, nodes(20)), wrap(15, key), wrap(16, graph), '(ref/null (digraph/T i32/T))',
-    '(ref/null (digraph/T (-> i32/T)))', graph].join('\n')
+    '(ref/null (digraph/T (-> i32/T)))', graph,
+    '(radix-trie/create)', trie, keys(20), keys(65, '(+ 64 (* 128 i))', '1'), keys(1, '97', '100000'),
+    '(array/repeat ' + keys(14) + ' 2)', wrap(16, trie), '(ref/null radix-trie/T)'].join('\n')
   const replies = invoke([...args, '--stdio'], {input}).trimEnd().split('\n').map(line => JSON.parse(line))
   const view = (type, length, value, truncated = false) => ({ok: true, type, length, value, truncated})
   const map = '(map/T i32/T i32/T)'
   const set = '(set/T i32/T)'
   const network = '(digraph/T i32/T)'
+  const routes = n => Array.from({length: n}, (_, i) => JSON.stringify('a'.repeat(i + 1))).join(' ')
   const prefix = n => Array.from({length: n}, (_, i) => i).join(' ')
   const pairs = Array.from({length: 8}, (_, i) => '[' + i + ' ' + (i + 1) + ']').join(' ')
   assert.deepEqual(replies, [
@@ -672,19 +678,29 @@ async function checkSnapshotPreviews() {
     {ok: true, type: '(Nullable (digraph/T i32/T))', value: 'null'},
     {ok: false, diagnostic: 'cannot display evaluation result of type (Nullable (digraph/T (-> i32/T)))'},
     view(network, 3, '(digraph 1 2 4)'),
+    view('radix-trie/T', 0, '(radix-trie)'),
+    view('radix-trie/T', 2, '(radix-trie "" "🙂")'),
+    view('radix-trie/T', 20, '(radix-trie ' + routes(16) + ' … 4 more)', true),
+    view('radix-trie/T', 65, '(radix-trie … 65 more)', true),
+    view('radix-trie/T', 1, '(radix-trie "' + 'a'.repeat(128) + '"…)', true),
+    view('(array/T radix-trie/T)', 2, '[(radix-trie ' + routes(14) + ') (radix-trie … 14 more)]', true),
+    view('(array/T '.repeat(16) + 'radix-trie/T' + ')'.repeat(16), 1,
+      '['.repeat(16) + '(radix-trie … 2 more)' + ']'.repeat(16), true),
+    {ok: true, type: '(Nullable radix-trie/T)', value: 'null'},
   ])
-  const session = evaluationSession(compiler, ['std/map', 'std/digraph'])
+  const session = evaluationSession(compiler, ['std/map', 'std/digraph', 'std/radix-trie'])
   try {
     const accessors = async (depth, expression = item) => {
       const reply = await session.compile(wrap(depth, expression))
+      if (depth === 16) assert.equal(reply.reader, undefined)
       const module = new WebAssembly.Module(Buffer.from(reply.wasm, 'base64'))
       return WebAssembly.Module.exports(module).map(entry => entry.name)
     }
     const last = await accessors(15)
     assert.ok(last.includes('entry15-0') && !last.includes('entry15-1'))
-    for (const expression of [item, graph]) {
+    for (const expression of [item, graph, trie]) {
       const end = await accessors(16, expression)
-      assert.ok(end.includes('size16') && !end.includes('preview16') && !end.includes('count16'))
+      assert.ok(end.includes('size16') && !end.includes('preview16') && !end.includes('count16') && !end.includes('entry16-0'))
     }
   } finally {
     session.close()
