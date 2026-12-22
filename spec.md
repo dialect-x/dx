@@ -35,8 +35,9 @@ Distinguish a present null from a missing option and check the producer's setup 
 
 ## Bootstrap details
 
-A match on a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) keeps the possible tags of nested standard options.
-A choice between `None` and `Some (Some h)` cannot reach a `Some (None)` arm even when the flag is unknown.
+For saved entries below 32 KiB, the [checkout launcher](docs/spec/launch-cache.md) can reuse Wasmtime’s compiled bootstrap code when the rebuilt command matches the seed byte for byte.
+This applies on Linux hosts eligible for the 1.5 GiB bootstrap heap.
+The formatter and repair command can share that heap even while the compiler source is broken.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

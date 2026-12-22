@@ -273,10 +273,15 @@ export function compileStandalone(compiler, entry, query, {block, source, names 
   }
 }
 
-function cached(compiler, entry, layout, query, names = [], {checkout, heap, last} = {}) {
+function cached(compiler, entry, layout, query, names = [], {checkout, heap, last, streamTool} = {}) {
   checkGrants(layout.root)
   return cachedCompilation(compiler, entry, {...layout, standard}, query, names, name => definitionPath(name, layout),
     seed => {
+      // Wasmtime keys compiled code by the initial heap size.
+      // Repairs use the seed directly while search and selection verify the checkout command.
+      const usesSeed = checkout ? checkout.digest === checkout.compilerHash : streamTool
+      if (usesSeed && !heap && bootstrapHeap !== baseBootstrapHeap &&
+          sourceBytes(entryPath(layout), layout.stdin) < largeProjectBytes) heap = bootstrapHeap
       try {
         return compileStandalone(seed, entry, query + '-inputs', {layout, names, heap})
       } catch (error) {
@@ -437,7 +442,8 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       return
     }
     const query = option === '--module' ? 'module' : 'build'
-    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [], {checkout})
+    const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [],
+      {checkout, streamTool: option === '--stream-tool'})
     const [command, names, markers] = mapped
       ? compilerFrames(compileStandalone(compiler, entry, 'mapped-build', {layout}), 3, 'mapped build')
       : []

@@ -124,7 +124,14 @@ function checkSourcePreviews(launches) {
   const run = (args, input) => execFileSync(dx, args, {cwd: app, encoding: 'utf8', env: options, input})
   const input = '(fn answer [] i32/T 42'
   const fixed = input + ')'
+  const log = join(options.DX_CACHE_DIR, 'engine.log')
+  options.SESSION_LOG = log
   assert.equal(run(['fix', '-'], input), fixed)
+  delete options.SESSION_LOG
+  const calls = readFileSync(log, 'utf8')
+  const build = calls.split('\n').find(line => line.endsWith(' --entry preview.dx build-inputs'))
+  const mib = bootstrapMiB === 1536 ? bootstrapMiB : 128
+  assert.ok(build?.includes(' -O gc-heap-initial-size=' + mib * 2 ** 20 + ' '), calls)
   writeFileSync(launches, '')
   assert.equal(run(['fmt', '-'], fixed), fixed)
   assert.equal(run(['fmt', '--check', 'app.dx']), '')

@@ -35,6 +35,10 @@ Ordinary test listings, execution and documentation collection fall back to 32 M
 Resident checks of this checkout’s compiler sources normally use 256 MiB.
 Compiler test suites and bootstrap entries use the bootstrap heap.
 The bootstrap heap starts at 512 MiB and rises to 1.5 GiB on Linux when at least 32 GiB is available and every visible cgroup allows unlimited memory.
+When a checkout rebuild reproduces its seed byte for byte, checks and builds of saved entries below 32 KiB on this larger tier can reuse the bootstrap heap.
+The checkout also builds the streaming formatter and repair command with its seed on that heap.
+This lets Wasmtime reuse the code it compiled for the seed.
+A changed compiler command, an explicit compiler and an installed command keep their ordinary project settings.
 On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
 The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of this threshold.
 For `--stdin-file FILE.test.dx` the test runner checks the resolved parent directory to identify a compiler suite, even before the file exists.

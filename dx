@@ -294,7 +294,7 @@ prepare_stream_tool() {
   # A cold list query can build its shared matcher and report compiler errors in one host.
   if [[ ${2-} == --cached ]]; then return 1; fi
   # Verify fresh builds too and keep stdin untouched for a possible fallback.
-  node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run </dev/null >/dev/null 2>&1 &&
+  node "${runner[@]}" "" "" "$entry" "$work/new.wasm" run --stream-tool </dev/null >/dev/null 2>&1 &&
     cached_inputs 2>/dev/null
 }
 release_stream_tool() {
@@ -1181,7 +1181,7 @@ fi
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
-  local work query=check-inputs result=inputs name=${entry##*/} first_proof=
+  local work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
   local -a args=("${plain_compiler[@]}")
   case $name in
     *.dx|*.json|*.csv) ;;
@@ -1246,6 +1246,7 @@ refresh_file() (
   if [[ -n $local_seed ]]; then
     cached_checkout "$work/dx.wasm" --capture 2>/dev/null || exit 2
     # The first line covers the private copy, which the seed and checkout inputs already identify.
+    command_hash=${snapshot%% *}
     snapshot=${snapshot#*$'\n'}
     (( ${#snapshot} <= 65536 )) || exit 2
   else
@@ -1255,7 +1256,10 @@ refresh_file() (
     fi
     snapshot="${snapshot%% *}  $selected"
   fi
-  if large_inspection "$entry" 2>/dev/null; then
+  # A byte-identical checkout command can reuse the bootstrap engine on the high-memory tier.
+  if large_inspection "$entry" 2>/dev/null ||
+     { [[ -n $command_hash && $command_hash == "${snapshot%% *}" ]] &&
+       large_inspection "$repo/compiler/lookup.dx" 2>/dev/null && [[ $heap == 1610612736 ]]; }; then
     args=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
   if [[ $mode != check ]]; then args+=(--env DX_SCALAR_HOST=defer); fi
