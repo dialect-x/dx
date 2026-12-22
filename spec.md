@@ -32,10 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Recheck the [v0.4.0 Linux amd64 milestone](docs/spec/milestones.md#v040-release-milestone) against the latest packaged command.
-Compare resident checks, builds and tests with v0.3.0 on linux.local and verify replies, emitted bytes and recovery after errors.
-Rehearse the managed upgrade with a live session and verify both self-hosted compiler rebuilds from the pinned seed.
-Record the measured results and resolve any regressions before tagging.
+Shorten the edit and test cycle for direct builds and source maps on Linux amd64.
+Provide a focused launcher check that uses the same assertions as full integration.
+Compare elapsed time with the existing cache group and verify that both paths catch a deliberately displaced script location.
 
 ## Bootstrap details
 
@@ -233,6 +232,7 @@ Extensionless scripts with a shebang can use the same direct checks, runs and bu
 Mapped builds and runs of loose `.dx` commands also share a compilation when a selected compiler reports the mapping inputs.
 For repeated mapped builds, source checkouts verify the mapper and guest in parallel and regenerate paths for the requested output.
 Mapped builds and runs also accept extensionless scripts with a shebang and preserve the interpreter line in source positions.
+The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) reproduced both compilers from v0.3.0 and verified the packaged tools against all five resident workloads.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
