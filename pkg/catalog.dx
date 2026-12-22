@@ -4,6 +4,7 @@
 ; The host exchanges UTF-16 text one page at a time.
 
 (import doc/declaration)
+(import doc/location)
 (import doc/tag)
 (import std/array)
 (import std/comment)
@@ -56,13 +57,26 @@
   (match (tag/example-source source) ((Some source) source) (_ "")))
 
 ; Keeps the original spelling of each token while removing comments and line breaks.
-(fn/private compact [(s text/T) (at i32/T) (end i32/T)] text/T
-  (match (text/code-unit-at s at)
-    ((:or 40 91 123)
-      (let children (array/map (comment/fields s at)
-        (lambda [f] (compact s (get f start) (get f end))))
-        (text/format (text/slice s at (+ at 1)) (text/join children " ") (text/slice s (- end 1) end))))
-    (_ (text/slice s at end))))
+(fn/private append [(out text/Builder) (s text/T) (fields (array/T comment/Field)) (i i32/T)] unit/T
+  (if (= i (array/length fields)) ()
+    (let/* [
+      (field (array/get fields i))
+      (at (get field start))
+      (end (get field end))]
+      (do
+        (if (= i 0) () (text/append out " "))
+        (match (text/code-unit-at s at)
+          ((:or 40 91 123)
+            (do
+              (text/append out (text/slice s at (+ at 1)))
+              (append out s (comment/fields s at) 0)
+              (text/append out (text/slice s (- end 1) end))))
+          (_ (text/append out (text/slice s at end))))
+        (append out s fields (+ i 1))))))
+
+(fn/private compact [(source text/T) (fields (array/T comment/Field))] text/T
+  (let out (text/builder)
+    (do (append out source fields 0) (text/of-builder out))))
 
 (enum/private Query (Overview) (Detail text/T) (Search text/T))
 
@@ -82,17 +96,17 @@
     ((Some end) (text/slice-code-units doc 0 end))
     (_ doc)))
 
+(fn/private summary-only [(page Page)] bool/T
+  (match page ({structured false query (Search _)} true) (_ false)))
+
 ; Keep declarations queryable while quoting Markdown so examples cannot create matches.
-(fn/private member [(page Page) (name text/T) (written text/T) (doc text/T) (builtin bool/T)
+(fn/private member [(page Page) (name text/T) (signature text/T) (doc text/T) (builtin bool/T)
   (location text/T) (requires-import bool/T :default false)] unit/T
   (let/* [
     (lines (get page lines))
-    (_ (match page
-      ({structured false query (Search _)}
-        (return (vector/push lines (text/format (get page name) "/" name "  " (summary doc)))))
-      (_ ())))
-    (note (if requires-import "" " (no import required)"))
-    (signature (if builtin written (compact written 0 (text/code-unit-length written))))]
+    (_ (if (summary-only page)
+      (return (vector/push lines (text/format (get page name) "/" name "  " (summary doc)))) ()))
+    (note (if requires-import "" " (no import required)"))]
     (match page
       ({structured true}
         (vector/push lines (text/format "  (member " (json/quote (text/format (get page name) "/" name))
@@ -116,22 +130,25 @@
     (query (match symbol
       ("" (if (text/= term "") (variant Query Overview) (variant Query Search (unicode/lowercase term))))
       (_ (variant Query Detail symbol))))
-    (page (new Page name query structured local header (vector/create) false))]
+    (page (new Page name query structured local header (vector/create) false))
+    (cursor (location/create source))]
     (do
-      (array/for-each (declaration/entries source) (lambda [entry]
+      (declaration/for-each source (lambda [form token fields]
         (let/* [
-          (name (get entry name))
-          (doc (if (text/= (get entry markdown) "") (get entry tail) (get entry markdown)))]
+          (at (get form start))
+          (name (text/slice source (get token start) (get token end)))
+          (leading (match (get form leading) ((Some b) (get b markdown)) (_ "")))
+          (doc (if (text/= leading "") (match (get form tail) ((Some b) (get b markdown)) (_ "")) leading))]
           (if (selected page name doc)
-            (member page name (get entry signature) doc false
+            (member page name (if (summary-only page) "" (text/format "(" (compact source fields) ")")) doc false
               (if (and local structured)
-                (text/format "\n    (location " (get entry line) " " (get entry offset) " " (get entry name-offset) ")")
+                (text/format "\n    (location " (+ 1 (location/offset cursor at)) " " at " " (get token start) ")")
                 ""))
             ()))))
       page)))
 
 (fn/private written [(source text/T) (field comment/Field)] text/T
-  (compact source (get field start) (get field end)))
+  (compact source (array/literal _ field)))
 
 ; An example with no parameters shows the value's type directly.
 ; Other examples describe their input types in declaration order.

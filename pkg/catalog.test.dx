@@ -9,6 +9,18 @@
       (text/format "(module \"local\"\n  (member \"local/keep\"\n    (fn (keep T) [(x T)] T)\n"
         "    (location 2 22 27)\n    (doc \"🦊 \\\"(fn sample)\\\"\")))"))))
 
+(test "filtered signatures compact nested fields and keep original locations across skipped declarations"
+  (let/* [
+    (prefix "; 🦊\r\n(fn skip [] i32/T 0)\r(fn/private hidden [] unit/T ())\n")
+    (head "(fn ( ; name follows\r\n  ")
+    (source (text/format prefix head "keep T) [(x, T) (s text/T :default \"a;  b\")] T :effects [ ] (helper x)) ; Retains ΟΣ."))
+    (page (catalog/catalog source "local" "" "ος" true true))]
+    (text/= (catalog/render page)
+      (text/format "(module \"local\"\n  (member \"local/keep\"\n"
+        "    (fn (keep T) [(x T) (s text/T :default \"a;  b\")] T :effects [])\n"
+        "    (location 4 " (text/code-unit-length prefix) " " (text/code-unit-length (text/format prefix head)) ")\n"
+        "    (doc \"Retains ΟΣ.\")))"))))
+
 (test "a built-in that needs an import keeps its example and requirement"
   (let/* [
     (detail (catalog/catalog "" "std/text" "format" "" false false))

@@ -35,8 +35,8 @@ Check setup and error mapping and keep both paths when the operand can take eith
 
 ## Bootstrap details
 
-The [effect checker](docs/spec/helper-positions.md) selects the permissions of a known result case even when both match arms call a helper with the same arguments.
-The [cache lookup example](.claude/skills/dx/references/language/result-helpers.md) shows when a fallback can print a message.
+The installed `dx help` command and HTML manual share a [dX reader for public declarations](pkg/documentation/README.md).
+Search can skip formatting unmatched signatures and still report original source locations.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

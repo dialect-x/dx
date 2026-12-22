@@ -1,2 +1,2 @@
 (library "documentation"
-  (expose check declaration link navigation tag))
+  (expose check declaration link location navigation tag))
