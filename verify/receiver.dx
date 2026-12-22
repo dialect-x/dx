@@ -631,6 +631,10 @@
       (13 (text/format "(if flag " once " " twice ")"))
       (14 (text/format "(select " once " " twice " flag)"))
       (15 (text/format "(match flag (true :when (> (local) 0) " once ") (_ " twice "))"))
+      (20 (text/format "(if (do (return " once ") true) " twice " " twice ")"))
+      (21 (text/format "(select " twice " (return " once ") true)"))
+      (22 (text/format "(if (> (local) 0) (select " twice " (return " once ") true) " once ")"))
+      (23 (text/format "(match (> (local) 0) (true (if (do (return " once ") true) " twice " " twice ")) (_ " once "))"))
       (_ once))))
 
 ; The captured callback runs before the selected input on each invocation.
@@ -647,7 +651,7 @@
     (route (i32// i 32))
     (again (= route 1))
     (choose (and (>= route 13) (<= route 15)))
-    (wrapper (and (>= route 10) (! choose)))
+    (wrapper (and (>= route 10) (< route 20) (! choose)))
     (slot (if right "(row 1)" "(row 0)"))
     (binder (if named "(row E)" ""))
     (row (text/format "(call seed) " (if named binder slot)))
@@ -698,7 +702,7 @@
       (array/literal _ (query "3 15" type)) :paired named :reports (variant _ Some (new Reports "(effects)")))))
 
 ; Checks independent producer and invocation dependencies through a generic returned arrow.
-(fn combined-helpers [] (array/T Case) (array/init 1280 combined-helper))
+(fn combined-helpers [] (array/T Case) (array/init 1536 combined-helper))
 
 ; The arrow has no written row, so the body alone identifies the input that stays unread.
 (fn/private plain-helper [(index i32/T)] Case

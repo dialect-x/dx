@@ -439,13 +439,13 @@
     (cases (receiver/combined-helpers))
     (seen ((set/create text/T)))]
     (and
-      (= (array/length cases) 1280)
-      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 492)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 1088)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(seed) (seed)")))) 192)
+      (= (array/length cases) 1536)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 588)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(g (lambda []")))) 1344)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(seed) (seed)")))) 448)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose true")))) 224)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(choose false")))) 224)
-      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return ")))) 256)
+      (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(return ")))) 512)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(maker build)")))) 64)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(erase h)")))) 128)
       (= (array/length (array/filter cases (lambda [item] (text/contains (get item text) "(carry h)")))) 64)

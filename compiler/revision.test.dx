@@ -2525,6 +2525,19 @@
       "(if flag (variant _ None) (variant _ Some (lambda [a b] (b))))"))]
     (proof-change gate "" before after "root -> read -> env.read")))
 
+(test "editing a return inside an eager operand rechecks the used callback slot"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [] "
+      "  (let h (provider/make local) (h (lambda [] (read)) (lambda [] (local)))))"))
+    (before (text/format
+      "(fn make [(seed (-> i32/T))] "
+      "(-> (-> i32/T) (-> i32/T) i32/T :effects [(call seed) (row 1)]) :effects [] "
+      "(select (lambda [x y] (y)) (return (lambda [x y] (do (seed) (y)))) true))"))
+    (after (text/replace (text/replace before "(row 1)" "(row 0)") "(y)" "(x)"))]
+    (proof-change gate "" before after "root -> read -> env.read")))
+
 (test "editing an optional helper row rechecks the caller even when the lambda is unchanged"
   (let/* [
     (gate (text/format

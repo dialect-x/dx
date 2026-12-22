@@ -35,8 +35,9 @@ Distinguish an empty inner option from a missing outer value and preserve effect
 
 ## Bootstrap details
 
-When [reading whole files and standard input](docs/spec/codecs.md), the reader can copy long ASCII runs between multibyte sequences directly.
-Every copy checks for a pending scalar and keeps invalid byte offsets relative to the full input.
+An expression that always exits cannot supply a [returned helper](docs/spec/helper-positions.md#rows-on-returned-helpers) by falling through.
+Check explicit returns separately, including ones in conditions and eager operands.
+An unused inline callback stays dormant when every returning path ignores it.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

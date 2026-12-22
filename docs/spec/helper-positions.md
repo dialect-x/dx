@@ -145,6 +145,7 @@ Trace the final value back through `let` bindings and the last expression of a `
 Match immutable copies by binder identity, including copies made inside an initializer.
 Include the value of every explicit return from the wrapper, including returns in an initializer, condition or guard.
 When every path returns, no extra helper can arrive by falling through.
+A checked operand after a guaranteed exit supplies no callback, even inside one arm of a larger choice.
 A return inside a nested lambda exits only that lambda.
 For a plain arrow without an effect bound, check the same input in every returned lambda and every supplied helper.
 For `if`, `select` and nonempty `match` expressions, follow every possible result back to a lambda or a parameter.

@@ -2341,7 +2341,9 @@
 (fn/private collect-targets [(bindings inference/T) (scope Scope) (expr body/Expr)
   (pending (Nullable TargetChoice)) (inside-try bool/T :default false)] Targets
   (let items (match (get expr op)
-    ; Explicit returns are checked separately and a throw supplies no normal result.
+    ; Explicit returns are checked separately.
+    ; A condition or a sequence can retain a checked tail after an unconditional exit.
+    (_ :when (signature/exits (get expr type)) (list/empty))
     ((:or (Return _) (Trap) (Throw _ _) (Rethrow _)) (list/empty))
     ((:or (Function item types) (Native item types))
       (single (variant _ Named item (array/map types (lambda [type] (specialize bindings type))))))
@@ -2381,10 +2383,7 @@
         ((Some result) (return (collect-targets bindings scope result pending :inside-try true)))
         (_ (do
           (catch-callbacks bindings scope value handlers)
-          ; A strict operation can retain checked operands after an unconditional exit.
-          (array/fold handlers
-            (if (signature/exits (get value type)) (list/empty)
-              (collect-targets bindings scope value (ref/null TargetChoice) :inside-try true))
+          (array/fold handlers (collect-targets bindings scope value (ref/null TargetChoice) :inside-try true)
             (lambda [items handler] (union items (targets bindings scope (get handler body)))))))))
     ((Let entries value) (do (learn bindings scope entries) (return (collect-targets bindings scope value pending))))
     ((Do steps) :when (> (array/length steps) 0)
@@ -3161,7 +3160,11 @@
             ((non-null check) (apply check slot))
             (_ (let check (demand/unread-parameters params value)
               (do (set view unread-result (ref/nullable check)) (check slot)))))))
-      ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) :when follow
+      ; An exiting expression can retain a final operand unrelated to the returned helper.
+      (_ :when (and follow (or (signature/exits (get expr type))
+        (match (get tail op)
+          ((:or (Local _) (Lambda _ _) (If _ _ _) (Match _ _) (Primitive "select" _) (Return _)) true)
+          (_ false))))
         (let/* [
           (resolve (lambda [(token reader/Form)] (returned-argument (get view checked) token args)))
           (choice (selected-helper scope tail resolve))

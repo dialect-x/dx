@@ -53,6 +53,9 @@ When testing a cache that might incorrectly merge visits, put a harmless call on
 Follow only result positions when rewriting the effect view.
 When all paths return explicitly, check both the displayed row and invocation through a local alias.
 The outer expression can have the exit type even though the factory returns a callback.
+A strict operation can retain checked operands after an exit.
+Use `signature/exits` before following a tail in `effect/collect-targets` and `demand/every-target`.
+Check both the producer’s bound and an invocation with a host read in an unused inline lambda using `--model combinedHelpers --mutate`.
 Use `:nested false` when scanning for exits that bypass the current result.
 Test a nested return with an expected host path and a pure counterpart so an unresolved call cannot pass as a correct rejection.
 Keep all setup expressions in the effect pass and leave the emitted lambda intact.

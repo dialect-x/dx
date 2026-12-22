@@ -13314,6 +13314,29 @@
     "(fn run [(signal bool/T) (xs (array/T (-> i32/T)))] i32/T BOUND (apply (choose CHOICE xs)))")
     (callback-choice input true false)))
 
+(test "an exiting condition checks its returned helper without treating a boolean as a target"
+  (let/* [
+    (dep (text/format
+      "(import std/option) (import/fn tick \"env\" \"tick\" [] i32/T) "
+      "(type/alias Work (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(type/alias Plan (option/T (option/T Work))) "
+      "(fn make [(flag bool/T)] Plan :effects [tick] "
+      "  (if (do (tick) (return (variant _ Some (variant _ Some (lambda [x y] (y))))) flag) "
+      "    (variant _ None) (variant _ None)))"))
+    (source (text/format
+      "(import dep) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [] i32/T :effects [dep/tick] "
+      "  (match (dep/make true) ((Some (Some h)) (h read local)) (_ 0)))"))
+    (bad (lambda [(input text/T) (lib text/T) (message text/T)]
+      (match (check input lib)
+        ((Err {message reason}) (text/contains reason message))
+        (_ false))))]
+    (and
+      (result/is-ok (check source dep))
+      (bad (text/replace source "dep/tick" "") dep "root -> dep/make -> dep/tick -> env.tick")
+      (bad (text/replace source "h read local" "h local read") dep "root -> read -> env.read")
+      (bad source (text/replace dep "(y)" "(x)") "returned callback exceeds its permitted effects"))))
+
 (test "unconditional callback exits keep setup and ignore later values without hiding type errors"
   (let/* [
     (source (text/format "(import/fn tick \"env\" \"tick\" [] i32/T) "

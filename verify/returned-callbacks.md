@@ -164,7 +164,7 @@ Check the expanded type, the effects of construction and the calls made by the s
 Each group must produce identical Wasm.
 The mutation drops an invocation and misses the read through the second input of a nullable helper.
 
-Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,280 programs with a generic captured callback and a fresh local input.
+Run `node verify/effect.mjs --model combinedHelpers --mutate` for 1,536 programs with a generic captured callback and a fresh local input.
 Each call invokes the captured callback first and returns the selected input’s result.
 Compare positional rows with a local name that shadows the producer’s row.
 Pass the helper through an unbounded arrow or repeat the call through an alias with swapped arguments.
@@ -177,8 +177,11 @@ Another 192 choose a helper with `if`, `select` or a guarded `match` and pass th
 Both helpers use the same callbacks but the second adds ten to the result so the selected branch is observable.
 In the next 192 programs the generic producer itself chooses between two lambdas.
 Both leave the same callback unread and the second invokes the captured callback twice.
-The final 256 programs choose a helper by returning from a condition, a match guard or a sequence.
+The next 256 programs choose a helper by returning from a condition, a match guard or a sequence.
 They also cover a sequence whose two paths each end with an explicit return.
+In the final 256 programs a condition or an eager operand returns before a checked boolean tail.
+Two groups put that exit inside another `if` or `match`.
+The returned closure must call the captured input once and skip the unused argument.
 The model predicts both the number of reads and the result, so a producer read cannot stand in for a local read.
 The mutation removes the local slots when substituting the captured input.
 Its witness captures a pure callback and executes an unauthorized local read.

@@ -554,6 +554,9 @@
     ((Empty) true)
     ((Link expr rest)
       (match (get expr op)
+        ; An exiting branch cannot supply a callee, even if it retains a checked tail.
+        ; The returned-input proof visits explicit returns separately.
+        (_ :when (signature/exits (get expr type)) (every-target facts seen accept rest))
         ((Local token) :when (reads seen token) (every-target facts seen accept rest))
         ((Local token)
           (do (record seen token)
