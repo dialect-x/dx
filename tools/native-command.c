@@ -72,9 +72,9 @@ int main(void) {
   const bool clock_enabled = true;
 #endif
 #else
-// The launcher supplies the current directory grant and never forwards its environment.
-int installed_script(const char *directory, bool writable) {
-  const bool clock_enabled = directory == NULL;
+// The launcher supplies fresh grants and never forwards its environment.
+int installed_script(const char *directory, bool writable, char *program) {
+  const bool clock_enabled = !directory && !program;
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
@@ -96,7 +96,11 @@ int installed_script(const char *directory, bool writable) {
   check(wasmtime_linker_define_wasi(linker), NULL);
 
 #ifdef DX_PROCESS
-  link_process(linker);
+#ifdef DX_INSTALLED_HOST
+  if (program) link_process(linker, program);
+#else
+  link_process(linker, (char *)dx_paths);
+#endif
 #endif
 #ifdef DX_TCP_PORT
   tcp_server_t server = {.listener = -1, .peer = -1};

@@ -6,7 +6,9 @@
 #include <unistd.h>
 #include <string.h>
 #include <sys/wait.h>
+#ifndef DX_INSTALLED_HOST
 #include "run-paths.h"
+#endif
 
 // After posix_spawn returns the argument storage can hold the result.
 // Read one byte past the bound to distinguish exact fits from overflow.
@@ -29,9 +31,12 @@ static int32_t drain_output(int fd, char *buffer, uint32_t limit) {
   }
 }
 
-static int32_t launch(char **argv, int32_t limit) {
+static int32_t launch(char **argv, int32_t limit, const char *paths) {
+#ifdef DX_INSTALLED_HOST
+  if (strcmp(argv[0], paths)) return -1;
+#else
   bool allowed = false;
-  for (const char *p = (const char *)dx_paths; *p; p += strlen(p) + 1) {
+  for (const char *p = paths; *p; p += strlen(p) + 1) {
     if (strcmp(argv[0], p) == 0) {
       allowed = true;
       break;
@@ -39,8 +44,13 @@ static int32_t launch(char **argv, int32_t limit) {
   }
   if (!allowed) return -1;
 
+#endif
   static const char *const names[] = {
+#ifdef DX_INSTALLED_HOST
+    NULL
+#else
 #include "env-names.h"
+#endif
   };
   char *env[sizeof names / sizeof *names] = {NULL};
   size_t count = 0;
@@ -94,8 +104,8 @@ static int32_t launch(char **argv, int32_t limit) {
   return -256 - ECHILD;
 }
 
-static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit) {
-  if (!dx_paths[0]) return -1;
+static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t limit, const char *paths) {
+  if (!paths[0]) return -1;
   if (size > 1048576) return -3;
   if (!size || limit < -1 || limit > INT32_MAX - 4) return -2;
   wasmtime_extern_t item;
@@ -117,20 +127,20 @@ static int32_t run_process(wasmtime_caller_t *caller, uint32_t size, int32_t lim
     argv[count++] = buffer + i;
   }
   argv[count] = NULL;
-  return launch(argv, limit);
+  return launch(argv, limit, paths);
 }
 
 static wasm_trap_t *process_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *results, size_t nresults) {
   results[0].kind = WASMTIME_I32;
-  results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, args[1].of.i32);
+  results[0].of.i32 = run_process(caller, (uint32_t)args[0].of.i32, args[1].of.i32, data);
   return NULL;
 }
 
-static void link_process(wasmtime_linker_t *linker) {
+static void link_process(wasmtime_linker_t *linker, char *paths) {
   wasm_functype_t *type = wasm_functype_new_2_1(
     wasm_valtype_new_i32(), wasm_valtype_new_i32(), wasm_valtype_new_i32());
   check(wasmtime_linker_define_func(linker, "dx_process_v1", 13, "run", 3,
-    type, process_callback, NULL, NULL), NULL);
+    type, process_callback, paths, NULL), NULL);
   wasm_functype_delete(type);
 }

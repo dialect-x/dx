@@ -275,10 +275,37 @@ DX
   cmp trap-error write-error
 )
 
+# Reuse one command while changing the exact child grant and arguments.
+check_process_script() (
+  mkdir "$work/process project"
+  cp "${BASH_SOURCE[0]%/*}/../app/capture.dx" "$work/process project/"
+  cd "$work/process project"
+  export CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  export DX_CACHE_DIR=$PWD/cache
+  local program="$PWD/child λ"
+  printf '%s\n' '#!/bin/sh' 'printf "<%s>" "$@"' > "$program"
+  chmod +x "$program"
+  expect '<two words><><λ>' dx run --allow-run "$program" capture.dx "$program" 'two words' '' λ
+  local records=("$DX_CACHE_DIR"/dx-process-v1/*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  expect 'second' dx run --allow-run /usr/bin/printf capture.dx /usr/bin/printf '%s' second
+  if DX_SCRIPT_PROGRAM="$program" dx run capture.dx "$program" > output 2> error; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s output && $(<error) == "requires --allow-run $program" ]]
+  if dx run --allow-run "$program" capture.dx "$PWD/./child λ" > alias 2> denied; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s alias && $(<denied) == "requires --allow-run $PWD/./child λ" ]]
+  if dx run --allow-run /usr/bin/false capture.dx /usr/bin/false > failed 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s failed && ! -s diagnostic ]]
+  expect '' dx run --allow-run /usr/bin/env capture.dx /usr/bin/env
+  expect '<again>' dx run --allow-run "$program" capture.dx "$program" again
+  [[ original.wasm -ef ${records[0]} ]]
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_directory_script
+  check_process_script
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

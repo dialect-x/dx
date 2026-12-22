@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run a Linux amd64 dX script that uses `std/process` and a single `--allow-run` grant without Node or a per-invocation C build.
-Check the retained imports and exact executable grant on every invocation, including after a cache hit.
-Compare arguments, captured output, exit status and missing or changed grants with the existing runner.
+Support repeated `--allow-run` grants in the installed Linux amd64 process runner.
+Keep the grant list separate from guest arguments and the environment seen by children.
+Verify changes to the list across cache hits, including paths containing spaces and newlines.
 
 ## Bootstrap details
 
@@ -209,6 +209,9 @@ Use `tests/release.sh --jobs 1 release --native` to reproduce both checks serial
 
 On Linux amd64, `dx run --read-dir DIR FILE.dx` and `dx run --write-dir DIR FILE.dx` use separate installed entry points for a single directory grant.
 Each runner preopens the requested directory on every invocation and keeps script arguments separate from the grant.
+
+A loose Linux amd64 script that adds only `std/process` to WASI can run with a single `--allow-run` grant without Node or a C build.
+The launcher verifies the process command separately and supplies the exact executable path afresh on every run.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -442,18 +442,23 @@ invalid:
   return 1;
 }
 
-// Runs a script with either a directory grant or the monotonic clock.
-int installed_script(const char *directory, bool writable);
+// Runs a script with a directory, a process grant or the monotonic clock.
+int installed_script(const char *directory, bool writable, char *program);
 
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
   const char *name = argc ? basename(argv[0]) : "";
-  if (!strcmp(name, "clock-host")) return installed_script(NULL, false);
+  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL);
+  if (!strcmp(name, "process-host")) {
+    char *program = getenv("DX_SCRIPT_PROGRAM");
+    if (!program || (*program && *program != '/')) return 2;
+    return installed_script(NULL, false, program);
+  }
   const bool writable = !strcmp(name, "write-host");
   if (writable || !strcmp(name, "read-host")) {
     const char *directory = getenv("DX_SCRIPT_DIRECTORY");
     if (!directory || !*directory) return 2;
-    return installed_script(directory, writable);
+    return installed_script(directory, writable, NULL);
   }
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)

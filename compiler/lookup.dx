@@ -227,7 +227,7 @@
 ; Match the ordered sha256sum input in the launcher and the record written by saveProof.
 ; The first compiler line describes the seed and any others describe its verified checkout inputs.
 (fn/private input-proof [(query Query) (proof InputProof) (graph source/Program) (files (vector/T InputFile))
-  (module (option/T byte-array/T) :optional) (filter text/T :default "") (clock bool/T :default false)]
+  (module (option/T byte-array/T) :optional) (filter text/T :default "") (clock bool/T :default false) (process bool/T :default false)]
   (result/T text/T text/T)
   (let/* [
     (inputs (source-files graph files))
@@ -240,6 +240,7 @@
     (seen ((set/create text/T)))
     (header (match query
       ((BuildInputs) :when clock "dx-clock-v1 ")
+      ((BuildInputs) :when process "dx-process-v1 ")
       ((Mapped) (if clock "dx-clock-trace-v1 " "dx-trace-v1 "))
       ((ModuleInputs) "dx-module-v1 ")
       ((Tests) "dx-test-v1 ")
@@ -249,6 +250,7 @@
       ((None) (sha256/hex (encoded (text/format repo "/std\n"))))))
     (_ (match query
       ((BuildInputs) :when clock (text/append sums "dx-clock-v1\n"))
+      ((BuildInputs) :when process (text/append sums "dx-process-v1\n"))
       ((Mapped) (text/append sums (if clock "dx-clock-trace-v1\n" "dx-trace-v1\n")))
       ((Tests) (text/append sums (text/format "dx-test-v1 " filter "\n")))
       (_ ())))
@@ -322,6 +324,12 @@
   (vector/all hosts (lambda [host]
     (or (text/= (get host module) "wasi_snapshot_preview1")
       (session-request/clock-import (get host module) (get host name))))))
+
+; Call only after excluding plain WASI commands.
+(fn/private process-hosts [(hosts (vector/T emit/HostFunction))] bool/T
+  (vector/all hosts (lambda [host]
+    (or (text/= (get host module) "wasi_snapshot_preview1")
+      (and (text/= (get host module) "dx_process_v1") (text/= (get host name) "run"))))))
 
 ; Share one source graph and declaration index.
 ; Buffer answers until every query succeeds so callers never consume a partial set after an error.
@@ -554,7 +562,9 @@
                 (try/result (input-proof query stamp original files :module bytes))
                 (if (clock-hosts hosts)
                   (try/result (input-proof query stamp original files :module bytes :clock true))
-                  (text/format "dx-build-v1 " (sha256/hex bytes))))))
+                  (if (process-hosts hosts)
+                    (try/result (input-proof query stamp original files :module bytes :process true))
+                    (text/format "dx-build-v1 " (sha256/hex bytes)))))))
             ((None) (input-reply bytes (try/result (source-inputs original files))))))))
       ((Build)
         (variant _ Ok (variant _ Bytes (try/result (match command-hosts

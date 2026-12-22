@@ -72,8 +72,9 @@ For commands that read files, use `dx run --read-dir DIR script.dx`.
 Use `dx run --write-dir DIR script.dx` when the command also needs to create or modify files.
 The installed runners for a single clock or directory grant need no C compiler or SDK at run time.
 All accept `--source-map` for annotated traps.
+For loose scripts that only need a child process, use `dx run --allow-run /absolute/program script.dx` without Node or the SDK.
 Keep the SDK and C compiler for additional grants and native builds.
-Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as subprocesses.
+Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as TCP.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill
