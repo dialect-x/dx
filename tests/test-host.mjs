@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs'
+import {once} from 'node:events'
+import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -9,7 +11,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx test host '))
 const compiler = process.env.DX_COMPILER
 const cache = join(cwd, 'cache')
-const env = {...process.env, DX_CACHE_DIR: cache}
+// WASI warnings include a process ID that differs between the reference and fallback.
+const env = {...process.env, DX_CACHE_DIR: cache, NODE_NO_WARNINGS: '1'}
 delete env.DX_COMPILER
 const bin = join(cwd, 'bin')
 const blocked = {...env, PATH: bin + ':' + env.PATH}
@@ -30,6 +33,109 @@ function compare(status, ...options) {
     assert.equal(got.stdout, expected.stdout)
     assert.equal(got.stderr, expected.stderr)
   }
+}
+
+// Compare both output streams on each edit against a fresh execution.
+async function resident(options, environment, script) {
+  const child = spawn(launcher, ['test', '--stdio', ...options, file], {cwd, env: environment, timeout: 60000})
+  const replies = protocolLines(child.stdout)
+  const closed = once(child, 'close')
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', text => { errors += text })
+  const next = async () => {
+    const {value, done} = await replies.next()
+    assert.equal(done, false, errors)
+    return JSON.parse(value)
+  }
+  async function check(status, request = 'test') {
+    child.stdin.write(request + '\n')
+    const actual = await next()
+    const args = [join(root, 'tools/test.mjs'), '--compiler', compiler, ...options,
+      ...(request === 'list' ? ['--list'] : []), file]
+    const expected = spawnSync(process.execPath, args, {cwd, env, encoding: 'utf8'})
+    assert.equal(expected.status, status, expected.stdout + expected.stderr)
+    assert.deepEqual(actual, {stdout: expected.stdout, stderr: expected.stderr, status})
+    return actual
+  }
+  try {
+    await script(check, next, child.stdin)
+  } finally {
+    child.stdin.end()
+    assert.deepEqual(await closed, [0, null], errors)
+    assert.equal(errors, '')
+    assert.equal((await replies.next()).done, true)
+  }
+}
+
+// A repeated worker request must omit module bytes and consume a fresh outcome.
+function repeatedFrame() {
+  const success = JSON.stringify([[false, 0, '', '', '', '']])
+  const failure = JSON.stringify([[false, 0, 'returned false', '', '', '']])
+  const bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+    '--dir', cwd + '::.', '--dir', join(cwd, 'std') + '::std', compiler, '--std-preopen', '--entry', file,
+    'session', '--', 'tests', file, 'focus value', '0', '100'],
+    {cwd, env: blocked, input: 'test\n' + success + '\ntest\n' + failure + '\n'})
+  const start = bytes.indexOf(10) + 1
+  const header = bytes.subarray(0, start).toString()
+  assert.match(header, /^DXTEST1 [1-9][0-9]*\n$/)
+  const end = start + Number(header.split(' ')[1])
+  assert.ok(WebAssembly.validate(bytes.subarray(start, end)))
+  const [first, repeat, next, tail] = bytes.subarray(end).toString().split('\n')
+  assert.equal(JSON.parse(first).status, 0)
+  assert.equal(repeat, 'DXTEST1 0')
+  assert.equal(JSON.parse(next).status, 1)
+  assert.equal(tail, '')
+}
+
+async function sessions() {
+  const change = (path, text) => {
+    writeFileSync(path, text)
+    utimesSync(path, 1, 1)
+  }
+  const code = `(import leaf)
+(global (mut n) i32/T 0)
+(test "focus 🙂" [seed] (let old (global/get n) (do (global/set n seed) (= old 0))))
+(test "focus value" (= 42 (leaf/value)))
+(test "ignore" false)`
+  change(entry, code)
+  change(dependency, '(fn value [] i32/T 42)')
+  repeatedFrame()
+  await resident(['--filter', 'focus', '--seed', '2147483647', '--cases', '3'], blocked, async (check, next, input) => {
+    const listing = await check(0, 'list')
+    const clean = await check(0)
+    input.write('test\r')
+    assert.deepEqual(await next(), clean)
+    input.write('\nother\nlist\ntest\n')
+    assert.deepEqual(await next(), {status: 2, stdout: '', stderr: 'expected test or list\n'})
+    assert.deepEqual(await next(), listing)
+    assert.deepEqual(await next(), clean)
+    change(dependency, '(fn value [] i32/T 41)')
+    await check(1)
+    await check(1)
+    change(entry, code.replace('false', 'missing'))
+    await check(1, 'list')
+    await check(1)
+    change(entry, code.replace('(leaf/value)', '(compile (leaf/value))'))
+    await check(1)
+    change(dependency, '(fn value [] i32/T 42)')
+    await check(0)
+    await check(0)
+    change(entry, '(test "excluded" false)')
+    await check(1)
+    await check(1, 'list')
+    change(entry, '(test "focus replay" [seed] (= seed 2147483647))')
+    await check(1)
+    change(entry, code)
+    await check(0)
+  })
+  // An import added by an edit changes hosts before a test can consume protocol input.
+  await resident([], env, async check => {
+    await check(1)
+    change(entry, '(import std/cli) (test "exit" (do (cli/exit 7) true))')
+    await check(1)
+    change(entry, '(test "back" true)')
+    await check(0)
+  })
 }
 
 try {
@@ -53,6 +159,14 @@ try {
 (test "wrap" [seed] (= seed 2147483647))`
   writeFileSync(entry, source, {flag: 'wx'})
   compare(1, '--cases', '3', '--seed', '2147483647')
+  // An unnamed custom section with a 256 KiB payload exercises the large suite scheduler.
+  const cacheDir = join(cache, 'dx-test-v1')
+  const full = join(cacheDir, readdirSync(cacheDir).find(name => name.endsWith('.wasm')))
+  const padded = join(cwd, 'large.wasm')
+  writeFileSync(padded, Buffer.concat([readFileSync(full), Buffer.of(0, 0x80, 0x80, 0x10), Buffer.alloc(262144)]),
+    {flag: 'wx'})
+  const rows = path => execFileSync(join(cwd, 'lib/test-host'), [path, '2147483647', '3'], {env: blocked})
+  assert.deepEqual(rows(padded), rows(full))
   compare(0, '--filter', 'fresh')
   compare(1, '--filter', 'missing λ')
   compare(0, '--filter', 'value')
@@ -79,6 +193,7 @@ try {
   const fallback = spawnSync(launcher, ['test', file], {cwd, env, encoding: 'utf8'})
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
+  await sessions()
   console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})

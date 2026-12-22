@@ -1,7 +1,10 @@
 // Executes an import-free dX test table and streams JSON results to the dX reporter.
-#include "command-engine.h"
+#define _GNU_SOURCE
+#include "compiler-worker.h"
 #include <inttypes.h>
-#include <string.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 
 static void require(bool valid) {
   if (!valid) {
@@ -29,7 +32,7 @@ static const char *reason(wasm_trap_t *trap) {
 }
 
 // Four hex digits per UTF-16 unit preserve unpaired surrogates through strict JSON readers.
-static void text(wasmtime_context_t *ctx, wasmtime_val_t *value) {
+static void text(FILE *out, wasmtime_context_t *ctx, wasmtime_val_t *value) {
   wasmtime_arrayref_t array;
   require(value->kind == WASMTIME_ANYREF && !wasmtime_anyref_is_null(&value->of.anyref) &&
           wasmtime_anyref_as_array(ctx, &value->of.anyref, &array));
@@ -39,37 +42,37 @@ static void text(wasmtime_context_t *ctx, wasmtime_val_t *value) {
     wasmtime_val_t unit;
     check(wasmtime_arrayref_get(ctx, &array, i, &unit), NULL);
     require(unit.kind == WASMTIME_I32);
-    printf("%04x", (unsigned)(uint16_t)unit.of.i32);
+    fprintf(out, "%04x", (unsigned)(uint16_t)unit.of.i32);
   }
   wasmtime_arrayref_unroot(&array);
 }
 
 // Send signed bit patterns so the reporter can format floats independently of the host locale.
-static void operand(wasmtime_context_t *ctx, const char *kind, wasmtime_val_t *value) {
+static void operand(FILE *out, wasmtime_context_t *ctx, const char *kind, wasmtime_val_t *value) {
   int32_t word;
   int64_t wide;
   if (!strcmp(kind, "text") || !strcmp(kind, "validation")) {
-    text(ctx, value);
+    text(out, ctx, value);
   } else if (!strcmp(kind, "bool")) {
     require(value->kind == WASMTIME_I32);
-    fputs(value->of.i32 ? "true" : "false", stdout);
+    fputs(value->of.i32 ? "true" : "false", out);
   } else if (!strcmp(kind, "f32")) {
     require(value->kind == WASMTIME_F32);
     memcpy(&word, &value->of.f32, sizeof word);
-    printf("%" PRId32, word);
+    fprintf(out, "%" PRId32, word);
   } else if (!strcmp(kind, "f64")) {
     require(value->kind == WASMTIME_F64);
     memcpy(&wide, &value->of.f64, sizeof wide);
-    printf("%" PRId64, wide);
+    fprintf(out, "%" PRId64, wide);
   } else if (value->kind == WASMTIME_I32) {
-    printf("%" PRId32, value->of.i32);
+    fprintf(out, "%" PRId32, value->of.i32);
   } else {
     require(value->kind == WASMTIME_I64);
-    printf("%" PRId64, value->of.i64);
+    fprintf(out, "%" PRId64, value->of.i64);
   }
 }
 
-static bool comparison(wasmtime_context_t *ctx, wasmtime_instance_t *instance) {
+static bool comparison(FILE *out, wasmtime_context_t *ctx, wasmtime_instance_t *instance) {
   const char *names[] = {"i32", "i64", "f32", "f64", "bool", "text"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     char name[32];
@@ -87,11 +90,11 @@ static bool comparison(wasmtime_context_t *ctx, wasmtime_instance_t *instance) {
     if (tag) {
       bool validation = tag == 2 && !strcmp(names[i], "text");
       const char *kind = validation ? "validation" : names[i];
-      printf("\"%s\",\"", kind);
-      operand(ctx, kind, &values[1]);
-      fputs("\",\"", stdout);
-      if (!validation) operand(ctx, kind, &values[2]);
-      putchar('"');
+      fprintf(out, "\"%s\",\"", kind);
+      operand(out, ctx, kind, &values[1]);
+      fputs("\",\"", out);
+      if (!validation) operand(out, ctx, kind, &values[2]);
+      fputc('"', out);
     }
     for (int j = 0; j < 3; j++) wasmtime_val_unroot(&values[j]);
     if (tag) return true;
@@ -100,7 +103,7 @@ static bool comparison(wasmtime_context_t *ctx, wasmtime_instance_t *instance) {
 }
 
 // A new store for every case also resets globals, tables and linear memory.
-static bool run(wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
+static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
                 uint64_t *count, int32_t seed, int32_t step, int32_t cases) {
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *ctx = wasmtime_store_context(store);
@@ -138,41 +141,256 @@ static bool run(wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index
   bool passed = !trap && result.of.i32 == 1;
   bool more = passed && arity && step + 1 < cases;
   if (!more) {
-    printf("%s[%s,%" PRId32 ",\"%s\",", index ? "," : "", arity ? "true" : "false",
+    fprintf(out, "%s[%s,%" PRId32 ",\"%s\",", index ? "," : "", arity ? "true" : "false",
            passed ? 0 : step, trap ? reason(trap) : passed ? "" : "returned false");
-    if (passed || trap || !comparison(ctx, &instance)) fputs("\"\",\"\",\"\"", stdout);
-    putchar(']');
+    if (passed || trap || !comparison(out, ctx, &instance)) fputs("\"\",\"\",\"\"", out);
+    fputc(']', out);
   }
   if (trap) wasm_trap_delete(trap);
   wasmtime_store_delete(store);
   return more;
 }
 
-/** Runs a compiled suite with the launcher's seed and case count. */
-int main(int argc, char **argv) {
-  if (argc != 4) return 2;
-  int32_t seed = (int32_t)strtol(argv[2], NULL, 10);
-  int32_t cases = (int32_t)strtol(argv[3], NULL, 10);
-  if (cases <= 0) return 2;
-  FILE *input = fopen(argv[1], "rb");
-  if (!input) { perror(argv[1]); return 1; }
-  wasm_config_t *config = command_config(true);
-  wasmtime_config_wasm_exceptions_set(config, true);
-  wasm_engine_t *engine = wasm_engine_new_with_config(config);
-  if (!engine) return 1;
-  wasmtime_module_t *module = read_command(engine, input);
+static bool import_free(wasmtime_module_t *module) {
   wasm_importtype_vec_t imports;
   wasmtime_module_imports(module, &imports);
   bool supported = !imports.size;
   wasm_importtype_vec_delete(&imports);
-  if (supported) {
-    putchar('[');
-    uint64_t count = 1;
-    for (uint64_t i = 0; i < count; i++)
-      for (int32_t step = 0; run(engine, module, i, &count, seed, step, cases); step++) {}
-    puts("]");
+  return supported;
+}
+
+// The compiler emits a fixed-size table with one slot per selected test.
+static uint32_t slots(wasmtime_module_t *module) {
+  wasm_exporttype_vec_t exports;
+  wasmtime_module_exports(module, &exports);
+  uint32_t count = 0;
+  for (size_t i = 0; i < exports.size; ++i) {
+    const wasm_name_t *name = wasm_exporttype_name(exports.data[i]);
+    if (name->size < 8 || memcmp(name->data, "dx.test:", 8)) continue;
+    const wasm_tabletype_t *table =
+        wasm_externtype_as_tabletype_const(wasm_exporttype_type(exports.data[i]));
+    if (table) {
+      count = wasm_tabletype_limits(table)->min;
+      break;
+    }
   }
-  wasmtime_module_delete(module);
-  wasm_engine_delete(engine);
-  return supported ? 0 : 2;
+  wasm_exporttype_vec_delete(&exports);
+  return count;
+}
+
+struct batch {
+  wasm_engine_t *engine;
+  wasmtime_module_t *module;
+  int32_t seed, cases;
+  uint64_t count;
+  atomic_uint_fast64_t next;
+  char **rows;
+};
+
+// A worker owns every seed of one test up to its first failure.
+static void *checks(void *data) {
+  struct batch *b = data;
+  for (;;) {
+    uint64_t i = atomic_fetch_add_explicit(&b->next, 1, memory_order_relaxed);
+    if (i >= b->count) return NULL;
+    size_t length;
+    FILE *out = open_memstream(&b->rows[i], &length);
+    if (!out) continue;
+    uint64_t count;
+    for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases); step++) {}
+    require(count == b->count && !ferror(out) && !fclose(out));
+  }
+}
+
+static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
+                    int32_t seed, int32_t cases, size_t bytes) {
+  enum { limit = 12 };
+  uint64_t count = bytes > 256 * 1024 ? slots(module) : 0;
+  cpu_set_t mask;
+  int cpus = count > 1 && !sched_getaffinity(0, sizeof mask, &mask) ? CPU_COUNT(&mask) : 1;
+  char **rows = cpus > 1 ? calloc(count, sizeof *rows) : NULL;
+  if (rows) {
+    struct batch batch = {engine, module, seed, cases, count, 0, rows};
+    pthread_t workers[limit - 1];
+    int started = 0;
+    // The caller drains the same queue even if no thread can be created.
+    while (started + 1 < limit && started + 1 < cpus && (uint64_t)started + 1 < count) {
+      if (pthread_create(&workers[started], NULL, checks, &batch)) break;
+      started++;
+    }
+    checks(&batch);
+    while (started) require(!pthread_join(workers[--started], NULL));
+  } else count = 1;
+  fputc('[', out);
+  for (uint64_t i = 0; i < count; ++i) {
+    // Missing buffers identify tests that never started, so no test is replayed.
+    if (rows && rows[i]) {
+      fputs(rows[i], out);
+      free(rows[i]);
+    } else {
+      for (int32_t step = 0; run(out, engine, module, i, &count, seed, step, cases); step++) {}
+    }
+  }
+  free(rows);
+  return fputs("]\n", out) >= 0 && !fflush(out);
+}
+
+struct session {
+  wasm_engine_t *engine;
+  wasmtime_module_t *module;
+  uint8_t *bytes;
+  size_t size;
+  int32_t seed, cases;
+  const char *root, *standard, *tools, *compiler;
+  char *manifest;
+  struct stat dir, std, image;
+};
+
+static bool current(struct session *s) {
+  struct stat info;
+  if (s->compiler && (stat(s->compiler, &info) || !same(&s->image, &info) ||
+      s->image.st_size != info.st_size || s->image.st_ctim.tv_sec != info.st_ctim.tv_sec ||
+      s->image.st_ctim.tv_nsec != info.st_ctim.tv_nsec)) return false;
+  return !stat(s->root, &info) && same(&s->dir, &info) &&
+         !stat(s->standard, &info) && same(&s->std, &info) &&
+         lstat(s->manifest, &info) && errno == ENOENT;
+}
+
+static void clear(struct session *s) {
+  if (s->module) wasmtime_module_delete(s->module);
+  s->module = NULL;
+  free(s->bytes);
+  s->bytes = NULL;
+  s->size = 0;
+}
+
+static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
+  size_t size;
+  char canonical[32];
+  if (sscanf(header, "DXTEST1 %10zu", &size) != 1 || size > INT_MAX ||
+      snprintf(canonical, sizeof canonical, "DXTEST1 %zu\n", size) != length ||
+      memcmp(canonical, header, length)) return false;
+  // Only the same worker can reuse its previous module after verifying the source snapshot.
+  if (!size) return s->module != NULL;
+  uint8_t *bytes = malloc(size);
+  if (!bytes || fread(bytes, 1, size, input) != size) {
+    free(bytes);
+    return false;
+  }
+  if (size == s->size && !memcmp(bytes, s->bytes, size)) {
+    free(bytes);
+    return true;
+  }
+  clear(s);
+  wasmtime_error_t *error = wasmtime_module_new(s->engine, bytes, size, &s->module);
+  if (error) {
+    wasmtime_error_delete(error);
+    free(bytes);
+    return false;
+  }
+  s->bytes = bytes;
+  s->size = size;
+  return import_free(s->module);
+}
+
+enum reply { DONE, REDIRECT, FAILED };
+
+static enum reply test(struct session *s, struct worker w, const char *request) {
+  if (!current(s) || fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return REDIRECT;
+  char *line = NULL;
+  ssize_t n = response(w, s->tools, &line);
+  enum reply result = REDIRECT;
+  if (n <= 0 || !current(s)) goto done;
+  if (!strcmp(request, "test") && !strncmp(line, "DXTEST1 ", 8)) {
+    if (!install(s, w.receive, line, n) || !current(s)) goto done;
+    // A missing response after execution must never replay the test.
+    result = FAILED;
+    if (!execute(w.send, s->engine, s->module, s->seed, s->cases, s->size)) goto done;
+    free(line);
+    line = NULL;
+    n = response(w, s->tools, &line);
+  }
+  // DXFALLBACK and responses from older compilers go to the general runner.
+  if (n > 0 && !strncmp(line, "{\"status\":", 10)) {
+    fputs(line, stdout);
+    result = DONE;
+  }
+done:
+  free(line);
+  return result;
+}
+
+// The launcher passes a counted fallback command followed by the complete compiler invocation.
+static int serve(struct session *s, int argc, char **argv) {
+  if (argc < 10) return 2;
+  char *end;
+  long count = strtol(argv[7], &end, 10);
+  if (*end || count <= 0 || count >= argc - 8) return 2;
+  char **runner = argv + 8 + count;
+  char **fallback = argv + 7;
+  memmove(fallback, argv + 8, count * sizeof *fallback);
+  fallback[count] = NULL;
+  s->root = argv[4];
+  s->standard = argv[5];
+  s->tools = argv[6];
+  if (asprintf(&s->manifest, "%s/dx.lib", s->root) < 0) return 1;
+  // An explicitly selected compiler may be replaced while the worker is resident.
+  for (int i = 1; runner[i]; i++) {
+    if (!strcmp(runner[i], "--std-preopen")) {
+      s->compiler = runner[i - 1];
+      break;
+    }
+  }
+  bool redirected = stat(s->root, &s->dir) || stat(s->standard, &s->std) ||
+                    (s->compiler && stat(s->compiler, &s->image)) || !current(s);
+  struct worker w = start(redirected ? fallback : runner, !redirected);
+  signal(SIGPIPE, SIG_IGN);
+  char line[5];
+  int used;
+  bool cr = false;
+  while ((used = request_line(line, sizeof line, &cr)) >= 0) {
+    const char *request = used != 4 ? NULL : !memcmp(line, "test", 4) ? "test" :
+                          !memcmp(line, "list", 4) ? "list" : NULL;
+    if (!request) puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test or list\\n\"}");
+    else {
+      enum reply result = redirected ? REDIRECT : test(s, w, request);
+      if (result != DONE && !redirected) {
+        stop(w);
+        clear(s);
+        w = start(fallback, false);
+        redirected = true;
+      }
+      if (result == FAILED || (result == REDIRECT && !forward(w, request)))
+        puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker failed\\n\"}");
+    }
+    if (fflush(stdout)) break;
+  }
+  stop(w);
+  free(s->manifest);
+  return 0;
+}
+
+/** Runs one compiled suite or retains its compiled module between test requests. */
+int main(int argc, char **argv) {
+  if (argc < 4) return 2;
+  struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
+                      .cases = (int32_t)strtol(argv[3], NULL, 10)};
+  if (s.cases <= 0) return 2;
+  wasm_config_t *config = command_config(true);
+  wasmtime_config_wasm_exceptions_set(config, true);
+  s.engine = wasm_engine_new_with_config(config);
+  if (!s.engine) return 1;
+  int status = 2;
+  if (!strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
+  else if (argc == 4) {
+    FILE *input = fopen(argv[1], "rb");
+    if (!input) { perror(argv[1]); return 1; }
+    struct stat info;
+    size_t bytes = !fstat(fileno(input), &info) ? info.st_size : 0;
+    s.module = read_command(s.engine, input);
+    if (import_free(s.module)) status = execute(stdout, s.engine, s.module, s.seed, s.cases, bytes) ? 0 : 1;
+  }
+  clear(&s);
+  wasm_engine_delete(s.engine);
+  return status;
 }

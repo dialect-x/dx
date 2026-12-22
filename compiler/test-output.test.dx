@@ -1,4 +1,5 @@
 (import test-output)
+(import std/json)
 (import std/text)
 
 (test "test diagnostics locate the start of a differing surrogate pair"
@@ -20,3 +21,12 @@
 (test "test diagnostics escape an isolated surrogate"
   (text/= (test-output/comparison "text" "d800" "")
     "\n  expected: \"\"\n    actual: \"\\ud800\"\n  first difference at UTF-16 offset 0"))
+
+(test "test sessions separate output streams and wrap a failing property seed"
+  (match (json/read "[[\"dx.test:a\",0,4,1,1],[\"dx.test:b\",5,10,1,6]]")
+    ((Ok (Array tests))
+      (text/= (test-output/session "x.dx" "true false" 2147483647 3 tests
+        "[[false,0,\"\",\"\",\"\",\"\"],[true,1,\"returned false\",\"\",\"\",\"\"]]")
+        (text/format "{\"status\":1,\"stdout\":\"ok x.dx · a\\n1 passed, 1 failed, 0 file errors\\n\","
+          "\"stderr\":\"x.dx:1:6: FAIL b (returned false)\\n  false\\n  case 2 of 3, replay with --seed -2147483648 --cases 1\\n\"}")))
+    (_ false)))

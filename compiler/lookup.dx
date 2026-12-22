@@ -14,6 +14,7 @@
 (import std/option)
 (import std/path)
 (import suite)
+(import test-output)
 (import symbol)
 (import build)
 (import evaluation)
@@ -561,7 +562,7 @@
     (new Watched 3 path saved)))
 
 (struct/private Snapshot [(overlay (option/T text/T)) (inputs (array/T Watched)) (prepared pipeline/Prepared)
-  (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T))])
+  (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (same-request bool/T) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
@@ -635,7 +636,7 @@
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
-    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create)))]
+    (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]
     (do (set cache current (variant _ Some next)) (variant _ Ok next))))
 
 (struct/private PreviewReads [(mut covered bool/T)])
@@ -914,6 +915,66 @@
   (new SessionCache input false (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
     (map/create) (map/create) locate))
 
+; A session has one filter and the host retains the last module until its snapshot changes.
+(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T)] (result/T (array/T json/T) text/T)
+  (match (get state tests)
+    ((Some tests) (do (cli/println "DXTEST1 0") (variant _ Ok tests)))
+    (_ (let/* [
+      (table (suite/metadata))
+      (bytes (try/result (suite/prepared (get state prepared)
+        (compile-host/evaluator (get (get cache input) host)) filter :defer table)))
+      (listing (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing")))
+      (tests (match (json/read listing)
+        ((Ok (Array rows)) rows)
+        (_ (raise "invalid test listing"))))]
+      (if (= (array/length tests) 0) (raise (no-tests filter))
+        (do
+          (set state tests (variant _ Some tests))
+          (cli/println (text/format "DXTEST1 " (byte-array/length bytes)))
+          (cli/write-bytes bytes)
+          (variant _ Ok tests)))))))
+
+(struct/private TestSession [(file text/T) (filter text/T) (seed i32/T) (cases i32/T)
+  (lines (iter/T (result/T text/T cli/TextReadError)))])
+
+(fn/private test-request [(cache SessionCache) (session TestSession) (list bool/T)] (result/T text/T text/T)
+  (let/* [
+    (state (try/result (snapshot cache (if list (variant _ TestList) (variant _ Tests)) "")))
+    (prepared (get state prepared))
+    (source (get (get (array/get (get (get prepared graph) units) 0) source) text))
+    (file (get session file))
+    (filter (get session filter))]
+    (if (text/contains source "@example") (variant _ Ok "DXFALLBACK")
+      (if list
+        (let lines (try/result (suite/prepared-list prepared (lambda [tests]
+          (let names (suite/display tests file filter)
+            (if (= (array/length names) 0) (raise (no-tests filter))
+              (variant _ Ok (encoded (text/format "{\"status\":0,\"stdout\":"
+                (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
+          (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
+        (let tests (try/result (send-tests cache state filter))
+          (match (iter/next (get session lines))
+            ((Some (Ok results)) (variant _ Ok
+              (test-output/session file source (get session seed) (get session cases) tests results)))
+            (_ (raise "cannot read test outcomes"))))))))
+
+(fn/private test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
+  (let/* [
+    (lines (compile-host/lines (get entry host)))
+    (session (new TestSession file filter seed cases lines))
+    (cache (fresh-session entry (lambda [name] name)))]
+    (iter/for-each lines (lambda [part]
+      (match part
+        ((Ok line)
+          (match (test-request cache session (text/= line "list"))
+            ((Ok reply) (cli/println reply))
+            ((Err why)
+              (let message (if (text/= why (no-tests filter)) why
+                (option/value-or (session-request/test-error file why) why))
+                (cli/println (text/format "{\"status\":1,\"stdout\":\"\",\"stderr\":"
+                  (json/quote (text/format message "\n")) "}"))))))
+        (_ (cli/exit 1)))))))
+
 ; Each switch starts with an empty cache, even when checking and emitting the same file.
 (fn/private session [(entry Input) (names (array/T text/T))] unit/T
   (let/* [
@@ -1076,7 +1137,7 @@
     ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
     ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))
       (with input {host (compile-host/open false)}))
-    ((Session) :when (match names ((:or (:array) (:array "publish" _ _)) true) (_ false))
+    ((Session) :when (match names ((:or (:array) (:array "publish" _ _) (:array "tests" _ _ _ _)) true) (_ false))
       (with input {host (compile-host/open true)}))
     (_ input))
     (match names
@@ -1169,6 +1230,14 @@
       (match (test-blocks entry (array/length names))
         ((Ok blocks) (framed-batch entry query names blocks 0 (source/cache)))
         ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
+    ((Session) :when (and (option/is-some (get entry entry)) (! (get entry block)) (option/is-none owner)
+      (match names ((:array "tests" _ _ _ _) true) (_ false)))
+      (match names
+        ((:array _ file filter seed cases)
+          (match (array/map (array/literal text/T seed cases) text/parse-i32)
+            ((:array (Some first) (Some count)) :when (> count 0) (test-session entry file filter first count))
+            (_ (cli/exit 2))))
+        (_ (trap))))
     ((Session)
       (if (and (match (get entry entry) ((Some _) true) (_ false)) (! (get entry block))
         (match owner ((None) true) (_ false))

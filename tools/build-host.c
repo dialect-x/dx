@@ -1,20 +1,6 @@
 // Linux amd64 host for a resident dX compiler with separate input and publication grants.
 #define _GNU_SOURCE
-#include <errno.h>
-#include <fcntl.h>
-#include <limits.h>
-#include <signal.h>
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include "command-engine.h"
-
-static bool same(const struct stat *a, const struct stat *b) {
-  return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
-}
+#include "compiler-worker.h"
 
 static bool distinct(const struct stat *previous, const char *name) {
   struct stat info;
@@ -95,36 +81,6 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-struct worker {
-  pid_t pid;
-  FILE *send, *receive;
-};
-
-#include "scalar-host.h"
-
-static struct worker start(char **args) {
-  int in[2], out[2];
-  if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC)) exit(1);
-  pid_t pid = fork();
-  if (pid < 0) exit(1);
-  if (!pid) {
-    if (dup2(in[0], 0) < 0 || dup2(out[1], 1) < 0) _exit(1);
-    execvp(args[0], args);
-    _exit(1);
-  }
-  close(in[0]);
-  close(out[1]);
-  FILE *send = fdopen(in[1], "w"), *receive = fdopen(out[0], "r");
-  if (!send || !receive) exit(1);
-  return (struct worker){pid, send, receive};
-}
-
-static void stop(struct worker w) {
-  fclose(w.send);
-  fclose(w.receive);
-  while (waitpid(w.pid, NULL, 0) < 0 && errno == EINTR) {}
-}
-
 static bool unchanged(char **args, const struct stat *root, const struct stat *standard) {
   struct stat info;
   return !stat(args[ROOT], &info) && same(root, &info) &&
@@ -141,17 +97,11 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   const char *request = *args[MODE] ? "module" : "build";
   if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return FAILED;
   char *header = NULL;
-  size_t cap = 0;
-  ssize_t n = getline(&header, &cap, w.receive);
+  ssize_t n = response(w, args[TOOLS], &header);
   char *names = NULL;
   uint8_t *bytes = NULL;
   enum reply result = FAILED;
-  struct evaluations batch = {.count = 0};
-  while (n > 0 && !strncmp(header, "DXSCALAR2 ", 10)) {
-    if (!scalar_exchange(w, args[TOOLS], &batch, header, n)) goto done;
-    n = getline(&header, &cap, w.receive);
-  }
-  if (n <= 0 || header[n-1] != '\n') goto done;
+  if (n < 0) goto done;
   if (!strncmp(header, "{\"ok\":false,", 12)) {
     fputs(header, stdout);
     result = DONE;
@@ -192,18 +142,6 @@ done:
   return result;
 }
 
-// A replacement worker receives the outstanding build before any later pipelined request.
-static bool forward(struct worker w) {
-  if (fputs("build\n", w.send) < 0 || fflush(w.send)) return false;
-  char *line = NULL;
-  size_t cap = 0;
-  ssize_t n = getline(&line, &cap, w.receive);
-  bool ok = n > 0 && line[n-1] == '\n';
-  if (ok) fputs(line, stdout);
-  free(line);
-  return ok;
-}
-
 // Read CR immediately and consume its optional LF even when it arrives in a separate write.
 int main(int argc, char **argv) {
   if (argc <= RUNNER) return 2;
@@ -213,7 +151,7 @@ int main(int argc, char **argv) {
   char **runner = argv + RUNNER;
   char *image = *argv[SEED] ? *runner++ : NULL;
   if (!*runner) return 2;
-  struct worker w = start(runner);
+  struct worker w = start(runner, false);
   signal(SIGPIPE, SIG_IGN);
   wasm_config_t *config = command_config(false);
   wasmtime_config_wasm_exceptions_set(config, true);
@@ -222,34 +160,25 @@ int main(int argc, char **argv) {
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
     argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], image, NULL};
   char line[6];
-  size_t used = 0;
   bool cr = false, redirected = false;
-  for (;;) {
-    int c = getchar();
-    if (cr && c == '\n') { cr = false; continue; }
-    cr = c == '\r';
-    if (c != EOF && c != '\n' && !cr) {
-      if (used < sizeof line) line[used++] = c;
-      continue;
-    }
-    if (c == EOF && !used) break;
+  int used;
+  while ((used = request_line(line, sizeof line, &cr)) >= 0) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else {
       enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &root, &standard);
       if (reply == REDIRECT && !redirected) {
         stop(w);
-        w = start(fallback);
+        w = start(fallback, false);
         redirected = true;
       }
-      if (reply == FAILED || (reply == REDIRECT && !forward(w))) {
+      if (reply == FAILED || (reply == REDIRECT && !forward(w, "build"))) {
         stop(w);
         puts("{\"ok\":false,\"diagnostic\":\"Build worker failed\"}");
-        w = start(redirected ? fallback : runner);
+        w = start(redirected ? fallback : runner, false);
       }
     }
-    used = 0;
-    if (fflush(stdout) || c == EOF) break;
+    if (fflush(stdout)) break;
   }
   stop(w);
   wasm_engine_delete(engine);

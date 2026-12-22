@@ -28,7 +28,7 @@ const tools = [
   'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'repository-path.dx',
   'revision.dx', 'search.dx', 'select.dx', 'selector-cache.dx', 'source-batch.dx', 'source-map.dx', 'wasm-to-dx.dx',
   'scalar-i32.wat', 'scalar-i64.wat', 'scalar-bool.wat', 'scalar-text.wat', 'scalar-host.h', 'scalar-options.txt',
-  'test-host.c', 'test-host.sh', 'test-output.dx',
+  'test-host.c', 'test-host.sh', 'compiler-worker.h', 'compile-host.sh',
   'build-host.c', 'build-host.sh', 'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
 ]
@@ -39,7 +39,7 @@ const standard = readdirSync(join(root, 'std'), {withFileTypes: true})
 mkdirSync(destination)
 try {
   for (const dir of ['std', 'tools', 'tools/operation', 'compiler', 'lib']) mkdirSync(join(destination, dir))
-  for (const file of ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'compiler/span.dx', ...standard, ...tools.map(name => join('tools', name))]) {
+  for (const file of ['dx', 'install.sh', 'LICENSE', 'unicode-license.txt', 'AUTHORS.md', 'compiler/span.dx', 'compiler/test-output.dx', ...standard, ...tools.map(name => join('tools', name))]) {
     copyFileSync(join(root, file), join(destination, file), constants.COPYFILE_EXCL)
   }
   copyFileSync(join(root, 'tools/installed-builtin-help.mjs'), join(destination, 'tools/builtin-help.mjs'), constants.COPYFILE_EXCL)

@@ -106,7 +106,7 @@ case $mode in
         exit 2
       elif [[ $help == 0 && $mode != select && $mode != fix && $mode != search ]]; then
         compiler_choice=default
-        # A distribution already contains the final command and only the editing parser.
+        # A distribution includes the final command, editing parser and test reporter.
         if [[ -f $repo/tools/bootstrap.mjs ]]; then
           local_seed=$repo/lib/dx.wasm
           # Keep checkout compiler selection in the tool process whenever possible.
@@ -150,15 +150,16 @@ test_listing() {
   else return 1
   fi
 }
-# Leave discovery, documentation and resident requests to the general runner.
+# Leave discovery and documentation requests to the general runner.
 focused_test() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/test-host &&
      -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-host && ! -L $repo/lib/test-output.wasm ]] || return 1
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  label= filter= first_seed=0 cases=100
+  label= filter= first_seed=0 cases=100 resident=0
   while (( $# )); do
     case $1 in
+      --stdio) (( ! resident )) || return 1; resident=1 ;;
       --filter|--cases|--seed)
         (( $# >= 2 )) || return 1
         case $1 in
@@ -1006,7 +1007,7 @@ session_compiler() {
     standalone=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
     session_image=$standalone
   fi
-  if [[ $standalone -ef $output ]]; then
+  if [[ $mode == build && $standalone -ef $output ]]; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
@@ -1453,8 +1454,26 @@ run_focused_test() (
   "$repo/lib/test-host" "$run_module" "$first_seed" "$cases" >"$work/results" || exit $?
   "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "$label" "$filter" "$first_seed" "$cases" </dev/null
 )
+# Keep the compiler worker on the same verified checkout generation as the fallback.
+resident_test() {
+  local session_image=$test_compiler heap dir entry
+  local -a source=() fallback
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "" --saved-test &&
+    [[ ${#source[@]} == 2 ]] && file_excludes '@example' "$entry" || return 1
+  if [[ -n $local_seed ]]; then
+    session_image=
+    session_compiler
+  fi
+  fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" --stdio --filter "$filter"
+    --seed "$first_seed" --cases "$cases" "$label")
+  exec "$repo/lib/test-host" --stdio "$first_seed" "$cases" "$dir" "$repo/std" "$repo/tools" \
+    "${#fallback[@]}" "${fallback[@]}" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}" \
+    session -- tests "$label" "$filter" "$first_seed" "$cases"
+}
 if [[ $mode == test ]]; then
-  if run_focused_test; then exit 0
+  if (( resident )); then resident_test || :
+  elif run_focused_test; then exit 0
   elif [[ $? != 2 ]]; then exit 1
   fi
   exec node "$repo/tools/test.mjs" "${test_args[@]}"

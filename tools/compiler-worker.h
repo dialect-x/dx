@@ -1,0 +1,94 @@
+// Shared compiler process, scalar exchanges and line framing for the two native hosts.
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "command-engine.h"
+
+static bool same(const struct stat *a, const struct stat *b) {
+  return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
+}
+
+struct worker {
+  pid_t pid;
+  FILE *send, *receive;
+};
+
+#include "scalar-host.h"
+
+static struct worker start(char **args, bool quiet) {
+  int in[2], out[2];
+  if (pipe2(in, O_CLOEXEC) || pipe2(out, O_CLOEXEC)) exit(1);
+  pid_t pid = fork();
+  if (pid < 0) exit(1);
+  if (!pid) {
+    if (dup2(in[0], 0) < 0 || dup2(out[1], 1) < 0) _exit(1);
+    // Older test compilers may print usage before the general runner takes over.
+    if (quiet) {
+      int fd = open("/dev/null", O_WRONLY);
+      if (fd < 0 || dup2(fd, 2) < 0) _exit(1);
+      if (fd != 2) close(fd);
+    }
+    execvp(args[0], args);
+    _exit(1);
+  }
+  close(in[0]);
+  close(out[1]);
+  FILE *send = fdopen(in[1], "w"), *receive = fdopen(out[0], "r");
+  if (!send || !receive) exit(1);
+  return (struct worker){pid, send, receive};
+}
+
+static void stop(struct worker w) {
+  fclose(w.send);
+  fclose(w.receive);
+  while (waitpid(w.pid, NULL, 0) < 0 && errno == EINTR) {}
+}
+
+// Every evaluation request is answered before the compiler writes its final frame.
+static ssize_t response(struct worker w, const char *tools, char **header) {
+  size_t cap = 0;
+  ssize_t n = getline(header, &cap, w.receive);
+  struct evaluations batch = {.count = 0};
+  while (n > 0 && !strncmp(*header, "DXSCALAR2 ", 10)) {
+    if (!scalar_exchange(w, tools, &batch, *header, n)) return -1;
+    n = getline(header, &cap, w.receive);
+  }
+  if (n <= 0 || (*header)[n-1] != '\n') return -1;
+  return n;
+}
+
+// A replacement worker receives the outstanding request before any later pipelined request.
+static bool forward(struct worker w, const char *request) {
+  if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return false;
+  char *line = NULL;
+  size_t cap = 0;
+  ssize_t n = getline(&line, &cap, w.receive);
+  bool ok = n > 0 && line[n-1] == '\n';
+  if (ok) fputs(line, stdout);
+  free(line);
+  return ok;
+}
+
+// Consume a CR immediately and skip an optional LF even in a separate write.
+// Retain one excess byte so a long line cannot be mistaken for a command.
+static int request_line(char *line, int size, bool *cr) {
+  int used = 0;
+
+  for (;;) {
+    int c = getchar();
+    if (*cr && c == '\n') { *cr = false; continue; }
+    *cr = c == '\r';
+    if (c != EOF && c != '\n' && !*cr) {
+      if (used < size) line[used++] = c;
+      continue;
+    }
+    return c == EOF && !used ? -1 : used;
+  }
+}

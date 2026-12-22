@@ -75,7 +75,8 @@
 (fn/private rows [(s text/T)] (array/T json/T)
   (match (require (json/read s)) ((Array items) items) (_ (trap))))
 
-(struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)])
+(struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)
+  (out (-> text/T unit/T)) (err (-> text/T unit/T))])
 
 (fn/private report [(suite Suite) (location json/T) (result json/T)] i32/T
   (match location
@@ -88,25 +89,41 @@
           ((Array (:array (Bool property) (Number index) (String reason) (String kind) (String actual) (String expected)))
             (if (text/= reason "")
               (let suffix (if property (text/format " (" cases (if (= cases 1) " case)" " cases)")) "")
-                (do (cli/println (text/format "ok " file " · " label suffix)) 0))
+                (do (apply (get suite out) (text/format "ok " file " · " label suffix)) 0))
               (let/* [
                 (i (integer index))
                 (replay (if property (text/format "\n  case " (+ i 1) " of " cases
                   ", replay with --seed " (+ (get suite seed) i) " --cases 1") ""))
                 (body (text/slice (get suite source) (integer start) (integer end)))]
                 (do
-                  (cli/eprintln (text/format file ":" line ":" column ": FAIL " label " (" reason ")\n  "
+                  (apply (get suite err) (text/format file ":" line ":" column ": FAIL " label " (" reason ")\n  "
                     body (comparison kind actual expected) replay))
                   1))))
           (_ (trap)))))
     (_ (trap))))
 
-(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] unit/T
+(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
   (if (= i (array/length tests))
     (do
-      (cli/println (text/format (- i failed) " passed, " failed " failed, 0 file errors"))
-      (if (> failed 0) (cli/exit 1) ()))
+      (apply (get suite out) (text/format (- i failed) " passed, " failed " failed, 0 file errors"))
+      (if (> failed 0) 1 0))
     (emit suite tests results (+ i 1) (+ failed (report suite (array/get tests i) (array/get results i))))))
+
+(fn/private capture [(buffer text/Builder)] (-> text/T unit/T)
+  (lambda [line] (do (text/append buffer line) (text/append buffer "\n"))))
+
+; Serializes one test request with separate output streams and the equivalent command status.
+(fn session [(file text/T) (source text/T) (seed i32/T) (cases i32/T) (tests (array/T json/T)) (results text/T)] text/T
+  (let/* [
+    (out (text/builder))
+    (err (text/builder))
+    (suite (new Suite file source seed cases (capture out) (capture err)))
+    (status (match (json/read results)
+      ((Ok (Array items)) :when (= (array/length tests) (array/length items))
+        (emit suite tests items 0 0))
+      (_ (do (text/append err "Test result count mismatch\n") 1))))]
+    (text/format "{\"status\":" status ",\"stdout\":" (json/quote (text/of-builder out))
+      ",\"stderr\":" (json/quote (text/of-builder err)) "}")))
 
 ; Reports the selected tests from the compiled suite and its matching execution results.
 (fn main [] unit/T
@@ -124,5 +141,7 @@
             (do
               (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
               (cli/exit 1))
-            (emit (new Suite file source (integer seed) (integer cases)) tests results 0 0)))))
+            (let suite (new Suite file source (integer seed) (integer cases)
+              (lambda [line] (cli/println line)) (lambda [line] (cli/eprintln line)))
+              (if (= (emit suite tests results 0 0) 0) () (cli/exit 1)))))))
     (_ (cli/exit 2))))

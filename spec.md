@@ -32,10 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reuse compiled Wasm in a resident native test session on Linux amd64.
-Keep test instances isolated and measure repeated checks of small suites and compiler-heavy suites, including edits, failures and recovery.
+Reduce the first reply time for native test sessions by reusing a verified suite from disk.
+Recheck the selected compiler, source and imports before the first execution and keep edited and repeated test runs fast.
 
 ## Bootstrap details
+
+[Native test sessions](docs/spec/tests.md#resident-test-execution) reuse the last compiled module after checking the source snapshot.
+The compiler keeps the source ranges and requests new test results on every run.
+Large import-free suites can run independent tests in parallel while preserving declaration order and the first failing seed.
 
 The optional [Linux amd64 test host](docs/spec/tests.md#native-focused-tests) runs a single loose file of import-free tests without Node.
 The compiler checks the entire suite before selecting names, the engine isolates every case and dX reports failures from the matching source snapshot.

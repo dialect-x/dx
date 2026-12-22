@@ -12,9 +12,26 @@ A new filter replaces only the previous filtered entry.
 
 The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
 For every selected test and property seed it creates a fresh store and instance.
-The [dX reporter](../../tools/test-output.dx) matches outcomes with the embedded test list in declaration order.
+The [dX reporter](../../compiler/test-output.dx) matches outcomes with the embedded test list in declaration order.
 Floating-point operands cross as bit patterns and text operands as hexadecimal UTF-16 units so diagnostics can distinguish negative zero and unpaired surrogates.
 The [comparison checks](../../tests/test-host.mjs) run with Node blocked and compare both output streams and exit status against the general runner.
+
+## Resident test execution
+
+On Linux amd64, the native test host can retain one compiled suite for `dx test --stdio FILE.dx`.
+The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
+An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
+After an edit, identical Wasm can still reuse the compiled module with new source ranges.
+The host creates fresh instances and the compiler formats each new outcome.
+Listings check the complete file without requesting execution.
+
+The worker and the general runner share the selected checkout compiler for the session.
+A changed directory grant, a new library manifest or a selected test with host imports can redirect the session to the general runner.
+The native host makes that decision before starting a case so a fallback cannot run it twice.
+
+Both native modes can run separate tests concurrently in modules larger than 256 KiB.
+They use up to twelve threads within the process CPU affinity and report in declaration order.
+The same thread runs all seeds of a property until the first failure or the end of the requested range.
 
 ## Worker setup
 

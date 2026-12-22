@@ -51,7 +51,7 @@ Rebuild the host after updating the compiler tools.
 It runs a single loose dX file without Node when the selected tests have no host imports or compile-time evaluation requests.
 Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
-Discovery, documentation examples, libraries and resident sessions use the general runner.
+Discovery, documentation examples and libraries use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
@@ -196,6 +196,11 @@ Both commands check the entire suite, including tests outside the filter.
 A listing returns names and locations without emitting a module.
 Each run creates fresh test instances.
 Close unused sessions to release the compiler heap even if you only requested listings.
+
+On Linux amd64, rebuild the optional host with `tools/test-host.sh` after updating the compiler tools.
+For a loose file, the [native session](../../../../../docs/spec/tests.md#resident-test-execution) keeps the compiled suite in memory and runs compile-time expressions through isolated Wasmtime processes.
+Restart it to select a new checkout compiler after changing compiler sources.
+A new library manifest or an import required by a selected test can switch the session to the general runner.
 Under memory pressure the runner can use a separate compiler process for each cache miss.
 If only excluded tests need WASI, the selected tests can run in the session.
 A selection that still imports WASI runs in a separate process with closed stdin so its output stays inside the reply.

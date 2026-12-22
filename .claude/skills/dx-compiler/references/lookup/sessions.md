@@ -2,6 +2,18 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Native test sessions
+
+The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
+The compiler answers a listing or diagnostic with a single public JSON reply.
+For execution it writes `DXTEST1 N` and a newline followed by exactly N raw bytes.
+Zero means the worker has checked the snapshot and the host should reuse the last module.
+The host returns a JSON line of outcomes in table order before the compiler sends the public reply.
+A `DXFALLBACK` line hands the current request to the general runner.
+The [host tests](../../../../../tests/test-host.mjs) supply different outcomes for identical inputs to check that a repeated request still reads the new results.
+
+## Inspection requests
+
 Use `session` with `--entry` to run repeated `check`, `build`, `module`, `effects NAME [NAME ...]`, `type LINE COLUMN` and `definition LINE COLUMN` requests over stdin.
 The public build session accepts only `build` and sends the internal `module` request when launched with `--module --stdio`.
 After a successful inspection the internal `build` and `module` requests can reuse functions for the identical prepared graph and symbol index.
