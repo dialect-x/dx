@@ -87,6 +87,10 @@ Run `tests/commands.sh dx-test doc-test` to compare the bytes with separate comp
 Keep the large compiler suites independent when tuning group sizes and measure elapsed time alongside CPU time.
 An entry with no tests emits a valid module with no function exports.
 For Markdown, pass the padded block to `--std --entry guide/example.md --test-block tests` on stdin.
+With binary evaluation and `--table --proof`, supply the padded block as `input` on preopen 5 so stdin remains available for evaluation replies.
+The installed launcher checks the padded block digest before verifying a saved module against the compiler, filter and all imports.
+For the entry, use the page path and the padded block digest in the ordered input report.
+Always rerun the module with the requested seed and case count.
 Keep `source/load` callable with the same three Wasm arguments when adding another source input.
 A defaulted dX parameter still changes the exported Wasm signature.
 Use `checkSource` in `tests/signatures.mjs` to exercise the host calling convention.

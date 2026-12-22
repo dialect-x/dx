@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reuse verified compilation results for unchanged Markdown tests before extending execution to multiple fences.
-Keep rerunning the tests and invalidate cached code on edits to the selected block, compiler, filter or imports.
-Measure both unchanged and edited pages with the installed Linux amd64 runner.
+Run tests from multiple Markdown fences on Linux amd64 without starting Node.
+Keep block namespaces independent and report failures at the original source positions in fence order.
+Compare output and status with the general runner for filters, repeated names, compile-time expressions and mixed failures.
 
 ## Bootstrap details
 
@@ -132,7 +132,8 @@ Heap layout also retains completed counts across lookups while type arguments st
 The [v0.4.0 release notes](releases/v0.4.0.md) cover the Linux amd64 development loop and upgrade path.
 The installed Linux amd64 hosts list and filter tests across Markdown fences with one compiler instance.
 Each block has a separate namespace and keeps its original positions.
-Single-block execution works without Node.
+Single-block execution reuses compiled Wasm after verifying the padded source, compiler, filter, imports and module bytes.
+The runner always executes the selected tests with the current seed and case count.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

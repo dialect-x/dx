@@ -1140,7 +1140,7 @@
       (if (= status 0) () (cli/exit 3)))))
 
 (fn/private binary-test [(entry Input)] bool/T
-  (and (get entry table) (! (get entry block))
+  (and (get entry table)
     (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false))))
 
 ; Resolve and check a command with one compiler instance and the same two directory grants.
@@ -1235,9 +1235,8 @@
   (let entry (match query
     ; Raw binary frames cannot share stdout with compile-time evaluation requests.
     ((:or (Build) (Plain)) :when (session-request/is-batch names) input)
-    ; Saved suites can use stdin for evaluation replies when the source comes from disk.
-    ((Tests) :when (and (! (get input block))
-      (match names ((:array "--table" "--proof" _ _ _ _ _) true) (_ false))
+    ; Binary evaluation reads the entry from disk or a padded block from the stream preopen.
+    ((Tests) :when (and (match names ((:array "--table" "--proof" _ _ _ _ _) true) (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (with input {host (compile-host/open true)}))
     ((:or (Tests) (Build) (Mapped) (Plain) (Emit) (BuildInputs) (ModuleInputs) (ComponentInputs) (EmitInputs))

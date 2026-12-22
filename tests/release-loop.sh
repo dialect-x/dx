@@ -69,8 +69,48 @@ check_pipeline() {
   grep -Fxq '<stdin>:1:16: function result expects i32/T, got bool/T' "$output/error"
 }
 
+# A cached test still runs with the caller's seed and current dependencies.
+check_page_cache() (
+  mkdir "$work/page"
+  cd "$work/page"
+  export DX_CACHE_DIR=$PWD/cache
+  printf '%s\n' '(fn value [] i32/T 42)' > value.dx
+  cat > sample.md <<'MD'
+~~~dx
+(import value)
+(test "answer" [seed] (= seed (compile (value/value))))
+(test "other" true)
+~~~
+MD
+  local ok=$'ok sample.md · answer (1 case)\n1 passed, 0 failed, 0 file errors'
+  local -a selected=(test --cases 1 --filter answer)
+  expect "$ok" dx "${selected[@]}" --seed 42 sample.md
+  local modules=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
+  [[ ${#modules[@]} == 1 && -f ${modules[0]} ]]
+  DX_CACHE_DIR="$PWD/sample.md" expect "$ok" dx "${selected[@]}" --seed 42 sample.md 2> uncached.err
+  [[ ! -s uncached.err ]]
+  ln "${modules[0]}" previous
+  printf '%s\n' 'Prose after the fence.' >> sample.md
+  if dx "${selected[@]}" --seed 41 sample.md > result 2> failure; then exit 1; fi
+  grep -Fq 'sample.md:3:' failure
+  [[ previous -ef ${modules[0]} ]]
+  printf '%s\n' '(fn value [] i32/T 41)' >| value.dx
+  touch -r previous value.dx
+  expect "$ok" dx "${selected[@]}" --seed 41 sample.md
+  [[ ! previous -ef ${modules[0]} ]]
+  # Replacing a cached binary must trigger a rebuild even when its source is unchanged.
+  printf '\0asm\1\0\0\0' >| "${modules[0]}"
+  expect "$ok" dx "${selected[@]}" --seed 41 sample.md
+  expect $'ok sample.md · other\n1 passed, 0 failed, 0 file errors' dx test --filter other sample.md
+  printf '%s\n' '~~~dx' '(test "other" false)' '~~~' >| sample.md
+  touch -r previous sample.md
+  if dx test --filter other sample.md > edited 2> diagnostic; then exit 1; fi
+  grep -Fq 'sample.md:2:15: FAIL other' diagnostic
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 check_release_loop() {
+  check_page_cache
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

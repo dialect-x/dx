@@ -262,7 +262,13 @@ verify_inputs() {
   shift
   actual=$(set -o pipefail; {
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
-    sha256sum - "$@"
+    if [[ $mode == test && -n ${page_block-} ]]; then
+      # The compiler hashes the padded source under the physical page name.
+      sha256sum - "$1" || exit 1
+      printf '%s  %s\n' "$page_digest" "$2"
+      if (( $# > 2 )); then sha256sum "${@:3}"; fi
+    else sha256sum - "$@"
+    fi
   } | sha256sum) || return 1
   [[ ${actual%% *} == "$proof" ]]
 }
@@ -303,6 +309,11 @@ cached_inputs() {
   local LC_ALL=C leaf nested=
   builtin mapfile -t inputs < "$base.inputs" || return 1
   proof=${inputs[0]-}
+  # Reject an edited fence before hashing the compiler and imports.
+  if [[ $mode == test && -n ${page_block-} ]]; then
+    [[ $proof == "$page_digest "* ]] || return 1
+    proof=${proof#* }
+  fi
   [[ $proof =~ ^[0-9a-f]{64}$ ]] || return 1
   for name in "${inputs[@]:1}"; do
     case $name in
@@ -1139,9 +1150,12 @@ page_test() (
     cat "$work/list" || exit 1
     if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
   else
-    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --example <"$label" >"$work/block" 2>/dev/null || exit 2
+    "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --example <"$label" >"$work/input" 2>/dev/null || exit 2
+    if run_focused_test "" "$work/input"; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
     unsaved=block
-    run_input_test <"$work/block"
+    run_input_test <"$work/input"
   fi
 )
 if [[ $mode == test && $listing != run ]]; then
@@ -1616,8 +1630,8 @@ run_input_test() (
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
-  local standalone=$test_compiler run_module status=0 record target=${1-}
-  local -a source=()
+  local standalone=$test_compiler run_module status=0 record target=${1-} page_block=${2-} page_digest=
+  local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
     inspection_file "" --saved-test && [[ ${#source[@]} == 2 || -n $target ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
@@ -1627,11 +1641,14 @@ run_focused_test() (
   base=$cache/$key
   if [[ -n $local_seed ]]; then base+=.local; fi
   umask 077
-  mkdir -p -- "$cache" && stream_work "$cache/.suite-XXXXXXXX" || exit 2
+  mkdir -p -- "$cache" 2>/dev/null && stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
-  cp -- "$entry" "$work/source" || exit 2
+  cp -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -n $target ]]; then
     mkdir -- "$target" || exit 2
+  elif [[ -n $page_block ]]; then
+    sum=$(sha256sum <"$work/source") || exit 2
+    page_digest=${sum%% *}
   else file_excludes '@example' "$work/source" || exit 2
   fi
   if (( ${#source[@]} != 2 )); then
@@ -1650,12 +1667,19 @@ run_focused_test() (
       cp -- "$compiler" "$work/dx.wasm" && sum=$(sha256sum < "$work/dx.wasm") || exit 2
       snapshot="${sum%% *}  $standalone"
     fi
-    "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
-      "$work/dx.wasm" --std-preopen "${source[@]}" --test-block tests -- --table \
-      --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
-    if [[ $status == 4 ]]; then
+    if [[ -n $page_block ]]; then
+      [[ $page_block == /* && $page_block != *::* ]] || exit 2
+      grant=(--dir "${page_block%/*}::stream")
+      source+=(--test-block)
+    else
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
+        "$work/dx.wasm" --std-preopen "${source[@]}" --test-block tests -- --table \
+        --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
+    fi
+    if [[ -n $page_block || $status == 4 ]]; then
       "$repo/lib/test-host" --prepare "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
-        --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen "${source[@]}" tests -- --table \
+        --dir "$dir::." --dir "$repo/std::std" ${grant[@]+"${grant[@]}"} \
+        "$work/dx.wasm" --std-preopen "${source[@]}" tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" >"$run_module" 2>"$work/log" || {
           [[ $? == 1 && -z $target && -s $work/log ]] || exit 2
           print_diagnostic <"$work/log" >&2
@@ -1668,13 +1692,13 @@ run_focused_test() (
     record=$(<"$work/log")
     sum=$(sha256sum < "$run_module") || exit 2
     [[ ${record%%$'\n'*} == "dx-test-v1 ${sum%% *}" ]] || exit 2
-    printf '%s\n' "${record#*$'\n'}" >"$work/inputs"
+    printf '%s%s\n' "${page_digest:+$page_digest }" "${record#*$'\n'}" >"$work/inputs"
     cp -- "$run_module" "$work/staged" && mv -fT -- "$work/staged" "$base.wasm" &&
       mv -fT -- "$work/inputs" "$base.inputs" || :
     # The evaluator read the entry from disk, so verify its proof against the captured source.
     if [[ $status == 4 ]]; then cached_inputs --key "$key" || exit 2; fi
   fi
-  cmp -s -- "$entry" "$work/source" || exit 2
+  cmp -s -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -n $target ]]; then
     cmp -s -- "$standalone" "$session_image" && cp -- "$work/source" "$run_module" "$target/" || exit 2
     exit 0
