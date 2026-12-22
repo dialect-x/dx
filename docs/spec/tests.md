@@ -19,6 +19,8 @@ The launcher verifies checkout helpers before using either compiler selection.
 The launcher reports an empty selection only after combining listings from all files.
 The [record reader](../../compiler/test-record.dx) checks the general runner's `dx-tests-v4` records before launching compilers.
 It verifies the full record digest, selected compiler and input hashes before filtering names.
+For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
+Discovery still supplies the diagnostic for an empty selection.
 The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to the compiler's own suites.
 Each reader shares input digests only within the directory grant that validated the path.
 If any reader fails, the launcher discards every partial result and sends the original list to the compiler.
@@ -73,6 +75,7 @@ With [the optional Linux amd64 host](../../tools/test-host.sh) installed, the la
 The compiler checks the whole file before selecting tests and emitting their table and source ranges.
 The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
 The launcher checks a private copy before reusing a cached suite.
+For a loose suite it chooses the compiler heap size only after a cache miss.
 A new filter replaces only the previous filtered entry.
 If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
 An evaluation error returns the same source diagnostic as the general runner.

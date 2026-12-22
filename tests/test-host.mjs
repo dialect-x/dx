@@ -445,6 +445,7 @@ function cachedDiscovery() {
   writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
+  *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
   *"/test-record.wasm "*)
     if test -f "$TRACE.fail"; then
       printf 'partial output'
@@ -471,6 +472,17 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   const warm = list(0, '--filter', 'one', '.', './a.test.dx')
   assert.equal(warm.stdout, './' + cold.stdout.split('\n')[0] + '\n')
   assert.equal(warm.calls, '')
+  // An explicit file can use the verified listing before starting discovery.
+  const focused = () => {
+    writeFileSync(trace + '.walk', '')
+    const single = list(0, '--filter', 'one', './a.test.dx')
+    assert.equal(single.stdout, warm.stdout)
+    assert.equal(single.stderr + single.calls + readFileSync(trace + '.walk', 'utf8'), '')
+    const empty = list(1, '--filter', 'not "there"', './a.test.dx')
+    assert.equal(empty.stdout, '')
+    assert.equal(empty.stderr, 'No tests match ' + JSON.stringify('not "there"') + '\n')
+  }
+  focused()
   const records = join(storage, 'dx-tests-v4')
   const record = readdirSync(records).map(name => join(records, name))
     .find(path => readFileSync(path).includes('a.test.dx'))
@@ -483,6 +495,9 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.doesNotMatch(repaired.calls, /steady\.test\.dx/)
   writeFileSync(leaf, code.replace('42', 'xx'))
   utimesSync(leaf, 1, 1)
+  const stale = list(1, '--filter', 'one', './a.test.dx')
+  assert.equal(stale.stdout, '')
+  assert.match(stale.stderr, /leaf\.dx/)
   const edited = list(1, '--filter', 'steady')
   assert.match(edited.stderr, /leaf\.dx/)
   assert.match(edited.stdout, /steady/)
@@ -496,6 +511,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   const library = list(0)
   assert.equal(library.stdout, cold.stdout)
   assert.match(library.calls, /steady\.test\.dx/)
+  focused()
   assert.equal(list(0).calls, '')
   const lock = join(project, 'dx.lock')
   writeFileSync(lock, '(broken)', {flag: 'wx'})
@@ -527,6 +543,9 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.doesNotMatch(partial.calls, /range 17/)
   // Failed readers must discard all partial output before recompiling the original files.
   writeFileSync(trace + '.fail', '', {flag: 'wx'})
+  const retried = list(0, '--filter', 'one', './a.test.dx')
+  assert.equal(retried.stdout, warm.stdout)
+  assert.match(retried.calls, /a\.test\.dx/)
   const failed = list(0, '--jobs', '3')
   rmSync(trace + '.fail')
   assert.equal(failed.stdout, partial.stdout)

@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure and reduce the startup cost of focused test runs on Linux amd64.
-Compare `dx test --filter TEXT FILE` and `dx test --list --filter TEXT FILE` for a loose suite and a library suite.
-Check warm repeats, edits to imported modules and filter changes.
-Keep the discovered names, failure details and exit status identical to an uncached run.
+Reduce recompilation when alternating between two focused test filters in a loose dX suite.
+Measure the common case of rerunning one filter as well as switching back after a different selection.
+Keep storage bounded per entry and verify the selected tests against fresh runs after backdated source and import edits.
+Preserve the unfiltered suite and check that tests requiring custom host imports still follow the general runner.
 
 ## Bootstrap details
 
@@ -112,6 +112,7 @@ The exhaustive [editor checks](verify/editor-boundary.md) divide cursor inputs b
 Run `tools/test-host.sh` to install the optional native test helpers.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.
 Loose files and library suites share listing records with the general runner.
+For a single explicit file, `dx test --list` can print verified matches without starting discovery.
 The [record reader](compiler/test-record.dx) verifies shared inputs once per directory grant and sends only misses to the compiler.
 
 [Native test sessions](docs/spec/tests.md#resident-test-execution) reuse the last compiled module after checking the source snapshot.

@@ -943,7 +943,10 @@ inspection_file() {
   elif [[ $dir -ef $repo/std ]]; then
     source=(--entry "std/${entry##*/}")
   fi
-  if large_inspection "$entry" "${2-}" 2>/dev/null; then
+  if [[ ${2-} != --defer-heap ]]; then inspection_heap "${2-}"; fi
+}
+inspection_heap() {
+  if large_inspection "$entry" "$1" 2>/dev/null; then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }
@@ -1914,7 +1917,7 @@ run_focused_test() (
   local page_block=$fence page_snapshot=${3-} page_digest=
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
-    inspection_file "" --saved-test && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
+    inspection_file "" --defer-heap && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
   # Retain one full suite and the most recent filtered selection per entry or fence.
   local selection=${filter:+selected}
@@ -1924,7 +1927,8 @@ run_focused_test() (
   base=$cache/$key
   if [[ -n $local_seed ]]; then base+=.local; fi
   umask 077
-  mkdir -p -- "$cache" 2>/dev/null && stream_work "$cache/.suite-XXXXXXXX" || exit 2
+  [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
+  stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -z $page_block ]]; then
@@ -1938,8 +1942,10 @@ run_focused_test() (
     page_digest=${sum%% *}
   fi
   if (( ${#source[@]} != 2 )); then
+    inspection_heap --saved-test
     prepare_library_suite "${4-}" || exit $?
   elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
+    inspection_heap --saved-test
     local image=$work/dx.wasm
     if [[ -n $page_snapshot ]]; then
       image=$session_image
@@ -2303,15 +2309,28 @@ list_discovered() (
     cp -- "$session_image" "$work/dx.wasm" || exit 2
     session_image=$work/dx.wasm
   fi
-  if [[ $cache != *::* && ! -L $cache ]] && mkdir -p -- "$cache" 2>/dev/null &&
+  if [[ $cache != *::* && ! -L $cache ]] && { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
       digest=$(sha256sum <"$session_image"); then
     listing_grant=(--dir "$cache::cache")
     digest=${digest%% *}
   else digest=
   fi
-  discover_test_files || exit 2
-  test_limit
-  cached_listings 2>/dev/null || :
+  if [[ $action == --discover && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && -f ${test_roots[0]} ]]; then
+    # A single explicit label needs no directory walk or worker pool.
+    # Leave the empty selection diagnostic to discovery if no lines are ready.
+    limit=1
+    files=("" "${test_roots[0]}")
+    if [[ -n $digest ]] && printf '%s\0' "${files[@]}" >"$work/files" &&
+       cached_listings 2>/dev/null && [[ ${#files[@]} == 3 && -z ${files[1]} && -n ${files[2]} ]]; then
+      printf '%s' "${files[2]}" || exit 1
+      exit 0
+    fi
+    discover_test_files || exit 2
+  else
+    discover_test_files || exit 2
+    test_limit
+    cached_listings 2>/dev/null || :
+  fi
   # Start the common heap once without grants before many workers compete for a cold engine cache.
   local misses=0 index
   for (( index=1; index<${#files[@]} && misses<=16; index++ )); do

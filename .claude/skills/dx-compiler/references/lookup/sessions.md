@@ -45,6 +45,9 @@ The [record reader](../../../../../compiler/test-record.dx) receives the cache o
 In its NUL-delimited output, an empty path introduces the ready text for a contiguous group of hits.
 Every other path still requires a compiler.
 A fully cached listing can finish without launching the compiler.
+For a single explicit file the launcher sends the label directly to the reader with an empty diagnostic field.
+Only a complete nonempty result skips discovery.
+Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs cache` to exercise stale imports and failed readers.
 
 Pass `--selected` in place of `--discover` to both the record reader and the compiler to prepare execution with an optional filter.
 An empty path from the reader then introduces one matching label.
