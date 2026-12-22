@@ -982,7 +982,7 @@
     (map/create) (map/create) locate examples))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
-(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T)] (result/T (array/T json/T) text/T)
+(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)
   (match (get state tests)
     ((Some tests) (do (cli/println "DXTEST1 0") (variant _ Ok tests)))
     (_ (let/* [
@@ -994,9 +994,9 @@
       (table (suite/metadata))
       (bytes (if reuse (byte-array/literal)
         (try/result (suite/prepared (get state prepared)
-          (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save))))
+          (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save :host host))))
       (listing (if reuse (try/result (suite/restored-listing (get state prepared) filter
-        (array/get (text/split line "\t") 1)))
+        (array/get (text/split line "\t") 1) :host host))
         (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing"))))
       (tests (match (json/read listing)
         ((Ok (Array rows)) rows)
@@ -1009,7 +1009,7 @@
           (cli/write-bytes bytes)
           (variant _ Ok tests)))))))
 
-(struct/private TestSession [(file text/T) (filter text/T) (seed i32/T) (cases i32/T)
+(struct/private TestSession [(host suite/Retained) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)
   (lines (iter/T (result/T text/T cli/TextReadError)))])
 
 (fn/private test-request [(cache SessionCache) (session TestSession) (line text/T)] (result/T text/T text/T)
@@ -1027,7 +1027,7 @@
             (variant _ Ok (encoded (text/format "{\"status\":0,\"stdout\":"
               (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
         (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
-      (let tests (try/result (send-tests cache state filter line))
+      (let tests (try/result (send-tests cache state filter line (get session host)))
         (match (iter/next (get session lines))
           ((Some (Ok results)) (variant _ Ok
             (test-output/session file source (get session seed) (get session cases) tests results)))
@@ -1036,7 +1036,7 @@
 (fn/private test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
   (let/* [
     (lines (compile-host/lines (get entry host)))
-    (session (new TestSession file filter seed cases lines))
+    (session (new TestSession (suite/retained) file filter seed cases lines))
     (cache (fresh-session entry (lambda [name] name) :examples true))]
     (iter/for-each lines (lambda [part]
       (match part

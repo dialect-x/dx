@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile the dX compiler work behind resident filtered test edits on Linux amd64.
-Separate source checks, type checking, reachability and Wasm emission for a large suite.
-Reduce repeated work on unchanged dependencies while preserving diagnostics for unselected tests and byte-identical modules.
+Keep private type markers short when a focused test exports only scalar failure readers alongside its generated table.
+Prove which result types and recursive signatures can cross the boundary safely.
+Preserve diagnostics for numeric and text failures and measure module size and loading time after selected test edits.
 
 ## Bootstrap details
 
@@ -251,6 +251,7 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 [Resident sessions](docs/spec/sessions.md) reuse declaration lists across edits and compare unchanged files in chunks of up to 65,520 bytes.
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
 [Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
+After edits outside the filter, a resident worker checks every test and skips emission when the selected declarations remain identical and no computations or predictions require another pass.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind generated scalar test tables and scalar exports with self-contained signatures, including boolean and unit results.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.

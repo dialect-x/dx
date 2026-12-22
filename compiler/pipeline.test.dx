@@ -342,6 +342,42 @@
                 (_ false))
               (reused restored))))))))
 
+(test "resident suites reuse only the selected roots of a fully validated revision"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (host (suite/retained))
+    (table (suite/metadata))
+    (prepare (lambda [(other text/T) (value text/T)]
+      (let input (source/load-entry "suite.dx" (lambda [path]
+        (match path
+          ("suite.dx" (variant _ Ok (text/format
+            "(import dep)\n(test \"focus\" (= (dep/value) 42))\n(test \"other\" " other ")")))
+          ("dep.dx" (variant _ Ok (text/format "(fn value [] i32/T " value ")")))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None)
+        :reuse (variant _ Some (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+        (match input
+          ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))
+          (_ (trap))))))
+    (run (lambda [(other text/T) (value text/T) (filter text/T)] i32/T
+      (match (suite/prepared (prepare other value) (variant _ None) filter :defer table :host host)
+        ((Ok bytes) (byte-array/length bytes))
+        (_ -1))))]
+    (and
+      (> (run "true" "42" "focus") 0)
+      (= (run "false" "42" "focus") 0)
+      (match (suite/prepared (prepare "true" "42") (variant _ None) "focus" :defer table :host host :save true)
+        ((Ok bytes) (> (byte-array/length bytes) 0))
+        (_ false))
+      (= (run "missing" "42" "focus") -1)
+      (= (run "(compile true)" "42" "focus") -1)
+      (= (run "true" "42" "focus") 0)
+      (> (run "false" "42" "") 0)
+      (> (run "false" "42" "focus") 0)
+      (> (run "true" "41" "focus") 0)
+      (result/is-ok (suite/restored-listing (prepare "true" "42") "focus" "[]" :host host))
+      (= (run "false" "42" "focus") 0))))
+
 (test "a saved suite reuses only checks with the same declarations and source locations"
   (let/* [
     (history (pipeline/history))

@@ -124,7 +124,9 @@ A miss starts the normal compiler worker.
 The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
-After an edit, identical Wasm can still reuse the compiled module with new source ranges.
+After an edit outside the selection, the worker checks every test before comparing selected declarations in order.
+If the revision preserves their identities and there are no compile-time computations or predictions, the worker can send a reuse frame without lowering the module again.
+If lowering produces identical Wasm, the host can still reuse the compiled module with new source ranges.
 For a filtered session where the last execution took under 10 ms and each module exceeds 256 KiB and fits in 2 MiB, the host compiles changed Wasm with single-pass register allocation and no optimization.
 This mode skips the Wasmtime disk cache and can cost more execution time if an edit makes a test expensive.
 The host keeps the preceding module for undo when both versions fall within this size range and either used this mode.

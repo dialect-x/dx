@@ -12,6 +12,7 @@
 (import test-case)
 (import std/array)
 (import std/byte-array)
+(import std/iter)
 (import std/json)
 (import std/line-index)
 (import std/result)
@@ -134,7 +135,7 @@
     (all (try/result (test-case/declarations input)))
     (base (try/result (program/check input index)))
     (items (try/result (checked index base all)))]
-    (assemble input index items all table filter (variant _ None) defer)))
+    (assemble input index items (matching all filter) table (variant _ None) defer false)))
 
 ; A single suite can import most of the compiler.
 ; Keep one larger baseline so listings and runs can reuse those checked dependencies.
@@ -163,11 +164,36 @@
         (_ ())))
     (_ ())))
 
+; Tracks the selected declarations for the module held by a single test host.
+(struct/opaque Retained [(mut tests (array/T test-case/T))])
+
+; Starts a test session without a loaded module.
+(fn retained [] Retained (new Retained (array/literal _)))
+
+; Compile-time computations and predictions can depend on more than the selected roots.
+(fn/private reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
+  (and (option/is-some dependencies) (= (array/length (get items computations)) 0)
+    (! (symbol/has-predictions index))))
+
+(fn/private remember-tests [(host (option/T Retained)) (tests (array/T test-case/T)) (index symbol/T)
+  (items program/Checked) (dependencies (option/T program/Dependencies))] unit/T
+  (match host
+    ((Some state) (set state tests (if (reusable index items dependencies) tests (array/literal _))))
+    (_ ())))
+
+; Only the revision planner can carry a test declaration across two validated inputs.
+(fn/private same-tests [(state Retained) (tests (array/T test-case/T))] bool/T
+  (let prior (get state tests)
+    (and (> (array/length tests) 0) (= (array/length tests) (array/length prior))
+      (iter/all (iter/range 0 (array/length tests)) (lambda [i]
+        (ref/same (array/get tests i) (array/get prior i)))))))
+
 ; Rechecks a restored suite and retains checked bodies for edits without emitting another module.
-(fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)] (result/T text/T text/T)
+(fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)
+  (host (option/T Retained) :optional)] (result/T text/T text/T)
   (let/* [
     (tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
-    (_ (try/result (pipeline/with-build snapshot true (lambda [_ index _ _ dependencies]
+    (_ (try/result (pipeline/with-build snapshot true (lambda [_ index items _ dependencies]
       (do
         (match dependencies
           ((Some cache)
@@ -175,6 +201,7 @@
               ((Ok (Array rows)) (array/for-each rows (lambda [row] (preload index cache row))))
               (_ ())))
           (_ ()))
+        (remember-tests host (matching tests filter) index items dependencies)
         (variant _ Ok (byte-array/literal))))
       :source-limit (source-limit) :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
@@ -183,14 +210,21 @@
 ; @param filter Selects labels containing this text after validating the entire suite.
 ; @param defer Receives the test section separately so the returned module omits it.
 ; @param save Records names of checked standard bodies for the next session.
+; @param host Allows an empty result to reuse the last loaded module with fresh deferred metadata.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
-  (defer (option/T Metadata) :optional) (save bool/T :default false)]
+  (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)]
   (result/T byte-array/T text/T)
   (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
-        (result (assemble input index items all true filter dependencies defer))
+        (tests (matching all filter))
+        (reuse (match host
+          ((Some state) (and (! save) (option/is-some defer) (reusable index items dependencies)
+            (same-tests state tests)))
+          (_ false)))
+        (result (assemble input index items tests true dependencies defer reuse))
+        (_ (if (result/is-ok result) (remember-tests host tests index items dependencies) ()))
         (_ (match defer
           ((Some out) :when save
             (match dependencies
@@ -201,15 +235,15 @@
         (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all))))
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
-  (all (array/T test-case/T)) (table bool/T) (filter text/T) (dependencies (option/T program/Dependencies))
-  (defer (option/T Metadata))]
+  (tests (array/T test-case/T)) (table bool/T) (dependencies (option/T program/Dependencies))
+  (defer (option/T Metadata)) (reuse bool/T)]
   (result/T byte-array/T signature/Error)
   (let/* [
-    (tests (matching all filter))
     (compact (and table (> (array/length tests) 0)))
-    (bytes (try/result (emit/module (get input entry) index items
-      (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-      (variant _ Suite compact) :dependencies dependencies)))
+    (bytes (if reuse (byte-array/literal)
+      (try/result (emit/module (get input entry) index items
+        (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
+        (variant _ Suite compact) :dependencies dependencies))))
     (name (if table "dx.test-list" "dx.tests"))
     (payload (if table
       (match (utf8/encode (listing tests)) ((Ok data) data) (_ (trap)))
