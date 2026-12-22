@@ -152,7 +152,9 @@
 (fn record-returns [] (array/T Case)
   (array/init 512 (lambda [i] (record-result i (if (< i 256) (variant _ Branch) (variant _ Early))))))
 
-(fn/private case-result [(i i32/T)] Case
+(enum/private CaseExit (Final) (Present) (Absent) (Swapped))
+
+(fn/private case-result [(i i32/T) (exit CaseExit)] Case
   (let/* [
     (group (i32// i 3))
     (generic (bit group 3))
@@ -161,18 +163,74 @@
     (swap (bit group 0))
     (slot (i32/% i 3))
     (decl (if generic "(enum (Choice A) (Both A A) (Skip))" "(enum Choice (Both (-> i32/T) (-> i32/T)) (Skip))"))
+    (both (text/format "(variant Choice Both " (fields swap) ")"))
+    (output (if generic "(Choice (-> i32/T))" "Choice"))
+    (body (match exit
+      ((Final) (text/format "(if flag " both " (variant _ Skip))"))
+      ((Present) (text/format output " (do (if flag (return " both ") ()) (variant _ Skip))"))
+      ((Absent) (text/format output " (do (if flag () (return (variant _ Skip))) " both ")"))
+      ((Swapped) (text/format output " (do (if flag (return " both ") ()) (variant _ Both " (fields (! swap)) "))"))))
     (source (text/format (prelude) decl "\n" (visit)
       "(fn root [(flag bool/T)] i32/T :effects []\n"
       "  (let saved " (target false saved) "\n"
       "    (match (visit " (target false incoming) " (lambda [f]\n"
-      "      (if flag (variant Choice Both " (fields swap) ") (variant _ Skip))))\n"
+      "      " body "))\n"
       "      ((Both x y) " (match slot (0 "(x)") (1 "(y)") (_ "0")) ")\n"
       "      ((Skip) 1))))"))
-    (present (if (= slot 2) (new Run 1 0 0) (invoke 1 (selected incoming saved swap (= slot 1)))))]
-    (predict source (array/literal _ (new Run 0 0 1) present) 1)))
+    (run (lambda [(input i32/T) (order bool/T)]
+      (if (= slot 2) (new Run input 0 0) (invoke input (selected incoming saved order (= slot 1))))))
+    (present (run 1 swap))
+    (other (match exit ((Swapped) (run 0 (! swap))) (_ (new Run 0 0 1))))]
+    (predict source (array/literal _ other present) (if (> (get other calls) 0) 0 1))))
 
 ; Distinguishes either callback in a returned enum from ignoring both payloads or skipping the case.
-(fn case-results [] (array/T Case) (array/init 48 case-result))
+(fn case-results [] (array/T Case)
+  (array/init 48 (lambda [i] (case-result i (variant _ Final)))))
+
+; Returns either case early and compares two reachable instances of the same case.
+(fn case-returns [] (array/T Case)
+  (array/init 144 (lambda [i]
+    (case-result (i32/% i 48) (match (i32// i 48)
+      (0 (variant _ Present))
+      (1 (variant _ Absent))
+      (_ (variant _ Swapped)))))))
+
+(fn/private propagated-case [(i i32/T)] Case
+  (let/* [
+    (kind (i32// i 32))
+    (absent (= kind 3))
+    (native (bit i 4))
+    (incoming (! (bit i 3)))
+    (saved (bit i 2))
+    (early (bit i 1))
+    (reverse (bit i 0))
+    (type (arrow native))
+    (flag (if reverse "(! flag)" "flag"))
+    (option (text/format "(try/option (if " flag " (variant _ None) (variant (option/T i32/T) Some 1))"))
+    (step (match kind
+      (0 (text/format "(try/result (if " flag " (variant _ Err f) (variant (result/T i32/T " type ") Ok 1)))"))
+      (1 (text/format option " :error f)"))
+      (2 (text/format "(try/result (if " flag " (variant _ Err 0) (variant (result/T i32/T i32/T) Ok 1))"
+        " :map-error (lambda [_] f))"))
+      (_ (text/format option ")"))))
+    (tag (if absent "Some" "Err"))
+    (output (text/format (if absent "(option/T " "(result/T i32/T ") type ")"))
+    (tail (text/format "(variant _ " tag (if absent " f)" " saved)")))
+    (result (if early (text/format "(return " tail ") (variant _ " tag " " (target native true) ")") tail))
+    (source (text/format "(import std/option)\n(import std/result)\n" (prelude) (visit)
+      "(fn root [(flag bool/T)] i32/T :effects []\n"
+      "  (let saved " (target native saved) "\n"
+      "    (match (visit " (target native incoming) " (lambda [f] " output "\n"
+      "      (do " step " " result ")))\n"
+      "      " (if absent "((Some h) (apply h)) ((None) (apply saved))"
+        "((Err h) (apply h)) ((Ok n) n)") ")))"))
+    (use-saved (if absent reverse (! reverse)))
+    (first (if use-saved saved incoming))
+    (second (if use-saved incoming saved))]
+    (predict source (array/literal _ (invoke 0 first) (invoke 1 second)) (if first 0 1))))
+
+; Checks propagated errors and absence alongside a normal or explicitly returned payload.
+(fn factory-propagation [] (array/T Case) (array/init 128 propagated-case))
 
 (fn/private nested-result [(i i32/T)] Case
   (let/* [

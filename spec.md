@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow callbacks carried by enum cases returned early from inline factories.
-Include both orders of the cases and keep propagated errors and absent values sound.
+Write compiler input reports directly to their UTF-8 buffers.
+Preserve the bytes of streamed and framed replies and measure the effect on compiler rebuilds.
 
 ## Bootstrap details
 
-[Inline factories](docs/spec/substitution.md) preserve the targets of immutable callback fields across early record returns.
-The [verification model](verify/records.md#nested-results-and-record-updates) exercises the returned and fallthrough records separately.
+[Inline enum factories](verify/records.md#enum-returns-from-inline-factories) preserve the callback targets of each case across explicit returns and propagation.
+A known failure can select its case without admitting the unreachable fallthrough.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

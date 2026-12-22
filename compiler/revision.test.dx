@@ -2703,6 +2703,21 @@
       "  (visit a (lambda [f] (do (return (new Pair f b)) (new Pair b f)))))"))]
     (proof-change gate "" before (text/replace before "Pair f b" "Pair b f") "root -> read -> env.read")))
 
+(test "editing a propagated error in an inline factory rechecks its consumer"
+  (let/* [
+    (gate (text/format
+      "(import std/result) (import provider) (import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(fn root [(flag bool/T)] i32/T :effects [] "
+      "  (match (provider/choose local read flag) ((Err h) (h)) ((Ok n) n)))"))
+    (before (text/format
+      "(import std/result) (import std/option) "
+      "(fn/private (visit A B) [(item A) (k (-> A B))] B (k item)) "
+      "(fn choose [(a (-> i32/T)) (b (-> i32/T)) (flag bool/T)] (result/T i32/T (-> i32/T)) "
+      "  (visit a (lambda [f] (result/T i32/T (-> i32/T)) "
+      "    (do (try/option (if flag (variant _ None) (variant (option/T i32/T) Some 1)) :error a) "
+      "      (variant _ Err f)))))"))]
+    (proof-change gate "" before (text/replace before ":error a" ":error b") "root -> read -> env.read")))
+
 (test "editing only a returned lambda invalidates the proof of an unread mixed row input"
   (let/* [
     (gate (text/format

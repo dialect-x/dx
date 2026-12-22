@@ -130,3 +130,15 @@ Run `node verify/effect.mjs --model caseResults --mutate` for 48 programs return
 Swap two callback payloads and check both positions independently.
 Skipping the payload returns one while ignoring both callbacks in a present payload returns zero.
 A checker that reverses the positions must accept a program that invokes a forbidden import.
+
+## Enum returns from inline factories
+
+Run `node verify/effect.mjs --model caseReturns --mutate` for 144 programs that return either case early or swap two callbacks between instances of the same case.
+Every program runs with both values of its condition.
+Ignoring the explicit return can hide the only case that calls the host.
+
+Run `node verify/effect.mjs --model factoryPropagation --mutate` for 128 programs that leave the factory through `try/result` or `try/option`.
+A failure can forward a callback, use the fallback callback or build one with an error mapper.
+Propagating `None` can also select a callback in the caller without carrying it as a payload.
+The generator tests both positions of each failure, both callback representations and an explicit return before an unreachable host callback.
+Removing the propagation step from the checker must let a forbidden import execute.

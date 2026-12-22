@@ -16166,6 +16166,32 @@
             (denied (text/replace code "Pair local f" "Pair (do (read) local) f")
               "root -> api/visit -> read -> env.read")))))))
 
+(test "a definite propagation in an inline factory reaches only its selected callback"
+  (let/* [
+    (dep "(fn (visit A B) [(x A) (k (-> A B))] B (k x))")
+    (make (lambda [(step text/T) (tail text/T)]
+      (text/format
+        "(import dep) (import std/result) (import std/option) "
+        "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+        "(fn root [] i32/T :effects [] "
+        "  (match (dep/visit read (lambda [f] (result/T i32/T (-> i32/T)) "
+        "    (do " step " (variant _ Err " tail ")))) ((Err h) (h)) ((Ok n) n)))")))
+    (choose (lambda [(pass text/T) (fail text/T)]
+      (let/* [
+        (safe (make pass "local"))
+        (other (make (text/replace fail " f)" " local)") "f"))
+        (bad (make fail "local"))]
+        (and (result/is-ok (check safe dep)) (result/is-ok (check other dep))
+          (match (check bad dep)
+            ((Err {message "cannot verify :effects []: root -> read -> env.read"}) true)
+            (_ false))
+          (result/is-ok (check (text/replace bad ":effects []" ":effects [read]") dep))))))]
+    (and
+      (choose "(try/result (variant (result/T i32/T (-> i32/T)) Ok 1))"
+        "(try/result (variant (result/T i32/T (-> i32/T)) Err f))")
+      (choose "(try/option (variant (option/T i32/T) Some 1) :error f)"
+        "(try/option (variant (option/T i32/T) None) :error f)"))))
+
 (test "a generic helper preserves distinct callbacks in both result cases across imports"
   (let/* [
     (dep "(fn (visit A B) [(x A) (transform (-> A B))] B (transform x))")

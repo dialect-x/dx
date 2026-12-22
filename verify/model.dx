@@ -161,7 +161,11 @@
         (change "(new Field (get (array/get items i) field) child)"
           "(new Field (get (array/get items (- 1 i)) field) child)"))
       (register "callback-result" "record-returns" 512 rows
-        (change "(exits bindings inner body :reachable true)" "(array/literal body/Expr (body/result-tail body))"))
+        (change "(exits bindings inner body :errors errors :reachable true)" "(array/literal body/Expr (body/result-tail body))"))
+      (register "callback-result" "case-returns" 144 rows
+        (change "(exits bindings inner body :errors errors :reachable true)" "(array/literal body/Expr (body/result-tail body))"))
+      (register "callback-result" "factory-propagation" 128 rows
+        (change "(branches bindings inner results stack)" "(branches bindings inner results (ref/null Parent))"))
       (register "callback-result" "case-results" 48 rows
         (change "(new Callback i child)" "(new Callback (- 1 i) child)"))
       (register "result-mapper" "chained-results" 256 rows
@@ -269,7 +273,7 @@
         (change "(list/all b (lambda [item] (contains a item)))" "true"))
       (register "callback-result" "inline-factories" 144 rows (change "(same-targets items other)" "true"))
       (register "callback-result" "factory-returns" 96 rows
-        (change "(branches bindings inner results (ref/null Parent))" "(variant _ Some (variant _ Direct (list/empty)))"))
+        (change "(branches bindings inner results stack)" "(variant _ Some (variant _ Direct (list/empty)))"))
       (register "callback-result" "factory-inputs" 48 rows
         (change "(variant Parent Producers rest args prior stack)"
           "(variant Parent Producers (list/empty) args prior stack)"))

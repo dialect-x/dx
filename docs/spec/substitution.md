@@ -78,6 +78,11 @@ For each field the checker combines possible targets from explicit returns and r
 A mutable field can change before invocation and stays unresolved.
 The [recordReturns model](../../verify/records.md#nested-results-and-record-updates) swaps the fields between the two paths and checks each projection separately.
 
+For an enum, the checker combines callback targets within each reachable case.
+An explicit return can select a different case or supply different callbacks for the same case.
+A propagated `Err` or `None` can bypass the final constructor.
+The [inline enum models](../../verify/records.md#enum-returns-from-inline-factories) check both the payload and the branch that runs in the caller.
+
 Parameterized inline helpers such as `(lambda [make] (make))` now preserve the callback returned by each zero-argument factory.
 The [helperResults model](../../verify/returned-callbacks.md#helper-results-and-inline-factories) checks that returning the helper itself preserves its invocation row even when the caller discards its result.
 

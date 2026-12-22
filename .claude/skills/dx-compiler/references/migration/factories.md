@@ -20,6 +20,10 @@ Run `factoryInputs` to compare creating a callback with invoking it on both bran
 For early returns, test an inferred lambda result beside one with an expected type.
 The inferred form can retain its declared result in `Interrupted` even though it never falls through.
 Run [`factoryReturns`](../../../../../verify/returned-callbacks.md#helper-results-and-inline-factories) with `--mutate` to check both branch orders.
+
+When joining enum returns, include propagation even when the failing case carries no callback.
+For example, a `None` arm in the caller can read the host after the factory bypasses a local `Some` callback.
+Run [`caseReturns` and `factoryPropagation`](../../../../../verify/records.md#enum-returns-from-inline-factories) with `--mutate` to check both explicit and implicit exits.
 For eagerly checked inline factories, compare the returned targets in `effect/same-target`.
 Keep captured result summaries finite and use `inlineFactories` to catch reuse across distinct lexical bindings.
 When refining a helper’s return value, retain its invocation permissions separately in `CheckedHelper`.

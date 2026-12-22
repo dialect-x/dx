@@ -3,6 +3,8 @@
 (import std/bool)
 (import std/iter)
 (import std/option)
+(import std/reader)
+(import std/result)
 (import std/set)
 (import std/text)
 
@@ -16,6 +18,7 @@
       (array/all cases (lambda [item]
         (and
           (set/insert sources (get item text))
+          (result/is-ok (reader/read-roots (get item text)))
           (if (get item expected)
             (array/any (get item runs) (lambda [run] (and (= (get run input) (get item input)) (> (get run calls) 0))))
             (array/all (get item runs) (lambda [run] (= (get run calls) 0))))
@@ -92,18 +95,46 @@
                 (_ false)))
             (_ false))))))))
 
+(fn/private case-outcome [(item sample/Case)] bool/T
+  (let/* [
+    (code (get item text))
+    (first (text/contains code "(Both x y) (x)"))
+    (ignore (text/contains code "(Both x y) 0"))
+    (swapped (text/contains code "(variant _ Both "))
+    (slot (lambda [(name text/T)]
+      (let saved (text/contains code (text/format name (if first " saved f" " f saved")))
+        (if ignore 0 (value code saved)))))
+    (present (slot "Choice Both"))
+    (other (if swapped (slot "variant _ Both") 1))]
+    (match item
+      ({input input runs (:array zero one)}
+        (and (= input (if (= other 7) 0 1)) (outcome zero 0 other) (outcome one 1 present)))
+      (_ false))))
+
 (test "ignored callback payloads return zero while skipping the case returns one"
   (let cases (sample/case-results)
-    (and (matrix cases 48 16 0)
+    (and (matrix cases 48 16 0) (array/all cases case-outcome))))
+
+(test "both cases can leave early and the same case can carry different callbacks"
+  (let cases (sample/case-returns)
+    (and (matrix cases 144 56 0)
+      (array/all cases case-outcome)
+      (array/all (array/literal text/T "(return (variant _ Skip))" " ()) (variant _ Skip)" "(variant _ Both ")
+        (lambda [form] (= (array/count-if cases (lambda [item] (text/contains (get item text) form))) 48))))))
+
+(test "a propagated error or absence can select a different callback from the returned case"
+  (let cases (sample/factory-propagation)
+    (and (matrix cases 128 96 0)
+      (array/all (array/literal text/T "Err f)" ":error f" ":map-error" "((None) (apply saved)")
+        (lambda [form] (= (array/count-if cases (lambda [item] (text/contains (get item text) form))) 32)))
       (array/all cases (lambda [item]
         (let/* [
           (code (get item text))
-          (first (text/contains code "(Both x y) (x)"))
-          (saved (text/contains code (if first "Both saved f" "Both f saved")))
-          (result (if (text/contains code "(Both x y) 0") 0 (value code saved)))]
-          (match item
-            ({input 1 runs (:array {input 0 calls 0 result 1} run)} (outcome run 1 result))
-            (_ false))))))))
+          (absent (text/contains code "((None)"))
+          (failure (if (text/contains code "(if flag") 1 0))]
+          (array/all (get item runs) (lambda [run]
+            (let input (get run input)
+              (outcome run input (value code (bool/= (= input failure) absent))))))))))))
 
 (test "a mutable write replaces the skipped second payload and leaves its siblings alone"
   (let cases (sample/nested-results)

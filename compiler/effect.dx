@@ -1951,7 +1951,8 @@
 (fn/private sequence-tail [(bindings inference/T) (scope Scope) (expr body/Expr)
   (tail body/Expr) (stack (Nullable Parent))] (option/T Known)
   (match stack
-    ((non-null (Exits _ _ _)) :when (must-propagate scope expr (- (sequence-end expr) 1))
+    ((non-null (:or (Exits _ _ _) (Branches _ _ _ (non-null (Exits _ _ _)))))
+      :when (must-propagate scope expr (- (sequence-end expr) 1))
       (resume-value bindings scope stack (variant _ Some (variant _ Excluded))))
     (_ (descend bindings scope tail stack))))
 
@@ -2428,7 +2429,7 @@
             ((Some value) (variant _ Predicate value))
             (_ (variant _ Closure)))) ()))
         (single-result (single-exit body))
-        (_ (if (or single-result (joins-returns output)) () (return (variant _ Closure))))
+        (_ (if (or single-result (joins-returns output) (variant/is-enum output)) () (return (variant _ Closure))))
         (tokens (result-parameters bindings (get scope context) params body))
         (inner (new Scope (get scope context) (map/create) (get scope factory) (map/create) (map/create) (variant _ Some scope) (variant _ None) (get scope key) (variant _ Empty)))
         (_ (iter/for-each (iter/range 0 (array/length params)) (lambda [slot]
@@ -2445,9 +2446,16 @@
                 ((Some value) (bind inner token value))
                 (_ ()))))))))]
         (if single-result (lambda-result bindings inner tokens body)
-          ; Merge explicit returns with any reachable fallthrough in this lambda.
-          (let results (exits bindings inner body :reachable true)
-            (stable-result tokens (branches bindings inner results (ref/null Parent)))))))
+          ; Merge the reachable values before adding the cases that can leave through propagation.
+          (let/* [
+            (errors (if (variant/is-enum output)
+              (variant (option/T (vector/T Exit)) Some (vector/create)) (variant _ None)))
+            (results (exits bindings inner body :errors errors :reachable true))
+            (stack (match errors
+              ((Some items) :when (> (vector/length items) 0)
+                (ref/nullable (variant Parent Exits output (list/of-array (array/of-vector items)) (ref/null Parent))))
+              (_ (ref/null Parent))))]
+            (stable-result tokens (branches bindings inner results stack))))))
     (_ (variant _ Closure))))
 
 ; Keep both sides of a choice off the call stack and preserve the grouping of each union.
@@ -5452,9 +5460,9 @@
           ((Match subject arms) (unpack bindings scope subject arms))
           ((Try value handlers) (catch-callbacks bindings scope value handlers))
           ((Return value) (vector/push values value))
-          ((TryOption _ _ (Some reason))
+          ((TryOption _ operand reason)
             (match errors
-              ((Some out) (vector/push out (variant _ Fallback reason reason)))
+              ((Some out) (vector/push out (variant _ Absence operand reason)))
               (_ ())))
           ((TryResult _ operand mapper)
             (match errors
@@ -5915,7 +5923,9 @@
                   bound "returned callback" failure)))
               (_ (match errors
                 ((Some out) (try/result (array/try-for-each (array/of-vector out) (lambda [exit]
-                  (let site (match exit ((:or (Propagate value _ _) (Fallback value _) (Absence value _)) value))
+                  (let site (match exit
+                    ((Absence _ (Some reason)) reason)
+                    ((:or (Propagate value _ _) (Fallback value _) (Absence value _)) value))
                     (apply verify site (variant _ Some exit)))))))
                 (_ ())))]
               (array/try-for-each values (lambda [value] (apply verify value (variant _ None))))))))))
