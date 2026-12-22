@@ -603,13 +603,21 @@ function checkSuites() {
   const helper = join(cwd, 'helper.dx')
   const outside = mkdtempSync(join(tmpdir(), 'dx import '))
   try {
+    // A different path with the same digest must pass its own grant check in this batch.
+    writeFileSync(join(cwd, 'copy.dx'), readFileSync(helper), {flag: 'wx'})
+    writeFileSync(join(cwd, 'copy.test.dx'), '(import copy) (test "copy" true)', {flag: 'wx'})
+    run(0, 'copy.test.dx')
     const target = join(outside, 'helper.dx')
     writeFileSync(target, readFileSync(helper), {flag: 'wx'})
     utimesSync(target, stamp, stamp)
     rmSync(helper)
     symlinkSync(target, helper)
-    assert.match(run(1, '--filter', 'after').stderr, /helper\.dx: cannot read file/)
+    const moved = run(1, '--jobs', '2', '--filter', 'after', 'copy.test.dx', '.')
+    assert.match(moved.stderr, /helper\.dx: cannot read file/)
   } finally {
+    rmSync(cache('copy.test.dx'), {force: true})
+    rmSync(join(cwd, 'copy.test.dx'), {force: true})
+    rmSync(join(cwd, 'copy.dx'), {force: true})
     rmSync(outside, {recursive: true, force: true})
   }
   rmSync(helper)

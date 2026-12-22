@@ -32,10 +32,10 @@ async function cached(artifact, entry, standalone, list, source, layout, matches
         if (lstatSync(file, {throwIfNoEntry: false})) return
         continue
       }
-      // A symlink can now point outside the compiler's WASI grants even if the bytes match.
-      if (realpathSync.native(file) !== file) return
       const shared = file !== entry && file.endsWith('.dx')
       if (shared && imports.get(file) === expected) continue
+      // A symlink can now point outside the compiler's WASI grants even if the bytes match.
+      if (realpathSync.native(file) !== file) return
       // A checkout input can also be a suite import, even under a different name.
       // Compare the fresh read under this suite's grants before sharing its digest.
       const data = file === entry ? source : readFileSync(file)
@@ -249,7 +249,7 @@ export async function* compileTests(entries, list, jobs, standalone, filter = ''
   for (const inputs of batches(entries, size)) {
     // Results and read errors belong to this pass even when callers reuse entries.
     const batch = inputs.map(({file, block, source, error}) => ({file, block, source, error}))
-    // Share import digests only during synchronous validation of this batch.
+    // Share each canonical import path and digest only during synchronous validation of this batch.
     // Entries can be different documentation blocks in the same file.
     const imports = new Map()
     const decoders = []

@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Reduce repeated path resolution while checking a batch of cached test suites.
-Keep paths distinct even when source bytes match and recheck edits and moved imports on each request.
+Identify callbacks returned early from inline factories.
+Keep construction effects and invocation effects separate and test both reachable and unreachable host callbacks.
 
 ## Bootstrap details
 
-The [inspection launcher](docs/spec/launcher.md) locates the source once and passes the query to the dX request validator.
-The compiler can report a malformed selector at its own position and the launcher can display command help without loading Node.
+The [test compiler](tools/test-compiler.mjs) reuses a resolved import path with its matching digest during one synchronous validation batch.
+Each later batch checks paths again and each test still starts with a fresh instance.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
