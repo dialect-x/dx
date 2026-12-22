@@ -126,7 +126,9 @@ Later edits stay in memory.
 The compiler answers a listing or diagnostic with a single public JSON reply.
 For execution it writes `DXTEST1 N` and a newline followed by exactly N raw bytes.
 Zero means the worker has checked the snapshot and the host should reuse the last module.
-A filtered session can send zero after edits to unselected tests once the [suite checker](../../../../../compiler/suite.dx) verifies every body and confirms the same ordered test identities.
+A filtered session can send zero after edits to unselected tests once the [suite checker](../../../../../compiler/suite.dx) verifies every body and confirms the same ordered selection.
+Exercise an edit before a helper that shifts a failing test and compare the new locations with a fresh run.
+The [revision check](../../../../../compiler/revision.dx) can establish unchanged module inputs after a shift even when checked declarations cannot be shared.
 Keep the retained selection tied to the module the host actually loaded, including on restore, failed checks and listing requests.
 For [large filtered edits](../../../../../docs/spec/tests.md#resident-test-execution), keep each compiled module with its own engine and restore only on a complete byte match.
 Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs core` to compare edits, undo and refreshed diagnostics with the general runner.

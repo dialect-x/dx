@@ -125,7 +125,11 @@ The host checks the compiler and module by content and the worker compares the o
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 After an edit outside the selection, the worker checks every test before comparing selected declarations in order.
-If the revision preserves their identities and there are no compile-time computations or predictions, the worker can send a reuse frame without lowering the module again.
+The worker can skip lowering when the selected declarations retain their identities and there are no compile-time computations or predictions.
+If offsets shift, the worker can also compare the exact spelling of selected tests and all other top-level forms except unselected tests.
+This comparison requires original reader snapshots, corresponding test slots, identical resolved imports and the same dependency units in order.
+Only the executable module is reused this way.
+The current checks and source ranges still supply every diagnostic.
 If lowering produces identical Wasm, the host can still reuse the compiled module with new source ranges.
 For a filtered session where the last execution took under 10 ms and each module exceeds 256 KiB and fits in 2 MiB, the host compiles changed Wasm with single-pass register allocation and no optimization.
 This mode skips the Wasmtime disk cache and can cost more execution time if an edit makes a test expensive.

@@ -165,35 +165,47 @@
     (_ ())))
 
 ; Tracks the selected declarations for the module held by a single test host.
-(struct/opaque Retained [(mut tests (array/T test-case/T))])
+(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program))])
 
 ; Starts a test session without a loaded module.
-(fn retained [] Retained (new Retained (array/literal _)))
+(fn retained [] Retained (new Retained (array/literal _) (variant _ None)))
 
 ; Compile-time computations and predictions can depend on more than the selected roots.
 (fn/private reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
   (and (option/is-some dependencies) (= (array/length (get items computations)) 0)
     (! (symbol/has-predictions index))))
 
-(fn/private remember-tests [(host (option/T Retained)) (tests (array/T test-case/T)) (index symbol/T)
+(fn/private remember-tests [(host (option/T Retained)) (input source/Program) (tests (array/T test-case/T)) (index symbol/T)
   (items program/Checked) (dependencies (option/T program/Dependencies))] unit/T
   (match host
-    ((Some state) (set state tests (if (reusable index items dependencies) tests (array/literal _))))
+    ((Some state)
+      (let keep (and (> (array/length tests) 0) (reusable index items dependencies))
+        (do
+          (set state tests (if keep tests (array/literal _)))
+          (set state input (if keep (variant _ Some input) (variant _ None))))))
     (_ ())))
 
-; Only the revision planner can carry a test declaration across two validated inputs.
-(fn/private same-tests [(state Retained) (tests (array/T test-case/T))] bool/T
+; A changed offset can break declaration identity without changing the emitted code.
+; Compare written forms only for the loaded module and never reuse checked bodies this way.
+(fn/private same-tests [(state Retained) (input source/Program) (tests (array/T test-case/T))] bool/T
   (let prior (get state tests)
     (and (> (array/length tests) 0) (= (array/length tests) (array/length prior))
-      (iter/all (iter/range 0 (array/length tests)) (lambda [i]
-        (ref/same (array/get tests i) (array/get prior i)))))))
+      (let slots (iter/range 0 (array/length tests))
+        (or (iter/all slots (lambda [i] (ref/same (array/get tests i) (array/get prior i))))
+          (match (get state input)
+            ((Some old)
+              (and (revision/same-suite old input)
+                (iter/all (iter/range 0 (array/length tests)) (lambda [i]
+                  (revision/same-written (array/get (get old units) 0) (get (array/get prior i) written)
+                    (array/get (get input units) 0) (get (array/get tests i) written))))))
+            (_ false)))))))
 
 ; Rechecks a restored suite and retains checked bodies for edits without emitting another module.
 (fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)
   (host (option/T Retained) :optional)] (result/T text/T text/T)
   (let/* [
     (tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
-    (_ (try/result (pipeline/with-build snapshot true (lambda [_ index items _ dependencies]
+    (_ (try/result (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (do
         (match dependencies
           ((Some cache)
@@ -201,7 +213,7 @@
               ((Ok (Array rows)) (array/for-each rows (lambda [row] (preload index cache row))))
               (_ ())))
           (_ ()))
-        (remember-tests host (matching tests filter) index items dependencies)
+        (remember-tests host input (matching tests filter) index items dependencies)
         (variant _ Ok (byte-array/literal))))
       :source-limit (source-limit) :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
@@ -221,10 +233,10 @@
         (tests (matching all filter))
         (reuse (match host
           ((Some state) (and (! save) (option/is-some defer) (reusable index items dependencies)
-            (same-tests state tests)))
+            (same-tests state input tests)))
           (_ false)))
         (result (assemble input index items tests true dependencies defer reuse))
-        (_ (if (result/is-ok result) (remember-tests host tests index items dependencies) ()))
+        (_ (if (result/is-ok result) (remember-tests host input tests index items dependencies) ()))
         (_ (match defer
           ((Some out) :when save
             (match dependencies

@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure the time from a selected test edit to the next result in a resident Linux amd64 session.
-Compare edits to the test body, a shared helper and an unrelated test in the same large suite.
-Reduce the largest repeatable cost without skipping diagnostics or changing selected tests, failure details or recovery after an invalid edit.
-Record paired timings and toolchain details on linux.local.
+Reduce resident test latency when an edit changes the selected test or a helper it uses.
+Measure where the generated Wasm changes and how much time the native host spends compiling unchanged functions.
+Investigate reusing compiled code across literal edits while keeping the standalone Wasm representation and fresh test instances.
+Check changed control flow, undo, failure details and invalid edits against fresh executions on Linux amd64.
 
 ## Bootstrap details
 
@@ -252,7 +252,8 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 [Resident sessions](docs/spec/sessions.md) reuse declaration lists across edits and compare unchanged files in chunks of up to 65,520 bytes.
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
 [Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
-After edits outside the filter, a resident worker checks every test and skips emission when the selected declarations remain identical and no computations or predictions require another pass.
+After edits outside the filter, a resident worker checks every test and can skip emission even when source offsets shift.
+It verifies the selected tests and other declarations against the loaded module and keeps current failure locations.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar, text and byte-array interfaces, including generated test tables and failure readers.
 The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text and byte-array interfaces.
 

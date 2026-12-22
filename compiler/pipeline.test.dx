@@ -378,6 +378,40 @@
       (result/is-ok (suite/restored-listing (prepare "true" "42") "focus" "[]" :host host))
       (= (run "false" "42" "focus") 0))))
 
+(test "resident selection reuse tolerates displaced helpers but checks their current definitions"
+  (let/* [
+    (history (pipeline/history))
+    (documents (source/cache))
+    (host (suite/retained))
+    (table (suite/metadata))
+    (run (lambda [(other text/T) (helper text/T) (expected text/T)] i32/T
+      (let/* [
+        (entry (text/format "(import dep)\n(test \"other\" " other ")\n"
+          "(fn/private answer [] i32/T (dep/id " helper "))\n"
+          "(test \"focus\" (= (answer) " expected "))"))
+        (graph (match (source/load-entry "suite.dx" (lambda [path]
+          (match path
+            ("suite.dx" (variant _ Ok entry))
+            ("dep.dx" (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))
+            (_ (variant _ Err path)))) false (variant _ None) (variant _ None)
+          :reuse (variant _ Some (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+          ((Ok input) input) (_ (trap))))
+        (prepared (match (pipeline/prepare-edit history graph "tests" "") ((Ok item) item) (_ (trap))))]
+        (match (suite/prepared prepared (variant _ None) "focus" :defer table :host host)
+          ((Ok bytes) (byte-array/length bytes))
+          (_ -1)))))]
+    (and
+      (> (run "true" "41" "42") 0)
+      (= (run "(=\n  1 1)" "41" "42") 0)
+      (= (run "missing" "41" "42") -1)
+      (= (run "false" "41" "42") 0)
+      (> (run "false" "42" "42") 0)
+      (= (run "true" "42" "42") 0)
+      (> (run "true" "42" "43") 0)
+      (= (run "(= 2 2)" "42" "43") 0)
+      (= (run "false" "missing" "43") -1)
+      (> (run "true" "41" "42") 0))))
+
 (test "a saved suite reuses only checks with the same declarations and source locations"
   (let/* [
     (history (pipeline/history))

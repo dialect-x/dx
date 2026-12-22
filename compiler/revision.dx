@@ -146,6 +146,38 @@
     ((Group 40 (:array {value (Symbol "test")} :rest)) true)
     (_ false)))
 
+; Compares exact source spans even when an edit before a form shifted its offsets.
+(fn same-written [(left source/Unit) (a reader/Form) (right source/Unit) (b reader/Form)] bool/T
+  (or (ref/same a b)
+    (same-span (get (get left source) text) (get a start) (get a end)
+      (get (get right source) text) (get b start) (get b end))))
+
+; Only original reader forms can be compared by their source spelling.
+(fn/private written-entry [(unit source/Unit)] bool/T
+  (match (get unit snapshot)
+    ((Some snapshot) (ref/same (get unit roots) (get (reader/document snapshot) roots)))
+    (_ false)))
+
+; Proves that a saved suite differs only in tests or trivia outside top-level forms.
+; The caller separately compares the selected tests and validates all bodies on the new graph.
+(fn same-suite [(before source/Program) (after source/Program)] bool/T
+  (let/* [
+    (left (get before units))
+    (right (get after units))
+    (a (array/get left 0))
+    (b (array/get right 0))
+    (x (get a roots))
+    (y (get b roots))]
+    (and (text/= (get before entry) (get after entry))
+      (= (array/length left) (array/length right)) (= (array/length x) (array/length y))
+      (attached before) (attached after) (written-entry a) (written-entry b) (same-unit a b)
+      (iter/all (iter/range 1 (array/length left)) (lambda [i]
+        (ref/same (array/get left i) (array/get right i))))
+      (iter/all (iter/range 0 (array/length x)) (lambda [i]
+        (let l (array/get x i)
+          (let r (array/get y i)
+            (or (and (test-form l) (test-form r)) (same-written a l b r)))))))))
+
 ; Compare written forms because generated packers can refer to sites outside their own declarations.
 ; The reader retains imports and module directives while excluding comments and separators between forms.
 ; Namespace members have their own gaps and may contain eligible function bodies.
