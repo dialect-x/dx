@@ -734,7 +734,8 @@
 (fn/private granted-wrapper [(scope Scope) (type signature/Type) (expr body/Expr)
   (resolve ArgumentLookup) (allowed Known)] Known
   (match (default/row-payload type)
-    ((non-null inner)
+    (null :when (! (function/callback-arms type)) allowed)
+    (_
       (let tail (selected-helper scope (helper-tail expr (list/empty)) resolve)
         (match (get tail op)
           ((Primitive "ref/null" (:array))
@@ -746,7 +747,16 @@
           ((Variant _ tag values)
             (let payload (match values
               ((:array value)
-                (list/prepend (new Callback 0 (granted-wrapper scope inner value resolve allowed)) (list/empty)))
+                (let/* [
+                  ; A result and the options around it carry a separate grant for each payload.
+                  (grant (match allowed
+                    ((Aggregate {content (Choices cases)})
+                      (match (find-case cases tag)
+                        ((Some {slots (Link {slot 0 value child} _)}) child)
+                        (_ (return allowed))))
+                    (_ allowed)))
+                  (inner (granted-wrapper scope (get value type) value resolve grant))]
+                  (list/prepend (new Callback 0 inner) (list/empty))))
               (_ (list/empty)))
               (option/value-or (aggregate type (variant _ Choices (list/prepend (new Payload tag payload) (list/empty)))) allowed)))
           ; The tag on one path can rule out a nested case even when the guard is unknown.
@@ -755,8 +765,7 @@
               (left (granted-wrapper scope type yes resolve allowed))
               (right (granted-wrapper scope type no resolve allowed))]
               (option/value-or (merge-known left right (vector/create)) allowed)))
-          (_ allowed))))
-    (_ allowed)))
+          (_ allowed))))))
 
 ; A known guard can skip an early return or select it before the ordinary result.
 ; Keep checking the original producer for effects, including setup in the test.
@@ -836,7 +845,7 @@
     (type (get sig result))
     (allowed (permitted-value (get sig body-context) type bound slots))]
     (variant _ Some
-      (if (and (wrapped-callback type) (optional-callback type))
+      (if (or (wrapped-callback type) (function/callback-arms type))
         (granted-exits scope type expr (lambda [token] (returned-argument checked token args)) allowed)
         allowed))))
 

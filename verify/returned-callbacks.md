@@ -169,6 +169,12 @@ Discard the successful value in a sequence or bind it to a local.
 A propagated `None` selects the outer fallback, independently of a missing inner option or null reference.
 The mutation treats an unknown operand as successful and misses a read in the outer fallback.
 
+Run `node verify/effect.mjs --model resultBranches --mutate` for 256 programs that pass the same arguments to both helpers.
+A known flag selects a guarded success return or the error after it.
+The selected helper uses its own capture and one of the arguments.
+Half the programs place an option around the result and an optional nullable helper in each case.
+The mutation chooses the first case’s grant for either constructor and misses a read through the error helper’s second input.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

@@ -7,6 +7,11 @@
 (import std/set)
 (import std/text)
 
+(fn/private count-matches [(cases (array/T receiver/Case))] (-> text/T i32/T)
+  (lambda [pattern]
+    (array/fold cases 0 (lambda [count item]
+      (if (text/contains (get item text) pattern) (+ count 1) count)))))
+
 (fn/private ordinary [(program text/T)] text/T
   (text/replace (text/replace program " :effects []" "") " :effects [read]" ""))
 
@@ -221,7 +226,7 @@
   (let/* [
     (seen ((set/create text/T)))
     (cases (receiver/returned-helpers))
-    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (count (count-matches cases))]
     (and
       (= (array/length cases) 384)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 120)
@@ -251,7 +256,7 @@
   (let/* [
     (seen ((set/create text/T)))
     (cases (receiver/nullable-helpers))
-    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (count (count-matches cases))]
     (and
       (= (array/length cases) 384)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 144)
@@ -281,7 +286,7 @@
   (let/* [
     (seen ((set/create text/T)))
     (cases (receiver/optional-helpers))
-    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (count (count-matches cases))]
     (and
       (= (array/length cases) 392)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 134)
@@ -316,11 +321,34 @@
                     "(-> (-> i32/T :effects [(row 0)])"))))
               (_ false)))))))))
 
+(fn/private result-calls [(cases (array/T receiver/Case))] bool/T
+  (let seen ((set/create text/T))
+    (array/all cases (lambda [item]
+      (let/* [
+        (source (get item text))
+        (ok (or (text/contains source "(keep true ") (text/contains source "(relay true ")))
+        (right (text/contains source (if ok "(upper) (y)" "(lower) (y)")))
+        (captured (if ok (text/contains source " true read ")
+          (or (text/contains source " false local read)") (text/contains source " false read read)"))))
+        (twice (text/contains source "(let g h "))
+        (times (if twice 2 1))
+        (read (or twice (text/contains source (if right "(h local read)" "(h read local)"))))
+        (calls (+ (if captured times 0) (if read 1 0)))]
+        (and
+          (set/insert seen source)
+          (application item calls (+ (* times 6) (* calls 4)) "root -> read")
+          (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
+          (match (get item queries)
+            ((:array (:array "5 14" type))
+              (and (text/contains type "(r/T ")
+                (text/contains type (if (text/contains source "(upper) (x)") "(call 1) (row 0)" "(call 1) (row 1)"))
+                (text/contains type (if (text/contains source "(lower) (x)") "(call 2) (row 0)" "(call 2) (row 1)"))))
+            (_ false))))))))
+
 (test "result helper cases bind one producer and the opposite local positions"
   (let/* [
-    (seen ((set/create text/T)))
     (cases (receiver/result-helpers))
-    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (count (count-matches cases))]
     (and
       (= (array/length cases) 512)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 208)
@@ -328,27 +356,20 @@
       (= (count "(non-null h)") 128)
       (= (count "(let g h ") 128)
       (= (count "(row E)") 256)
-      (array/all cases (lambda [item]
-        (let/* [
-          (source (get item text))
-          (ok (or (text/contains source "((Ok h)") (text/contains source "((Some (Ok ")))
-          (right (text/contains source (if ok "(upper) (y)" "(lower) (y)")))
-          (captured (if ok (text/contains source " true read ")
-            (or (text/contains source " false local read)") (text/contains source " false read read)"))))
-          (twice (text/contains source "(let g h "))
-          (times (if twice 2 1))
-          (read (or twice (text/contains source (if right "(h local read)" "(h read local)"))))
-          (calls (+ (if captured times 0) (if read 1 0)))]
-          (and
-            (set/insert seen source)
-            (application item calls (+ (* times 6) (* calls 4)) "root -> read")
-            (match (get item reports) ((Some {keep "(effects)"}) true) (_ false))
-            (match (get item queries)
-              ((:array (:array "5 14" type))
-                (and (text/contains type "(r/T ")
-                  (text/contains type (if (text/contains source "(upper) (x)") "(call 1) (row 0)" "(call 1) (row 1)"))
-                  (text/contains type (if (text/contains source "(lower) (x)") "(call 2) (row 0)" "(call 2) (row 1)"))))
-              (_ false)))))))))
+      (result-calls cases))))
+
+(test "calling both result arms with the same inputs still uses only the selected helper"
+  (let/* [
+    (cases (receiver/result-branches))
+    (count (count-matches cases))]
+    (and
+      (= (array/length cases) 256)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 96)
+      (= (count "((Ok h)") 128)
+      (= (count "((Err h)") 128)
+      (= (count "((Some (Ok (Some (non-null h))))") 128)
+      (= (count "((Some (Err (Some (non-null h))))") 128)
+      (result-calls cases))))
 
 (test "a known option branch keeps exactly the calls of the selected helper or fallback"
   (let/* [
@@ -422,7 +443,7 @@
   (let/* [
     (cases (receiver/wrapped-aliases))
     (seen ((set/create text/T)))
-    (count (lambda [(s text/T)] (array/length (array/filter cases (lambda [item] (text/contains (get item text) s))))))]
+    (count (count-matches cases))]
     (and
       (= (array/length cases) 192)
       (= (array/length (array/filter cases (lambda [item] (get item expected)))) 48)

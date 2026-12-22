@@ -189,6 +189,9 @@ Check each alias use in its own context, even when a previous result used the sa
 Each [returned result case](../../.claude/skills/dx/references/language/result-helpers.md) can carry its own helper beneath consecutive options and a nullable reference.
 Check the local positions against the inputs of that case’s arrow.
 A producer can grant different captures to each case.
+When the producer returns a known `Ok` or `Err`, keep the selected payload’s permissions and exclude the unreachable match arm.
+An unresolved condition keeps every possible case with its own permissions.
+Include effects from evaluating the arguments and producing the result in either situation.
 Check early errors from `try/result` against the error helper’s bound, including errors produced by a mapper.
 The other case must carry data or a bounded callback.
 The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare written and inferred effects and check repeated invocations with swapped arguments.

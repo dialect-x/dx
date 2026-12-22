@@ -11052,6 +11052,37 @@
       (fails (run "(do (read) (variant _ None))" "read" "local") dep path)
       (fails hit (text/replace dep "(prepare)" "(if (= (prepare) 0) (return (variant _ None)) ())") path))))
 
+(test "a known result selects one helper grant after checking the producer and its arguments"
+  (let/* [
+    (dep (text/format
+      "(import std/result) (import/fn prepare \"env\" \"prepare\" [] i32/T) "
+      "(type/alias Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)])) "
+      "(type/alias Miss (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 1)])) "
+      "(type/alias Lookup (result/T Hit Miss)) "
+      "(fn make [(flag bool/T)] Lookup :effects [prepare] "
+      "  (do (prepare) (if flag (return (variant _ Ok (lambda [x y] (x)))) ()) "
+      "    (variant _ Err (lambda [x y] (y)))))"))
+    (run (lambda [(flag text/T) (args text/T)]
+      (text/format "(import dep) (import/fn read \"env\" \"read\" [] i32/T) "
+        "(fn local [] i32/T 3) (fn root [(input bool/T)] i32/T :effects [dep/prepare] "
+        "  (let plan (dep/make :flag " flag ") (match plan ((Ok h) (h " args ")) ((Err h) (h " args ")))))")))
+    (denied (lambda [(code text/T) (path text/T)]
+      (match (check code dep)
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (hit (run "true" "local read"))
+    (miss (run "false" "read local"))
+    (path "root -> read -> env.read")]
+    (and
+      (result/is-ok (check hit dep))
+      (result/is-ok (check miss dep))
+      (denied (text/replace hit "dep/prepare" "") "root -> dep/make -> dep/prepare -> env.prepare")
+      (denied (run "false" "local read") path)
+      (denied (run "true" "read local") path)
+      (denied (run "input" "local read") path)
+      (denied (run "input" "read local") path)
+      (denied (run "(do (read) true)" "local read") path))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

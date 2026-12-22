@@ -85,6 +85,8 @@ Build the failure case from the producer’s return type because the operand can
 In `effect/helper-completion`, stop the sequence only if both arms stop or the selected arm stops.
 Check for exits inside the guard and test that changing only the producer’s case invalidates imported callers.
 Resolve the returned arrow after peeling the wrappers and restore them when displaying its local binders.
+Use `resultBranches` to check a match that passes the same arguments to different helpers.
+Find the selected grant by constructor identity even inside options.
 For `resultHelpers`, preserve each payload in `effect/Contract` and pass it to `proof-inputs`.
 Use the whole result for early exits and the selected arrow for callback positions.
 Exercise a helper with three inputs in the error case to catch accidental indexing into the two outer payloads.

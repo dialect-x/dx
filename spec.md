@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Keep a known `Ok` or `Err` when a producer returns a helper in a standard result.
-Keep each case’s own callback permissions and check setup before the match.
+Follow a known success or failure through `try/result` before a producer returns a helper.
+Check setup and error mapping and keep both paths when the operand can take either case.
 
 ## Bootstrap details
 
-The [emitter](.claude/skills/dx-compiler/references/backend/lowering.md) reuses a successful Wasm layout within one build when the checked type and specialization bindings are identical.
-The [specialization tests](tests/standalone/specialization.test.dx) exercise a generic closure with scalar and reference payloads.
+The [effect checker](docs/spec/helper-positions.md) selects the permissions of a known result case even when both match arms call a helper with the same arguments.
+The [cache lookup example](.claude/skills/dx/references/language/result-helpers.md) shows when a fallback can print a message.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

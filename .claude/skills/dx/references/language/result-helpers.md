@@ -7,6 +7,7 @@ Here a cache hit can use the first callback and a cache miss can use the second.
 The caller supplies both callbacks when it invokes the selected helper.
 
 ```dx
+(import std/cli)
 (import std/result)
 
 (type/alias/private Hit (-> (-> i32/T) (-> i32/T) i32/T :effects [(row 0)]))
@@ -27,6 +28,16 @@ The caller supplies both callbacks when it invokes the selected helper.
 
 (fn/private unused [] i32/T :effects [] (trap))
 
+(fn/private fetch [] i32/T (do (cli/println "cache miss") 0))
+
+(fn/private cached [] i32/T :effects []
+  (match (lookup true)
+    ((Ok hit) (hit read fetch))
+    ((Err miss) (miss read fetch))))
+
+(test "a known hit needs no permission to fetch"
+  (= (cached) 42))
+
 (test "a hit reads the cached value"
   (match (open true)
     ((Ok hit) (= (hit read unused) 42))
@@ -42,6 +53,11 @@ Both producers use the same result type, `Lookup`.
 The `try/result` in `open` forwards the error helper without invoking it.
 Each branch of the match has the permission of its own arrow.
 Swapping the two callback calls in `lookup` would fail the check at the producer.
+
+In `cached`, the literal `true` means only the `Ok` helper can run.
+It calls `read`, so `:effects []` holds even though `fetch` prints a message.
+Change `true` to `false` or a flag supplied by the caller and the checker reports a path to the output operation.
+Setup in the producer and its arguments counts before the match.
 
 ## Choosing the scopes
 

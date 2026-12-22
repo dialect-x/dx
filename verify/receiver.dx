@@ -453,7 +453,8 @@
     (upper (bit i 5))
     (lower (bit i 6))
     (relay (= route 1))
-    (nested (= route 2))
+    (both (>= route 4))
+    (nested (or (= route 2) (= route 5)))
     (twice (= route 3))
     (payload (lambda [(success bool/T) (display bool/T)]
       (let/* [
@@ -488,11 +489,13 @@
     (other (argument (! read-left)))
     (call (text/format "(h " left " " other ")"))
     (run (if twice (text/format "(let g h (+ " call " (g " other " " left ")))") call))
-    (arm-name (if ok "Ok" "Err"))
-    (pattern (if nested (text/format "(Some (" arm-name " (Some (non-null h))))")
-      (text/format "(" arm-name " h)")))
-    (body (text/format " (match (" (if relay "relay" "keep") " " ok " " (argument upper) " " (argument lower)
-      ") (" pattern " " run ") (_ 0))"))
+    (clause (lambda [(tag text/T)]
+      (let pattern (if nested (text/format "(Some (" tag " (Some (non-null h))))")
+        (text/format "(" tag " h)"))
+        (text/format " (" pattern " " run ")"))))
+    (arms (if both (text/format (clause "Ok") (clause "Err") (if nested " (_ 0)" ""))
+      (text/format (clause (if ok "Ok" "Err")) " (_ 0)")))
+    (body (text/format " (match (" (if relay "relay" "keep") " " ok " " (argument upper) " " (argument lower) ")" arms ")"))
     (uses (if twice 2 1))
     (right (if ok reverse (! reverse)))
     (reads (or twice (if right (! read-left) read-left)))
@@ -504,6 +507,9 @@
 
 ; Checks result case permissions independently of the capture and invocation in the other case.
 (fn result-helpers [] (array/T Case) (array/init 512 result-helper))
+
+; Invokes either helper on the same pair of arguments, directly or through optional payloads.
+(fn result-branches [] (array/T Case) (array/init 256 (lambda [i] (result-helper (+ 512 i)))))
 
 ; Only a selected helper can call the seed and the local row.
 (fn/private option-branch [(index i32/T)] Case

@@ -285,6 +285,8 @@
         (change "(do (vector/push (get out values) value) (variant _ Stops))" "(variant _ Fallthrough)"))
       (register "receiver" "propagated-branches" 512 rows
         (change "(do (set out absent true) (variant _ Fallthrough))" "(variant _ Fallthrough)"))
+      (register "receiver" "result-branches" 256 rows
+        (change "(find-case cases tag)" "(list/head cases)"))
       (register "receiver" "result-helpers" 512 rows
         (change "(if (text/= name \"Ok\") success failure)" "success"))
       (register "receiver" "wrapped-aliases" 192 rows skip-invocation)
