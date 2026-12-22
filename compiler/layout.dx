@@ -69,13 +69,21 @@
         (chain-key work nested 0 (sibling-key work args (+ slot 1) (+ code 1)) (ref/nullable part)))
       (_ (chain-key work args (+ slot 1) code last)))))
 
+; A projected field may hold a shallow slot copy with the same resolved arguments.
+; Only layout keys can ignore that occurrence boundary.
+(fn/private same-layout [(prior (Nullable signature/Type)) (type signature/Type)] bool/T
+  (match prior
+    (null false)
+    ((non-null base) (or (ref/same base type)
+      (and (ref/same (get base args) (get type args)) (signature/same-head base type))))))
+
 ; Reuse the endpoint and count when two lookups follow the same compound edge.
 (fn/private adjacent-suffix [(state T) (type signature/Type) (child signature/Type) (step i32/T)] i32/T
   (let suffix (if (ref/same (get state child) (ref/nullable type))
     (- (get state suffix) (* 31 (get state step)))
-    (if (ref/same (get state prior) (ref/nullable child))
+    (if (same-layout (get state prior) child)
       (+ (get state suffix) (* 31 step))
-      (if (ref/same (get state branch) (ref/nullable child))
+      (if (same-layout (get state branch) child)
         (+ (get state branch-suffix) (* 31 step))
         (chain-key (get state types) (get child args) 0 step (ref/nullable child)))))
     (do
@@ -104,7 +112,7 @@
     (prior (get state weight))
     (weight (if (and (>= prior 0) (ref/same (get state right) (ref/nullable type)))
       (- (- prior 1) (signature/compound-count work left))
-      (if (ref/same (get state branch) (ref/nullable right))
+      (if (same-layout (get state branch) right)
         (let/* [
           (other (signature/compound-count work (array/get (get right args) 0)))
           (total (+ (+ prior 1) other))]
@@ -136,7 +144,7 @@
   (let code (signature/type-key type)
     (match (signature/underlying type)
       ((:as {native-id null args (:as (:array _ :rest) args)} base)
-        (if (ref/same (get state prior) (ref/nullable base))
+        (if (same-layout (get state prior) base)
           (+ (* code 31) (get state suffix))
           (first-compound-key state base args 0 code)))
       (_ code))))

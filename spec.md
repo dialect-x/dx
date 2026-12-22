@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile generic expansion checks on deep finite types with a compound sibling.
-Reduce repeated work while preserving termination checks for recursive types and source locations for inferred fields.
-Compare both argument orders and verify emitted modules and diagnostics.
+Reduce the cost of resolving compact generic aliases before layout.
+Measure repeated template checks and parameter rebinding on finite chains in both argument orders.
+Keep recursive expansion diagnostics, type identity and inferred field locations intact.
 
 ## Bootstrap details
 
@@ -245,7 +245,7 @@ After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.m
 The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
 On Linux amd64, [native test discovery](docs/spec/test-discovery.md) shares checked imports between sibling suites and schedules module builds as workers become available.
 The native test host loads independent modules concurrently and checks their status in discovery order before running any test.
-The [layout resolver](docs/spec/specialization.md) preserves child identities when walking nested built-in arrays and callbacks so member assignment can reuse earlier layout keys.
+The [layout resolver](docs/spec/specialization.md) reuses keys for nested built-in types and projected fields that share the same constructor and argument array.
 The [line index](docs/spec/embedding.md) shares row lookup across coordinate systems and skips surrogate searches at line starts and in documents without pairs.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.

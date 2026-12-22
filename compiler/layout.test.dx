@@ -22,6 +22,19 @@
     (direct (emit "(immutable-array/T (array/T i32/T))"))]
     (and (result/is-ok direct) (equal/same direct (emit "Item")))))
 
+(test "repeated projected fields keep their layout when generic slots change order"
+  (let/* [
+    (emit (lambda [(fields text/T) (body text/T)]
+      (let code (text/format "(struct (Pair A B) " fields ") (type/alias (Step T) " body ") "
+        "(type/alias (Twice T) (Step (Step T))) "
+        "(fn use [(x (Twice (Twice (array/T bool/T))))] unit/T ())")
+        (match (source/single (source/create "app.dx" code))
+          ((Ok input) (build/module (build/cache) input))
+          (_ (trap))))))
+    (first (emit "[(x A) (y B) (z A)]" "(Pair T (array/T bool/T))"))
+    (second (emit "[(x B) (y A) (z B)]" "(Pair (array/T bool/T) T)"))]
+    (and (result/is-ok first) (equal/same first second))))
+
 (test "layout follows resolved alias slots when their arity changes"
   (let/* [
     (input "(struct (Pair A B) [(left A) (right B)]) (type/alias (Twice T) (Pair T T)) (fn f [(x (Twice i32/T))] unit/T ())")

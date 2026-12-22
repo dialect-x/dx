@@ -37,6 +37,8 @@ The [layout resolver](../../compiler/layout.dx) follows dependencies that direct
 Built-in arrays, closures and single-result function references use their arguments in order.
 The resolver keeps those arguments by identity so that looking up a child when assigning the parent can reuse the layout key from the preceding step.
 For declared types and expanded multi-value results it checks each edge against distinct copies of the immediate slots so equal arguments cannot be mistaken for the same occurrence.
+A shallow copy can reuse the cached layout key when it has the same resolved constructor and shares the original argument array.
+The growth check still distinguishes the two occurrences.
 Each direct edge enters a proper subtree, where none of the earlier slot occurrences can reappear.
 At the first edge that cannot be established this way, the resolver separates the remaining occurrences and tracks them through recursive specializations.
 A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.

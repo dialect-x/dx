@@ -111,6 +111,8 @@ Test with Node blocked on the resident command and compare against fresh builds 
 The [installed checks](../../../../../tests/build-session.mjs) also pipeline a failed computation and verify recovery.
 
 For Wasmtime guest sampling, build the command with `--source-map` to retain function names.
+Specify the sampling interval with a unit as in `--profile=guest,profile.json,1ms` and check that the profile contains samples.
+A bare `1` means one second and can leave short runs empty.
 Keep the profile in a private system temporary directory and check its size before parsing.
 Host call markers can make even a short profile several gigabytes.
 Read only the sample, stack, frame and function tables when possible.
