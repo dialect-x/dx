@@ -19,9 +19,11 @@ Use dX for the portable command logic and keep the engine integration small.
 
 Verify Apple Silicon coverage separately on a native macOS host.
 
-The Linux amd64 package at [7c2676e4](https://github.com/dialect-x/dx/commit/7c2676e4c5602c689a2cb013bf067ebb9134c8a120462bcc048cb834b60db195) passed the installed development loop and upgrade from v0.3.0.
+The Linux amd64 candidate at [76a7aca6](https://github.com/dialect-x/dx/commit/76a7aca615aea97b4ab14594d7923e92726f9642e049651b3881df8b5891c814) passed the installed development loop and upgrade from v0.3.0.
+A clean bootstrap from the pinned release reproduced the command and adapter byte for byte.
+With Node blocked, the package discovered and ran all 5,570 tests in an external project in the same order.
 The upgraded installation exercised workspace tests and directory grants while a resident v0.3.0 builder kept its compiler and observed a dependency edit.
-Across nine measured rounds on linux.local, median first replies improved by 26% for checks, 24% for command builds, 31% for modules, 32% for large modules and 34% for tests.
+Across nine measured rounds on linux.local, median first replies improved by 30% for checks, 26% for command builds, 30% for modules, 31% for large modules and 33% for tests.
 Warm and edit medians improved for all five workloads.
 The v0.3.0 package, current general runner and current native package agreed on replies and emitted bytes through a failed edit and recovery.
 See the [release notes](../../releases/v0.4.0.md) for the upgrade path and the commands that still use Node.

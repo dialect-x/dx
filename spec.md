@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Recheck the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) on Linux amd64 with the latest compiler.
-Compare resident replies and emitted bytes with v0.3.0, including failed edits and recovery.
-Verify a clean bootstrap and an installed upgrade with Node blocked before selecting a release candidate.
+Measure and reduce the time to list tests in a large project with the native Linux amd64 package.
+Measure the first invocation and repeated listings separately.
+Preserve test order, duplicate names, filters, diagnostics and the response to edits.
+Compare listed names with executed tests in an external checkout with Node blocked.
 
 ## Bootstrap details
 
@@ -242,6 +243,7 @@ The first row supplies the element type and later arrays may be empty.
 During a build the compiler resolves one layout per mapped JSON table and shares checked row initializers within the same pass.
 Each field still has its own source location and type check.
 After a client edit, a build can reuse [checked JSON rows](docs/spec/revisions.md) when the revision plan preserves the declaration and its imports.
+The [v0.4.0 Linux amd64 candidate](docs/spec/milestones.md#v040-release-milestone) passed the installed development loop and reproduced both compiler binaries from v0.3.0.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
