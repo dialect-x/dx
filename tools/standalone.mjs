@@ -35,16 +35,22 @@ export async function checkoutCompiler() {
   }
 }
 
+// Keep the path reported by the component-by-component resolver when a directory is missing.
+function sourceDirectory(path) {
+  try { return realpathSync.native(path) }
+  catch { return realpathSync(path) }
+}
+
 /** Resolves a compiler workspace independently of the script's runtime grants. */
 export function sourceLayout(entry, workspace) {
-  const dir = realpathSync(dirname(resolve(entry)))
+  const dir = sourceDirectory(dirname(resolve(entry)))
   // The platform resolves workspace links before parent components on every supported Node version.
   const root = workspace ? realpathSync.native(workspace) : dir
   const prefix = relative(root, dir)
   if (prefix === '..' || prefix.startsWith('../')) throw new Error('Expected an entry inside the granted workspace')
   const library = !!statSync(join(dir, 'dx.lib'), {throwIfNoEntry: false})
   // Preserve the standard namespace only for an entry in this installation's own library.
-  if (!library && dir === realpathSync(standard)) return {root: dir, file: join('std', basename(entry)), library}
+  if (!library && dir === sourceDirectory(standard)) return {root: dir, file: join('std', basename(entry)), library}
   // A loose script needs only its own directory even when a suite spans many projects.
   return library ? {root, file: join(prefix, basename(entry)), library} : {root: dir, file: basename(entry), library}
 }

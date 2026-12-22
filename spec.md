@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure the remaining source validation cost of prepared directory discovery.
-Try sharing work within a command while preserving byte checks, path boundaries and recovery from a stale module.
+Measure directory traversal on large trees with relatively few test suites.
+Avoid sorting entries the walker will discard while preserving traversal order and reporting directory errors.
 
 ## Bootstrap details
 
-The [dX test walker](.claude/skills/dx/references/commands/tests.md) exchanges UTF-16 filenames directly with the Node host through WebAssembly string builtins.
-Its ordered results preserve newlines, paired and unpaired surrogates and paths longer than one transfer page.
+Command layout checks use the native path resolver for successful directory lookups.
+Failed lookups retain the existing diagnostic and prepared discovery still validates every input.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

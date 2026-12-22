@@ -1,7 +1,7 @@
 import {encodeArtifact, readArtifact} from '../tools/artifact.mjs'
 import {compileTests, testCachePath} from '../tools/test-compiler.mjs'
 import {protocolLines, withToolModules} from '../tools/standalone-session.mjs'
-import {compileStandalone, workerHeap} from '../tools/standalone.mjs'
+import {compileStandalone, sourceLayout, workerHeap} from '../tools/standalone.mjs'
 import {bootstrapJobs, runWorkerCheck} from './bootstrap-worker.mjs'
 import {fixtureCommand} from './fixture.mjs'
 import assert from 'node:assert/strict'
@@ -547,6 +547,9 @@ function checkSuites() {
   write('ordinary_test.dx', '(test "explicit only" true)')
   assert.match(run(1).stderr, /No tests found/)
   assert.match(run(0, 'ordinary_test.dx').stdout, /1 passed/)
+  const missing = join(cwd, 'missing directory')
+  assert.throws(() => sourceLayout(join(missing, 'nested', 'suite.test.dx')),
+    {code: 'ENOENT', path: missing, syscall: 'lstat'})
   checkHostFilter()
   write('helper.dx', '(fn ok [] bool/T true) (test "dependency" false)')
   write('a.test.dx', `(import helper)
