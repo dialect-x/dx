@@ -83,17 +83,23 @@ function localLibrary(app, code, left, right) {
 }
 
 // Compare resident library edits with a new general checker on the same physical files.
-async function libraryChecks(launcher, app, blocked, regular) {
+async function libraryChecks(launcher, app, blocked, regular, explicit) {
   const code = '(import dep/api)\n(fn main [] i32/T (api/value))'
   const overlay = 'check-source ' + JSON.stringify(code.replace('i32/T', 'bool/T'))
-  const {project, source, manifest, lock} = localLibrary(app, code, '(fn value [] i32/T 42)', '(fn value [] bool/T true)')
-  const args = ['check', '--stdio', 'main.dx']
+  const workspace = explicit ? mkdtempSync(join(app, 'workspace ')) : ''
+  const {project, source, manifest, lock} = localLibrary(workspace || app, code, '(fn value [] i32/T 42)', '(fn value [] bool/T true)')
+  const dependency = name => select(explicit ? '../' + name : name)
+  if (explicit) {
+    for (const name of ['left', 'right']) renameSync(join(project, name), join(workspace, name))
+    edit(manifest, dependency('left'))
+  }
+  const args = ['check', ...(explicit ? ['--workspace', '..'] : []), '--stdio', 'main.dx']
   const proc = spawn(launcher, args, {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = protocolLines(proc.stdout)
   async function compare(ok, line = 'check') {
     const fresh = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/check-session.mjs', import.meta.url)),
-      source, standalone, ''], {cwd: project, env: regular, input: line + '\n', encoding: 'utf8'})
+      source, standalone, workspace], {cwd: project, env: regular, input: line + '\n', encoding: 'utf8'})
     assert.equal(fresh.status, 0, fresh.stderr)
     const expected = JSON.parse(fresh.stdout)
     assert.equal(expected.ok, ok, fresh.stdout)
@@ -108,10 +114,10 @@ async function libraryChecks(launcher, app, blocked, regular) {
     assert.equal((await compare(true, 'type 2 5')).type, '(-> i32/T)')
     await compare(true, 'definition 2 21')
     await compare(false, overlay)
-    edit(manifest, select('right'))
+    edit(manifest, dependency('right'))
     await compare(false)
     assert.equal((await compare(true, overlay + ' type 2 5')).type, '(-> bool/T)')
-    const api = join(project, 'right/api.dx')
+    const api = join(workspace || project, 'right/api.dx')
     edit(api, '(fn value [] bool/T 42)')
     assert.ok((await compare(false, overlay)).diagnostic.startsWith(api + ':'))
     edit(api, '(fn value [] i32/T 42)')
@@ -120,7 +126,7 @@ async function libraryChecks(launcher, app, blocked, regular) {
     await compare(false)
     edit(manifest, '(library "app" (unknown))')
     await compare(false, overlay)
-    edit(manifest, select('left'))
+    edit(manifest, dependency('left'))
     await compare(true)
     writeFileSync(lock, 'stale', {flag: 'wx'})
     assert.match((await compare(false)).diagnostic, /dx\.lock/)
@@ -131,10 +137,11 @@ async function libraryChecks(launcher, app, blocked, regular) {
     await compare(true, 'check-source ' + JSON.stringify(code))
     await compare(false)
     edit(source, code)
-    cpSync(join(project, 'left'), join(app, 'outside'), {recursive: true, force: false, errorOnExist: true})
-    edit(manifest, select('../outside'))
+    const outside = explicit ? 'outside-workspace' : 'outside'
+    cpSync(join(workspace || project, 'left'), join(app, outside), {recursive: true, force: false, errorOnExist: true})
+    edit(manifest, dependency('../' + outside))
     await compare(false)
-    edit(manifest, select('left'))
+    edit(manifest, dependency('left'))
     await compare(true)
   } finally {
     proc.stdin.end()
@@ -151,12 +158,31 @@ async function libraryChecks(launcher, app, blocked, regular) {
     unlinkSync(manifest)
     switching.stdin.write('check\n')
     assert.match(JSON.parse((await replies.next()).value).diagnostic, /dep\/api/)
-    writeFileSync(manifest, select('right'), {flag: 'wx'})
+    writeFileSync(manifest, dependency('right'), {flag: 'wx'})
     switching.stdin.write('check\n')
     assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true})
   } finally {
     switching.stdin.end()
     assert.deepEqual(await ended, [0, null])
+  }
+  if (!explicit) return
+
+  // Keep the entry spelling stable while replacing the directory behind the grant.
+  const moving = spawn(launcher, ['check', '--workspace', workspace, '--stdio', source], {cwd: app, env: regular})
+  const done = once(moving, 'close')
+  const responses = protocolLines(moving.stdout)
+  try {
+    moving.stdin.write('check\n')
+    assert.deepEqual(JSON.parse((await responses.next()).value), {ok: true})
+    renameSync(workspace, workspace + '.old')
+    cpSync(workspace + '.old', workspace, {recursive: true, force: false, errorOnExist: true})
+    edit(join(workspace, 'right/api.dx'), '(fn value [] bool/T true)')
+    moving.stdin.write('check\n' + overlay + '\n')
+    assert.equal(JSON.parse((await responses.next()).value).ok, false)
+    assert.deepEqual(JSON.parse((await responses.next()).value), {ok: true})
+  } finally {
+    moving.stdin.end()
+    assert.deepEqual(await done, [0, null])
   }
 }
 
@@ -261,7 +287,7 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
-  await libraryChecks(launcher, app, blocked, regular)
+  for (const explicit of [false, true]) await libraryChecks(launcher, app, blocked, regular, explicit)
   for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module)
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)

@@ -307,6 +307,20 @@ MD
     printf 'list\ntest\ntest\n' | expect "$listing"$'\n'"$result"$'\n'"$result" dx test --stdio answer.test.dx
     printf '%s\n' check 'check-source "(fn f [] bool/T true)" type 1 5' check |
       expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' dx check --stdio main.dx
+    mkdir consumer provider
+    printf '%s\n' '(library "provider" (expose api))' > provider/dx.lib
+    printf '%s\n' '(fn value [] i32/T 42)' > provider/api.dx
+    printf '%s\n' '(import dep/api)' '(fn f [] i32/T (api/value))' > consumer/use.dx
+    printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/dx.lib
+    printf '%s\n' check 'check-source "(import dep/api)\n(fn g [] i32/T (api/value))" type 2 5' |
+      expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
+    mkdir loose
+    printf '%s\n' '(fn value [] bool/T true)' > loose/helper.dx
+    printf '%s\n' '(fn value [] i32/T 42)' > helper.dx
+    printf '%s\n' '(import helper)' '(fn f [] bool/T (helper/value))' > loose/main.dx
+    printf 'check\n' | expect '{"ok":true}' dx check --workspace . --stdio loose/main.dx
+    printf '%s\n' 'check-source "(import provider/api)"' | dx check --workspace . --stdio loose/main.dx |
+      grep -q '"ok":false'
     expect '' dx check --target app
     expect 42 dx run --target app
     dx build --target app -o target.wasm

@@ -85,7 +85,9 @@ Compare emitted bytes after an edit and a failed check with `tests/commands.sh b
 The dX handler in `compiler/lookup.dx` shares the one-shot checker and emits one JSON reply per line.
 Both `session check` and `session inspect ROOT STANDARD` use `compiler/session-request.dx` to validate coordinates and reject build and evaluation requests.
 The [native check host](../../../../../tools/build-host.c) uses `inspect` to receive diagnostics with resolved paths.
-For a local library, `--library` enables manifest resolution under the entry directory.
+For a library, `--library` takes an entry relative to the explicit workspace or the manifest directory by default.
+The launcher passes the original workspace spelling in `DX_CHECK_WORKSPACE` for identity checks and fallback.
+Keep the manifest path beside the entry even when the grant covers sibling libraries.
 Keep `dx.lib` and `dx.lock` diagnostics relative to the resolver while expanding source positions against the active grants.
 A `DXFALLBACK` reply, a switch between library and loose entry or a replaced grant redirects the pending request and later lines to the general runner.
 Use `tests/commands.sh --native build-session` to compare saved and unsaved library edits with fresh checker replies and command and module builds with fresh Wasm bytes.

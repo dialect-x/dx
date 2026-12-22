@@ -128,7 +128,9 @@ Library manifests still use the workspace layout selected by the host.
 
 On Linux amd64, `dx check --stdio FILE` can keep a local library open with the native build host.
 The compiler reads the manifest and optional lockfile from the entry directory and accesses the standard library through a separate grant.
-The host checks the directory identities and manifest presence before each request.
+With `--workspace DIR`, the checker grants the workspace to a library and only the entry directory to a loose file.
+The host checks the workspace, granted directories and manifest presence before each request.
+A change of directory identity redirects the pending request to the general checker with the original workspace argument.
 The compiler tracks content changes, including changes to the paths behind dependency aliases.
 
 On Linux the [launcher](../../dx) can send up to 64 regular files to one dX command without a directory grant.

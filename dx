@@ -1711,20 +1711,19 @@ if [[ ( $mode == check || $mode == run ) && $OSTYPE == linux* && $entry != - &&
 fi
 # The checker and publisher pin the same compiler and directory grants.
 native_session() {
-  session_flags=()
+  local label=$entry compiler=$standalone dir heap
+  local -a source=()
   host=$repo/lib/build-host
   session_image=
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
-        -x $host && -f $host && ! -L $host && -z $workspace &&
+        -x $host && -f $host && ! -L $host && ( -z $workspace || $mode == check ) &&
         $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
-      stream_arguments "$entry" "$repo" "${output-}" "$standalone" &&
+      stream_arguments "$entry" "$repo" "${output-}" "$standalone" "$workspace" &&
       [[ ! ${entry%/*} -ef $repo/std ]]; then
-    if [[ -f ${entry%/*}/dx.lib && ! -L ${entry%/*}/dx.lib ]] &&
-        (cd -P -- "${entry%/*}" && [[ $PWD == "${entry%/*}" ]]); then
-      session_flags=(--library)
-    elif ! loose_directory "${entry%/*}"; then return 0
-    fi
+    inspection_file "$workspace" --skip-size || return 0
+    session_root=$dir
+    session_source=("${source[@]}")
     session_image=$standalone
     if [[ -n $local_seed ]]; then session_compiler; fi
   fi
@@ -2299,10 +2298,10 @@ if [[ $mode == check ]]; then
   if (( stdio )); then
     native_session
     if [[ -n $session_image ]]; then
-      exec "$host" --check "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" \
+      DX_CHECK_WORKSPACE=$workspace exec "$host" --check "$session_root" "$repo/std" "${entry%/*}/dx.lib" \
         "$repo/tools/check-session.mjs" "$entry" "$session_image" "${plain_compiler[@]}" \
-        --dir "${entry%/*}::." --dir "$repo/std::std" "$session_image" --std-preopen \
-        --entry "${entry##*/}" "${session_flags[@]}" session inspect "${entry%/*}" "$repo"
+        --dir "$session_root::." --dir "$repo/std::std" "$session_image" --std-preopen \
+        "${session_source[@]}" session inspect "$session_root" "$repo"
     fi
     exec node "$repo/tools/check-session.mjs" "$entry" "$standalone" "$workspace"
   fi
@@ -2395,7 +2394,7 @@ if (( stdio )); then
     exec "$host" "${session[@]}" "${entry%/*}" "$repo/std" "${entry%/*}/dx.lib" "$repo/tools" \
       ${local_seed:+"$session_image"} \
       "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary --dir "${entry%/*}::." --dir "$repo/std::std" \
-      "$session_image" --std-preopen --entry "${entry##*/}" "${session_flags[@]}" session publish "${entry%/*}" "$repo"
+      "$session_image" --std-preopen "${session_source[@]}" session publish "${entry%/*}" "$repo"
   fi
   exec node "${session[@]}"
 fi

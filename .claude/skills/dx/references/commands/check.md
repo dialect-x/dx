@@ -76,7 +76,9 @@ The checker skips ambiguous matches and leaves an already bound prefix alone.
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 On Linux amd64, run `tools/build-host.sh` to enable native check and build sessions with the Wasmtime C API SDK.
 Loose files and local libraries can use the resident checker without Node.
-A library can resolve dependencies under its manifest directory and access the standard library through a separate grant.
+Use `dx check --workspace . --stdio app/main.dx` to resolve sibling libraries within the workspace.
+Without `--workspace`, the library resolves dependencies under its manifest directory.
+A loose file always resolves local imports under its own directory.
 Changes to the manifest or lockfile take effect on the next request, including requests with unsaved source.
 Adding or removing the manifest, replacing a granted directory or receiving an unsupported reply can switch the session to the general runner.
 Send `check` followed by a newline after saving.

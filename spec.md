@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support explicit workspaces in native `dx check --stdio` on Linux amd64.
-Resolve sibling libraries inside the workspace while keeping loose entries confined to their own directories.
-Compare saved and unsaved requests with the general checker and verify that replacement of a granted directory redirects the session.
+Support explicit workspaces in native `dx build --stdio` on Linux amd64.
+Compare command and module output with fresh builds after sibling dependency edits.
+Keep output alias checks tied to the entry library, including its reserved lockfile path.
 
 ## Bootstrap details
 
@@ -70,6 +70,7 @@ The compiler reads a private source snapshot separately from scalar replies and 
 The launcher validates the resulting Wasm before publication.
 
 The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose files and local libraries without Node on Linux amd64.
+With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.
 Changes to a library manifest or lockfile invalidate saved and unsaved checks.
