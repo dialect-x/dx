@@ -87,11 +87,13 @@ Ordinary callback signatures keep their own depth and size limits.
 
 An internal cast can require a record identity even when the record cannot use `:wasm/structural`.
 For example, the result of `path/extension` contains a string stored in an array of writable 16-bit units.
-The reader can recover that cast with private nominal records when the module exchanges only numbers, canonical text and optional exported linear memory.
+The reader can recover that cast with private nominal records when the module exchanges only numbers, canonical text, byte arrays and optional exported linear memory.
 
 Check all imports and exports before choosing this fallback, even for a single requested export.
 Allow only ordinary function imports.
-For imported and exported functions, accept numeric slots and nullable or non-null references to the final mutable 16-bit array in its own group without a supertype or descriptors.
+For imported and exported functions, accept numeric slots and nullable or non-null references to final mutable 8-bit or 16-bit arrays in their own groups without supertypes or descriptors.
+When testing this boundary, keep a private cast that requires a nominal record and vary a separate parameter.
+A record with an immutable byte-array field can qualify for structural recovery and bypass the private path.
 Reject tables, element segments, tags, descriptors and continuations.
 Private globals can hold only immutable bindings to allocated packed arrays, including pooled strings.
 

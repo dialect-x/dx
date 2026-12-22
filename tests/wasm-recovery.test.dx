@@ -14,14 +14,14 @@
       ((Ok source) (text/contains source "(ref/values f0)"))
       (_ false))))
 
-; The exported function passes a packed array through a private subtype and reads its length.
-(test "private casts accept a canonical text parameter and reject unrelated array storage"
+; A text field forces private cast recovery while a second parameter tests the module boundary.
+(test "private casts accept canonical text and bytes and reject other array storage"
   (let recover (lambda [(storage i32/T) (writable i32/T)]
     (let bytes (byte-array/literal 0 97 115 109 1 0 0 0
-      1 36 4 94 storage writable 78 3
+      1 41 5 94 119 1 78 3
       80 0 95 0 79 1 1 95 1 100 0 0 96 2 124 126 0
-      96 1 100 0 1 100 1 96 1 100 0 1 127
-      3 3 2 4 5
+      94 storage writable 96 1 100 0 1 100 1 96 2 100 0 100 4 1 127
+      3 3 2 5 6
       7 8 1 4 115 105 122 101 0 1
       10 25 2 7 0 32 0 251 0 2 11
       15 0 32 0 16 0 251 22 2 251 2 2 0 251 15 11)
@@ -29,7 +29,9 @@
         ((Ok source) (text/contains source "(namespace recovered-layout"))
         (_ false))))
     (and (apply recover 119 1)
-      (! (apply recover 120 1))
+      (apply recover 120 1)
+      (! (apply recover 127 1))
+      (! (apply recover 120 0))
       (! (apply recover 119 0)))))
 
 ; A non-null cast from eqref reads an immutable signed packed byte.

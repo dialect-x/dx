@@ -66,8 +66,8 @@ The self-hosted compiler uses direct loops for lexical lookup, heap layout looku
 The [identity encoder](../../compiler/identity.dx) distinguishes standard owners by their separator and omits the leading `std/` from each such path.
 See [nominal record identity](../../verify/abi.md#nominal-record-identity) for the byte format and compatibility with older modules.
 The [binary writer](../../compiler/binary.dx) copies callback markers and expands each byte of a public nominal marker into four Wasm parameters.
-Modules and commands can number marker chunks locally when function imports and exports exchange only scalars and canonical text.
-The writer recognizes nullable and non-null text by the index of the standalone mutable 16-bit array.
+Modules and commands can number marker chunks locally when function imports and exports exchange only scalars, canonical text and byte arrays.
+The writer recognizes nullable and non-null references by the interned indices of the standalone mutable 16-bit and 8-bit arrays.
 A declared array with the same layout can have a nominal identity and does not qualify by shape alone.
 The writer follows each exported alias to its final slot and treats a command’s last export as the scalar entry wrapper.
 An assigned signature must have independent slots, no parent, no other declared group members and no reference marker.
@@ -80,7 +80,7 @@ Imported globals, tags and tables and user-defined external tables require full 
 The generated test table permits local numbering because source code cannot address it and each test has an independent scalar signature.
 Numeric and boolean failure readers return a scalar tag and two scalar operands.
 Text failure readers and their length, code unit and common prefix helpers follow the same signature checks as other text functions.
-[Command checks](../../tests/command-reachability.mjs) link text callbacks across independent builds and reject a matching nominal layout from a different owner.
+[Command checks](../../tests/command-reachability.mjs) link text and byte-array callbacks across independent builds and reject a matching nominal layout from a different owner.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 A user-defined scalar signature with no results in a mixed recursion group also keeps the full encoding because it could match a local marker.
 [Layout tests](../../compiler/pipeline.test.dx) check that imported specializations with the same shallow hash stay distinct while aliases reuse the original type.

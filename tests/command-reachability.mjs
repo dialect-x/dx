@@ -295,33 +295,38 @@ function checkCommandMarkers(build) {
   assert.equal(predicates.again(1), 1)
   assert.equal(predicates.verify(), 0)
 
-  // Text and its nullable form can cross modules without exposing either private record.
-  const textTypes = owner => `(namespace ${owner} :as data (struct Box [(s text/T)]))
-(fn/type Echo (FnRef text/T text/T))
-(fn/private unpack [(box data/Box)] text/T (get box s))`
-  const sender = owner => build(`${textTypes(owner)}
-(fn value [] text/T "x🙂")
-(fn echo [(s text/T)] text/T :wasm/type Echo (unpack (new data/Box s)))
-(fn maybe [(n i32/T)] (Nullable text/T)
-  (if (= n 0) (ref/null text/T) (ref/nullable (value))))
+  // Both canonical packed widths can cross modules without exposing either private record.
+  for (const [type, literal, length] of [
+    ['text/T', '"x🙂"', 'text/code-unit-length'],
+    ['byte-array/T', '(byte-array/literal 0 128 255)', 'byte-array/length'],
+  ]) {
+    const packedTypes = owner => `(namespace ${owner} :as data (struct Box [(s ${type})]))
+(fn/type Echo (FnRef ${type} ${type}))
+(fn/private unpack [(box data/Box)] ${type} (get box s))`
+    const sender = owner => build(`${packedTypes(owner)}
+(fn value [] ${type} ${literal})
+(fn echo [(s ${type})] ${type} :wasm/type Echo (unpack (new data/Box s)))
+(fn maybe [(n i32/T)] (Nullable ${type})
+  (if (= n 0) (ref/null ${type}) (ref/nullable (value))))
 (export "copy" echo)`, true)
-  const receiver = owner => build(`${textTypes(owner)}
-(import/fn copy "host" "copy" [text/T] text/T :wasm/type Echo)
-(import/fn maybe "host" "maybe" [i32/T] (Nullable text/T))
-(fn size [(s text/T)] i32/T (text/code-unit-length (copy (unpack (new data/Box s)))))
-(fn fetch [(n i32/T)] (Nullable text/T) (maybe n))
+    const receiver = owner => build(`${packedTypes(owner)}
+(import/fn copy "host" "copy" [${type}] ${type} :wasm/type Echo)
+(import/fn maybe "host" "maybe" [i32/T] (Nullable ${type}))
+(fn size [(s ${type})] i32/T (${length} (copy (unpack (new data/Box s)))))
+(fn fetch [(n i32/T)] (Nullable ${type}) (maybe n))
 (export "relay" copy)`, true)
-  const sent = sender('first')
-  const received = receiver('other')
-  assert.deepEqual(sent, sender('other'))
-  assert.deepEqual(received, receiver('first'))
-  const host = new WebAssembly.Instance(new WebAssembly.Module(sent)).exports
-  const client = new WebAssembly.Instance(new WebAssembly.Module(received), {host}).exports
-  const textValue = host.value()
-  assert.equal(client.size(textValue), 3)
-  assert.equal(client.relay(textValue), textValue)
-  assert.equal(client.fetch(0), null)
-  assert.equal(client.size(client.fetch(1)), 3)
+    const sent = sender('first')
+    const received = receiver('other')
+    assert.deepEqual(sent, sender('other'))
+    assert.deepEqual(received, receiver('first'))
+    const host = new WebAssembly.Instance(new WebAssembly.Module(sent)).exports
+    const client = new WebAssembly.Instance(new WebAssembly.Module(received), {host}).exports
+    const payload = host.value()
+    assert.equal(client.size(payload), 3)
+    assert.equal(client.relay(payload), payload)
+    assert.equal(client.fetch(0), null)
+    assert.equal(client.size(client.fetch(1)), 3)
+  }
 
   // The scalar callback, its child and a second group all depend on the companion record.
   // Two modules declare the same type names and layouts under different owners.

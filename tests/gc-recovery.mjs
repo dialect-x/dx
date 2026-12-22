@@ -3799,7 +3799,18 @@ function checkPrivateBytes(compile, recover, recoverAll) {
   for (const bytes of [raw, compile(recoverAll(raw)), compile(recover(raw, 'probe'))]) {
     assert.equal(load(bytes).probe(), 255)
   }
-  const hidden = module('(func (export "unused") (param (ref null $bytes)))')
+  const shared = module(`(func (export "echo") (param (ref null $bytes)) (result (ref null $bytes)) local.get 0)
+    (func (export "value") (result (ref $bytes)) i32.const 128 array.new_fixed $bytes 1)`)
+  assert.ok(WebAssembly.validate(shared))
+  assert.equal(load(compile(recover(shared, 'probe'))).probe(), 255)
+  const input = load(shared).value()
+  for (const bytes of [shared, compile(recoverAll(shared))]) {
+    const api = load(bytes)
+    assert.equal(api.echo(input), input)
+    assert.equal(api.echo(null), null)
+    assert.equal(api.probe(), 255)
+  }
+  const hidden = module('(func (export "unused") (param (ref null $box)))')
   assert.ok(WebAssembly.validate(hidden))
   assert.equal(recover(hidden, 'probe'), 'invalid')
 }
@@ -4044,6 +4055,9 @@ function checkPrivateCasts(compile, recover, recoverAll) {
   const nullable = module('(import "host" "maybe" (func (param (ref null $u)) (result (ref null $u))))')
   assert.ok(WebAssembly.validate(nullable))
   assert.match(recover(nullable, 'probe'), /\(namespace recovered-layout/)
+  const byteInput = module('(type $bytes (array (mut i8))) (import "host" "echo" (func (param (ref null $bytes)) (result (ref null $bytes))))')
+  assert.ok(WebAssembly.validate(byteInput))
+  assert.match(recover(byteInput, 'probe'), /\(namespace recovered-layout/)
   const numeric = recover(mixed, 'numeric')
   assert.match(numeric, /:wasm\/structural/)
   assert.doesNotMatch(numeric, /recovered-layout/)

@@ -7303,7 +7303,7 @@
           (_ false))))
     (_ false)))
 
-; A standalone packed text array can cross the boundary without carrying a record identity.
+; A standalone mutable byte or text array can cross the boundary without carrying a record identity.
 (fn/private independent-interface [(types TypeSection) (sig FunctionType)] bool/T
   (let allowed (lambda [(ty ValueType)]
     (match ty
@@ -7312,7 +7312,7 @@
         (and (singleton-group types index)
           (match (array/maybe-get (get types types) index)
             ((Some {final true supertype (None) descriptor (None) describes (None)
-              composite (Array {mutable true storage (I16)})}) true)
+              composite (Array {mutable true storage (:or (I8) (I16))})}) true)
             (_ false))))
       (_ false)))
     (and (list/all (get sig parameters) allowed) (list/all (get sig results) allowed))))

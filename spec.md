@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend local type numbering and private cast recovery to standalone modules exchanging canonical byte arrays.
-Check imports, aliases, nullable results and callbacks across independently compiled modules.
-Keep nominal arrays, checked boundaries and recursive siblings distinct.
-Measure a standalone byte-processing tool and verify its output before and after the change.
+Measure the time from a selected test edit to the next result in a resident Linux amd64 session.
+Compare edits to the test body, a shared helper and an unrelated test in the same large suite.
+Reduce the largest repeatable cost without skipping diagnostics or changing selected tests, failure details or recovery after an invalid edit.
+Record paired timings and toolchain details on linux.local.
 
 ## Bootstrap details
 
@@ -253,8 +253,8 @@ The [line index](docs/spec/embedding.md) shares row lookup across coordinate sys
 [Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
 [Filtered test sessions](docs/spec/tests.md#resident-test-execution) compile edits to large, quick tests with a faster Wasmtime configuration and retain one module for undo.
 After edits outside the filter, a resident worker checks every test and skips emission when the selected declarations remain identical and no computations or predictions require another pass.
-The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar and canonical text interfaces, including generated test tables and failure readers.
-The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text interfaces.
+The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar, text and byte-array interfaces, including generated test tables and failure readers.
+The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text and byte-array interfaces.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -103,6 +103,7 @@
   (mut fixed-markers bool/T)
   (mut grouped i32/T)
   (mut text-index i32/T)
+  (mut byte-index i32/T)
   (referenced-imports (set/T i32/T))
   (linked-signatures (set/T i32/T))
   (isolated-signatures (set/T i32/T))
@@ -116,7 +117,7 @@
 ; Creates an empty registry for heap types.
 (fn heap [] Heap
   (new Heap (vector/create) (vector/create) (vector/create) (vector/create) (vector/create) (vector/create)
-    (vector/create) (vector/create) false 0 -1 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
+    (vector/create) (vector/create) false 0 -1 -1 (set/create) (set/create) (set/create) (map/create) (map/create) (map/create) (map/create) (vector/create)))
 
 ; Registers one distinct host declaration and returns its provisional slot.
 ; @param signature Preassigned type index for a marked signature or `-1` for structural interning.
@@ -153,12 +154,12 @@
 
 ; Interns a packed array by its slot width and mutability.
 (fn packed-array-type [(heap Heap) (bits i32/T) (writable bool/T)] i32/T
-  (let text (and (= bits 16) writable)
-    (if (and text (>= (get heap text-index) 0)) (get heap text-index)
+  (let cached (if writable (match bits (8 (get heap byte-index)) (16 (get heap text-index)) (_ (trap))) -1)
+    (if (>= cached 0) cached
       (let/* [
         (storage (match bits (8 120) (16 119) (_ (trap))))
         (index (type-index (get heap indices) (get heap entries) (array/literal i32/T 94 storage (if writable 1 0))))]
-        (do (if text (set heap text-index index) ()) index)))))
+        (do (if writable (if (= bits 8) (set heap byte-index index) (set heap text-index index)) ()) index)))))
 
 ; Reserves or reuses the mutable 16-bit layout shared by text and raw code units.
 (fn text-type [(heap Heap)] i32/T
@@ -1295,11 +1296,12 @@
 (fn/private scalar [(value Value)] bool/T
   (match value ((:or (Ref _) (Nullable _) (ExactRef _ _)) false) (_ true)))
 
-; Only the standalone mutable packed array has a stable text identity outside the module.
+; Standalone mutable packed arrays have stable text and byte identities across modules.
 ; A declared array with the same element width can carry its own nominal marker.
 (fn/private independent [(heap Heap) (type Value)] bool/T
   (match type
-    ((:or (Ref id) (Nullable id) (ExactRef id _)) (and (>= id 0) (= id (get heap text-index))))
+    ((:or (Ref id) (Nullable id) (ExactRef id _))
+      (and (>= id 0) (or (= id (get heap text-index)) (= id (get heap byte-index)))))
     (_ true)))
 
 (fn/private independent-slots [(heap Heap) (slots (array/T Value))] bool/T

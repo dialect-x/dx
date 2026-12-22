@@ -273,6 +273,11 @@ function exercise(command, script) {
   write('public-field.dx', fieldProducer.replace('fn/private invoke', 'fn invoke'))
   rejected('public-field.dx', /cannot export a function with checked callback fields/, 'module')
 
+  write('byte-field.dx', fieldProducer + `
+(fn inspect [(data byte-array/T) (hooks Hooks)] i32/T :effects [read]
+  (+ (byte-array/length data) (invoke hooks)))`)
+  rejected('byte-field.dx', /cannot export a function with checked callback fields/, 'module')
+
   const optionalFields = `(import std/option)
 (import/fn read "env" "read" [] i32/T)
 (struct Hooks [(run (option/T (-> i32/T :effects [read])) :optional)
