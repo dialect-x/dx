@@ -393,14 +393,21 @@
         (match parent ((Some base) (list/prepend base parts)) (_ parts))))
     ((Cases cases _) (list/flat-map (list/of-array cases) (lambda [item] (list/of-array (get item payload)))))))
 
+; Wide function signatures project their slots in order.
+; Bound the scan for out-of-order fields so discovering projections stays linear in the dependency count.
 (fn/private projected-dependencies [(args (array/T signature/Type)) (slots (array/T signature/Type))
-  (pending (list/T signature/Type)) (out (list/T signature/Type))] (option/T (list/T signature/Type))
+  (pending (list/T signature/Type)) (next i32/T) (out (list/T signature/Type))] (option/T (list/T signature/Type))
   (match pending
     ((Empty) (variant _ Some (list/reverse out)))
     ((Link input rest)
-      (let base (signature/underlying input)
-        (match (array/find-index slots (lambda [slot] (ref/same slot base)))
-          ((Some i) (projected-dependencies args slots rest (list/prepend (array/get args i) out)))
+      (let/* [
+        (base (signature/underlying input))
+        (count (array/length slots))
+        (slot (if (and (< next count) (ref/same (array/get slots next) base))
+          (variant option/T Some next)
+          (if (<= count 32) (array/find-index slots (lambda [slot] (ref/same slot base))) (variant _ None))))]
+        (match slot
+          ((Some i) (projected-dependencies args slots rest (+ i 1) (list/prepend (array/get args i) out)))
           (_ (variant _ None)))))))
 
 ; Establish a fresh identity for each immediate slot without copying its descendants.
@@ -417,7 +424,7 @@
     (match (describe state slots)
       ((Ok shape)
         (let pending (try/option (projected-dependencies (get input args) (get slots args)
-          (dependencies shape) (list/empty)))
+          (dependencies shape) 0 (list/empty)))
           (variant _ Some (new Entry input shape pending true))))
       (_ (variant _ None)))))
 
