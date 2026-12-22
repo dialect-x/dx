@@ -360,6 +360,25 @@ function checkExplicit() {
       })
       assert.equal(result, file + ':1:16 listed\n')
     }
+    // Capture the compiler arguments at the native session boundary.
+    const host = join(root, 'lib/test-host')
+    const reporter = join(root, 'lib/test-output.wasm')
+    const suite = join(app, 'focused.test.dx')
+    function focused(mib, size = 65536) {
+      if (process.arch !== 'x64') return
+      writeFileSync(host, '#!/bin/bash\nprintf "%s\\n" "$@"\n', {mode: 0o755, flag: 'wx'})
+      writeFileSync(reporter, '', {flag: 'wx'})
+      writeFileSync(suite, '(test "focused" true)'.padEnd(size), {flag: 'wx'})
+      try {
+        const args = execFileSync(probe, ['test', '--compiler', resolve(seed), '--stdio', suite],
+          {env, input: '', encoding: 'utf8'}).split('\n')
+        assert.equal(args[0], '--stdio')
+        assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')),
+          ['gc-heap-initial-size=' + mib * 2 ** 20])
+      } finally {
+        for (const file of [host, reporter, suite]) rmSync(file)
+      }
+    }
     const available = 32 * 2 ** 30
     function heaps(bootstrap, checker, bytes = available) {
       assert.deepEqual(compilerHeaps(bytes, proc, groups), {
@@ -384,6 +403,11 @@ function checkExplicit() {
     inspect(256)
     inspect(512, compilerFile)
     listing(512)
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 4194303 kB\n')
+    focused(256)
+    writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 4194304 kB\n')
+    focused(512)
+    focused(128, 65535)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554431 kB\n')
     inspect(512, compilerFile)
     heaps(512, 64, available - 1)
@@ -398,6 +422,7 @@ function checkExplicit() {
     inspect(128)
     writeFileSync(entry, full)
     writeFileSync(join(groups, 'parent/memory.high'), '536870912\n')
+    focused(128)
     inspect(128)
     inspect(128, compilerFile)
     heaps(512, 64)

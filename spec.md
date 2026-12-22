@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Profile the cost of a focused test run in a large dX suite.
-Reduce the time from a test edit to its result while preserving exact name filtering, discovery order, diagnostics and failure recovery.
-Compare the installed launcher and resident runner with Node blocked.
+Measure how much code a focused compiler test brings into its standalone Wasm module.
+Check whether unused helpers, type information or data survive reachability analysis and reduce unnecessary output.
+Compare fresh module load times alongside byte counts and keep diagnostics and test execution intact.
 
 ## Bootstrap details
 
@@ -249,6 +249,7 @@ The signature checker handles small constructors directly when rebinding repeate
 The [layout resolver](docs/spec/specialization.md) reuses keys for nested built-in types and projected fields that share the same constructor and argument array.
 The [line index](docs/spec/embedding.md) shares row lookup across coordinate systems and skips surrogate searches at line starts and in documents without pairs.
 [Resident sessions](docs/spec/sessions.md) reuse declaration lists across edits and compare unchanged files in chunks of up to 65,520 bytes.
+[Focused tests](docs/spec/tests.md#native-focused-tests) use a larger compiler heap for large saved suites on Linux hosts with sufficient available memory.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

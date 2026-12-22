@@ -431,7 +431,7 @@ available_memory() {
 large_inspection() {
   local LC_ALL=C prefix value
   [[ $OSTYPE == linux* ]] || return 1
-  if [[ ${2-} == --saved-test ]]; then
+  if [[ ${2-} == --saved-test || ${2-} == --focused-test ]]; then
     [[ -r $1 ]] || return 1
   elif [[ ${2-} == --skip-size ]]; then
     # The compiler directory selects its own heap even when the entry is linked or missing.
@@ -445,10 +445,13 @@ large_inspection() {
   fi
   available_memory || return 1
   heap=268435456
-  if [[ ${2-} == --saved-test && ( $1 != *.test.dx ||
+  if [[ ( ${2-} == --saved-test || ${2-} == --focused-test ) && ( $1 != *.test.dx ||
         ( ! ${1%/*} -ef $repo/compiler && $(stat -c %s -- "$1") -lt 65536 ) ) ]]; then heap=134217728
   elif [[ ${1%/*} -ef $repo/compiler ]]; then
     if (( value >= 33554432 )); then heap=1610612736; else heap=536870912; fi
+  elif [[ ${2-} == --focused-test ]] && (( value >= 4194304 )); then
+    # Only a single large suite gets this budget, never parallel discovery workers.
+    heap=536870912
   fi
   return 0
 }
@@ -2055,7 +2058,9 @@ run_focused_test() (
     inspection_heap --saved-test
     prepare_library_suite "${4-}" || exit $?
   elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
-    inspection_heap --saved-test
+    if [[ -z $target && -z $page_block ]]; then inspection_heap --focused-test
+    else inspection_heap --saved-test
+    fi
     local image=$work/dx.wasm
     if [[ -n $page_snapshot ]]; then
       image=$session_image
@@ -2120,7 +2125,7 @@ run_focused_test() (
 session_test() {
   local session_image=$test_compiler compiler=$test_compiler heap dir entry
   local -a source=() helper=() host=("$repo/lib/test-host")
-  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --saved-test || return 2
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --focused-test || return 2
   if [[ -n $local_seed ]]; then
     session_image=
     session_compiler

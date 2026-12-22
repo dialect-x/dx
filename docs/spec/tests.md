@@ -91,6 +91,9 @@ The compiler checks the whole file before selecting tests and emitting their tab
 The `dx-test-v1` proof binds the filter, emitted bytes, compiler and source hashes to the same request.
 The launcher checks a private copy before reusing a cached suite.
 For a loose suite it chooses the compiler heap size only after a cache miss.
+For an individual saved `.test.dx` file of at least 64 KiB outside the checkout compiler directory, a focused run or `--stdio` session starts the compiler with a 512 MiB heap when at least 4 GiB is available and visible cgroups are unlimited.
+This lets the compiler retain a large checked graph across edits with fewer collections.
+Parallel discovery and unsaved input keep their existing budgets.
 For a loose source without expanded examples, the launcher keeps the full suite and up to two filtered builds.
 A new selection can replace the older filtered build.
 The quoted filter in the first line of the input record only helps locate a candidate.
