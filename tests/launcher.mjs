@@ -2920,7 +2920,9 @@ async function checkLauncher() {
   const discovery = new WebAssembly.Instance(walker, {discovery: {
     list(path, entries) {
       assert.equal(path, '.')
-      for (const name of names) discovery['add-entry'](entries, name, false)
+      for (const name of [...names, 'plain.dx', 'matched.test.dx.txt', 'uppercase.TEST.DX']) {
+        discovery['add-entry'](entries, name, false)
+      }
     },
     visit(path) { visited.push(path) },
   }}).exports

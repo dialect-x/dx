@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Measure directory traversal on large trees with relatively few test suites.
-Avoid sorting entries the walker will discard while preserving traversal order and reporting directory errors.
+Compare the costs of listing and running cached suites on a prepared checkout.
+Use the measurements to identify which remaining host work can move into dX without delaying the first result.
 
 ## Bootstrap details
 
-Command layout checks use the native path resolver for successful directory lookups.
-Failed lookups retain the existing diagnostic and prepared discovery still validates every input.
+The bundled test walker excludes ordinary files before it sorts a directory.
+It still visits regular directories, preserves test order and reports errors on the same paths.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
