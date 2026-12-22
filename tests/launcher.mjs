@@ -1099,7 +1099,8 @@ function checkDirectBuilds() {
       const args = ['build', '--source-map', path, '-o', output]
       for (const name of tools) linkTool(name)
       try {
-        writeFileSync(path, '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))', {flag: 'wx'})
+        const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
+        writeFileSync(path, program, {flag: 'wx'})
         // An explicit compiler exercises the existing map writer at the same physical output path.
         execFileSync(dx, args, {cwd: app, env: {...env, PATH: process.env.PATH, DX_COMPILER: compiler}})
         const pair = [output, output + '.map']
@@ -1107,6 +1108,17 @@ function checkDirectBuilds() {
         for (const file of pair) rmSync(file)
         assert.equal(invoke(args, {selected: ''}), '')
         assert.deepEqual(pair.map(file => readFileSync(file)), reference)
+        const mappedRun = ['run', '--source-map', path]
+        const trap = invoke(mappedRun, {selected: '', status: 134})
+        const location = encodeURIComponent(basename(path)) + ':1:' + (program.indexOf('(trap)') + 1)
+        assert.ok(trap.endsWith('dX source locations\n  0: ' + location + '\n'), trap)
+        // The direct runner must hand live clock imports back for grant checks.
+        writeFileSync(path, '(import std/clock) (fn main [] unit/T (do (clock/now) ()))')
+        const clock = spawnSync(dx, mappedRun, {
+          cwd: app, encoding: 'utf8', env: {...env, PATH: process.env.PATH, DX_COMPILER: ''},
+        })
+        assert.equal(clock.status, 1, clock.stderr)
+        assert.match(clock.stderr, /requires --allow-clock/)
       } finally {
         for (const name of tools) rmSync(join(bin, name))
         for (const file of [path, output, output + '.map']) rmSync(file, {force: true})

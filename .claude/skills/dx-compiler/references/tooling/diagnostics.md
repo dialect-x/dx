@@ -10,6 +10,8 @@ For Linux amd64 mapped builds, run `node tests/launcher.mjs --compiler FILE.wasm
 An explicit compiler selects the general runner even in a checkout with a native build host.
 For standalone changes, run `node tests/source-map.mjs --compiler FILE.wasm` and `node tests/arithmetic-map.mjs --compiler FILE.wasm`.
 Run `tests/commands.sh --compiler FILE.wasm --native run-map` to check both hosts with the rebuilt compiler.
+Also run `node tests/run-map.mjs --native` with `DX_COMPILER` unset to exercise the direct mapped runner on Linux amd64.
+Compare the complete diagnostic after normalizing only the private command path.
 Compare the opcode at the reported offset with `wasm-tools print --print-offsets` before adjusting a mapping.
 A runtime can blame the enclosing branch for an immediate trap.
 Test the exact byte in the sidecar and use an unconditional trap for the runtime comparison.

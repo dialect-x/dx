@@ -60,15 +60,9 @@
               (_ (let n (vector/length sources) (do (vector/push sources url) n)))))]
             (do (array/set indices i position) position)))))))
 
-(fn/private render [(input Input) (root text/T) (repo text/T) (directory text/T) (name text/T)] unit/T
+(fn/private build [(data byte-array/T) (rows (array/T map/Marker)) (sources (vector/T text/T))
+  (index (-> i32/T i32/T)) (name text/T)] unit/T
   (let/* [
-    (data (frame input))
-    (labels (match (utf8/decode (frame input)) ((Ok s) s) (_ (trap))))
-    (paths (match ((json/read-as (array/T text/T)) labels) ((Ok xs) xs) (_ (trap))))
-    (rows (map/rows (frame input)))
-    (_ (if (= (get input at) (byte-array/length (get input bytes))) () (trap)))
-    (sources ((vector/create text/T)))
-    (index (source-index paths root repo directory sources))
     (mappings (match (map/instructions data rows index)
       ((Ok s) s)
       ((Err error) (do (cli/eprintln error) (cli/exit 1) (trap)))))
@@ -80,11 +74,35 @@
       (cli/write-bytes data)
       (cli/write-bytes section))))
 
-; Emits one JSON line followed by its mapped module without filesystem grants.
+(fn/private render [(input Input) (root text/T) (repo text/T) (directory text/T) (name text/T)] unit/T
+  (let/* [
+    (data (frame input))
+    (labels (match (utf8/decode (frame input)) ((Ok s) s) (_ (trap))))
+    (paths (match ((json/read-as (array/T text/T)) labels) ((Ok xs) xs) (_ (trap))))
+    (rows (map/rows (frame input)))
+    (sources ((vector/create text/T)))
+    (index (source-index paths root repo directory sources))]
+    (if (text/= name "")
+      ; Only a trapped guest appends decimal frame offsets after the three compiler frames.
+      (let/* [
+        (bytes (get input bytes))
+        (frames (match (utf8/decode-range bytes (get input at) (byte-array/length bytes))
+          ((Ok value) value)
+          (_ (do (cli/exit 1) (trap)))))
+        (url (lambda [(i i32/T)] text/T (vector/get sources (index i))))]
+        (match (map/locations data rows frames url)
+          ((Ok report) (if (text/= report "") () (cli/println report)))
+          ((Err _) (cli/exit 1))))
+      (if (= (get input at) (byte-array/length (get input bytes)))
+        (build data rows sources index name)
+        (cli/exit 1)))))
+
+; Emits a sidecar and mapped module or reports trap locations without filesystem grants.
 (fn main [] unit/T
-  (match (cli/args)
-    ((:array root repo directory name)
-      (match (cli/read-stdin-bytes 268435456)
-        ((Ok data) (render (new Input data 0) root repo directory name))
-        (_ (cli/exit 1))))
-    (_ (cli/exit 2))))
+  (match (cli/read-stdin-bytes 268435456)
+    ((Ok data)
+      (match (cli/args)
+        ((:array root repo directory name) (render (new Input data 0) root repo directory name))
+        ((:array root repo directory) (render (new Input data 0) root repo directory ""))
+        (_ (cli/exit 2))))
+    (_ (cli/exit 1))))

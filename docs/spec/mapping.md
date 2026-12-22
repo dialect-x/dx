@@ -5,10 +5,10 @@
 The [dX source mapper](../../tools/source-map.dx) resolves instruction markers, fallback positions and unmapped gaps between functions.
 Mapped builds keep command bytes and instruction markers in separate [binary frames](../../.claude/skills/dx-compiler/references/lookup/output.md).
 The compiler records each source path once and writes the ordered marker count and fields with unsigned LEB128.
-The dX reader decodes the markers and asks the host for a source index only on first use after resolving equal offsets.
+The dX reader decodes the markers and assigns source indices on first use after resolving equal offsets.
 Mapped runs defer position lookup until a trap.
 The mapper sorts requested byte offsets, resolves them in one pass over the same validated markers and renders frames in their original order.
-Only frames with a source location need a path from the host.
+Only frames with a source location need a path.
 
 The [binary writer](../../compiler/binary.dx) attaches test locations and source digests to a completed module by copying its packed bytes.
 [Custom section tests](../../compiler/binary.test.dx) check repeated names, non-ASCII labels, empty data and independence from the input buffers.
@@ -27,7 +27,11 @@ A failed `table/call` or `table/call-values` dispatch points to the call itself.
 A successful tail dispatch replaces the caller’s frame.
 The [CLI trace reader](../../tools/trace.dx) forwards stderr byte for byte as the guest runs and inspects only its final 128 KiB for a trap naming the command.
 It runs without directory grants and passes the reported offsets to the mapper in frame order.
-The installation includes a prebuilt reader and the checkout builds it with the selected compiler on demand.
+On Linux amd64 with wasm-tools the default compiler can run a loose WASI command with source locations without Node.
+The [mapper](../../tools/mapped.dx) reads the original compiler frames followed by the decimal offsets reported by the trace reader or the embedded runner.
+It resolves source paths relative to the physical working directory without reopening the sources.
+A successful run skips this step entirely.
+The installation includes both readers and the checkout builds them on demand.
 Both the CLI and embedded runner preserve the guest’s exit status.
 [Run tests](../../tests/run-map.mjs) exercise script input, errors, deliberate exits and source edits.
 

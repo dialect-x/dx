@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run a loose WASI command with `dx run --source-map` on Linux amd64 without Node.
-Reuse the mapped build reader to annotate traps and preserve the original exit status, guest stdin, stdout and stderr.
-Check supplementary characters, multiple frames and the fallback for commands requiring custom host grants.
+Reduce repeated `dx run --source-map` startup time on Linux amd64 by reusing verified mapped commands.
+Bind the Wasm and position data to the same compiler and source inputs and keep mapped results separate from ordinary run records.
+Verify cache hits, changed imports with preserved timestamps, corrupt records and newly reachable custom host calls.
+Compare warm successful and trapped runs on linux.local.
 
 ## Bootstrap details
 
@@ -42,6 +43,7 @@ On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) c
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 Checks, builds and inspections also accept stdin.
 A loose `.dx` file can use `dx build --source-map` with the default compiler to produce both the module and its sidecar without Node.
+A loose WASI command can also use `dx run --source-map` without Node and resolves positions only after a trap.
 Local and workspace library commands with only WASI Preview 1 function imports can [reuse verified builds](docs/spec/launcher.md#library-commands) across `dx build` and `dx run`.
 Single-invocation library checks accept local and workspace imports and verify saved inputs against the original source, manifest and optional lockfile.
 Loose Wasm and WAT builds can publish commands with custom host imports while keeping them out of the direct-run cache.

@@ -2596,22 +2596,17 @@ else
   stage_output || work=$(mktemp -d)
   trap 'rm -rf -- "$work"' EXIT
 fi
-# Compile a loose entry and keep both artifacts in the pinned output directory until validation.
-mapped_build() {
-  local root=${entry%/*} name=${entry##*/} leaf=${output##*/} directory run_module snapshot
-  local compiler=$standalone status=0 path
-  [[ $compiler_choice == default && -z $target_name$workspace && -n $output_parent &&
+# Keep source names and markers from the exact compilation that produced the guest.
+mapped_compile() {
+  local root=${entry%/*} name=${entry##*/} compiler=$standalone status=0 snapshot
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default && -z $target_name$workspace &&
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && loose_directory "$root" && proof_directory "$root" &&
-    type -P wasmtime wasm-tools realpath head tail >/dev/null &&
-    IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
-    stream_arguments "$entry" "$repo" "$directory" "$leaf" &&
-    check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" || return 1
+    type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
   if [[ -n $local_seed ]]; then
     compiler=$work/dx.wasm
     prepare_checkout "$compiler" --capture || return 1
   fi
-  prepare_stream_tool mapped || return 1
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2619,10 +2614,19 @@ mapped_build() {
     diagnostic=1
   fi
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    --entry "$name" mapped-build -- --stream "$root" "$repo" </dev/null >"$work/frames" 2>"$work/error" || status=$?
+    --entry "$name" mapped-build -- "$1" "$root" "$repo" </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
   [[ $status == 0 ]] || return 1
-  "${plain_compiler[@]}" "$run_module" "$root" "$repo" "$directory" "$leaf" <"$work/frames" >"$work/pair" &&
+}
+# Compile a loose entry and keep both artifacts in the pinned output directory until validation.
+mapped_build() {
+  local root=${entry%/*} leaf=${output##*/} directory run_module path
+  [[ -n $output_parent ]] && type -P realpath tail >/dev/null &&
+    IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
+    stream_arguments "$directory" "$leaf" &&
+    check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" &&
+    mapped_compile --stream && prepare_stream_tool mapped || return 1
+  "${plain_compiler[@]}" "$run_module" "$root" "$repo" "$directory" "$leaf" <"$work/mapping" >"$work/pair" &&
     head -n 1 "$work/pair" >"$work/map" && tail -n +2 "$work/pair" >"$work/module" &&
     validate_core "$work/module" || { echo 'Invalid mapped build response' >&2; exit 1; }
   for path in "$output_parent/$leaf" "$output_parent/$leaf.map"; do
@@ -2638,6 +2642,24 @@ mapped_build() {
   exit 0
 }
 if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped_build || :; fi
+# Extract only the executable frame and leave the position reader cold until a trap.
+mapped_run() {
+  local run_module size directory
+  type -P realpath stat >/dev/null && IFS= read -r -d '' directory < <(realpath -ze -- .) &&
+    stream_arguments "$directory" && mapped_compile --trace || return 1
+  {
+    IFS= read -r size && [[ $size =~ ^[1-9][0-9]{0,8}$ ]] &&
+      head -c "$size" >"$work/command.wasm"
+  } <"$work/mapping" && [[ $(stat -c %s "$work/command.wasm") == "$size" ]] &&
+    validate_core "$work/command.wasm" || return 1
+  if [[ -z $grant_dir ]]; then
+    prepare_stream_tool trace || return 1
+    trace_reader=$run_module
+  fi
+  trace_directory=$directory
+}
+trace_reader=$work/trace.wasm
+trace_directory=
 set_host_flags() {
   host_flags=()
   needs_clock=0
@@ -2710,6 +2732,8 @@ if (( stream )); then
   validate_core "$run_module" || node "$repo/tools/standalone.mjs" --validate "$run_module" </dev/null
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
+elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
+  imports='false false false'
 elif [[ -n $target_name && $compiler_format == run ]] && build_target; then
   imports='false false false'
 elif [[ $mode == run && -z $target_name && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
@@ -2766,7 +2790,14 @@ publish_core() {
 # A failed lookup must never replace the guest's exit status.
 report_trace() {
   if [[ $1 != 0 && -s $work/frames ]]; then
-    node "$repo/tools/standalone.mjs" --trace "$work" >&2 </dev/null ||
+    if [[ -n $trace_directory ]]; then
+      local run_module
+      prepare_stream_tool mapped &&
+        cat "$work/mapping" "$work/frames" |
+          "${plain_compiler[@]}" "$run_module" "${entry%/*}" "$repo" "$trace_directory" >&2
+    else
+      node "$repo/tools/standalone.mjs" --trace "$work" >&2 </dev/null
+    fi ||
       echo 'Unable to resolve dX source positions.' >&2
   fi
   exit "$1"
@@ -2786,7 +2817,7 @@ if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
     {
       set +e
       "${runtime[@]}" "$work/command.wasm" "$@" 2>&1 >&4 4>&- |
-        "${wasm_runner[@]}" "$work/trace.wasm" "$work/command.wasm" 4>&- >&2 2>"$work/frames"
+        "${wasm_runner[@]}" "$trace_reader" "$work/command.wasm" 4>&- >&2 2>"$work/frames"
       statuses=("${PIPESTATUS[@]}")
       if (( statuses[1] != 0 )); then exit "${statuses[0]}"; fi
       report_trace "${statuses[0]}"

@@ -527,7 +527,9 @@
       ((Mapped)
         (let/* [
           (mapping (line-map/create))
-          (bytes (try/result (build/command input index (variant _ Some mapping))))]
+          (bytes (try/result (match command-hosts
+            ((Some hosts) (build/command input index (variant _ Some mapping) :hosts hosts))
+            (_ (build/command input index (variant _ Some mapping))))))]
           (variant _ Ok (variant _ Mapping bytes mapping))))
       ((ComponentInputs)
         (let/* [
@@ -1479,12 +1481,17 @@
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
     ((Mapped) :when (and (get entry separate) (! (get entry library)) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
-      (match names ((:array "--stream" _ _) true) (_ false)))
+      (match names ((:array (:or "--stream" "--trace") _ _) true) (_ false)))
       (let/* [
+        (trace (text/= (array/get names 0) "--trace"))
         (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
         (locate (locations (array/get names 1) (array/get names 2) false))
         (input (if binary (with entry {host (compile-host/open true)}) entry))
-        (reply (batch input owner query (array/literal text/T)))]
+        (hosts ((vector/create text/T)))
+        (reply (if trace (batch input owner query (array/literal text/T) :command-hosts hosts)
+          (batch input owner query (array/literal text/T))))
+        ; Only the general runner may select a host for a retained custom import.
+        (_ (if (standard-hosts hosts) () (cli/exit 2)))]
         (if binary (binary-reply entry locate reply)
           (match (show-diagnostic entry locate reply)
             ((Ok (Mapping data mapping)) (mapped-reply data mapping false))

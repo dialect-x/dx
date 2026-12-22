@@ -324,7 +324,7 @@ MD
       cd mapped
       local entry='猫 #.dx' module='out/🌱 #.wasm'
       printf '%s\n' '(fn fail [(n i32/T)] unit/T (do n "🌱" (trap)))' > fail.dx
-      printf '%s\n' '(import fail)' '(fn main [] unit/T (fail/fail (compile (+ 20 22))))' > "$entry"
+      printf '%s\n' '(import fail)' '(fn main [] unit/T (do (fail/fail (compile (+ 20 22))) ()))' > "$entry"
       expect '' dx build --source-map "$entry" -o "$module"
       grep -aFq '%F0%9F%8C%B1%20%23.wasm.map' "$module"
       grep -Fq '"file":"🌱 #.wasm"' "$module.map"
@@ -332,6 +332,20 @@ MD
       if wasmtime "$module" 2> frames; then exit 1; fi
       [[ $(<frames) =~ 0:[[:space:]]+(0x[0-9a-f]+)[[:space:]]+- ]]
       expect '../fail.dx:1:40' dx locate "${BASH_REMATCH[1]}" < "$module.map"
+      if dx run --source-map "$entry" > trap-out 2> trap-error; then exit 1; else [[ $? == 134 ]]; fi
+      [[ ! -s trap-out && $(<trap-error) == *$'dX source locations\n  0: fail.dx:1:40\n  1: %E7%8C%AB%20%23.dx:2:24' ]]
+      # Guest output and an explicit exit must survive the trace reader byte for byte.
+      cat > exit.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok data) (do (cli/print data) (cli/eprint data) (cli/exit 37)))
+    (_ (trap))))
+DX
+      printf 'hello 🌱\0world\n' > input
+      if dx run --source-map exit.dx < input > stream-out 2> stream-error; then exit 1; else [[ $? == 37 ]]; fi
+      cmp input stream-out
+      cmp input stream-error
       cp "$module" previous
       cp "$module.map" previous.map
       printf '%s\n' '(fn main [] unit/T missing)' > broken.dx
@@ -554,6 +568,7 @@ DX
   dx build saved.dx -o saved.wasm
   expect 43 wasmtime saved.wasm
   expect 43 dx run --read-dir . saved.dx
+  expect 43 dx run --source-map --read-dir . saved.dx
   printf '%s\n' '(fn value [] i32/T (compile (i32/div 1 0)))' >| number.dx
   if dx build saved.dx -o saved.wasm 2> saved.err; then exit 1; fi
   grep -Fxq "$PWD/number.dx:1:21: compile-time expression trapped" saved.err

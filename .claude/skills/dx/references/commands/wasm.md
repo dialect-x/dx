@@ -68,6 +68,9 @@ It keeps the program’s exit status and leaves no map file.
 Put `--source-map` before the source file.
 After the file, it is an ordinary script argument.
 Leave the flag off for the fastest cached run.
+On Linux amd64 with wasm-tools, the default compiler can run loose WASI commands with source locations without Node.
+The embedded runner also supports this path for a directory grant.
+Custom host calls such as clock access still require the general runner and their usual grants.
 
 The embedded runner supplies offsets through a private descriptor.
 The Wasmtime CLI path forwards stderr through a pipe and recognizes a trap diagnostic for the current module in the last 128 KiB.
