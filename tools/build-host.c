@@ -442,11 +442,11 @@ invalid:
   return 1;
 }
 
-// Runs a script with a directory, process grants or the monotonic clock.
-int installed_script(const char *directory, bool writable, char *paths);
+// Runs a script with the grants selected by its installed entry point.
+int installed_script(const char *directory, bool writable, char *paths, bool clock_enabled);
 
 // Read the private grant list once and close the descriptor before starting the guest.
-static int process_script(void) {
+static int process_script(bool clock_enabled) {
   struct stat info;
   if (fstat(5, &info) || !S_ISREG(info.st_mode) || info.st_size < 1) return 2;
   size_t size = info.st_size;
@@ -459,7 +459,7 @@ static int process_script(void) {
     valid = paths[at] == '/';
     at += strlen(paths + at) + 1;
   }
-  int status = valid && at == size - 1 ? installed_script(NULL, false, paths) : 2;
+  int status = valid && at == size - 1 ? installed_script(NULL, false, paths, clock_enabled) : 2;
   free(paths);
   return status;
 }
@@ -467,13 +467,14 @@ static int process_script(void) {
 int main(int argc, char **argv) {
   // Select the entry point before interpreting any script arguments as host options.
   const char *name = argc ? basename(argv[0]) : "";
-  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL);
-  if (!strcmp(name, "process-host")) return process_script();
+  if (!strcmp(name, "clock-host")) return installed_script(NULL, false, NULL, true);
+  if (!strcmp(name, "process-host")) return process_script(false);
+  if (!strcmp(name, "clock-process-host")) return process_script(true);
   const bool writable = !strcmp(name, "write-host");
   if (writable || !strcmp(name, "read-host")) {
     const char *directory = getenv("DX_SCRIPT_DIRECTORY");
     if (!directory || !*directory) return 2;
-    return installed_script(directory, writable, NULL);
+    return installed_script(directory, writable, NULL, false);
   }
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)

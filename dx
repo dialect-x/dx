@@ -271,7 +271,7 @@ verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
-    if [[ $mode == trace || $mode == clock-trace || $mode == clock || $mode == process ]]; then printf 'dx-%s-v1\n' "$mode"; fi
+    if [[ $mode == trace || $mode == clock-trace || $mode == clock || $mode == process || $mode == clock-process ]]; then printf 'dx-%s-v1\n' "$mode"; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -526,7 +526,7 @@ cached_host_command() {
 }
 # Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
-# Exits 4 and 5 identify validated clock and process commands respectively.
+# Exits 4 through 6 identify the clock, process or combined command host.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
@@ -633,7 +633,8 @@ refresh_file() (
       local header=dx-$mode-v1
       if [[ $mode == run ]]; then
         if [[ ${1-} == --publish && $message == "dx-build-v1 "* ]]; then header=dx-build-v1
-        elif [[ ( $message == "dx-clock-v1 "* || $message == "dx-process-v1 "* ) && ( ${1-} == --publish ||
+        elif [[ ( $message == "dx-clock-v1 "* || $message == "dx-process-v1 "* ||
+                $message == "dx-clock-process-v1 "* ) && ( ${1-} == --publish ||
                 ( ${1-} == --execute && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) ]]; then
           header=${message%% *}
         fi
@@ -648,9 +649,10 @@ refresh_file() (
       fi
       [[ ${message%%$'\n'*} == "$header ${key%% *}" ]] || exit 2
       # A retained host import prevents a plain WASI cache entry.
-      if [[ $header == dx-clock-v1 || $header == dx-process-v1 ]]; then
+      if [[ $header == dx-clock-v1 || $header == dx-process-v1 || $header == dx-clock-process-v1 ]]; then
         save_host_command 2>/dev/null || :
         if [[ ${1-} == --execute ]]; then
+          if [[ $header == dx-clock-process-v1 ]]; then exit 6; fi
           if [[ $header == dx-process-v1 ]]; then exit 5; fi
           exit 4
         fi
@@ -2557,11 +2559,16 @@ reuse_file() {
     command_imports='false true false'
     return 0
   fi
+  if [[ $mode == run ]] && cached_host_command clock-process 2>/dev/null; then
+    command_imports='true true false'
+    return 0
+  fi
   if refresh_file "$@"; then return 0
   else
     case $? in
       1) exit 1 ;;
       # Only the validated private command selects a host for this invocation.
+      6) if [[ ${1-} == --execute ]]; then command_imports='true true false'; return 0; fi ;;
       5) if [[ ${1-} == --execute ]]; then command_imports='false true false'; return 0; fi ;;
       4) if [[ ${1-} == --execute ]]; then command_imports='true false false'; return 0; fi ;;
     esac
@@ -3221,12 +3228,14 @@ else
       fi
     fi
     # The command proof identifies imports while each invocation supplies its own exact grants.
-    if [[ $mode == run && $process == true && ${#host_flags[@]} == 1 &&
-          -z $grant_dir && ${#grants[@]} == 0 &&
-          $tcp_port == 0 && $listen_port == 0 && -x $repo/lib/process-host &&
-          -f $repo/lib/process-host && ! -L $repo/lib/process-host ]]; then
-      write_programs > "$work/run-paths"
-      run_embedded "$repo/lib/process-host" "$@" 5< "$work/run-paths"
+    if [[ $mode == run && $process == true && $tcp == false &&
+          -z $grant_dir && ${#grants[@]} == 0 && $tcp_port == 0 && $listen_port == 0 ]]; then
+      process_host=$repo/lib/process-host
+      if (( needs_clock && allow_clock )); then process_host=$repo/lib/clock-process-host; fi
+      if [[ -x $process_host && -f $process_host && ! -L $process_host ]]; then
+        write_programs > "$work/run-paths"
+        run_embedded "$process_host" "$@" 5< "$work/run-paths"
+      fi
     fi
     # The installed clock host has no directory, environment, process or network grants.
     if [[ $mode == run && $needs_clock == 1 && $allow_clock == 1 && ${#host_flags[@]} == 1 &&

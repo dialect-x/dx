@@ -335,11 +335,43 @@ DX
   expect 'first denied' dx run --allow-run /usr/bin/printf --allow-run /usr/bin/printf pair.dx
 )
 
+# Exercise both retained imports on the same command across changes to each grant.
+check_timed_script() (
+  mkdir "$work/time project"
+  cp "${BASH_SOURCE[0]%/*}/../app/time.dx" "$work/time project/"
+  cd "$work/time project"
+  export CC=false WASMTIME_C_API="$PWD/missing-sdk" DX_CACHE_DIR=$PWD/cache
+  local status=0
+  dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > output 2> error || status=$?
+  [[ $status == 1 && ! -s output && $(<error) == 'Monotonic clock access requires --allow-clock' ]]
+  local records=("$DX_CACHE_DIR"/dx-clock-process-v1/*.wasm)
+  [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+  ln "${records[0]}" original.wasm
+  dx run --allow-clock --allow-run /usr/bin/printf time.dx /usr/bin/printf '%s' 'two words' > out 2> elapsed
+  [[ $(<out) == 'two words' ]]
+  grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' elapsed
+  if dx run --allow-clock --allow-run /usr/bin/false time.dx /usr/bin/printf unexpected > changed 2> removed; then exit 1; else [[ $? == 2 ]]; fi
+  [[ ! -s changed && $(<removed) == 'requires --allow-run /usr/bin/printf' ]]
+  if dx run --allow-clock --allow-run /usr/bin/false time.dx /usr/bin/false > failed 2> measured; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s failed ]]
+  grep -Exq '[0-9]+(\.[0-9]*[1-9])? (ns|us|ms|s)' measured
+  if dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > denied 2> diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s denied && $(<diagnostic) == 'Monotonic clock access requires --allow-clock' ]]
+  [[ original.wasm -ef ${records[0]} ]]
+  # Moving a combined record into the process cache cannot remove the clock requirement.
+  local plain=$DX_CACHE_DIR/dx-process-v1
+  mkdir -p "$plain"
+  mv "${records[0]}" "${records[0]%.wasm}.inputs" "$plain/"
+  if dx run --allow-run /usr/bin/printf time.dx /usr/bin/printf unexpected > relabel 2> reason; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s relabel && $(<reason) == 'Monotonic clock access requires --allow-clock' ]]
+)
+
 # Compare standalone and resident outputs with the three reference modules.
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_directory_script
   check_process_script "${1%/*}/process-host"
+  check_timed_script
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

@@ -225,14 +225,15 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 On Linux amd64 a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before invoking the embedded host.
-On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
+On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
 The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.
 Each reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
 The clock runner links the monotonic clock without granting directory access.
 Both directory runners receive the current path in the private host variable `DX_SCRIPT_DIRECTORY` and preopen it as `.`.
 Only the `write-host` entry point enables mutation and neither directory runner links the clock import.
-Only the process runner links `dx_process_v1.run`.
-On each invocation it reads exact absolute paths from descriptor 5 and closes the descriptor before starting the guest.
+Both `process-host` and `clock-process-host` link `dx_process_v1.run`.
+The latter also links the monotonic clock after the launcher checks `--allow-clock`.
+On each invocation the process runners read exact absolute paths from descriptor 5 and close the descriptor before starting the guest.
 Both installed and native runners use NUL-terminated paths followed by an empty terminator.
 An empty list denies every request.
 The installed script runners expose no host environment or network grants.
@@ -244,7 +245,7 @@ The [launcher tests](../../tests/local-compiler.mjs) check an edit during compil
 On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scripts.md) can reuse a verified loose command or module without starting Node.
 A fresh build lets the compiler decide which host imports survive tree shaking.
 A command with only WASI Preview 1 function imports can seed the run cache.
-Commands that additionally need only the clock or only child processes use separate `dx-clock-v1` and `dx-process-v1` records respectively.
+The retained imports select `dx-clock-v1` for the clock, `dx-process-v1` for child processes and `dx-clock-process-v1` for both.
 Each input digest starts with the record tag and a newline so moving the files into the plain cache fails verification.
 Other retained custom host imports yield a `dx-build-v1` digest for this build alone.
 After checking the binary and its digest the launcher can publish it without granting host access or saving a run record.

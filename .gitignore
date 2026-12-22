@@ -5,6 +5,7 @@
 /lib/build-host
 /lib/clock-host
 /lib/process-host
+/lib/clock-process-host
 /lib/read-host
 /lib/write-host
 /lib/test-host

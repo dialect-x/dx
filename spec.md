@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run [the timing command](app/time.dx) with `--allow-clock` and `--allow-run` on Linux amd64 without Node or a per-invocation C build.
-Verify that the retained clock and process imports select the combined runner and that each grant is checked independently on cache hits.
-Compare child output, elapsed-time reporting and exit status with the general runner.
+Extend the Linux amd64 `--source-map` runner to loose scripts that launch child processes, including scripts that read the monotonic clock.
+Keep Node and per-invocation C builds out of this path.
+Compare trap locations, standard streams and grant changes on fresh and cached runs.
 
 ## Bootstrap details
 
@@ -212,6 +212,7 @@ Each runner preopens the requested directory on every invocation and keeps scrip
 
 A loose Linux amd64 script that adds only `std/process` to WASI can run with repeated `--allow-run` grants without Node or a C build.
 The launcher verifies the process command separately and supplies the exact executable paths afresh on every run.
+The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

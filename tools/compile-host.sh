@@ -32,7 +32,7 @@ if [[ $host == test-host ]]; then
 fi
 if [[ $host == build-host ]]; then
   # All entry points share a single copy of the statically linked engine.
-  for runner in clock-host process-host read-host write-host; do
+  for runner in clock-host process-host clock-process-host read-host write-host; do
     ln -- "$work/$host" "$work/$runner"
     mv -T -- "$work/$runner" "$lib/$runner"
   done

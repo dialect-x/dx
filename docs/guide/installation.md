@@ -74,6 +74,7 @@ The installed runners for a single clock or directory grant need no C compiler o
 All accept `--source-map` for annotated traps.
 For loose scripts that only need child processes, use `dx run --allow-run /absolute/program script.dx` without Node or the SDK.
 Repeat `--allow-run` before the script name for each additional executable.
+Add `--allow-clock` to time child processes as in [the timing example](../../app/time.dx).
 Keep the SDK and C compiler for additional grants and native builds.
 Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as TCP.
 A source checkout also uses Node for packaging and parts of the integration suite.
