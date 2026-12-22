@@ -2608,6 +2608,18 @@
       "(fn make [] (result/T Run Run) :effects [] (variant _ Ok (lambda [task] (task))))"))]
     (proof-change gate "" before (text/replace before "Ok" "Err") "root -> read -> env.read")))
 
+(test "editing a propagated result rechecks the caller of the mapped error helper"
+  (let/* [
+    (gate (text/format
+      "(import provider) (import/fn read \"env\" \"read\" [] i32/T) "
+      "(fn root [] i32/T :effects [] (match (provider/make) ((Ok n) n) ((Err h) (h read))))"))
+    (before (text/format
+      "(import std/result) (type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+      "(fn make [] (result/T i32/T Run) :effects [] "
+      "  (let v (try/result (variant (result/T i32/T i32/T) Ok 1) :map-error (lambda [n] (lambda [work] (work)))) "
+      "    (variant _ Ok v)))"))]
+    (proof-change gate "" before (text/replace before "Ok 1" "Err 1") "root -> read -> env.read")))
+
 (test "changing either returned case row invalidates calls across an imported result"
   (let/* [
     (gate (text/format

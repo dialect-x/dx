@@ -371,6 +371,19 @@
       (= (count "((Some (Err (Some (non-null h))))") 128)
       (result-calls cases))))
 
+(test "propagation keeps the capture and invocation row of each reachable result helper"
+  (let/* [
+    (cases (receiver/helper-propagation))
+    (count (count-matches cases))]
+    (and
+      (= (array/length cases) 384)
+      (= (array/length (array/filter cases (lambda [item] (get item expected)))) 144)
+      (= (count "(let n (try/result ") 128)
+      (= (count ":map-error (lambda ") 128)
+      (= (count "(try/option ") 128)
+      (= (count ":error ") 128)
+      (result-calls cases))))
+
 (test "a known option branch keeps exactly the calls of the selected helper or fallback"
   (let/* [
     (cases (receiver/option-branches))

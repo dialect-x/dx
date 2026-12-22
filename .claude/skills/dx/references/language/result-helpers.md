@@ -59,6 +59,32 @@ It calls `read`, so `:effects []` holds even though `fetch` prints a message.
 Change `true` to `false` or a flag supplied by the caller and the checker reports a path to the output operation.
 Setup in the producer and its arguments counts before the match.
 
+## Mapping an error to a helper
+
+Use `:map-error` when the error should offer a recovery action.
+Here an error carries a subtotal and the caller supplies a function to look up a missing amount.
+The lookup runs only if the caller invokes the recovery helper.
+
+```dx
+(import std/result)
+
+(type/alias/private Recover (-> (-> i32/T) i32/T :effects [(row 0)]))
+
+(fn/private total [(input (result/T i32/T i32/T))] (result/T i32/T Recover) :effects []
+  (let amount (try/result input :map-error (lambda [subtotal]
+    (lambda [missing] (+ subtotal (missing)))))
+    (variant _ Ok amount)))
+
+(test "the error helper adds the missing amount on demand"
+  (match (total (variant _ Err 30))
+    ((Err recover) (= (recover (lambda [] 12)) 42))
+    (_ false)))
+```
+
+The producer must cover calls made by the mapper itself.
+A known `Ok` skips the mapper and rules out the recovery arm here.
+With `try/option`, use `:error` to supply a helper when an option is absent.
+
 ## Choosing the scopes
 
 Count callback positions from zero inside each arrow.

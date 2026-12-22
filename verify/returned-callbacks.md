@@ -175,6 +175,11 @@ The selected helper uses its own capture and one of the arguments.
 Half the programs place an option around the result and an optional nullable helper in each case.
 The mutation chooses the first case’s grant for either constructor and misses a read through the error helper’s second input.
 
+Run `node verify/effect.mjs --model helperPropagation --mutate` for 384 programs with an early error path.
+The three groups forward a helper with `try/result`, build one from an integer with `:map-error` or supply one with `try/option` and `:error`.
+An independent count checks which capture and invocation input each path uses.
+The mutation skips a known failure and chooses the success helper, missing a reachable read on the error path.
+
 Run `node verify/effect.mjs --model resultHelpers --mutate` for 512 programs in which each result case captures a different callback.
 The success and error helpers select opposite invocation arguments.
 Compare numeric positions and local binders with the same name in both arrows.

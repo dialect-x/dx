@@ -440,22 +440,23 @@
 ; Checks local and captured rows through consecutive options, including a final nullable helper.
 (fn optional-helpers [] (array/T Case) (array/init 392 optional-helper))
 
+(enum/private ResultForm (Single) (Relayed) (Wrapped) (Twice) (Paired) (Nested)
+  (ForwardError) (MapError) (Missing))
+
 ; Each arm closes over a different callback and selects the opposite input at invocation.
 ; The two spellings give each arrow its own scope even when both name the row E.
-(fn/private result-helper [(index i32/T)] Case
+(fn/private result-helper [(route ResultForm) (i i32/T)] Case
   (let/* [
-    (route (i32// index 128))
-    (i (i32/% index 128))
     (spelling (i32/% i 2))
     (ok (bit i 2))
     (reverse (bit i 3))
     (read-left (bit i 4))
     (upper (bit i 5))
     (lower (bit i 6))
-    (relay (= route 1))
-    (both (>= route 4))
-    (nested (or (= route 2) (= route 5)))
-    (twice (= route 3))
+    (relay (match route ((Relayed) true) (_ false)))
+    (both (match route ((:or (Single) (Relayed) (Wrapped) (Twice)) false) (_ true)))
+    (nested (match route ((:or (Wrapped) (Nested)) true) (_ false)))
+    (twice (match route ((Twice) true) (_ false)))
     (payload (lambda [(success bool/T) (display bool/T)]
       (let/* [
         (right (if success reverse (! reverse)))
@@ -468,21 +469,33 @@
     (output (lambda [(display bool/T)]
       (let pair (text/format "(r/T " (payload true display) " " (payload false display) ")")
         (if nested (text/format "(o/T " pair ")") pair))))
+    (task (lambda [(success bool/T)]
+      (let right (if success reverse (! reverse))
+        (text/format "(lambda [x y] (+ (" (if success "upper" "lower") ") " (if right "(y)" "(x)") "))"))))
     (arm (lambda [(success bool/T)]
       (let/* [
-        (right (if success reverse (! reverse)))
-        (capture (if success "upper" "lower"))
-        (task (text/format "(lambda [x y] (+ (" capture ") " (if right "(y)" "(x)") "))"))
-        (value (if nested (text/format "(variant _ Some (ref/nullable " task "))") task))
+        (helper (task success))
+        (value (if nested (text/format "(variant _ Some (ref/nullable " helper "))") helper))
         (pair (text/format "(variant _ " (if success "Ok" "Err") " " value ")"))]
         (if nested (text/format "(variant _ Some " pair ")") pair))))
+    (build (match route
+      ((ForwardError) (text/format
+        "(let n (try/result (if flag (variant (r/T i32/T (-> (-> i32/T) (-> i32/T) i32/T)) Ok 1) "
+        "(variant _ Err " (task false) "))) " (arm true) ")"))
+      ((MapError) (text/format
+        "(do (try/result (if flag (variant (r/T i32/T i32/T) Ok 1) (variant _ Err 2)) "
+        ":map-error (lambda [n] " (task false) ")) " (arm true) ")"))
+      ((Missing) (text/format
+        "(let n (try/option (if flag (variant (o/T i32/T) Some 1) (variant _ None)) "
+        ":error " (task false) ") " (arm true) ")"))
+      (_ (text/format "(do (if flag (return " (arm true) ") ()) " (arm false) ")"))))
     (header (text/format " [(flag bool/T) (upper (-> i32/T)) (lower (-> i32/T))] " (output false) " :effects [] "))
     (prefix (text/format
       "(import std/result :as r)\n"
       "(import std/option :as o)\n"
       "(import/fn read \"env\" \"read\" [] i32/T)\n"
       "(fn local [] i32/T 3)\n"
-      "(fn/private keep" header "(do (if flag (return " (arm true) ") ()) " (arm false) "))"
+      "(fn/private keep" header build ")"
       (if relay (text/format "\n(fn/private relay" header
         "(let g (try/result (keep flag upper lower)) (variant _ Ok g)))") "")))
     (left (argument read-left))
@@ -505,11 +518,21 @@
     (application (variant _ Returned) prefix body (bit i 1) calls (* uses 6)
       (array/literal _ (query "5 14" type)) spelling :reports (variant _ Some (new Reports "(effects)")))))
 
+(fn/private result-forms [(forms (array/T ResultForm))] (array/T Case)
+  (array/init (* 128 (array/length forms)) (lambda [i]
+    (result-helper (array/get forms (i32// i 128)) (i32/% i 128)))))
+
 ; Checks result case permissions independently of the capture and invocation in the other case.
-(fn result-helpers [] (array/T Case) (array/init 512 result-helper))
+(fn result-helpers [] (array/T Case)
+  (result-forms (array/literal ResultForm (variant _ Single) (variant _ Relayed) (variant _ Wrapped) (variant _ Twice))))
 
 ; Invokes either helper on the same pair of arguments, directly or through optional payloads.
-(fn result-branches [] (array/T Case) (array/init 256 (lambda [i] (result-helper (+ 512 i)))))
+(fn result-branches [] (array/T Case)
+  (result-forms (array/literal ResultForm (variant _ Paired) (variant _ Nested))))
+
+; Propagates an error helper, maps data to a helper or supplies a helper on an absent option.
+(fn helper-propagation [] (array/T Case)
+  (result-forms (array/literal ResultForm (variant _ ForwardError) (variant _ MapError) (variant _ Missing))))
 
 ; Only a selected helper can call the seed and the local row.
 (fn/private option-branch [(index i32/T)] Case

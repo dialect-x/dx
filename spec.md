@@ -30,13 +30,13 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 
 ## Next small milestone
 
-Follow a known success or failure through `try/result` before a producer returns a helper.
-Check setup and error mapping and keep both paths when the operand can take either case.
+Preview radix trie keys in `dx eval` within the existing display budget.
+Report the exact key count even when a sparse branch limits the sample.
 
 ## Bootstrap details
 
-The [effect verifier](verify/effects.md#select-models) and the [mutation checker](verify/mutations.md#find-mutation-sites) flag duplicate model names before loading the generators.
-Repeating the same `--model` argument still selects it once.
+The [effect checker](docs/spec/helper-positions.md) follows `try/result` and `try/option` before a producer returns a helper.
+An [error mapper](.claude/skills/dx/references/language/result-helpers.md#mapping-an-error-to-a-helper) can build a checked helper from data even when the caller has yet to supply the error.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

@@ -11083,6 +11083,51 @@
       (denied (run "input" "read local") path)
       (denied (run "(do (read) true)" "local read") path))))
 
+(test "a mapper can build a bounded error helper from unknown data but cannot forward an unchecked callback"
+  (let/* [
+    (header (text/format
+      "(import std/result) (import/fn prepare \"env\" \"prepare\" [] i32/T) "
+      "(import/fn read \"env\" \"read\" [] i32/T) (fn local [] i32/T 3) "
+      "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "))
+    (make (text/format
+      "(fn keep [(input (result/T i32/T i32/T))] (result/T i32/T Run) :effects [prepare] "
+      "  (let v (try/result input :map-error (lambda [e] (do (prepare) (lambda [f] (f))))) (variant _ Ok v))) "))
+    (run (lambda [(arg text/T) (task text/T)]
+      (text/format header make "(fn root [(input (result/T i32/T i32/T))] i32/T :effects [prepare] "
+        "(match (keep " arg ") ((Ok n) n) ((Err h) (h " task "))))")))
+    (fails (lambda [(source text/T) (path text/T)]
+      (match (check source "")
+        ((Err {message message}) (text/contains message path))
+        (_ false))))
+    (ok (run "(variant _ Ok 1)" "read"))
+    (err (run "(variant _ Err 2)" "local"))
+    (unchecked (text/replace make "i32/T i32/T" "i32/T (-> (-> i32/T) i32/T)"))
+    (path "root -> read -> env.read")]
+    (and
+      (result/is-ok (check ok ""))
+      (result/is-ok (check err ""))
+      (fails (run "(variant _ Err 2)" "read") path)
+      (fails (run "input" "read") path)
+      (fails (text/replace err ":effects [prepare] (match" ":effects [] (match") "root -> keep -> prepare -> env.prepare")
+      (fails (text/replace err "(prepare)" "(read)") "keep -> read -> env.read")
+      (fails (text/replace ok "(lambda [f] (f))" "(lambda [f] (read))") "keep -> read -> env.read")
+      (fails (text/format header (text/replace unchecked "(lambda [f] (f))" "e")) "keep -> indirect call")
+      (fails (text/format header (text/replace unchecked "(lambda [f] (f))"
+        "(if (= (prepare) 0) e (lambda [f] (f)))")) "keep -> indirect call"))))
+
+(test "an early return while preparing the error can still deliver the success helper"
+  (let source (text/format
+    "(import std/result) (import std/option) (import/fn read \"env\" \"read\" [] i32/T) "
+    "(type/alias Run (-> (-> i32/T) i32/T :effects [(row 0)])) "
+    "(fn keep [(flag bool/T)] (result/T Run i32/T) :effects [] "
+    "  (do (try/option (variant (option/T i32/T) None) "
+    "        :error (if flag (return (variant _ Ok (lambda [f] (f)))) 2)) "
+    "      (variant _ Err 0))) "
+    "(fn root [(flag bool/T)] i32/T :effects [] (match (keep flag) ((Ok h) (h read)) ((Err x) x)))")
+    (match (check source "")
+      ((Err {message message}) (text/contains message "root -> read -> env.read"))
+      (_ false))))
+
 (test "a generic returned helper combines setup, a captured producer input and a fresh local row"
   (let/* [
     (dep (text/format

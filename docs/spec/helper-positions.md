@@ -193,5 +193,9 @@ When the producer returns a known `Ok` or `Err`, keep the selected payload’s p
 An unresolved condition keeps every possible case with its own permissions.
 Include effects from evaluating the arguments and producing the result in either situation.
 Check early errors from `try/result` against the error helper’s bound, including errors produced by a mapper.
+For a producer with a known operand, a failed `try/result` or `try/option` with `:error` can select the outer `Err` before the ordinary return.
+A successful operand reaches the next step.
+An unknown operand keeps both paths possible.
+The [recovery example](../../.claude/skills/dx/references/language/result-helpers.md#mapping-an-error-to-a-helper) checks a mapper that constructs a new helper from data.
 The other case must carry data or a bounded callback.
 The [returned helper models](../../verify/returned-callbacks.md#rows-on-returned-helpers) compare written and inferred effects and check repeated invocations with swapped arguments.

@@ -770,20 +770,22 @@
 ; A known guard can skip an early return or select it before the ordinary result.
 ; Keep checking the original producer for effects, including setup in the test.
 (enum/private Completion (Fallthrough) (Stops) (Uncertain))
-(struct/private HelperExits [(values (vector/T body/Expr)) (mut absent bool/T)])
+(struct/private HelperExits [(values (vector/T body/Expr)) (mut failed bool/T)])
 
 ; Look up caller values only after resolving a parameter of this producer.
-(fn/private option-completion [(scope Scope) (operand body/Expr) (resolve ArgumentLookup)
-  (out HelperExits)] Completion
+(fn/private propagation-completion [(scope Scope) (operand body/Expr) (resolve ArgumentLookup)
+  (out HelperExits) (success text/T) (failure text/T) (fallback (option/T body/Expr))] Completion
   (let/* [
     (tail (selected-helper scope (helper-tail operand (list/empty)) resolve))
     (input (match (get tail op)
       ((Local token) (option/map (resolve token) (lambda [arg] (helper-tail (get arg value) (list/empty)))))
       (_ (variant _ Some tail))))]
     (match input
-      ((Some value) :when (known-case scope value "Some") (variant _ Fallthrough))
-      ((Some value) :when (known-case scope value "None") (do (set out absent true) (variant _ Stops)))
-      (_ (do (set out absent true) (variant _ Fallthrough))))))
+      ((Some value) :when (known-case scope value success) (variant _ Fallthrough))
+      ; Evaluating the error or mapper can itself return before producing an Err.
+      (_ :when (match fallback ((Some expr) (! (no-early-exit expr))) (_ false)) (variant _ Uncertain))
+      ((Some value) :when (known-case scope value failure) (do (set out failed true) (variant _ Stops)))
+      (_ (do (set out failed true) (variant _ Fallthrough))))))
 
 ; Process bindings and discarded expressions in order, stopping at the first definite exit.
 (fn/private helper-sequence [(scope Scope) (expr body/Expr) (resolve ArgumentLookup)
@@ -798,8 +800,10 @@
     (match (get step op)
       ((Return value) :when (no-early-exit value)
         (do (vector/push (get out values) value) (variant _ Stops)))
-      ((TryOption _ operand (None)) :when (no-early-exit operand)
-        (option-completion scope operand resolve out))
+      ((TryOption _ operand reason) :when (no-early-exit operand)
+        (propagation-completion scope operand resolve out "Some" "None" reason))
+      ((TryResult _ operand mapper) :when (no-early-exit operand)
+        (propagation-completion scope operand resolve out "Ok" "Err" mapper))
       ; With an unknown guard either branch can deliver a value and either can reach the next step.
       ((If test yes no) :when (no-early-exit test)
         (match (helper-completion scope yes resolve out)
@@ -829,11 +833,14 @@
       (normal (vector/fold (get out values) (variant Known Excluded) (lambda [prior result]
         (let value (granted-wrapper scope type result resolve allowed)
           (option/value-or (merge-known prior value seen) allowed)))))]
-      ; The failure belongs to the outer option even when the operand carries a different type.
-      (if (get out absent)
-        (match (case-named scope type "None")
-          ((Some tag) (option/value-or (merge-exit type normal tag (list/empty)) allowed))
-          (_ allowed))
+      ; The failure takes the producer's outer case, including its own error helper grant.
+      (if (get out failed)
+        (let failure (match allowed
+          ((Aggregate {content (Choices cases)}) :when (propagation/is-result type) (error-case cases))
+          (_ (option/map (case-named scope type "None") (lambda [tag] (new Payload tag (list/empty))))))
+          (match failure
+            ((Some {:tag :slots}) (option/value-or (merge-exit type normal tag slots) allowed))
+            (_ allowed)))
         normal))))
 
 ; The declared row still applies at each reachable helper.
@@ -1690,20 +1697,22 @@
               (merge-exit type normal tag (list/empty))))))))))
     ; The operand's success never reaches the caller through this exit.
     ((non-null (Failure type mapper normal rest))
-      (match value
+      (let failure (match value
         ((Some (Aggregate {partial false content (Choices cases)}))
           (match (error-case cases)
-            ((None) (resume-value bindings scope rest (variant _ Some normal)))
-            ((Some {tag tag slots slots})
-              (match mapper
-                ((None) (resume-value bindings scope rest (merge-exit type normal tag slots)))
-                ((Some target)
-                  (mapped-result bindings scope target slots
-                    (ref/nullable (variant Parent Mapped scope type tag normal rest))))))))
-        ; A data error of unknown shape still leaves the normal callback intact.
-        (_ (resume-value bindings scope rest (if (propagation/error-callback type) (variant _ None)
-          (option/and-then (case-named scope type "Err") (lambda [tag]
-            (merge-exit type normal tag (list/empty)))))))))
+            ((None) (return (resume-value bindings scope rest (variant _ Some normal))))
+            ((Some entry) entry)))
+        ; A mapper can construct a known helper from an unknown input.
+        ; A forwarded error callback still needs a known target.
+        (_ :when (and (option/is-none mapper) (propagation/error-callback type))
+          (return (resume-value bindings scope rest (variant _ None))))
+        (_ (match (case-named scope type "Err")
+          ((Some tag) (new Payload tag (list/empty)))
+          (_ (return (resume-value bindings scope rest (variant _ None)))))))
+        (match mapper
+          ((None) (resume-value bindings scope rest (merge-exit type normal (get failure tag) (get failure slots))))
+          ((Some target) (mapped-result bindings scope target (get failure slots)
+            (ref/nullable (variant Parent Mapped scope type (get failure tag) normal rest)))))))
     ((non-null (Mapped caller type tag normal rest))
       ; Preserve explicit unknowns so merging another Err keeps its known targets too.
       (let slots (match value
