@@ -20,6 +20,9 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 
 On Linux amd64, the native test host can retain one compiled suite for `dx test --stdio FILE.dx`.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
+The first execution can reuse a suite saved under `dx-resident-v1` for the same entry, standard library root and filter.
+The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
+The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 After an edit, identical Wasm can still reuse the compiled module with new source ranges.
 The host creates fresh instances and the compiler formats each new outcome.

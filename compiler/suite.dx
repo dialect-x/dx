@@ -81,12 +81,12 @@
       (text/format file ":" (get point line) ":" (get point column) " " (get test label))))))
 
 ; Receives a test section for later assembly with the input report.
-; A successful build replaces both fields and a failed build leaves them unchanged.
-(struct Metadata [(mut name text/T) (mut payload byte-array/T)])
+; A successful build replaces the section and a failed build leaves it unchanged.
+(struct Metadata [(mut name text/T) (mut payload byte-array/T) (mut hints text/T)])
 
 ; Starts an empty test section.
 (fn metadata [] Metadata
-  (new Metadata "" (byte-array/literal)))
+  (new Metadata "" (byte-array/literal) "[]"))
 
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
@@ -114,17 +114,55 @@
     (pipeline/with-build snapshot true (lambda [_ _ _ _ _] (report tests))
       :source-limit (source-limit) :listing true :tests (variant _ Some (array/clone tests)))))
 
+; Record names only so restored bodies must still pass through the current symbol index.
+(fn/private remember [(cache program/Dependencies)] text/T
+  (let rows (array/map (program/dependency-names cache) (lambda [key]
+    (text/format "[" (json/quote (get key first)) "," (json/quote (get key second)) "]")))
+    (text/format "[" (text/join rows ",") "]")))
+
+; Hints prefill the same baseline as emission and never supply checked code.
+(fn/private preload [(index symbol/T) (cache program/Dependencies) (row json/T)] unit/T
+  (match row
+    ((Array (:array (String owner) (String name))) :when (text/starts-with owner "std/")
+      (match (symbol/lookup index owner (variant _ Function) name)
+        ((Ok item) (do (program/dependency cache index item) ()))
+        (_ ())))
+    (_ ())))
+
+; Rechecks a restored suite and retains checked bodies for edits without emitting another module.
+(fn restored-listing [(snapshot pipeline/Prepared) (filter text/T) (hints text/T)] (result/T text/T text/T)
+  (let/* [
+    (tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
+    (_ (try/result (pipeline/with-build snapshot true (lambda [_ index _ _ dependencies]
+      (do
+        (match dependencies
+          ((Some cache)
+            (match (json/read hints)
+              ((Ok (Array rows)) (array/for-each rows (lambda [row] (preload index cache row))))
+              (_ ())))
+          (_ ()))
+        (variant _ Ok (byte-array/literal))))
+      :source-limit (source-limit) :tests (variant _ Some tests))))]
+    (variant _ Ok (listing (matching tests filter)))))
+
 ; Validates every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
 ; @param defer Receives the test section separately so the returned module omits it.
+; @param save Records names of checked standard bodies for the next session.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
-  (defer (option/T Metadata) :optional)]
+  (defer (option/T Metadata) :optional) (save bool/T :default false)]
   (result/T byte-array/T text/T)
   (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
         (result (assemble input index items all true filter dependencies defer))
+        (_ (match defer
+          ((Some out) :when save
+            (match dependencies
+              ((Some cache) :when (result/is-ok result) (set out hints (remember cache)))
+              (_ ())))
+          (_ ())))
         (_ (symbol/set-evaluator index (variant _ None)))]
         (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all))))
 

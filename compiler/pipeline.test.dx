@@ -307,9 +307,18 @@
           (result/is-ok (suite/prepared changed (variant _ None)))
           (! (reused changed))
           (! (reused first))))
-      (result/is-ok (suite/prepared first (variant _ None)))
-      (reused first)
-      (reused (prepare "43")))))
+      (let pending (suite/metadata)
+        (and
+          (result/is-ok (suite/prepared first (variant _ None) :defer pending :save true))
+          (reused first)
+          (reused (prepare "43"))
+          (let restored (prepare "44")
+            (and
+              (text/contains (get pending hints) "std/demo")
+              (match (suite/restored-listing restored "other" (get pending hints))
+                ((Ok listing) (and (text/contains listing "dx.test:other") (! (text/contains listing "focus"))))
+                (_ false))
+              (reused restored))))))))
 
 (test "a saved suite reuses only checks with the same declarations and source locations"
   (let/* [

@@ -916,20 +916,29 @@
     (map/create) (map/create) locate))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
-(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T)] (result/T (array/T json/T) text/T)
+(fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T)] (result/T (array/T json/T) text/T)
   (match (get state tests)
     ((Some tests) (do (cli/println "DXTEST1 0") (variant _ Ok tests)))
     (_ (let/* [
+      (save (or (text/= line "save") (text/starts-with line "restore ")))
+      (report (if save
+        (match (input-report (get state files)) ((Ok rows) rows) (_ "")) ""))
+      (prefix (text/format "restore " report " "))
+      (reuse (and (! (text/= report "")) (text/starts-with line prefix)))
       (table (suite/metadata))
-      (bytes (try/result (suite/prepared (get state prepared)
-        (compile-host/evaluator (get (get cache input) host)) filter :defer table)))
-      (listing (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing")))
+      (bytes (if reuse (byte-array/literal)
+        (try/result (suite/prepared (get state prepared)
+          (compile-host/evaluator (get (get cache input) host)) filter :defer table :save save))))
+      (listing (if reuse (try/result (suite/restored-listing (get state prepared) filter
+        (text/slice line (text/code-unit-length prefix) (text/code-unit-length line))))
+        (try/result (utf8/decode (get table payload)) :map-error (lambda [_] "invalid test listing"))))
       (tests (match (json/read listing)
         ((Ok (Array rows)) rows)
         (_ (raise "invalid test listing"))))]
       (if (= (array/length tests) 0) (raise (no-tests filter))
         (do
           (set state tests (variant _ Some tests))
+          (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report " " (get table hints))))
           (cli/println (text/format "DXTEST1 " (byte-array/length bytes)))
           (cli/write-bytes bytes)
           (variant _ Ok tests)))))))
@@ -937,8 +946,9 @@
 (struct/private TestSession [(file text/T) (filter text/T) (seed i32/T) (cases i32/T)
   (lines (iter/T (result/T text/T cli/TextReadError)))])
 
-(fn/private test-request [(cache SessionCache) (session TestSession) (list bool/T)] (result/T text/T text/T)
+(fn/private test-request [(cache SessionCache) (session TestSession) (line text/T)] (result/T text/T text/T)
   (let/* [
+    (list (text/= line "list"))
     (state (try/result (snapshot cache (if list (variant _ TestList) (variant _ Tests)) "")))
     (prepared (get state prepared))
     (source (get (get (array/get (get (get prepared graph) units) 0) source) text))
@@ -952,7 +962,7 @@
               (variant _ Ok (encoded (text/format "{\"status\":0,\"stdout\":"
                 (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
           (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
-        (let tests (try/result (send-tests cache state filter))
+        (let tests (try/result (send-tests cache state filter line))
           (match (iter/next (get session lines))
             ((Some (Ok results)) (variant _ Ok
               (test-output/session file source (get session seed) (get session cases) tests results)))
@@ -966,7 +976,7 @@
     (iter/for-each lines (lambda [part]
       (match part
         ((Ok line)
-          (match (test-request cache session (text/= line "list"))
+          (match (test-request cache session line)
             ((Ok reply) (cli/println reply))
             ((Err why)
               (let message (if (text/= why (no-tests filter)) why

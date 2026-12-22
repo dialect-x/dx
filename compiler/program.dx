@@ -187,6 +187,10 @@
         extend reuse baseline-index (if extend (array/literal _) (get prior scopes))))
       ((None) (new Dependencies (map/create) true reuse (variant _ None) (array/literal _))))))
 
+; Lists the standard bodies reached while lowering a checked baseline.
+(fn dependency-names [(cache Dependencies)] (array/T (pair/T text/T text/T))
+  (map/keys (get cache items)))
+
 ; Checks a reachable definition or reuses its validated standard body.
 ; @param cache Requires unchanged standard sources and imports across revisions.
 ; Callers still prove each bound against the current expression and its callback arguments.

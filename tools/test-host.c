@@ -242,6 +242,8 @@ struct session {
   size_t size;
   int32_t seed, cases;
   const char *root, *standard, *tools, *compiler;
+  char *path, identity[65];
+  bool attempted;
   char *manifest;
   struct stat dir, std, image;
 };
@@ -264,22 +266,111 @@ static void clear(struct session *s) {
   s->size = 0;
 }
 
+// Hash stdin and optionally a compiler image with the launcher's existing checksum tool.
+static bool digest(struct worker hash, bool ok, char sum[64], char *compiler) {
+  if (fclose(hash.send)) ok = false;
+  char rows[132];
+  size_t length = compiler ? sizeof rows : 68;
+  if (fread(rows, 1, length, hash.receive) != length || memcmp(rows + 64, "  -", 4)) ok = false;
+  while (getc(hash.receive) != EOF) {}
+  fclose(hash.receive);
+  int status;
+  pid_t pid;
+  do pid = waitpid(hash.pid, &status, 0); while (pid < 0 && errno == EINTR);
+  if (!ok || pid < 0 || status) return false;
+  memcpy(sum, rows, 64);
+  if (compiler) memcpy(compiler, rows + 68, 64);
+  return true;
+}
+
+// Overlap compiler verification with worker startup and still check its identity on each request.
+static void selection(struct session *s, const char *entry, const char *filter) {
+  const char *cache = getenv("DX_TEST_CACHE");
+  if (!cache || !*cache || !s->compiler) return;
+  char key[65] = {0};
+  char *args[] = {"sha256sum", "-z", "-", "--", (char *)s->compiler, NULL};
+  struct worker hash = start(args, true);
+  bool ok = fprintf(hash.send, "%s%c%s%c%s%c%s", s->root, 0, s->standard, 0, entry, 0, filter) > 0;
+  if (digest(hash, ok, key, s->identity) && current(s) &&
+      asprintf(&s->path, "%s/%s", cache, key) < 0) s->path = NULL;
+}
+
+// The compiler independently verifies the source hashes in the input report.
+static bool proof(struct session *s, const char *record, char sum[64]) {
+  char *args[] = {"sha256sum", "-z", NULL};
+  struct worker hash = start(args, true);
+  bool ok = fprintf(hash.send, "%s%s\n%s", s->identity, s->path, record) > 0 &&
+            fwrite(s->bytes, 1, s->size, hash.send) == s->size;
+  return digest(hash, ok, sum, NULL) && current(s);
+}
+
+static void save(struct session *s, const char *record) {
+  char sum[64], *stage;
+  if (s->size + strlen(record) + sizeof sum > 64 * 1024 * 1024 ||
+      !proof(s, record, sum) || asprintf(&stage, "%s.XXXXXX", s->path) < 0) return;
+  int fd = mkstemp(stage);
+  if (fd >= 0) {
+    FILE *out = fdopen(fd, "wb");
+    if (out) {
+      bool ok = fwrite(sum, 1, sizeof sum, out) == sizeof sum && fputs(record, out) >= 0 &&
+                fwrite(s->bytes, 1, s->size, out) == s->size;
+      if (!fclose(out) && ok) rename(stage, s->path);
+    } else close(fd);
+    unlink(stage);
+  }
+  free(stage);
+}
+
+static char *restore(struct session *s) {
+  int fd = open(s->path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+  if (fd < 0) return NULL;
+  struct stat st;
+  char stored[64], sum[64], *record = NULL;
+  size_t cap = 0;
+  FILE *in = fdopen(fd, "rb");
+  if (!in) { close(fd); return NULL; }
+  if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size <= 64 * 1024 * 1024 &&
+      fread(stored, 1, sizeof stored, in) == sizeof stored) {
+    ssize_t n = getline(&record, &cap, in);
+    if (n > 0 && record[n-1] == '\n' && strlen(record) == (size_t)n && st.st_size > 64 + n) {
+      s->size = st.st_size - 64 - n;
+      s->bytes = malloc(s->size);
+      if (s->bytes && fread(s->bytes, 1, s->size, in) == s->size &&
+          proof(s, record, sum) && !memcmp(sum, stored, sizeof sum)) {
+        fclose(in);
+        return record;
+      }
+      clear(s);
+    }
+  }
+  fclose(in);
+  free(record);
+  return NULL;
+}
+
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
   char canonical[32];
   if (sscanf(header, "DXTEST1 %10zu", &size) != 1 || size > INT_MAX ||
       snprintf(canonical, sizeof canonical, "DXTEST1 %zu\n", size) != length ||
       memcmp(canonical, header, length)) return false;
-  // Only the same worker can reuse its previous module after verifying the source snapshot.
-  if (!size) return s->module != NULL;
-  uint8_t *bytes = malloc(size);
-  if (!bytes || fread(bytes, 1, size, input) != size) {
-    free(bytes);
-    return false;
-  }
-  if (size == s->size && !memcmp(bytes, s->bytes, size)) {
-    free(bytes);
-    return true;
+  // A zero frame confirms the worker checked every input of the retained suite.
+  uint8_t *bytes;
+  if (!size) {
+    if (s->module || !s->bytes) return s->module != NULL;
+    bytes = s->bytes;
+    size = s->size;
+    s->bytes = NULL;
+  } else {
+    bytes = malloc(size);
+    if (!bytes || fread(bytes, 1, size, input) != size) {
+      free(bytes);
+      return false;
+    }
+    if (s->module && size == s->size && !memcmp(bytes, s->bytes, size)) {
+      free(bytes);
+      return true;
+    }
   }
   clear(s);
   wasmtime_error_t *error = wasmtime_module_new(s->engine, bytes, size, &s->module);
@@ -296,13 +387,29 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
 enum reply { DONE, REDIRECT, FAILED };
 
 static enum reply test(struct session *s, struct worker w, const char *request) {
-  if (!current(s) || fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return REDIRECT;
-  char *line = NULL;
+  if (!current(s)) return REDIRECT;
+  bool first = !s->attempted && s->compiler && s->path && *s->path && !strcmp(request, "test");
+  if (first) s->attempted = true;
+  char *record = first ? restore(s) : NULL;
+  int sent = record ? fprintf(w.send, "restore %s", record) :
+                      fprintf(w.send, "%s\n", first ? "save" : request);
+  free(record);
+  if (sent < 0 || fflush(w.send)) return REDIRECT;
+  char *line = NULL, *metadata = NULL;
   ssize_t n = response(w, s->tools, &line);
   enum reply result = REDIRECT;
+  if (first && n > 8 && !strncmp(line, "DXSAVE1 ", 8)) {
+    metadata = line;
+    line = NULL;
+    n = response(w, s->tools, &line);
+  }
   if (n <= 0 || !current(s)) goto done;
   if (!strcmp(request, "test") && !strncmp(line, "DXTEST1 ", 8)) {
     if (!install(s, w.receive, line, n) || !current(s)) goto done;
+    if (metadata) {
+      save(s, metadata + 8);
+      if (!current(s)) goto done;
+    }
     // A missing response after execution must never replay the test.
     result = FAILED;
     if (!execute(w.send, s->engine, s->module, s->seed, s->cases, s->size)) goto done;
@@ -316,6 +423,7 @@ static enum reply test(struct session *s, struct worker w, const char *request) 
     result = DONE;
   }
 done:
+  free(metadata);
   free(line);
   return result;
 }
@@ -345,6 +453,9 @@ static int serve(struct session *s, int argc, char **argv) {
                     (s->compiler && stat(s->compiler, &s->image)) || !current(s);
   struct worker w = start(redirected ? fallback : runner, !redirected);
   signal(SIGPIPE, SIG_IGN);
+  // The compiler command ends in --entry ENTRY session -- tests LABEL FILTER SEED CASES.
+  if (!redirected && argc - (runner - argv) >= 9 && !strcmp(argv[argc - 9], "--entry"))
+    selection(s, argv[argc - 8], argv[argc - 3]);
   char line[5];
   int used;
   bool cr = false;
@@ -366,6 +477,7 @@ static int serve(struct session *s, int argc, char **argv) {
     if (fflush(stdout)) break;
   }
   stop(w);
+  free(s->path);
   free(s->manifest);
   return 0;
 }

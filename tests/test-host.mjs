@@ -100,6 +100,43 @@ async function sessions() {
   change(entry, code)
   change(dependency, '(fn value [] i32/T 42)')
   repeatedFrame()
+  // Change inputs after startup and retain their old timestamps.
+  const selection = ['--filter', 'focus']
+  const records = join(cache, 'dx-resident-v1')
+  await resident(selection, blocked, async check => { await check(0) })
+  assert.equal(readdirSync(records).length, 1)
+  const saved = join(records, readdirSync(records)[0])
+  const original = readFileSync(saved)
+  const identity = statSync(saved).ino
+  await resident([...selection, '--cases', '2'], blocked, async check => {
+    await check(0)
+    assert.equal(statSync(saved).ino, identity)
+    await check(0, 'list')
+    change(dependency, '(fn value [] i32/T 41)')
+    await check(1)
+    change(dependency, '(fn value [] i32/T 42)')
+  })
+  const damaged = Buffer.from(original)
+  damaged[damaged.length - 1] ^= 1
+  writeFileSync(saved, damaged)
+  await resident(selection, blocked, async check => { await check(0) })
+  assert.deepEqual(readFileSync(saved), original)
+  const alternate = join(cwd, 'alternate.wasm')
+  writeFileSync(alternate, Buffer.concat([readFileSync(compiler), Buffer.from([0, 1, 0])]), {flag: 'wx'})
+  await resident(selection, {...blocked, DX_COMPILER: alternate}, async check => { await check(0) })
+  assert.notDeepEqual(readFileSync(saved), original)
+  await resident(selection, blocked, async check => {
+    await check(0, 'list')
+    change(dependency, '(fn value [] i32/T 41)')
+    await check(1)
+  })
+  change(dependency, '(fn value [] i32/T 42)')
+  await resident(selection, blocked, async check => {
+    change(entry, code.replace('= 42', '= 41'))
+    await check(1)
+    change(entry, code)
+    await check(0)
+  })
   await resident(['--filter', 'focus', '--seed', '2147483647', '--cases', '3'], blocked, async (check, next, input) => {
     const listing = await check(0, 'list')
     const clean = await check(0)

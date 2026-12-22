@@ -32,12 +32,13 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the first reply time for native test sessions by reusing a verified suite from disk.
-Recheck the selected compiler, source and imports before the first execution and keep edited and repeated test runs fast.
+Run test discovery for loose files without Node on Linux amd64.
+Start with `dx test --list` on an external project and preserve ordering, filters and diagnostics.
 
 ## Bootstrap details
 
 [Native test sessions](docs/spec/tests.md#resident-test-execution) reuse the last compiled module after checking the source snapshot.
+On a new session's first execution the host checks the selected compiler and the worker checks every source before reusing a saved suite.
 The compiler keeps the source ranges and requests new test results on every run.
 Large import-free suites can run independent tests in parallel while preserving declaration order and the first failing seed.
 

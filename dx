@@ -1466,6 +1466,9 @@ resident_test() {
   fi
   fallback=(node "$repo/tools/test.mjs" --compiler "$session_image" --stdio --filter "$filter"
     --seed "$first_seed" --cases "$cases" "$label")
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-resident-v1
+  [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || cache=
+  export DX_TEST_CACHE=$cache
   exec "$repo/lib/test-host" --stdio "$first_seed" "$cases" "$dir" "$repo/std" "$repo/tools" \
     "${#fallback[@]}" "${fallback[@]}" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}" \

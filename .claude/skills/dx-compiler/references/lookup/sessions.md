@@ -5,6 +5,12 @@
 ## Native test sessions
 
 The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler and import roots selected at startup.
+For the first execution the host can send `save` or `restore INPUTS HINTS`.
+A miss can prepend a `DXSAVE1 INPUTS HINTS` line before the module frame.
+The host stages the record and module together and replaces the cache file by rename.
+The worker compares the full ordered input report before reusing the module.
+It rebuilds the test locations and checks the standard functions named by the hints to retain an editing baseline.
+Later edits stay in memory.
 The compiler answers a listing or diagnostic with a single public JSON reply.
 For execution it writes `DXTEST1 N` and a newline followed by exactly N raw bytes.
 Zero means the worker has checked the snapshot and the host should reuse the last module.
