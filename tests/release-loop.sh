@@ -181,6 +181,9 @@ check_module_examples() (
 DX
   expect $'documented.dx:3:18 answer\ndocumented.dx:6:18 ordinary' dx test --list documented.dx
   expect 'documented.dx:3:18 answer' dx test --filter answer --list documented.dx
+  local listing='{"status":0,"stdout":"documented.dx:3:18 answer\ndocumented.dx:6:18 ordinary\n","stderr":""}'
+  local result='{"status":0,"stdout":"ok documented.dx · answer\nok documented.dx · ordinary\n2 passed, 0 failed, 0 file errors\n","stderr":""}'
+  printf 'list\ntest\ntest\n' | expect "$listing"$'\n'"$result"$'\n'"$result" dx test --stdio documented.dx
   printf '%s\n' '~~~dx' '(test "guide" true)' '~~~' > guide.md
   expect $'guide.md:2:15 guide\ndocumented.dx:3:18 answer\ndocumented.dx:6:18 ordinary' dx test --list guide.md documented.dx
   expect 'documented.dx:3:18 answer' dx test --filter answer --list documented.dx guide.md

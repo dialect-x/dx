@@ -1874,8 +1874,7 @@ run_focused_test() (
 resident_test() {
   local session_image=$test_compiler heap dir entry
   local -a source=() fallback
-  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "" --saved-test &&
-    file_excludes '@example' "$entry" || return 1
+  [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "" --saved-test || return 1
   if [[ -n $local_seed ]]; then
     session_image=
     session_compiler

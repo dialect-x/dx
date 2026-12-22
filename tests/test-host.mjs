@@ -7,7 +7,7 @@ import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, r
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -47,7 +47,7 @@ function compare(status, ...options) {
   compareAt(cwd, status, ...options, file)
 }
 
-function sourceExamples() {
+async function sourceExamples() {
   const directory = mkdtempSync(join(cwd, 'examples '))
   const name = 'documented.dx'
   const path = join(directory, name)
@@ -98,6 +98,50 @@ function sourceExamples() {
   writeFileSync(example, source.replace('42))', 'missing))'))
   utimesSync(example, 1, 1)
   compareAt(directory, 1, module)
+
+  const suite = relative(cwd, example)
+  const ordinary = '(test "ordinary" true)'
+  change(example, ordinary)
+  await resident([], blocked, async check => {
+    await check(0)
+    change(example, source)
+    const listing = await check(0, 'list')
+    assert.match(listing.stdout, /computed/)
+    await check(1)
+    change(example, '\r\n' + source)
+    await check(1)
+    await check(0, 'list')
+    change(helper, '(fn value [] i32/T 42)')
+    await check(0)
+    change(example, source.replace('42))', 'missing))'))
+    await check(1, 'list')
+    await check(1)
+    change(example, source.replace('@example', 'prose @example'))
+    await check(0, 'list')
+    await check(0)
+    change(example, ordinary)
+    await check(0)
+  }, suite)
+  change(example, source)
+  const selected = ['--filter', 'computed']
+  await resident(selected, blocked, async check => { await check(0) }, suite)
+  await resident(selected, blocked, async check => {
+    await check(0)
+    change(example, ordinary)
+    await check(1)
+    change(example, source)
+    await check(0)
+  }, suite)
+  change(example, source.replace('42))', '41))'))
+  await resident(selected, blocked, async check => { await check(1) }, suite)
+  writeFileSync(join(directory, 'dx.lib'), '(library "examples")', {flag: 'wx'})
+  change(path, lines.join('\n'))
+  await resident([], blocked, async check => {
+    await check(0, 'list')
+    await check(0)
+    change(path, lines.join('\r').replace('bool/T true', 'bool/T false'))
+    await check(1)
+  }, relative(cwd, path))
 }
 
 function mixedInputs() {

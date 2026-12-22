@@ -45,6 +45,8 @@ The launcher runs `session -- tests FILE FILTER SEED CASES` with the compiler an
 For a library, the launcher passes `--library` after the entry and keeps the manifest directory separate from the standard library grant.
 The host checks whether a regular manifest is still present for a library or absent for a loose file.
 The compiler tracks the manifest and lockfile contents as part of the snapshot.
+Only the dedicated test session enables example expansion in its snapshot cache.
+The worker watches physical bytes for edits and hashes the expanded entry for module reuse.
 For the first execution the host can send `save` or `restore INPUTS HINTS`.
 A miss can prepend a `DXSAVE1 INPUTS HINTS` line before the module frame.
 The host stages the record and module together and replaces the cache file by rename.

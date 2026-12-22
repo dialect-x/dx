@@ -75,6 +75,9 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 
 On Linux amd64, the native test host can retain one compiled suite for `dx test --stdio FILE.dx`.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
+A resident test session watches the physical entry and uses [the comment parser](../../std/comment.dx) to expose its marked `@example` fences.
+The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
+Other compiler sessions keep the unexpanded source.
 The first execution can reuse a suite saved under `dx-resident-v1` for the same entry, standard library root and filter.
 The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.

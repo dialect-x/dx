@@ -597,7 +597,7 @@
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
 (struct/private SessionCache [(input Input) (same-request bool/T) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
-  (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T))])
+  (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T)) (examples bool/T)])
 (struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
@@ -658,8 +658,17 @@
     (_ (set cache current (variant _ None)))
     (files ((vector/create InputFile)))
     (edit (new Edit cache changed (map/create) (vector/create)))
+    ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
+    (content (match (get entry entry)
+      ((Some path) :when (get cache examples)
+        (variant option/T Some (try/result (read-source edit entry path)
+          :map-error (lambda [why] (source/format-error (variant source/Error Unavailable path why))))))
+      (_ overlay)))
+    (block (match content
+      ((Some code) :when (and (get cache examples) (text/contains code "@example")) (comment/maybe-example-source code))
+      (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
-      :reuse (variant _ Some (get cache documents)) :overlay overlay)))
+      :reuse (variant _ Some (get cache documents)) :overlay content :example block)))
     (_ (set cache sources (get edit sources)))
     (base (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
     (prepared (with base {locate (get cache locate)}))
@@ -941,9 +950,9 @@
       (_ (raise "expected check, check-source JSON, build, module, bindings, calls [--bindings], effects NAME [NAME ...] or --select QUERY, references POSITION, rename POSITION NAME, patch EDIT ... or type/definition with LINE COLUMN, --offset N, --offsets N ... or --select QUERY")))))
 
 ; Keeps validated replies and checked bodies local to one session.
-(fn/private fresh-session [(input Input) (locate (-> text/T text/T))] SessionCache
+(fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (examples bool/T :default false)] SessionCache
   (new SessionCache input false (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
-    (map/create) (map/create) locate))
+    (map/create) (map/create) locate examples))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
 (fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T)] (result/T (array/T json/T) text/T)
@@ -984,25 +993,24 @@
     (source (get (get (array/get (get (get prepared graph) units) 0) source) text))
     (file (get session file))
     (filter (get session filter))]
-    (if (text/contains source "@example") (variant _ Ok "DXFALLBACK")
-      (if list
-        (let lines (try/result (suite/prepared-list prepared (lambda [tests]
-          (let names (suite/display tests file filter)
-            (if (= (array/length names) 0) (raise (no-tests filter))
-              (variant _ Ok (encoded (text/format "{\"status\":0,\"stdout\":"
-                (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
-          (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
-        (let tests (try/result (send-tests cache state filter line))
-          (match (iter/next (get session lines))
-            ((Some (Ok results)) (variant _ Ok
-              (test-output/session file source (get session seed) (get session cases) tests results)))
-            (_ (raise "cannot read test outcomes"))))))))
+    (if list
+      (let lines (try/result (suite/prepared-list prepared (lambda [tests]
+        (let names (suite/display tests file filter)
+          (if (= (array/length names) 0) (raise (no-tests filter))
+            (variant _ Ok (encoded (text/format "{\"status\":0,\"stdout\":"
+              (json/quote (text/format (text/join names "\n") "\n")) ",\"stderr\":\"\"}"))))))))
+        (result/map-error (utf8/decode lines) (lambda [_] "invalid test listing")))
+      (let tests (try/result (send-tests cache state filter line))
+        (match (iter/next (get session lines))
+          ((Some (Ok results)) (variant _ Ok
+            (test-output/session file source (get session seed) (get session cases) tests results)))
+          (_ (raise "cannot read test outcomes")))))))
 
 (fn/private test-session [(entry Input) (file text/T) (filter text/T) (seed i32/T) (cases i32/T)] unit/T
   (let/* [
     (lines (compile-host/lines (get entry host)))
     (session (new TestSession file filter seed cases lines))
-    (cache (fresh-session entry (lambda [name] name)))]
+    (cache (fresh-session entry (lambda [name] name) :examples true))]
     (iter/for-each lines (lambda [part]
       (match part
         ((Ok line)
