@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Support single-invocation Wasm command and module builds for local and workspace libraries without Node on Linux amd64.
-Compare bytes and diagnostics with the general runner, including compile-time expressions.
-Preserve previous outputs on failure, reject output aliases of inputs and measure first and repeated builds on an external project.
+Run local and workspace library commands directly with `dx run FILE.dx` without Node on Linux amd64 when retained imports require only WASI Preview 1.
+Share verified command builds with `dx build` and preserve arguments, stdin, exit status and host grants.
+Compare first and repeated invocations on an external project and confirm unsupported imports reach the general runner before execution.
 
 ## Bootstrap details
 
@@ -47,7 +47,8 @@ Repair and formatting use the bundled seed even when the checkout compiler canno
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1.
 The optional native build host supports compile-time expressions.
-On Linux amd64, [resident Wasm builds](docs/spec/sessions.md) support local and workspace library commands and modules under the same directory grants as the checker.
+On Linux amd64, single-invocation and [resident Wasm builds](docs/spec/sessions.md) support local and workspace library commands and modules under the same directory grants as the checker.
+The [native publisher](docs/spec/launcher.md#single-file-publication) validates saved modules again after dX verifies the recorded inputs.
 A failed request preserves the previous output and the publisher rejects aliases of loaded inputs and the library's lockfile path.
 Single-file Wasm and WAT builds [publish by rename](docs/spec/launcher.md#single-file-publication) on Linux amd64.
 The [upgrade guide](docs/guide/installation.md#upgrading-from-v030) describes migration from v0.3.0 and the remaining host requirements.

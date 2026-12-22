@@ -722,8 +722,15 @@
         (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
         (present (array/filter files (lambda [file] (match (get file content) ((Some _) true) (_ false)))))
         (_ (if publish
-          (let locate (get cache locate)
-            (return (session-request/publication bytes (array/map present (lambda [file] (locate (get file path)))))))
+          (let/* [
+            (locate (get cache locate))
+            (frame (try/result (session-request/publication bytes (array/map present (lambda [file] (locate (get file path)))))))
+            (_ (match (cli/env "DX_BUILD_KEY")
+              ((Some key)
+                (let report (try/result (input-report files))
+                  (cli/println (text/format "DXCACHE1 " (test-record/build-proof key report frame) report))))
+              (_ ())))]
+            (return (variant _ Ok frame)))
           ()))
         (paths (array/map present (lambda [file] (json/quote (get file path)))))]
         (variant _ Ok (wasm-reply bytes (text/format "\",\"sources\":[" (text/join paths ",") "]}")))))))
@@ -1045,10 +1052,17 @@
               (do
                 (cli/write-bytes (session-answer (if publish
                   (match line
-                    ((:or "build" "module")
-                      (result/map-error (build-reply cache (text/= line "module") :publish true)
-                        (lambda [message]
-                          (option/value-or (session-request/inspection-error (get entry entry) message locate) message))))
+                    ((:or "build" "module" "build-once" "module-once")
+                      (let/* [
+                        (plain (or (text/= line "module") (text/= line "module-once")))
+                        (answer (build-reply cache plain :publish true))]
+                        (match answer
+                          ((Err message)
+                            (let diagnostic (option/value-or (session-request/inspection-error (get entry entry) message locate) message)
+                              (if (text/ends-with line "-once")
+                                (do (cli/eprintln diagnostic) (variant _ Ok (encoded "DXERROR1")))
+                                (variant _ Err diagnostic))))
+                          (_ answer))))
                     (_ (variant _ Err "expected build or module")))
                   (let answer (reply cache line checker batched)
                     (if inspect

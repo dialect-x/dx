@@ -12,15 +12,20 @@ static char *parent_path(const char *path) {
   return slash ? strndup(path, slash + 1 - path) : strdup(".");
 }
 
-// The output directory is pinned across staging, alias checks and rename.
-static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
-                    const char *names, size_t length, const void *bytes, size_t size, bool library) {
-  const char *leaf = strrchr(path, '/');
+static int output_directory(const char *path) {
   char *dir = parent_path(path);
-  if (!dir) return false;
-  leaf = leaf ? leaf + 1 : path;
+  if (!dir) return -1;
   int parent = open(dir, O_PATH | O_DIRECTORY | O_CLOEXEC);
   free(dir);
+  return parent;
+}
+
+// The output directory is pinned across staging, alias checks and rename.
+static bool publish(const char *path, const char *compiler, const char *seed, const char *entry,
+                    const char *names, size_t length, const void *bytes, size_t size, bool library, int pinned) {
+  const char *leaf = strrchr(path, '/');
+  leaf = leaf ? leaf + 1 : path;
+  int parent = pinned < 0 ? output_directory(path) : dup(pinned);
   if (parent < 0) return false;
   char stage[96];
   snprintf(stage, sizeof stage, "/proc/self/fd/%d/.dx-build-XXXXXX", parent);
@@ -54,6 +59,8 @@ static bool publish(const char *path, const char *compiler, const char *seed, co
         !distinct(&previous, entry) || !distinct(&previous, "/proc/self/exe")) goto discard;
     for (size_t i = 0; i < length; i += strlen(names + i) + 1)
       if (!distinct(&previous, names + i)) goto discard;
+    if (faccessat(parent, leaf, W_OK, AT_EACCESS) ||
+        fchmodat(work, "output", previous.st_mode & 0777, 0)) goto discard;
   } else if (errno != ENOENT) goto discard;
   ok = !renameat(work, "output", parent, leaf);
 discard:
@@ -96,21 +103,41 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 // The launcher supplies the regular publisher followed by directory identities and the compiler command.
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
-enum reply { DONE, REDIRECT, FAILED };
+enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH };
 
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
-                        const struct grants *grants) {
+                        const struct grants *grants, bool once, int pinned) {
   if (!unchanged(args + ROOT, grants)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
-  if (fprintf(w.send, "%s\n", request) < 0 || fflush(w.send)) return FAILED;
-  char *header = NULL;
-  ssize_t n = response(w, args[TOOLS], &header);
+  char *header = NULL, *proof = NULL;
+  size_t capacity = 0;
+  ssize_t n;
+  if (w.send) {
+    if (fprintf(w.send, "%s%s\n", request, once ? "-once" : "") < 0 || fflush(w.send)) return FAILED;
+    n = response(w, args[TOOLS], &header);
+    if (once && n > 9 && !memcmp(header, "DXCACHE1 ", 9)) {
+      proof = header;
+      header = NULL;
+      n = getline(&header, &capacity, w.receive);
+    }
+  } else {
+    // A verifier may supply a publication frame but cannot request scalar execution.
+    n = getline(&header, &capacity, w.receive);
+  }
   char *names = NULL;
   uint8_t *bytes = NULL;
   enum reply result = FAILED;
-  if (n < 0) goto done;
+  if (n <= 0 || header[n - 1] != '\n') goto done;
+  if (once && !strcmp(header, "DXERROR1\n")) {
+    result = REJECTED;
+    goto done;
+  }
   if (!strncmp(header, "{\"ok\":false,", 12)) {
+    if (once) {
+      result = REDIRECT;
+      goto done;
+    }
     fputs(header, stdout);
     result = DONE;
     goto done;
@@ -135,16 +162,40 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
       result = REDIRECT;
       goto done;
     }
+    if (once) {
+      fputs("Invalid standalone Wasm output\n", stderr);
+      result = REJECTED;
+      goto done;
+    }
     puts("{\"ok\":false,\"diagnostic\":\"Invalid standalone Wasm output\"}");
   } else if (!unchanged(args + ROOT, grants)) {
     result = REDIRECT;
     goto done;
+  } else if (once && !*args[OUTPUT]) {
+    if (fwrite(bytes, 1, size, stdout) != size || fflush(stdout)) {
+      result = REJECTED;
+      goto done;
+    }
   } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size,
-                     grants->library))
-    puts("{\"ok\":true}");
-  else invalid_output(args[OUTPUT]);
+                     grants->library, pinned)) {
+    if (!once) puts("{\"ok\":true}");
+  } else if (once) {
+    fprintf(stderr, "Invalid output path: %s\n", args[OUTPUT]);
+    result = INVALID_PATH;
+    goto done;
+  } else invalid_output(args[OUTPUT]);
   result = DONE;
+  // Only the launcher can rename a complete private record into the cache.
+  if (proof && *args[SCRIPT] && length + size <= 16777216) {
+    FILE *file = fopen(args[SCRIPT], "wx");
+    if (file) {
+      bool ok = fputs(proof + 9, file) >= 0 && fputs(header, file) >= 0 &&
+        fwrite(names, 1, length, file) == length && fwrite(bytes, 1, size, file) == size;
+      if (fclose(file) || !ok) unlink(args[SCRIPT]);
+    }
+  }
 done:
+  free(proof);
   free(header);
   free(names);
   free(bytes);
@@ -213,6 +264,12 @@ static int serve_checks(char **args) {
 int main(int argc, char **argv) {
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;
+  bool replay = argc > 1 && !strcmp(argv[1], "--replay");
+  bool once = replay || (argc > 1 && !strcmp(argv[1], "--once"));
+  if (once) {
+    argv++;
+    argc--;
+  }
   if (argc <= RUNNER) return 2;
   struct grants grants;
   // A checkout can hold an unlinked compiler copy for both workers while protecting the published path.
@@ -220,12 +277,28 @@ int main(int argc, char **argv) {
   char *image = *argv[SEED] ? *runner++ : NULL;
   if (!*runner) return 2;
   if (!capture(&grants, argv + ROOT, session_input(runner), argv[WORKSPACE])) return 1;
-  struct worker w = start(runner, false);
+  int pinned = -1;
+  if (once && *argv[OUTPUT]) {
+    pinned = output_directory(argv[OUTPUT]);
+    if (pinned < 0) {
+      fprintf(stderr, "Invalid output path: %s\n", argv[OUTPUT]);
+      return 3;
+    }
+  }
+  struct worker w = replay ? (struct worker){.receive = stdin} : start(runner, false);
   signal(SIGPIPE, SIG_IGN);
   wasm_config_t *config = command_config(false);
   wasmtime_config_wasm_exceptions_set(config, true);
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   if (!engine) return 1;
+  if (once) {
+    enum reply reply = build(w, engine, argv, &grants, true, pinned);
+    if (pinned >= 0) close(pinned);
+    if (!replay) stop(w);
+    wasm_engine_delete(engine);
+    if (reply == INVALID_PATH) return 3;
+    return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
+  }
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
     argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], image, NULL};
   char line[6];
@@ -235,7 +308,7 @@ int main(int argc, char **argv) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else {
-      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants);
+      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, false, -1);
       if (reply == REDIRECT && !redirected) {
         stop(w);
         w = start(fallback, false);

@@ -316,6 +316,27 @@ MD
       expect $'{"ok":true}\n{"ok":true,"type":"(-> i32/T)"}' dx check --workspace . --stdio consumer/use.dx
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --workspace . --module --stdio consumer/use.dx -o sibling.wasm
     expect 42 wasmtime --invoke f sibling.wasm 2>/dev/null
+    (
+      export DX_CACHE_DIR="$PWD/build cache"
+      expect '' dx build --workspace . --module consumer/use.dx -o single.wasm
+      cmp sibling.wasm single.wasm
+      chmod 750 single.wasm
+      expect '' dx build --workspace . --module consumer/use.dx -o single.wasm
+      [[ $(stat -c %a single.wasm) == 750 ]]
+      local records=("$DX_CACHE_DIR"/dx-library-build-v1/*)
+      [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+      ln "${records[0]}" saved
+      dx build --workspace . --module consumer/use.dx -o - | cmp sibling.wasm -
+      [[ saved -ef ${records[0]} ]]
+      printf 'damaged' >> saved
+      dx build --workspace . --module consumer/use.dx -o - | cmp sibling.wasm -
+      [[ ! saved -ef ${records[0]} ]]
+      printf '%s\n' '(fn value [] i32/T 43)' >| provider/api.dx
+      touch -d @1 provider/api.dx
+      expect '' dx build --workspace . --module consumer/use.dx -o changed.wasm
+      expect 43 wasmtime --invoke f changed.wasm 2>/dev/null
+      printf '%s\n' '(fn value [] i32/T 42)' >| provider/api.dx
+    )
     printf '%s\n' '(import dep/api)' '(test "answer" (= 42 (api/value)))' > consumer/value.test.dx
     local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
     expect "$passed" dx test --workspace . consumer/value.test.dx
@@ -346,6 +367,8 @@ MD
     dx build --target app -o target.wasm
     expect 42 wasmtime target.wasm
     printf 'build\nbuild\n' | expect $'{"ok":true}\n{"ok":true}' dx build --stdio main.dx -o resident.wasm
+    expect '' dx build main.dx -o single.wasm
+    cmp resident.wasm single.wasm
     cmp target.wasm resident.wasm
     printf 'build\n' | expect '{"ok":true}' dx build --module --stdio answer.dx -o library.wasm
     expect 42 wasmtime --invoke value library.wasm 2>/dev/null

@@ -310,6 +310,27 @@
       ((Some (Array rows)) (verified-source entry true rows :examples false))
       (_ (variant _ None)))))
 
+; Binds a validated publication frame and its input report to one compiler, layout and build mode.
+(fn build-proof [(key text/T) (report text/T) (frame byte-array/T)] text/T
+  (hash (text/format key (nul) report (nul) (sha256/hex frame))))
+
+(fn/private report-end [(data byte-array/T) (at i32/T)] (option/T i32/T)
+  (if (>= at (byte-array/length data)) (variant _ None)
+    (if (= (byte-array/get data at) 10) (variant _ Some at) (report-end data (+ at 1)))))
+
+; Return the original source paths with the module so output aliases are checked again.
+(fn/private saved-build [(entry text/T) (key text/T)] (option/T byte-array/T)
+  (let/* [
+    (data (try/option (option/of-result (cli/read-stdin-bytes 16777216))))
+    (end (try/option (report-end data 64)))
+    (frame (try/option (byte-array/slice data (+ end 1) (byte-array/length data))))
+    (proof (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 0 64))))))
+    (report (try/option (option/of-result (utf8/decode (try/option (byte-array/slice data 64 end))))))
+    (_ (if (text/= proof (build-proof key report frame)) () (return (variant _ None))))
+    (rows (try/option (read-rows report)))
+    (_ (try/option (verified-source entry true rows :examples false)))]
+    (variant _ Some frame)))
+
 ; Binds the exact selection and compiler to a discovered library module.
 (fn library-proof [(entry text/T) (standard text/T) (compiler text/T) (filter text/T) (module byte-array/T)] text/T
   (hash (text/format entry (nul) standard (nul) compiler (nul) filter (nul) (sha256/hex module))))
@@ -354,6 +375,10 @@
     ((:array "--load-library" entry standard compiler filter)
       (match (library-module entry standard compiler filter)
         ((Some _) ()) (_ (cli/exit 2))))
+    ((:array "--load-build" entry key)
+      (match (saved-build entry key)
+        ((Some frame) (do (cli/write-bytes frame) (cli/print "\n")))
+        (_ (cli/exit 2))))
     ((:array "--check-library" entry dir standard compiler)
       (match (checked entry dir standard compiler) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--run" entry mode file seed cases)

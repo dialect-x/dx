@@ -193,10 +193,12 @@ async function libraryBuilds(launcher, app, blocked, module, explicit) {
     localLibrary(app, code, value(41), value(42), explicit)
   const target = join(project, 'result.wasm')
   const args = ['build', ...(explicit ? ['--workspace', '..'] : []), ...(module ? ['--module'] : []), '--stdio', source, '-o']
+  const buildOnce = (destination, env = blocked) => spawnSync(launcher,
+    [...args.filter(arg => arg !== '--stdio'), destination], {cwd: project, env})
   const proc = spawn(launcher, [...args, target], {cwd: project, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
   const closed = once(proc, 'close')
   const lines = protocolLines(proc.stdout)
-  async function build(error) {
+  async function build(error, status = error ? 1 : 0) {
     const previous = error && readFileSync(target)
     proc.stdin.write('build\n')
     const reply = await lines.next()
@@ -212,10 +214,20 @@ async function libraryBuilds(launcher, app, blocked, module, explicit) {
       assert.deepEqual(bytes, compileStandalone(standalone, source, module ? 'module' : 'build',
         {layout: sourceLayout(source, workspace)}))
     }
+    const single = buildOnce(target)
+    assert.equal(single.status, status, single.stderr.toString())
+    assert.equal(single.stderr.toString(), error ? result.diagnostic + '\n' : '')
+    assert.equal(single.stdout.length, 0)
+    assert.deepEqual(readFileSync(target), bytes)
     return bytes
   }
   try {
     const first = await build()
+    const stdout = buildOnce('-')
+    assert.equal(stdout.status, 0, stdout.stderr.toString())
+    assert.deepEqual(stdout.stdout, first)
+    assert.equal(buildOnce(lock).status, 2)
+    assert.equal(readdirSync(project).includes('dx.lock'), false)
     await build()
     edit(manifest, dependency('right'))
     const second = await build()
@@ -235,7 +247,7 @@ async function libraryBuilds(launcher, app, blocked, module, explicit) {
     for (const path of [source, manifest, join(root, 'left/dx.lib'), join(root, 'left/api.dx')]) {
       unlinkSync(target)
       linkSync(path, target)
-      await build(/Invalid output path/)
+      await build(/Invalid output path/, 2)
     }
     unlinkSync(target)
     assert.deepEqual(await build(), first)
@@ -294,6 +306,7 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
+  execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
   for (const explicit of [false, true]) {
     await libraryChecks(launcher, app, blocked, regular, explicit)
     for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module, explicit)

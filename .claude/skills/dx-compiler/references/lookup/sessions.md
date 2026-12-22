@@ -9,6 +9,17 @@ The first line binds the second line's input report to the entry, grants and com
 [The record verifier](../../../../../compiler/test-record.dx) reads both lines with `--check-library` and compares the original entry text without expanding example fences.
 Without a writable cache or verifier the launcher uses `check -- --locations ROOT REPO` for the same diagnostic paths.
 
+## Single library builds
+
+The Linux amd64 launcher invokes `build-host --once` with a private record path or an empty string.
+The publisher requests `build-once` or `module-once` from the binary worker.
+A diagnostic goes directly to stderr and the worker replies with `DXERROR1`.
+When the launcher supplies `DX_BUILD_KEY`, a successful worker prefixes its publication frame with `DXCACHE1`, a digest and a JSON input report.
+The launcher publishes the record by rename after successful output.
+On a hit, `test-record.wasm --load-build` checks the digest and every input before forwarding the frame to `build-host --replay`.
+Replay accepts a publication frame only and cannot request compile-time execution.
+Exercise cold, warm and damaged records with the [installed project](../../../../../tests/release-loop.sh).
+
 ## Builds from standard input
 
 With the native build host installed, the launcher passes `build -- --stream ROOT REPO` or `module -- --stream ROOT REPO` with `DX_SCALAR_HOST=binary`.

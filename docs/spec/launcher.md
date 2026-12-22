@@ -155,6 +155,13 @@ The [launcher tests](../../tests/launcher.mjs) cover repeated files and an error
 
 ## Single-file publication
 
+On Linux amd64 the [native publisher](../../tools/build-host.c) can build local and workspace library commands and modules as core Wasm in one invocation.
+It supports file output and `-o -` and uses the resident builder's compile-time evaluator.
+With the [record verifier](../../compiler/test-record.dx) installed, the launcher saves the module and its source paths under `dx-library-build-v1` in the dX cache.
+The verifier checks the entry, directory grants, compiler, build mode, module bytes and recorded inputs before reuse.
+The publisher validates Wasm and checks output aliases on every request.
+It rejects hard links to loaded files and reserves the entry library's lockfile path even when the lockfile is absent.
+
 On Linux amd64, one-shot core Wasm and WAT file builds publish by rename inside the destination directory.
 The launcher stages a complete artifact before replacing a writable regular file and preserves its permission bits.
 It rejects symlink destinations, nonregular files and aliases of the entry or selected compiler.
