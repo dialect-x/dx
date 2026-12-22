@@ -97,6 +97,29 @@ function sourceExamples() {
   compareAt(directory, 1, module)
 }
 
+function mixedListings() {
+  const project = mkdtempSync(join(cwd, 'mixed '))
+  const page = 'docs/guide.MD'
+  const module = 'sample.dx'
+  const create = (file, source) => writeFileSync(join(project, file), source, {flag: 'wx'})
+  mkdirSync(join(project, 'docs'))
+  create('docs/leaf.dx', '(fn page [] bool/T true)')
+  create('leaf.dx', '(fn sample [] bool/T true)')
+  create(page, '~~~dx\n(import leaf)\n(test "page" (leaf/page))\n~~~\n')
+  create(module, '(import leaf)\n; @example\n; ~~~dx\n; (test "example" (leaf/sample))\n; ~~~\n(fn value [] bool/T true)\n(test "ordinary" true)')
+  create('empty.md', 'No tests here.')
+  create('broken.dx', '(test "broken" missing)')
+  const list = (status, ...args) => compareAt(project, status, '--list', ...args)
+  list(0, '--jobs', '1', page, module, './' + page)
+  list(0, '--jobs', '2', module, page, './' + module)
+  list(0, '--filter', 'example', page, module)
+  list(0, '--filter', 'page', module, page)
+  list(1, '--filter', 'absent', page, module)
+  list(0, 'empty.md', module)
+  list(1, 'broken.dx', page)
+  list(1, page, 'broken.dx')
+}
+
 function checkoutPages() {
   const page = 'guide.md'
   const path = join(cwd, page)
@@ -613,6 +636,7 @@ try {
   filteredDiscovery()
   cachedDiscovery()
   sourceExamples()
+  mixedListings()
   checkoutPages()
   console.log('Native focused tests matched the general runner')
 } finally {

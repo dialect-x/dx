@@ -154,7 +154,7 @@ test_listing() {
 test_discovery() {
   [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm &&
      ! -L $repo/lib/test-files.wasm && ! -L $repo/std && ! -L $repo/tools ]] || return 1
-  local list=0 path args=1
+  local list=0 path args=1 has_page=0
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
   filter= test_jobs=0 first_seed=0 cases=100 action=--discover
@@ -176,6 +176,7 @@ test_discovery() {
         -*) return 1 ;;
       esac
     fi
+    if [[ $1 == *.[mM][dD] && ! -d $1 ]]; then has_page=1; fi
     test_roots+=("$1")
     shift
   done
@@ -185,9 +186,9 @@ test_discovery() {
     action=--selected
   fi
   [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
-  if [[ $compiler_choice == default && ${test_roots[0]-} == *.[mM][dD] && ! -d ${test_roots[0]} ]]; then
+  if [[ $compiler_choice == default && $has_page == 1 ]]; then
     for path in "${test_roots[@]}"; do
-      [[ $path == *.[mM][dD] && $path != -* && -f $path && ! -L $path ]] || return 1
+      [[ ( $path == *.[mM][dD] || ( $list == 1 && $path == *.dx ) ) && $path != -* && -f $path && ! -L $path ]] || return 1
     done
     label=${test_roots[0]} unsaved=page test_workspace=
     if (( list )); then listing=page; fi
@@ -1175,9 +1176,23 @@ finish_listings() {
   if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
   exit 1
 }
-# Each worker sees only its own page directory and the standard library.
-list_page() (
+# Compile siblings together under one import grant with the heap of a focused suite.
+list_suites() {
+  local label=$1 dir entry heap=134217728
+  local -a source=()
+  inspection_file "" --saved-test || return 2
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
+    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
+}
+# Each worker sees only its own source directory and the standard library.
+list_test_file() (
   local label=$1 entry dir heap
+  if [[ $label == *.dx ]]; then
+    local session_image=$test_compiler digest=
+    local -a listing_grant=()
+    list_suites "$label"
+    exit $?
+  fi
   local -a source=()
   inspection_file "" --test-block 2>/dev/null || exit 2
   "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
@@ -1196,11 +1211,11 @@ extract_page() {
   [[ $count =~ ^[0-9]{1,10}$ ]]
 }
 # Stage all replies so an unsupported page can redirect the entire request.
-list_pages() {
+list_test_files() {
   local i limit retry=0 failed=0
   local -a files=() out=() err=() pids=()
   if (( ${#test_roots[@]} == 1 )); then
-    if list_page "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
+    if list_test_file "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
     elif [[ $? == 3 ]]; then failed=1
     else return 2
     fi
@@ -1217,7 +1232,7 @@ list_pages() {
   for (( i=1; i<${#files[@]}; i++ )); do
     out+=("$work/$i.out")
     err+=("$work/$i.err")
-    list_page "${files[i]}" "$i" --partial-blocks >"$work/$i.out" 2>"$work/$i.err" &
+    list_test_file "${files[i]}" "$i" --partial-blocks >"$work/$i.out" 2>"$work/$i.err" &
     pids+=("$!")
     if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
   done
@@ -1242,7 +1257,7 @@ page_request() (
   local work= page_root=.
   stream_work || exit 2
   if [[ $listing == page ]]; then
-    list_pages
+    list_test_files
   else
     local count
     [[ $work == /* && $work != *::* ]] || exit 2
@@ -1865,14 +1880,6 @@ resident_test() {
     "${#fallback[@]}" "${fallback[@]}" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
     --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen "${source[@]}" \
     session -- tests "$label" "$filter" "$first_seed" "$cases"
-}
-# Compile siblings together under one import grant with the heap of a focused suite.
-list_suites() {
-  local label=$1 dir entry heap=134217728
-  local -a source=()
-  inspection_file "" --saved-test || return 2
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
-    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {

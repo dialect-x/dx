@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-List tests from a mix of explicit Markdown pages and loose dX modules without Node on Linux amd64.
-Preserve request order, path deduplication, name filtering and diagnostics across both kinds of input.
-Reuse the same compiler snapshot and keep separate import grants for different source directories.
+Run tests from explicit Markdown pages and loose dX modules together without Node on Linux amd64.
+Check host support across the entire request before executing any test so fallback never repeats side effects.
+Preserve ordered results, file errors and one combined summary.
 
 ## Bootstrap details
 
@@ -155,6 +155,8 @@ On Linux amd64, native discovery lists tests from `@example` fences alongside or
 The compiler and documentation reader share [`std/comment`](std/comment.dx) for example ranges and source expansion.
 The native runner also executes these examples, including compile-time expressions and ordinary tests in the same module.
 It checks the expanded source and imports by content while ordinary builds continue to ignore documentation tests.
+On Linux amd64, `dx test --list guide.md sample.dx` lists mixed inputs without Node.
+Workers share a compiler snapshot and resolve imports separately for each source directory.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
