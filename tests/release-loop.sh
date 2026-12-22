@@ -351,6 +351,29 @@ MD
       grep -Fq 'dx.lock: remove stale dx.lock' diagnostic
       cmp saved out/app.wasm
       cmp saved.map out/app.wasm.map
+      # Use a sibling dependency and report locations from the caller's directory.
+      mkdir consumer
+      printf '%s\n' '(library "consumer" (depend dep (path "../provider")))' > consumer/dx.lib
+      cp main.dx consumer/main.dx
+      cd out
+      local args=(--workspace .. --source-map ../consumer/main.dx)
+      expect '' dx build "${args[@]}" -o sibling.wasm
+      grep -Fq '"../consumer/main.dx"' sibling.wasm.map
+      grep -Fq '"../provider/api.dx"' sibling.wasm.map
+      if dx run "${args[@]}" 2> trace; then exit 1; else [[ $? == 134 ]]; fi
+      [[ $(<trace) == *$'  0: ../provider/api.dx:2:40\n  1: ../consumer/main.dx:2:24' ]]
+      cp -p ../previous ../provider/api.dx
+      if dx run "${args[@]}" 2>| trace; then exit 1; else [[ $? == 134 ]]; fi
+      [[ $(<trace) == *$'  0: ../provider/api.dx:1:40\n  1: ../consumer/main.dx:2:24' ]]
+      if dx build --workspace . --source-map ../consumer/main.dx -o outside.wasm 2> outside; then
+        exit 1
+      else [[ $? == 1 ]]
+      fi
+      cmp outside - <<< 'Expected an entry inside the granted workspace'
+      [[ ! -e outside.wasm && ! -e outside.wasm.map ]]
+      printf '%s\n' '(fn main [] unit/T ())' > loose.dx
+      expect '' dx build --workspace .. --source-map loose.dx -o loose.wasm
+      grep -Fq '"loose.dx"' loose.wasm.map
     )
     # Resolve the trap after a supplementary character using the generated sidecar.
     (

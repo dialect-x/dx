@@ -65,6 +65,7 @@ Restart the session after changing the compiler itself.
 The [build session](../../.claude/skills/dx/references/commands/check.md#build-sessions) reports success or a diagnostic as one JSON line and keeps the last successful output on failure.
 
 The standalone launcher reuses compiled Wasm across runs and builds without source maps.
+Mapped builds and runs of loose WASI commands share a separate cache.
 It checks the compiler, workspace and source contents before each reuse.
 Arguments, input and runtime permissions still apply separately to each run.
 See [warm command measurements](../../bench/launch.md#warm-command-launches).
@@ -72,6 +73,7 @@ See [warm command measurements](../../bench/launch.md#warm-command-launches).
 Use `./dx run --source-map script.dx` to see dX source locations after a Wasmtime trap.
 The original backtrace stays on stderr.
 A mapped run leaves no sidecar on disk.
+For a command that imports a sibling library, run `./dx run --workspace . --source-map app/main.dx` from the workspace root.
 Put the flag before the script name so it goes to the launcher.
 
 Add `--source-map` to a portable build to map Wasm byte offsets back to dX.

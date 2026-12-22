@@ -69,7 +69,7 @@ Put `--source-map` before the source file.
 After the file, it is an ordinary script argument.
 Mapped builds and runs of loose WASI commands share a cache of verified commands and source positions.
 You can change the output directory or file name without recompiling.
-On Linux amd64 with wasm-tools, the default compiler can run mapped WASI commands from loose files and local libraries without Node.
+On Linux amd64 with wasm-tools, the default compiler can run mapped WASI commands from loose files and local or workspace libraries without Node.
 The embedded runner also supports this path for a directory grant.
 Custom host calls such as clock access still require the general runner and their usual grants.
 
@@ -81,7 +81,8 @@ Use [manual lookup](#looking-up-a-backtrace) for a separate portable build with 
 Use `./dx build FILE --source-map -o app.wasm` to write a version 3 source map beside the portable binary as `app.wasm.map`.
 The build command also accepts `--source-map` before the file, as in `./dx build --source-map FILE`.
 The binary embeds the sidecar’s relative URL.
-On Linux amd64 with wasm-tools, the default compiler can build a mapped command from a loose file or a local library without Node.
+On Linux amd64 with wasm-tools, the default compiler can build a mapped command from a loose file or a local or workspace library without Node.
+Use `./dx build --workspace . --source-map app/main.dx -o out/app.wasm` to include sibling libraries.
 Library builds reread the manifest, optional lockfile and imported sources each time.
 Use the native build host for compile-time evaluation.
 A compile error or failed Wasm validation leaves both previous outputs intact.

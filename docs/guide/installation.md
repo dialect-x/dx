@@ -66,7 +66,8 @@ Use `dx test --list guide.md` to list tests across Markdown fences on one loose 
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
-Keep Node.js 26 available for operations such as dependency downloads, custom host imports and source map generation.
+Add `--source-map` before the source file to build a sidecar or annotate traps in a WASI command.
+Keep Node.js 26 available for dependency downloads, components and execution with custom host imports.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill

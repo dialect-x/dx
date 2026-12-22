@@ -1083,21 +1083,25 @@ exec "$REAL_MV" "$@"
 }
 
 // Compare both mapped artifacts with the general runner at each physical destination.
-function checkMappedLibrary() {
+function checkMappedLibrary(workspace) {
   const root = mkdtempSync(join(app, 'mapped library '))
   const provider = join(root, 'provider')
-  const entry = join(root, 'main.dx')
+  const consumer = workspace ? join(root, 'consumer') : root
+  const flags = workspace ? ['--workspace', root] : []
+  const entry = join(consumer, 'main.dx')
   const source = join(provider, 'api.dx')
   const general = {...env, PATH: process.env.PATH, DX_COMPILER: compiler}
   try {
     mkdirSync(provider)
     mkdirSync(join(root, 'out'))
-    writeFileSync(join(root, 'dx.lib'), '(library "sample" (depend dep (path "provider")))', {flag: 'wx'})
+    if (workspace) mkdirSync(consumer)
+    const path = workspace ? '../provider' : 'provider'
+    writeFileSync(join(consumer, 'dx.lib'), `(library "sample" (depend dep (path "${path}")))`, {flag: 'wx'})
     writeFileSync(join(provider, 'dx.lib'), '(library "provider" (expose api))', {flag: 'wx'})
     writeFileSync(source, '(fn fail [] unit/T (trap))', {flag: 'wx'})
     writeFileSync(entry, '(import dep/api) (fn main [] unit/T (api/fail))', {flag: 'wx'})
     for (const output of [join(root, 'main.wasm'), join(root, 'out', 'λ #.wasm')]) {
-      const args = ['build', '--source-map', entry, '-o', output]
+      const args = ['build', ...flags, '--source-map', entry, '-o', output]
       execFileSync(dx, args, {cwd: app, env: general})
       const pair = [output, output + '.map']
       const reference = pair.map(file => readFileSync(file))
@@ -1106,7 +1110,7 @@ function checkMappedLibrary() {
       assert.deepEqual(pair.map(file => readFileSync(file)), reference)
     }
     writeFileSync(source, '(import std/clock) (fn fail [] unit/T (do (clock/now) ()))')
-    const clock = spawnSync(dx, ['run', '--source-map', entry], {
+    const clock = spawnSync(dx, ['run', ...flags, '--source-map', entry], {
       cwd: app, encoding: 'utf8', env: {...general, DX_COMPILER: ''},
     })
     assert.equal(clock.status, 1, clock.stderr)
@@ -1135,7 +1139,8 @@ function checkDirectBuilds() {
       const args = ['build', '--source-map', path, '-o', output]
       for (const name of tools) linkTool(name)
       try {
-        checkMappedLibrary()
+        checkMappedLibrary(false)
+        checkMappedLibrary(true)
         const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
         writeFileSync(path, program, {flag: 'wx'})
         // An explicit compiler exercises the existing map writer at the same physical output path.
