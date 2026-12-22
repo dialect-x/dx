@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
@@ -68,6 +68,31 @@ function discovery() {
   assert.match(mixed.stderr, /broken\.test\.dx/)
   add('invalid.test.dx', Buffer.from([0xff]))
   assert.match(list(1, '--filter', 'other', '.').stderr, /invalid UTF-8/)
+}
+
+function filteredDiscovery() {
+  const project = mkdtempSync(join(cwd, 'filtered project '))
+  const add = (name, source) => writeFileSync(join(project, name), source, {flag: 'wx'})
+  const run = (status, ...args) => compareAt(project, status, '--filter', 'pick', ...args)
+  mkdirSync(join(project, 'z lib'))
+  add('explicit.dx', '(test "pick explicit" true)')
+  add('a.test.dx', '(test "pick first" true) (test "excluded" false)')
+  add('b.test.dx', '(test "other" false)')
+  add('z lib/dx.lib', '(library "sample")')
+  add('z lib/property.test.dx', '(test "pick seed" [seed] (! (= seed 8)))')
+  const cold = run(0, '--seed', '5', '--cases', '2')
+  assert.match(cold.stdout, /pick first[\s\S]*pick seed \(2 cases\)\n2 passed, 0 failed, 0 file errors/)
+  const warm = run(0, '--seed', '5', '--cases', '2', 'explicit.dx', '.', './a.test.dx', 'z lib')
+  assert.match(warm.stdout, /pick explicit\nok \.\/a\.test\.dx[\s\S]*3 passed, 0 failed, 0 file errors/)
+  assert.equal(compareAt(project, 1, '--filter', 'absent').stderr, 'No tests match "absent"\n')
+  // A backdated edit in a skipped suite still reports its error before the next failure.
+  const skipped = join(project, 'b.test.dx')
+  writeFileSync(skipped, '(test "other" bogus)')
+  utimesSync(skipped, 1, 1)
+  assert.match(compareAt(project, 1, '--filter', 'absent').stderr, /b\.test\.dx/)
+  const mixed = run(1, '--jobs', '1', '--seed', '7', '--cases', '3')
+  assert.match(mixed.stdout, /1 passed, 1 failed, 1 file error\n$/)
+  assert.match(mixed.stderr, /b\.test\.dx[\s\S]*FAIL pick seed[\s\S]*case 2 of 3, replay with --seed 8 --cases 1/)
 }
 
 // Count compiler requests separately from discovery and cache checks.
@@ -317,6 +342,15 @@ try {
     {flag: 'wx'})
   const rows = path => execFileSync(join(cwd, 'lib/test-host'), [path, '2147483647', '3'], {env: blocked})
   assert.deepEqual(rows(padded), rows(full))
+  // A later host import must redirect the batch before the first suite runs.
+  const stages = ['first', 'second'].map(name => mkdtempSync(join(cwd, name)))
+  const imported = Buffer.of(0, 97, 115, 109, 1, 0, 0, 0, 2, 8, 1, 1, 109, 1, 103, 3, 127, 0)
+  assert.ok(WebAssembly.validate(imported))
+  writeFileSync(join(stages[0], 'suite.wasm'), readFileSync(full), {flag: 'wx'})
+  writeFileSync(join(stages[1], 'suite.wasm'), imported, {flag: 'wx'})
+  const batch = spawnSync(join(cwd, 'lib/test-host'), ['--batch', '0', '1', ...stages], {env: blocked})
+  assert.equal(batch.status, 2)
+  for (const stage of stages) assert.ok(!existsSync(join(stage, 'results')))
   compare(0, '--filter', 'fresh')
   compare(1, '--filter', 'missing λ')
   compare(0, '--filter', 'value')
@@ -345,6 +379,7 @@ try {
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
   await sessions()
   discovery()
+  filteredDiscovery()
   cachedDiscovery()
   console.log('Native focused tests matched the general runner')
 } finally {

@@ -2,12 +2,17 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-## Native test listings
+## Native test listings and filtered runs
 
 The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.
 In its NUL-delimited output, an empty path introduces the ready text for a contiguous group of hits.
 Every other path still requires a compiler.
-A fully cached request can finish without launching the compiler.
+A fully cached listing can finish without launching the compiler.
+
+Pass `--selected` in place of `--discover` to both the record reader and the compiler to prepare filtered execution.
+An empty path from the reader then introduces one matching label.
+The launcher combines these hits with the compiler's NUL-terminated entries prefixed by `T` for a suite or `E` for a diagnostic.
+The host preflights all selected modules before execution and the reporter uses each entry's zero-based position to find its source and results.
 
 For `test-list -- --discover ROOT REPO COMPILER HEAP FILTER LABEL ...`, group only consecutive siblings under identical directory grants.
 Descriptor 5 of the compiler worker holds the optional cache for both loose and library suites.

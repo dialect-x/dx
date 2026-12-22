@@ -157,7 +157,7 @@ test_discovery() {
   local list=0 path args=1
   test_compiler=$repo/lib/dx.wasm
   if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  filter= test_jobs=0
+  filter= test_jobs=0 first_seed=0 cases=100 action=--discover
   test_roots=() test_grants=()
   while (( $# )); do
     if (( args )); then
@@ -167,10 +167,10 @@ test_discovery() {
         --seed|--cases|--jobs)
           if [[ $1 == --seed ]]; then
             [[ ${2-} =~ ^-?(0|[1-9][0-9]{0,9})$ && $2 -ge -2147483648 && $2 -le 2147483647 ]] || return 1
-            shift 2; continue
+            first_seed=$2; shift 2; continue
           fi
           [[ ${2-} =~ ^[1-9][0-9]{0,9}$ && $2 -le 2147483647 ]] || return 1
-          if [[ $1 == --jobs ]]; then test_jobs=$2; fi
+          if [[ $1 == --jobs ]]; then test_jobs=$2; else cases=$2; fi
           shift 2; continue ;;
         --) args=0; shift; continue ;;
         -*) return 1 ;;
@@ -179,7 +179,12 @@ test_discovery() {
     test_roots+=("$1")
     shift
   done
-  (( list )) && [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
+  if (( ! list )); then
+    [[ -n $filter && -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
+       -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
+    action=--selected
+  fi
+  [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
   (( ${#test_roots[@]} )) || test_roots=(.)
   for path in "${!test_roots[@]}"; do
     if [[ -d ${test_roots[path]} && ${test_roots[path]} != *::* ]]; then
@@ -1458,10 +1463,10 @@ refresh_file() (
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
-  local standalone=$test_compiler run_module status=0 record
+  local standalone=$test_compiler run_module status=0 record target=${1-}
   local -a source=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
-    inspection_file "" --saved-test && [[ ${#source[@]} == 2 ]] &&
+    inspection_file "" --saved-test && [[ ${#source[@]} == 2 || -n $target ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
   # Retain one full suite and the most recent filtered selection per entry.
   key=$(printf '%s\0%s' "$entry" "${filter:+selected}" | sha256sum) || exit 2
@@ -1471,8 +1476,17 @@ run_focused_test() (
   umask 077
   mkdir -p -- "$cache" && stream_work "$cache/.suite-XXXXXXXX" || exit 2
   run_module=$work/suite.wasm
-  cp -- "$entry" "$work/source" && file_excludes '@example' "$work/source" || exit 2
-  if ! cached_inputs --key "$key" 2>/dev/null; then
+  cp -- "$entry" "$work/source" || exit 2
+  if [[ -n $target ]]; then
+    mkdir -- "$target" || exit 2
+  else file_excludes '@example' "$work/source" || exit 2
+  fi
+  if (( ${#source[@]} != 2 )); then
+    # Library manifests and absent lockfiles need their own input report.
+    "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
+      "$session_image" --std-preopen "${source[@]}" --test-block tests -- --table --filter "$filter" \
+      <"$work/source" >"$run_module" || exit 2
+  elif ! cached_inputs --key "$key" 2>/dev/null; then
     if [[ -n $local_seed ]]; then
       if ! cached_checkout "$work/dx.wasm" --capture 2>/dev/null; then
         # Bootstrap owns a separate staging directory and cleanup trap.
@@ -1482,7 +1496,9 @@ run_focused_test() (
       snapshot=${snapshot#*$'\n'}
       (( ${#snapshot} <= 65536 )) || exit 2
     else
-      cp -- "$standalone" "$work/dx.wasm" && sum=$(sha256sum < "$work/dx.wasm") || exit 2
+      local compiler=$standalone
+      if [[ -n $target ]]; then compiler=$session_image; fi
+      cp -- "$compiler" "$work/dx.wasm" && sum=$(sha256sum < "$work/dx.wasm") || exit 2
       snapshot="${sum%% *}  $standalone"
     fi
     "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
@@ -1498,6 +1514,10 @@ run_focused_test() (
       mv -fT -- "$work/inputs" "$base.inputs" || :
   fi
   cmp -s -- "$entry" "$work/source" || exit 2
+  if [[ -n $target ]]; then
+    cmp -s -- "$standalone" "$session_image" && cp -- "$work/source" "$run_module" "$target/" || exit 2
+    exit 0
+  fi
   "$repo/lib/test-host" "$run_module" "$first_seed" "$cases" >"$work/results" || exit $?
   "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "$label" "$filter" "$first_seed" "$cases" </dev/null
 )
@@ -1527,7 +1547,7 @@ list_suites() {
   local -a source=()
   inspection_file "" --saved-test || return 2
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
-    "${source[@]}" test-list -- --discover "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
+    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
 }
 # Wait for every worker before removing scratch files or redirecting the complete request.
 collect_listings() {
@@ -1558,9 +1578,38 @@ cached_listings() {
     grants+=(--dir "$dir::suite${#roots[@]}")
   done
   "${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}" \
-    "$repo/lib/test-record.wasm" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}" \
+    "$repo/lib/test-record.wasm" "$action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}" \
     <"$work/files" >"$work/plan" || return 1
   mapfile -d '' -t files <"$work/plan"
+}
+# Prepare every module before tests start so a later host requirement can redirect the whole request.
+run_plan() {
+  local stage=$work item k status=0
+  local -a items=() suites=()
+  mapfile -d '' -t items <"$stage/list" || return 2
+  mv -- "$stage/list" "$stage/plan" || return 2
+  for k in "${!items[@]}"; do
+    item=${items[k]}
+    case $item in
+      E*) continue ;;
+      T?*) ;;
+      *) return 2 ;;
+    esac
+    suites+=("$stage/$k")
+    (
+      label=${item:1}
+      if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
+      run_focused_test "$stage/$k" || exit 2
+    ) >"$stage/$k.compile" 2>&1 &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+  done
+  collect_listings || return 2
+  "$repo/lib/test-host" --batch "$first_seed" "$cases" "${suites[@]}" || status=$?
+  if [[ $status == 2 ]]; then return 2; fi
+  [[ $status == 0 ]] || return 1
+  # Only a preflight failure may ask the launcher to retry with another runner.
+  "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" --batch "$first_seed" "$cases" </dev/null || return 1
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
@@ -1603,7 +1652,9 @@ list_discovered() (
     file=${files[i]}
     if [[ -z $file ]]; then
       out+=("$work/$j.out")
-      printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
+      if [[ $action == --selected ]]; then printf 'T%s\0' "${files[i+1]}" >"$work/$j.out" || exit 2
+      else printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
+      fi
       i=$((i+2))
       j=$((j+1))
       continue
@@ -1631,6 +1682,7 @@ list_discovered() (
   collect_listings || exit 2
   if (( j )); then
     cat "${out[@]}" >"$work/list" || exit 2
+    if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
     if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 2; fi
     if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
   fi

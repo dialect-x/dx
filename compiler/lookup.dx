@@ -1254,8 +1254,13 @@
         :saved (if (text/= (get record compiler) "") (variant _ None)
           (variant _ Some (with record {slot (test-record/slot (get record standard) (apply (get record locate) name))})))))))
 
+; A selected path and a file diagnostic each occupy one position in the execution plan.
+(fn/private plan-item [(tag text/T) (value text/T)] unit/T
+  (if (text/contains value (text/from-code-units (array/literal i32/T 0) 0 1)) (cli/exit 2)
+    (do (cli/print (text/format tag value)) (cli/write-bytes (byte-array/literal 0)))))
+
 ; Consecutive siblings share a grant and parsed imports while keeping independent diagnostics.
-(fn/private discover [(record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
+(fn/private discover [(select bool/T) (record Listing) (entry Input) (first text/T) (filter text/T) (labels (array/T text/T))
   (documents source/Cache) (i i32/T) (status i32/T)] unit/T
   (if (= i (array/length labels)) (if (= status 0) () (cli/exit status))
     (let/* [
@@ -1263,10 +1268,17 @@
       (leaf (option/value-or (path/file-name label) ""))
       (name (if (text/starts-with first "std/") (text/format "std/" leaf) leaf))
       (next (match (discovered record entry name label filter documents)
-        ((Ok (Lines lines)) (do (array/for-each lines cli/println) status))
-        ((Err why) (do (cli/eprintln (option/value-or (session-request/test-error label why) why)) 3))
+        ((Ok (Lines lines))
+          (do
+            (if select
+              (if (> (array/length lines) 0) (plan-item "T" label) ())
+              (array/for-each lines cli/println))
+            status))
+        ((Err why)
+          (let message (option/value-or (session-request/test-error label why) why)
+            (do (if select (plan-item "E" message) (cli/eprintln message)) 3)))
         (_ (trap))))]
-      (discover record entry first filter labels documents (+ i 1) next))))
+      (discover select record entry first filter labels documents (+ i 1) next))))
 
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
@@ -1278,10 +1290,11 @@
             ((Ok _) ())
             ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
         (_ (cli/exit 2))))
-    ((TestList) :when (match names ((:array "--discover" _ _ _ _ _ _ :rest) true) (_ false))
+    ((TestList) :when (match names ((:array (:or "--discover" "--selected") _ _ _ _ _ _ :rest) true) (_ false))
       (match names
-        ((:array _ root repo compiler heap filter :rest labels)
-          (discover (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap (locations root repo false)) entry
+        ((:array mode root repo compiler heap filter :rest labels)
+          (discover (text/= mode "--selected")
+            (new Listing (if (get entry library) root "") (path/join repo "std") "" compiler heap (locations root repo false)) entry
             (option/value-or (get entry entry) "") filter labels (source/cache) 0 0))
         (_ (trap))))
     ((ModuleInputs) :when (and (match names ((:array "--stream") true) (_ false))

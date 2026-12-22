@@ -102,11 +102,19 @@
           (_ (trap)))))
     (_ (trap))))
 
-(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
-  (if (= i (array/length tests))
+(struct/private Counts [(selected i32/T) (failed i32/T) (errors i32/T)])
+
+(fn/private summary [(out (-> text/T unit/T)) (counts Counts)] i32/T
+  (let/* [
+    (failed (get counts failed))
+    (errors (get counts errors))]
     (do
-      (apply (get suite out) (text/format (- i failed) " passed, " failed " failed, 0 file errors"))
-      (if (> failed 0) 1 0))
+      (out (text/format (- (get counts selected) failed) " passed, " failed " failed, "
+        errors (if (= errors 1) " file error" " file errors")))
+      (if (or (> failed 0) (> errors 0)) 1 0))))
+
+(fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
+  (if (= i (array/length tests)) failed
     (emit suite tests results (+ i 1) (+ failed (report suite (array/get tests i) (array/get results i))))))
 
 (fn/private capture [(buffer text/Builder)] (-> text/T unit/T)
@@ -120,28 +128,50 @@
     (suite (new Suite file source seed cases (capture out) (capture err)))
     (status (match (json/read results)
       ((Ok (Array items)) :when (= (array/length tests) (array/length items))
-        (emit suite tests items 0 0))
+        (summary (get suite out) (new Counts (array/length tests) (emit suite tests items 0 0) 0)))
       (_ (do (text/append err "Test result count mismatch\n") 1))))]
     (text/format "{\"status\":" status ",\"stdout\":" (json/quote (text/of-builder out))
       ",\"stderr\":" (json/quote (text/of-builder err)) "}")))
 
-; Reports the selected tests from the compiled suite and its matching execution results.
+(fn/private saved [(prefix text/T) (file text/T) (seed i32/T) (cases i32/T) (counts Counts)] Counts
+  (let/* [
+    (bytes (require (cli/read-file-bytes (text/format prefix "suite.wasm") 2147483647)))
+    (sections (require (wasm/custom-sections bytes "dx.test-list")))
+    (tests (rows (require (utf8/decode (array/get sections 0)))))
+    (results (rows (require (cli/read-file-text (text/format prefix "results")))))
+    (source (require (cli/read-file-text (text/format prefix "source"))))
+    (suite (new Suite file source seed cases cli/println cli/eprintln))]
+    (if (!= (array/length tests) (array/length results))
+      (do (cli/eprintln "Test result count mismatch") (cli/exit 1) counts)
+      (new Counts (+ (get counts selected) (array/length tests))
+        (emit suite tests results 0 (get counts failed)) (get counts errors)))))
+
+; Each diagnostic occupies a slot in the plan but has no suite directory.
+(fn/private batch [(fields (array/T text/T)) (i i32/T) (seed i32/T) (cases i32/T) (counts Counts)] Counts
+  (if (= i (array/length fields)) counts
+    (let field (array/get fields i)
+      (if (text/= field "") counts
+        (let/* [
+          (value (text/slice field 1 (text/code-unit-length field)))
+          (next (match (text/slice field 0 1)
+            ("T" (saved (text/format i "/") value seed cases counts))
+            ("E" (do (cli/eprintln value) (with counts {errors (+ (get counts errors) 1)})))
+            (_ (trap))))]
+          (batch fields (+ i 1) seed cases next))))))
+
+; Reports one compiled suite or a discovery plan with a combined summary.
 (fn main [] unit/T
-  (match (cli/args)
-    ((:array file filter seed cases)
-      (let/* [
-        (bytes (require (cli/read-file-bytes "suite.wasm" 2147483647)))
-        (sections (require (wasm/custom-sections bytes "dx.test-list")))
-        (tests (rows (require (utf8/decode (array/get sections 0)))))
-        (results (rows (require (cli/read-file-text "results"))))
-        (source (require (cli/read-file-text "source")))]
-        (if (!= (array/length tests) (array/length results))
-          (do (cli/eprintln "Test result count mismatch") (cli/exit 1))
-          (if (= (array/length tests) 0)
-            (do
-              (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter))))
-              (cli/exit 1))
-            (let suite (new Suite file source (integer seed) (integer cases)
-              (lambda [line] (cli/println line)) (lambda [line] (cli/eprintln line)))
-              (if (= (emit suite tests results 0 0) 0) () (cli/exit 1)))))))
-    (_ (cli/exit 2))))
+  (let/* [
+    (empty (new Counts 0 0 0))
+    (counts (match (cli/args)
+      ((:array "--batch" seed cases)
+        (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
+          (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (integer seed) (integer cases) empty)))
+      ((:array file filter seed cases)
+        (let result (saved "" file (integer seed) (integer cases) empty)
+          (do
+            (if (= (get result selected) 0)
+              (cli/eprintln (if (text/= filter "") "No tests found" (text/format "No tests match " (json/quote filter)))) ())
+            result)))
+      (_ (do (cli/exit 2) empty))))]
+    (if (or (= (get counts selected) 0) (!= (summary cli/println counts) 0)) (cli/exit 1) ())))

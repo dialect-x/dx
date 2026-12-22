@@ -346,15 +346,25 @@ async function checkSession() {
     status: 0, stdout: 'ok ' + file + ' · ' + label + '\n1 passed, 0 failed, 0 file errors\n', stderr: ''
   })
 }
+// Exercise the general runner's module cache independently of installed native helpers.
+function general(status, ...args) {
+  const runner = fileURLToPath(new URL('../tools/test.mjs', import.meta.url))
+  const selection = process.env.DX_COMPILER ? ['--compiler', resolve(process.env.DX_COMPILER)] : []
+  const result = spawnSync(process.execPath, [runner, ...selection, ...args],
+    {cwd, encoding: 'utf8'})
+  assert.equal(result.status, status, result.stdout + result.stderr)
+  return result
+}
 function checkHostFilter() {
   const file = '.input/mixed.test.dx'
   const pulse = '(import/fn pulse "demo" "pulse" [i32/T] i32/T)'
   const mixed = pulse + '\n(test "one pure" (= 5 (+ 2 3)))\n(test "one attached" (= (pulse 2) 3))'
   const missing = /Missing test host function "demo" "pulse"/
   // Exercise the general runner's broad and selected cache records even with a native host installed.
-  const filter = (status, name) => run(status, '--jobs', '1', '--filter', name, file)
+  const filter = (status, name) => general(status, '--jobs', '1', '--filter', name, file)
   write(file, mixed)
   const cold = filter(0, 'pure')
+  assert.equal(run(0, '--jobs', '1', '--filter', 'pure', file).stdout, cold.stdout)
   assert.match(cold.stdout, /one pure\n1 passed, 0 failed/)
   const full = cache(file)
   const subset = full + '.selected'
@@ -571,6 +581,7 @@ function checkSuites() {
   assert.equal(run(0, '--jobs', '1', '--list', '.', 'a.test.dx').stdout, list.stdout)
   assert.equal(statSync(record).mtimeMs, 100000)
   const pass = run(0, '--filter', 'state')
+  assert.equal(general(0, '--filter', 'state').stdout, pass.stdout)
   assert(WebAssembly.validate(readArtifact(record).bytes))
   assert.match(pass.stdout, /2 passed, 0 failed/)
   assert.doesNotMatch(pass.stdout, /after/)
@@ -606,8 +617,10 @@ function checkSuites() {
   const invalid = Buffer.of(0)
   writeFileSync(record, encodeArtifact(metadata, invalid))
   assert.match(run(0, '--filter', 'after').stdout, /1 passed/)
+  assert.match(general(0, '--filter', 'after').stdout, /1 passed/)
   assert.deepEqual(readArtifact(record).bytes, invalid)
   assert.equal(run(0, '--filter', 'state').stdout, pass.stdout)
+  assert.equal(general(0, '--filter', 'state').stdout, pass.stdout)
   assert.deepEqual(readArtifact(record).bytes, bytes)
   // A list hit must also verify the payload even though it skips Wasm compilation.
   const corrupted = readFileSync(record)

@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
+#include <sys/mman.h>
 
 static void require(bool valid) {
   if (!valid) {
@@ -482,7 +483,59 @@ static int serve(struct session *s, int argc, char **argv) {
   return 0;
 }
 
-/** Runs one compiled suite or retains its compiled module between test requests. */
+static FILE *staged(const char *dir, const char *file, const char *mode) {
+  char *path;
+  if (asprintf(&path, "%s/%s", dir, file) < 0) return NULL;
+  FILE *stream = fopen(path, mode);
+  if (!stream) perror(path);
+  free(path);
+  return stream;
+}
+
+// Hold the checked modules until every suite can run without fallback.
+static int run_batch(struct session *s, int count, char **dirs) {
+  if (!count) return 0;
+  struct suite { wasmtime_module_t *module; size_t size; };
+  struct suite *suites = calloc(count, sizeof *suites);
+  if (!suites) return 1;
+  int status = 1;
+  for (int i = 0; i < count; i++) {
+    FILE *in = staged(dirs[i], "suite.wasm", "rb");
+    if (!in) goto done;
+    struct stat info;
+    if (fstat(fileno(in), &info) || info.st_size <= 0) {
+      fclose(in);
+      goto done;
+    }
+    size_t size = suites[i].size = info.st_size;
+    void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
+    fclose(in);
+    if (data == MAP_FAILED) goto done;
+    wasmtime_error_t *error = wasmtime_module_new(s->engine, data, size, &suites[i].module);
+    munmap(data, size);
+    if (error || !import_free(suites[i].module) || !slots(suites[i].module)) {
+      if (error) wasmtime_error_delete(error);
+      status = 2;
+      goto done;
+    }
+  }
+  // After execution starts an error must never replay earlier suites.
+  for (int i = 0; i < count; i++) {
+    FILE *out = staged(dirs[i], "results", "wx");
+    if (!out) goto done;
+    bool ok = execute(out, s->engine, suites[i].module, s->seed, s->cases, suites[i].size);
+    if (fclose(out) || !ok) goto done;
+  }
+  status = 0;
+done:
+  for (int i = 0; i < count; i++) {
+    if (suites[i].module) wasmtime_module_delete(suites[i].module);
+  }
+  free(suites);
+  return status;
+}
+
+/** Runs compiled suites or retains a module between test requests. */
 int main(int argc, char **argv) {
   if (argc < 4) return 2;
   struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
@@ -494,6 +547,7 @@ int main(int argc, char **argv) {
   if (!s.engine) return 1;
   int status = 2;
   if (!strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
+  else if (!strcmp(argv[1], "--batch")) status = run_batch(&s, argc - 4, argv + 4);
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }

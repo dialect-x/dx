@@ -53,7 +53,9 @@ Use `--filter`, `--seed` and `--cases` as usual.
 The [native cache](../../../../../docs/spec/tests.md#native-focused-tests) stores one full suite and one filtered selection per entry.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.
 Repeated listings check the selected compiler and all source inputs before reusing names, even when an edit preserves file timestamps.
-Running a directory, executing library suites and checking documentation examples still use the general runner.
+Use a nonempty filter to run matching tests across directories and libraries without Node when the selected modules need no host imports or compile-time evaluation.
+Discovery still reports errors in files with no matching tests.
+Unfiltered directory runs and documentation examples use the general runner.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.

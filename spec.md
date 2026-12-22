@@ -32,10 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run filtered selections from discovered test files without Node on Linux amd64.
-Use checked listings to skip unselected suites, preserve file diagnostics and combine results in discovery order without replaying tests.
+Reduce warm discovery time when shared cache records contain full Wasm modules.
+Measure listing and filtered execution on linux.local with both listing-only and full caches.
+Preserve input and payload verification before extending native execution to unfiltered directories.
 
 ## Bootstrap details
+
+[Filtered discovery](docs/spec/tests.md#native-test-discovery) runs selected import-free suites across directories and libraries without Node on Linux amd64.
+The launcher skips unselected suites after checking their listings.
+The host checks every selected module before starting execution and dX reports results and file errors in discovery order.
 
 [Native test discovery](docs/spec/tests.md#native-test-discovery) lists files and directories without Node on Linux amd64 after running `tools/test-host.sh`.
 The dX walker preserves discovery order and the compiler checks sibling suites together under identical directory grants.

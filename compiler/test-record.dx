@@ -123,7 +123,7 @@
                 (get row value))))))))
     (_ false)))
 
-(struct/private Request [(cwd text/T) (std text/T) (compiler text/T) (filter text/T)
+(struct/private Request [(select bool/T) (cwd text/T) (std text/T) (compiler text/T) (filter text/T)
   (standard Root) (roots (map/T text/T Root))])
 
 (fn/private lookup [(request Request) (label text/T)] (option/T (array/T text/T))
@@ -153,6 +153,10 @@
     (let label (array/get files i)
       (if (text/= label "") (flush out)
         (match (lookup request label)
+          ((Some lines) :when (get request select)
+            (do
+              (if (= (array/length lines) 0) () (do (field "") (field label)))
+              (plan request files (+ i 1) out)))
           ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line (nul)))))
             (do
               (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
@@ -167,13 +171,14 @@
 ; Verifies discovery records under the cache, standard and suite preopens.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array cwd std compiler filter :rest names)
+    ((:array mode cwd std compiler filter :rest names)
       (let/* [
         (roots ((map/create text/T Root)))
         (source (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))
         (files (text/split source (nul)))]
         (do
+          (if (or (text/= mode "--selected") (text/= mode "--discover")) () (cli/exit 2))
           (grants roots names 0)
           (field (array/get files 0))
-          (plan (new Request cwd std compiler filter (root std 4) roots) files 1 (text/builder)))))
+          (plan (new Request (text/= mode "--selected") cwd std compiler filter (root std 4) roots) files 1 (text/builder)))))
     (_ (cli/exit 2))))
