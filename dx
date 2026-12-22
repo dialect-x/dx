@@ -1499,7 +1499,7 @@ resolve_target() {
   local plan field
   local -a fields
   target_name=$2
-  if [[ $compiler_choice != default || ( $mode != run && $mode != build ) ||
+  if [[ $compiler_choice != default || ( $mode != run && $mode != build && $mode != check ) ||
         $OSTYPE != linux* || $HOSTTYPE != x86_64 || ! -f dx.lib || -L dx.lib ]] ||
      ! plan=$(command_entry "$1" "$2" 2>/dev/null) || [[ $plan != *.dx || $plan == *$'\n'* ]]; then
     # Compare WIT directories against the physical manifest location without changing the preopen.
@@ -1712,6 +1712,38 @@ while [[ ( ( $mode == run || $mode == build ) && ${1-} == --source-map ) || ${1-
   fi
   shift 2
 done
+# Resolve and check together until the library cache can supply a saved result.
+check_command_target() (
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-check-v1 reader=$repo/lib/test-record.wasm
+  local work= image=$standalone digest header key
+  local -a proof=()
+  if [[ $cache == /* && $cache != */../* && -f $reader && ! -L $reader ]]; then
+    # Resolve the current manifest before looking up the same entry as a direct file check.
+    if [[ -d $cache ]]; then exit 2; fi
+    if mkdir -p -- "$cache" 2>/dev/null && stream_work "$cache/.check-XXXXXXXX" &&
+       type -P sha256sum >/dev/null && cp -- "$image" "$work/compiler.wasm"; then
+      image=$work/compiler.wasm
+      proof=(--proof)
+    fi
+  fi
+  [[ -n $work ]] || stream_work || exit 2
+  if {
+    if (( ${#proof[@]} )) && digest=$(sha256sum <"$image"); then printf '%s' "${digest%% *}"; fi
+  } | "${plain_compiler[@]}" --dir "$PWD::." --dir "$repo/std::std" "$image" --std-preopen \
+      target -- --check-command "$PWD" "$repo" "$1" ${proof[@]+"${proof[@]}"} \
+      >"$work/result" 2>"$work/error"; then
+    IFS= read -r header <"$work/result" || exit 2
+    if [[ $header == checked && $(<"$work/result") == checked ]]; then exit 0; fi
+    if [[ ${#proof[@]} == 1 && $header =~ ^[0-9a-f]{64}$ &&
+          $(<"$work/error") =~ ^dx-check-v1\ ([0-9a-f]{64})$ ]]; then
+      key=${BASH_REMATCH[1]}
+      mv -fT -- "$work/result" "$cache/$key" 2>/dev/null || :
+      exit 0
+    fi
+  elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
+  fi
+  exit 2
+)
 component=()
 target_name=
 if [[ ${1-} == --target ]]; then
@@ -1721,13 +1753,10 @@ if [[ ${1-} == --target ]]; then
   # Try the combined command check before requesting a plan for the general runner.
   if [[ $mode == check && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
         -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -f dx.lib && ! -L dx.lib ]] &&
-     (cd -P -- . && [[ $PWD == "$OLDPWD" ]]) && stream_arguments "$repo" "$PWD" "$2" && stream_work; then
-    if reply=$("${plain_compiler[@]}" --dir "$PWD::." --dir "$repo/std::std" "$standalone" --std-preopen \
-        target -- --check-command "$PWD" "$repo" "$2" </dev/null 2>"$work/error"); then
-      if [[ $reply == checked ]]; then exit 0; fi
-    elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
+     (cd -P -- . && [[ $PWD == "$OLDPWD" ]]) && stream_arguments "$repo" "$PWD" "$2"; then
+    if check_command_target "$2"; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
     fi
-    release_stream_tool
   fi
   resolve_target "$standalone" "$2"
   shift 2
@@ -2380,7 +2409,7 @@ check_library() (
      ( $standalone == /* || -n $local_seed ) ]] &&
     stream_arguments "$entry" "$repo" "$workspace" "$standalone" &&
     inspection_file "$workspace" --skip-size && (( ${#source[@]} == 3 )) || exit 2
-  if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
+  if [[ -n $local_seed && -z $target_name ]]; then session_image=; session_compiler; fi
   if [[ $cache == /* && $cache != */../* && -f $reader && ! -L $reader && -f $entry && ! -L $entry ]] &&
       digest=$(sha256sum <"$session_image") && key=$(printf '%s\0%s' "$dir" "$entry" | sha256sum); then
     digest=${digest%% *}
@@ -2393,7 +2422,7 @@ check_library() (
   fi
   if [[ -n $record ]]; then
     # Keep the compiler digest paired with the exact bytes used to produce the proof.
-    if [[ -z $local_seed ]]; then
+    if [[ -z $local_seed || -n $target_name ]]; then
       cp -- "$session_image" "$work/compiler.wasm" || exit 2
       session_image=$work/compiler.wasm
       local copy

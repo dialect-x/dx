@@ -95,8 +95,10 @@ For `dx deps` and `dx deps --json` the default Linux amd64 launcher uses a [dX r
 The reporter receives only the workspace directory and reads the current manifests and lockfile on every request.
 An explicit compiler handles its own reports.
 For a local command target, `dx check --target NAME` uses the selected compiler to check the saved entry and its imports under the manifest directory.
-The [compiler](../../compiler/lookup.dx) resolves the target and checks its entry in one invocation with the manifest directory and standard library as separate grants.
-The launcher accepts the `checked` reply only on success and handles components and nonregular entries through the ordinary target plan.
+With an empty library check cache, the [compiler](../../compiler/lookup.dx) resolves and checks a local command in one invocation with the manifest directory and standard library as separate grants.
+When the verifier is available, the launcher saves the result under the same key as a direct file check.
+Once the cache directory exists, the launcher resolves the current manifest before verifying the saved entry, compiler, input contents and directory grants.
+Components and nonregular entries still go through the ordinary target plan.
 The native launcher resolves the manifest on every `dx build --target` and `dx run --target` request.
 On Linux amd64 the default toolchain uses a [small dX command](../../compiler/target-entry.dx) built from the compiler's manifest parser.
 An installation bundles the command and a checkout verifies its build against the selected compiler and source contents.

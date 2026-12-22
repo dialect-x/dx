@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the time to repeat `dx check --target NAME` on Linux amd64.
-Share verified checks with the resolved entry file while keeping cold command checks fast.
-Verify that backdated manifest and source edits, broken targets and workspace boundaries still produce the same diagnostics.
-Compare cold and warm checks with the existing combined compiler request.
+Measure and reduce the startup cost of focused test runs on Linux amd64.
+Compare `dx test --filter TEXT FILE` and `dx test --list --filter TEXT FILE` for a loose suite and a library suite.
+Check warm repeats, edits to imported modules and filter changes.
+Keep the discovered names, failure details and exit status identical to an uncached run.
 
 ## Bootstrap details
 
@@ -59,7 +59,8 @@ Multi-file formatting writes use one stream of up to 8 MiB and verify every sour
 Search and selection split streams larger than 8 MiB and preserve result and error order across groups.
 The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
-The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
+With an empty library check cache, the compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.
+Named and direct checks share verified results and reread the manifest on every request.
 The [launcher](docs/spec/launcher.md) can also build and run these targets without Node when the retained imports require only WASI Preview 1 and optionally the monotonic clock.
 A small dX command resolves named command entries from the current manifest on each default build and run.
 Named targets share verified Wasm builds with direct entry files and support `--source-map`.

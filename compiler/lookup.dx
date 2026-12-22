@@ -1177,9 +1177,26 @@
   (and (get entry table)
     (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false))))
 
+; A combined target check reports the direct file cache key separately from the library record.
+(fn/private library-check [(entry Input) (root text/T) (repo text/T) (compiler text/T) (named bool/T)] (result/T Output text/T)
+  (let reply (show-diagnostic entry (locations root repo false)
+    (batch entry (variant _ None) (variant _ CheckInputs) (array/literal text/T)))
+    (match reply
+      ((Ok (Lines (:array report)))
+        (let/* [
+          (file (option/value-or (get entry entry) ""))
+          (proof (test-record/check-proof file root repo compiler report))]
+          (do
+            (if named
+              (let key (sha256/hex (encoded (text/format root "\u0000" root "/" file)))
+                (cli/eprintln (text/format "dx-check-v1 " key)))
+              ())
+            (variant _ Ok (variant _ Lines (array/literal text/T proof report))))))
+      (_ reply))))
+
 ; Resolve and check a command with one compiler instance and the same two directory grants.
 ; Components and unusual entry paths stay with the launcher for their additional checks.
-(fn/private check-target [(entry Input) (name text/T) (root text/T) (repo text/T)] (result/T Output text/T)
+(fn/private check-target [(entry Input) (name text/T) (root text/T) (repo text/T) (proof bool/T)] (result/T Output text/T)
   (let/* [
     (target (try/result (resolve-target name root)))
     (file (get target entry))
@@ -1188,6 +1205,13 @@
       ((Ok (File)) ())
       (_ (raise "target requires a regular file"))))
     (input (with entry {entry (variant _ Some file) library true}))
+    ; The launcher hashes a private copy while the engine starts.
+    (_ (if proof
+      (match (cli/read-stdin-text)
+        ((Ok digest) :when (= (text/code-unit-length digest) 64)
+          (return (library-check input root repo digest true)))
+        (_ ()))
+      ()))
     (_ (try/result (show-diagnostic input (locations root repo false)
       (batch input (variant _ None) (variant _ Check) (array/literal text/T)))))]
     (variant _ Ok (variant _ Lines (array/literal text/T "checked")))))
@@ -1245,23 +1269,19 @@
           (show-diagnostic entry (locations root repo false)
             (batch entry owner query (array/literal text/T) :proof (new InputProof path root repo compiler))))
         (_ (raise (text/format (spelling query) " --proof requires --entry")))))
-    ((:array "--check-command" root repo name)
+    ((:array "--check-command" root repo name :rest args)
       :when (and (get entry separate) (option/is-none (get entry entry)) (option/is-none owner)
+        (match args ((:or (:array) (:array "--proof")) true) (_ false))
         (match query ((Target) true) (_ false)))
-      (check-target entry name root repo))
+      (check-target entry name root repo (= (array/length args) 1)))
     ; The launcher supplies a physical root for WIT path comparison only.
     ((:array "--manifest-root" root :rest arguments)
       :when (match query ((:or (Target) (Deps) (DepsJson)) true) (_ false))
       (batch entry owner query arguments :manifest-root root))
     ((:array "--library-proof" root standard compiler)
-      :when (and (get entry library) (get entry separate) (match query ((CheckInputs) true) (_ false)))
-      (let reply (show-diagnostic entry (locations root standard false)
-        (batch entry owner query (array/literal text/T)))
-        (match reply
-          ((Ok (Lines (:array report)))
-            (let proof (test-record/check-proof (option/value-or (get entry entry) "") root standard compiler report)
-              (variant _ Ok (variant _ Lines (array/literal text/T proof report)))))
-          (_ reply))))
+      :when (and (get entry library) (get entry separate) (option/is-none owner)
+        (match query ((CheckInputs) true) (_ false)))
+      (library-check entry root standard compiler false))
     ((:array "--locations" root standard) :when (match query
       ((CheckSource) true)
       ((Check) (or (get entry library) (option/is-none (get entry entry))))

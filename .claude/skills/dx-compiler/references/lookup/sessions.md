@@ -9,6 +9,12 @@ The first line binds the second line's input report to the entry, grants and com
 [The record verifier](../../../../../compiler/test-record.dx) reads both lines with `--check-library` and compares the original entry text without expanding example fences.
 Without a writable cache or verifier the launcher uses `check -- --locations ROOT REPO` for the same diagnostic paths.
 
+On an empty cache `target -- --check-command ROOT REPO NAME --proof` reads the compiler digest from stdin while Wasmtime starts from the same private copy.
+The compiler emits the two-line record on stdout and `dx-check-v1 KEY` on stderr.
+The key hashes the manifest directory, a zero byte and the absolute entry path, matching a direct file check.
+Without a digest the combined check returns `checked` and publishes nothing.
+The [release loop](../../../../../tests/release-loop.sh) checks reuse across named and direct requests, damaged records, changes to backdated inputs and workspace boundaries.
+
 ## Single library builds
 
 The Linux amd64 launcher invokes `build-host --once` with a private record path or an empty string.

@@ -767,6 +767,8 @@ SH
 case " $* " in
   *'/target-entry.wasm '*) echo entry >> plans ;;
   *'/dependency-report.wasm '*) echo report >> reports ;;
+  *' target -- --check-command '*) echo combined >> checks ;;
+  *' --check-library '*) echo verify >> checks ;;
   *' target -- --manifest-root '*) echo compiler >> plans ;;
 esac
 exec "$REAL_WASMTIME" "$@"
@@ -791,6 +793,55 @@ SH
       cmp rejected-error explicit-error
       cmp plans - <<< $'entry\nentry\nentry\nentry\ncompiler\ncompiler'
       cp -p first-manifest dx.lib
+      (
+        export DX_CACHE_DIR="$PWD/check target"
+        expect '' dx check --target app
+        local records=("$DX_CACHE_DIR"/dx-library-check-v1/*)
+        [[ ${#records[@]} == 1 && -s ${records[0]} ]]
+        ln "${records[0]}" target-check
+        expect '' dx check main.dx
+        expect '' dx check --target app
+        [[ target-check -ef ${records[0]} ]]
+        cmp checks - <<< $'combined\nverify\nverify'
+        cp -p answer.dx initial-answer
+        printf '%s\n' '(fn value [] i32/T unknown)' >| answer.dx
+        touch -r initial-answer answer.dx
+        if dx check --target app 2> invalid-helper; then exit 1; else [[ $? == 1 ]]; fi
+        if dx check main.dx 2> direct-error; then exit 1; else [[ $? == 1 ]]; fi
+        cmp invalid-helper direct-error
+        grep -Fq "unbound name 'unknown'" invalid-helper
+        cp -p initial-answer answer.dx
+        printf damaged >> target-check
+        expect '' dx check --target app
+        [[ ! target-check -ef ${records[0]} ]]
+        sed 's/main.dx/next.dx/' first-manifest >| dx.lib
+        touch -r first-manifest dx.lib
+        expect '' dx check next.dx
+        ln -s next.dx link.dx
+        sed 's/main.dx/link.dx/' first-manifest >| dx.lib
+        touch -r first-manifest dx.lib
+        if dx check --target app 2> invalid-link; then exit 1; else [[ $? == 1 ]]; fi
+        grep -Fq 'expected a regular command entry' invalid-link
+        sed 's/main.dx/next.dx/' first-manifest >| dx.lib
+        touch -r first-manifest dx.lib
+        expect '' dx check --target app
+        sed 's/target app/target alt/' first-manifest >| dx.lib
+        touch -r first-manifest dx.lib
+        if dx check --target app 2> invalid-name; then exit 1; else [[ $? == 1 ]]; fi
+        grep -Fq "unknown target 'app'" invalid-name
+        cp -p first-manifest dx.lib
+        rm link.dx
+        (
+          cd consumer
+          cp -p dx.lib initial-manifest
+          printf '%s\n' '(library "consumer" (depend dep (path "../provider")) (target app (command "command.dx")))' >| dx.lib
+          expect '' dx check --workspace .. --target app
+          if dx check --target app 2> denied; then exit 1; else [[ $? == 1 ]]; fi
+          cmp denied - <<< '../provider/dx.lib: outside the granted directory'
+          expect '' dx check --workspace .. --target app
+          cp -p initial-manifest dx.lib
+        )
+      )
       local selected=$1
       compare_report() {
         local expected=$1 status=0
