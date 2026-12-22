@@ -188,9 +188,10 @@ test_discovery() {
     shift
   done
   if [[ -n $discovery_workspace ]]; then
-    (( list && ! has_page )) && stream_arguments "$discovery_workspace" || return 1
+    (( ! has_page )) && stream_arguments "$discovery_workspace" || return 1
     action=--discover-workspace
-  elif (( ! list )); then
+  fi
+  if (( ! list )); then
     [[ -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
        -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
     action=--selected
@@ -1936,7 +1937,7 @@ expand_module_examples() {
 # Only the batch host runs tests, after all modules have passed preflight.
 prepare_library_suite() {
   local compiler_sum=$1 reader=$repo/lib/test-record.wasm page_root=.
-  local -a identity=("$entry" "$repo/std" "$compiler_sum" "$filter")
+  local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
   if [[ -z $page_block ]]; then
     mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || return 2
   fi
@@ -1947,7 +1948,7 @@ prepare_library_suite() {
       core_binary <"$run_module"; then return 0
   fi
   local -a save=()
-  if [[ -n $reader ]]; then save=(--save-library "$entry" "$repo/std" "$compiler_sum"); fi
+  if [[ -n $reader ]]; then save=(--save-library "$dir" "$repo/std" "$compiler_sum"); fi
   source+=(--test-block)
   prepare_stream_suite "$dir" ${save[@]+"${save[@]}"} || {
     [[ $? == 1 && -s $work/log ]] || return 2
@@ -1970,11 +1971,11 @@ has_test_filter() {
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
-  local standalone=$test_compiler run_module status=0 record target=${1-} fence=${2-}
+  local standalone=$test_compiler compiler=$test_compiler run_module status=0 record target=${1-} fence=${2-}
   local page_block=$fence page_snapshot=${3-} page_digest=
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
-    inspection_file "" --defer-heap && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
+    inspection_file "${5-}" --defer-heap && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
@@ -1982,7 +1983,7 @@ run_focused_test() (
   run_module=$work/suite.wasm
   cp -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -z $page_block ]]; then
-    if [[ -n $target ]]; then mkdir -- "$target" || exit 2; fi
+    if [[ -n $target ]]; then mkdir -p -- "$target" || exit 2; fi
     if ! file_excludes '@example' "$work/source"; then
       expand_module_examples || exit 2
     fi
@@ -1990,6 +1991,8 @@ run_focused_test() (
   # Keep full suites separate from filtered selections.
   local selection=${filter:+selected} filter_hint=
   if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
+  # Give nested libraries a separate module slot for each import grant.
+  if [[ ${source[2]-} == --library ]]; then selection+=":$dir"; fi
   key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
   key=${key%% *}
   if [[ -n $filter && -z $page_block && ${#source[@]} == 2 ]]; then
@@ -2110,7 +2113,9 @@ cached_listings() {
   (( ${#files[@]} > 1 )) || return 1
   local total=0 weight
   local -a roots=() grants=() costs=(0)
-  if [[ $action == --discover-workspace ]]; then
+  local reader_action=$action
+  if [[ -n $discovery_workspace ]]; then
+    if [[ $action == --selected ]]; then reader_action=--selected-workspace; fi
     local root
     workspace_root "$discovery_workspace" || return 1
     roots+=("$root")
@@ -2122,7 +2127,7 @@ cached_listings() {
     [[ $file == /* ]] || file=$PWD/${file#./}
     dir=${file%/*}
     [[ -n $dir && $dir != *::* ]] || return 1
-    if [[ $action == --discover-workspace ]]; then
+    if [[ -n $discovery_workspace ]]; then
       [[ $file == "${root%/}/"* && ! -L $file ]] || return 1
     fi
     # Compiler suites link much of the compiler and cluster together in discovery order.
@@ -2140,7 +2145,7 @@ cached_listings() {
   local end
   local -a starts=() readers=() chunk=() result=("${files[0]}")
   local -a reader=("${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
-    "$repo/lib/test-record.wasm" "$action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
+    "$repo/lib/test-record.wasm" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
     "${reader[@]}" <"$work/files" >"$work/plan" || return 1
     mapfile -d '' -t files <"$work/plan"
@@ -2330,12 +2335,33 @@ run_pages() {
   cmp -s -- "$test_compiler" "$session_image" || return 2
   report_tests "$pages" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"}
 }
+# Verify library hits together so siblings share import hashes and one reader startup.
+restore_libraries() {
+  local root modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 reader=$repo/lib/test-record.wasm
+  [[ -n $discovery_workspace && -n $digest && -d $modules && $modules != *::* &&
+     -f $reader && ! -L $reader && $stage != *::* ]] &&
+    workspace_root "$discovery_workspace" || return 1
+  local -a slots=()
+  local k
+  for k in "${!items[@]}"; do
+    if [[ ${items[k]} == T?* ]]; then slots+=("$stage/$k"); fi
+  done
+  (( ${#slots[@]} > 1 )) && mkdir -- "${slots[@]}" || return 1
+  "${wasm_runner[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$modules::modules" --dir "$stage::stage" \
+    "$reader" --libraries "$PWD" "$root" "$repo/std" "$digest" "$filter" <"$stage/plan" >/dev/null 2>/dev/null
+}
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
   local stage=$work item k message failed=0
   local -a items=() suites=()
+  if [[ ${1-} == --verified-only ]]; then
+    stage=$work/verified
+    mkdir -- "$stage" && printf 'T%s\0' "${files[@]:1}" >"$stage/list" || return 2
+  fi
   mapfile -d '' -t items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
+  local restored=0
+  if restore_libraries; then restored=1; fi
   for k in "${!items[@]}"; do
     item=${items[k]}
     case $item in
@@ -2344,10 +2370,12 @@ run_plan() {
       *) return 2 ;;
     esac
     suites+=("$stage/$k")
+    if (( restored )) && [[ -s $stage/$k/suite.wasm && -f $stage/$k/source ]]; then continue; fi
+    if [[ ${1-} == --verified-only ]]; then return 2; fi
     (
       label=${item:1}
       if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
-      if run_focused_test "$stage/$k" "" "" "$digest"; then exit 0
+      if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.compile ]]; then
         mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
         exit 3
@@ -2402,8 +2430,15 @@ list_discovered() (
     fi
     discover_test_files || exit 2
   else
-    discover_test_files || exit 2
     test_limit
+    # Verify explicit library modules before walking and fall through on duplicates or misses.
+    if [[ $action == --selected && -n $discovery_workspace && ${#test_grants[@]} == 0 && ${#test_roots[@]} -gt 1 ]]; then
+      files=("" "${test_roots[@]}")
+      if run_plan --verified-only; then exit 0
+      elif [[ $? != 2 ]]; then exit 1
+      fi
+    fi
+    discover_test_files || exit 2
     cached_listings 2>/dev/null || :
   fi
   # Start the common heap once without grants before many workers compete for a cold engine cache.

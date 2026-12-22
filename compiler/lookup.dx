@@ -1489,7 +1489,8 @@
         (framed (match reply
           ((Ok (Bytes data)) :when (= (array/length names) 8)
             (variant _ Ok (variant _ WithProof data
-              (test-record/library-proof (array/get names 5) (array/get names 6) (array/get names 7) filter data))))
+              (test-record/library-proof (array/get names 5) (option/value-or (get entry entry) "")
+                (array/get names 6) (array/get names 7) filter data))))
           (_ reply)))]
         (binary-reply entry locate framed :tag "DXTEST1 ")))
     ((:or (Build) (Plain)) :when (and (get entry separate) (! (get entry block))

@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run multiple saved dX suites under one explicit workspace without Node on Linux amd64.
-Pass the same library grant to discovery, compilation and cache verification while keeping loose imports local.
-Compare filters, test failures, file errors and output order with the general runner and reject stale modules after an import edit or a narrower grant.
+Shorten the Linux amd64 release verification loop.
+Measure the installed package checks by phase, then overlap independent work in isolated directories or share repeated setup.
+Retain the fresh installation, upgrade, cache reset, external project and blocked Node checks and compare serial and parallel results.
 
 ## Bootstrap details
 
@@ -198,7 +198,8 @@ A switch between a loose file and a library redirects the session before executi
 Both `list` and `test` reflect edits to entry-module `@example` fences and preserve their physical source coordinates.
 
 On Linux amd64, `dx test --workspace DIR --list --filter TEXT FILE.dx` lists a saved suite without Node.
-With the native walker installed, listings can combine multiple dX suites and directories while preserving argument order and per-file diagnostics.
+The native test host lists and runs multiple dX suites and directories under the same workspace while preserving argument order and per-file diagnostics.
+A batch of explicit library suites with verified modules can run without starting the compiler or walking directories.
 Repeated library listings verify the compiler, workspace and current input bytes before reusing names and positions.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.

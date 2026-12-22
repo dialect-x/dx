@@ -654,11 +654,13 @@ function change(path, text) {
 }
 
 // Block the compiler once a complete native record has been published.
-function cachedCommand(expected, mode, ...args) {
+function cachedCommand(expected, mode, args, batch = false) {
   const path = mkdtempSync(join(cwd, 'verify suite '))
   const trace = join(path, 'compiler')
   writeFileSync(join(path, 'wasmtime'), `#!/bin/sh
 case " $* " in
+  *" --load-library "*) if test "${batch}" != false; then echo "$*" >> "$TRACE"; exit 45; fi ;;
+  *" --selected-workspace "*|*"/test-files.wasm "*) if test "${batch}" = complete; then echo "$*" >> "$TRACE"; exit 45; fi ;;
   *" --std-preopen "*) echo "$*" >> "$TRACE"; exit 45 ;;
 esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
@@ -672,7 +674,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
 }
 
 function cachedSuite(expected, ...args) {
-  cachedCommand(expected, 'test', ...args)
+  cachedCommand(expected, 'test', args)
 }
 
 function checkLibraries() {
@@ -701,7 +703,7 @@ function checkLibraries() {
     const actual = spawnSync(launcher, ['check', '--compiler', compiler, ...flags],
       {cwd, env: blocked, encoding: 'utf8'})
     assert.deepEqual([actual.status, actual.stdout, actual.stderr], [status, expected.stdout, expected.stderr])
-    if (!status) cachedCommand(expected, 'check', ...flags)
+    if (!status) cachedCommand(expected, 'check', flags)
   }
   const directory = join(cache, 'dx-library-check-v1')
   mkdirSync(directory, {recursive: true})
@@ -913,6 +915,42 @@ async function workspaceSessions() {
   many(1, '--jobs', '1', sibling, suite, loose)
   change(api, '(fn value [] i32/T 42)')
   many(0, workspace, suite)
+  const execute = (status, ...args) => compareAt(cwd, status, ...options, ...args)
+  const files = [sibling, loose, suite]
+  const modules = join(cache, 'dx-test-v1')
+  const recordsBefore = new Set(existsSync(modules) ? readdirSync(modules) : [])
+  const created = () => readdirSync(modules).filter(name => !recordsBefore.has(name) && name.endsWith('.library'))
+  const full = execute(0, ...files)
+  assert.equal(created().length, 2)
+  cachedCommand(full, 'test', [...options, '--jobs', '1', ...files], 'mixed')
+  cachedCommand(full, 'test', [...options, '--jobs', '3', ...files], 'mixed')
+  const libraries = [sibling, suite]
+  cachedCommand(execute(0, ...libraries), 'test', [...options, ...libraries], 'complete')
+  const record = join(modules, created()[0])
+  const intact = readFileSync(record)
+  const damaged = Buffer.from(intact)
+  damaged[0] ^= 1
+  writeFileSync(record, damaged)
+  execute(0, ...libraries)
+  assert.deepEqual(readFileSync(record), intact)
+  execute(0, sibling, suite, './' + sibling)
+  // A wider root can still resolve the same modules but needs different input paths.
+  compareAt(cwd, 0, '--workspace', '.', ...files)
+  assert.equal(created().length, 4)
+  many(0, ...files)
+  cachedSuite(full, ...options, ...files)
+  execute(0, '--filter', 'second', workspace)
+  execute(1, '--filter', 'missing', ...files)
+  compareAt(cwd, 1, '--workspace', project, sibling, suite)
+  change(api, '(fn value [] i32/T 41)')
+  execute(1, ...files)
+  change(api, '(fn value [] i32/T invalid)')
+  execute(1, ...files)
+  change(api, '(fn value [] i32/T 42)')
+  change(join(cwd, sibling), '(test "second" (= 1 (compile (i32/div 1 0))))')
+  execute(1, ...files)
+  change(join(cwd, sibling), code.replace('"value"', '"second"'))
+  execute(0, workspace)
   list(0)
   list(0, '--filter', 'val')
   list(1, '--filter', 'missing')

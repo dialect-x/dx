@@ -39,7 +39,10 @@ When a loose suite needs compile-time evaluation, the host answers the compiler'
 When the compiler reads the entry from disk, the launcher verifies the module proof again.
 Documentation examples use a private source snapshot instead.
 For a selected library suite, the launcher supplies the captured source separately from the manifest and standard library grants.
-The compiler binds the module digest to the entry, standard library root, compiler digest and exact filter.
+The compiler binds the module digest to the import root, relative entry, standard library root, compiler digest and exact filter.
+A workspace run verifies cached library modules in one reader that shares hashes of common imports.
+When all explicit paths are distinct and have matching modules, the host can prepare the entire batch without rediscovering test names.
+Duplicate arguments or a missing module restore normal discovery so a stale suite cannot suppress file errors.
 The launcher publishes the digest and module together by rename under `dx-test-v1`.
 On a later directory run, the [dX verifier](../../compiler/test-record.dx) checks the embedded input hashes, including the manifest and lockfile state, and compares the expanded source with the captured entry.
 A miss recompiles the suite before execution.

@@ -657,6 +657,9 @@ DX
     printf '%s\n' '(test "next" (trap))' > consumer/next.test.dx
     expect $'consumer/next.test.dx:1:14 next\nconsumer/value.test.dx:2:16 answer' \
       dx test --workspace . --list consumer/next.test.dx consumer/value.test.dx
+    printf '%s\n' '(import dep/api)' '(test "next" (= 42 (compile (api/value))))' >| consumer/next.test.dx
+    expect $'ok consumer/next.test.dx · next\nok consumer/value.test.dx · answer\n2 passed, 0 failed, 0 file errors' \
+      dx test --workspace . consumer/next.test.dx consumer/value.test.dx
     rm consumer/next.test.dx
     local passed=$'ok consumer/value.test.dx · answer\n1 passed, 0 failed, 0 file errors'
     expect "$passed" dx test --workspace . consumer/value.test.dx
