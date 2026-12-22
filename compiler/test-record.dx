@@ -273,6 +273,10 @@
       ((None) :when (! (text/= filter "")) (verified-module suite (text/format key ".next") source false))
       ((Some data) (variant _ Some data))
       (_ (variant _ None)))))
+    ; A focused run can cache an empty selection, which needs the aggregate discovery diagnostic.
+    (_ (match (wasm/custom-sections module "dx.test-list")
+      ((Ok (:array listing)) :when (> (byte-array/length listing) 2) ())
+      (_ (return (variant _ None)))))
     (_ (try/option (option/of-result (cli/replace-file-at stage (text/format i "/source") source))))]
     (option/of-result (cli/replace-file-at stage (text/format i "/suite.wasm") module))))
 

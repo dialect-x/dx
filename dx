@@ -2379,7 +2379,14 @@ run_plan() {
   mapfile -d '' -t items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
   local restored=0
-  if restore_suites; then restored=1; fi
+  # A module miss can leave the selected paths and positions unchanged.
+  if (( verified_ready )) && cmp -s -- "$stage/plan" "$work/verified/plan"; then
+    stage=$work/verified
+    restored=1
+  elif restore_suites; then
+    restored=1
+    if [[ ${1-} == --verified-only ]]; then verified_ready=1; fi
+  fi
   for k in "${!items[@]}"; do
     item=${items[k]}
     case $item in
@@ -2421,7 +2428,7 @@ run_plan() {
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
-  local work= i=1 j=0 limit size value failed=0 retry=0 dir file
+  local work= i=1 j=0 limit size value failed=0 retry=0 dir file verified_ready=0
   local -a files=() group=() pids=() out=() err=()
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
   local -a listing_grant=()
@@ -2457,6 +2464,12 @@ list_discovered() (
       fi
     fi
     discover_test_files || exit 2
+    # Once the walker has resolved duplicates, a complete set of nonempty modules is a test plan.
+    if [[ $action == --selected && -z $discovery_workspace && ${#files[@]} -gt 2 ]]; then
+      if run_plan --verified-only; then exit 0
+      elif [[ $? != 2 ]]; then exit 1
+      fi
+    fi
     cached_listings 2>/dev/null || :
   fi
   # Start the common heap once without grants before many workers compete for a cold engine cache.

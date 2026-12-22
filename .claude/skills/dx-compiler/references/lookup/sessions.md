@@ -63,6 +63,9 @@ For loose modules, `--loose CWD STANDARD COMPILER_STAMP FILTER ROOT ...` reads t
 Grant the private staging directory after the last source root.
 The stamp contains the compiler digest, two spaces and the absolute compiler path.
 Verify the proof with the exact filter even when the shell hint suggests a match.
+The compiler writes `[]` for an empty `dx.test-list` section.
+Return such entries to discovery so the whole request reports an empty selection once.
+When a partial hit is followed by discovery, compare both plans byte for byte before reusing the numbered modules.
 Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs loose` to count individual preparations on mixed hits and misses.
 
 If a loose suite defers compile-time evaluation, `test-host --prepare` invokes `tests -- --table --proof` with `DX_SCALAR_HOST=binary` and the saved entry.

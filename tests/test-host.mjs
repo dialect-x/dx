@@ -390,6 +390,13 @@ case "$*" in
 esac
 PATH="$ENGINE_PATH" exec mktemp "$@"
 `, {flag: 'wx', mode: 0o755})
+  writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" --selected "*) echo selection >> "$TRACE.plan" ;;
+  *" --loose "*) echo reader >> "$TRACE.reader" ;;
+esac
+PATH="$ENGINE_PATH" exec wasmtime "$@"
+`, {flag: 'wx', mode: 0o755})
   const inputs = ['a dir', 'b dir']
   for (const [i, name] of inputs.entries()) {
     const path = join(project, name)
@@ -404,11 +411,15 @@ PATH="$ENGINE_PATH" exec mktemp "$@"
       {cwd: project, env: {...env, PATH: process.env.PATH, DX_CACHE_DIR: join(project, 'reference')}, encoding: 'utf8'})
     assert.equal(expected.status, status, expected.stdout + expected.stderr)
     writeFileSync(trace, '')
+    writeFileSync(trace + '.plan', '')
+    writeFileSync(trace + '.reader', '')
     const got = spawnSync(launcher, ['test', ...options], {cwd: project, env, encoding: 'utf8'})
     assert.equal(got.status, status, got.stdout + got.stderr)
     assert.equal(got.stdout, expected.stdout)
     assert.equal(got.stderr, expected.stderr)
-    assert.equal(readFileSync(trace, 'utf8'), 'worker\n'.repeat(count))
+    if (count !== null) assert.equal(readFileSync(trace, 'utf8'), 'worker\n'.repeat(count))
+    if (count === 0) assert.equal(readFileSync(trace + '.plan', 'utf8'), '')
+    if (count === 0 || count === 1) assert.equal(readFileSync(trace + '.reader', 'utf8'), 'reader\n')
   }
   const once = ['--seed', '7', '--cases', '1']
   run(0, 2, ...once)
@@ -437,6 +448,20 @@ PATH="$ENGINE_PATH" exec mktemp "$@"
   run(1, 1, ...once)
   rmSync(manifest)
   run(0, 0, ...once)
+  run(0, 0, ...once, 'b dir/value.test.dx', './b dir/value.test.dx')
+  // If the first suite no longer matches, the second suite moves to the first slot.
+  const first = join(project, inputs[0], 'value.test.dx')
+  const source = readFileSync(first, 'utf8')
+  change(first, source.replace('pick λ', 'other'))
+  run(0, null, '--filter', 'pick λ')
+  change(first, source)
+  // A focused empty module must still produce the aggregate empty selection diagnostic.
+  for (const name of inputs) {
+    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--filter', 'absent', join(name, 'value.test.dx')],
+      {cwd: project, env, encoding: 'utf8'})
+    assert.equal(got.status, 1, got.stdout + got.stderr)
+  }
+  run(1, null, '--filter', 'absent')
 }
 
 function filteredDiscovery() {

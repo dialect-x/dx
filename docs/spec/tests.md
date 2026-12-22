@@ -37,6 +37,8 @@ An empty filter selects every test.
 The launcher prepares selected modules in parallel and reuses verified loose and library modules.
 For loose suites, one reader checks the selected modules and shares import digests within each physical directory grant.
 A changed source, damaged module or newly present manifest sends that suite through individual preparation.
+After the walker resolves duplicate paths, a verified nonempty module for every loose suite lets the host skip the separate test name lookup.
+On a partial hit the launcher reuses those modules only when the discovered plan has identical labels and positions.
 The host runs every selected test again with the requested seed and case count.
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
 When the compiler reads the entry from disk, the launcher verifies the module proof again.
