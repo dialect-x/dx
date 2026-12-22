@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Keep `dx search` and `dx select` on the dX path when explicit file lists exceed the 8 MiB stream limit on Linux amd64.
-Process bounded groups without losing matches or replaying published results.
-Check no-match status, malformed input and files larger than one group with Node unavailable.
+Keep multi-file `dx fmt` writes on the dX path beyond the current 16-file limit on Linux amd64.
+Stage all results before changing any source and recheck the original files before publication.
+Exercise repeated paths, an invalid final source and an intervening edit with Node unavailable.
 
 ## Bootstrap details
 
@@ -46,6 +46,7 @@ Single-invocation library checks accept local and workspace imports and verify s
 Repair and formatting use the bundled seed even when the checkout compiler cannot build.
 On Linux amd64 the [native host](docs/spec/launcher.md) can stream long lists of explicit files to search, selection and formatting checks without granting access to the parent directories.
 [Format checks](docs/spec/formatting.md) preserve diagnostic order across multiple groups.
+Search and selection split streams larger than 8 MiB and preserve result and error order across groups.
 The [v0.4.0 Linux rehearsal](docs/spec/milestones.md#v040-release-milestone) passed with the library development loop included.
 
 The compiler resolves and checks a local command target in one invocation with the manifest directory and standard library as separate grants.

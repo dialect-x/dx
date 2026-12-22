@@ -276,17 +276,20 @@ static int serve_checks(char **args) {
 static int sources(void) {
   char *path = NULL;
   size_t capacity = 0;
+  // Match the stream budget in tools/source-batch.dx, including each length.
+  int remaining = 8 * 1024 * 1024;
   ssize_t n;
   while ((n = getdelim(&path, &capacity, 0, stdin)) > 0) {
     if (path[n - 1]) break;
     int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) break;
     struct stat info;
-    if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 || info.st_size > INT_MAX) {
+    if (fstat(fd, &info) || !S_ISREG(info.st_mode) || info.st_size < 0 || info.st_size > remaining - 4) {
       close(fd);
       break;
     }
     uint32_t size = info.st_size;
+    remaining -= 4 + size;
     if (fwrite(&size, sizeof size, 1, stdout) != 1) {
       close(fd);
       break;

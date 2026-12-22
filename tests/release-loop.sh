@@ -405,6 +405,25 @@ DX
       fi
       cmp matches - <<< "$value"
       cmp diagnostic - <<< 'The encoded data was not valid for encoding utf-8'
+      # The middle file must run alone and later groups must preserve the first match.
+      printf ';%*s\n(fn huge [] i32/T 0)\n' 8388608 '' > huge.dx
+      printf '%s\n' '(fn other [] bool/T true)' > other.dx
+      local grouped=(provider/api.dx other.dx huge.dx other.dx ./provider/api.dx other.dx)
+      expect $'provider/api.dx\nhuge.dx\n./provider/api.dx' dx search -l '[] i32/T ' "${grouped[@]}"
+      expect "$value"$'\n(fn huge [] i32/T 0)\n'"$value" dx select --forms '(any (form fn value) (form fn huge))' "${grouped[@]}"
+      if dx search -l absent "${grouped[@]}" > none; then exit 1; else [[ $? == 1 && ! -s none ]]; fi
+      if dx select --forms '(form fn)' invalid-source.dx "${grouped[@]}" > later 2> first-error; then
+        exit 1
+      else [[ $? == 2 && ! -s later ]]
+      fi
+      cmp diagnostic first-error
+      if dx select --forms '(form fn value)' "${grouped[@]}" invalid-source.dx > prior-results 2> last-error; then
+        exit 1
+      else [[ $? == 2 ]]
+      fi
+      cmp prior-results - <<< "$value"$'\n'"$value"
+      cmp diagnostic last-error
+      expect huge.dx dx search -l 'fn huge' "${grouped[@]}"
       printf '; comment\0text\n(do\n1)\n' > bad-format.dx
       if dx fmt --check bad-format.dx "${paths[@]}" bad-format.dx 2> issues; then exit 1; fi
       cmp issues - <<< $'bad-format.dx\nbad-format.dx'

@@ -59,7 +59,8 @@ The launcher grants each requested directory separately and opens files for read
 You can interleave explicit files and directories, for example `./dx select --spans '(form fn)' tools/select.dx pkg`.
 Each file keeps the spelling you supplied and does not grant access to its parent.
 On Linux a [single dX process](../../../../../docs/spec/launcher.md) can handle up to 64 mixed paths.
-With the Linux amd64 build host installed, selection can also handle longer lists of regular files in a single stream of up to 8 MiB.
+With the Linux amd64 build host installed, selection streams six or more regular files in groups of up to 8 MiB.
+A larger file runs alone and results stay in argument order.
 For example, use `./dx select --forms '(form fn try-format-file)' std/*.dx`.
 An error stops the search and keeps the results from earlier files.
 Use `-` to read dX or S-expression text from stdin.
@@ -164,7 +165,8 @@ It does not interpret ignore files or regular expressions.
 
 An installation can search stdin, several directories or the default repository directly in dX.
 On Linux a shell batch can combine 4 to 64 regular files or 2 to 64 mixed paths with up to 512 KiB of explicit file contents.
-With the Linux amd64 build host installed, more than 16 regular files can share a single stream of up to 8 MiB including four bytes per file.
+With the Linux amd64 build host installed, search streams six or more regular files in groups of up to 8 MiB including four bytes per file.
+A larger file runs alone and results stay in argument order.
 Try `./dx search -l try-format-file std/*.dx` to search the standard library without granting access to the directory.
 The matcher keeps repeated paths and restarts at line one for each file.
 Lists of up to five regular files and directories can also use the same dX command once per path.

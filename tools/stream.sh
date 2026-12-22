@@ -98,14 +98,48 @@ stream_regular_files() {
 }
 # The native host opens only the listed files and sends their byte counts with the data.
 can_frame_sources() {
-  [[ $# -gt 16 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/build-host && -x $repo/lib/build-host && ! -L $repo/lib/build-host ]]
 }
 # Status 4 requests a retry before the reader has published any output.
 frame_sources() {
-  local status=0
   builtin printf '%s\0' "$@" | "$repo/lib/build-host" --sources |
-    "${plain_compiler[@]}" "$run_module" ${options[@]+"${options[@]}"} frames "$@" || status=$?
-  if [[ $status != 4 ]]; then exit "$status"; fi
+    "${plain_compiler[@]}" "$run_module" ${options[@]+"${options[@]}"} frames "$@"
+}
+# Stage only the later group so output and diagnostics stay in argument order.
+query_pair() {
+  local first=$1 pid first_status=0 last_status=0
+  shift
+  (result=1; query_group "${@:first+1}"; exit "$result") >"$work/matches" 2>"$work/diagnostic" &
+  pid=$!
+  (result=1; query_group "${@:1:first}"; exit "$result") || first_status=$?
+  wait "$pid" || last_status=$?
+  if (( first_status > 1 )); then exit "$first_status"; fi
+  cat "$work/matches"
+  cat "$work/diagnostic" >&2
+  rm -- "$work/matches" "$work/diagnostic"
+  if (( last_status > 1 )); then exit "$last_status"; fi
+  if (( first_status == 0 || last_status == 0 )); then result=0; fi
+}
+# Split only a rejected group and finish both halves even after an early match.
+query_group() {
+  local status=0 half
+  if (( $# == 1 )); then
+    if [[ -f $1 && ! -L $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
+      "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
+      exec 3<&-
+    else
+      node "${host[@]}" "$1" || status=$?
+    fi
+  else
+    frame_sources "$@" || status=$?
+    if [[ $status == 4 ]]; then
+      half=$(($# / 2))
+      query_group "${@:1:half}"
+      query_group "${@:half+1}"
+      return
+    fi
+  fi
+  case $status in 0) result=0 ;; 1) ;; *) exit "$status" ;; esac
 }
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
@@ -115,7 +149,11 @@ stream_checks() {
   stream_regular_files "$@" || return 0
   if [[ $OSTYPE != linux* && $# -gt 16 ]]; then return 0; fi
   if ! prepare_stream_tool preview; then release_stream_tool; return 0; fi
-  if can_frame_sources "$@"; then frame_sources "$@"; fi
+  if (( $# > 16 )) && can_frame_sources; then
+    status=0
+    frame_sources "$@" || status=$?
+    if [[ $status != 4 ]]; then exit "$status"; fi
+  fi
   # A missing host or a frame over the byte limit can still use bounded groups.
   if [[ $OSTYPE == linux* && $# -ge 4 ]]; then
     sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
@@ -172,8 +210,21 @@ stream_files() {
     fi
   fi
   (( $# >= 2 )) && stream_arguments "${options[@]}" "$@" || return 0
-  if can_frame_sources "$@" && stream_regular_files "$@"; then
-    if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then frame_sources "$@"; fi
+  if (( $# > 5 )) && can_frame_sources && stream_regular_files "$@"; then
+    if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
+      local result=1
+      status=0
+      frame_sources "$@" || status=$?
+      if [[ $status != 4 ]]; then exit "$status"; fi
+      local half=$(($# / 2))
+      if [[ -n $work ]] || stream_work; then
+        query_pair "$half" "$@"
+      else
+        query_group "${@:1:half}"
+        query_group "${@:half+1}"
+      fi
+      exit "$result"
+    fi
     release_stream_tool
     return 0
   fi
