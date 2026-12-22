@@ -50,7 +50,8 @@ The final pipeline prints the quoted paths of members whose signatures explicitl
 Using `child` excludes nested callbacks that declare their own bounds.
 
 Run `dx upgrade` only through the [managed launcher](../../../../../README.md#quick-install).
-Use a temporary home and `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives.
+Use `bash tests/install.sh RELEASE_DIRECTORY` to exercise updates with local archives in a temporary home.
+On Linux amd64 this check blocks Node and simulates failure during the final launcher rename.
 Check the installed command from outside the checkout so a local launcher cannot mask missing files.
 
 To try a [standalone compiler](../../../../../docs/guide/compiler.md#bootstrap-the-standalone-compiler), put `--compiler FILE.wasm` immediately after `fetch`, `deps`, `eval`, `check`, `build`, `run`, `test`, `search`, `select`, `fix`, `locate`, `recover`, `type` or `definition`.

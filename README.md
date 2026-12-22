@@ -7,7 +7,11 @@ We want dX to feel natural for a one-off script or an everyday tool and to scale
 
 ## Quick install
 
-On Linux or Apple Silicon macOS with Bash, Node.js 26 and [Wasmtime 48](#quick-start), install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user.
+Install the latest [release](https://github.com/dialect-x/dx/releases/latest) for your user with Bash and [Wasmtime 48](#quick-start).
+On Linux amd64, the installer can use [wasm-tools](https://github.com/bytecodealliance/wasm-tools) in place of Node.js 26.
+The v0.3.0 bundle still requires Node.js 26 for `dx upgrade`.
+Other Linux hosts and Apple Silicon macOS require Node.js 26.
+See the [installation guide](docs/guide/installation.md) for commands that still use Node.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dialect-x/dx/main/install.sh | bash

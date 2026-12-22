@@ -4,7 +4,7 @@ install_dx() (
   set -euC -o pipefail
   umask 022
   [[ ${HOME-} == /* ]] || { echo 'Expected an absolute HOME.' >&2; exit 1; }
-  local system tool lock=flock
+  local system tool lock=flock native=false
   local -a verify
   system=$(uname -s)
   case $system in
@@ -15,11 +15,17 @@ install_dx() (
       verify=(shasum -a 256 -c -) ;;
     *) echo 'Expected Linux or Apple Silicon macOS.' >&2; exit 1 ;;
   esac
-  for tool in curl tar node wasmtime "${verify[0]}" "$lock"; do
+  for tool in curl tar wasmtime "${verify[0]}" "$lock"; do
     command -v "$tool" >/dev/null || { echo "Missing required command: $tool" >&2; exit 1; }
   done
-  node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
-    { echo 'Install Node.js 26 or later first.' >&2; exit 1; }
+  if [[ $system == Linux && $(uname -m) == x86_64 ]] && command -v wasm-tools >/dev/null; then
+    native=true
+    command -v mv >/dev/null || { echo 'Missing required command: mv' >&2; exit 1; }
+  else
+    command -v node >/dev/null &&
+      node -e 'if (Number(process.versions.node.split(".")[0]) < 26) process.exit(1)' ||
+      { echo 'Install Node.js 26 or later, or use wasm-tools on Linux amd64.' >&2; exit 1; }
+  fi
   local base=$HOME/.local/share/dx/toolchains bin=$HOME/.local/bin/dx
   local release=https://github.com/dialect-x/dx/releases/latest/download
   local work stage='' link='' previous='' checksum hash tools
@@ -61,6 +67,10 @@ install_dx() (
   [[ -x $tools/dx && -s $tools/lib/dx.wasm && -f $tools/std/array.dx ]] ||
     { echo 'Incomplete dX toolchain.' >&2; exit 1; }
 
+  # Catch a damaged compiler before the launcher can try a different host.
+  if $native; then
+    wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$tools/lib/dx.wasm"
+  fi
   printf '%s\n' "$hash" > "$stage/archive.sha256"
   [[ -f $tools/install.sh ]] || { echo 'Missing dX updater.' >&2; exit 1; }
   cat > "$stage/launch" <<'LAUNCH'
@@ -86,7 +96,12 @@ LAUNCH
   ln -s -- "$stage/launch" "$link/dx"
   if [[ -n $previous ]]; then
     [[ $(readlink -- "$bin") == "$previous" ]] || exit 1
-    node -e 'require("node:fs").renameSync(...process.argv.slice(1))' -- "$link/dx" "$bin"
+    if $native; then
+      # The temporary link lives beside the destination on the same filesystem.
+      mv -fT -- "$link/dx" "$bin"
+    else
+      node -e 'require("node:fs").renameSync(...process.argv.slice(1))' -- "$link/dx" "$bin"
+    fi
   else
     ln -s -- "$stage/launch" "$bin"
   fi

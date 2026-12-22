@@ -32,11 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Install and upgrade the managed Linux amd64 toolchain without invoking Node.
-Exercise replacement, unchanged releases and failed upgrades with Node blocked and preserve the active toolchain on failure.
-Verify the installed command in a private home directory.
+Enable native check, build and test sessions in managed Linux amd64 installations with a configured Wasmtime C API SDK.
+Stage the helpers before switching releases and exercise them in a temporary home with Node blocked.
+Preserve the active installation on setup failure.
 
 ## Bootstrap details
+
+[Managed installation](docs/guide/installation.md) and upgrades use wasm-tools and GNU mv on Linux amd64 without Node.
+The installer validates the compiler and smoke tests each release before replacing the active launcher.
 
 The optional [Linux amd64 build host](docs/spec/compile.md#evaluation) evaluates compile-time expressions for `dx build -` and `dx build --module -` without Node.
 The compiler reads a private source snapshot separately from scalar replies and keeps the `<stdin>` diagnostic label.

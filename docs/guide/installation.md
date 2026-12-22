@@ -4,6 +4,13 @@
 
 The [quick installer](../../README.md#quick-install) requires curl, tar and gzip in addition to the runtime prerequisites.
 It uses sha256sum and flock on Linux and the system shasum and Perl on macOS.
+On Linux amd64 with wasm-tools and GNU mv, the current installer runs without Node.
+The v0.3.0 launcher runs its bundled updater with Node.js 26.
+To upgrade without Node, rerun the quick installer from the main branch.
+The installer verifies the compiler with wasm-tools before exercising the packaged launcher.
+Without wasm-tools the installer uses Node.js 26 or later.
+Some commands still use Node, including dependency downloads, documentation tests and sessions requiring library manifests.
+The native build and test hosts are optional and require separate setup for each toolchain.
 It places a launcher at `~/.local/bin/dx` and refuses to replace an unrelated executable.
 Add `~/.local/bin` to your shell’s search path for future sessions.
 Unset `DX_COMPILER` to use the bundled compiler.

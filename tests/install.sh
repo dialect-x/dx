@@ -22,6 +22,15 @@ case ${FAULT-}:${1##*/} in
 esac
 FAKE
 chmod +x bin/curl
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  : > "$HOME/node.log"
+  cat >bin/node <<'BLOCK'
+#!/bin/sh
+echo "Unexpected Node invocation: $1" >> "$HOME/node.log"
+exit 45
+BLOCK
+  chmod +x bin/node
+fi
 bin=$HOME/.local/bin/dx
 echo existing > "$bin"
 if bash < "$repo/install.sh"; then exit 1; fi
@@ -59,6 +68,27 @@ if RELEASE="$work/broken" dx upgrade 2> broken.log; then exit 1; fi
 [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
 # Make the installed checksum stale while keeping a running process on the old tree.
 echo old >| "${current%/*}/archive.sha256"
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  # Fail only the final rename, after the new smoke test has succeeded.
+  export REAL_MV
+  REAL_MV=$(command -v mv)
+  cat > bin/mv <<'FAIL'
+#!/usr/bin/env bash
+if [[ $1 == -fT && $4 == "$HOME/.local/bin/dx" ]]; then
+  echo 'Simulated launcher rename failure' >&2
+  exit 1
+fi
+exec "$REAL_MV" "$@"
+FAIL
+  chmod +x bin/mv
+  if dx upgrade 2> rename.log; then exit 1; fi
+  grep -Fqx 'Simulated launcher rename failure' rename.log
+  rm bin/mv
+  [[ $(readlink "$bin") == "$current" && -x $current ]]
+  [[ $(find "$HOME/.local/share/dx/toolchains" -mindepth 1 -maxdepth 1 -type d | wc -l) -eq 1 ]]
+  [[ -z $(find "$HOME/.local/bin" -name '.dx.*' -print -quit) ]]
+  dx help run >/dev/null
+fi
 dx upgrade
 updated=$(readlink "$bin")
 [[ $updated != "$current" && -x $current ]]
@@ -69,4 +99,5 @@ printf '%s\n' '#!/usr/bin/env dx' '(import std/cli)' '(fn main [] unit/T (cli/pr
 chmod +x sample.dx
 [[ $(./sample.dx) == 42 ]]
 [[ $(dx run sample.dx) == 42 ]]
+[[ ! -s $HOME/node.log ]]
 echo 'Managed dX installation, upgrade and failed downloads passed'
