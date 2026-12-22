@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run the named test in the release notes with the installed Linux amd64 test host and Node blocked.
-Preserve Markdown source locations in diagnostics and compare discovery, filtering and execution with the general host.
-Keep the example executable as part of the installed package checks.
+List tests from multiple Markdown fences on Linux amd64 without starting Node.
+Use the compiler's framed batch input to keep each example isolated while sharing imported sources.
+Compare names, positions, filters and errors with the general runner before extending execution.
 
 ## Bootstrap details
 
@@ -130,6 +130,8 @@ Each occurrence spends its full budget, including arguments behind a named nativ
 Heap layout also retains completed counts across lookups while type arguments stay fixed.
 
 The [v0.4.0 release notes](releases/v0.4.0.md) cover the Linux amd64 development loop and upgrade path.
+The installed hosts can list, filter and run a loose Markdown page when one dX fence contains `test`.
+The package checks exercise the release example and a failing test with its original source location.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

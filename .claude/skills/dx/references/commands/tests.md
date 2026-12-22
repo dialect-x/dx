@@ -241,6 +241,8 @@ Pass a module explicitly because directory discovery visits only `*.test.dx` fil
 Run `./dx test README.md` to check the introductory example.
 For all the dX guides, run `./dx test README.md .claude/skills/dx/references/*.md .claude/skills/dx/references/*/*.md`.
 Directory discovery continues to look only for `*.test.dx` files.
+On Linux amd64 the installed native hosts can list, filter and run one loose Markdown page without Node when exactly one `dx` fence contains `test`.
+Other selections use the general runner.
 
 Use a closed code fence of at least three backticks or tildes with `dx` as its first info word.
 The opening and closing lines can have up to three leading spaces.

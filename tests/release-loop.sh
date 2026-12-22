@@ -71,6 +71,22 @@ check_pipeline() {
 
 # Compare standalone and resident outputs with the three reference modules.
 check_release_loop() {
+  cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
+  expect 'release.md:20:16 answer' dx test --list release.md
+  expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md
+  cat > guide.MD <<'MD'
+````markdown
+```dx
+(test "quoted" false)
+```
+````
+
+~~~dx
+(test "check" missing)
+~~~
+MD
+  if dx test guide.MD > guide.out 2> guide.err; then exit 1; fi
+  [[ ! -s guide.out && $(<guide.err) == "guide.MD:8:15: unbound name 'missing'" ]]
   expect 'two words' ./greet 'two words'
   check_pipeline native
   mkdir "$work/native/target"
