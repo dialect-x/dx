@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce startup overhead for repeated native runs of loose dX test suites on Linux amd64.
-Measure a directory of small suites and a mixed set of cache hits and misses.
-Verify unchanged modules in batches while keeping each directory grant separate and running every selected test with the requested seed and case count.
+Use complete verified module batches to skip redundant test discovery for loose suites on Linux amd64.
+Keep duplicate arguments, unmatched filters, changed imports and newly added manifests consistent with the general runner.
+Measure warm directory runs and partial cache hits before and after the change.
 
 ## Bootstrap details
 
@@ -200,6 +200,7 @@ Both `list` and `test` reflect edits to entry-module `@example` fences and prese
 On Linux amd64, `dx test --workspace DIR --list --filter TEXT FILE.dx` lists a saved suite without Node.
 The native test host lists and runs multiple dX suites and directories under the same workspace while preserving argument order and per-file diagnostics.
 A batch of explicit library suites with verified modules can run without starting the compiler or walking directories.
+For loose suites, the reader verifies modules together and shares import digests within each physical source directory.
 Repeated library listings verify the compiler, workspace and current input bytes before reusing names and positions.
 
 The Linux amd64 [release checks](docs/spec/self-checks.md) verify the managed installation and the unpacked project concurrently on multicore hosts.

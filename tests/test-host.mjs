@@ -378,6 +378,67 @@ function discovery() {
   assert.match(list(1, '--filter', 'other', '.').stderr, /invalid UTF-8/)
 }
 
+// Count individual preparations to distinguish a batch hit from per-file verification.
+function looseBatches() {
+  const project = mkdtempSync(join(cwd, 'loose batches '))
+  const trace = join(project, 'workers')
+  const storage = join(project, 'cache')
+  const env = {...blocked, PATH: project + ':' + blocked.PATH, DX_CACHE_DIR: storage, TRACE: trace, ENGINE_PATH: process.env.PATH}
+  writeFileSync(join(project, 'mktemp'), `#!/bin/sh
+case "$*" in
+  *"/.suite-"*) echo worker >> "$TRACE" ;;
+esac
+PATH="$ENGINE_PATH" exec mktemp "$@"
+`, {flag: 'wx', mode: 0o755})
+  const inputs = ['a dir', 'b dir']
+  for (const [i, name] of inputs.entries()) {
+    const path = join(project, name)
+    mkdirSync(path)
+    writeFileSync(join(path, 'leaf.dx'), '(fn value [] i32/T ' + i + ')', {flag: 'wx'})
+    writeFileSync(join(path, 'value.test.dx'), '(import leaf)\n(test "pick λ" (= ' + i +
+      ' (leaf/value)))\n(test "seed" [seed] (! (= seed 8)))', {flag: 'wx'})
+  }
+  const run = (status, count, ...args) => {
+    const options = ['--compiler', compiler, ...args, ...inputs]
+    const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), ...options],
+      {cwd: project, env: {...env, PATH: process.env.PATH, DX_CACHE_DIR: join(project, 'reference')}, encoding: 'utf8'})
+    assert.equal(expected.status, status, expected.stdout + expected.stderr)
+    writeFileSync(trace, '')
+    const got = spawnSync(launcher, ['test', ...options], {cwd: project, env, encoding: 'utf8'})
+    assert.equal(got.status, status, got.stdout + got.stderr)
+    assert.equal(got.stdout, expected.stdout)
+    assert.equal(got.stderr, expected.stderr)
+    assert.equal(readFileSync(trace, 'utf8'), 'worker\n'.repeat(count))
+  }
+  const once = ['--seed', '7', '--cases', '1']
+  run(0, 2, ...once)
+  run(1, 0, '--seed', '7', '--cases', '2')
+  run(0, 0, ...once)
+  const modules = join(storage, 'dx-test-v1')
+  const file = join(modules, readdirSync(modules).find(name => name.endsWith('.wasm')))
+  const original = readFileSync(file)
+  const corrupt = Buffer.from(original)
+  corrupt[corrupt.length - 1] ^= 1
+  writeFileSync(file, corrupt)
+  run(0, 1, ...once)
+  assert.deepEqual(readFileSync(file), original)
+  for (const count of [2, 0]) {
+    run(0, count, '--filter', 'pick λ')
+    run(0, count, '--filter', 'seed', ...once)
+  }
+  const leaf = join(project, inputs[1], 'leaf.dx')
+  change(leaf, '(fn value [] i32/T 0)')
+  run(1, 1, ...once)
+  run(1, 0, ...once)
+  change(leaf, '(fn value [] i32/T 1)')
+  run(0, 1, ...once)
+  const manifest = join(project, inputs[1], 'dx.lib')
+  writeFileSync(manifest, '(', {flag: 'wx'})
+  run(1, 1, ...once)
+  rmSync(manifest)
+  run(0, 0, ...once)
+}
+
 function filteredDiscovery() {
   const project = mkdtempSync(join(cwd, 'filtered project '))
   const add = (name, source) => writeFileSync(join(project, name), source, {flag: 'wx'})
@@ -1240,7 +1301,7 @@ const batches = [
   {core, unsaved, checks: checkLibraries},
   {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
   {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions},
-  {discovery, modules: libraryDiscovery, pages: checkoutPages}
+  {discovery, loose: looseBatches, modules: libraryDiscovery, pages: checkoutPages}
 ]
 const checks = Object.assign(Object.create(null), ...batches)
 

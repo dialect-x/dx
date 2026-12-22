@@ -2106,6 +2106,15 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
+# Each root argument corresponds to a distinct directory descriptor in the reader.
+suite_grant() {
+  local dir=$1
+  [[ -z ${seen[$dir]-} ]] || return 0
+  [[ $(cd -P -- "$dir" && pwd -P) == "$dir" ]] || return 1
+  seen[$dir]=1
+  roots+=("$dir")
+  grants+=(--dir "$dir::suite${#roots[@]}")
+}
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {
   local file dir
@@ -2135,11 +2144,7 @@ cached_listings() {
     if [[ $dir == "$repo/compiler" ]]; then weight=16; fi
     total=$((total+weight))
     costs+=("$total")
-    [[ -z ${seen[$dir]-} ]] || continue
-    seen[$dir]=1
-    [[ $(cd -P -- "$dir" && pwd -P) == "$dir" ]] || return 1
-    roots+=("$dir")
-    grants+=(--dir "$dir::suite${#roots[@]}")
+    suite_grant "$dir" || return 1
   done
   local count=$((${#files[@]}-1)) start width pid error=0
   local end
@@ -2335,20 +2340,33 @@ run_pages() {
   cmp -s -- "$test_compiler" "$session_image" || return 2
   report_tests "$pages" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"}
 }
-# Verify library hits together so siblings share import hashes and one reader startup.
-restore_libraries() {
+# Verify modules together so siblings share import hashes and one reader startup.
+restore_suites() {
   local root modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 reader=$repo/lib/test-record.wasm
-  [[ -n $discovery_workspace && -n $digest && -d $modules && $modules != *::* &&
-     -f $reader && ! -L $reader && $stage != *::* ]] &&
-    workspace_root "$discovery_workspace" || return 1
-  local -a slots=()
-  local k
+  local compiler=$test_compiler k entry dir
+  local -a slots=() roots=() grants=()
+  local -A seen=()
+  [[ -n $digest && -d $modules && $modules != *::* && -f $reader && ! -L $reader && $stage != *::* ]] || return 1
   for k in "${!items[@]}"; do
-    if [[ ${items[k]} == T?* ]]; then slots+=("$stage/$k"); fi
+    [[ ${items[k]} == T?* ]] || continue
+    slots+=("$stage/$k")
+    if [[ -z $discovery_workspace ]]; then
+      entry=${items[k]:1}
+      [[ $entry == /* ]] || entry=$PWD/${entry#./}
+      dir=${entry%/*}
+      [[ -n $dir && $dir != *::* ]] && proof_directory "$dir" && suite_grant "$dir" || return 1
+    fi
   done
   (( ${#slots[@]} > 1 )) && mkdir -- "${slots[@]}" || return 1
-  "${wasm_runner[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$modules::modules" --dir "$stage::stage" \
-    "$reader" --libraries "$PWD" "$root" "$repo/std" "$digest" "$filter" <"$stage/plan" >/dev/null 2>/dev/null
+  if [[ -n $discovery_workspace ]]; then
+    workspace_root "$discovery_workspace" || return 1
+    "${wasm_runner[@]}" --dir "$root::." --dir "$repo/std::std" --dir "$modules::modules" --dir "$stage::stage" \
+      "$reader" --libraries "$PWD" "$root" "$repo/std" "$digest" "$filter" <"$stage/plan" >/dev/null 2>/dev/null
+  else
+    if [[ -n $local_seed ]]; then compiler=$standalone; fi
+    "${wasm_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std" "${grants[@]}" --dir "$stage::stage" \
+      "$reader" --loose "$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}" <"$stage/plan" >/dev/null 2>/dev/null
+  fi
 }
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
@@ -2361,7 +2379,7 @@ run_plan() {
   mapfile -d '' -t items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
   local restored=0
-  if restore_libraries; then restored=1; fi
+  if restore_suites; then restored=1; fi
   for k in "${!items[@]}"; do
     item=${items[k]}
     case $item in

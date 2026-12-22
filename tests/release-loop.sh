@@ -997,6 +997,9 @@ DX
   cmp answer.wasm resident.wasm
   printf '%s\n' '(import answer)' '(test "constant" (= (compile (answer/value)) 42))' > constant.test.dx
   expect $'ok constant.test.dx · constant\n1 passed, 0 failed, 0 file errors' dx test constant.test.dx
+  local pair=$'ok answer.test.dx · answer\nok constant.test.dx · constant\n2 passed, 0 failed, 0 file errors'
+  expect "$pair" dx test answer.test.dx constant.test.dx
+  expect "$pair" dx test answer.test.dx constant.test.dx
   expect $'ok <stdin> · piped\n1 passed, 0 failed, 0 file errors' dx test - <<< '(test "piped" true)'
   expect $'ok answer.test.dx · draft\n1 passed, 0 failed, 0 file errors' dx test --stdin-file answer.test.dx \
     <<< '(import answer) (test "draft" (= (compile (answer/value)) 42))'

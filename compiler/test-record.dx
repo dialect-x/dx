@@ -206,14 +206,14 @@
     (digest (try/option (file-hash grant file)))]
     (variant _ Some (text/format digest "  " (get grant prefix) file "\n"))))
 
-(struct/private Page [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
+(struct/private Suite [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
 
 (fn/private hash [(s text/T)] text/T
   (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
 
 ; The first line carries the padded source digest and the proof of all ordered inputs.
 ; Publish the verified module atomically and keep the original padded source for diagnostics.
-(fn/private restore [(page Page) (i i32/T) (single bool/T)] (option/T unit/T)
+(fn/private restore [(page Suite) (i i32/T) (single bool/T)] (option/T unit/T)
   (let/* [
     (stage (get page stage))
     (entry (get page entry))
@@ -221,36 +221,73 @@
     ; Single fences share the focused runner’s key and input name.
     (suffix (if single "" (text/format "." i)))
     (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected") suffix)))
+    (source (try/option (bytes 6 (text/format stage (if single "input" (text/format i ".block"))))))
+    (module (try/option (verified-module page key source true)))]
+    (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
+
+; Loose suites and padded fences bind the same ordered imports and exact filter to a module.
+(fn/private verified-module [(suite Suite) (key text/T) (source byte-array/T) (fence bool/T)] (option/T byte-array/T)
+  (let/* [
+    (entry (get suite entry))
+    (filter (get suite filter))
     (record (try/option (bytes 3 (text/format key ".inputs"))))
     (inputs (try/option (option/of-result (utf8/decode record))))
     (length (text/code-unit-length inputs))
     (_ (if (and (> length 0) (text/ends-with inputs "\n")) () (return (variant _ None))))
     (lines (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
-    (source (try/option (bytes 6 (text/format stage (if single "input" (text/format i ".block"))))))
     (digest (sha256/hex source))
-    (proof (match (text/split (array/get lines 0) " ")
-      ((:array first sum) :when (text/= first digest) sum)
-      (_ (return (variant _ None)))))
+    (fields (text/split (array/get lines 0) " "))
+    (proof (if fence
+      (match fields
+        ((:array first sum) :when (text/= first digest) sum)
+        (_ (return (variant _ None))))
+      ; The shell-quoted filter hint only chooses a slot and never establishes a hit.
+      (array/get fields (- (array/length fields) 1))))
     (module (try/option (bytes 3 (text/format key ".wasm"))))
     (header (try/option (byte-array/slice module 0 8)))
     (_ (if (equal/same header (byte-array/literal 0 97 115 109 1 0 0 0)) () (return (variant _ None))))
     (sums (text/builder))
     (_ (text/append sums (text/format "dx-test-v1 " filter "\n" (sha256/hex module) "  -\n"
-      (get page compiler) "\n" digest "  " entry "\n")))
+      (get suite compiler) "\n" digest "  " entry "\n")))
     (names (try/option (array/slice lines 1 (array/length lines))))
     (_ (if (array/all names (lambda [name]
-      (match (import-sum (get page local) (get page standard) name)
+      (match (import-sum (get suite local) (get suite standard) name)
         ((Some line) (do (text/append sums line) true))
         (_ false)))) () (return (variant _ None))))
     (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))]
-    (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
+    (variant _ Some module)))
 
-(fn/private restore-page [(page Page) (size i32/T) (i i32/T)] unit/T
+; A miss leaves its numbered directory empty for the compiler worker.
+(fn/private restore-loose [(request Request) (stage i32/T) (item text/T) (i i32/T)] (option/T unit/T)
+  (let/* [
+    (_ (if (text/starts-with item "T") () (return (variant _ None))))
+    (entry (path/resolve (get request cwd) (text/slice item 1 (text/code-unit-length item))))
+    (local (try/option (map/get (get request roots) (path/parent entry))))
+    (items (try/option (children local ".")))
+    (_ (if (map/contains items "dx.lib") (return (variant _ None)) ()))
+    (source (try/option (bytes (get local fd) (try/option (path/file-name entry)))))
+    (filter (get request filter))
+    (suite (new Suite "" entry (get request compiler) filter local (get request standard)))
+    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected"))))
+    (module (try/option (match (verified-module suite key source false)
+      ((None) :when (! (text/= filter "")) (verified-module suite (text/format key ".next") source false))
+      ((Some data) (variant _ Some data))
+      (_ (variant _ None)))))
+    (_ (try/option (option/of-result (cli/replace-file-at stage (text/format i "/source") source))))]
+    (option/of-result (cli/replace-file-at stage (text/format i "/suite.wasm") module))))
+
+(fn/private restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T)] unit/T
+  (if (= i (array/length items)) ()
+    (do
+      (restore-loose request stage (array/get items i) i)
+      (restore-suites request stage items (+ i 1)))))
+
+(fn/private restore-page [(page Suite) (size i32/T) (i i32/T)] unit/T
   (if (>= i size) ()
     (let _ (restore page i (= size 1)) (restore-page page size (+ i 1)))))
 
 ; Share digests only for pages whose imports resolve through the same preopens.
-(fn/private restore-pages [(page Page) (names (array/T text/T)) (i i32/T)] unit/T
+(fn/private restore-pages [(page Suite) (names (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
     (let/* [
       (stage (text/format (+ i 1) "/"))
@@ -407,6 +444,14 @@
 ; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--loose" cwd std compiler filter :rest names)
+      (let/* [
+        (roots ((map/create text/T Root)))
+        (plan (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))]
+        (do
+          (grants roots names 0)
+          (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
+            (+ 5 (array/length names)) (text/split plan (nul)) 0))))
     ((:array "--workspace" workspace std entry compiler label filter)
       (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter)
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))
@@ -432,10 +477,10 @@
     ((:array "--run" entry mode file seed cases)
       (match (run-saved entry (text/= mode "library") file seed cases) ((Some _) ()) (_ (cli/exit 2))))
     ((:array "--pages" dir std compiler filter :rest names)
-      (restore-pages (new Page "" dir compiler filter (root dir 5) (root std 4)) names 0))
+      (restore-pages (new Suite "" dir compiler filter (root dir 5) (root std 4)) names 0))
     ((:array "--page" entry std compiler filter count)
       (match (text/parse-i32 count)
-        ((Some size) (restore-page (new Page "" entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
+        ((Some size) (restore-page (new Suite "" entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
         (_ (cli/exit 2))))
     ((:array mode cwd std compiler filter :rest names)
       (let/* [

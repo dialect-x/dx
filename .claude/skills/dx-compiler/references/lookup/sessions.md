@@ -59,6 +59,12 @@ Diagnostic entries consume no results.
 Only preflight may return status 2 to request fallback.
 A reporter failure must end the invocation without replaying the tests.
 
+For loose modules, `--loose CWD STANDARD COMPILER_STAMP FILTER ROOT ...` reads the selected plan and uses the same directory order as the listing reader.
+Grant the private staging directory after the last source root.
+The stamp contains the compiler digest, two spaces and the absolute compiler path.
+Verify the proof with the exact filter even when the shell hint suggests a match.
+Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs loose` to count individual preparations on mixed hits and misses.
+
 If a loose suite defers compile-time evaluation, `test-host --prepare` invokes `tests -- --table --proof` with `DX_SCALAR_HOST=binary` and the saved entry.
 The worker reserves stdin for evaluation replies and returns a counted `DXTEST1` frame after all scalar requests.
 Stderr holds the ordinary input proof for revalidation before the module enters the batch.
