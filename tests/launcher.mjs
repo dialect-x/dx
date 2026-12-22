@@ -1140,19 +1140,34 @@ function checkDirectBuilds() {
         checkMappedLibrary(true)
         const program = '(import constant) (fn main [] unit/T (do "🙂" (constant/get) (trap)))'
         writeFileSync(path, program, {flag: 'wx'})
-        // An explicit compiler exercises the existing map writer at the same physical output path.
-        execFileSync(dx, args, {cwd: app, env: {...env, PATH: process.env.PATH, DX_COMPILER: compiler}})
+        // Exercise the independent map writer at the same physical output path.
+        execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'), compiler, output,
+          '', path, join(cache, 'reference.wasm'), 'wasm', '--source-map'],
+          {cwd: app, env: {...env, PATH: process.env.PATH}})
         const pair = [output, output + '.map']
         const reference = pair.map(file => readFileSync(file))
+        const locations = bytes => {
+          const map = new SourceMap(JSON.parse(bytes))
+          return Array.from({length: reference[0].length}, (_, i) => map.findEntry(0, i))
+        }
+        const expected = locations(reference[1])
+        assert.ok(expected.some(site => site.originalColumn === program.indexOf('(trap)')))
+        for (const file of pair) rmSync(file)
+        assert.equal(invoke(args), '')
+        assert.deepEqual(locations(readFileSync(pair[1])), expected)
+        assert.deepEqual(pair.map(file => readFileSync(file)), reference)
         for (const file of pair) rmSync(file)
         assert.equal(invoke(args, {selected: ''}), '')
         assert.deepEqual(pair.map(file => readFileSync(file)), reference)
         const mappedRun = ['run', '--source-map', path]
         env.DX_CACHE_DIR = cache
+        const selectedTrap = invoke(mappedRun, {status: 134})
         const trap = invoke(mappedRun, {selected: '', status: 134})
         assert.ok(readdirSync(join(cache, 'dx-trace-v1')).some(name => name.endsWith('.inputs')))
         const location = encodeURIComponent(basename(path)) + ':1:' + (program.indexOf('(trap)') + 1)
-        assert.ok(trap.endsWith('dX source locations\n  0: ' + location + '\n'), trap)
+        for (const report of [selectedTrap, trap]) {
+          assert.ok(report.endsWith('dX source locations\n  0: ' + location + '\n'), report)
+        }
         // A backdated dependency can make a clock import reachable in a cached command.
         writeFileSync(helper, '(import std/clock) (fn get [] i32/T (do (clock/now) 42))')
         utimesSync(helper, 1, 1)

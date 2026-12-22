@@ -638,12 +638,24 @@ check_selected_compiler() (
   grep -Fq '(export "main"' library.wat
   grep -Fq '(export "_start"' command.wat
   [[ first-module.wasm -ef ${modules[0]} && ! ${commands[0]} -ef ${modules[0]} ]]
+  dx build --compiler "$selected" --source-map command.dx -o mapped.wasm
+  local traces=("$DX_CACHE_DIR"/dx-trace-v1/*.frames)
+  [[ ${#traces[@]} == 1 && -s ${traces[0]} && -s mapped.wasm.map ]]
+  ln "${traces[0]}" first.frames
+  DX_COMPILER=$selected expect 2 dx run --source-map command.dx
+  [[ first.frames -ef ${traces[0]} ]]
   expect 2 dx run --compiler "$selected" command.dx
   [[ first.wasm -ef ${commands[0]} ]]
   printf '%s\n' '(fn value [] i32/T 3)' >| dep.dx
   touch -r before dep.dx
   dx build --compiler "$selected" command.dx -o changed.wasm
   expect 3 wasmtime changed.wasm
+  DX_COMPILER=$selected dx build --source-map command.dx -o mapped.wasm
+  expect 3 wasmtime mapped.wasm
+  [[ ! first.frames -ef ${traces[0]} ]]
+  ln "${traces[0]}" edited.frames
+  cp mapped.wasm saved-mapped.wasm
+  cp mapped.wasm.map saved-mapped.map
   dx build --compiler "$selected" --module command.dx -o changed-module.wasm
   [[ ! first-module.wasm -ef ${modules[0]} ]]
   if cmp -s library.wasm changed-module.wasm; then exit 1; fi
@@ -689,6 +701,10 @@ check_selected_compiler() (
   dx build --module command.dx -o replaced-module.wasm
   [[ ! edited-module.wasm -ef ${modules[0]} ]]
   cmp replaced-module.wasm changed-module.wasm
+  dx build --source-map command.dx -o mapped.wasm
+  [[ ! edited.frames -ef ${traces[0]} ]]
+  cmp mapped.wasm saved-mapped.wasm
+  cmp mapped.wasm.map saved-mapped.map
   expect replaced dx run "${flags[@]}" capture.dx /usr/bin/printf replaced
   [[ ! original.wasm -ef ${records[0]} ]]
   ln "${records[0]}" replaced.wasm
@@ -728,6 +744,10 @@ check_selected_compiler() (
   if PATH="$PWD/fallback:$PATH" dx build --module command.dx -o changed-module.wasm > no-module 2> module-error; then exit 1; else [[ $? == 91 ]]; fi
   [[ ! -s no-module && $(<module-error) == fallback ]]
   cmp replaced-module.wasm changed-module.wasm
+  if PATH="$PWD/fallback:$PATH" dx build --source-map command.dx -o mapped.wasm > no-map 2> map-error; then exit 1; else [[ $? == 91 ]]; fi
+  [[ ! -s no-map && $(<map-error) == fallback ]]
+  cmp mapped.wasm saved-mapped.wasm
+  cmp mapped.wasm.map saved-mapped.map
 )
 
 # Compare standalone and resident outputs with the three reference modules.

@@ -70,6 +70,7 @@ After the file, it is an ordinary script argument.
 Mapped builds and runs of loose WASI commands share a cache of verified commands and source positions.
 You can change the output directory or file name without recompiling.
 On Linux amd64 with wasm-tools, the default compiler can run mapped WASI commands from loose files and local or workspace libraries without Node.
+With a current compiler selected through `--compiler` or `DX_COMPILER`, mapped builds and runs of loose `.dx` commands share the same verified compilation without Node.
 The embedded runner also supports this path for a directory grant.
 Use `./dx run --source-map --allow-clock script.dx` to trace a script that reads the monotonic clock.
 The launcher checks the grant even when reusing a mapped build.

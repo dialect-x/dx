@@ -2924,7 +2924,7 @@ mapped_compile() {
   local entry=$entry root name=${entry##*/} compiler=$standalone status=0 snapshot
   if [[ $entry == "$PWD"/../* ]]; then relative_query "${entry#"$PWD"/}" || return 1; fi
   root=${entry%/*}
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $compiler_choice == default &&
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
      $name == *.dx && $name != -* && -f $entry && ! -L $entry && ! -L $repo/std &&
      $root != *::* && $repo != *::* ]] && proof_directory "$root" &&
     type -P wasmtime wasm-tools head >/dev/null && stream_arguments "$entry" "$repo" || return 1
@@ -2948,6 +2948,7 @@ mapped_compile() {
     # Loose files only receive their own directory even inside a wider workspace.
     root=$dir
   fi
+  if [[ $compiler_choice == explicit && ${#source[@]} != 2 ]]; then return 1; fi
   mapped_root=$root
   if (( ${#source[@]} == 2 )) && [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
@@ -2966,6 +2967,7 @@ mapped_compile() {
     snapshot="${snapshot%% *}  $standalone"
   fi
   if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
+  [[ $compiler_choice == default || ${#proof[@]} == 1 ]] || return 1
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2979,11 +2981,15 @@ mapped_compile() {
   local header
   if IFS= read -r header < "$work/error"; then
     case ${header%% *} in
+      dx-trace-v1) ;;
       dx-clock-trace-v1) trace_mode=clock-trace ;;
       dx-process-trace-v1) trace_mode=process-trace ;;
       dx-clock-process-trace-v1) trace_mode=clock-process-trace ;;
+      *) [[ $compiler_choice == default ]] || return 1 ;;
     esac
     if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-$trace_mode-v1/${trace_base##*/}; fi
+  elif [[ $compiler_choice == explicit ]]; then
+    return 1
   fi
 }
 # Compile the entry and keep both artifacts in the pinned output directory until validation.

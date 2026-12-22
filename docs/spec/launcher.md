@@ -108,6 +108,7 @@ With `--source-map` it uses the same mapped compiler and trap reporting as a dir
 The launcher validates the resulting Wasm before printing, saving or executing it.
 The optional Linux amd64 build host evaluates compile-time expressions over the same binary protocol as loose builds.
 On Linux amd64 the default compiler and wasm-tools support `dx build --source-map` on loose files and local or workspace library commands without Node.
+For a loose `.dx` file, a selected compiler can also serve mapped builds and runs when it reports the mapping inputs.
 The launcher grants the physical workspace root only to libraries and uses that same root to resolve the compiler's source labels.
 The compiler sends the core binary, source names and position markers to the [mapped build command](../../tools/mapped.dx) in three length-prefixed frames.
 The command receives physical roots as labels without filesystem grants and emits one JSON line followed by the module with its sourceMappingURL section.
