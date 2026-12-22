@@ -90,12 +90,24 @@ MD
   DX_CACHE_DIR="$PWD/sample.md" expect "$ok" dx "${selected[@]}" --seed 42 sample.md 2> uncached.err
   [[ ! -s uncached.err ]]
   ln "${modules[0]}" previous
+  # Switching between grouped and focused requests must preserve the single-fence key.
+  cp sample.md 'second page.md'
+  local both=$'ok sample.md · answer (1 case)\nok second page.md · answer (1 case)\n2 passed, 0 failed, 0 file errors'
+  expect "$both" dx "${selected[@]}" --seed 42 ./sample.md 'second page.md' sample.md
+  local grouped=("$DX_CACHE_DIR"/dx-test-v1/*.wasm)
+  [[ ${#grouped[@]} == 2 && previous -ef ${modules[0]} ]]
+  ln "${grouped[0]}" warm-first
+  ln "${grouped[1]}" warm-second
+  expect "$both" dx "${selected[@]}" --seed 42 sample.md 'second page.md'
+  [[ warm-first -ef ${grouped[0]} && warm-second -ef ${grouped[1]} ]]
   printf '%s\n' 'Prose after the fence.' >> sample.md
   if dx "${selected[@]}" --seed 41 sample.md > result 2> failure; then exit 1; fi
   grep -Fq 'sample.md:3:' failure
   [[ previous -ef ${modules[0]} ]]
   printf '%s\n' '(fn value [] i32/T 41)' >| value.dx
   touch -r previous value.dx
+  expect "$both" dx "${selected[@]}" --seed 41 sample.md 'second page.md'
+  [[ ! warm-first -ef ${grouped[0]} && ! warm-second -ef ${grouped[1]} ]]
   expect "$ok" dx "${selected[@]}" --seed 41 sample.md
   [[ ! previous -ef ${modules[0]} ]]
   # Replacing a cached binary must trigger a rebuild even when its source is unchanged.

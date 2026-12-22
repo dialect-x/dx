@@ -252,6 +252,7 @@ Run one or more pages with `dx test guide.md examples.md` and use `--jobs N` to 
 The native host checks every selected module before running any page.
 If a test requires an unsupported host import, the general runner handles the whole request.
 Each fence has its own namespace and cache entry.
+Loose pages in one directory share import verification for the duration of the request.
 Reports follow fence order and count a page with several compilation errors as one file error.
 
 Use a closed code fence of at least three backticks or tildes with `dx` as its first info word.

@@ -198,7 +198,7 @@
     (digest (try/option (file-hash grant file)))]
     (variant _ Some (text/format digest "  " (get grant prefix) file "\n"))))
 
-(struct/private Page [(entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
+(struct/private Page [(stage text/T) (entry text/T) (compiler text/T) (filter text/T) (local Root) (standard Root)])
 
 (fn/private hash [(s text/T)] text/T
   (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
@@ -207,6 +207,7 @@
 ; Stage the module last so an interrupted read or write always leaves a cache miss.
 (fn/private restore [(page Page) (i i32/T) (single bool/T)] (option/T unit/T)
   (let/* [
+    (stage (get page stage))
     (entry (get page entry))
     (filter (get page filter))
     ; Single fences share the focused runner’s key and input name.
@@ -217,7 +218,7 @@
     (length (text/code-unit-length inputs))
     (_ (if (and (> length 0) (text/ends-with inputs "\n")) () (return (variant _ None))))
     (lines (text/split (text/slice-code-units inputs 0 (- length 1)) "\n"))
-    (source (try/option (bytes 6 (if single "input" (text/format i ".block")))))
+    (source (try/option (bytes 6 (text/format stage (if single "input" (text/format i ".block"))))))
     (digest (sha256/hex source))
     (proof (match (text/split (array/get lines 0) " ")
       ((:array first sum) :when (text/= first digest) sum)
@@ -234,19 +235,36 @@
         ((Some line) (do (text/append sums line) true))
         (_ false)))) () (return (variant _ None))))
     (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))
-    (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format i "/source") source))))]
-    (option/of-result (cli/replace-file-at 6 (text/format i "/suite.wasm") module))))
+    (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format stage i "/source") source))))]
+    (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
 
 (fn/private restore-page [(page Page) (size i32/T) (i i32/T)] unit/T
   (if (>= i size) ()
     (let _ (restore page i (= size 1)) (restore-page page size (+ i 1)))))
 
+; Share digests only for pages whose imports resolve through the same preopens.
+(fn/private restore-pages [(page Page) (names (array/T text/T)) (i i32/T)] unit/T
+  (if (= i (array/length names)) ()
+    (let/* [
+      (stage (text/format (+ i 1) "/"))
+      (entry (path/join (get page entry) (array/get names i)))
+      (count (match (cli/read-file-text-at 6 (text/format stage "count"))
+        ((Ok value) (text/parse-i32 value))
+        (_ (variant _ None))))]
+      (do
+        (match count
+          ((Some size) (restore-page (with page {stage stage entry entry}) size 0))
+          (_ (cli/exit 2)))
+        (restore-pages page names (+ i 1))))))
+
 ; Verifies discovery records or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "--pages" dir std compiler filter :rest names)
+      (restore-pages (new Page "" dir compiler filter (root dir 5) (root std 4)) names 0))
     ((:array "--page" entry std compiler filter count)
       (match (text/parse-i32 count)
-        ((Some size) (restore-page (new Page entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
+        ((Some size) (restore-page (new Page "" entry compiler filter (root (path/parent entry) 5) (root std 4)) size 0))
         (_ (cli/exit 2))))
     ((:array mode cwd std compiler filter :rest names)
       (let/* [

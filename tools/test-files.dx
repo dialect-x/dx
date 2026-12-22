@@ -44,24 +44,39 @@
     (text/slice-code-units source (get block start) (get block end))))
 
 ; Write each padded source once in the launcher's private directory.
-(fn/private extract [(source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
-  (if (= i (array/length blocks)) (cli/println i)
+(fn/private extract [(dir text/T) (source text/T) (blocks (array/T markdown/CodeBlock)) (i i32/T)] unit/T
+  (if (= i (array/length blocks)) (if (text/= dir "") (cli/println i) (field (text/format i)))
     (let/* [
       (name (if (= (array/length blocks) 1) "input" (text/format i ".block")))
       (body (padded source (array/get blocks i)))
       (data (match (utf8/encode body) ((Ok bytes) bytes) (_ (return (cli/exit 2)))))]
-      (match (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
-        ((Ok _) (extract source blocks (+ i 1)))
+      (match (cli/with-create-new (text/format dir name) (lambda [writer] (cli/write-chunk writer data)))
+        ((Ok _) (extract dir source blocks (+ i 1)))
         (_ (cli/exit 2))))))
 
-(fn/private example [(source text/T) (listing bool/T)] unit/T
+(fn/private example [(dir text/T) (source text/T) (listing bool/T)] unit/T
   (let blocks ((vector/create markdown/CodeBlock))
     (do
       (markdown/for-each-code-block source "dx" (lambda [_ block] (vector/push blocks block)) :containing "test")
       (if listing
         (cli/print (text/format "[" (text/join (array/map (array/of-vector blocks)
           (lambda [block] (json/quote (padded source block)))) ",") "]"))
-        (extract source (array/of-vector blocks) 0)))))
+        (extract dir source (array/of-vector blocks) 0)))))
+
+; Extract sibling pages from one directory grant into separate numbered workspaces.
+(fn/private pages [(files Files) (i i32/T)] unit/T
+  (if (= i (vector/length (get files order))) ()
+    (let key (vector/get (get files order) i)
+      (match (path/file-name key)
+        ((Some leaf)
+          (match (cli/read-file-text-at 4 leaf :follow false)
+            ((Ok source)
+              (do
+                (match (map/get (get files labels) key) ((Some name) (field name)) (_ (trap)))
+                (example (text/format (+ i 1) "/") source false)
+                (pages files (+ i 1))))
+            (_ (cli/exit 2))))
+        (_ (cli/exit 2))))))
 
 ; Reports the empty selection diagnostic followed by ordered NUL-delimited suite paths.
 (fn/private paths [(args (array/T text/T))] unit/T
@@ -82,6 +97,9 @@
     (match args
       ((:array mode) :when (or (text/= mode "--extract") (text/= mode "--examples"))
         (match (cli/read-stdin-text)
-          ((Ok source) (example source (text/= mode "--examples")))
+          ((Ok source) (example "" source (text/= mode "--examples")))
           (_ (cli/exit 2))))
+      ((:array "--pages" cwd :rest names)
+        (let files (new Files cwd (vector/create) (map/create))
+          (do (collect files names 0 4) (pages files 0))))
       (_ (paths args)))))

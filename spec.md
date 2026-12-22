@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm execution time for multiple Markdown pages on Linux amd64.
-Measure the cost of launching helpers per page and share work across pages where the directory grants permit it.
-Keep source and import verification by content, ordered diagnostics and whole-request fallback before execution.
+Reduce warm test overhead from staging verified Wasm, sources and results on Linux amd64.
+Measure the cost of temporary files and repeated engine startup on focused suites and Markdown pages.
+Preserve verification of the bytes that execute, whole-request fallback before execution and fresh outcomes for each seed and case count.
 
 ## Bootstrap details
 
@@ -146,6 +146,8 @@ The runner reports valid tests alongside errors and diagnoses an empty selection
 `dx test guide.md examples.md` checks all selected modules before starting any test.
 The native runner reuses per-fence cache entries across individual and combined requests.
 It reports results in page and fence order and counts each page with compilation errors once.
+Loose Markdown pages in one directory share one extractor and one cache verifier.
+The verifier reuses import digests under the same directory grant for that request.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.
