@@ -57,6 +57,8 @@
       (batch "check" (source-batch/read args)))
     ((:array "frames" :rest labels)
       (batch "check" (source-batch/read labels :frames true)))
+    ((:array "stage-frames" :rest labels)
+      (batch "stage" (source-batch/read labels :frames true)))
     ((:array "stages" :rest args) :when (>= (array/length args) 2)
       (batch "stage" (source-batch/read args)))
     ((:array (:as (:or "fix" "edits" "fmt" "check" "stage" "stage-fix") mode) label)

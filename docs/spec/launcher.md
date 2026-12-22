@@ -147,7 +147,8 @@ The reader rejects incomplete streams before publishing results.
 Search and selection split a rejected group in half until each group fits or a single file can use stdin directly.
 With temporary storage the launcher runs the first two halves concurrently and holds the second half’s output until the first finishes without error.
 A source error after decoding begins keeps the matches already printed and stops selection.
-[Formatting writes](formatting.md) keep their limits of 16 files, 64 KiB per file and 256 KiB in total.
+The native host also stages [formatting writes](formatting.md) for multiple regular files in one stream of up to 8 MiB.
+It holds the original files open and rechecks every source before writing.
 Each query uses the captured files in argument order and keeps repeated paths.
 
 A mixed list of 2 to 64 files and directories can also share one dX search or selection command on Linux.

@@ -393,6 +393,44 @@ DX
       local paths=() i
       for ((i=0; i<70; i++)); do paths+=(consumer/use.dx); done
       dx fmt --check "${paths[@]}"
+      printf '(a\nx)\n' > first-edit.dx
+      printf '(b\ny)\n' > final-edit.dx
+      printf ']\n' > broken-edit.dx
+      local edits=(first-edit.dx "${paths[@]}" "${paths[@]}" first-edit.dx final-edit.dx)
+      if dx fmt "${edits[@]}" broken-edit.dx 2> format-error; then exit 1; else [[ $? == 1 ]]; fi
+      cmp format-error - <<< "broken-edit.dx:1:1: unexpected ']'"
+      cmp first-edit.dx - <<< $'(a\nx)'
+      cmp final-edit.dx - <<< $'(b\ny)'
+      (
+        mkdir intercept
+        export ENGINE=$(type -P wasmtime)
+        cat > intercept/wasmtime <<'SH'
+#!/bin/bash
+case " $* " in
+  *" stage-frames "*)
+    case $FAULT in
+      edit) printf '(b\nY)\n' > final-edit.dx ;;
+      replace) cp final-edit.dx newer.dx && mv newer.dx final-edit.dx ;;
+      truncate) printf 'formatted 5\n' >&2; printf 'oops'; exit 0 ;;
+    esac ;;
+esac
+exec "$ENGINE" "$@"
+SH
+        chmod +x intercept/wasmtime
+        export PATH="$PWD/intercept:$PATH"
+        local fault
+        for fault in truncate replace edit; do
+          if FAULT=$fault dx fmt "${edits[@]}" 2> "$fault-error"; then exit 1; else [[ $? == 1 ]]; fi
+          cmp first-edit.dx - <<< $'(a\nx)'
+        done
+        cmp truncate-error - <<< 'Invalid formatter response'
+        cmp replace-error - <<< 'File changed during edit'
+        cmp edit-error replace-error
+        cmp final-edit.dx - <<< $'(b\nY)'
+      )
+      dx fmt "${edits[@]}"
+      cmp first-edit.dx - <<< $'(a\n  x)'
+      cmp final-edit.dx - <<< $'(b\n  Y)'
       local value='(fn value [] i32/T 42)'
       expect $'provider/api.dx\n./provider/api.dx' dx search -i -l 'FN VALUE' provider/api.dx "${paths[@]}" ./provider/api.dx
       expect "$value"$'\n'"$value" dx select --forms '(form fn value)' provider/api.dx "${paths[@]}" provider/api.dx

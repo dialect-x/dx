@@ -367,10 +367,14 @@ format_files() (
   [[ $OSTYPE == linux* && -d /proc/self/fd ]] &&
     (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
     type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" && format_paths "$@" || exit 4
-  for path in "$@"; do
-    [[ -f $path && ! -L $path && -r $path ]] || exit 4
-  done
-  read_stream_inputs 262144 65536 "" "$@" && stream_work && prepare_stream_tool preview || exit 4
+  stream_regular_files "$@" || exit 4
+  if can_frame_sources; then
+    prepare_stream_tool preview || exit 4
+    "$repo/lib/build-host" --format "${plain_compiler[@]}" "$run_module" stage-frames "$@" || exit $?
+    exit 0
+  fi
+  (( $# <= 16 )) && read_stream_inputs 262144 65536 "" "$@" &&
+    stream_work && prepare_stream_tool preview || exit 4
   { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
     "${plain_compiler[@]}" "$run_module" stages "${files[@]}" >"$work/result" 2>"$work/report" || status=$?
   if [[ $status == 3 && -s $work/report ]]; then cat "$work/report" >&2; exit 1; fi
@@ -397,7 +401,10 @@ format_files() (
     held[i]=$fd
     status=0
     IFS= read -r -d '' -n "$((${#sources[i]} + 1))" original <&"$fd" 2>/dev/null || status=$?
-    [[ $status == 1 && $original == "${sources[i]}" && $path -ef /proc/self/fd/$fd ]] || exit 4
+    if [[ $status != 1 || $original != "${sources[i]}" || ! $path -ef /proc/self/fd/$fd ]]; then
+      echo 'File changed during edit' >&2
+      exit 1
+    fi
   done
   for i in "${!edits[@]}"; do
     fd=${held[i]}

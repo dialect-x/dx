@@ -2800,7 +2800,7 @@ exec "$COMPARE" "$@"`, {flag: 'wx', mode: 0o755})
   }
 }
 
-// Simulate a case-only edit after the launcher has captured both source files.
+// Change the final file after both sources have been captured with Node unavailable.
 function checkChangedBatch() {
   if (!canBatchFormat()) return
   const engine = join(bin, 'wasmtime')
@@ -2816,9 +2816,10 @@ esac
 exec "$REAL_ENGINE" "$@"`, {flag: 'wx', mode: 0o755})
     write('early.dx', '(a\nx)')
     write('late.dx', '(b\ny)')
-    assert.equal(invoke(['fmt', 'early.dx', 'late.dx'], {selected: ''}), '')
-    assert.equal(readFileSync(second, 'utf8'), '(b\n  Y)')
-    assert.equal(readFileSync(join(app, 'early.dx'), 'utf8'), '(a\n  x)')
+    const files = ['early.dx', 'late.dx']
+    assert.equal(invoke(['fmt', ...files], {selected: '', status: 1}), 'File changed during edit\n')
+    assert.equal(readFileSync(second, 'utf8'), '(b\nY)')
+    assert.equal(readFileSync(join(app, 'early.dx'), 'utf8'), '(a\nx)')
   } finally {
     for (const name of ['early.dx', 'late.dx']) rmSync(join(app, name), {force: true})
     rmSync(engine, {force: true})
@@ -3200,6 +3201,7 @@ async function checkDirect() {
     checkStreamLoading()
     checkModuleHelp()
     await checkSourcePreviews()
+    checkChangedBatch()
     checkDataViews()
     checkDirectoryListings()
     await checkDirectTypes()
@@ -3211,7 +3213,6 @@ async function checkDirect() {
   checkSavedListings()
   if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
-  checkChangedBatch()
   checkDirectoryParents()
   checkSearchResume()
   checkDirectoryResume()

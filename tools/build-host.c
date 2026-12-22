@@ -1,6 +1,7 @@
 // Linux amd64 host for a resident dX compiler with separate input and publication grants.
 #define _GNU_SOURCE
 #include "compiler-worker.h"
+#include <sys/mman.h>
 
 static bool distinct(const struct stat *previous, const char *name) {
   struct stat info;
@@ -271,13 +272,15 @@ static int serve_checks(char **args) {
   return 0;
 }
 
+// Match the stream budget in tools/source-batch.dx, including each length.
+enum { SOURCE_LIMIT = 8 * 1024 * 1024 };
+
 // Frame explicit regular files for a dX reader without granting their directories.
 // A short read ends the stream before any later input can complete this file.
 static int sources(void) {
   char *path = NULL;
   size_t capacity = 0;
-  // Match the stream budget in tools/source-batch.dx, including each length.
-  int remaining = 8 * 1024 * 1024;
+  int remaining = SOURCE_LIMIT;
   ssize_t n;
   while ((n = getdelim(&path, &capacity, 0, stdin)) > 0) {
     if (path[n - 1]) break;
@@ -314,8 +317,137 @@ static int sources(void) {
   return feof(stdin) && !ferror(stdin) && !fflush(stdout) ? 0 : 2;
 }
 
+// The formatter sees only framed bytes and labels, never a directory or source descriptor.
+struct format_input {
+  int fd, destination;
+  struct stat info;
+  char *original;
+  char *revision;
+  size_t length;
+};
+
+static bool read_source(int fd, char *bytes, size_t size) {
+  while (size) {
+    ssize_t n = read(fd, bytes, size);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) return false;
+    bytes += n;
+    size -= n;
+  }
+  char extra;
+  return read(fd, &extra, 1) == 0;
+}
+
+// Retry from offset zero after a partial write.
+static bool write_revision(const struct format_input *file) {
+  int fd = file->destination;
+  if (lseek(fd, 0, SEEK_SET) || ftruncate(fd, 0)) return false;
+  size_t at = 0;
+  while (at < file->length) {
+    ssize_t n = write(fd, file->revision + at, file->length - at);
+    if (n < 0 && errno == EINTR) continue;
+    if (n <= 0) break;
+    at += n;
+  }
+  return at == file->length;
+}
+
+// This one-shot command owns all snapshots and descriptors until process exit.
+// Only status 4 allows the launcher to retry through another reader before publication.
+static int format_files(char **runner, char **paths, int count) {
+  struct format_input *files = calloc(count, sizeof *files);
+  int input = memfd_create("dx-sources", MFD_CLOEXEC);
+  int output = memfd_create("dx-edits", MFD_CLOEXEC);
+  int report = memfd_create("dx-report", MFD_CLOEXEC);
+  if (!files || input < 0 || output < 0 || report < 0) return 4;
+  int remaining = SOURCE_LIMIT;
+  for (int i = 0; i < count; i++) {
+    struct format_input *file = files + i;
+    file->fd = open(paths[i], O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
+    if (file->fd < 0 || fstat(file->fd, &file->info) || !S_ISREG(file->info.st_mode) ||
+        file->info.st_size < 0 || file->info.st_size > remaining - 4) return 4;
+    uint32_t size = file->info.st_size;
+    remaining -= 4 + size;
+    file->original = malloc(size + 1);
+    if (!file->original) return 4;
+    if (!read_source(file->fd, file->original, size)) goto changed;
+    if (write(input, &size, 4) != 4 || write(input, file->original, size) != size) return 4;
+  }
+  if (lseek(input, 0, SEEK_SET)) return 4;
+  pid_t child = fork();
+  if (child < 0) return 4;
+  if (!child) {
+    if (dup2(input, 0) < 0 || dup2(output, 1) < 0 || dup2(report, 2) < 0) _exit(2);
+    execvp(*runner, runner);
+    _exit(2);
+  }
+  int status;
+  while (waitpid(child, &status, 0) < 0) if (errno != EINTR) goto invalid;
+  if (!WIFEXITED(status) || lseek(report, 0, SEEK_SET) || lseek(output, 0, SEEK_SET)) goto invalid;
+  FILE *messages = fdopen(report, "r");
+  FILE *edits = fdopen(output, "r");
+  if (!messages || !edits) goto invalid;
+  char *line = NULL;
+  size_t capacity = 0;
+  if (WEXITSTATUS(status) == 3) {
+    while (getline(&line, &capacity, messages) >= 0) fputs(line, stderr);
+    return 1;
+  }
+  if (WEXITSTATUS(status)) goto invalid;
+  for (int i = 0; i < count; i++) {
+    struct format_input *file = files + i;
+    ssize_t n = getline(&line, &capacity, messages);
+    if (n == 10 && !memcmp(line, "unchanged\n", 10)) continue;
+    if (!frame_size("formatted ", line, n, &file->length)) goto invalid;
+    file->revision = malloc(file->length + 1);
+    if (!file->revision || fread(file->revision, 1, file->length, edits) != file->length) goto invalid;
+  }
+  if (getline(&line, &capacity, messages) != 6 || memcmp(line, "ready\n", 6) ||
+      getc(messages) != EOF || getc(edits) != EOF || ferror(messages) || ferror(edits)) goto invalid;
+  for (int i = 0; i < count; i++) {
+    struct format_input *file = files + i;
+    struct stat current;
+    size_t size = file->info.st_size;
+    char *bytes = malloc(size + 1);
+    if (!bytes || lseek(file->fd, 0, SEEK_SET) || !read_source(file->fd, bytes, size) ||
+        memcmp(bytes, file->original, size) || lstat(paths[i], &current) || !same(&file->info, &current)) goto changed;
+    free(bytes);
+    if (!file->revision) continue;
+    // Resolve every writable descriptor before truncating the first file.
+    char path[64];
+    snprintf(path, sizeof path, "/proc/self/fd/%d", file->fd);
+    file->destination = open(path, O_WRONLY | O_CLOEXEC);
+    if (file->destination < 0) {
+      fprintf(stderr, "Cannot write %s\n", paths[i]);
+      return 1;
+    }
+  }
+  for (int i = 0; i < count; i++) {
+    if (!files[i].revision) continue;
+    int j = 0;
+    while (j < i && strcmp(paths[j], paths[i])) j++;
+    if (j < i) continue;
+    if ((!write_revision(files + i) && !write_revision(files + i)) || close(files[i].destination)) {
+      fprintf(stderr, "Cannot write %s\n", paths[i]);
+      return 1;
+    }
+  }
+  return 0;
+changed:
+  fputs("File changed during edit\n", stderr);
+  return 1;
+invalid:
+  fputs("Invalid formatter response\n", stderr);
+  return 1;
+}
+
 // Read CR immediately and consume its optional LF even when it arrives in a separate write.
 int main(int argc, char **argv) {
+  if (argc >= 6 && !strcmp(argv[1], "--format")) {
+    for (int i = 3; i < argc - 1; i++)
+      if (!strcmp(argv[i], "stage-frames")) return format_files(argv + 2, argv + i + 1, argc - i - 1);
+    return 2;
+  }
   if (argc == 2 && !strcmp(argv[1], "--sources")) return sources();
   if (argc >= 4 && !strcmp(argv[1], "--stream")) return prepare("DXWASM1 ", argv[2], argv + 3);
   if (argc > 1 && !strcmp(argv[1], "--check")) return argc >= 9 ? serve_checks(argv + 2) : 2;

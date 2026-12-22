@@ -22,11 +22,14 @@ An explicit `--compiler FILE.wasm` selects the editing module built with that co
 A `.md` extension selects Markdown formatting regardless of case.
 Stdin and delimiter repair always use the dX reader.
 On Linux the launcher can stage changes to regular dX and Markdown files without granting the formatter access to their directories.
-With Bash 4.4 or newer it can combine two to sixteen files of at most 64 KiB each and 256 KiB in total.
+On Linux amd64 with the native build host, multi-file writes use one stream of up to 8 MiB including four bytes per path.
+Without that host, Bash 4.4 or newer can combine two to sixteen files of at most 64 KiB each and 256 KiB in total.
 The formatter holds each revision until every file has passed.
 It writes changed bytes to stdout and one status per input followed by a completion marker to stderr.
 The launcher validates all byte counts and rechecks every source before publishing the first change.
-It keeps an open descriptor for each file so a path replacement cannot redirect a write.
+The native host holds open descriptors from capture through publication and rejects changed bytes or replaced files before writing.
+It opens every changed destination through its original descriptor and writes each repeated spelling once.
+The check cannot prevent concurrent edits after validation or roll back earlier writes if a later write fails.
 A failed write retries the full revision through that descriptor.
 `dx recover` uses the same formatter for whole modules and named selections before writing source to stdout.
 The `std/wasm` declaration functions keep their compact output.

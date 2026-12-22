@@ -32,9 +32,11 @@ The [launcher](../../../../../docs/spec/launcher.md) groups up to 64 files total
 The Linux amd64 native build host can send longer lists in a single stream of up to 8 MiB including the length headers.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.
 On Linux, `./dx fmt FILE` can also use this formatter to update any of these regular files.
-With Bash 4.4 or newer, two to sixteen regular files can share one formatter for writes when each is at most 64 KiB and the list totals at most 256 KiB.
+With the Linux amd64 build host, multiple regular files can share one formatter for writes up to 8 MiB including four bytes per path.
+A repeated path is written once and an edit or replacement detected before publication stops the batch.
+Without the host, Bash 4.4 or newer can combine up to sixteen files of at most 64 KiB each and 256 KiB in total.
 The launcher verifies the output lengths and compares each source snapshot with its open file before writing through the original descriptors.
-Larger batches, symlinks, repeated destinations, embedded NUL bytes and other extensions can fall back to the Node host.
+Larger batches, symlinks and unsupported extensions can fall back to the Node host.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
