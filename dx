@@ -379,6 +379,13 @@ prepare_stream_tool() {
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
   if cached_entry 2>/dev/null; then return 0; fi
+  # Build the matcher with the checkout compiler before touching the query stream.
+  # Verify the published proof again because the checkout can change during compilation.
+  if [[ -n $local_seed && $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
+    DX_STREAM_TOOL="$entry" "$repo/dx" build "$entry" -o "$work/new.wasm" </dev/null >/dev/null 2>&1 &&
+      cached_inputs 2>/dev/null
+    return
+  fi
   # A cold list query can build its shared matcher and report compiler errors in one host.
   if [[ ${2-} == --cached ]]; then return 1; fi
   # Verify fresh builds too and keep stdin untouched for a possible fallback.
@@ -1407,7 +1414,8 @@ refresh_file() (
     # Avoid compiling twice when the entry likely needs a custom host.
     # The compiler still decides whether a direct result can be used.
     if [[ ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
-      file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
+      # Search declares host imports for directory callbacks that its stream command drops.
+      [[ $entry == "$repo/tools/search.dx" && ${DX_STREAM_TOOL-} == "$entry" ]] || file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
@@ -1466,9 +1474,10 @@ refresh_file() (
     fi
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
-      # A direct checkout check can publish the first proof without saveProof.
+      # Publish lookup hints for direct checks and checkout tools built without saveProof.
       local hint=$cache/${entry##*/}.key
-      if [[ $mode == check && -n $local_seed && ( -n $first_proof || ! -f $hint ) ]]; then
+      if [[ -n $local_seed && ( $mode == check || ( $mode == run && $dir == "$repo/tools" ) ) &&
+            ( -n $first_proof || ! -f $hint ) ]]; then
         key=${base##*/}
         { printf '%s %s\n' "${key%%.*}" "$entry" > "$work/key" &&
           mv -fT -- "$work/key" "$hint"; } 2>/dev/null || :
@@ -2066,6 +2075,8 @@ if (( stream )); then
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports='false false false'
 else
+  # An internal matcher build leaves fallback and diagnostics to the original query.
+  if [[ -n ${DX_STREAM_TOOL-} && $DX_STREAM_TOOL == "$entry" ]]; then exit 2; fi
   if [[ $format == wat && $compiler_format != wat ]] && ! host_wat_proof; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})

@@ -20,6 +20,39 @@ const options = {cwd: work, encoding: 'utf8'}
 const expected = 'tree/file:1:needle\n'
 const run = () => execFileSync(dx, args, options)
 
+// Start both matchers with an empty cache and no JavaScript host.
+function checkColdTools(entry, env) {
+  if (process.arch !== 'x64' || spawnSync('bash', ['-c', 'type -P wasm-tools']).status !== 0) return
+  const input = '(fn needle [] unit/T ())\n'
+  const cold = (args, cache) => spawnSync(entry, args, {...options, input, env: {...env, DX_CACHE_DIR: cache}})
+  const search = ['search', 'needle', '-']
+  const cache = mkdtempSync(join(work, 'cold search '))
+  function line(number) {
+    const result = cold(search, cache)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stdout, '-:' + number + ':' + input)
+  }
+  line(1)
+  const tool = join(work, 'tools/search.dx')
+  const original = readFileSync(tool, 'utf8')
+  try {
+    writeFileSync(tool, original.replace('start start 1 0', 'start start 2 0'))
+    utimesSync(tool, 1, 1)
+    line(2)
+    writeFileSync(tool, '(')
+    utimesSync(tool, 1, 1)
+    const fallback = cold(search, cache)
+    assert.equal(fallback.status, 91, fallback.stderr)
+    assert.equal(fallback.stdout, input)
+  } finally {
+    writeFileSync(tool, original)
+  }
+  line(1)
+  const result = cold(['select', '--forms', '(form fn needle)', '-'], mkdtempSync(join(work, 'cold select ')))
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, input)
+}
+
 // A hint miss must leave the canonical proof usable without Node.
 function checkToolKey() {
   if (process.platform !== 'linux' || spawnSync('bash', ['-c', 'type -P sha256sum']).status !== 0) return
@@ -32,8 +65,12 @@ function checkToolKey() {
   const saved = readFileSync(hint, 'utf8')
   assert.match(saved, /^[0-9a-f]{64} /)
   const bin = mkdtempSync(join(work, 'no host '))
-  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 91\n', {flag: 'wx', mode: 0o755})
+  writeFileSync(join(bin, 'node'), `#!/bin/sh
+case "$1" in */tools/search.mjs) cat ;; esac
+exit 91
+`, {flag: 'wx', mode: 0o755})
   env.PATH = bin + ':' + env.PATH
+  checkColdTools(entry, env)
   assert.equal(search(), expected)
   const session = ['search', '--stdio', 'tree', '--', 'file']
   assert.equal(execFileSync(entry, session, {...options, env, input: 'needle\nmissing\n'}),

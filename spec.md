@@ -32,11 +32,14 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run a first checkout search on Linux amd64 without Node when wasm-tools is available.
-Verify the tool against its sources before use and keep the warm path fast.
-Exercise backdated edits and confirm that an unavailable tool never consumes piped input before fallback.
+Run a first checkout fix and format on Linux amd64 without Node when wasm-tools is available.
+Keep the preview command buildable from the bundled seed even if the checkout compiler sources are broken.
+Check streamed and file inputs, backdated edits and the fallback when a preview cannot be built.
 
 ## Bootstrap details
+
+On Linux amd64 with wasm-tools, checkout [searches and selections](docs/spec/launcher.md) can build their dX commands on first use without Node.
+The launcher verifies the saved inputs before handing over a file, pipe or session.
 
 On Linux amd64 the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache for loose-file runs, checks and builds with wasm-tools and no Node.
 Checks and builds from stdin share this path.

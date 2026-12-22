@@ -30,6 +30,10 @@ The [directory traversal](../../tools/repository.dx) keeps repeated paths and re
 
 The Linux [launcher](../../dx) reads each cache record in one pass and checks every listed input before using the saved command.
 The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
+On Linux amd64 with wasm-tools, a first checkout search or selection builds its dX command through the checkout launcher without Node.
+The build reads from an empty stream and the launcher verifies the saved command against its inputs before reading the query.
+A failed build leaves stdin and diagnostics to the query fallback.
+
 Checkout checks, compiler lookups, searches, selections and previews can reuse their [entry path keys](../../tools/standalone-cache.mjs).
 A hint includes the full entry path so files with the same basename can safely share a slot.
 The key only chooses a candidate.
