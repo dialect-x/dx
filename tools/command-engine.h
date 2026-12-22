@@ -76,15 +76,21 @@ static inline wasmtime_module_t *read_command(wasm_engine_t *engine, FILE *file)
   return module;
 }
 
-static inline void run_start(wasmtime_context_t *context, wasmtime_instance_t *instance) {
-  wasm_trap_t *trap = NULL;
+static inline wasmtime_error_t *call_start(wasmtime_context_t *context, wasmtime_instance_t *instance,
+                                           wasm_trap_t **trap) {
   wasmtime_extern_t start;
   if (!wasmtime_instance_export_get(context, instance, "_start", 6, &start)
       || start.kind != WASMTIME_EXTERN_FUNC) {
     fputs("Missing command entry point\n", stderr);
     exit(1);
   }
-  wasmtime_error_t *error = wasmtime_func_call(context, &start.of.func, NULL, 0, NULL, 0, &trap);
-  check(error, trap);
+  wasmtime_error_t *error = wasmtime_func_call(context, &start.of.func, NULL, 0, NULL, 0, trap);
   wasmtime_extern_delete(&start);
+  return error;
+}
+
+static inline void run_start(wasmtime_context_t *context, wasmtime_instance_t *instance) {
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = call_start(context, instance, &trap);
+  check(error, trap);
 }

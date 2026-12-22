@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce warm test overhead from staging verified Wasm, sources and results on Linux amd64.
-Measure the cost of temporary files and repeated engine startup on focused suites and Markdown pages.
-Preserve verification of the bytes that execute, whole-request fallback before execution and fresh outcomes for each seed and case count.
+List tests in a loose dX module with documentation examples without Node on Linux amd64.
+Include named tests in the source alongside tests from eligible `@example` fences.
+Preserve positions, filtering and diagnostics and compare with the general runner, including comments and strings that only resemble examples.
 
 ## Bootstrap details
 
@@ -148,6 +148,9 @@ The native runner reuses per-fence cache entries across individual and combined 
 It reports results in page and fence order and counts each page with compilation errors once.
 Loose Markdown pages in one directory share one extractor and one cache verifier.
 The verifier reuses import digests under the same directory grant for that request.
+The native host passes ordered test results directly to the dX reporter in memory.
+The reporter shares the engine and uses a separate store with read-only staging access.
+Only failed tests require source excerpts.
 
 [Nominal type markers](verify/abi.md#nominal-record-identity) use a distinct separator in place of the `std/` prefix.
 When upgrading from v0.2.0, recompile linked modules together if they exchange values carrying these standard type identities.

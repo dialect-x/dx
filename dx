@@ -1698,6 +1698,15 @@ native_session() {
     if [[ -n $local_seed ]]; then session_compiler; fi
   fi
 }
+# Pass the reporter arguments separately so labels cannot become host options.
+report_tests() {
+  local stage=$1
+  shift
+  if "$repo/lib/test-host" --report "$stage" "$((1 + ${#report[@]}))" "$repo/lib/test-output.wasm" "${report[@]}" "$@" </dev/null; then return 0
+  elif [[ $? == 2 ]]; then return 2
+  else return 1
+  fi
+}
 # An unsaved suite gets one source snapshot and no saved test record.
 run_input_test() (
   local compiler=$test_compiler session_image=$test_compiler work= root dir entry heap status=0
@@ -1716,14 +1725,15 @@ run_input_test() (
     "$session_image" --std-preopen "${source[@]}" tests -- --table --stream "${page_root:-$root}" "${page_root:-$repo}" "$filter" \
     >"$work/suite.wasm" 2>"$work/log" || status=$?
   if [[ $status == 1 && -s $work/log ]]; then test_diagnostic "$work/log"; exit 1; fi
-  if [[ $status == 0 ]] && core_binary <"$work/suite.wasm" &&
-      "$repo/lib/test-host" "$work/suite.wasm" "$first_seed" "$cases" >"$work/results"; then
-    mv -- "$work/stream/input" "$work/source" || exit 1
-    "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "$label" "$filter" "$first_seed" "$cases" </dev/null
-    exit $?
+  mv -- "$work/stream/input" "$work/source" || exit 1
+  if [[ $status == 0 ]] && core_binary <"$work/suite.wasm"; then
+    local -a report=("$label" "$filter" "$first_seed" "$cases")
+    if report_tests "$work" "$work/suite.wasm" "$first_seed" "$cases"; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
   fi
   # Older compilers and suites with host imports still need the original bytes.
-  node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/stream/input" || exit 1
+  node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
 )
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
@@ -1808,11 +1818,14 @@ run_focused_test() (
   fi
   cmp -s -- "${page_block:-$entry}" "$work/source" || exit 2
   if [[ -n $target ]]; then
-    cmp -s -- "$standalone" "$session_image" && cp -- "$work/source" "$run_module" "$target/" || exit 2
+    cmp -s -- "$standalone" "$session_image" || exit 2
+    if [[ -n $page_block ]]; then cp -- "$run_module" "$target/" || exit 2
+    else cp -- "$work/source" "$run_module" "$target/" || exit 2
+    fi
     exit 0
   fi
-  "$repo/lib/test-host" "$run_module" "$first_seed" "$cases" >"$work/results" || exit $?
-  "${wasm_runner[@]}" --dir "$work::." "$repo/lib/test-output.wasm" "$label" "$filter" "$first_seed" "$cases" </dev/null
+  local -a report=("$label" "$filter" "$first_seed" "$cases")
+  report_tests "$work" "$run_module" "$first_seed" "$cases"
 )
 # Keep the compiler worker on the same verified checkout generation as the fallback.
 resident_test() {
@@ -1929,7 +1942,7 @@ prepare_page() {
       local block=$stage/input
       if (( count != 1 )); then
         block=$stage/$k/input
-        mv -- "$stage/$k.block" "$block" || exit 2
+        cp -- "$stage/$k.block" "$block" || exit 2
       fi
       if run_focused_test "$stage/$k" "$block" "$proof" 2>"$stage/$k.log"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.log ]]; then mv -- "$stage/$k.log" "$stage/$k/error" || exit 2
@@ -1993,7 +2006,7 @@ append_suites() {
 }
 # Preflight modules from every page together before executing any test.
 run_pages() {
-  local count=${1-} stage=$work session_image=$work/dx.wasm limit status=0 snapshot
+  local count=${1-} stage=$work session_image=$work/dx.wasm limit snapshot
   local -a suites=() report=()
   local pages=$work
   test_limit
@@ -2043,14 +2056,11 @@ run_pages() {
     report=(--pages "$filter" "$first_seed" "$cases" "${files[@]:1}")
   fi
   cmp -s -- "$test_compiler" "$session_image" || return 2
-  "$repo/lib/test-host" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"} || status=$?
-  if [[ $status == 2 ]]; then return 2; fi
-  [[ $status == 0 ]] || return 1
-  "${wasm_runner[@]}" --dir "$pages::." "$repo/lib/test-output.wasm" "${report[@]}" </dev/null || return 1
+  report_tests "$pages" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"}
 }
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
-  local stage=$work item k status=0
+  local stage=$work item k
   local -a items=() suites=()
   mapfile -d '' -t items <"$stage/list" || return 2
   mv -- "$stage/list" "$stage/plan" || return 2
@@ -2071,11 +2081,8 @@ run_plan() {
     if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
   done
   collect_listings || return 2
-  "$repo/lib/test-host" --batch "$first_seed" "$cases" "$limit" "${suites[@]}" || status=$?
-  if [[ $status == 2 ]]; then return 2; fi
-  [[ $status == 0 ]] || return 1
-  # Only a preflight failure may ask the launcher to retry with another runner.
-  "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" --batch "$first_seed" "$cases" </dev/null || return 1
+  local -a report=(--batch "$first_seed" "$cases")
+  report_tests "$stage" --batch "$first_seed" "$cases" "$limit" "${suites[@]}"
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (

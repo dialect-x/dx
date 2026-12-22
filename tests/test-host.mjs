@@ -491,6 +491,16 @@ try {
     {flag: 'wx'})
   const rows = path => execFileSync(join(cwd, 'lib/test-host'), [path, '2147483647', '3'], {env: blocked})
   assert.deepEqual(rows(padded), rows(full))
+  // A reporter failure after execution must never return the preflight fallback status.
+  const reporter = join(cwd, 'exit.wasm')
+  const exit = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (import "wasi_snapshot_preview1" "proc_exit" (func $exit (param i32)))
+    (memory (export "memory") 1)
+    (func (export "_start") (call $exit (i32.const 2))))`})
+  writeFileSync(reporter, exit, {flag: 'wx'})
+  const failed = spawnSync(join(cwd, 'lib/test-host'), ['--report', cwd, '1', reporter, full, '0', '1'],
+    {env: blocked, encoding: 'utf8'})
+  assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, '', ''])
   // A later host import must redirect the batch before the first suite runs.
   const stages = ['first', 'second'].map(name => mkdtempSync(join(cwd, name)))
   const imported = Buffer.of(0, 97, 115, 109, 1, 0, 0, 0, 2, 8, 1, 1, 109, 1, 103, 3, 127, 0)
@@ -500,18 +510,14 @@ try {
   for (const mode of ['--batch', '--page']) {
     const batch = spawnSync(join(cwd, 'lib/test-host'), [mode, '0', '1', '2', ...stages], {env: blocked})
     assert.equal(batch.status, 2)
-    for (const stage of stages) assert.ok(!existsSync(join(stage, 'results')))
+    assert.equal(batch.stdout.length, 0)
   }
   // Cross a suite boundary with properties, seed wraparound, traps and a mix of module sizes.
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
   const expected = rows(full)
   for (const jobs of ['1', '2', '12']) {
-    execFileSync(join(cwd, 'lib/test-host'), ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
-    for (const stage of stages) {
-      const results = join(stage, 'results')
-      assert.deepEqual(readFileSync(results), expected)
-      rmSync(results)
-    }
+    const results = execFileSync(join(cwd, 'lib/test-host'), ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
+    assert.deepEqual(results, Buffer.concat([expected, expected]))
   }
   compare(0, '--filter', 'fresh')
   compare(1, '--filter', 'missing λ')

@@ -2,6 +2,7 @@
 (import std/byte-array)
 (import std/cli)
 (import std/hex)
+(import std/iter)
 (import std/json)
 (import std/result)
 (import std/text)
@@ -133,50 +134,60 @@
     (text/format "{\"status\":" status ",\"stdout\":" (json/quote (text/of-builder out))
       ",\"stderr\":" (json/quote (text/of-builder err)) "}")))
 
-(fn/private saved [(prefix text/T) (file text/T) (seed i32/T) (cases i32/T) (counts Counts)] Counts
+; Consume one ordered JSON row per compiled suite, skipping diagnostic slots.
+(struct/private Run [(seed i32/T) (cases i32/T) (lines (iter/T (result/T text/T cli/TextReadError)))])
+
+(fn/private saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
+  (block text/T :default "")] Counts
   (let/* [
     (bytes (require (cli/read-file-bytes (text/format prefix "suite.wasm") 2147483647)))
     (sections (require (wasm/custom-sections bytes "dx.test-list")))
     (tests (rows (require (utf8/decode (array/get sections 0)))))
-    (results (rows (require (cli/read-file-text (text/format prefix "results")))))
-    (source (require (cli/read-file-text (text/format prefix "source"))))
-    (suite (new Suite file source seed cases cli/println cli/eprintln))]
+    (results (match (iter/next (get run lines))
+      ((Some line) (rows (require line)))
+      (_ (trap))))
+    ; Only failures include source excerpts, and each page already retains its padded blocks.
+    (failed (array/any results (lambda [item]
+      (match item ((Array (:array _ _ (String "") :rest)) false) (_ true)))))
+    (source (if failed (require (cli/read-file-text (if (text/= block "") (text/format prefix "source") block))) ""))
+    (suite (new Suite file source (get run seed) (get run cases) cli/println cli/eprintln))]
     (if (!= (array/length tests) (array/length results))
       (do (cli/eprintln "Test result count mismatch") (cli/exit 1) counts)
       (new Counts (+ (get counts selected) (array/length tests))
         (emit suite tests results 0 (get counts failed)) (get counts errors)))))
 
 ; Each diagnostic occupies a slot in the plan but has no suite directory.
-(fn/private batch [(fields (array/T text/T)) (i i32/T) (seed i32/T) (cases i32/T) (counts Counts)] Counts
+(fn/private batch [(fields (array/T text/T)) (i i32/T) (run Run) (counts Counts)] Counts
   (if (= i (array/length fields)) counts
     (let field (array/get fields i)
       (if (text/= field "") counts
         (let/* [
           (value (text/slice field 1 (text/code-unit-length field)))
           (next (match (text/slice field 0 1)
-            ("T" (saved (text/format i "/") value seed cases counts))
+            ("T" (saved (text/format i "/") value run counts))
             ("E" (do (cli/eprintln value) (with counts {errors (+ (get counts errors) 1)})))
             (_ (trap))))]
-          (batch fields (+ i 1) seed cases next))))))
+          (batch fields (+ i 1) run next))))))
 
 ; Emit diagnostics in fence order and count the page once if several blocks failed.
-(fn/private page [(dir text/T) (file text/T) (seed i32/T) (cases i32/T) (size i32/T) (i i32/T) (counts Counts)] Counts
+(fn/private page [(dir text/T) (file text/T) (run Run) (size i32/T) (i i32/T) (counts Counts)] Counts
   (if (>= i size) counts
     (let/* [
       (prefix (text/format dir i "/"))
       (next (match (cli/read-file-text (text/format prefix "error"))
         ((Ok message) (do (cli/eprint message) (with counts {errors 1})))
-        (_ (saved prefix file seed cases counts))))]
-      (page dir file seed cases size (+ i 1) next))))
+        (_ (saved prefix file run counts
+          :block (if (= size 1) (text/format dir "input") (text/format dir i ".block"))))))]
+      (page dir file run size (+ i 1) next))))
 
 ; Count file errors independently even when several fences in a page fail.
-(fn/private pages [(files (array/T text/T)) (seed i32/T) (cases i32/T) (i i32/T) (counts Counts)] Counts
+(fn/private pages [(files (array/T text/T)) (run Run) (i i32/T) (counts Counts)] Counts
   (if (= i (array/length files)) counts
     (let/* [
       (dir (text/format (+ i 1) "/"))
       (size (integer (require (cli/read-file-text (text/format dir "count")))))
-      (result (page dir (array/get files i) seed cases size 0 (new Counts 0 0 0)))]
-      (pages files seed cases (+ i 1)
+      (result (page dir (array/get files i) run size 0 (new Counts 0 0 0)))]
+      (pages files run (+ i 1)
         (new Counts (+ (get counts selected) (get result selected))
           (+ (get counts failed) (get result failed))
           (+ (get counts errors) (get result errors)))))))
@@ -190,16 +201,19 @@
 ; Reports one compiled suite, a Markdown page or a discovery plan with a combined summary.
 (fn main [] unit/T
   (let/* [
+    (lines (cli/stdin-lines))
     (empty (new Counts 0 0 0))
     (counts (match (cli/args)
       ((:array "--batch" seed cases)
         (let nul (text/from-code-units (array/literal i32/T 0) 0 1)
-          (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (integer seed) (integer cases) empty)))
+          (batch (text/split (require (cli/read-file-text "plan")) nul) 0 (new Run (integer seed) (integer cases) lines) empty)))
       ((:array "--page" file filter seed cases size)
-        (selection (page "" file (integer seed) (integer cases) (integer size) 0 empty) filter))
+        (selection (page "" file (new Run (integer seed) (integer cases) lines) (integer size) 0 empty) filter))
       ((:array "--pages" filter seed cases :rest files)
-        (selection (pages files (integer seed) (integer cases) 0 empty) filter))
+        (selection (pages files (new Run (integer seed) (integer cases) lines) 0 empty) filter))
       ((:array file filter seed cases)
-        (selection (saved "" file (integer seed) (integer cases) empty) filter))
-      (_ (do (cli/exit 2) empty))))]
-    (if (or (= (get counts selected) 0) (!= (summary cli/println counts) 0)) (cli/exit 1) ())))
+        (selection (saved "" file (new Run (integer seed) (integer cases) lines) empty) filter))
+      (_ (do (cli/exit 1) empty))))]
+    (match (iter/next lines)
+      ((None) (if (or (= (get counts selected) 0) (!= (summary cli/println counts) 0)) (cli/exit 1) ()))
+      (_ (do (cli/eprintln "Unexpected test results") (cli/exit 1))))))

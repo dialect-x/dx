@@ -20,7 +20,12 @@ A fully cached listing can finish without launching the compiler.
 Pass `--selected` in place of `--discover` to both the record reader and the compiler to prepare execution with an optional filter.
 An empty path from the reader then introduces one matching label.
 The launcher combines these hits with the compiler's NUL-terminated entries prefixed by `T` for a suite or `E` for a diagnostic.
-The host preflights all selected modules before execution and the reporter uses each entry's zero-based position to find its source and results.
+The host preflights all selected modules before execution.
+The reporter uses each entry's zero-based position to find the staged module and source.
+Each compiled suite consumes one line of JSON results from the host, including an empty array for a filtered Markdown fence.
+Diagnostic entries consume no results.
+Only preflight may return status 2 to request fallback.
+A reporter failure must end the invocation without replaying the tests.
 
 If a loose suite defers compile-time evaluation, `test-host --prepare` invokes `tests -- --table --proof` with `DX_SCALAR_HOST=binary` and the saved entry.
 The worker reserves stdin for evaluation replies and returns a counted `DXTEST1` frame after all scalar requests.

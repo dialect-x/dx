@@ -204,7 +204,7 @@
   (match (utf8/encode s) ((Ok data) (sha256/hex data)) (_ (trap))))
 
 ; The first line carries the padded source digest and the proof of all ordered inputs.
-; Stage the module last so an interrupted read or write always leaves a cache miss.
+; Publish the verified module atomically and keep the original padded source for diagnostics.
 (fn/private restore [(page Page) (i i32/T) (single bool/T)] (option/T unit/T)
   (let/* [
     (stage (get page stage))
@@ -234,8 +234,7 @@
       (match (import-sum (get page local) (get page standard) name)
         ((Some line) (do (text/append sums line) true))
         (_ false)))) () (return (variant _ None))))
-    (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))
-    (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format stage i "/source") source))))]
+    (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))]
     (option/of-result (cli/replace-file-at 6 (text/format stage i "/suite.wasm") module))))
 
 (fn/private restore-page [(page Page) (size i32/T) (i i32/T)] unit/T

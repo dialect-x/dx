@@ -28,7 +28,9 @@ The host checks every module before running any test so a later host import can 
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
 A worker can move to the next suite while earlier tests finish.
-The host writes the buffered results in declaration order.
+The host passes one JSON array per compiled suite to the reporter through an in-memory stdin stream.
+The reporter reuses the engine in a fresh store with read-only access to the staged files.
+Only failures need source excerpts, so successful suites skip reading their source during reporting.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
 
 ## Unsaved native tests

@@ -521,7 +521,7 @@ static FILE *staged(const char *dir, const char *file, const char *mode) {
 }
 
 // Hold the checked modules until every suite can run without fallback.
-static int run_batch(struct session *s, int limit, int count, char **dirs, bool page) {
+static int run_batch(FILE *out, struct session *s, int limit, int count, char **dirs, bool page) {
   if (limit < 1) return 2;
   if (!count) return 0;
   struct batch *suites = calloc(count, sizeof *suites);
@@ -556,10 +556,7 @@ static int run_batch(struct session *s, int limit, int count, char **dirs, bool 
   // After execution starts an error must never replay earlier suites.
   schedule(suites, count, limit);
   for (int i = 0; i < count; i++) {
-    FILE *out = staged(dirs[i], "results", "wx");
-    if (!out) goto done;
-    bool ok = suites[i].count ? report(out, &suites[i]) : fputs("[]\n", out) >= 0;
-    if (fclose(out) || !ok) goto done;
+    if (suites[i].count ? !report(out, &suites[i]) : fputs("[]\n", out) < 0) goto done;
   }
   status = 0;
 done:
@@ -571,10 +568,58 @@ done:
   return status;
 }
 
+// Give only the reporter a fresh WASI store with the private suite directory and ordered results.
+static void output(wasm_engine_t *engine, const char *stage, int argc, char **argv, char *data, size_t size) {
+  FILE *file = fopen(argv[0], "rb");
+  if (!file) { perror(argv[0]); exit(1); }
+  wasmtime_module_t *module = read_command(engine, file);
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  wasmtime_context_t *context = wasmtime_store_context(store);
+  wasmtime_linker_t *linker = wasmtime_linker_new(engine);
+  wasi_config_t *wasi = wasi_config_new();
+  require(wasi_config_set_argv(wasi, argc, (const char **)argv));
+  require(wasi_config_preopen_dir(wasi, stage, ".", false));
+  wasm_byte_vec_t input;
+  wasm_byte_vec_new(&input, size, (const wasm_byte_t *)data);
+  free(data);
+  wasi_config_set_stdin_bytes(wasi, &input);
+  wasi_config_inherit_stdout(wasi);
+  wasi_config_inherit_stderr(wasi);
+  check(wasmtime_context_set_wasi(context, wasi), NULL);
+  check(wasmtime_linker_define_wasi(linker), NULL);
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);
+  if (!error && !trap) error = call_start(context, &instance, &trap);
+  // Only preflight can request fallback, even when the reporter exits with status 2.
+  int code;
+  if (error && wasmtime_error_exit_status(error, &code)) exit(code ? 1 : 0);
+  check(error, trap);
+  wasmtime_linker_delete(linker);
+  wasmtime_store_delete(store);
+  wasmtime_module_delete(module);
+}
+
 /** Runs compiled suites or retains a module between test requests. */
 int main(int argc, char **argv) {
   if (argc < 4) return 2;
   if (!strcmp(argv[1], "--prepare")) return prepare("DXTEST1 ", argv[2], argv + 3);
+  // A length separates arbitrary reporter labels from the native execution arguments.
+  char **reporter = NULL, *stage = NULL, *data = NULL;
+  int length = 0;
+  size_t size = 0;
+  FILE *out = stdout;
+  if (!strcmp(argv[1], "--report")) {
+    stage = argv[2];
+    long n = strtol(argv[3], NULL, 10);
+    if (n < 1 || n > argc - 7) return 2;
+    length = (int)n;
+    reporter = argv + 4;
+    argv += 3 + length;
+    argc -= 3 + length;
+    out = open_memstream(&data, &size);
+    if (!out) return 1;
+  }
   struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
                       .cases = (int32_t)strtol(argv[3], NULL, 10)};
   if (s.cases <= 0) return 2;
@@ -583,18 +628,23 @@ int main(int argc, char **argv) {
   s.engine = wasm_engine_new_with_config(config);
   if (!s.engine) return 1;
   int status = 2;
-  if (!strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
+  if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv);
   else if (argc >= 5 && (!strcmp(argv[1], "--batch") || !strcmp(argv[1], "--page")))
-    status = run_batch(&s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"));
+    status = run_batch(out, &s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"));
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }
     struct stat info;
     size_t bytes = !fstat(fileno(input), &info) ? info.st_size : 0;
     s.module = read_command(s.engine, input);
-    if (import_free(s.module)) status = execute(stdout, s.engine, s.module, s.seed, s.cases, bytes) ? 0 : 1;
+    if (import_free(s.module)) status = execute(out, s.engine, s.module, s.seed, s.cases, bytes) ? 0 : 1;
   }
   clear(&s);
+  if (reporter) {
+    if (fclose(out)) status = 1;
+    if (!status) output(s.engine, stage, length, reporter, data, size);
+    else free(data);
+  }
   wasm_engine_delete(s.engine);
   return status;
 }
