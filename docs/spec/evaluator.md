@@ -237,10 +237,18 @@ Pass one `--helper NAME FILE` per display helper before the compiler invocation.
 The host advertises readable regular files by name through `DX_EVAL_HELPERS`, which the Wasmtime compiler invocation receives with `--env DX_EVAL_HELPERS`.
 The compiler uses the ordinary preview record for missing or unsupported helpers.
 The host compiles each helper at first use and collects its complete output before replying.
-It forwards diagnostics and preview records unchanged and instantiates each expression without a linker or imports.
+It forwards compiler diagnostics unchanged and instantiates each native expression without a linker or imports.
 Only the display helper receives WASI with a private output stream and no directory grants.
 It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
+
+Pass `--preview FILE` before the helper list to run general previews with the [preview runtime](../../tools/eval-runtime.mjs).
+Without this option the host forwards the original `preview ` records for inspection.
+The first general preview starts a Node process that receives the checked JSON record and returns one JSON result per line.
+Later general previews reuse that process with a fresh Wasm instance for each expression.
+The native host finishes one reply before reading the next expression and never replays a request after a runtime failure.
+A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
+CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
 The public `dx eval --stdio` command continues to use the hosted session.
 
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.

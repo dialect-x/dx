@@ -1648,7 +1648,53 @@ async function core() {
   await sessions()
 }
 
-function scalarStream() {
+async function mixedStream(args, native, options, reference) {
+  // Delay the LF of a split CRLF until after the first reply.
+  // The missing f32 helper should start one preview runtime after the native replies.
+  const trace = join(cwd, 'preview starts')
+  const tracedBin = join(cwd, 'preview bin')
+  mkdirSync(tracedBin)
+  writeFileSync(join(tracedBin, 'node'), '#!/bin/sh\nprintf x >> "$TRACE"\nexec "$NODE" "$@"\n',
+    {flag: 'wx', mode: 0o755})
+  const preview = ['--eval-stream', '--preview', join(checkout, 'tools/eval-runtime.mjs')]
+  const session = [...preview, ...native.slice(1)]
+  const traced = {...env, TRACE: trace, NODE: process.execPath, PATH: tracedBin + ':' + env.PATH}
+  const nested = '(array/literal _ (array/literal i32/T 42))'
+  const requests = ['42', '"native"', '(+ 1 true)', '(f32/from-bits 1)', 'false', nested,
+    '(if true (trap) ' + nested + ')', '(array/literal _ (array/literal text/T "π🌱"))',
+    '(cli/println "blocked")', '(i32// 1 0)', nested, '43']
+  const answers = reference(requests.join('\n')).trimEnd().split('\n')
+  const child = spawn(host, session, {cwd, env: traced, timeout: 15000})
+  const closed = once(child, 'close')
+  const lines = protocolLines(child.stdout)
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
+  try {
+    child.stdin.write(requests[0] + '\r')
+    assert.equal((await lines.next()).value, answers[0])
+    child.stdin.write('\n' + requests.slice(1, 3).join('\r') + '\r')
+    for (const answer of answers.slice(1, 3)) assert.equal((await lines.next()).value, answer)
+    assert.equal(existsSync(trace), false)
+    child.stdin.end(requests.slice(3).join('\r\n'))
+    for (const answer of answers.slice(3)) assert.equal((await lines.next()).value, answer)
+    assert.ok((await lines.next()).done)
+    assert.deepEqual(await closed, [0, null])
+    assert.equal(errors, '')
+    assert.equal(readFileSync(trace, 'utf8'), 'x')
+  } finally {
+    child.kill()
+    await closed
+  }
+  // Exercise large preview records and results on both sides of a native request.
+  const large = [JSON.stringify('π🌱'.repeat(16000)), '42', '"again"'].join('\n')
+  assert.equal(execFileSync(host, [...preview, ...args.slice(1)], {...options, input: large}), reference(large))
+  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n' + nested + '\n43\n'})
+  assert.equal(stopped.status, 1)
+  assert.equal(stopped.stdout, answers[0] + '\n')
+  assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
+}
+
+async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
     '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
@@ -1736,6 +1782,8 @@ function scalarStream() {
   assert.match(preview, /^preview /)
   assert.equal(rest.join('\n'), reference('"ok"\n42'))
   assert.equal(spawnSync(host, nativeStream(['text', 'text']), options).status, 2)
+
+  await mixedStream(args, native, options, reference)
 
   for (const reply of ['display "wrong" : i32/T', 'value 42']) {
     const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=text', ...stream],

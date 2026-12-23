@@ -598,9 +598,48 @@ struct eval_helper {
   wasmtime_module_t *module;
 };
 
+// Forward exactly one expression before switching the compiler pipe to runtime replies.
+// A CR completes a request immediately even if the optional LF arrives later.
+static int eval_request(FILE *send, bool *after_cr) {
+  int c = getchar_unlocked();
+  if (*after_cr && c == '\n') c = getchar_unlocked();
+  if (c == EOF) return ferror(stdin) ? -1 : 0;
+  while (c != EOF && c != '\n' && c != '\r') {
+    if (putc_unlocked(c, send) == EOF) return -1;
+    c = getchar_unlocked();
+  }
+  *after_cr = c == '\r';
+  if (ferror(stdin) || putc('\n', send) == EOF || fflush(send)) return -1;
+  return 1;
+}
+
+static bool finish_eval(struct worker w) {
+  fclose(w.send);
+  fclose(w.receive);
+  int child;
+  while (waitpid(w.pid, &child, 0) < 0) if (errno != EINTR) return false;
+  return WIFEXITED(child) && !WEXITSTATUS(child);
+}
+
+// Only checked preview records reach this worker, which never receives the source request.
+static ssize_t eval_preview(struct worker *runtime, char **args, char **line, size_t *cap, size_t size) {
+  if (size < 10 || (*line)[size-1] != '\n' || (*line)[8] != '{') return -1;
+  if (!runtime->pid) *runtime = start(args, false);
+  if (fwrite(*line + 8, 1, size - 8, runtime->send) != size - 8 || fflush(runtime->send)) return -1;
+  ssize_t n = getline(line, cap, runtime->receive);
+  return n >= 3 && (*line)[0] == '{' && (*line)[n-1] == '\n' ? n : -1;
+}
+
 // Only the caller supplies paths and the dX compiler selects among available names.
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
+  char *preview[] = {"node", "--", NULL, "--stdio", NULL};
+  if (!strcmp(args[0], "--preview")) {
+    if (!args[1] || !args[2]) return 2;
+    preview[2] = args[1];
+    args += 2;
+  }
+  struct worker runtime = {0};
   char **runner = args;
   while (!strcmp(*runner, "--helper")) {
     if (!runner[1] || !runner[2] || !runner[3]) return 2;
@@ -634,9 +673,9 @@ static int eval_stream(char **args) {
   ssize_t n;
   int status = 1;
   if (!engine) goto done;
-  while ((n = getline(&line, &cap, stdin)) > 0) {
-    if (fwrite(line, 1, n, w.send) != (size_t)n ||
-        (line[n-1] != '\n' && putc('\n', w.send) == EOF) || fflush(w.send)) goto done;
+  bool after_cr = false;
+  int request;
+  while ((request = eval_request(w.send, &after_cr)) > 0) {
     n = getline(&line, &cap, w.receive);
     struct display_command command = {0};
     for (size_t i = 0; i < available; i++) {
@@ -656,10 +695,20 @@ static int eval_stream(char **args) {
       if (size < 8 || !eval_value(w, engine, &m, size, &command)) goto done;
       n = getline(&line, &cap, w.receive);
     }
-    if (n < 2 || line[n-1] != '\n' || (line[0] != '{' && strncmp(line, "preview ", 8)) ||
-        fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
+    if (n < 2 || line[n-1] != '\n') goto done;
+    if (line[0] != '{') {
+      if (strncmp(line, "preview ", 8)) goto done;
+      if (preview[2]) {
+        n = eval_preview(&runtime, preview, &line, &cap, n);
+        if (n < 0) {
+          fputs("Evaluation preview runtime failed\n", stderr);
+          goto done;
+        }
+      }
+    }
+    if (fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
   }
-  if (feof(stdin)) status = 0;
+  if (!request) status = 0;
 done:
   free(line);
   release_module(&m);
@@ -667,11 +716,9 @@ done:
     if (helpers[i].module) wasmtime_module_delete(helpers[i].module);
   free(helpers);
   if (engine) wasm_engine_delete(engine);
-  fclose(w.send);
-  fclose(w.receive);
-  int child;
-  while (waitpid(w.pid, &child, 0) < 0) if (errno != EINTR) return 1;
-  return status || !WIFEXITED(child) || WEXITSTATUS(child);
+  if (runtime.pid && !finish_eval(runtime)) status = 1;
+  if (!finish_eval(w)) status = 1;
+  return status;
 }
 
 static bool valid_pool_size(size_t size) {

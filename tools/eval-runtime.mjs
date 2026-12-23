@@ -173,6 +173,13 @@ export function execute(reply, timeout) {
 
 if (import.meta.main && parentPort) {
   parentPort.on('message', ({reply, timeout}) => parentPort.postMessage(execute(reply, timeout)))
+} else if (import.meta.main && process.argv[2] === '--stdio') {
+  const {createInterface} = await import('node:readline')
+  const {once} = await import('node:events')
+  for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
+    const result = execute(JSON.parse(line))
+    if (!process.stdout.write(JSON.stringify(result) + '\n')) await once(process.stdout, 'drain')
+  }
 } else if (import.meta.main) {
   try {
     const reply = execute(JSON.parse(readFileSync(0, 'utf8')))

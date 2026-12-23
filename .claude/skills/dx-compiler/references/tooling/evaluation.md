@@ -34,6 +34,9 @@ The launcher checks compare the JSON lines with `dx eval --stdio` and instantiat
 On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current command to check native replies, fresh mutable globals and import rejection.
 Pass `--helper text lib/eval-text.wasm` and other named helpers to the host and `--env DX_EVAL_HELPERS` to Wasmtime so the compiler sees only the available names.
 Check missing files, unused invalid helpers and a multiline escaped value larger than a pipe buffer.
+Pass `--preview tools/eval-runtime.mjs` before the helpers for mixed sessions.
+Count preview process starts across native replies, general previews and traps.
+Send a CR and wait for its reply before sending the LF to catch blocking reads at a split CRLF.
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
 Measure each helper's first use separately from later requests in mixed sessions.
