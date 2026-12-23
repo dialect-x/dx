@@ -121,6 +121,11 @@ Malformed input keeps the error from `json/read` and a valid non-array fails at 
       (_ false))))
 ```
 
+Pass `:locate-nested-arrays true` to either reader to populate the `elements` field of each `json/LocatedElement` whose value is an array.
+For example, `(json/read-array "[[],[1,2]]" :locate-nested-arrays true)` locates the two rows and both numbers in the second row.
+On `json/read-object`, this also enables array element locations for top-level members.
+Locations stop after that extra level and use offsets in the original text.
+
 Use `:locate-rows true` on either reader to locate the fields of object elements.
 On `json/read-object` this also enables array element locations.
 The `members` array of a `json/LocatedElement` holds each `json/LocatedMember` in source order, including duplicate keys.

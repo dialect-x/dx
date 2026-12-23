@@ -3193,7 +3193,7 @@
   (array/try-init (- (array/length items) 1) (lambda [i]
     (table-entry scope (array/get items (+ i 1)) type))))
 
-; The JSON mapper puts every row in field order under the same type token.
+; The JSON mapper puts every record row in field order under the same type token.
 ; Resolve that layout once while checking each value at its own source location.
 (fn/private row-entries [(scope Scope) (items (array/T reader/Form)) (type signature/Type)
   (head reader/Form)] (result/T (array/T Expr) signature/Error)
@@ -3265,7 +3265,8 @@
             (variant _ Builtin) (array/literal signature/Type))))))
     (scope (table-scope index item ctx type))
     (values (match (get form value)
-      ((Group 40 (:array _ _ head _)) :when mapped (try/result (row-entries scope items type head)))
+      ((Group 40 (:array _ _ head _)) :when (and mapped (text/= (reference/kind type) "structref"))
+        (try/result (row-entries scope items type head)))
       (_ (try/result (entries scope items type)))))
     (table (new Passive item type values))]
     (do

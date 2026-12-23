@@ -18,6 +18,9 @@ The [decoder tests](../../tests/json-decode.test.dx) cover a surrogate pair acro
 
 [`json/read-object`](../../.claude/skills/dx/references/standard-library/json.md) preserves duplicate members in source order and reports the half-open UTF-16 ranges of top-level keys and values.
 `json/read-array` gives each top-level element its decoded value and original range, even for nested arrays and objects.
+Use `:locate-nested-arrays true` on either reader to locate one extra level of array elements.
+For object roots this includes the immediate elements of each array member.
+The [nested settings mapper](data-imports.md#nested-arrays) uses these ranges to report invalid cells.
 Use `(json/read-object source :locate-arrays true)` to locate the immediate items of array members without parsing the values twice.
 The [settings mapper](data-imports.md) uses these ranges to diagnose incompatible elements.
 Pass `:locate-fields true` to `json/read-object` for the immediate fields of object members such as the `port` in `{"server":{"port":80}}`.

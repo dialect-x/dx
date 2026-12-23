@@ -96,10 +96,13 @@
 ; Later rows supply the element type even when their array is empty.
 (fn/private array-values [(field json/LocatedMember) (type text/T)
   (first (Nullable reader/Form) :default (ref/null _))] (result/T reader/Form Error)
+  (scalar-items (get field elements) (get field value-start) (get field end) type
+    (token (get field key-end) type) first
+    (if (ref/is-null first) "the first JSON row" "the first JSON array element")))
+
+(fn/private scalar-items [(items (array/T json/LocatedElement)) (base i32/T) (end i32/T)
+  (type text/T) (item reader/Form) (first (Nullable reader/Form)) (origin text/T)] (result/T reader/Form Error)
   (let/* [
-    (base (get field value-start))
-    (items (get field elements))
-    (item (token (get field key-end) type))
     (count (array/length items))
     (size (if (> count 10000) 10000 count))
     (parts (try/result (array/try-init (+ 2 size) (lambda [i] (result/T reader/Form Error)
@@ -110,12 +113,49 @@
         (_
           (let value (try/result (element (array/get items (- i 2))))
             (if (text/= type (scalar-type value)) (variant _ Ok value)
-              (raise (new Error (get value start) (text/format "expected " type
-                (if (ref/is-null first) " to match the first JSON row" " to match the first JSON array element"))))))))))))
+              (raise (new Error (get value start) (text/format "expected " type " to match " origin)))))))))))
     (_ (if (< size count)
       (raise (new Error (get (array/get items size) start) "JSON array exceeds 10000 elements")) ()))
-    (values (new reader/Form base (get field end) (variant _ Group 40 parts)))]
+    (values (new reader/Form base end (variant _ Group 40 parts)))]
     (variant _ Ok values)))
+
+; Leading empty rows take their element type from the first scalar in source order.
+(fn/private nested-type [(rows (array/T json/LocatedElement)) (base i32/T) (i i32/T)] (result/T text/T Error)
+  (if (= i (array/length rows))
+    (raise (new Error base "expected a nonempty JSON row to infer the nested array element type"))
+    (let row (array/get rows i)
+      (match (get row value)
+        (_ :when (= i 10000) (raise (new Error (get row start) "JSON array exceeds 10000 elements")))
+        ((Array _) (match (get row elements)
+          ((:array head :rest) (variant _ Ok (scalar-type (try/result (element head)))))
+          (_ (nested-type rows base (+ i 1)))))
+        (_ (raise (new Error (get row start) "expected a JSON array row")))))))
+
+(fn/private nested-array [(field json/LocatedMember) (name reader/Form) (roots (array/T reader/Form))
+  (out i32/T)] (result/T unit/T Error)
+  (let/* [
+    (base (get field value-start))
+    (rows (get field elements))
+    (type (try/result (nested-type rows base 0)))
+    (at (get field key-end))
+    (item (token at type))
+    (inner (group at (array/literal _ (token at "immutable-array/T") item)))
+    (count (array/length rows))
+    (size (if (> count 10000) 10000 count))
+    (parts (try/result (array/try-init (+ 1 size) (lambda [i] (result/T reader/Form Error)
+      (match i
+        (0 (variant _ Ok (token base "list")))
+        (_ (let row (array/get rows (- i 1))
+          (match (get row value)
+            ((Array _) (scalar-items (get row elements) (get row start) (get row end) type item
+              (ref/null _) "the first nonempty JSON row"))
+            (_ (raise (new Error (get row start) "expected a JSON array row")))))))))))
+    (_ (if (< size count)
+      (raise (new Error (get (array/get rows size) start) "JSON array exceeds 10000 elements")) ()))
+    (entries (new reader/Form base (get field end) (variant _ Group 91 parts)))]
+    (do
+      (store-rows roots out name inner entries count)
+      (variant _ Ok ()))))
 
 ; Identifies the declaration and type shared by all uses of one JSON record field.
 (struct Field [(start i32/T) (type text/T)])
@@ -262,8 +302,8 @@
 (fn/private count-token [(at i32/T) (n i32/T)] reader/Form
   (new reader/Form at at (variant _ Number (text/of-i32 n) (f64/from-i32 n))))
 
-; Build the array once, then release the segment's references to the same records.
-; Keeping the records in a segment avoids a single large initializer with every row live at once.
+; Build the array once, then release the segment's references to the same rows.
+; Keeping the rows in a segment avoids a single large initializer with every row live at once.
 (fn/private load-rows [(name reader/Form) (item reader/Form) (slot reader/Form) (segment reader/Form)
   (count i32/T)] reader/Form
   (let/* [
@@ -283,7 +323,7 @@
     (with (group at (array/literal _ (token at "match") read hit miss)) {start (get name start)})))
 
 (fn/private store-rows [(roots (array/T reader/Form)) (out i32/T) (name reader/Form)
-  (item reader/Form) (declaration reader/Form) (entries reader/Form) (count i32/T)] unit/T
+  (item reader/Form) (entries reader/Form) (count i32/T)] unit/T
   (let/* [
     (at (get name end))
     (slot (token at (text/format "array-" out)))
@@ -297,8 +337,7 @@
     (do
       (array/set roots out (getter name type (load-rows name item slot segment count)))
       (array/set roots (+ out 1) storage)
-      (array/set roots (+ out 2) data)
-      (array/set roots (+ out 3) declaration))))
+      (array/set roots (+ out 2) data))))
 
 ; The first object gives either a single setting or a table its nominal record type.
 (fn/private setting-records [(field json/LocatedMember) (name reader/Form) (first json/LocatedElement)
@@ -334,7 +373,8 @@
       (raise (new Error (get (array/get rows size) start) "JSON array exceeds 10000 elements")) ()))
     (entries (new reader/Form (get field value-start) (get field end) (variant _ Group 91 values)))]
     (do
-      (store-rows roots out name item declaration entries count)
+      (store-rows roots out name item entries count)
+      (array/set roots (+ out 3) declaration)
       (variant _ Ok ()))))
 
 ; Count the actual fields before validation so a wide first row followed by empty objects cannot inflate the index.
@@ -355,6 +395,7 @@
             (layout fields locate next (+ roots 4) total)))
         ((Object members)
           (layout fields locate next (+ roots 3) (if locate (+ names (array/length members)) names)))
+        ((Array (:array (Array _) :rest)) (layout fields locate next (+ roots 3) names))
         ((Array _) (layout fields locate next (+ roots 2) names))
         (_ (layout fields locate next (+ roots 1) names))))))
 
@@ -377,10 +418,15 @@
             (settings-at fields settings (+ i 1) (+ out 4) (+ (+ at 1) size))))
         ((Object members)
           (let/* [
-            (first (new json/LocatedElement (get field value) (get field value-start) (get field end) (get field members)))
+            (first (new json/LocatedElement (get field value) (get field value-start) (get field end) (get field members)
+              (array/literal json/LocatedElement)))
             (_ (try/result (setting-records field name first settings out at)))
             (size (if (ref/is-null (get settings rows)) 0 (array/length members)))]
             (settings-at fields settings (+ i 1) (+ out 3) (+ (+ at 1) size))))
+        ((Array (:array (Array _) :rest))
+          (do
+            (try/result (nested-array field name (get doc roots) out))
+            (settings-at fields settings (+ i 1) (+ out 3) (+ at 1))))
         ((Array _)
           (let/* [
             (literal (try/result (array-literal field)))
@@ -397,7 +443,7 @@
 ; Maps a JSON object to typed accessors without interpreting its text as dX code.
 ; One-shot imports can omit the record field index when they cannot become the query entry.
 (fn settings [(input text/T) (locate bool/T :default true)] (result/T Settings Error)
-  (let fields (try/result (json/read-object input :locate-rows true :locate-field-arrays true)
+  (let fields (try/result (json/read-object input :locate-rows true :locate-field-arrays true :locate-nested-arrays true)
     :map-error (lambda [at] (new Error at "expected a valid JSON object")))
     (settings-at fields (layout fields locate 0 0 0) 0 0 0)))
 

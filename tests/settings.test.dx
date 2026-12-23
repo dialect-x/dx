@@ -21,6 +21,21 @@
     (text/= (immutable-array/get (cfg/labels) 1) "🍋\n(trap)")
     (text/= (immutable-array/get (cfg/labels) 2) "")))
 
+(test "nested JSON arrays infer scalar types across empty and ragged rows"
+  (let batches (cfg/batches)
+    (and
+      (ref/same batches (other/batches))
+      (= (immutable-array/length batches) 4)
+      (= (immutable-array/length (immutable-array/get batches 0)) 0)
+      (= (immutable-array/get (immutable-array/get batches 1) 1) -2147483648)
+      (= (immutable-array/length (immutable-array/get batches 2)) 0)
+      (= (immutable-array/get (immutable-array/get batches 3) 0) 2147483647)
+      (negative-zero (immutable-array/get (immutable-array/get (cfg/samples) 0) 0))
+      (f64/= (immutable-array/get (immutable-array/get (cfg/samples) 1) 0) (f64/literal 100))
+      (text/= (immutable-array/get (immutable-array/get (cfg/groups) 0) 0) "🍋")
+      (text/= (immutable-array/get (immutable-array/get (cfg/groups) 1) 1) "(trap)")
+      (immutable-array/get (immutable-array/get (cfg/switches) 0) 1))))
+
 (test "JSON arrays keep a separate shared value per key across aliases"
   (and (ref/same (cfg/numbers) (other/numbers))
     (ref/same (cfg/flags) (other/flags))

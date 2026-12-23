@@ -419,8 +419,10 @@
 
 ; Retains one array element and its half-open UTF-16 range without surrounding whitespace.
 ; When requested, `members` locates the immediate fields of an object element in the original source.
-; Other elements and unrequested rows have an empty `members` array.
-(struct LocatedElement [(value T) (start i32/T) (end i32/T) (members (array/T LocatedMember))])
+; For an array element, `elements` holds its immediate children when nested array locations are requested.
+; Unrequested or inapplicable locations are empty.
+(struct LocatedElement [(value T) (start i32/T) (end i32/T) (members (array/T LocatedMember))
+  (elements (array/T LocatedElement))])
 
 ; Retains one object member and its half-open UTF-16 ranges in the source.
 ; The key spans `[start, key-end)` including its quotes and the value spans `[value-start, end)` without surrounding whitespace.
@@ -442,24 +444,34 @@
     (if (= n 0) (value-end s at 0)
       (+ 1 (skip-space s (get (array/get members (- n 1)) end))))))
 
+(fn/private container-end [(s text/T) (at i32/T) (members (array/T LocatedMember))
+  (elements (array/T LocatedElement))] i32/T
+  (let n (array/length elements)
+    (if (= n 0) (end-with-members s at members)
+      (+ 1 (skip-space s (get (array/get elements (- n 1)) end))))))
+
 ; Each located child ends before the next separator or the closing delimiter.
 (fn/private locate-elements [(s text/T) (at i32/T) (values (array/T T)) (rows bool/T)
-  (field-arrays bool/T :default false)] (array/T LocatedElement)
+  (field-arrays bool/T :default false) (nested bool/T :default false)] (array/T LocatedElement)
   (let/* [
     (cursor (new Cursor at))
-    (none (array/literal LocatedMember))]
+    (none (array/literal LocatedMember))
+    (empty (array/literal LocatedElement))]
     (array/map values (lambda [value]
       (let/* [
         (start (skip-space s (+ (get cursor at) 1)))
         (members (if rows (immediate-members s start value none :arrays field-arrays) none))
-        (end (end-with-members s start members))]
+        (elements (match value
+          ((Array items) :when nested (locate-elements s start items false))
+          (_ empty)))
+        (end (container-end s start members elements))]
         (do
           (set cursor at (skip-space s end))
-          (new LocatedElement value start end members)))))))
+          (new LocatedElement value start end members elements)))))))
 
 (fn/private locate-members [(s text/T) (at i32/T) (members (array/T Member))
   (no-members (array/T LocatedMember)) (arrays bool/T :default false) (rows bool/T :default false)
-  (fields bool/T :default false) (field-arrays bool/T :default false)] (array/T LocatedMember)
+  (fields bool/T :default false) (field-arrays bool/T :default false) (nested bool/T :default false)] (array/T LocatedMember)
   (let/* [
     (cursor (new Cursor at))
     (none (array/literal LocatedElement))]
@@ -472,11 +484,9 @@
         (children (if fields (immediate-members s value-start value no-members :arrays field-arrays) no-members))
         (elements (if arrays
           (match value
-            ((Array values) (locate-elements s value-start values rows :field-arrays field-arrays))
+            ((Array values) (locate-elements s value-start values rows :field-arrays field-arrays :nested nested))
             (_ none)) none))
-        (count (array/length elements))
-        (end (if (= count 0) (end-with-members s value-start children)
-          (+ 1 (skip-space s (get (array/get elements (- count 1)) end)))))]
+        (end (container-end s value-start children elements))]
         (do
           (set cursor at (skip-space s end))
           (new LocatedMember (get member key) value start key-end value-start end elements children)))))))
@@ -485,11 +495,12 @@
 ; Reports the same syntax errors as `read` or the first token's UTF-16 offset for a valid non-array.
 ; Set `:locate-rows true` to locate the immediate fields of each object element, including duplicates.
 ; Set `:locate-field-arrays true` to include row fields and their immediate array elements.
+; Set `:locate-nested-arrays true` to locate the immediate children of array elements.
 (fn read-array [(s text/T) (locate-rows bool/T :default false)
-  (locate-field-arrays bool/T :default false)] (result/T (array/T LocatedElement) i32/T)
+  (locate-field-arrays bool/T :default false) (locate-nested-arrays bool/T :default false)] (result/T (array/T LocatedElement) i32/T)
   (match (try/result (read s))
     ((Array values) (variant _ Ok (locate-elements s (skip-space s 0) values
-      (or locate-rows locate-field-arrays) :field-arrays locate-field-arrays)))
+      (or locate-rows locate-field-arrays) :field-arrays locate-field-arrays :nested locate-nested-arrays)))
     (_ (raise (skip-space s 0)))))
 
 ; Reads one complete JSON object and locates each top-level member in source order, including duplicate keys.
@@ -499,12 +510,14 @@
 ; Set `:locate-fields true` to locate the immediate fields of object values independently of the array options.
 ; Set `:locate-field-arrays true` to locate object fields and the immediate elements of their array values.
 ; With `:locate-rows true`, this also includes the immediate elements of array fields in each row.
+; Set `:locate-nested-arrays true` to locate array members’ elements and their immediate array children.
 (fn read-object [(s text/T) (locate-arrays bool/T :default false) (locate-rows bool/T :default false)
-  (locate-fields bool/T :default false) (locate-field-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
+  (locate-fields bool/T :default false) (locate-field-arrays bool/T :default false)
+  (locate-nested-arrays bool/T :default false)] (result/T (array/T LocatedMember) i32/T)
   (match (try/result (read s))
     ((Object members)
       (variant _ Ok (locate-members s (skip-space s 0) members (array/literal LocatedMember)
-        :arrays (or locate-arrays locate-rows) :rows locate-rows
+        :arrays (or locate-arrays locate-rows locate-nested-arrays) :rows locate-rows :nested locate-nested-arrays
         :fields (or locate-fields locate-field-arrays) :field-arrays locate-field-arrays)))
     (_ (raise (skip-space s 0)))))
 

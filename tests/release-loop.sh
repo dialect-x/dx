@@ -872,6 +872,28 @@ check_listing_slots() (
 )
 
 # Compare standalone and resident outputs with the three reference modules.
+# Keep nested settings read-only and omit unrelated backing arrays from the command.
+check_nested_settings() (
+  mkdir "$work/nested settings"
+  cd "$work/nested settings"
+  cat > main.dx <<'DX'
+(import "values.json" :as cfg)
+(import std/cli)
+
+; Prints the first item in the second row.
+(fn main [] unit/T
+  (cli/println (immutable-array/get (immutable-array/get (cfg/items) 1) 0)))
+DX
+  printf '%s\n' '{"items":[[],[42,0]]}' > values.json
+  expect 42 dx run main.dx
+  expect '' dx build main.dx -o first.wasm
+  printf '%s\n' '{"unused":[["ignored"]],"items":[[],[42,0]]}' >| values.json
+  expect '' dx build main.dx -o second.wasm
+  cmp first.wasm second.wasm
+  printf '%s\n' '{"items":[[],[43,0]]}' >| values.json
+  expect 43 dx run main.dx
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_listing_slots
@@ -886,6 +908,7 @@ check_release_loop() {
   check_directory_environment
   check_combined_grants
   check_selected_compiler "$1"
+  check_nested_settings
   check_page_cache
   check_shared_fences
   check_module_examples "$1"

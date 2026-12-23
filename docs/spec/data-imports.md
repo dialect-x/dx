@@ -100,6 +100,21 @@ Two distinct keys have separate arrays even when their values compare equal.
 The compiler reports an empty array at the opening bracket and a mismatched element at its original token.
 An array can contain up to 10,000 items, the same limit as a WasmGC fixed array initializer.
 
+## Nested arrays
+
+A top-level setting can contain an array of scalar arrays.
+For example, `{"batches":[[],[1,2],[],[3]]}` gives `(cfg/batches)` the type `(immutable-array/T (immutable-array/T i32/T))`.
+Use `(immutable-array/get (immutable-array/get (cfg/batches) 1) 0)` to read the first value in the second row.
+
+The first nonempty row establishes one scalar type for every cell.
+Rows can have different lengths, including zero, but at least one cell must exist.
+Both the number of rows and the number of cells in any one row are limited to 10,000.
+A type mismatch points to the incompatible cell in the original JSON.
+
+The compiler puts each row in a separate entry of a [private element segment](external.md#private-element-segments).
+The first getter call creates the outer immutable array and drops the segment.
+Later calls return the same array.
+
 ## Single records
 
 Group related settings in an object with scalar or array fields.
@@ -186,8 +201,8 @@ A field named `port` in a different table or a top-level getter with the same na
 
 ## Other values
 
-The root object can hold scalars, records and arrays of scalars or records.
-Arrays of arrays, objects inside records and `null` are unsupported.
+The root object can hold scalars, records and arrays of scalars, scalar arrays or records.
+Nested arrays inside records, deeper arrays, objects inside records and `null` are unsupported.
 Use [`std/json`](json.md) when the shape is dynamic or the program should read the data at runtime.
 
 The compiler treats string contents as literal text.

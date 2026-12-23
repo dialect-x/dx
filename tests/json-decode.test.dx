@@ -336,6 +336,23 @@
           {key "b" value-start 57 end 59 elements (:array)})) true)
         (_ false)))))
 
+(test "nested JSON array locations are opt-in and stop after one extra level"
+  (let source "{\"a\":[[],[\"🍋\", [1] ] ],\"b\":0}"
+    (and
+      (match (json/read-object source :locate-arrays true)
+        ((Ok (:array {elements (:array _ {elements (:array)})} _)) true)
+        (_ false))
+      (match (json/read-object source :locate-nested-arrays true)
+        ((Ok (:array
+          {elements (:array {start 6 end 8 elements (:array)}
+            {start 9 end 21 elements (:array {start 10 end 14 value (String "🍋")}
+              {start 16 end 19 elements (:array)})})}
+          {key "b" start 24})) true)
+        (_ false))
+      (match (json/read-array " [ [ 0, 1 ], [] ]" :locate-nested-arrays true)
+        ((Ok (:array {elements (:array {start 5 end 6} {start 8 end 9})} {elements (:array)})) true)
+        (_ false)))))
+
 (test "JSON row array locations retain the offsets inside a root array"
   (match (json/read-array "[{\"a\":[0,1]}]" :locate-field-arrays true)
     ((Ok (:array {members (:array {key "a" elements (:array

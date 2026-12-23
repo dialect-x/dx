@@ -11,6 +11,8 @@ If the file contains `{"port": 4242}`, call `(cfg/port)` for an `i32/T`.
 With `{"server": {"port": 80}}`, `(cfg/server)` returns a [record](../../../../../docs/spec/data-imports.md#single-records) of type `cfg/Record-server`.
 Read the number with `(get (cfg/server) port)`.
 With `{"ports": [80, 443]}`, `(cfg/ports)` returns a shared `(immutable-array/T i32/T)`.
+A top-level array can also contain [rows of scalars](../../../../../docs/spec/data-imports.md#nested-arrays) with different lengths.
+For example, `{"ports":[[],[80,443]]}` maps to `(immutable-array/T (immutable-array/T i32/T))`.
 A nonempty array can contain scalars of one type or [objects with matching fields](../../../../../docs/spec/data-imports.md#arrays-of-objects).
 For `{"servers": [{"port": 80}]}`, the getter returns an `(immutable-array/T cfg/Row-servers)`.
 Read a field with `(get (immutable-array/get (cfg/servers) 0) port)`.

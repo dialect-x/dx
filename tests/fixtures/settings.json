@@ -16,6 +16,10 @@
     {"p\u006frts": [], "id": 2},
     {"id": 3, "ports": [8443]}
   ],
+  "batches": [[], [1, -2147483648], [], [2147483647]],
+  "samples": [[-0.0], [1e2, 0.25]],
+  "groups": [["\ud83c\udf4b"], ["", "(trap)"]],
+  "switches": [[false, true], []],
   "servers": [
     {"p\u006frt": 80, "label": "http", "tls": false},
     {"tls": true, "label": "Café 🍋", "port": 443},

@@ -78,10 +78,13 @@ The `importedCaptures` model checks that skipping a callback still accounts for 
 Use `./dx run verify/site.dx --models TERM` to [find effect models](verify/effects.md#select-models) by selector, generator or fixture.
 The listing needs no directory grant and runs without Node on Linux amd64.
 
+[Nested JSON settings](docs/spec/data-imports.md#nested-arrays) support rows of scalars with different lengths and leading empty rows.
+The [JSON readers](docs/spec/json.md) can retain one additional level of array locations with `:locate-nested-arrays true`.
+
 ## Next small milestone
 
-Support top-level JSON settings containing arrays of homogeneous scalar arrays.
-Infer the inner type from the first nonempty row, preserve ragged and empty rows and report incompatible values at their source tokens.
+Check how the structured data selector handles nested JSON rows.
+Make row and cell queries preserve exact source ranges, including empty rows and escaped text.
 
 ## Bootstrap details
 

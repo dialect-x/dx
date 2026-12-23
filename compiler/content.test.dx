@@ -173,6 +173,21 @@
     (reject-json "{\"n\":[false, [false]]}" "1:14: expected a string")
     (reject-json "{\"n\":[1,]}" "1:9: expected a valid JSON object")))
 
+(test "nested JSON array diagnostics preserve scalar and row offsets"
+  (and
+    (reject-json "{\"n\":[[],[]]}" "1:6: expected a nonempty JSON row")
+    (reject-json "{\"n\":[[],1]}" "1:10: expected a JSON array row")
+    (reject-json "{\"n\":[[1],false]}" "1:11: expected a JSON array row")
+    (reject-json "{\"n\":[[],[true],[true,0]]}" "1:23: expected bool/T to match the first nonempty JSON row")
+    (reject-json "{\"n\":[[1.0],[1]]}" "1:14: expected f64/T")
+    (reject-json "{\"n\":[[[0]]]}" "1:8: expected a string")
+    (reject-json "{\"n\":[[\"🍋\",false]]}" "1:12: expected text/T")
+    (reject-json "{\"n\":[[1,null]]}" "1:10: expected a string")
+    (reject-json (text/format "{\"n\":[" (text/join (array/repeat "[]," 10000) "") "[0]]}")
+      "1:30007: JSON array exceeds 10000 elements")
+    (reject-json (text/format "{\"n\":[[" (text/join (array/repeat "0," 10000) "") "1]]}")
+      "1:20008: JSON array exceeds 10000 elements")))
+
 (test "JSON record errors point at the offending object, key or scalar"
   (and
     (reject-json "{\"n\":{}}" "1:6: expected a nonempty JSON object")
@@ -245,6 +260,13 @@
       (match (pipeline/query fixed 2 34 true) ((Ok "settings.json:2:13") true) (_ false))
       (equal/same bytes (build/prepared first true))
       (match (pipeline/query first 2 34 true) ((Ok "settings.json:1:9") true) (_ false)))))
+
+(test "nested JSON rows have separate segment entries and one shared backing array"
+  (match (prepare "(import \"settings.json\" :as cfg)" "{\"n\":[[],[1,2],[3]]}")
+    ((Ok {graph {units (:array _ {body {declarations (:array _ _
+      {value (Group 40 (:array {value (Symbol "passive-elements/private")} _ _
+        {value (Group 91 (:array _ _ _ _))}))})}})}}) true)
+    (_ false)))
 
 (test "JSON row initializers are checked once per table and checking pass"
   (match (prepare "(import \"settings.json\" :as cfg)" "{\"a\":[{\"n\":1}],\"b\":[{\"n\":2}]}")
@@ -444,6 +466,32 @@
       (match (pipeline/query fixed 2 60 true) ((Ok "settings.json:2:3") true) (_ false))
       (equal/same bytes (build/prepared first true))
       (match (pipeline/query first 2 60 true) ((Ok "settings.json:1:12") true) (_ false)))))
+
+(test "nested JSON array edits update types and remove unused storage"
+  (let/* [
+    (cache (source/cache))
+    (history (pipeline/history))
+    (entry "(import \"settings.json\" :as cfg)\n(fn read [] i32/T (immutable-array/get (immutable-array/get (cfg/n) 1) 0))")
+    (edit (lambda [(json text/T)]
+      (let graph (try/result (files entry json (variant _ Some cache)) :map-error source/format-error)
+        (pipeline/prepare-edit history graph "check" ""))))
+    (next (lambda [(json text/T)] (match (edit json) ((Ok pass) pass) (_ (trap)))))
+    (first (next "{\"n\":[[],[1]]}"))
+    (bytes (build/prepared first true))
+    (broken (edit "{\"n\":[[],[1,true]]}"))
+    (changed (next "{\"n\":[[],[false]]}"))
+    (fixed (next "{\n \"n\":[[],[2]]}"))
+    (updated (build/prepared fixed true))
+    (unused (next "{\"other\":[[\"unused\"]], \"n\":[[],[2]]}"))]
+    (and
+      (result/is-ok bytes)
+      (result/is-err broken)
+      (result/is-err (pipeline/verify changed))
+      (result/is-ok updated)
+      (! (equal/same bytes updated))
+      (equal/same updated (build/prepared unused true))
+      (equal/same bytes (build/prepared first true))
+      (match (pipeline/query fixed 2 65 true) ((Ok "settings.json:2:2") true) (_ false)))))
 
 (test "JSON array edits check the item type and retain old builds and definitions"
   (let/* [
