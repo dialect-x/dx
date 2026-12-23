@@ -246,6 +246,9 @@ On an edited file, `reader/snapshot` can preserve individual forms at unchanged 
 The last successful parse can be newer than the checked baseline.
 For resident tests, use `pipeline/test-documents` to let the reader recover baseline forms when the entry returns to its original length.
 Measure same-width edits both directly and after removing a temporary prefix.
+Also alternate edits to a selected test, a shared helper and an unselected test in one session.
+A helper edit can invalidate the initial baseline for every subsequent request.
+Check the full reply against an independent run after a type error outside the filter and after recovery.
 Include a different failing body at the original width and check its current line and column.
 For `reader/reparsed-root`, test repeated edits to one group and a fork where the branches change different groups.
 Resolve declarations against the new source even when a form is shared.

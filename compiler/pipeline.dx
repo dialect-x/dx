@@ -193,15 +193,23 @@
         (fits-build-cache units (+ i 1) (if (and (> i 0) (ref/same file (get (array/get units (- i 1)) source)))
           left (- left (text/code-unit-length (get file text)))))))))
 
+; Keeps one independently checked test edit outside the read-only build baseline.
+(struct/opaque TestHistory [(mut saved (option/T test-case/Saved))])
+
+; Starts an empty history for one resident test host.
+(fn test-history [] TestHistory (new TestHistory (variant _ None)))
+
 ; Checks a prepared build and retains a reusable baseline only after successful lowering.
 ; The lowering step can still record predictions while checking reachable standard bodies.
 ; @param source-limit Caps the UTF-16 units of source retained for the next build.
 ; @param listing Leaves standard bodies needed only for emission unchecked.
+; @param edits Retains a fully checked alternate when helper edits prevent baseline reuse.
 ; @param tests Receives ownership of fresh test declarations in source order before selecting exports.
 (fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
     (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)
-  (listing bool/T :default false) (tests (option/T (array/T test-case/T)) :default (variant _ None))]
+  (listing bool/T :default false) (tests (option/T (array/T test-case/T)) :default (variant _ None))
+  (edits (option/T TestHistory) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
     (input (get prepared graph))
@@ -221,9 +229,14 @@
           (position/for-emission cache input (get prepared index)
             :baseline (or (! cached) (match prior ((None) true) (_ false))))))
       (_ (array/literal _))))
+    (session (and cached plain (= (array/length inspected) 0) (option/is-some tests)))
     (reuse (match prior
-      ((Some {tests (Some old)}) :when (and cached plain (= (array/length inspected) 0)
-        (option/is-some tests) (test-case/reusable input old)) (variant _ Some old))
+      ((Some {tests (Some old)}) :when (and session (test-case/reusable input old)) (variant _ Some old))
+      ((Some _) :when session
+        (match edits
+          ((Some {saved (Some old)}) :when (and (revision/same-suite (get old input) input)
+            (test-case/reusable input old)) (variant _ Some old))
+          (_ (variant _ None))))
       (_ (variant (option/T test-case/Saved) None))))
     (index (symbol/for-pass (match reuse ((Some old) (get old index)) (_ (get prepared index)))))
     (entry (if plain (variant (option/T Command) None) (variant _ Some (try/result (command-entry input index)))))
@@ -246,6 +259,14 @@
     (items (match verified
       ((Some suite) (try/result (graph/with-tests index base (get suite functions)) :map-error signature/format-error))
       (_ base)))
+    ; Never save a mixture of old and new test bodies as the next starting point.
+    (_ (match edits
+      ((Some history) :when (and session (option/is-some prior) (! promote) (option/is-none reuse))
+        (let bytes (try/result (apply lower input index items entry dependencies))
+          (do
+            (if (symbol/has-predictions index) () (set history saved verified))
+            (return (variant _ Ok bytes)))))
+      (_ ())))
     ; Release the checked graph during lowering unless this pass can become a new baseline.
     (cache (match dependencies
       ((Some cache) :when (or promote (match prior ((None) true) (_ false))) cache)

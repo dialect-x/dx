@@ -289,6 +289,12 @@ The [compiler](../../compiler/suite.dx) can keep one checked baseline for suites
 An edit normally rechecks its file and all importers while allowing reuse in independent dependencies.
 When every dependency is unchanged and every ordinary declaration retains its syntax and location, the [checker](../../compiler/test-case.dx) can also reuse individual tests.
 A retained test must still occupy the same slot with its entire original form and diagnostic coordinates.
+
+After a helper changes, the resident host can retain one additional successful check under the same source limit.
+The [pipeline](../../compiler/pipeline.dx) consults this check only when the original baseline cannot supply test bodies.
+It compares the entry path, namespace, imports and dependencies before applying the same syntax and location checks.
+A failed build, a pass that records call predictions or a pass that reuses test bodies cannot replace this additional check.
+
 The compiler checks all names and validates the whole suite before applying the filter.
 An unsupported edit falls back to a fresh check.
 A `test-list` request returns all names, ranges and input digests without emitting Wasm or running build-time computations.

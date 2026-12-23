@@ -108,11 +108,14 @@ On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse com
 The evaluator now uses the written forms from validation to predict literal edits and retains one bounded pattern with the previous module.
 The compiler still checks each changed expression and pools direct operands after instruction selection.
 
+A [resident test session](docs/spec/tests.md#resident-test-execution) can retain one additional set of checked tests after a helper changes.
+Later test edits can reuse unchanged bodies while preserving validation outside the filter.
+
 ## Next small milestone
 
-Measure time to the first result for a filtered dX test after a source edit on Linux amd64.
-Compare edits to a test body, its dependencies and unrelated files with an unchanged rerun.
-Identify repeated work that can be skipped while preserving discovery order, diagnostics and dependency invalidation.
+Measure the cost of the first structural edit to a selected test in a large Linux amd64 session.
+Separate compiler checking, emission and host compilation from execution.
+Look for reusable work across edits that change the executable while preserving fresh guest instances and complete diagnostics.
 
 ## Bootstrap details
 

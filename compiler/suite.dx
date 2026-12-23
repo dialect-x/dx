@@ -183,10 +183,11 @@
   (bytes byte-array/T)])
 
 ; Tracks the selected declarations for the module held by a single test host.
-(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program)) (mut lowered (option/T Lowered))])
+(struct/opaque Retained [(mut tests (array/T test-case/T)) (mut input (option/T source/Program)) (mut lowered (option/T Lowered))
+  (edits pipeline/TestHistory)])
 
 ; Starts a test session without a loaded module.
-(fn retained [] Retained (new Retained (array/literal _) (variant _ None) (variant _ None)))
+(fn retained [] Retained (new Retained (array/literal _) (variant _ None) (variant _ None) (pipeline/test-history)))
 
 ; Compile-time computations and predictions can depend on more than the selected roots.
 (fn/private reusable [(index symbol/T) (items program/Checked) (dependencies (option/T program/Dependencies))] bool/T
@@ -312,7 +313,8 @@
               (_ ())))
           (_ ())))
         (_ (symbol/set-evaluator index (variant _ None)))]
-        (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all))))
+        (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all)
+      :edits (option/map host (lambda [state] (get state edits))))))
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)
   (tests (array/T test-case/T)) (table bool/T) (dependencies (option/T program/Dependencies))
