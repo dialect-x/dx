@@ -6,6 +6,11 @@
 
 ## Find mutation sites
 
+Match the mutation to the way the checker follows a callback.
+For example, [importedRows](helper-rows.md#independent-calls-across-a-library-boundary) passes inline lambdas that the checker inspects in the caller.
+Mutate the decision to defer argument inspection in [demand.dx](../compiler/demand.dx) and check that the witness executes a forbidden import.
+Skipping a delayed capture leaves these immediate calls unchanged.
+
 Run `./dx run --read-dir compiler verify/site.dx --check` to find duplicate selectors and stale edits without building any model programs.
 When editing a broken checker, add `--compiler lib/dx.wasm` after `run` to use a trusted command.
 Omit `--check` to list each location with its selector or cross-check name and the original text quoted as JSON.

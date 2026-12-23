@@ -62,7 +62,7 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 | [Fixed bounds and case dependencies](helper-rows.md#fixed-bounds-and-case-dependencies) | `fixedHelperRows`, `nullableResultHelpers`, `mixedHelperRows`, `caseHelperRows` |
 | [Recursive arrays and nullable data](helper-rows.md#recursive-arrays-and-nullable-data) | `recursiveArrayRows`, `declaredArrayRows`, `nullableDataRows` |
 | [Aggregates and array transforms](helper-rows.md#aggregates-and-array-transforms) | `aggregateRows`, `arrayRows` |
-| [Independent calls across a library boundary](helper-rows.md#independent-calls-across-a-library-boundary) | `repeatedRows` |
+| [Independent calls across a library boundary](helper-rows.md#independent-calls-across-a-library-boundary) | `repeatedRows`, `importedRows` |
 | [Numeric and packed transforms](helper-rows.md#numeric-and-packed-transforms) | `numericRows`, `packedRows` |
 | [Specialized trait dispatch](helper-rows.md#specialized-trait-dispatch) | `genericRows` |
 | [Static method effects](helper-rows.md#static-method-effects) | `methodRows` |

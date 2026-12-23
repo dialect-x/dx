@@ -589,6 +589,30 @@
           {queries (array/literal _ (array/literal _ "7 6" "(-> (-> i32/T) i32/T)")
             (array/literal _ "11 10" (parameter left)) (array/literal _ "12 9" (parameter right)))}))))))
 
+; Passes each imported transform's result to the next call and varies the two host grants separately.
+(fn imported-rows [] (array/T Case)
+  (let/* [
+    (names (array/literal text/T "local" "read" "tick"))
+    (value (lambda [(name text/T)] (match name ("read" 7) ("tick" 11) (_ 0))))
+    (call (lambda [(live bool/T) (x text/T) (name text/T)]
+      (text/format "(if " live " (data/through " x " (lambda [n] (+ (* 16 n) (" name ")))) " x ")")))
+    (type "(-> i32/T (-> i32/T i32/T :effects [(row 1)]) i32/T :effects [(row 1)])")]
+    (array/init 108 (lambda [i]
+      (let/* [
+        (a (array/get names (i32/% (i32// i 12) 3)))
+        (b (array/get names (i32/% (i32// i 4) 3)))
+        (first (< i 72))
+        (second (or (< i 36) (>= i 72)))
+        (program (text/format "(import data)\n" (prelude) "(fn root [] i32/T\n  (let x\n    "
+          (call first "0" a) "\n    " (call second "x" b) "))"))
+        (left (if first a ""))
+        (right (if second b ""))
+        (result (if second (+ (* 16 (value left)) (value right)) (value left)))
+        (execution (new Run 0 (uses left right "read") (uses left right "tick") result))]
+        ; The inline lambda belongs to root and has no named frame in the effect path.
+        (with (grants program i execution "")
+          {queries (array/literal _ (array/literal _ "7 17" type) (array/literal _ "8 17" type))}))))))
+
 (fn/private method-row [(i i32/T)] Case
   (let/* [
     (wrong (bit i 0))

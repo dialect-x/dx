@@ -106,6 +106,14 @@ Check the root’s reported path, its bound with and without `read`, the two inf
 The 14 denied roots run without their bounds to confirm that the forbidden call executes.
 Dropping the substituted effects must admit a forbidden read.
 
+Run `node verify/effect.mjs --model importedRows --mutate` for 108 programs with separate grants for `read` and `tick`.
+Each call supplies an inline callback that multiplies its input by 16 and adds zero, the value of `read` or the value of `tick`.
+The second call receives the first result, so reading then ticking produces 123 while ticking then reading produces 183.
+Disabling either call passes its input through unchanged.
+Check all four grant combinations and accept either shortest diagnostic when both calls require a missing grant.
+The checker inspects these inline lambdas in the caller, so their paths go directly from `root` to the host operation.
+Deferring every lambda argument must allow a forbidden read.
+
 ## Numeric and packed transforms
 
 Run `node verify/effect.mjs --model numericRows --mutate` for 64 programs using vectors and tagged integers.

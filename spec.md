@@ -72,11 +72,12 @@ The installed package ran all 5,625 tests without Node and improved median first
 
 The [repeatedRows model](verify/helper-rows.md#independent-calls-across-a-library-boundary) checks two independent uses of an imported helper at the same concrete type.
 It compares both inferred signatures, the root’s effect report and the host calls made by the compiled program.
+The `importedRows` model checks both call orders for `read` and `tick`, including all four combinations of host grants.
 
 ## Next small milestone
 
-Check independent substitution when two calls to an imported helper use different host operations.
-Vary the grant for each operation and verify both call orders and the diagnostic for a missing grant.
+Check the same imported helper when an inline callback captures a host function and a second call uses a local function.
+Verify that an unused callback contributes no invocation effects while creating it still accounts for argument evaluation.
 
 ## Bootstrap details
 

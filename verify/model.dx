@@ -315,6 +315,8 @@
         (change "(capture search work item expr types outer actual :indices indices)" "()"))
       (register "receiver" "combined-helpers" 1536 rows
         (change "(list/append fixed (helper-inputs bound))" "fixed"))
+      (register "row" "imported-rows" 108 rows
+        (change "(or (row-argument arg) (apply delay target arg))" "true" :file "demand") :support data)
       (register "row" "generic-rows" 256 rows (change "(signature/same-types (get saved types) types)" "true"))
       (register "row" "method-rows" 128 rows (change "(ref/same (get row binder) binder)" "true"))
       (register "local-closure" "local-closures" 128 rows

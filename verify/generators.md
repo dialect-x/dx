@@ -89,7 +89,9 @@ The [dX callback helper models](callback-helper.dx) generate `directHelperRows`,
 Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 execute without one.
 
 The [repeatedRows model](helper-rows.md#independent-calls-across-a-library-boundary) varies two callbacks independently while keeping the imported helper and its type argument fixed.
-The same module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows`, `nullableDataRows`, `declaredArrayRows` and `recursiveArrayRows` with a common model of generic transforms.
+The [importedRows model](helper-rows.md#independent-calls-across-a-library-boundary) in [row.dx](row.dx) uses the same helper with two independent host grants and an order-sensitive result.
+
+The callback helper module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows`, `nullableDataRows`, `declaredArrayRows` and `recursiveArrayRows` with a common model of generic transforms.
 The [data fixture](../tests/fixtures/transform-data.dx) declares the named array types and the helpers that call or skip a transform.
 Each transform checks the result, the host calls and the root’s effect report, including reports with an empty path.
 Named helpers also check the inferred callback type at the call site.

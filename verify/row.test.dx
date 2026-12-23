@@ -354,6 +354,23 @@
     (masks (row/generic-rows) 256 156 36 36)
     (masks (row/substitutions) 64 44 12 7)))
 
+(test "imported transforms retain call order and diagnose independently missing grants"
+  (let cases (row/imported-rows)
+    (and
+      (masks cases 108 42 2 2)
+      (match (array/get cases 20)
+        ({denied (:array "read" "tick") runs (:array {calls 1 ticks 1 result 123})} true)
+        (_ false))
+      (match (array/get cases 29)
+        ({denied (:array "tick") runs (:array {calls 1 ticks 1 result 183})} true)
+        (_ false))
+      (match (array/get cases 57)
+        ({expected false runs (:array {calls 1 ticks 0 result 7})} true)
+        (_ false))
+      (match (array/get cases 94)
+        ({expected false runs (:array {calls 0 ticks 1 result 11})} true)
+        (_ false)))))
+
 (test "a delayed shared row drops the helper from both forbidden call paths"
   (let/* [
     (plain (array/get (row/named-rows) 40))
