@@ -723,15 +723,15 @@ load_stream_tools() {
 if [[ $mode == fix ]]; then
   selected=
   if [[ ${1-} == --compiler && -n ${2-} ]]; then selected=$2; shift 2; fi
-  if [[ $# == 2 && $1 == --write && $2 != --* ]]; then
-    if [[ -z $selected && $2 != -* ]] && load_stream_tools; then edit_file "$2"; fi
-    exec node "$repo/tools/fix.mjs" --compiler "${selected:-$repo/lib/dx.wasm}" "$@"
-  fi
   preview=fix
-  if [[ ${1-} == --edits ]]; then preview=edits; shift; fi
+  case ${1-} in
+    --edits) preview=edits; shift ;;
+    --write) preview=stage-fix; shift ;;
+  esac
   [[ $# == 1 && -n $1 && $1 != --* ]] || { echo 'Usage: dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)' >&2; exit 1; }
   type -P wasmtime >/dev/null || { echo 'dx fix requires Wasmtime.' >&2; exit 1; }
   load_stream_tools || { echo 'Missing tools/stream.sh for dx fix.' >&2; exit 1; }
+  if [[ $preview == stage-fix ]]; then repair_file "$selected" "$1"; fi
   repair_input "${selected:-$repo/lib/dx.wasm}" "$preview" "$1"
 fi
 # A file that changes under a running query may need the original host flags.

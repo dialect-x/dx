@@ -578,20 +578,55 @@ finish_edit() {
 # Publish a complete revision from a private directory beside the source.
 replace_file() {
   local attributes permissions
-  attributes=$(stat -Lc '%h:%a' /proc/self/fd/3 2>/dev/null) &&
-    [[ $attributes =~ ^([0-9]+):([0-7]{1,4})$ ]] || return 0
-  if [[ ${BASH_REMATCH[1]} -gt 1 || -L $1 ]]; then
+  if [[ $OSTYPE == darwin* ]]; then
+    attributes=$(stat -f '%d:%i:%l:%Lp' <&3) || return 0
+  else
+    attributes=$(stat -Lc '%d:%i:%h:%a' /proc/self/fd/3 2>/dev/null) || return 0
+  fi
+  [[ $attributes =~ ^[0-9]+:[0-9]+:([0-9]+):([0-7]{1,4})$ ]] || return 0
+  if [[ ${BASH_REMATCH[1]} != 1 || -L $1 ]]; then
     echo 'Refusing to replace a link or special file' >&2
     exit "$failure"
   fi
   printf -v permissions '%o' "$((8#${BASH_REMATCH[2]} & 0777))"
-  chmod "$permissions" "$work/result" 2>/dev/null || return 0
-  if ! cmp -s "$work/source" /proc/self/fd/3 || [[ ! $1 -ef /proc/self/fd/3 || -L $1 ]]; then
-    echo 'File changed during edit' >&2
-    exit "$failure"
+  if ! chmod "$permissions" "$work/result" 2>/dev/null; then
+    if [[ $mode == fix ]]; then echo 'cannot set permissions' >&2; exit 1; fi
+    return 0
   fi
-  mv -fT -- "$work/result" "$1" 2>/dev/null || return 0
-  finish_edit
+  if [[ $OSTYPE == darwin* ]]; then
+    if cmp -s "$work/source" "$1" && [[ ! -L $1 && $(stat -f '%d:%i:%l:%Lp' "$1") == "$attributes" ]]; then
+      mv -fh "$work/result" "$1" || return 0
+      finish_edit
+    fi
+  elif cmp -s "$work/source" /proc/self/fd/3 &&
+       [[ ! -L $1 && $(stat -Lc '%d:%i:%h:%a' -- "$1" 2>/dev/null) == "$attributes" ]]; then
+    mv -fT -- "$work/result" "$1" 2>/dev/null || return 0
+    finish_edit
+  fi
+  echo 'File changed during edit' >&2
+  exit "$failure"
+}
+# Stage a repair beside its destination and preserve the open source through replacement.
+repair_file() {
+  local selected=$1 path=$2 work= run_module checked= failure=1
+  if [[ $path == - ]]; then echo 'Cannot write to stdin' >&2; exit 1; fi
+  if [[ -L $path || ( -e $path && ! -f $path ) ]]; then
+    echo 'Refusing to replace a link or special file' >&2
+    exit 1
+  fi
+  [[ -f $path && -r $path ]] || { echo "Cannot open repair path: $path" >&2; exit 1; }
+  local target=$path
+  if [[ $target == -* || $target != */* ]]; then target=./$target; fi
+  local adjacent=1
+  if ! stream_work "${target%/*}/.dx-repair-XXXXXXXX"; then
+    adjacent=0
+    stream_work || { echo "Cannot stage repair: $path" >&2; exit 1; }
+  fi
+  prepare_formatter "$selected" repair || exit 1
+  exec 3< "$target" || exit 1
+  stage_edit "$path"
+  echo "Cannot publish repair: $path" >&2
+  exit 1
 }
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
@@ -624,13 +659,17 @@ publish_edit() {
     revision=source
   else
     [[ $bytes == "formatted "* ]] && actual=$(wc -c < "$work/result") &&
-      [[ $bytes == "formatted $actual" ]] || return 0
+      [[ $bytes == "formatted ${actual//[[:space:]]/}" ]] || return 0
   fi
   if [[ -n $checked ]]; then
     check_edit "$1" "$revision" || return 0
     if [[ $checked == source ]]; then cat "$work/$revision" 3<&- 2>/dev/null || exit 1; exit 0; fi
   fi
   if [[ $revision == source || $checked == preview ]]; then finish_edit; fi
+  if [[ $mode == fix ]]; then
+    if (( adjacent )); then replace_file "$target"; fi
+    return 0
+  fi
   if [[ $mode != fmt ]]; then replace_file "$1"; return; fi
   if [[ ! -f $1 || -L $1 || ! $1 -ef /proc/self/fd/3 ]] || ! cmp -s "$work/source" /proc/self/fd/3; then
     echo 'File changed during edit' >&2

@@ -272,10 +272,14 @@ The JavaScript formatter has been removed.
 [Delimiter repair](docs/spec/formatting.md) previews and edit lists now run with Wasmtime for both automatic and explicit compiler selection.
 The independent [repair entry](tools/repair.dx) can repair a broken checkout preview command without Node.
 
+[Repair writes](docs/spec/formatting.md) use the dX command with Wasmtime, including explicit compiler selection.
+The launcher rechecks the file identity, contents, permissions and link count before replacing the source.
+The JavaScript repair launcher has been removed.
+
 ## Next small milestone
 
-Retire the JavaScript writer for `dx fix --write FILE`.
-Preserve permissions, refuse linked destinations and verify the original source before renaming the staged repair.
+Run [literal search](.claude/skills/dx/references/commands/search.md) on stdin and named files with an explicit compiler and Node blocked.
+Preserve case folding, labels, match status and diagnostics for mixed inputs.
 
 ## Bootstrap details
 

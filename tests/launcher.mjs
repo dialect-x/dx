@@ -3544,10 +3544,19 @@ function checkRepairWrite(name, input, fixed) {
   rmSync(compare)
   try {
     writeFileSync(compare, `#!/bin/bash
-printf '(newer' > "$SOURCE_FILE"
+if [[ $LINK_DURING_COMPARE ]]; then
+  ln "$SOURCE_FILE" linked.dx
+else
+  printf '(newer' > "$SOURCE_FILE"
+fi
 exec "$COMPARE" "$@"`, {flag: 'wx', mode: 0o755})
     assert.equal(invoke(args, invalid), 'File changed during edit\n')
     assert.equal(readFileSync(path, 'utf8'), '(newer')
+    env.LINK_DURING_COMPARE = '1'
+    assert.equal(invoke(args, invalid), 'File changed during edit\n')
+    delete env.LINK_DURING_COMPARE
+    assert.equal(readFileSync(path, 'utf8'), '(newer')
+    rmSync(link)
     writeFileSync(path, '(f x)')
     assert.equal(invoke(['select', '--write', '(replace (atom x) y)', name], {...auto, status: 2}),
       'File changed during edit\n')
@@ -3852,7 +3861,7 @@ async function checkLauncher() {
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
-  for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
+  for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'ln', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
   if (focus === '--evaluation') {
     assert.ok(process.platform === 'linux' && process.arch === 'x64', 'One-shot evaluation checks require Linux amd64')
     execFileSync('bash', ['-c', 'type -P sha256sum'])

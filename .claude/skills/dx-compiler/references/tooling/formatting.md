@@ -44,3 +44,4 @@ Use `tests/commands.sh --compiler FILE.wasm search-cache` to check formatter reu
 In a warm Wasmtime cache test, permit the prepared tool to execute and reject compiler launches separately.
 Pass the seed explicitly to selection tests under `DX_COMPILER` so that replacing its bytes actually exercises invalidation.
 Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.
+For repair writes, run `select` to exercise a failed permission change and `launcher` to cover a new hard link during validation.

@@ -1195,6 +1195,19 @@ check_repair_preview() (
   if printf ']' | dx fix --compiler "$1" --edits - > out 2> issue; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s out ]]
   cmp issue - <<< "<stdin>:1:1: unexpected ']'"
+  chmod 751 "$path"
+  ln "$path" other
+  if dx fix --compiler "$1" --write "$path" 2>| issue; then exit 1; else [[ $? == 1 ]]; fi
+  cmp issue - <<< 'Refusing to replace a link or special file'
+  [[ $path -ef other && $(<other) == '(f "🙂"' ]]
+  rm other
+  ln -s "$path" alias
+  if dx fix --write alias 2>| issue; then exit 1; else [[ $? == 1 ]]; fi
+  [[ -L alias && $(<alias) == '(f "🙂"' ]]
+  (umask 077; dx fix --compiler "$1" --write "$path")
+  [[ -x $path && $(<alias) == '(f "🙂")' ]]
+  dx fix --write "$path"
+  [[ $(<alias) == '(f "🙂")' ]]
 )
 
 # Check directory discovery and ordered diagnostics with Node blocked.

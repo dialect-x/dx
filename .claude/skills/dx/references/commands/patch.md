@@ -89,4 +89,6 @@ It can also insert a missing `)` immediately before `]` when the last pair in a 
 It refuses other mismatched closers, unterminated strings and inconsistent indentation.
 The reader verifies the proposal but cannot infer the intended expression boundary in general.
 Review it before running `./dx fix --write FILE`.
+Repair writes require Wasmtime and a regular file with one link.
+The launcher checks its contents and permissions before replacing it and leaves unchanged files alone.
 Use `./dx fix -` to read dX from stdin and print the proposal without writing a file.

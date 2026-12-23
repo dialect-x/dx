@@ -14,7 +14,7 @@ const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 /**
  * Reads strict UTF-8 and preserves a leading byte order mark.
  */
-export function sourceText(path) {
+function sourceText(path) {
   return decoder.decode(readFileSync(path))
 }
 
@@ -22,7 +22,7 @@ export function sourceText(path) {
  * Replaces a regular file with a single link and retains its read, write and execute bits.
  * Checks the original text again before renaming the temporary file over it.
  */
-export function replaceFile(path, before, after) {
+function replaceFile(path, before, after) {
   const stat = lstatSync(path)
   if (!stat.isFile() || stat.nlink !== 1) throw new Error('Refusing to replace a link or special file')
   const temp = path + '.' + randomUUID()
