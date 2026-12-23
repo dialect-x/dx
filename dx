@@ -392,10 +392,14 @@ stream_work() {
   trap 'rm -rf -- "$work"' EXIT
 }
 # An optional hint selects a proof and may belong to another checkout.
+entry_hint() {
+  local label
+  [[ $hint == /* && -f $hint && ! -L $hint ]] && IFS=' ' read -r key label < "$hint" &&
+    [ "$label" = "$entry" ] && [[ $key =~ ^[0-9a-f]{64}$ ]]
+}
 cached_entry() {
-  local hint=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1/${entry##*/}.key key label canonical status
-  if [[ $hint == /* && -f $hint && ! -L $hint ]] && IFS=' ' read -r key label < "$hint" &&
-     [ "$label" = "$entry" ] && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
+  local hint=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1/${entry##*/}.key key canonical status
+  if entry_hint; then
     cached_inputs --key "$key" "$@" && return 0 || status=$?
     # An entry newer than the cache rules out the canonical key too.
     if [[ ${1-} == --check-times && $entry -nt ${hint%/*} ]]; then return "$status"; fi
@@ -488,7 +492,7 @@ file_excludes() {
 save_entry_hint() {
   local key=${1##*/}
   { printf '%s %s\n' "${key%%.*}" "$entry" > "$work/key" &&
-    mv -fT -- "$work/key" "${1%/*}/${entry##*/}.key"; } 2>/dev/null || :
+    mv -fT -- "$work/key" "${1%/*}/${entry##*/}${2-}.key"; } 2>/dev/null || :
 }
 # Build the command in a private cache and verify its proof before sharing either file.
 bootstrap_session() {
@@ -2133,6 +2137,37 @@ has_test_filter() {
   local first
   [[ -f $1 && ! -L $1 ]] && IFS= read -r first <"$1" && [[ $first == "$filter_hint "* ]]
 }
+# Keep two loose selections and replace the older build when both slots are occupied.
+test_slot() {
+  local first=$cache/$key${local_seed:+.local}.inputs second=$cache/$key.next${local_seed:+.local}.inputs
+  if ! has_test_filter "$first" && { has_test_filter "$second" || [[ $first -nt $second ]]; }; then
+    key+=.next
+  fi
+}
+# Only the canonical key may receive a new build after a miss.
+cached_test() {
+  # Keep full suites separate from filtered selections.
+  local selection=${filter:+selected} hint= tried=
+  if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
+  # Give nested libraries a separate module slot for each import grant.
+  if [[ ${source[2]-} == --library ]]; then selection+=":$dir"; fi
+  if [[ -z $page_block && ${#source[@]} == 2 ]]; then
+    if [[ -n $filter ]]; then printf -v filter_hint '%q' "$filter"; fi
+    if [[ -z $target ]]; then hint=$cache/${entry##*/}${selection:+.selected}.key; fi
+  fi
+  if [[ -n $hint ]] && entry_hint; then
+    if [[ -n $filter_hint ]]; then test_slot; fi
+    cached_inputs --key "$key" 2>/dev/null && return 0
+    tried=$key
+  fi
+  key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
+  key=${key%% *}
+  if [[ -n $filter_hint ]]; then test_slot; fi
+  base=$cache/$key${local_seed:+.local}
+  [[ $tried != "$key" && ${#source[@]} == 2 && -z $page_snapshot ]] || return 1
+  if [[ -n $hint ]]; then save_entry_hint "$base" "${selection:+.selected}"; fi
+  cached_inputs --key "$key" 2>/dev/null
+}
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 work= snapshot key base sum dir entry heap
@@ -2153,31 +2188,16 @@ run_focused_test() (
       expand_module_examples || exit 2
     fi
   fi
-  # Keep full suites separate from filtered selections.
-  local selection=${filter:+selected} filter_hint=
-  if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
-  # Give nested libraries a separate module slot for each import grant.
-  if [[ ${source[2]-} == --library ]]; then selection+=":$dir"; fi
-  key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
-  key=${key%% *}
-  if [[ -n $filter && -z $page_block && ${#source[@]} == 2 ]]; then
-    # Keep two loose selections and replace the older build when both slots are occupied.
-    local first=$cache/$key${local_seed:+.local}.inputs second=$cache/$key.next${local_seed:+.local}.inputs
-    printf -v filter_hint '%q' "$filter"
-    if ! has_test_filter "$first" && { has_test_filter "$second" || [[ $first -nt $second ]]; }; then
-      key+=.next
-    fi
-  fi
-  base=$cache/$key
-  if [[ -n $local_seed ]]; then base+=.local; fi
   if [[ -n $page_block ]]; then
     sum=$(sha256sum <"$page_block") || exit 2
     page_digest=${sum%% *}
   fi
-  if (( ${#source[@]} != 2 )); then
+  local filter_hint=
+  if cached_test; then :
+  elif (( ${#source[@]} != 2 )); then
     inspection_heap --saved-test
     prepare_library_suite "${4-}" || exit $?
-  elif [[ -n $page_snapshot ]] || ! cached_inputs --key "$key" 2>/dev/null; then
+  else
     if [[ -z $target && -z $page_block ]]; then inspection_heap --focused-test
     else inspection_heap --saved-test
     fi

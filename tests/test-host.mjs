@@ -1582,9 +1582,19 @@ async function core() {
   // Each compiler selection retains a full suite and two filtered builds.
   assert.equal(records.length, 6)
   for (const path of records) utimesSync(path, 1, 1)
+  // Swapping valid keys must recover the original slots without recompiling either suite.
+  const whole = join(dir, file + '.key')
+  const selected = join(dir, file + '.selected.key')
+  const fullKey = readFileSync(whole, 'utf8')
+  const filteredKey = readFileSync(selected, 'utf8')
+  assert.notEqual(fullKey, filteredKey)
+  writeFileSync(whole, filteredKey)
+  writeFileSync(selected, fullKey)
   await compare(1, '--filter', 'missing λ')
+  assert.equal(readFileSync(selected, 'utf8'), filteredKey)
   await compare(0, '--filter', 'value')
   await compare(1, '--cases', '3', '--seed', '2147483647')
+  assert.equal(readFileSync(whole, 'utf8'), fullKey)
   assert.ok(records.every(path => statSync(path).mtimeMs === 1000))
   // A changed filter hint cannot make a passing selection stand in for a failing one.
   const hints = readdirSync(dir).filter(name => name.endsWith('.inputs')).map(name => join(dir, name))

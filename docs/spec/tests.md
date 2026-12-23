@@ -96,6 +96,11 @@ This lets the compiler retain a large checked graph across edits with fewer coll
 Parallel discovery and unsaved input keep their existing budgets.
 For a loose source without expanded examples, the launcher keeps the full suite and up to two filtered builds.
 A new selection can replace the older filtered build.
+
+Single-file runs keep separate lookup hints for full and filtered builds in `dx-test-v1`.
+Each hint names the entry path and a candidate key so a repeat request can skip hashing the path.
+A missing or rejected hint leads back to the canonical key derived from the path and selection.
+Only the canonical key and its second filtered slot can receive new builds.
 The quoted filter in the first line of the input record only helps locate a candidate.
 Verification uses the actual requested filter, module bytes and current inputs before running any tests.
 Markdown fences and expanded examples retain a single filtered build.

@@ -51,12 +51,15 @@ Each traced invocation finishes alongside its hosted reference before the next c
 The [native test checks](.claude/skills/dx-compiler/references/tooling/commands.md) compare each edit against a fresh general runner.
 The reference can run alongside the installed command while the default and explicit compiler checks still exercise the same cache in order.
 
+For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
+It still verifies the module, filter, compiler and current source bytes before running the tests.
+
 ## Next small milestone
 
-Reduce warm single-file test latency on Linux amd64.
-Measure repeated `dx test` runs on a loose suite with and without a filter in both a checkout and an installed package.
-Identify repeated work on a cache hit and preserve compiler and source validation, host grants and fresh test execution.
-Compare warm runs, first builds and edits with unchanged timestamps on linux.local.
+Profile the first `dx test` invocation with an empty checkout cache on Linux amd64.
+Separate the time spent rebuilding the compiler, validating inputs and running the suite.
+Reduce repeated work while preserving the current source build, compiler edit detection and atomic publication.
+Compare first and repeat requests with an installed package on linux.local.
 
 ## Bootstrap details
 
