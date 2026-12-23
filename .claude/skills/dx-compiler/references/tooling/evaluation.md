@@ -14,6 +14,8 @@ When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --std
 For one-shot deadlines, test both a scalar loop and a text literal with Node blocked.
 Wasmtime 48 can interrupt a preload before it arms the CLI timeout.
 Keep timed display calls in the native host and run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler.
+For timed streams, check the compiler launch count and read each reply before sending the next expression.
+Include back-to-back timeouts, a normal trap, an idle interval and successful scalar and helper calls.
 
 Call `evaluation-imports` once per expression because its loader memoizes file reads for a single request.
 Check a same-size library edit with restored timestamps in the open stream before measuring imported queries.

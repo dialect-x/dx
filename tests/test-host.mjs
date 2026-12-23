@@ -2198,6 +2198,54 @@ async function compareStreams(native, evaluate, options, inputs) {
   return name => outputs[name].native.trimEnd().split('\n').map(line => JSON.parse(line))
 }
 
+// Wait for each reply before sending the next request so a stuck guest cannot hide behind EOF.
+async function checkDeadlines(timed, options, general) {
+  const path = join(timed, 'dx')
+  const log = join(cwd, 'timed compiler.calls')
+  const traced = {...blocked, DX_TEST_TRACE: log, PATH: join(checkout, 'trace-engine') + ':' + blocked.PATH}
+  const args = ['eval', '--timeout', '50', '--stdio']
+  const loop = '(while true ())'
+  const timeout = {ok: false, diagnostic: 'execution timed out after 50 ms'}
+  const answer = {ok: true, type: 'i32/T', value: '42'}
+  const child = spawn(path, args, {cwd, env: traced, timeout: 15000})
+  const closed = once(child, 'close')
+  const replies = protocolLines(child.stdout)
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', chunk => { errors += chunk })
+  async function request(source, expected) {
+    child.stdin.write(source + '\n')
+    const line = await replies.next()
+    assert.equal(line.done, false, errors || source)
+    assert.deepEqual(JSON.parse(line.value), expected, source)
+  }
+  try {
+    await request(loop, timeout)
+    await request(loop, timeout)
+    await request('(+ 40 2)', answer)
+    await request('(do (while true ()) "x")', timeout)
+    await request('(do (i32/% 1 0) "x")', {ok: false, diagnostic: 'remainder by zero'})
+    await new Promise(resolve => setTimeout(resolve, 100))
+    await request('"ready"', {ok: true, type: 'text/T', value: '"ready"'})
+    await request('(i32// 1 0)', {ok: false, diagnostic: 'divide by zero'})
+    await request('42', answer)
+    child.stdin.end()
+    assert.equal((await replies.next()).done, true)
+    assert.deepEqual(await closed, [0, null])
+    assert.equal(errors, '')
+    assert.equal(readFileSync(log, 'utf8'), '--stream\n')
+  } finally {
+    child.kill()
+    await closed
+  }
+  const lines = spawnSync(path, args.slice(0, -1), {...options, env: blocked, input: loop + '\n(+ 40\n2)\n'})
+  assert.equal(lines.status, 0, lines.stderr)
+  assert.equal(lines.stdout, '42 : i32/T\n')
+  assert.equal(lines.stderr, timeout.diagnostic + '\n')
+  const input = '(do ' + loop + ' ' + general + ')\n42\n'
+  const mixed = execFileSync(path, args, {...options, env, input})
+  assert.deepEqual(mixed.trim().split('\n').map(line => JSON.parse(line)), [timeout, answer])
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
@@ -2217,7 +2265,7 @@ async function scalarStream() {
   assert.equal(failed.status, 1)
   assert.equal(failed.stdout, reference('42'))
   assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
-  assert.equal(spawnSync(launcher, ['eval', '--timeout', '100', '--stdio'], {...options, env: blocked}).status, 45)
+  assert.equal(execFileSync(launcher, ['eval', '--timeout', '100', ...evaluate.slice(1)], {...options, env: blocked}), scalarOutput)
   // The same compiler bytes and engine need just the worker even at a different compiler path.
   const log = join(cwd, 'compiler.calls')
   const selected = join(cwd, 'selected.wasm')
@@ -2261,7 +2309,7 @@ async function scalarStream() {
   const timed = join(cwd, 'timed')
   mkdirSync(join(timed, 'lib'), {recursive: true})
   mkdirSync(join(timed, 'tools'))
-  for (const path of ['dx', 'tools/eval-command.sh', 'tools/eval-helpers.txt', 'tools/eval-runtime.mjs', 'lib/test-host']) {
+  for (const path of ['dx', 'tools/eval-command.sh', 'tools/eval-helpers.txt', 'tools/eval-runtime.mjs', 'tools/transfer.mjs', 'lib/test-host']) {
     cpSync(join(checkout, path), join(timed, path), {force: false, errorOnExist: true})
   }
   for (const name of ['text', 'text-array']) cpSync(helper(name), join(timed, 'lib', 'eval-' + name + '.wasm'))
@@ -2279,6 +2327,8 @@ async function scalarStream() {
   deadline('(array/literal text/T "one" "two")', 0, '["one" "two"] : (array/T text/T)')
   deadline('(+ 40 2)', 0, '42 : i32/T')
   deadline('42', 2, '--timeout expects an integer from 1 to 2147483647 milliseconds', '2147483648')
+  cpSync(compiler, join(timed, 'lib/dx.wasm'), {force: false, errorOnExist: true})
+  await checkDeadlines(timed, options, general)
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
     '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',

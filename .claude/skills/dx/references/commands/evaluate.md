@@ -31,7 +31,7 @@ The session starts Node on the first general preview or missing display helper a
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
 You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
-Timed streams, interactive sessions and older compilers without the multiline protocol still use Node.
+Interactive sessions and older compilers without the multiline protocol still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -131,7 +131,9 @@ The optional limit applies separately to each call into the compiled expression.
 It excludes compilation, module instantiation and display formatting.
 Supply a positive decimal integer from 1 through 2147483647 in milliseconds.
 The default has no deadline.
-On Linux amd64 the native host supports timed one-shot calls for values with a bundled display helper.
+On Linux amd64 the native host supports deadlines for one-shot expressions and streams.
+After a timeout the stream accepts another expression with its full time allowance.
+Time spent waiting for input does not count toward that allowance.
 General previews still use Node.
 
 ```sh

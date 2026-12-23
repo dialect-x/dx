@@ -139,8 +139,6 @@ expression_query() {
     esac
     shift
   done
-  # Resident deadlines still use the hosted evaluator for each request.
-  if [[ -n $deadline && ( $# != 1 || ${1-} == --stdio ) ]]; then return 0; fi
   # Keep terminal editing on the hosted protocol.
   local lines=
   if [[ $# == 0 && $OSTYPE == linux* &&
@@ -158,7 +156,7 @@ expression_query() {
          -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
          ! -L $repo/lib/dx.wasm ]] || return 0
       [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
-      runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} --preview "$repo/tools/eval-runtime.mjs")
+      runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"} --preview "$repo/tools/eval-runtime.mjs")
     else
       type -P head od >/dev/null || return 0
       if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
@@ -213,7 +211,7 @@ expression_query() {
     query=eval-once
     local name path helpers= list=$repo/tools/eval-helpers.txt
     # Timed displays need a host that can interrupt just the imported value call.
-    if [[ -n $deadline ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
+    if [[ -n $deadline && ${#runtime[@]} == 0 ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
        { [[ -f $repo/tools/bootstrap.mjs ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
       list=
     fi

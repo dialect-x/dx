@@ -327,11 +327,14 @@ The fallback compiles the staged bytes without running the guest or rereading st
 One-shot [execution deadlines](docs/spec/evaluator.md) work without Node for scalar results and native display helpers on Linux amd64.
 The isolated display host limits the expression call and leaves result formatting outside the deadline.
 
+[Timed evaluation streams](docs/spec/evaluator.md) keep the compiler alive across timeouts and traps.
+Native scalar and display calls on Linux amd64 have independent execution deadlines in plain and `--stdio` mode.
+
 ## Next small milestone
 
-Support per-expression deadlines for native `dx eval --timeout MS --stdio` sessions.
-Keep the compiler alive across timeouts, traps and successful requests.
-Verify that a blocked guest cannot delay the next reply and that consecutive calls get fresh deadlines.
+Display hash maps with scalar keys and values through the native evaluator without Node.
+Use the bounded `map/preview` snapshot once and retain the original length, omission count and nested text limits.
+Compare one-shot and streamed output with the general preview renderer.
 
 ## Bootstrap details
 

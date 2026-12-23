@@ -8,7 +8,6 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
-#include <sys/time.h>
 #include <time.h>
 
 static void require(bool valid) {
@@ -439,10 +438,11 @@ static char *restore(struct session *s) {
   return NULL;
 }
 
-enum engine_mode { SUITE, TRANSIENT, DISPLAY };
+enum engine_mode { SUITE, TRANSIENT, DISPLAY, TIMED };
 
 static wasm_engine_t *test_engine(enum engine_mode mode) {
   wasm_config_t *config = command_config(mode == SUITE);
+  if (mode == TIMED) wasmtime_config_epoch_interruption_set(config, true);
   if (mode == DISPLAY && !enable_command_cache(config)) {
     wasm_config_delete(config);
     return NULL;
@@ -490,33 +490,111 @@ static const char *eval_trap(wasm_trap_t *trap, struct compiled *m) {
   }
 }
 
-// This deadline belongs to a single isolated process with no subsequent requests.
-static void elapsed(int signal_number) {
-  (void)signal_number;
-  _exit(124);
+// Only a timed evaluator owns a watchdog, shared by its successive fresh stores.
+struct deadline {
+  wasm_engine_t *engine;
+  int ms;
+  char diagnostic[64];
+  pthread_t thread;
+  pthread_mutex_t lock;
+  pthread_cond_t changed;
+  struct timespec expires;
+  bool armed, stop;
+};
+
+static void *watch_deadline(void *data) {
+  struct deadline *d = data;
+  pthread_mutex_lock(&d->lock);
+  while (!d->stop) {
+    if (!d->armed) {
+      pthread_cond_wait(&d->changed, &d->lock);
+      continue;
+    }
+    // A new request may have armed a different deadline before this thread reacquires the lock.
+    struct timespec at = d->expires;
+    int rc = pthread_cond_timedwait(&d->changed, &d->lock, &at);
+    if (rc == ETIMEDOUT && d->armed && at.tv_sec == d->expires.tv_sec && at.tv_nsec == d->expires.tv_nsec) {
+      d->armed = false;
+      wasmtime_engine_increment_epoch(d->engine);
+    }
+  }
+  pthread_mutex_unlock(&d->lock);
+  return NULL;
+}
+
+static bool start_deadline(struct deadline *d, wasm_engine_t *engine, int ms) {
+  d->engine = engine;
+  d->ms = ms;
+  snprintf(d->diagnostic, sizeof d->diagnostic, "execution timed out after %d ms", ms);
+  pthread_condattr_t attr;
+  if (pthread_condattr_init(&attr)) return false;
+  bool ok = !pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) &&
+            !pthread_cond_init(&d->changed, &attr) && !pthread_mutex_init(&d->lock, NULL);
+  pthread_condattr_destroy(&attr);
+  return ok && !pthread_create(&d->thread, NULL, watch_deadline, d);
+}
+
+static void stop_deadline(struct deadline *d) {
+  pthread_mutex_lock(&d->lock);
+  d->stop = true;
+  pthread_cond_signal(&d->changed);
+  pthread_mutex_unlock(&d->lock);
+  pthread_join(d->thread, NULL);
+  pthread_cond_destroy(&d->changed);
+  pthread_mutex_destroy(&d->lock);
+}
+
+// Instantiation and formatting run outside the deadline.
+static wasmtime_error_t *invoke_value(struct deadline *d, wasmtime_context_t *ctx,
+                                      const wasmtime_func_t *value, wasmtime_val_t *results,
+                                      size_t count, wasm_trap_t **trap) {
+  if (!d) return wasmtime_func_call(ctx, value, NULL, 0, results, count, trap);
+  pthread_mutex_lock(&d->lock);
+  wasmtime_context_set_epoch_deadline(ctx, 1);
+  clock_gettime(CLOCK_MONOTONIC, &d->expires);
+  d->expires.tv_nsec += (d->ms % 1000) * 1000000L;
+  d->expires.tv_sec += d->ms / 1000 + d->expires.tv_nsec / 1000000000;
+  d->expires.tv_nsec %= 1000000000;
+  d->armed = true;
+  pthread_cond_signal(&d->changed);
+  pthread_mutex_unlock(&d->lock);
+  wasmtime_error_t *error = wasmtime_func_call(ctx, value, NULL, 0, results, count, trap);
+  pthread_mutex_lock(&d->lock);
+  d->armed = false;
+  wasmtime_context_set_epoch_deadline(ctx, INT64_MAX);
+  pthread_cond_signal(&d->changed);
+  pthread_mutex_unlock(&d->lock);
+  return error;
+}
+
+static const char *value_failure(struct deadline *d, wasm_trap_t *trap, struct compiled *expression) {
+  wasmtime_trap_code_t code;
+  if (d && wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_INTERRUPT) return d->diagnostic;
+  return eval_trap(trap, expression);
 }
 
 struct timed_call {
   wasmtime_func_t value;
-  struct itimerval timer;
-  struct compiled expression;
+  struct deadline *timer;
+  struct compiled *expression;
+  const char *failure;
 };
 
-// Arm the timer only across the expression call, after both modules have been instantiated.
+// Retain the guest diagnostic before Wasmtime wraps the trap at the helper boundary.
 static wasm_trap_t *timed_value(void *data, wasmtime_caller_t *caller, const wasmtime_val_t *args,
                                 size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  (void)args;
+  (void)nargs;
   struct timed_call *call = data;
   wasm_trap_t *trap = NULL;
-  if (setitimer(ITIMER_REAL, &call->timer, NULL)) _exit(1);
-  wasmtime_error_t *error = wasmtime_func_call(wasmtime_caller_context(caller), &call->value,
-                                               args, nargs, results, nresults, &trap);
-  if (setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL)) _exit(1);
-  if (trap) {
-    fprintf(stderr, "%s\n", eval_trap(trap, &call->expression));
-    exit(1);
+  wasmtime_error_t *error = invoke_value(call->timer, wasmtime_caller_context(caller), &call->value,
+                                         results, nresults, &trap);
+  if (error) {
+    wasmtime_error_delete(error);
+    return wasmtime_trap_new("invalid expression call", 23);
   }
-  check(error, NULL);
-  return NULL;
+  if (trap) call->failure = value_failure(call->timer, trap, call->expression);
+  return trap;
 }
 
 // Collect the whole display line before sending a result so traps cannot leave a partial reply.
@@ -585,7 +663,7 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
   bool ok = !error || (wasmtime_error_exit_status(error, &status) && !status);
   if (error) wasmtime_error_delete(error);
   if (fclose(file) || *trap || !size || data[size-1] != '\n' || memchr(data, '\n', size-1)) ok = false;
-  if (ok && !command->deadline) ok = fputs("display ", w.send) >= 0;
+  if (ok && w.send != stdout) ok = fputs("display ", w.send) >= 0;
   if (ok) ok = fwrite(data, 1, size, w.send) == size;
   free(data);
   return ok;
@@ -596,19 +674,19 @@ static int timed_display(int argc, char **argv) {
   char *end;
   long ms = strtol(argv[0], &end, 10);
   if (argc > 6 || *end || ms < 1 || ms > INT32_MAX) return 2;
-  sigset_t alarm;
-  sigemptyset(&alarm);
-  sigaddset(&alarm, SIGALRM);
-  if (signal(SIGALRM, elapsed) == SIG_ERR || sigprocmask(SIG_UNBLOCK, &alarm, NULL)) return 1;
-  struct timed_call call = {.timer.it_value = {ms / 1000, (ms % 1000) * 1000}};
-  wasm_engine_t *engine = test_engine(TRANSIENT);
+  struct deadline timer = {0};
+  struct compiled expression = {0};
+  struct timed_call call = {.timer = &timer, .expression = &expression};
+  wasm_engine_t *engine = test_engine(TIMED);
+  if (!engine || !start_deadline(&timer, engine, ms)) return 1;
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
-  call.expression.bytes = read_command_bytes(stdin, &call.expression.size);
-  check(wasmtime_module_new(engine, call.expression.bytes, call.expression.size, &call.expression.module), NULL);
+  wasmtime_context_set_epoch_deadline(context, INT64_MAX);
+  expression.bytes = read_command_bytes(stdin, &expression.size);
+  check(wasmtime_module_new(engine, expression.bytes, expression.size, &expression.module), NULL);
   wasmtime_instance_t instance;
   wasm_trap_t *trap = NULL;
-  wasmtime_error_t *error = instantiate(context, call.expression.module, (struct pool){0}, &instance, &trap);
+  wasmtime_error_t *error = instantiate(context, expression.module, (struct pool){0}, &instance, &trap);
   check(error, trap);
   wasmtime_extern_t value;
   if (!wasmtime_instance_export_get(context, &instance, "value", 5, &value) ||
@@ -619,14 +697,18 @@ static int timed_display(int argc, char **argv) {
   struct display_command command = {.deadline = &call, .module = read_command(engine, file), .argc = argc - 1};
   for (int i = 1; i < argc; i++) command.argv[i-1] = argv[i];
   bool ok = eval_display((struct worker){.send = stdout}, engine, context, &instance, &command, &trap);
-  check(NULL, trap);
+  stop_deadline(&timer);
+  if (call.failure) {
+    if (trap) wasm_trap_delete(trap);
+    if (call.failure != timer.diagnostic) fprintf(stderr, "%s\n", call.failure);
+  } else check(NULL, trap);
   wasmtime_extern_delete(&value);
   wasmtime_module_delete(command.module);
-  wasmtime_module_delete(call.expression.module);
-  free(call.expression.bytes);
+  wasmtime_module_delete(expression.module);
+  free(expression.bytes);
   wasmtime_store_delete(store);
   wasm_engine_delete(engine);
-  return ok ? 0 : 1;
+  return call.failure == timer.diagnostic ? 124 : ok ? 0 : 1;
 }
 
 static bool valid_pool_size(size_t size) {
@@ -667,7 +749,7 @@ static struct compiled *eval_slot(struct eval_cache *cache, const uint8_t *bytes
 
 // Only compiled code survives a request, even when consecutive expressions are identical.
 static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache *cache, size_t size,
-                       struct display_command *command, struct pool pool) {
+                       struct display_command *command, struct pool pool, struct deadline *timer) {
   uint8_t *bytes = malloc(size);
   if (!bytes || fread(bytes, 1, size, w.receive) != size) {
     free(bytes);
@@ -689,12 +771,27 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_instance_t instance;
   wasm_trap_t *trap = NULL;
+  if (timer) wasmtime_context_set_epoch_deadline(context, INT64_MAX);
   wasmtime_error_t *error = instantiate(context, m->module, pool, &instance, &trap);
   bool ok = false;
   if (error) goto done;
   wasmtime_val_t result;
   if (!trap && command->module) {
+    struct timed_call call = {.timer = timer, .expression = m};
+    wasmtime_extern_t value;
+    if (timer) {
+      if (!wasmtime_instance_export_get(context, &instance, "value", 5, &value) ||
+          value.kind != WASMTIME_EXTERN_FUNC) goto done;
+      call.value = value.of.func;
+      command->deadline = &call;
+    }
     ok = eval_display(w, engine, context, &instance, command, &trap);
+    if (timer) wasmtime_extern_delete(&value);
+    if (call.failure) {
+      if (trap) wasm_trap_delete(trap);
+      ok = fprintf(w.send, "trap %s\n", call.failure) > 0;
+      goto done;
+    }
     if (!trap) goto done;
   }
   if (!trap) {
@@ -704,12 +801,12 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache
       wasmtime_extern_delete(&value);
       goto done;
     }
-    error = wasmtime_func_call(context, &value.of.func, NULL, 0, &result, 1, &trap);
+    error = invoke_value(timer, context, &value.of.func, &result, 1, &trap);
     wasmtime_extern_delete(&value);
     if (error) goto done;
   }
   if (trap) {
-    ok = fprintf(w.send, "trap %s\n", eval_trap(trap, m)) > 0;
+    ok = fprintf(w.send, "trap %s\n", value_failure(timer, trap, m)) > 0;
     wasm_trap_delete(trap);
   } else if (result.kind == WASMTIME_I32 || result.kind == WASMTIME_I64) {
     int64_t n = result.kind == WASMTIME_I32 ? result.of.i32 : result.of.i64;
@@ -792,7 +889,17 @@ static int eval_stream(char **args) {
     if (!args[1]) return 2;
     args++;
   }
-  char *preview[] = {"node", "--", NULL, plain ? "--lines" : "--stdio", NULL};
+  long ms = 0;
+  char *timeout = NULL;
+  if (!strcmp(args[0], "--timeout")) {
+    if (!args[1] || !args[2]) return 2;
+    char *end;
+    ms = strtol(args[1], &end, 10);
+    if (*end || ms < 1 || ms > INT32_MAX) return 2;
+    timeout = args[1];
+    args += 2;
+  }
+  char *preview[] = {"node", "--", NULL, plain ? "--lines" : "--stdio", timeout, NULL};
   if (!strcmp(args[0], "--preview")) {
     if (!args[1] || !args[2]) return 2;
     preview[2] = args[1];
@@ -826,7 +933,8 @@ static int eval_stream(char **args) {
   if (fclose(list) || setenv("DX_EVAL_HELPERS", names, 1)) return 1;
   free(names);
   struct worker w = start(runner, false);
-  wasm_engine_t *engine = test_engine(TRANSIENT);
+  struct deadline timer = {0};
+  wasm_engine_t *engine = test_engine(ms ? TIMED : TRANSIENT);
   wasm_engine_t *displays = NULL;
   bool tried_displays = false;
   struct eval_cache cache = {0};
@@ -835,7 +943,8 @@ static int eval_stream(char **args) {
   size_t cap = 0, size;
   ssize_t n;
   int status = 1;
-  if (!engine) goto done;
+  bool watching = engine && ms && start_deadline(&timer, engine, ms);
+  if (!engine || (ms && !watching)) goto done;
   bool after_cr = false;
   int request;
   while ((request = eval_request(w.send, &after_cr)) > 0) {
@@ -855,7 +964,8 @@ static int eval_stream(char **args) {
         if (!file) goto done;
         if (!tried_displays) {
           tried_displays = true;
-          if (native_cache_enabled()) displays = test_engine(DISPLAY);
+          // Untimed cached helpers lack epoch checks and cannot share the timed engine.
+          if (!ms && native_cache_enabled()) displays = test_engine(DISPLAY);
         }
         item->module = display_module(engine, displays, file);
       }
@@ -863,7 +973,7 @@ static int eval_stream(char **args) {
       break;
     }
     if (command.module || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &cache, size, &command, pool)) goto done;
+      if (size < 8 || !eval_value(w, engine, &cache, size, &command, pool, ms ? &timer : NULL)) goto done;
       free(pool.bytes);
       pool = (struct pool){0};
       n = getline(&line, &cap, w.receive);
@@ -887,6 +997,7 @@ static int eval_stream(char **args) {
   }
   if (!request) status = 0;
 done:
+  if (watching) stop_deadline(&timer);
   free(pool.bytes);
   free(line);
   release_module(&cache.large);

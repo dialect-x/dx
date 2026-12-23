@@ -177,7 +177,7 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive evaluation and timed streams use the [session host](../../tools/eval.mjs).
+Interactive evaluation uses the [session host](../../tools/eval.mjs).
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -395,7 +395,7 @@ The native host finishes one reply before reading the next expression and never 
 A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
 CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
 
-On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with a current compiler and no deadline.
+On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with a current compiler and native evaluation host.
 A checkout verifies the native host sources and executable identity while preparing the compiler.
 The [host check](../../tools/test-host.sh) omits the test reporters, which evaluation never runs.
 An unavailable host or a failed identity check leaves the input untouched for the hosted session.
@@ -428,9 +428,15 @@ The [benchmark](../../bench/eval.mjs) accepts the same timeout flag.
 
 For one-shot integer, boolean and unit results the launcher applies the Wasmtime timeout to the guest invocation.
 For display helpers the [native host](../../tools/test-host.c) instantiates the expression without WASI and links the helper to a timed import of `expr.value`.
-The isolated process arms a timer around that call and exits with status 124 on expiration.
-The launcher reports the deadline and exits with status 1.
-The timer excludes compilation, module loading and formatting.
+The one-shot display process returns status 124 on expiration and the launcher reports the deadline with status 1.
+
+Native timed streams keep one compiler and one watchdog thread for the session.
+The host gives each expression a fresh Wasmtime store and arms the watchdog only during the call to `value`.
+The watchdog uses a monotonic clock and advances the Wasmtime engine epoch on expiration.
+The host disarms the deadline before formatting the result or reading another request.
+A timeout follows the ordinary expression trap protocol, so `--stdio` returns one diagnostic and plain input reports the error on stderr.
+Later requests can reuse the compiled module with a fresh deadline.
+The [session tests](../../tests/test-host.mjs) wait for individual replies and check compiler reuse across repeated timeouts and idle intervals.
 General previews and displays without the native host use the [preview runtime](../../tools/eval-runtime.mjs) with the same deadline.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.

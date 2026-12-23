@@ -177,7 +177,7 @@ if (import.meta.main && parentPort) {
   const {createInterface} = await import('node:readline')
   const {once} = await import('node:events')
   for await (const line of createInterface({input: process.stdin, crlfDelay: Infinity})) {
-    const result = execute(JSON.parse(line))
+    const result = execute(JSON.parse(line), Number(process.argv[3]))
     let output
     if (process.argv[2] === '--stdio') output = JSON.stringify(result)
     else if (result.ok) output = 'print ' + result.value + ' : ' + result.type
