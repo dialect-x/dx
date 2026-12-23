@@ -1405,6 +1405,72 @@ async function sessions() {
   })
 }
 
+// Saved filtered suites carry their private data in the same verified file as their code.
+function savedPools() {
+  const name = 'saved-pool.test.dx'
+  const path = join(cwd, name)
+  const directory = join(cache, 'dx-test-v1')
+  mkdirSync(directory, {recursive: true})
+  const prior = new Set(readdirSync(directory))
+  const helpers = Array.from({length: 1024}, (_, i) => `(fn/private f${i} [] bool/T true)`).join('\n')
+  const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
+  const suite = value => `(import std/text)
+${helpers}
+(global (mut count) i32/T 0)
+(test "saved pool" [seed]
+  (do (global/set count (+ (global/get count) 1))
+    (and (= (global/get count) 1) ${terms}
+      (= (text/code-unit-at "${value}" 1) 56898))))`
+  const run = status => compareAt(cwd, status, '--filter', 'saved pool', '--cases', '3', name)
+  writeFileSync(path, suite('🙂'), {flag: 'wx'})
+  run(0)
+  const files = readdirSync(directory).filter(item => !prior.has(item) && item.endsWith('.wasm'))
+  assert.equal(files.length, 2)
+  const saved = join(directory, files[0])
+  const original = readFileSync(saved)
+  const data = bytes => {
+    const module = new WebAssembly.Module(bytes)
+    assert.deepEqual(WebAssembly.Module.imports(module), [{module: 'dx', name: 'text', kind: 'memory'}])
+    const pools = WebAssembly.Module.customSections(module, 'dx.test-pool')
+    assert.equal(pools.length, 1)
+    return Buffer.from(pools[0])
+  }
+  const before = data(original)
+  assert.ok(before.includes(Buffer.from('🙂', 'utf16le')))
+  // A damaged pool must force a rebuild even if its module prefix still matches.
+  const damaged = Buffer.from(original)
+  damaged[damaged.length - 1] ^= 1
+  writeFileSync(saved, damaged)
+  run(0)
+  assert.deepEqual(readFileSync(saved), original)
+  change(path, suite('🙃'))
+  run(1)
+  assert.notDeepEqual(data(readFileSync(saved)), before)
+  change(path, suite('🙂'))
+  run(0)
+  assert.deepEqual(readFileSync(saved), original)
+
+  // Mutating a pool in one property case must not affect another seed or a sibling suite.
+  const body = execFileSync('wasm-tools', ['parse'], {input: `(module
+    (import "dx" "text" (memory 0))
+    (func $check (param i32) (result i32)
+      (i32.load8_u (i32.const 0))
+      (i32.store8 (i32.const 0) (i32.const 0)))
+    (table (export "dx.test:pool") 1 funcref)
+    (elem (i32.const 0) $check))`})
+  const stage = value => {
+    const dir = mkdtempSync(join(cwd, 'pool '))
+    const label = Buffer.from('dx.test-pool')
+    const section = Buffer.concat([Buffer.of(0, label.length + 3, label.length), label, Buffer.of(value, 0)])
+    writeFileSync(join(dir, 'suite.wasm'), Buffer.concat([body, section]), {flag: 'wx'})
+    return dir
+  }
+  const result = execFileSync(join(cwd, 'lib/test-host'), ['--batch', '7', '3', '2', stage(1), stage(0)],
+    {env: blocked, encoding: 'utf8'})
+  assert.deepEqual(result.trim().split('\n').map(line => JSON.parse(line)[0].slice(0, 3)),
+    [[true, 0, ''], [true, 0, 'returned false']])
+}
+
 async function core() {
   writeFileSync(dependency, '(fn value [] i32/T 42)', {flag: 'wx'})
   const source = `(import leaf)
@@ -1553,7 +1619,7 @@ async function core() {
 const batches = [
   {core, unsaved, checks: checkLibraries},
   {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
-  {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions},
+  {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions, pool: savedPools},
   {discovery, loose: looseBatches, modules: libraryDiscovery, pages: checkoutPages}
 ]
 const checks = Object.assign(Object.create(null), ...batches)

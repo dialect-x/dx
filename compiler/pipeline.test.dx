@@ -157,6 +157,32 @@
         (build "(import/fn read \"dx\" \"text\" [] i32/T)" "(= (read) 1)" "A🙂" false))
       (= (byte-array/length (get pool bytes)) 0))))
 
+(test "saved native suites keep literal changes out of large filtered modules"
+  (let/* [
+    (padding (text/join (array/init 1024 (lambda [i] (text/format "(fn/private f" i " [] bool/T true)"))) "\n"))
+    (terms (text/join (array/init 32 (lambda [i]
+      (text/format "(= (text/code-unit-length \"value" i "\") 6)"))) " "))
+    (pool (emit/pool))
+    (build (lambda [(prefix text/T) (literal text/T) (filter text/T) (native bool/T)]
+      (let prepared (editor (text/format prefix "\n(test \"focus\" (and " terms
+        " (= (text/code-unit-at \"" literal "\" 0) 65)))"))
+        (match (suite/build (get prepared graph) (get prepared index) true filter :defer (suite/metadata)
+          :pool (if native (variant _ Some pool) (variant _ None)))
+          ((Ok bytes) bytes)
+          (_ (trap))))))
+    (a (build padding "A" "focus" true))
+    (data (get pool bytes))
+    (b (build padding "B🙂" "focus" true))]
+    (and
+      (> (byte-array/length data) 0)
+      (! (equal/same data (get pool bytes)))
+      (equal/same a b)
+      (! (equal/same a (build padding "A" "focus" false)))
+      (equal/same (build "" "A" "focus" true) (build "" "A" "focus" false))
+      (= (byte-array/length (get pool bytes)) 0)
+      (equal/same (build padding "A" "" true) (build padding "A" "" false))
+      (= (byte-array/length (get pool bytes)) 0))))
+
 (test "empty and single-test runner modules use the same source ranges as listings"
   (let agrees (lambda [(code text/T)]
     (let/* [

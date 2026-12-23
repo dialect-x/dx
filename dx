@@ -2101,7 +2101,7 @@ run_focused_test() (
       grant=(--dir "${page_block%/*}::stream")
       source+=(--test-block)
     else
-      "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --dir "$dir::." --dir "$repo/std::std" \
+      "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer --env DX_TEST_POOL=1 --dir "$dir::." --dir "$repo/std::std" \
         "$image" --std-preopen "${source[@]}" --test-block tests -- --table \
         --proof "$dir" "$repo" "$snapshot" "$label" "$filter" <"$work/source" >"$run_module" 2>"$work/log" || status=$?
     fi

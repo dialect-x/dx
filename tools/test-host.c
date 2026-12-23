@@ -105,7 +105,7 @@ static bool comparison(FILE *out, wasmtime_context_t *ctx, wasmtime_instance_t *
   return false;
 }
 
-// The worker may separate literal data from a large transient suite.
+// Each native suite may supply its own literal data.
 struct pool {
   uint8_t *bytes;
   size_t size;
@@ -448,12 +448,16 @@ static bool matches_module(struct compiled *m, const uint8_t *bytes, size_t size
   return m->module && m->pooled == pooled && size == m->size && !memcmp(bytes, m->bytes, size);
 }
 
+static bool valid_pool_size(size_t size) {
+  return size && size <= 2 * 1024 * 1024 && !(size % 2);
+}
+
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
   char next[32];
   bool pooled = frame_size("DXPOOL1 ", header, length, &size);
   if (pooled) {
-    if (!size || size > 2 * 1024 * 1024 || size % 2) return false;
+    if (!valid_pool_size(size)) return false;
     free(s->pool.bytes);
     s->pool = (struct pool){malloc(size), size};
     if (!s->pool.bytes || fread(s->pool.bytes, 1, size, input) != size ||
@@ -645,9 +649,9 @@ static bool named_section(const uint8_t *data, size_t size, const char *name) {
   return size > length && data[0] == length && !memcmp(data + 1, name, length);
 }
 
-// Only the reporter needs test locations and input hashes.
-// Keep them in the verified file but outside Wasmtime's code cache key.
-static size_t executable_size(const uint8_t *data, size_t size) {
+// Keep reporting metadata and literal data outside Wasmtime's code cache key.
+// Only a final pool section can supply the private memory import.
+static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool) {
   if (size <= 8) return size;
   size_t end = 8;
   for (size_t at = 8; at < size;) {
@@ -661,6 +665,16 @@ static size_t executable_size(const uint8_t *data, size_t size) {
       if (byte < 128) break;
     }
     if (length > size - at) return size;
+    if (!id && length == size - at && named_section(data + at, length, "dx.test-pool")) {
+      size_t header = 1 + strlen("dx.test-pool");
+      size_t count = length - header;
+      if (!valid_pool_size(count)) return size;
+      pool->bytes = malloc(count);
+      if (!pool->bytes) return size;
+      memcpy(pool->bytes, data + at + header, count);
+      pool->size = count;
+      return end;
+    }
     bool metadata = id == 0 &&
         (named_section(data + at, length, "dx.test-list") || named_section(data + at, length, "dx.inputs"));
     at += length;
@@ -671,7 +685,7 @@ static size_t executable_size(const uint8_t *data, size_t size) {
 
 // Compile from the same private snapshot for single suites and batches.
 static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **module,
-                         size_t *bytes, wasmtime_error_t **error) {
+                         size_t *bytes, struct pool *pool, wasmtime_error_t **error) {
   struct stat info;
   if (fstat(fileno(in), &info) || info.st_size <= 0) {
     fclose(in);
@@ -682,7 +696,7 @@ static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **mo
   fclose(in);
   if (data == MAP_FAILED) return 1;
   if (bytes) *bytes = size;
-  *error = wasmtime_module_new(engine, data, executable_size(data, size), module);
+  *error = wasmtime_module_new(engine, data, executable_size(data, size, pool), module);
   munmap(data, size);
   return 0;
 }
@@ -695,14 +709,14 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   free(path);
   if (!in) return 1;
   wasmtime_error_t *error;
-  if (compile_suite(s->engine, in, &suite->module, NULL, &error)) return 1;
+  if (compile_suite(s->engine, in, &suite->module, NULL, &suite->pool, &error)) return 1;
   suite->engine = s->engine;
   suite->seed = s->seed;
   suite->cases = s->cases;
   atomic_init(&suite->next, 0);
   // A name filter can leave some Markdown blocks with no test table.
   if (!error) suite->count = slots(suite->module);
-  if (error || !test_imports(suite->module, false) || (!page && !suite->count)) {
+  if (error || !test_imports(suite->module, suite->pool.size != 0) || (!page && !suite->count)) {
     if (error) wasmtime_error_delete(error);
     return 2;
   }
@@ -751,6 +765,7 @@ static int run_batch(FILE *out, struct session *s, int limit, int count, char **
 done:
   for (int i = 0; i < count; i++) {
     release_rows(&suites[i]);
+    free(suites[i].pool.bytes);
     if (suites[i].module) wasmtime_module_delete(suites[i].module);
   }
   free(suites);
@@ -824,9 +839,9 @@ int main(int argc, char **argv) {
     if (!input) { perror(argv[1]); return 1; }
     size_t bytes;
     wasmtime_error_t *error;
-    if (compile_suite(s.engine, input, &s.active.module, &bytes, &error)) return 1;
+    if (compile_suite(s.engine, input, &s.active.module, &bytes, &s.pool, &error)) return 1;
     check(error, NULL);
-    if (test_imports(s.active.module, false)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes, s.pool) ? 0 : 1;
+    if (test_imports(s.active.module, s.pool.size != 0)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes, s.pool) ? 0 : 1;
   }
   clear(&s);
   if (reporter) {

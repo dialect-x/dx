@@ -124,19 +124,30 @@
 (fn metadata [] Metadata
   (new Metadata "" (byte-array/literal) "[]"))
 
+; An ineligible build must not publish bytes from an earlier use of the target.
+(fn/private reset-pool [(pool (option/T emit/Pool))] unit/T
+  (match pool
+    ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
+    (_ ())))
+
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, nonempty suites share a table in the same order as a listing.
 ; @param filter Limits emitted roots to tests whose source names contain this text.
 ; @param defer Receives the test section separately so the returned module omits it.
+; @param pool Receives literal data for a large filtered native test table.
 (fn build [(input source/Program) (index symbol/T) (table bool/T :default false) (filter text/T :default "")
-  (defer (option/T Metadata) :optional)]
+  (defer (option/T Metadata) :optional) (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T signature/Error)
   (let/* [
     (all (try/result (test-case/declarations input)))
     (base (try/result (program/check input index)))
-    (items (try/result (checked index base all)))]
-    (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None))))
+    (items (try/result (checked index base all)))
+    (_ (reset-pool pool))
+    ; Small suites rarely recover the cost of tracing literals during lowering.
+    (target (if (and table (! (text/= filter "")) (>= (array/length (get items functions)) 1024))
+      pool (variant _ None)))]
+    (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None) target)))
 
 ; A single suite can import most of the compiler.
 ; Keep one larger baseline so listings and runs can reuse those checked dependencies.
@@ -251,9 +262,7 @@
         (_ (symbol/set-evaluator index evaluator))
         (tests (matching all filter))
         (eligible (and (! save) (option/is-some defer) (reusable index items dependencies)))
-        (_ (match pool
-          ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
-          (_ ())))
+        (_ (reset-pool pool))
         (reuse (match host
           ((Some state) :when eligible (repeat state input tests pool items))
           (_ (variant _ None))))

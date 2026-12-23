@@ -32,10 +32,11 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure how often edits to the selected test body can reuse native code across separate filtered test invocations on Linux amd64.
-Try sharing the resident runner's literal pool for large saved suites and measure the full cost of compilation, loading and execution.
-Keep the verified module and its data together, preserve ordinary diagnostics and check fresh stores across property seeds.
-Require a measured improvement for literal edits without penalizing small suites or changing standalone Wasm output.
+Let a dX script supply binary stdin to a child process and capture bounded stdout under the existing executable grant.
+Exercise a batch of requests to an installed `dx check --stdio` from dX on Linux amd64 with Node blocked.
+Preserve the current behavior when no input is supplied.
+Check empty input, embedded zero bytes, simultaneous large input and output, early child exit, output limits and denied execution.
+Use this path to replace a JavaScript or shell driver in a repeated development task.
 
 ## Bootstrap details
 
@@ -180,6 +181,8 @@ It reports results in page and fence order and counts each page with compilation
 Loose Markdown pages in one directory share one extractor and one cache verifier.
 The verifier reuses import digests under the same directory grant for that request.
 The native host omits trailing test metadata from Wasmtime compilation while keeping the complete file for verification and reporting.
+Large filtered [saved suites](docs/spec/tests.md) can keep a literal pool in the same verified file and reuse native code across separate invocations.
+Each property seed starts with its own private copy of that data.
 The native host passes ordered test results directly to the dX reporter in memory.
 The reporter shares the engine and uses a separate store with read-only staging access.
 Only failed tests require source excerpts.

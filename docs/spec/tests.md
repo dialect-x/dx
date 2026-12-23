@@ -107,6 +107,15 @@ For saved test modules it leaves trailing `dx.test-list` and `dx.inputs` section
 Moving a test or editing an unrelated case can then reuse native code when the executable bytes stay identical.
 The launcher still verifies the whole file and the reporter reads the current locations from it.
 For every selected test and property seed the host creates a fresh store and instance.
+
+The direct native launcher can request a [literal pool](../../compiler/literal-pool.dx) for a filtered loose file with at least 1,024 checked functions.
+An eligible table with at least 32 text literals and no other memory or host imports stores up to 2 MiB of literal data in a final `dx.test-pool` custom section.
+One cache proof covers the entire file.
+The host passes the executable prefix to Wasmtime and copies the pool into fresh private memory for each case.
+Edits that change only pool contents and reporting metadata can therefore reuse native code across separate invocations.
+The compiler still checks the complete source and lowers the selection on a cache miss.
+Small suites and standalone builds keep the ordinary layout.
+
 The [dX reporter](../../compiler/test-output.dx) matches outcomes with the embedded test list in declaration order.
 Floating-point operands cross as bit patterns and text operands as hexadecimal UTF-16 units so diagnostics can distinguish negative zero and unpaired surrogates.
 The [comparison checks](../../tests/test-host.mjs) run with Node blocked and compare both output streams and exit status against the general runner.
@@ -167,7 +176,7 @@ Array indices and other literals outside these operand positions keep their ordi
 The host copies the current pool into private memory before instantiating each case, including after undo.
 The loader caches the resulting text references within that instance.
 Changes to control flow or literal sharing can still require a new compilation.
-Standalone modules and saved test artifacts keep their embedded data.
+The resident worker sends the pool separately from the module.
 The host creates fresh instances and the compiler formats each new outcome.
 Listings check the complete file without requesting execution.
 

@@ -310,10 +310,10 @@
         (binary/defer-instructions out (- -1 slot)))
       (load-global out slot))))
 
-; Holds the literal data supplied by a native host for a single transient test module.
+; Literal data supplied by a native host for one test module.
 (struct Pool [(mut bytes byte-array/T) (mut trace (option/T literal-pool/Trace))])
 
-; Starts a transient test build with no separate data.
+; Starts a native test build with no separate data.
 (fn pool [] Pool (new Pool (byte-array/literal) (variant _ None)))
 
 ; Resolve all references after global initializers have claimed their shared literals.

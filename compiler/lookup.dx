@@ -529,9 +529,18 @@
       ((Tests)
         (let/* [
           (table (suite/metadata))
-          (bytes (try/result (suite/build input index (get request table) test-filter :defer table)
+          (pool (match proof
+            ((Some _) :when (and (! (text/= test-filter "")) (match (cli/env "DX_TEST_POOL") ((Some "1") true) (_ false)))
+              (variant (option/T emit/Pool) Some (emit/pool)))
+            (_ (variant _ None))))
+          (bytes (try/result (suite/build input index (get request table) test-filter :defer table :pool pool)
             :map-error signature/format-error))
-          (module (try/result (test-module bytes table (source-files original files))))]
+          (saved (try/result (test-module bytes table (source-files original files))))
+          ; Bind the data and executable to one input proof and one atomic publication.
+          (module (match pool
+            ((Some target) :when (> (byte-array/length (get target bytes)) 0)
+              (binary/with-custom saved "dx.test-pool" (get target bytes)))
+            (_ saved)))]
           (variant _ Ok (match proof
             ((Some stamp) (variant _ WithProof module (try/result (input-proof query stamp original files :module module :filter test-filter))))
             (_ (variant _ Bytes module))))))
