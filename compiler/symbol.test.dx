@@ -156,6 +156,46 @@
       (text/= (get end answer) "")
       (ref/same end (array/get positions 0)))))
 
+(test "member reuse requires the same defining scope and two silent passes"
+  (let/* [
+    (cache (source/cache))
+    (api "(struct Box [])")
+    (old (reload cache "(import api)" api))
+    (item (match (symbol/lookup old "api" (variant _ Type) "Box") ((Ok value) value) (_ (trap))))
+    (type (signature/make (get item source) (get item token) "Box" (variant _ Named item) (array/literal _)))
+    (ctx (lambda [(table symbol/T)] (signature/context table item "api")))
+    (same (lambda [] (reload cache "(import api) (fn f [] unit/T ())" api :previous old)))
+    (next (same))
+    (other (reload cache "(import api)" api))
+    (recording (symbol/recording (same) (get item source)))
+    (recorded (symbol/recording old (get item source)))
+    (silent (same))
+    (changed (reload cache "(import api)" "(struct Box [(x i32/T)])" :previous old))
+    (save (lambda [(table symbol/T)]
+      (symbol/remember-members (ctx table) type false (variant _ Fields (array/literal _)) 0)))
+    (has (lambda [(table symbol/T)] (option/is-some (symbol/members (ctx table) type false))))]
+    (do
+      (save old)
+      (symbol/remember-members (ctx old) type true (variant _ Fields (array/literal _)) 0)
+      (symbol/remember-members (signature/context old item "main") type false (variant _ Fields (array/literal _)) 0)
+      (save recorded)
+      (symbol/reuse-members next old)
+      (symbol/reuse-members changed old)
+      (symbol/reuse-members other old)
+      (symbol/reuse-members recording old)
+      (symbol/reuse-members silent recorded)
+      (and
+        (has recorded)
+        (has next)
+        (option/is-some (symbol/members (ctx old) type true))
+        (option/is-none (symbol/members (ctx next) type true))
+        (option/is-some (symbol/members (signature/context old item "main") type false))
+        (option/is-none (symbol/members (signature/context next item "main") type false))
+        (! (has changed))
+        (! (has other))
+        (! (has recording))
+        (! (has silent))))))
+
 (test "definition reports distinguish silent, recorded, direct and focused passes"
   (let/* [
     (table (index "(fn value [] i32/T 42)"))

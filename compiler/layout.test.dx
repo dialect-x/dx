@@ -35,6 +35,37 @@
     (second (emit "[(x B) (y A) (z B)]" "(Pair (array/T bool/T) T)"))]
     (and (result/is-ok first) (equal/same first second))))
 
+(test "edited modules rebuild recursive layouts around retained fields and cases"
+  (let/* [
+    (cache (build/cache))
+    (emit (lambda [(state build/Cache) (slot text/T) (field text/T) (cases text/T)]
+      (match (source/load "app.dx" (lambda [path]
+        (variant _ Ok (match path
+          ("app.dx" (text/format "(import model) (import stable) "
+            "(fn read [(prefix (stable/Box " slot ")) (node model/Node)] i32/T "
+            "(match (get node part) ((Leaf n) n) ((Link _) 0)))"))
+          ("stable.dx" "(struct (Box A) [(item A)])")
+          ("model.dx" (text/format "(import part) (struct Node [(part part/Part) (next (Nullable Node)) "
+            field "])"))
+          ("part.dx" (text/format "(enum Part " cases ")"))
+          (_ (trap))))))
+        ((Ok input) (build/module state input))
+        (_ (trap)))))
+    (base "(Leaf i32/T) (Link text/T)")
+    (first (emit cache "i32/T" "" base))
+    (same (lambda [(slot text/T) (field text/T) (cases text/T) (valid bool/T)]
+      (let answer (emit cache slot field cases)
+        (and (equal/same (result/is-ok answer) valid)
+          (equal/same answer (emit (build/cache) slot field cases))
+          (! (equal/same first answer))))))]
+    (and
+      (result/is-ok first)
+      (same "text/T" "" base true)
+      (same "i32/T" "(flag bool/T)" base true)
+      (same "i32/T" "" "(Link text/T) (Leaf i32/T)" true)
+      (same "i32/T" "" "(Leaf bool/T) (Link text/T)" false)
+      (equal/same first (emit cache "i32/T" "" base)))))
+
 (test "layout follows resolved alias slots when their arity changes"
   (let/* [
     (input "(struct (Pair A B) [(left A) (right B)]) (type/alias (Twice T) (Pair T T)) (fn f [(x (Twice i32/T))] unit/T ())")

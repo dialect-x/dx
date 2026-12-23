@@ -156,11 +156,14 @@ For loose files, adding or dropping an import can preserve checked bodies outsid
 
 During lowering, the compiler can reuse a successful callback storage check for the same checked function signature.
 
+Resident builds reuse checked fields and cases of unchanged declarations without type arguments.
+Each emitted module assigns its own Wasm heap indices.
+
 ## Next small milestone
 
-Measure how much time resident builds spend resolving record fields and enum cases during Wasm layout.
-Reduce repeated resolution while keeping heap indices local to each module.
-Compare emitted bytes and diagnostics after changes to generic arguments, recursive types and imported declarations.
+Measure repeated layout work for generic records and enums whose fields or payloads use type arguments directly.
+Reduce the cost of resolving those projections while preserving slot identity, recursive growth checks and callback contracts.
+Compare specialized bytes and diagnostics against fresh builds.
 
 ## Bootstrap details
 

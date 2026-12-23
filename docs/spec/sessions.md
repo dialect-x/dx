@@ -101,6 +101,9 @@ A successful build of a multi-unit program can supply one independent baseline f
 The first editor check or query after an edit can reuse those functions while checking current test bodies and recording new source positions.
 The [revision planner](../../compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
 The baseline includes standard functions reached during lowering.
+When a revision plan retains a declaration and its imports, a build can also reuse checked record fields and enum cases without type arguments.
+Both passes must share the defining scope and neither may observe editor positions.
+The compiler resolves specialized members separately and assigns heap indices anew for every module.
 It can also retain successful checks that a native function boundary exposes no checked callback fields or payloads.
 A matching declaration offset only selects a cache slot.
 Reuse requires the same checked signature object, so a rechecked declaration must pass the storage check again.

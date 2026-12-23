@@ -226,6 +226,9 @@ Check that an unchanged importer receives fresh definitions and only independent
 Exercise both directions of an import change because a removed declaration can invalidate reuse just as an added one can.
 Include an invalid test body that the initial build did not check.
 Only retain a build after lowering because lazy standard bodies can add call target predictions.
+For [member reuse](../../../../../compiler/symbol.dx), require a revision plan before comparing scope identities.
+An unchanged source file can still import a changed definition.
+Run `./dx test compiler/symbol.test.dx compiler/layout.test.dx compiler/revision.test.dx` to cover editor reports, recursive layouts and transitive edits.
 Keep the [callback storage checks](../../../../../compiler/program.dx) tied to the exact checked signature.
 Run `./dx test --filter "native storage checks" compiler/program.test.dx` to cover a changed field and a nested enum payload at the same function offset.
 Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files by default.

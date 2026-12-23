@@ -563,6 +563,19 @@
 (fn retains-unit [(index T) (previous T) (unit source/Unit)] bool/T
   (! (ref/is-null (previous-scope index previous unit))))
 
+; Copies closed member checks for scopes retained by a revision plan and their unchanged imports.
+; Keep only the defining namespace's storage checks and never transfer editor reports.
+(fn reuse-members [(index T) (previous T)] unit/T
+  (if (or (observes-positions index) (observes-positions previous)
+    (! (text/= (get index root) (get previous root)))) ()
+    (array/for-each (map/entries-unsorted (get previous members)) (lambda [[key value]]
+      (match key
+        ({mode (Checked) :owner :display} :when (text/= owner display)
+          (let scope (scope-at index owner)
+            (if (and (! (ref/is-null scope)) (ref/same scope (scope-at previous owner)))
+              (map/put (get index members) key value) ())))
+        (_ ()))))))
+
 ; Reuses checked JSON rows after a revision plan preserves this unit and all its imports.
 ; Keep the new map independent of the baseline and replay checks for editor queries.
 (fn reuse-tables [(index T) (previous T) (unit source/Unit)] unit/T

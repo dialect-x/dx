@@ -497,6 +497,9 @@
     (expressions ((vector/create symbol/Definition)))
     (starts ((vector/create symbol/Definition)))]
     (do
+      (match dependencies
+        ((Some {baseline-index (Some old)}) (symbol/reuse-members index old))
+        (_ ()))
       (try/result (check-units (get input units) previous (lambda [(unit source/Unit) (first i32/T)] (result/T unit/T signature/Error)
         (let/* [
           ; A negative slot keeps the ordinary loader index.
