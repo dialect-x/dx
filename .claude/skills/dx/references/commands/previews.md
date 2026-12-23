@@ -124,7 +124,8 @@ Each key, value or member costs one slot.
 When only the key fits, the pair ends in `…` and the omitted count covers subsequent entries.
 Order stays consistent while the table remains unchanged.
 The preview scans at most 64 buckets, so a sparse table can report omitted entries even with slots left.
-For top-level maps with scalar keys and values, the native evaluator displays up to eight pairs and limits each text field separately.
+For top-level maps and sets with scalar fields, the native evaluator displays up to eight pairs or sixteen members.
+Each text field has a separate limit.
 
 ```console
 $ ./dx eval --import std/map '(let m ((map/create text/T i32/T)) (do (map/put m "answer" 42) m))'

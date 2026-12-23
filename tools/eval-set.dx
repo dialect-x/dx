@@ -1,0 +1,12 @@
+(import constructor-preview)
+(import std/array)
+
+; Evaluates the checked table once and reads its widened members.
+(import/fn value "expr" "value" [] constructor-preview/Snapshot)
+
+; Displays the snapshot with the original table length and omission count.
+(fn main [] unit/T
+  (let snapshot (value)
+    (constructor-preview/display (lambda [preview]
+      (constructor-preview/entries preview (get snapshot length) (ref/cast (array/T eq/T) (get snapshot items)) :members true))
+      :length (get snapshot length))))

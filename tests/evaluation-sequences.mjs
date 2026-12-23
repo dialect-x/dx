@@ -152,3 +152,15 @@ export const mapExpressions = [
   '(let m ((map/create i32/T i64/T)) (do (map/put m 1 (i64/literal "-9223372036854775808")) m))',
   '(if true (trap) ((map/create i32/T bool/T)))',
 ]
+
+/** Exercises set membership, bucket limits and text truncation in both evaluators. */
+export const setExpressions = [
+  '((set/create i32/T))',
+  '(let s ((set/create text/T)) (do (set/insert s "λ🙂") (set/insert s "λ🙂") s))',
+  '(set/of-iter (iter/range 0 16))',
+  '(set/of-iter (iter/range 0 17))',
+  '(let s (set/of-iter (iter/range 0 100)) (do ' +
+    '(iter/for-each (iter/range 0 99) (lambda [x] (do (set/remove s x) ()))) s))',
+  '(let s ((set/create text/T)) (do (set/insert s "' + 'x'.repeat(127) + '🌱") s))',
+  '(if true (trap) ((set/create i32/T)))',
+]

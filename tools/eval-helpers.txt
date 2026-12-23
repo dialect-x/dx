@@ -55,6 +55,7 @@ record
 result-i32-text
 result-payloads
 result-text-i32
+set
 simd
 text
 text-array

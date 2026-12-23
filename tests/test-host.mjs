@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
   const optionalBytes = repliesFor('byteOptions')
@@ -2579,6 +2580,12 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const sets = repliesFor('sets')
+  assert.ok(sets.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(sets.slice(0, -1).map(reply => [reply.length, reply.truncated]),
+    [[0, false], [1, false], [16, false], [17, true], [1, true], [1, true]])
+  assert.equal(sets[4].value, '(set … 1 more)')
+  assert.equal(sets.at(-1).diagnostic, 'unreachable')
   const rows = repliesFor('vectors')
   assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable', 'divide by zero'])
   assert.deepEqual(rows.slice(5, 11).map(row => row.truncated), [false, true, true, false, false, true])

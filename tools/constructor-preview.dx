@@ -99,12 +99,22 @@
     ((:array "--stream" slots units type) (format render (positive slots) (positive units) type true length))
     (_ (trap)))))
 
-; Shows the visible map entries and counts omissions from the original table size.
-(fn entries [(preview Preview) (length i32/T) (items (array/T eq/T))] text/T
+; Carries the original size alongside the bounded snapshot supplied by the expression.
+(struct Snapshot [(length i32/T) (items eq/T)] :wasm/structural)
+
+; Carries a single widened member of a checked set snapshot.
+(struct Member [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
+
+; Shows the visible entries and counts omissions from the original table size.
+(fn entries [(preview Preview) (length i32/T) (items (array/T eq/T)) (members bool/T :default false)] text/T
   (let/* [
     (count (array/length items))
-    (parts (array/map items (lambda [item] (pair preview (ref/cast PairFields item) :entry true))))]
+    (parts (array/map items (lambda [item]
+      (if members
+        (let m (ref/cast Member item)
+          (field preview (get m kind) (get m integer) (get m real) (get m reference)))
+        (pair preview (ref/cast PairFields item) :entry true)))))]
     (do
       (if (< count length) (set preview truncated true) ())
-      (text/format "(map" (if (> count 0) (text/format " " (text/join parts " ")) "")
+      (text/format (if members "(set" "(map") (if (> count 0) (text/format " " (text/join parts " ")) "")
         (if (< count length) (text/format " … " (- length count) " more") "") ")"))))

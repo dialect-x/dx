@@ -19,7 +19,8 @@ For example, `./dx eval --import std/pair '(pair/make 42 "hi")'` prints `(Pair 4
 Options of the same pairs also display without Node, including values from `text/split-once` and `rb-tree/maybe-at`.
 Each text fragment has its own preview limit.
 Top-level hash maps display up to eight entries without Node when both fields have the scalar types supported by pairs or nullable text or 31-bit references.
-Nested maps use the general preview renderer.
+Hash sets with scalar members display up to sixteen distinct values without Node.
+Nested maps and sets use the general preview renderer.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.
 For example, `./dx eval --import std/list '(list/prepend 42 (list/empty))'` prints `(list 42) : (list/T i32/T)`.
