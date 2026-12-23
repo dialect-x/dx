@@ -226,6 +226,11 @@ A [layout](../compiler/layout.dx) describes how a dX type is represented by Wasm
 
 A [library](../.claude/skills/dx/references/language/namespaces.md#local-libraries) groups modules under a `dx.lib` manifest that declares what consumers can import.
 
+### Lint rule
+
+A [lint rule](../pkg/analysis/README.md) uses checked program facts to flag likely mistakes without running the program.
+[`dx lint`](spec/bindings.md) reports unread names by default and can trace mismatched units and repeated encodings through calls.
+
 ### Lockfile
 
 [`dx.lock`](../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) records the pinned dependencies used to reproduce a library build.

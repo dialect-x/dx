@@ -20,7 +20,7 @@
 
 - [Querying types and definitions](commands/types.md)
 - [Locating declarations, patterns and bindings](commands/positions.md)
-- [Resident analysis, call graphs and binding snapshots](commands/analysis.md)
+- [Linting, resident analysis, call graphs and binding snapshots](commands/analysis.md)
 - [Structural editing](commands/select.md)
 - [Structural queries and selector sessions](commands/selectors.md)
 - [Finding headings and code in Markdown](commands/markdown.md)

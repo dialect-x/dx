@@ -13,29 +13,35 @@
 
 ; Wraps a raw clock difference.
 ; Keeps the signed nanosecond count unchanged.
+; @param-unit n ns
 (fn of-nanoseconds [(n i64/T)] T (new T n))
 
 ; Converts a millisecond timeout.
 ; Widens the input before scaling it to nanoseconds.
+; @param-unit n ms
 (fn of-milliseconds [(n i32/T)] T
   (of-nanoseconds (i64/* (i64/from-i32 n) (i64/from-i32 1000000))))
 
 ; Reads the full precision of an interval.
 ; @returns the signed tick count.
+; @returns-unit ns
 (fn nanoseconds [(d T)] i64/T (get d ticks))
 
 ; Reports whole microseconds.
 ; Discards fractions by rounding toward zero.
+; @returns-unit us
 (fn microseconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000)))
 
 ; Supplies an integer millisecond interval.
 ; Truncates toward zero before returning the count.
+; @returns-unit ms
 (fn milliseconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000000)))
 
 ; Displays a whole number of seconds.
 ; Drops any fractional second toward zero.
+; @returns-unit s
 (fn seconds [(d T)] i64/T
   (i64// (nanoseconds d) (i64/from-i32 1000000000)))
 

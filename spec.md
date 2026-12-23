@@ -210,12 +210,13 @@ Add `--deny-warnings` to exit with status 3 after reporting warnings in either f
 Use `--workspace DIR` before `--rule` to follow declarations across local libraries.
 The checker validates source revisions and distinguishes incomplete inputs from warnings.
 Use `dx lint --rule flow --explain FILE` to run both on one snapshot and see why a trace stopped.
+The [duration accessors](.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) identify raw counts so the unit rule can catch passing milliseconds to `duration/of-nanoseconds`.
 
 ## Next small milestone
 
-Apply [unit annotations](pkg/README.md#checking-unit-annotations) to the standard library’s duration conversions.
-Check a real mismatch between two signed 64-bit counts, a correct conversion and an unlabeled calculation.
-Verify both checkout and installed library sources with the [lint command](docs/spec/milestones.md#v050-release-milestone).
+Let [lint reports](docs/spec/bindings.md) drive dX scripts without hand-written S-expression parsing.
+Provide a checked reader for unread-name diagnostics alongside the existing flow reader.
+Reject stale revisions, malformed spans and unsupported versions and demonstrate a script that lists unread names.
 
 ## Bootstrap details
 

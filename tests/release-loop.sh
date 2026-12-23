@@ -56,6 +56,21 @@ DX
 # Exercise annotation changes across libraries without changing the consumer.
 check_lint_rules() (
   cd "$1"
+  cat > duration.dx <<'DX'
+(import std/duration)
+(fn incorrect [(d duration/T)] duration/T
+  (duration/of-nanoseconds (duration/milliseconds d)))
+(fn correct [(d duration/T)] duration/T
+  (duration/of-nanoseconds (duration/nanoseconds d)))
+(fn calculated [(d duration/T)] duration/T
+  (duration/of-nanoseconds (i64/* (duration/milliseconds d) (i64/from-i32 1000000))))
+DX
+  dx check duration.dx
+  if dx lint --rule unit --explain --deny-warnings duration.dx > duration-report; then exit 1
+  else [[ $? == 3 ]]; fi
+  grep -Fq 'warning [unit-mismatch] Result in ms reaches slot 0 expecting ns' duration-report
+  grep -Fq 'note [unit-incomplete] Unsupported expression' duration-report
+  grep -Fq 'unit checked 2, unknown inputs 1, exhausted inputs 0, indirect calls 0' duration-report
   mkdir clock client
   echo '(library "clock" (expose time))' > clock/dx.lib
   echo '(library "client" (depend clock (path "../clock")))' > client/dx.lib

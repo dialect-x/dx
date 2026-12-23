@@ -116,6 +116,11 @@ Construct it with `duration/of-nanoseconds` from `i64/T` or `duration/of-millise
 Use `duration/+` and `duration/-` to combine durations.
 Arithmetic wraps like `i64/T`.
 The accessors `nanoseconds`, `microseconds`, `milliseconds` and `seconds` return `i64/T` and truncate toward zero.
+Use [`dx lint --rule unit FILE`](../../../../../pkg/README.md#checking-unit-annotations) to check count conversions.
+The accessors identify their counts as `ns`, `us`, `ms` and `s` respectively.
+For example, `(d/of-nanoseconds (d/milliseconds elapsed))` type-checks because both counts use `i64/T`.
+The unit rule warns that the constructor expects nanoseconds.
+Use `(d/nanoseconds elapsed)` to preserve the original precision.
 
 ```dx
 (import std/duration :as d)

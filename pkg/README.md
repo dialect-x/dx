@@ -111,6 +111,8 @@ The [flow checker](check-flow.dx) combines checked call sites with the [document
 It compares an explicit `@returns-unit UNIT` with the receiving function’s `@param-unit NAME UNIT`.
 Units are case-sensitive labels with no implicit conversions.
 These comments have no effect on compilation.
+The [duration library](../.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) uses these tags for raw counts.
+For example, the unit checker reports a mismatch when `duration/milliseconds` supplies the count for `duration/of-nanoseconds`.
 
 Run this example from the repository root.
 
