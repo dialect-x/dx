@@ -2,6 +2,10 @@
 export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
 
 const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
+/** Exercises both option tags and signed 31-bit truncation. */
+export const i31Options = ['(variant (option/T i31/T) None)',
+  ...signed.map(expr => '(variant (option/T i31/T) Some ' + expr + ')')]
+
 const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
 const referenceInputs = [
   ['i31/T', signed], ['(Nullable i31/T)', nullable],

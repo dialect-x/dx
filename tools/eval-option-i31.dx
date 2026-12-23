@@ -1,0 +1,13 @@
+(import constructor-preview)
+(import std/option)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T i31/T))
+
+; Prints the signed 31-bit value when present.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [_]
+    (match (value)
+      ((None) "(None)")
+      ((Some n) (text/format "(Some " (i32/from-i31 n) ")"))))))

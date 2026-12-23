@@ -1,4 +1,4 @@
-import {i31Inputs, listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, i31Options, listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
@@ -1479,6 +1479,7 @@ async function checkPreviewExecution() {
       ['option-bool', '(variant (option/T bool/T) Some false)', option],
       ['option-f32', '(variant (option/T f32/T) Some (f32/from-bits 1))', option],
       ['option-f64', '(variant (option/T f64/T) Some (f64/literal -0.0))', option],
+      ['option-i31', '(variant (option/T i31/T) None)', option],
       ['option-i32', '(variant (option/T i32/T) Some 0)', option],
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
@@ -1715,6 +1716,7 @@ async function checkOneShotEvaluation() {
         '(f32/of-text "0.1")', '(f32/of-text "bad")', '(f64/of-text "-0")', '(f64/of-text "bad")',
       ], ['--import', 'std/f32', '--import', 'std/f64'])
       await compareEvaluationBatch([
+        ...i31Options, '(if true (trap) (variant (option/T i31/T) None))',
         ...['i64', 'f32', 'f64'].flatMap(type => [
           '(variant (option/T ' + type + '/T) None)',
           '(if true (trap) (variant (option/T ' + type + '/T) None))',

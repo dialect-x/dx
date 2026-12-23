@@ -60,7 +60,8 @@ With `--compiler` or `DX_COMPILER`, the installed launcher skips the protocol pr
 Other selections get a private blank line to check the multiline protocol before reading user input.
 Older compilers and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 31-bit references, nullable 31-bit references and nullable text.
+On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays signed 31-bit references in standard options and lists.
+Lists also support nullable 31-bit references and nullable text.
 Null references display as `null` and the string `"null"` keeps its quotes.
 
 The [native host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run evaluation streams alongside the core tests in separate scratch directories.
@@ -71,8 +72,8 @@ The installed package ran all 5,625 tests without Node and improved median first
 
 ## Next small milestone
 
-Extend native evaluation to standard options containing signed 31-bit references on Linux amd64.
-Check both constructors, signed truncation boundaries and fallback for nullable payloads.
+Extend native evaluation to standard options containing nullable text and nullable 31-bit references on Linux amd64.
+Distinguish `(None)`, `(Some null)` and `(Some "null")` and check fallback when only a non-null helper is present.
 
 ## Bootstrap details
 

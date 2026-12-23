@@ -4263,9 +4263,17 @@
       (lambda [_] (variant _ Ok "(enum (T A) (None) (Some A))")) (evaluation/cache)))
     (run (lambda [(expr text/T) (names text/T)]
       (evaluation/execution expr :imports (variant _ Some imports) :helpers names)))
-    (helpers "option-i64 option-f32 option-f64")
+    (helpers "option-i31 option-i64 option-f32 option-f64")
+    (signed "(variant (option/T i31/T) Some (i31/from-i32 1073741824))")
     (single "(variant (option/T f32/T) Some (f32/from-bits 1))")]
     (and
+      (match (run signed helpers)
+        ((Ok (Helper "option-i31" "(option/T i31/T)" _)) true) (_ false))
+      (match (run "(variant (option/T i31/T) None)" helpers)
+        ((Ok (Helper "option-i31" "(option/T i31/T)" _)) true) (_ false))
+      (match (run signed "option-i32") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))" helpers)
+        ((Ok (Preview _ _ _)) true) (_ false))
       (match (run "(variant (option/T i64/T) None)" helpers)
         ((Ok (Helper "option-i64" "(option/T i64/T)" _)) true) (_ false))
       (match (run single helpers) ((Ok (Helper "option-f32" "(option/T f32/T)" _)) true) (_ false))

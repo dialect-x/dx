@@ -1,4 +1,4 @@
-import {listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Options, listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -1911,7 +1911,7 @@ async function scalarStream() {
     '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
     '(result/of-option (variant (option/T i32/T) None) "missing")',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
-    ...boundary, '42'].join('\n')
+    ...i31Options, ...boundary, '42'].join('\n')
   const expected = reference(enums)
   const replies = expected.trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable'])

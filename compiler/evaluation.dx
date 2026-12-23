@@ -120,7 +120,7 @@
 
 (fn/private direct-option-item [(item signature/Type)] bool/T
   (match (signature/underlying item)
-    ({head (Builtin) name (:or "text/T" "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    ({head (Builtin) name (:or "text/T" "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ (direct-text-pair item))))
 
 (fn/private direct-result-item [(item signature/Type)] bool/T
@@ -200,6 +200,7 @@
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
         ((:or "(option/T unit/T)" "(std/option/T unit/T)") :when (text/= item "unit/T") "option-unit")
         ((:or "(option/T bool/T)" "(std/option/T bool/T)") :when (text/= item "bool/T") "option-bool")
+        ((:or "(option/T i31/T)" "(std/option/T i31/T)") :when (text/= item "i31/T") "option-i31")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
         ((:or "(option/T i64/T)" "(std/option/T i64/T)") :when (text/= item "i64/T") "option-i64")
         ((:or "(option/T f32/T)" "(std/option/T f32/T)") :when (text/= item "f32/T") "option-f32")
@@ -289,7 +290,7 @@
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
       "i31-list" "nullable-i31-list" "nullable-text-list"
       "text-pair" "option-text" "option-text-pair" "option-unit"
-      "option-bool" "option-i32" "option-i64" "option-f32" "option-f64"
+      "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
       "result-text-i32" "result-i32-text") true)
     (_ false)))
 

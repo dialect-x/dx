@@ -35,6 +35,7 @@ nullable-text-list
 option-bool
 option-f32
 option-f64
+option-i31
 option-i32
 option-i64
 option-text

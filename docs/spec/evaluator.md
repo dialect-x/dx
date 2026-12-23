@@ -32,7 +32,7 @@ When a matching helper is absent, the compiler builds the complete set of access
 Both paths check the expression's effects before emission.
 
 The option helpers require the standard `None` and `Some` constructors in declaration order.
-They display [unit](../../tools/eval-option-unit.dx), [booleans](../../tools/eval-option-bool.dx), [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
+They display [unit](../../tools/eval-option-unit.dx), [booleans](../../tools/eval-option-bool.dx), [text](../../tools/eval-option-text.dx), [signed 31-bit references](../../tools/eval-option-i31.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
 The compiler follows generic substitutions when checking option and result payloads, including those inferred by `array/maybe-get` and `result/map`.
 A unit option displays `(Some ())` or `(None)` according to its tag.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
