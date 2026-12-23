@@ -212,6 +212,7 @@ struct batch {
   atomic_uint_fast64_t next;
   char **rows;
   int status, open_error;
+  char *listing;
   struct pool pool;
 };
 
@@ -922,7 +923,7 @@ struct loading {
   struct batch *suites;
   char **dirs;
   int count;
-  bool page;
+  bool page, reporting;
   atomic_int next;
 };
 
@@ -934,7 +935,7 @@ static bool named_section(const uint8_t *data, size_t size, const char *name) {
 
 // Keep reporting metadata and literal data outside Wasmtime's code cache key.
 // Only a final pool section can supply the private memory import.
-static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool) {
+static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool, char **listing) {
   if (size <= 8) return size;
   size_t end = 8;
   for (size_t at = 8; at < size;) {
@@ -958,8 +959,16 @@ static size_t executable_size(const uint8_t *data, size_t size, struct pool *poo
       pool->size = count;
       return end;
     }
-    bool metadata = id == 0 &&
-        (named_section(data + at, length, "dx.test-list") || named_section(data + at, length, "dx.inputs"));
+    bool tests = !id && named_section(data + at, length, "dx.test-list");
+    if (tests && listing && !*listing) {
+      // Preserve the first list and keep its JSON on exactly one reporter input line.
+      size_t header = 1 + strlen("dx.test-list");
+      const uint8_t *json = data + at + header;
+      size_t count = length - header;
+      if (memchr(json, 0, count) || memchr(json, '\n', count) || memchr(json, '\r', count)) count = 0;
+      *listing = strndup((const char *)json, count);
+    }
+    bool metadata = tests || (!id && named_section(data + at, length, "dx.inputs"));
     at += length;
     if (!metadata) end = at;
   }
@@ -968,7 +977,7 @@ static size_t executable_size(const uint8_t *data, size_t size, struct pool *poo
 
 // Compile from the same private snapshot for single suites and batches.
 static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **module,
-                         struct pool *pool, wasmtime_error_t **error) {
+                         struct pool *pool, char **listing, wasmtime_error_t **error) {
   struct stat info;
   if (fstat(fileno(in), &info) || info.st_size <= 0) {
     fclose(in);
@@ -978,12 +987,12 @@ static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **mo
   void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
   fclose(in);
   if (data == MAP_FAILED) return 1;
-  *error = wasmtime_module_new(engine, data, executable_size(data, size, pool), module);
+  *error = wasmtime_module_new(engine, data, executable_size(data, size, pool, listing), module);
   munmap(data, size);
   return 0;
 }
 
-static int load_suite(struct session *s, struct batch *suite, const char *dir, bool page) {
+static int load_suite(struct session *s, struct batch *suite, const char *dir, bool page, bool reporting) {
   char *path;
   if (asprintf(&path, "%s/suite.wasm", dir) < 0) return 1;
   FILE *in = fopen(path, "rb");
@@ -991,7 +1000,8 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   free(path);
   if (!in) return 1;
   wasmtime_error_t *error;
-  if (compile_suite(s->engine, in, &suite->module, &suite->pool, &error)) return 1;
+  if (compile_suite(s->engine, in, &suite->module, &suite->pool,
+                    reporting ? &suite->listing : NULL, &error)) return 1;
   suite->engine = s->engine;
   suite->seed = s->seed;
   suite->cases = s->cases;
@@ -1011,7 +1021,7 @@ static void *load_suites(void *data) {
   for (;;) {
     int i = atomic_fetch_add_explicit(&q->next, 1, memory_order_relaxed);
     if (i >= q->count) return NULL;
-    q->suites[i].status = load_suite(q->session, &q->suites[i], q->dirs[i], q->page);
+    q->suites[i].status = load_suite(q->session, &q->suites[i], q->dirs[i], q->page, q->reporting);
     if (q->suites[i].status) {
       // Earlier slots already have owners and still take precedence.
       atomic_store_explicit(&q->next, q->count, memory_order_relaxed);
@@ -1020,14 +1030,19 @@ static void *load_suites(void *data) {
   }
 }
 
+// Raw host requests still return just the results.
+static bool write_listing(FILE *out, const char *listing) {
+  return listing && *listing && fprintf(out, "%s\n", listing) >= 0;
+}
+
 // Hold the checked modules until every suite can run without fallback.
-static int run_batch(FILE *out, struct session *s, int limit, int count, char **dirs, bool page) {
+static int run_batch(FILE *out, struct session *s, int limit, int count, char **dirs, bool page, bool reporting) {
   if (limit < 1) return 2;
   if (!count) return 0;
   struct batch *suites = calloc(count, sizeof *suites);
   if (!suites) return 1;
   int status = 1;
-  struct loading queue = {s, suites, dirs, count, page, 0};
+  struct loading queue = {s, suites, dirs, count, page, reporting, 0};
   parallel(worker_count(limit, count), load_suites, &queue);
   // Preserve the first error in input order regardless of completion order.
   for (int i = 0; i < count; i++) {
@@ -1041,12 +1056,14 @@ static int run_batch(FILE *out, struct session *s, int limit, int count, char **
   // After execution starts an error must never replay earlier suites.
   schedule(suites, count, limit);
   for (int i = 0; i < count; i++) {
+    if (reporting && !write_listing(out, suites[i].listing)) goto done;
     if (suites[i].count ? !report(out, &suites[i]) : fputs("[]\n", out) < 0) goto done;
   }
   status = 0;
 done:
   for (int i = 0; i < count; i++) {
     release_rows(&suites[i]);
+    free(suites[i].listing);
     free(suites[i].pool.bytes);
     if (suites[i].module) wasmtime_module_delete(suites[i].module);
   }
@@ -1116,14 +1133,19 @@ int main(int argc, char **argv) {
   if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv, out, false);
   else if (reporter && !strcmp(argv[1], "--once")) status = serve(&s, argc, argv, out, true);
   else if (argc >= 5 && (!strcmp(argv[1], "--batch") || !strcmp(argv[1], "--page")))
-    status = run_batch(out, &s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"));
+    status = run_batch(out, &s, atoi(argv[4]), argc - 5, argv + 5, !strcmp(argv[1], "--page"), reporter != NULL);
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }
     wasmtime_error_t *error;
-    if (compile_suite(s.engine, input, &s.active.module, &s.pool, &error)) return 1;
+    char *listing = NULL;
+    if (compile_suite(s.engine, input, &s.active.module, &s.pool, reporter ? &listing : NULL, &error)) return 1;
     check(error, NULL);
-    if (test_imports(s.active.module, s.pool.size != 0)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool) ? 0 : 1;
+    if (test_imports(s.active.module, s.pool.size != 0)) {
+      if (reporter && !write_listing(out, listing)) status = 1;
+      else status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool) ? 0 : 1;
+    }
+    free(listing);
   }
   clear(&s);
   if (reporter) {

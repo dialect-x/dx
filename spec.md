@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-For a [filtered directory run](docs/spec/tests.md), the launcher consults the first loose suite’s filter hints before trying to restore all modules.
-When all listings are current it writes the selected labels directly to one plan.
+The [native test host](docs/spec/tests.md) sends the test list from each verified module directly to the dX reporter.
+The reporter only needs the staged source for failures.
 
 ## Next small milestone
 
-Measure where the native test host spends time on warm explicit suite runs, including a small pure test and a compiler test.
-Look for work shared by the reporter and suite loader that can be removed without weakening preflight checks.
+Investigate occasional slow `dx test --stdio` replies after repeated edits to a filtered compiler suite.
+Measure the compiler and host separately across a long edit sequence and check that moving a failing test still updates its diagnostic.
 
 ## Bootstrap details
 

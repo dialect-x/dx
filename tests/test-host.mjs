@@ -1642,10 +1642,26 @@ async function core() {
 (test "trap" (trap))
 (test "wrap" [seed] (= seed 2147483647))`
   writeFileSync(entry, source, {flag: 'wx'})
-  await compare(1, '--cases', '3', '--seed', '2147483647')
+  const outcomes = await compare(1, '--cases', '3', '--seed', '2147483647')
   // Extra metadata must leave scheduling results and declaration order unchanged.
   const cacheDir = join(cache, 'dx-test-v1')
   const full = join(cacheDir, readdirSync(cacheDir).find(name => name.endsWith('.wasm')))
+  // The reporter needs the source for failures but no second copy of suite.wasm.
+  const stage = mkdtempSync(join(cwd, 'source only '))
+  writeFileSync(join(stage, 'source'), source, {flag: 'wx'})
+  const report = path => spawnSync(host, ['--report', stage, '5', join(checkout, 'lib/test-output.wasm'),
+    file, '', '2147483647', '3', path, '2147483647', '3'], {env: blocked, encoding: 'utf8'})
+  const {status, stdout, stderr} = report(full)
+  assert.deepEqual({status, stdout, stderr}, outcomes)
+  // A corrupt listing cannot add another line to the results stream.
+  const broken = join(cwd, 'broken-list.wasm')
+  const bytes = readFileSync(full)
+  const offset = bytes.indexOf('dx.test-list[')
+  assert.ok(offset > 0)
+  bytes[offset + 'dx.test-list'.length] = 10
+  writeFileSync(broken, bytes, {flag: 'wx'})
+  const rejected = report(broken)
+  assert.deepEqual([rejected.status, rejected.stdout], [1, ''])
   const padded = join(cwd, 'large.wasm')
   writeFileSync(padded, Buffer.concat([readFileSync(full), Buffer.of(0, 0x80, 0x80, 0x10), Buffer.alloc(262144)]),
     {flag: 'wx'})

@@ -6,8 +6,6 @@
 (import std/json)
 (import std/result)
 (import std/text)
-(import std/utf8)
-(import std/wasm)
 
 (fn/private integer [(s text/T)] i32/T
   (match (text/parse-i32 s) ((Some n) n) (_ (trap))))
@@ -134,18 +132,19 @@
     (text/format "{\"status\":" status ",\"stdout\":" (json/quote (text/of-builder out))
       ",\"stderr\":" (json/quote (text/of-builder err)) "}")))
 
-; Consume one ordered JSON row per compiled suite, skipping diagnostic slots.
+; Consumes the test list and results for each compiled suite, skipping diagnostic slots.
 (struct/private Run [(seed i32/T) (cases i32/T) (lines (iter/T (result/T text/T cli/TextReadError)))])
+
+(fn/private next-rows [(run Run)] (array/T json/T)
+  (match (iter/next (get run lines))
+    ((Some line) (rows (require line)))
+    (_ (trap))))
 
 (fn/private saved [(prefix text/T) (file text/T) (run Run) (counts Counts)
   (block text/T :default "")] Counts
   (let/* [
-    (bytes (require (cli/read-file-bytes (text/format prefix "suite.wasm") 2147483647)))
-    (sections (require (wasm/custom-sections bytes "dx.test-list")))
-    (tests (rows (require (utf8/decode (array/get sections 0)))))
-    (results (match (iter/next (get run lines))
-      ((Some line) (rows (require line)))
-      (_ (trap))))
+    (tests (next-rows run))
+    (results (next-rows run))
     ; Only failures include source excerpts, and each page already retains its padded blocks.
     (failed (array/any results (lambda [item]
       (match item ((Array (:array _ _ (String "") :rest)) false) (_ true)))))

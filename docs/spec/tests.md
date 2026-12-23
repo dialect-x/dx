@@ -78,7 +78,8 @@ The host checks every module before running any test so a later host import can 
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
 A worker can move to the next suite while earlier tests finish.
-The host passes one JSON array per compiled suite to the reporter through an in-memory stdin stream.
+The host sends two lines per compiled suite through an in-memory stdin stream.
+The first contains the JSON test list and the second contains the corresponding array of results.
 The reporter reuses the engine in a fresh store with read-only access to the staged files.
 Only failures need source excerpts, so successful suites skip reading their source during reporting.
 Once execution starts, the [reporter](../../compiler/test-output.dx) combines results and diagnostics in discovery order and the launcher never retries the request.
@@ -135,7 +136,8 @@ An evaluation error returns the same source diagnostic as the general runner.
 The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
 For saved test modules it leaves trailing `dx.test-list` and `dx.inputs` sections out of the bytes passed to Wasmtime.
 Moving a test or editing an unrelated case can then reuse native code when the executable bytes stay identical.
-The launcher still verifies the whole file and the reporter reads the current locations from it.
+The launcher still verifies the whole file.
+The host copies the first `dx.test-list` payload while scanning that same module so the reporter can read the current locations without reopening the file.
 For every selected test and property seed the host creates a fresh store and instance.
 
 The direct native launcher can request a [literal pool](../../compiler/literal-pool.dx) for a filtered loose file with at least 1,024 checked functions.

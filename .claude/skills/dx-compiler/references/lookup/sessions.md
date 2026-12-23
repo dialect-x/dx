@@ -64,8 +64,10 @@ Pass `--selected` in place of `--discover` to both the record reader and the com
 An empty path from the reader then introduces one matching label.
 The launcher combines these hits with the compiler's NUL-terminated entries prefixed by `T` for a suite or `E` for a diagnostic.
 The host preflights all selected modules before execution.
-The reporter uses each entry's zero-based position to find the staged module and source.
-Each compiled suite consumes one line of JSON results from the host, including an empty array for a filtered Markdown fence.
+The reporter uses each entry's zero-based position to find the staged source on failure.
+With `--report` the host sends the test list and results on consecutive JSON lines for each compiled suite, including empty arrays for a filtered Markdown fence.
+Check this path with a source-only staging directory and compare the output with the general runner.
+Raw host requests still return only results.
 Diagnostic entries consume no results.
 Only preflight may return status 2 to request fallback.
 A reporter failure must end the invocation without replaying the tests.
