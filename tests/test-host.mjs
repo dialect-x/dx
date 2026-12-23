@@ -1,4 +1,4 @@
-import {listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteResults, packedVariants, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2116,7 +2116,7 @@ async function compareStreams(native, evaluate, options, inputs) {
   const tasks = []
   const outputs = {}
   for (const [name, {input, extra = []}] of Object.entries(inputs)) {
-    const imports = extra.length ? [...extra.flatMap(path => ['--import', path]), '--stdio'] : evaluate.slice(1)
+    const imports = [...evaluate.slice(1, -1), ...extra.flatMap(path => ['--import', path]), '--stdio']
     const hosted = [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...imports]
     const pair = {}
     outputs[name] = pair
@@ -2348,6 +2348,8 @@ async function scalarStream() {
   ].flatMap(expr => [2, 0, -3].map(i => expr.replaceAll('$', String(i)))).join('\n')
   // Start the longest comparisons first.
   const repliesFor = await compareStreams(native, evaluate, options, {
+    bytes: {input: byteResults.join('\n'), extra: ['std/utf8', 'std/utf16']},
+    packed: {input: packedVariants.join('\n')},
     simd: {input: [
       '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])',
       '(i32x4/splat 67305985)', '(i32x4/splat -1)', '(if true (trap) (i32x4/splat 0))',
@@ -2369,6 +2371,14 @@ async function scalarStream() {
     ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  const bytes = repliesFor('bytes')
+  assert.deepEqual(bytes.map(reply => reply.ok ? reply.truncated : null),
+    [false, false, false, true, false, false, true, false, null, false])
+  assert.equal(bytes[0].value, '(Ok [])')
+  assert.match(bytes[3].value, / … 1 more\]\)$/)
+  assert.equal(bytes[4].value, '(Err 1)')
+  assert.equal(bytes[7].value, '(Err 0)')
+  assert.deepEqual(repliesFor('packed').map(reply => reply.value), ['(Err [0x00 0xff])', '(Ok [0x80])', '(Err null)'])
   const simd = repliesFor('simd')
   assert.deepEqual(simd.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable'])
   assert.ok(simd.filter(row => row.ok).every(row => row.type === 'v128/T' && row.length === 16 && row.truncated === false))

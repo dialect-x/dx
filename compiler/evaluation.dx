@@ -160,6 +160,11 @@
 (fn/private direct-field [(item signature/Type)] bool/T
   (! (text/= (preview/scalar-field item) "")))
 
+(fn/private result-field [(item signature/Type)] text/T
+  (match (signature/underlying item)
+    ({head (Builtin) name (:as (:or "byte-array/T" "immutable-byte-array/T") name)} name)
+    (_ (preview/scalar-field item))))
+
 (fn/private direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/option" form {value (Group 40 (:array
@@ -173,7 +178,7 @@
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
       ok err :rest))}}) args (:array success failure)}
       (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)
-        (direct-field success) (direct-field failure)))
+        (! (text/= (result-field success) "")) (! (text/= (result-field failure) ""))))
     (_ false)))
 
 (fn/private list-type [(type text/T) (item text/T)] bool/T
@@ -207,7 +212,9 @@
       (text/format (if (text/= type "(Nullable text/T)") "4" "5")
         " (i64/from-i32 0) (f64/literal 0.0) (match " value
         " (null (ref/null eq/T)) ((non-null n) (ref/nullable (eq/of-ref n))))"))
-    ("text/T" (text/format "0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref " value "))"))
+    ((:or "text/T" "byte-array/T" "immutable-byte-array/T")
+      (text/format (match type ("byte-array/T" "6") ("immutable-byte-array/T" "7") (_ "0"))
+        " (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref " value "))"))
     ("unit/T" "3 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)")
     ("bool/T" (text/format "2 (i64/from-i32 (if " value " 1 0)) (f64/literal 0.0) (ref/null eq/T)"))
     ("i31/T" (text/format "0 (i64/from-i32 (i32/from-i31 " value ")) (f64/literal 0.0) (ref/null eq/T)"))
@@ -272,18 +279,15 @@
 
 ; Preserve the outer constructor and evaluate the expression only once.
 (fn/private result-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
-  (match (get plan shape)
-    ((Enum 0 (:array {items (:array (Leaf ok))} {items (:array (Leaf err))}))
-      (let/* [
-        (type (signature/underlying result))
-        (fields (text/format prefix "fields"))
-        (source (text/format "(struct " fields
-          " [(ok i32/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
-          "(fn " prefix "preview [] " fields " (match (" prefix "value) "
-          "((Ok n) (new " fields " 1 " (field-payload (field-type type 0 ok)) ")) "
-          "((Err n) (new " fields " 0 " (field-payload (field-type type 1 err)) "))))"))]
-        (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
-    (_ (trap))))
+  (let/* [
+    (type (signature/underlying result))
+    (fields (text/format prefix "fields"))
+    (source (text/format "(struct " fields
+      " [(ok i32/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
+      "(fn " prefix "preview [] " fields " (match (" prefix "value) "
+      "((Ok n) (new " fields " 1 " (field-payload (result-field (array/get (get type args) 0))) ")) "
+      "((Err n) (new " fields " 0 " (field-payload (result-field (array/get (get type args) 1))) "))))"))]
+    (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Capture the value once and leave any fields outside the display budget unread.
 (fn/private record-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
@@ -395,18 +399,18 @@
       {name "Some" items (:array (Pair _ (Leaf left) (Leaf right)))}))
       :when (direct-payloads result)
       (pair-helper type result left right true))
-    ((Enum 0 (:array {name "Ok" items (:array (Leaf a))} {name "Err" items (:array (Leaf b))}))
+    ((Enum 0 (:array {name "Ok" items (:array _)} {name "Err" items (:array _)}))
       :when (direct-payloads result)
       (let/* [
         (container (signature/underlying result))
-        (ok (field-type container 0 a))
-        (err (field-type container 1 b))]
+        (ok (result-field (array/get (get container args) 0)))
+        (err (result-field (array/get (get container args) 1)))]
         (if (or (text/= type (text/format "(result/T " ok " " err ")"))
           (text/= type (text/format "(std/result/T " ok " " err ")")))
           (match ok
             ("text/T" :when (text/= err "i32/T") "result-text-i32")
             ("i32/T" :when (text/= err "text/T") "result-i32-text")
-            (_ "result-values"))
+            (_ "result-payloads"))
           "")))
     ((Enum 0 choices)
       :when (and (match (get (signature/underlying result) head)
@@ -512,7 +516,7 @@
       "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "enum" "record" "result-text-i32" "result-i32-text" "result-values") true)
+      "enum" "record" "result-text-i32" "result-i32-text" "result-payloads") true)
     (_ false)))
 
 ; Checks whether a selected helper reports the original sequence length.
@@ -680,7 +684,7 @@
     (selected (select-helper available (get plan type) (get plan shape) (get sig result)))
     (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-values") (text/= selected "option-pair-values")))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
-    (_ (if (and (text/= selected "result-values") (! (get plan wrapped)))
+    (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))

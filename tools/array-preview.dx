@@ -12,10 +12,14 @@
 
 ; Renders only visible array indices and reports the number of omitted elements.
 (fn format [(type text/T) (length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
+  (text/format (elements length render limit) " : " type))
+
+; Formats a bounded array inside another value without repeating the type.
+(fn elements [(length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
   (let/* [
     (count (if (< length limit) length limit))
     (items (array/init count render))]
-    (text/format "[" (text/join items " ") (omitted length count) "] : " type)))
+    (text/format "[" (text/join items " ") (omitted length count) "]")))
 
 (fn/private omitted [(length i32/T) (count i32/T)] text/T
   (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))

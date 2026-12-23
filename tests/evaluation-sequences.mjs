@@ -106,3 +106,20 @@ export function sequenceExpressions() {
   )
   return expressions
 }
+
+/** Exercises packed encoding results around the shared constructor limit. */
+export const byteResults = [
+  '(utf8/encode "")', '(utf8/encode "π🌱")', '(utf8/encode "123456789012345")',
+  '(utf8/encode "1234567890123456")', '(utf8/encode (ref/cast text/T (u16-array/literal 97 55296)))',
+  '(utf16/encode-bytes "π🌱" (variant utf16/Order Big))',
+  '(utf16/encode-bytes "12345678" (variant utf16/Order Little))',
+  '(utf16/encode-bytes (ref/cast text/T (u16-array/literal 56320)) (variant utf16/Order Little))',
+  '(if true (trap) (utf8/encode ""))', '(utf8/encode "x")',
+]
+
+/** Exercises packed data on either side of a result. */
+export const packedVariants = [
+  '(variant (result/T text/T immutable-byte-array/T) Err (immutable-byte-array/literal 0 255))',
+  '(variant (result/T byte-array/T immutable-byte-array/T) Ok (byte-array/literal 128))',
+  '(variant (result/T byte-array/T (Nullable text/T)) Err (ref/null text/T))',
+]

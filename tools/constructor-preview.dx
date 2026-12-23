@@ -29,6 +29,13 @@
       ((:or 4 5) "null")
       (_ (trap))))))
 
+; Reserves one slot for the constructor field before rendering its bytes.
+(fn bytes [(preview Preview) (length i32/T) (read (-> i32/T i32/T))] text/T
+  (let limit (- (get preview slots) 1)
+    (do
+      (if (> length limit) (set preview truncated true) ())
+      (array-preview/elements length (lambda [i] (array-preview/hexadecimal (read i) 2)) limit))))
+
 ; Renders a bounded record or constructor and marks omitted fields without reading them.
 (fn aggregate [(preview Preview) (length i32/T) (render (-> i32/T text/T))
   (constructor text/T :default "")] text/T

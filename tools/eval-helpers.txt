@@ -50,8 +50,8 @@ option-unit
 pair-values
 record
 result-i32-text
+result-payloads
 result-text-i32
-result-values
 simd
 text
 text-array

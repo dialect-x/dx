@@ -1,4 +1,4 @@
-import {i31Inputs, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, byteResults, packedVariants, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1540,8 +1540,9 @@ async function checkPreviewExecution() {
       ['enum', invalidNumber, jsonFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
-      ['result-values', '(variant (result/T i32/T i64/T) Ok 42)', result],
-      ['result-values', nullableResults[1], result],
+      ['result-payloads', '(variant (result/T i32/T i64/T) Ok 42)', result],
+      ['result-payloads', byteResults[1], ['--import', 'std/utf8']],
+      ['result-payloads', nullableResults[1], result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['simd', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1748,6 +1749,8 @@ async function checkOneShotEvaluation() {
         '(array/get (array/literal i32/T) 1)')
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
+      await compareEvaluationBatch(byteResults, ['--import', 'std/utf8', '--import', 'std/utf16'])
+      await compareEvaluationBatch(packedVariants, ['--import', 'std/result'])
       await compareEvaluationBatch(nullablePairs, ['--import', 'std/pair', '--import', 'std/option'])
       // Reading the two fields must not evaluate the factory twice.
       const recordSource = join(checkout, 'std/preview-record.dx')

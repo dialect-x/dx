@@ -184,11 +184,14 @@ One-shot and resident requests avoid a second compiler pass and keep the inferre
 On Linux amd64, the [native SIMD helper](docs/spec/evaluator.md) reads a top-level `v128/T` directly from the expression module and extracts all 16 bytes inside Wasm.
 General and nested previews still pack the bytes before crossing into JavaScript.
 
+On Linux amd64, the [native evaluator](docs/spec/evaluator.md) displays packed byte arrays on either side of a standard result.
+Calls to `utf8/encode` and `utf16/encode-bytes` show up to 15 bytes or the error offset without Node.
+
 ## Next small milestone
 
-Display standard results with packed byte arrays and scalar payloads without Node on Linux amd64.
-Start with `utf8/encode` and `utf16/encode-bytes` and cover both constructors, empty arrays, the shared slot limit and invalid input.
-Compare one-shot and piped replies with the general evaluator and preserve fallback when a helper is missing.
+Display standard options of mutable and immutable packed byte arrays without Node on Linux amd64.
+Share the result formatter's slot accounting and test absent, empty, exact-limit and clipped values.
+Compare one-shot and piped replies with the general evaluator and check fallback with an older helper set.
 
 ## Bootstrap details
 
