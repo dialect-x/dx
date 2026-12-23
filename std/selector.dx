@@ -662,6 +662,28 @@
     (match (get query scope) ((Some owner) (indexed-pattern owner)) (_ true))
     (array/all (get query steps) (lambda [step] (indexed-pattern (get step pattern))))))
 
+(fn/private bucket [(rule Pattern) (size i32/T)] i32/T
+  (i32/rem-unsigned (hash/of (indexed-key rule)) size))
+
+; Compare the first two or three buckets directly so short choices need no per-document scratch array.
+(fn/private visit-buckets [(rules (array/T Pattern)) (size i32/T) (visit (-> i32/T unit/T))] unit/T
+  ; The parser guarantees at least two alternatives even after flattening.
+  (if (<= (array/length rules) 3)
+    (let/* [
+      (a (bucket (array/get rules 0) size))
+      (b (bucket (array/get rules 1) size))]
+      (do
+        (visit a)
+        (if (= b a) () (visit b))
+        (if (= (array/length rules) 2) ()
+          (let c (bucket (array/get rules 2) size)
+            (if (or (= c a) (= c b)) () (visit c))))))
+    (let seen (array/repeat false size)
+      (array/for-each rules (lambda [item]
+        (let slot (bucket item size)
+          (if (array/get seen slot) ()
+            (do (array/set seen slot true) (visit slot)))))))))
+
 ; Search each bucket once even when alternatives overlap or different words have the same hash.
 ; One written atom can match both itself and its enclosing form.
 (fn/private indexed-hits [(doc Document) (rule Pattern) (heads (array/T i32/T)) (next (array/T i32/T))]
@@ -672,16 +694,11 @@
     (groups (match rule ((TextLiteral _) false) (_ (! (atoms-only rule)))))]
     (match rule
       ((Any rules)
-        (let seen (array/repeat false (array/length heads))
-          (do
-            (array/for-each rules (lambda [item]
-              (let slot (i32/rem-unsigned (hash/of (indexed-key item)) (array/length heads))
-                (if (array/get seen slot) ()
-                  (do
-                    (array/set seen slot true)
-                    (candidates doc rule next (array/get heads slot) out atoms groups))))))
-            (source-order (array/of-vector out)))))
-      (_ (let slot (i32/rem-unsigned (hash/of (indexed-key rule)) (array/length heads))
+        (do
+          (visit-buckets rules (array/length heads) (lambda [slot]
+            (candidates doc rule next (array/get heads slot) out atoms groups)))
+          (source-order (array/of-vector out))))
+      (_ (let slot (bucket rule (array/length heads))
         (do
           (candidates doc rule next (array/get heads slot) out atoms groups)
           (array/of-vector out)))))))

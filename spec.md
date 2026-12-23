@@ -87,10 +87,13 @@ CSV ranges preserve original quotes, multiline fields and empty records.
 [Selector sessions](docs/spec/selector.md) index decoded string literals for repeated exact text queries.
 Prepared inputs keep original ranges in a flat vector of UTF-16 offsets.
 
+Indexed `any` queries with two or three alternatives compare bucket numbers directly and visit each bucket once.
+
 ## Next small milestone
 
-Measure repeated choices of a few exact tokens on large documents.
-Avoid allocating a document-sized scratch array for a short `any` query while preserving source order and duplicate handling.
+Move the expansion of built-in operation examples for the release archive into dX.
+Compare all generated files with the installed help examples and preserve their order.
+Use this step to prepare a release packaging path without Node on Linux amd64.
 
 ## Bootstrap details
 

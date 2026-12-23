@@ -126,6 +126,8 @@ Each clause of an edit must qualify and literal replacements retain the source f
 Exact subtrees, larger choices and scoped queries still use the literal filter.
 For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
 An `any` query over exact patterns checks each relevant bucket once and preserves the written order of matching atoms and groups.
+For two or three alternatives the selector compares bucket numbers directly.
+Larger choices keep a visited flag per bucket.
 Indexed queries verify each spelling and preserve source order even when unrelated tokens share a hash.
 Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.

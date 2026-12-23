@@ -281,6 +281,18 @@
       "(inside (form Aa) (text \"Aa\"))" "(enclosing (form BB) (text \"🍋\"))"
       "(any (atom Aa) (text \"BB\") (form Aa) (text \"Aa\") (text \"\"))"))))
 
+(test "short indexed choices keep source order and visit each bucket once"
+  (let source "(Aa Aa \"BB\") (other x) (BB BB \"Aa\") (third other) (Aa x)"
+    (agrees-with-scans source (array/literal _
+      "(any (atom BB) (atom Aa))"
+      "(any (atom Aa) (atom Aa) (atom Aa))"
+      "(any (form third) (form other) (form Aa))"
+      "(any (form BB) (form Aa) (atom x))"
+      "(any (text \"Aa\") (atom other) (text \"BB\"))"
+      "(any (atom x) (any (form Aa) (atom BB)))"
+      "(any (atom x) (form Aa) (atom BB) (atom x))"
+      "(inside (any (form Aa) (form BB)) (any (text \"Aa\") (text \"BB\")))"))))
+
 (test "indexed alternatives visit each colliding atom and head once in source order"
   (let source "(Aa a (BB BB) (Aa a Aa)) (BB Aa) (g Aa (BB x))"
     (agrees-with-scans source (array/literal _
