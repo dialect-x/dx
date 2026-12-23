@@ -8,7 +8,8 @@ For a single `eval --type EXPR`, the launcher can call `eval-type -- EXPR [std/N
 Keep the expression in one literal argument and use the same 32 MiB initial heap and standard loader as the session.
 Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it from a compiler that needs the session protocol.
 For `eval --type --stdio` the default compiler accepts `eval-type -- --stdio [std/NAME ...]` and returns one JSON object per expression.
-Keep explicitly selected compilers on the host protocol before consuming any input.
+For plain piped `eval --type`, the launcher supplies the internal `--lines` marker so the compiler retains unfinished input.
+Keep terminal editing and streams with explicitly selected compilers on the host protocol before consuming any input.
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
 Call `evaluation-imports` once per expression because its loader memoizes file reads for a single request.
 Check a same-size library edit with restored timestamps in the open stream before measuring imported queries.

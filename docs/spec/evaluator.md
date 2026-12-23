@@ -174,8 +174,11 @@ Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [`./dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
 With explicit imports the compiler receives only the bundled standard library directory.
-For `eval --type --stdio` with the default compiler, the launcher can pass the input stream directly to the compiler.
-The compiler reads independent expressions with `utf8/read-lossy-chunks` and `text/try-lines` and reports one JSON answer per line.
+On Linux amd64 the default compiler reads piped `eval --type` input with `utf8/read-lossy-chunks` and `text/try-lines`.
+With `--stdio` the compiler reports one independent JSON answer per line.
+Without it, the compiler accumulates unfinished expressions, accepts `:cancel` and prints each inferred type as soon as it is ready.
+It reports errors on stderr and resumes at the next line.
+Unfinished input at EOF produces a diagnostic and exit status 1.
 An explicitly selected compiler retains the existing host protocol so a version check never consumes input.
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.

@@ -33,12 +33,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 The Node-free bootstrap builds the driver and evaluation helpers in one compiler invocation.
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
+With the default compiler on Linux amd64, [piped type queries](docs/spec/evaluator.md) run without Node.
+Plain input supports multiline expressions and cancellation while `--stdio` returns an independent JSON reply per line.
+
 ## Next small milestone
 
-Run `dx eval --type --stdio` without Node on Linux amd64.
-Keep one compiler alive across requests and reuse the selected standard imports.
-Compare JSON replies with the general evaluator for successful types, incomplete input and recovery after an error.
-Check that the first reply arrives before EOF and measure repeated queries on linux.local.
+Measure where repeated imported type queries spend time in the resident compiler on Linux amd64.
+Reduce the cost of checking unchanged standard imports while retaining content-based validation on every request.
+Verify same-size edits with restored timestamps, missing files and recovery in a live session.
+Compare first replies and repeated queries with and without imports on linux.local.
 
 ## Bootstrap details
 

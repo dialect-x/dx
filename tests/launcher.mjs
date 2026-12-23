@@ -1459,6 +1459,27 @@ function compareEvaluationBatch(expressions) {
   }
 }
 
+// Compare the packaged compiler with the hosted protocol, including both output streams.
+function checkTypeInput() {
+  const flags = ['--type', '--import', 'std/path']
+  const input = '\n; ignored\r(path/resolve "a"\r\n "b")\n(\n\ufeff:cancel\u00a0\nunknown\ntrue\n('
+  for (const [args, source, status] of [
+    [flags, input, 1],
+    [flags, '\n(\n:cancel\nunknown\rtrue', 0],
+    [flags, '(\n\u0085:cancel\n', 1],
+    [[...flags, '--stdio'], input, 0],
+    [[...flags, '--stdio'], '(path/resolve "a" "b")\n(\ntrue', 0],
+  ]) {
+    const options = {cwd: app, env: {...env, DX_COMPILER: ''}, input: source, encoding: 'utf8', timeout: 15000}
+    const hosted = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...args], options)
+    const direct = spawnSync(dx, ['eval', ...args], options)
+    assert.equal(hosted.status, status, hosted.stderr)
+    assert.equal(direct.status, status, direct.stderr)
+    assert.equal(direct.stdout, hosted.stdout)
+    assert.equal(direct.stderr, hosted.stderr)
+  }
+}
+
 function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const tools = ['head', 'od', 'mkfifo']
@@ -1467,6 +1488,7 @@ function checkOneShotEvaluation() {
     checkPreviewExecution()
     withScriptCache(blockNode => {
       blockNode()
+      checkTypeInput()
       const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
       const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
       const expressions = [...signed, ...nullable, '(if true (trap) (i31/from-i32 0))', '(if true (trap) (ref/null i31/T))']

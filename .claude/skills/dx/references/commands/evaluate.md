@@ -27,6 +27,14 @@ i32/T
 ```
 
 Omit the expression after `--type` to keep checking types interactively.
+With the default compiler on Linux amd64, piped type queries run without Node.
+Use plain input for multiline expressions or add `--stdio` for independent JSON replies.
+
+```sh
+printf '(let x 1\n  (+ x 2))\ntrue\n' | ./dx eval --type
+```
+
+This prints `i32/T` and `bool/T` on separate lines.
 Add one `--import` per standard namespace before the expression or `--stdio`.
 The selection applies to every expression in the session.
 

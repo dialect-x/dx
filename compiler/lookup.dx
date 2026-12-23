@@ -1453,22 +1453,57 @@
 (fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
   (evaluation/type source :imports (try/result (evaluation-imports cache modules))))
 
+(enum/private TypeInput (Ready) (Pending text/T text/T))
+
+; ECMAScript trim includes the byte order mark and excludes NEXT LINE.
+(fn/private cancel-type [(line text/T)] bool/T
+  (and (text/contains line ":cancel") (! (text/contains line "\u0085"))
+    (text/= (text/trim (text/replace line "\ufeff" " ")) ":cancel")))
+
+; Keep only unfinished input across lines and retry imports after each edit.
+(fn/private type-line [(cache SessionCache) (modules (array/T text/T)) (input TypeInput) (line text/T)]
+  (result/T TypeInput text/T)
+  (if (cancel-type line) (variant _ Ok (variant _ Ready))
+    (let/* [
+      (source (match input
+        ((Ready) line)
+        ((Pending previous _) (text/format previous "\n" line))))
+      (imports (try/result (evaluation-imports cache modules)))]
+      (do
+        (match (evaluation/evaluate source :type-only true :imports imports)
+          ((Ok (Incomplete message)) (return (variant _ Ok (variant _ Pending source message))))
+          ((Ok (Empty)) ())
+          ((Ok (Typed type)) (cli/println type))
+          ((Ok (Compiled _ _ _)) (trap))
+          ((Err message) (cli/eprintln message)))
+        (variant _ Ok (variant _ Ready))))))
+
 ; Match the interactive host’s UTF-8 replacement and CR, LF and CRLF handling.
 (fn/private expression-types [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
   (let cache (fresh-session entry (lambda [name] name))
-    (if (text/= source "--stdio")
-      (let/* [
-        (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
-        (output (cli/stdout))]
-        (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
-          (let/* [
-            (expression (try/result row :map-error (lambda [_] "cannot read evaluation input")))
-            (reply (match (expression-type cache modules expression)
-              ((Ok type) (session-type type))
-              ((Err message) (session-failure message))))]
-            (result/map-error (cli/write-chunk output (encoded (text/format reply "\n")))
-              (lambda [_] "cannot write evaluation reply"))))))
-      (variant _ Ok (cli/println (try/result (expression-type cache modules source)))))))
+    (match source
+      ("--lines"
+        (let/* [
+          (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
+          (last (try/result (iter/try-fold lines (variant TypeInput Ready)
+            (lambda [input row] (result/T TypeInput text/T)
+              (type-line cache modules input (try/result row :map-error (lambda [_] "cannot read evaluation input")))))))]
+          (match last
+            ((Ready) (variant _ Ok ()))
+            ((Pending _ message) (raise message)))))
+      ("--stdio"
+        (let/* [
+          (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
+          (output (cli/stdout))]
+          (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
+            (let/* [
+              (expression (try/result row :map-error (lambda [_] "cannot read evaluation input")))
+              (reply (match (expression-type cache modules expression)
+                ((Ok type) (session-type type))
+                ((Err message) (session-failure message))))]
+              (result/map-error (cli/write-chunk output (encoded (text/format reply "\n")))
+                (lambda [_] "cannot write evaluation reply")))))))
+      (_ (variant _ Ok (cli/println (try/result (expression-type cache modules source))))))))
 
 (fn/private discovered [(record Listing) (entry Input) (name text/T) (label text/T) (filter text/T) (documents source/Cache) (siblings suite/Group)]
   (result/T Output text/T)
