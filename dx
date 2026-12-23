@@ -646,9 +646,9 @@ refresh_file() (
 )
 # Resolve a bundled tool or verify a private build against all its inputs.
 prepare_stream_tool() {
-  local mode=run entry=$repo/tools/$1.dx standalone=$repo/lib/dx.wasm local_seed=
+  local mode=run entry=$repo/tools/$1.dx standalone=${3:-$repo/lib/dx.wasm} local_seed=
   run_module=$repo/lib/$1.wasm
-  if [[ ! -f $repo/tools/bootstrap.mjs ]]; then
+  if [[ -z ${3-} && ! -f $repo/tools/bootstrap.mjs ]]; then
     [[ -f $run_module ]]
     return
   fi
@@ -657,7 +657,7 @@ prepare_stream_tool() {
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
   local -a runner=("$repo/tools/standalone.mjs" "$standalone")
-  if [[ $1 == select || $1 == search ]]; then
+  if [[ -z ${3-} && ( $1 == select || $1 == search ) ]]; then
     local_seed=$standalone
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
@@ -758,8 +758,13 @@ if [[ $mode == search ]]; then
       esac
       shift
     done
-    [[ -z $compiler && ${DX_SEARCH_PROFILE-} != 1 ]] || return 0
+    [[ ${DX_SEARCH_PROFILE-} != 1 ]] || return 0
     [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
+    if [[ -n $compiler ]]; then
+      (( $# > 1 )) && load_stream_tools || return 0
+      search_inputs "$compiler" "$fold$list" "$@"
+      return
+    fi
     if (( $# > 2 )); then
       load_stream_tools || return 0
       stream_files "$fold$list" "$@"

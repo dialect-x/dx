@@ -86,7 +86,7 @@ done
   const engine = mkdtempSync(join(work, 'format runtime '))
   writeFileSync(join(engine, 'wasmtime'), `#!/bin/sh
 case " $* " in
-  *" check <stdin> ") exec "$RUNTIME" "$@" ;;
+  *" check <stdin> "|*" needle - ") exec "$RUNTIME" "$@" ;;
   *) echo 'unexpected compiler launch' >&2; exit 92 ;;
 esac
 `, {flag: 'wx', mode: 0o755})
@@ -95,6 +95,23 @@ esac
     DX_CACHE_DIR: preview, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
   assert.equal(second.status, 1, second.stderr)
   assert.equal(second.stderr, '<stdin>\n')
+  // A selected command gets its own proof and must observe replacement of the compiler.
+  const selected = join(work, 'selected.wasm')
+  copyFileSync(compiler, selected, constants.COPYFILE_EXCL)
+  const args = ['search', '--compiler', selected, 'needle', '-']
+  const built = cold(args, cache)
+  assert.equal(built.status, 0, built.stderr)
+  assert.equal(built.stdout, '-:1:' + input)
+  const run = () => spawnSync(entry, args, {...options, input: 'first\nneedle', env: {...env,
+    DX_CACHE_DIR: cache, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
+  const reused = run()
+  assert.equal(reused.status, 0, reused.stderr)
+  assert.equal(reused.stdout, '-:2:needle\n')
+  writeFileSync(selected, 'different compiler')
+  const stale = run()
+  assert.equal(stale.status, 2, stale.stderr)
+  assert.equal(stale.stdout, '')
+  assert.match(stale.stderr, /unexpected compiler launch/)
   const result = cold(['select', '--forms', '(form fn needle)', '-'], mkdtempSync(join(work, 'cold select ')))
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, input)

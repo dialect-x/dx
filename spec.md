@@ -276,10 +276,13 @@ The independent [repair entry](tools/repair.dx) can repair a broken checkout pre
 The launcher rechecks the file identity, contents, permissions and link count before replacing the source.
 The JavaScript repair launcher has been removed.
 
+[Literal search](.claude/skills/dx/references/commands/search.md) with an explicit compiler handles named files and stdin in argument order without Node.
+Search and selection sessions can also build directly with the supplied compiler.
+
 ## Next small milestone
 
-Run [literal search](.claude/skills/dx/references/commands/search.md) on stdin and named files with an explicit compiler and Node blocked.
-Preserve case folding, labels, match status and diagnostics for mixed inputs.
+Run explicit-compiler searches across directories and the implicit skills tree without Node.
+Keep earlier matches when a later input fails and report the failing path without rescanning completed files.
 
 ## Bootstrap details
 

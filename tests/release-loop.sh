@@ -1181,6 +1181,28 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Keep stdin available across compilation and scans of named files.
+check_search_inputs() (
+  mkdir "$work/search inputs"
+  cd "$work/search inputs"
+  local path='example λ.txt'
+  local -a search=(dx search --compiler "$1")
+  printf 'other\r\nStraße\n' > "$path"
+  printf 'Straße\0binary' > binary
+  printf 'different' > miss
+  ln -s "$path" alias
+  expect $'example λ.txt:2:Straße\n-:1:STRASSE\nalias:2:Straße' \
+    "${search[@]}" -i STRASSE "$path" - binary alias - <<< STRASSE
+  expect "$path"$'\n'"$path" "${search[@]}" -l Straße "$path" miss "$path" miss
+  expect "$path"$'\n'"$path" "${search[@]}" -l Straße "$path" miss binary miss "$path" miss
+  if "${search[@]}" absent miss - < "$path" > out 2> err; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s out && ! -s err ]]
+  if "${search[@]}" Straße "$path" absent "$path" >| out 2>| err; then exit 1; else [[ $? == 2 ]]; fi
+  cmp out - <<< "$path:2:Straße"
+  grep -Fq absent err
+  expect '{"ok":true,"matches":["example λ.txt"]}' "${search[@]}" -i -l --stdio . -- "$path" <<< STRASSE
+)
+
 # Check explicit repair previews with Node blocked.
 check_repair_preview() (
   mkdir "$work/repair project"
@@ -1309,6 +1331,7 @@ OUT
 
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_search_inputs "$1"
   check_repair_preview "$1"
   check_format_trees "$1"
   check_git_fetch "$1"

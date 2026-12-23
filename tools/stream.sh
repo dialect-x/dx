@@ -124,11 +124,16 @@ query_pair() {
 query_group() {
   local status=0 half
   if (( $# == 1 )); then
-    if [[ -f $1 && ! -L $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
+    if [[ $1 == - && -z ${host[0]-} ]]; then
+      "${plain_compiler[@]}" "$run_module" "${options[@]}" - || status=$?
+    elif [[ -f $1 && ( ! -L $1 || -z ${host[0]-} ) ]] && { exec 3< "$1"; } 2>/dev/null; then
       "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
       exec 3<&-
-    else
+    elif [[ -n ${host[0]-} ]]; then
       node "${host[@]}" "$1" || status=$?
+    else
+      echo "Cannot open search path: $1" >&2
+      exit 2
     fi
   else
     frame_sources "$@" || status=$?
@@ -386,6 +391,40 @@ stream_files() {
   fi
   release_stream_tool
 }
+# Verify a command against the requested compiler or build it privately before reading stdin.
+prepare_query_command() {
+  local tool=$1 selected=$2
+  if prepare_stream_tool "$tool" --cached "$selected"; then return 0; fi
+  [[ -n $work ]] || stream_work || exit 2
+  run_module=$work/query.wasm
+  "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$selected" \
+    --std-preopen --entry "$tool.dx" build </dev/null > "$run_module" || exit 2
+}
+# Preserve the original stdin across named files and stop at the first unreadable input.
+search_inputs() {
+  local selected=$1 work= run_module path status result=1 kinds= large=
+  local -a options=("$2" "$3") host=() files=() sources=()
+  shift 3
+  for path in "$@"; do
+    if [[ $path != - && -d $path ]]; then return 0; fi
+  done
+  prepare_query_command search "$selected"
+  if (( $# >= 4 )) && stream_regular_files "$@"; then
+    if (( $# > 5 )) && can_frame_sources; then
+      query_group "$@"
+      exit "$result"
+    fi
+    if (( $# <= 64 )) && read_stream_inputs 524288 524288 "" "$@"; then
+      for path in "$@"; do kinds+=f; done
+      status=0
+      { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
+        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" || status=$?
+      if [[ $status != 4 ]]; then exit "$status"; fi
+    fi
+  fi
+  for path in "$@"; do query_group "$path"; done
+  exit "$result"
+}
 # Keep stdin for requests and grant only the directories the caller chose.
 query_session() {
   local tool=$mode compiler=$1 flags=$2 path work= run_module status=0
@@ -404,12 +443,12 @@ query_session() {
     fi
     grants+=("--dir=$path::${#grants[@]}")
   done
-  if [[ -n $compiler ]] || ! prepare_stream_tool "$tool" --cached; then
+  if [[ -n $compiler ]]; then
+    prepare_query_command "$tool" "$compiler"
+  elif ! prepare_stream_tool "$tool" --cached; then
     [[ -n $work ]] || stream_work || exit 2
     run_module=$work/session.wasm
-    if [[ -n $compiler ]]; then runner=("$repo/tools/standalone.mjs" "$compiler")
-    else runner=("$repo/tools/local-compiler.mjs" --invoke)
-    fi
+    runner=("$repo/tools/local-compiler.mjs" --invoke)
     node "${runner[@]}" "" "" "$repo/tools/$tool.dx" "$run_module" run </dev/null >/dev/null || exit 2
   fi
   # A repository-wide scan can retain parsed forms across many requests.

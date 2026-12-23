@@ -207,6 +207,10 @@ On macOS the installed launcher groups adjacent files up to 8 KiB each when chec
 It checks larger files individually and preserves diagnostic order.
 
 On Linux the [launcher](../../dx) can send regular files to one dX command without a directory grant.
+With an explicit compiler, [literal search](../../.claude/skills/dx/references/commands/search.md) can alternate named files and stdin without Node.
+The launcher gives the compiler an empty stdin and supplies the original stream to the matcher at the requested position.
+The selected compiler and the checkout compiler use separate cache records.
+Search and selection sessions with an explicit compiler use the same command builder.
 Selection can batch two or more files while search and formatting checks can batch four or more.
 The [input reader](../../tools/source-batch.dx) accepts up to 64 files totaling 512 KiB per shell batch and validates the byte boundaries before publishing any output.
 For longer formatting checks the launcher reuses one verified formatter across batches.

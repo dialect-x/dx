@@ -193,15 +193,12 @@ Repeated directories repeat their matches.
 A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
-The host shares one matcher across longer file lists outside these limits, lists containing stdin and queries with an explicit compiler.
-It also handles short lists that need one process per path until a checkout has prepared the dX command.
-Use `./dx search --compiler FILE.wasm -l TERM` to compile the matcher directly with a trusted standalone compiler and Wasmtime.
+Use `./dx search --compiler FILE.wasm -l TERM README.md -` to search a named file and stdin with a trusted standalone compiler and Wasmtime.
 The compiler receives the tool sources and standard library.
-The host supplies search input separately, including stdin for `-`.
-The host caches the compiled matcher in `_build/dx-modules-v2/` and reads fresh input on each invocation.
-The reader shared by `select` and `fix`, the source map helper and the Wasm reader use the same cache.
-Changing the compiler, a tool source, an import or the requested exports forces a fresh compilation.
-A build with `--source-map` still regenerates the command and its positions.
+The launcher finishes building before it reads stdin and visits named files in argument order.
+It retains matches printed before a missing file and exits with status 2.
+On Linux amd64 with wasm-tools and sha256sum, the launcher caches the command in `_build/dx-run-v1/` and checks the selected compiler and all tool inputs before reuse.
+An explicit compiler also works with `--stdio` without Node.
 
 ## Search sessions
 
