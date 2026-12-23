@@ -36,7 +36,8 @@ The native host uses them for single expressions and piped input with or without
 
 [Sixteen shared slots](previews.md#json-and-preview-limits) bound the preview even for cyclic data.
 Each visible null consumes one slot and each text fragment has its own limit.
-Piped sessions start Node on the first general preview or missing display helper and reuse it for later general previews.
+A missing native display helper fails a single expression before execution.
+A pipeline reports the error on stderr or in the JSON reply and continues with the next expression.
 
 ## Compiler selection and type queries
 
@@ -45,7 +46,7 @@ You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` f
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
 With Bash 5, `stty` and a current compiler on Linux amd64, interactive value sessions use the native host.
 If a display helper is missing, the terminal reports the problem and accepts the next expression.
-An unavailable host or an older compiler can still require Node.
+Portable installations can still use Node when the native host is unavailable.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -149,7 +150,6 @@ The default has no deadline.
 On Linux amd64 the native host supports deadlines for one-shot expressions and streams.
 After a timeout the stream accepts another expression with its full time allowance.
 Time spent waiting for input does not count toward that allowance.
-General previews outside native terminal sessions still use Node.
 
 ```sh
 printf '%s\n' '(while true ())' '(+ 40 2)' | ./dx eval --timeout 100 --stdio

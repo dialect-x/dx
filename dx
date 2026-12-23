@@ -1256,6 +1256,10 @@ fi
 if [[ $mode == eval ]]; then
   source "$repo/tools/eval-command.sh"
   expression_query "$@"
+  if [[ ! -f $repo/tools/eval.mjs ]]; then
+    echo 'Cannot start native evaluation. Check Wasmtime, the compiler and the installed session host.' >&2
+    exit 1
+  fi
   exec node "$repo/tools/eval.mjs" "$@"
 fi
 # Verify the private compiler copy and identify the published command for output checks.

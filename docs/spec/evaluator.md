@@ -55,7 +55,8 @@ The compiler checks the original field types because the preview shape omits nul
 It evaluates the pair once and widens both fields into a single structural record.
 Kinds 4 and 5 carry nullable text and nullable signed 31-bit references in the reference slot.
 For example, `(pair/make (ref/null text/T) (ref/nullable "null"))` displays as `(Pair null "null")`.
-The compiler requests `pair-values` or `option-pair-values` for mixed fields and keeps the general preview when the required helper is missing.
+The compiler requests `pair-values` or `option-pair-values` for mixed fields.
+Only the portable evaluator can use a general preview when the required helper is missing.
 Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
 The [optional mixed pair helper](../../tools/eval-option-pair-values.dx) handles all other combinations supported by direct pairs.
@@ -152,7 +153,7 @@ It records the original hexadecimal width alongside each value.
 A nested SIMD vector is packed once in lane order, then displayed under the same budget as a byte array.
 For example, a vector at the start of an array spends one slot for the vector and can display only its first fifteen bytes.
 
-For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
+For other shapes a portable compiler invocation without `@native` writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
 Only requests that have yet to reach execution can fall back to the general evaluator.
 
@@ -429,7 +430,8 @@ It records the seed's SHA-256 digest and Wasmtime's device, inode, size and chan
 A byte-identical compiler can reuse that result with the same engine.
 Missing or mismatched records and other unverified selections require a private blank line sent to `eval-once -- --lines` without imports or grants.
 A successful `skip` reply identifies the multiline protocol, which also supports JSON streams.
-An unsuccessful probe leaves the original input untouched for the hosted evaluator.
+An unsuccessful probe leaves the original input untouched.
+Portable installations can retry with the hosted evaluator and native installations without that evaluator report startup failure.
 
 The internal `eval-once -- --lines` mode shares the multiline reader with type queries.
 The compiler sends `skip` for each blank, pending or cancelled line and each diagnostic written to stderr.
@@ -437,7 +439,8 @@ The host prints completed values as `VALUE : TYPE` and translates an unfinished 
 
 The internal `eval-once -- --stream` compiler mode keeps the checked standard library across requests.
 Its host sends one expression line and waits for a complete reply before sending the next expression.
-A failed check returns one JSON diagnostic and a general value returns `preview ` followed by the ordinary preview record.
+A failed check returns one JSON diagnostic.
+Without `@native`, a general value returns `preview ` followed by the ordinary preview record.
 For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of Wasm.
 The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
@@ -464,7 +467,8 @@ Pass one `--helper NAME FILE` per display helper before the compiler invocation.
 The host advertises readable regular files by name through `DX_EVAL_HELPERS`, which the Wasmtime compiler invocation receives with `--env DX_EVAL_HELPERS`.
 The native host prefixes that list with `@pool ` to accept a separate [literal pool](../../compiler/literal-pool.dx).
 Without this marker every native expression module must be import-free.
-The compiler uses the ordinary preview record for missing or unsupported helpers.
+The native stream and one-shot launcher include `@native` in the list to require a scalar result or a matching display helper.
+The compiler checks the expression before reporting a missing helper and skips Wasm emission for that request.
 The host loads each helper at first use and collects its complete output before replying.
 A separate Wasmtime engine can cache compiled display helpers across sessions.
 The expression engine accepts only the compiled image returned directly by Wasmtime’s serializer in the same process.
@@ -501,13 +505,10 @@ A numeric-only pool has a single offset and needs no text loader.
 The host accepts positive even sizes up to 2 MiB and copies the data into fresh private pages for this request only.
 Expressions with their own memory, oversized pools and general previews keep their ordinary representation.
 
-Pass `--preview FILE` before the helper list to run general previews with the [preview runtime](../../tools/eval-runtime.mjs).
-Without this option the host forwards the original `preview ` records for inspection.
-The first general preview starts a Node process that receives the checked JSON record and returns one JSON result per line in `--stdio` mode.
-In plain mode the preview runtime replies with `print VALUE : TYPE` or writes a diagnostic to stderr and replies with `skip`.
-Later general previews reuse that process with a fresh Wasm instance for each expression.
 The native host finishes one reply before reading the next expression and never replays a request after a runtime failure.
-A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
+If a helper is unavailable, the caller receives `missing native display helper` on stderr for plain input or as a JSON diagnostic for `--stdio`.
+The session accepts further requests after this diagnostic or an expression trap.
+The host also translates a general preview record from an older compiler into the same diagnostic without executing it.
 CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
 
 On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with a current compiler and native evaluation host.
@@ -552,7 +553,7 @@ The host disarms the deadline before formatting the result or reading another re
 A timeout follows the ordinary expression trap protocol, so `--stdio` returns one diagnostic and plain input reports the error on stderr.
 Later requests can reuse the compiled module with a fresh deadline.
 The [session tests](../../tests/test-host.mjs) wait for individual replies and check compiler reuse across repeated timeouts and idle intervals.
-General previews and displays without the native host use the [preview runtime](../../tools/eval-runtime.mjs) with the same deadline.
+Portable installations without the native host can use the [preview runtime](../../tools/eval-runtime.mjs) with the same deadline.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
 The [reader tests](../../tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.

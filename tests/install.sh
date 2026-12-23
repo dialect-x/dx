@@ -110,6 +110,10 @@ if [[ ${2-} == --native && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
   dx upgrade
   active=$(readlink "$bin")
   [[ $active != "$updated" && -x $updated ]]
+  for file in eval.mjs eval-runtime.mjs; do
+    [[ ! -e ${active%/*}/dx-tools/tools/$file && -f ${updated%/*}/dx-tools/tools/$file ]]
+  done
+  [[ $(dx eval --stdio <<<42) == '{"ok":true,"type":"i32/T","value":"42"}' ]]
   CC=false dx upgrade
   [[ $(readlink "$bin") == "$active" ]]
   printf '%s\n' '(test "answer" (= 42 42))' > answer.test.dx

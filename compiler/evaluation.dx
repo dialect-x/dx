@@ -1074,6 +1074,9 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some plan))) ()))
     (type (get plan type))
     (checked (try/result (check) :map-error report))
+    ; A native session cannot run a general preview without a matching display module.
+    (_ (if (and general (! (native-scalar type (get plan shape))) (advertised available "@native"))
+      (raise "missing native display helper") ()))
     (_ (match snapshot
       ((Some saved)
         ; Direct helpers already compile in a single pass.

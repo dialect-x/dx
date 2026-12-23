@@ -82,7 +82,7 @@ install_dx() (
   # Older archives predate the optional session hosts.
   if $sessions && { $installed || [[ -f $tools/tools/compile-host.sh ]]; }; then
     bash "$tools/tools/build-host.sh" </dev/null
-    bash "$tools/tools/test-host.sh" </dev/null
+    bash "$tools/tools/test-host.sh" --install </dev/null
     [[ -x $tools/lib/build-host && -x $tools/lib/test-host ]] ||
       { echo 'Missing native session executable.' >&2; exit 1; }
   fi
@@ -111,6 +111,10 @@ LAUNCH
       [[ $("$stage/launch" check --stdio smoke.dx <<<check) == '{"ok":true}' ]] &&
         [[ $("$stage/launch" build --stdio smoke.dx -o smoke.wasm <<<build) == '{"ok":true}' ]] ||
         { echo 'Native session check failed.' >&2; exit 1; }
+      if [[ ! -f $tools/tools/eval.mjs ]]; then
+        [[ $("$stage/launch" eval <<<'"ready"') == '"ready" : text/T' ]] ||
+          { echo 'Native evaluation check failed.' >&2; exit 1; }
+      fi
       printf '%s\n' '(test "smoke" true)' > smoke.test.dx
       "$stage/launch" test smoke.test.dx >/dev/null
     fi

@@ -62,6 +62,11 @@ expression_reply() {
   if [[ $size == preview ]]; then
     exec 3>&-
     : >"$work/preview"
+    if [[ -n $native ]]; then
+      cat >/dev/null
+      echo 'missing native display helper' >&2
+      return 1
+    fi
     node "$repo/tools/eval-runtime.mjs" ${deadline:+"$deadline"}
     return $?
   fi
@@ -209,21 +214,35 @@ expression_terminal() {
   exit "$status"
 }
 
+expression_usage() {
+  local help=synopsis status=2
+  if [[ ${1-} == -h || ${1-} == --help ]]; then
+    help=direct
+    if [[ $# == 1 ]]; then status=0; fi
+  fi
+  source "$repo/tools/command-help.sh" "$help" eval >&2
+  exit "$status"
+}
+
 expression_query() {
   local terminal_locale=${LC_ALL-}
-  local compiler type= deadline= status=0 work LC_ALL=C
+  local compiler type= deadline= status=0 work native= LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
-    [[ -n ${2-} && /$2 != */../* && -f $2 ]] || return 0
+    if [[ -z ${2-} ]]; then echo '--compiler requires FILE.wasm' >&2; exit 1; fi
+    if [[ ! -f $2 || ! -r $2 ]]; then
+      printf 'Cannot read compiler: %s\n' "$2" >&2
+      exit 1
+    fi
     case $2 in /*) compiler=$2 ;; *) compiler=$PWD/${2#./} ;; esac
     shift 2
   elif [[ -z $local_seed || $OSTYPE != linux* ]]; then return 0
   fi
   while (( $# )); do
     case $1 in
-      --type) [[ -z $type$deadline ]] || return 0; type=1 ;;
+      --type) [[ -z $type$deadline ]] || expression_usage "$@"; type=1 ;;
       --timeout)
-        [[ -z $type$deadline ]] || return 0
+        [[ -z $type$deadline ]] || expression_usage "$@"
         if [[ ! ${2-} =~ ^[1-9][0-9]{0,9}$ ]] || (( $2 > 2147483647 )); then
           echo '--timeout expects an integer from 1 to 2147483647 milliseconds' >&2
           exit 2
@@ -241,6 +260,9 @@ expression_query() {
     esac
     shift
   done
+  if (( $# > 1 )) || [[ ${1-} == -h || ( ${1-} == --* && $1 != --stdio ) ]]; then
+    expression_usage "$@"
+  fi
   local lines= terminal=
   if [[ $# == 0 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -d /dev/stdin ]]; then
     lines=1
@@ -252,20 +274,18 @@ expression_query() {
       set -- --lines
     fi
   fi
-  [[ $# == 1 && $1 != -h ]] || return 0
-  [[ -n $lines || $1 != --* || ( $1 == --stdio && ! -d /dev/stdin ) ]] || return 0
+  [[ $# == 1 && ( $1 != --stdio || ! -d /dev/stdin ) ]] || return 0
   local -a runtime=()
   if [[ -z $type ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+    if [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host ]]; then native=1; fi
     if [[ -n $lines || $1 == --stdio ]]; then
-      [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
-         ( -n $terminal || ( -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs ) ) &&
-         ! -L $repo/lib/dx.wasm ]] || return 0
+      [[ -n $native && ! -L $repo/lib/dx.wasm ]] || return 0
       [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
       if [[ -n $terminal ]]; then
         runtime=("$repo/lib/test-host" --eval-stream --terminal ${deadline:+--timeout "$deadline"})
       else
-        runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"} --preview "$repo/tools/eval-runtime.mjs")
+        runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"})
       fi
     else
       type -P head od >/dev/null || return 0
@@ -325,6 +345,7 @@ expression_query() {
        { [[ -f $repo/tools/bootstrap.mjs ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
       list=
     fi
+    if [[ -n $native ]]; then helpers=@native; fi
     if [[ -f $list && ! -L $list && -r $list ]]; then
       while IFS= read -r name; do
         [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue

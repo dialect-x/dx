@@ -49,6 +49,7 @@ The installer runs `cc` unless you set `CC` to another compiler executable.
 If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
 
 The installer builds and checks the hosts before switching the launcher.
+For a native installation it removes the portable JavaScript evaluators from the staged toolchain and checks a piped text expression.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
 An unchanged release with the hosts already installed skips compilation.
@@ -62,6 +63,8 @@ Add `--module` before the entry file to build a Wasm module.
 Use `dx run --workspace . app/main.dx` to run a command with WASI Preview 1 imports.
 It can reuse the verified command from `dx build` with the grants you supply for this run.
 Use `--stdio` for resident check, build and test sessions.
+Run [`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) with an expression, pipe in multiple lines or use `--stdio` for JSON replies.
+Interactive evaluation uses Bash 5 or newer with `stty`.
 Use `dx test --list guide.md` to list tests across Markdown fences on one loose page and `dx test guide.md` to run them.
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
 Use [`dx recover`](../../.claude/skills/dx/references/commands/wasm.md) for binary Wasm or add `wasm-tools` to the search path to recover WAT.

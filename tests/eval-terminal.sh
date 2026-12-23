@@ -116,8 +116,8 @@ exec 3>&- 4<&-
 # The native distribution needs neither a Node executable nor the hosted evaluator.
 tools/distribute.sh "$DX_COMPILER" "$work/installed"
 cd "$work/installed"
-tools/test-host.sh
-rm tools/eval.mjs tools/eval-runtime.mjs
+tools/test-host.sh --install
+[[ ! -e tools/eval.mjs && ! -e tools/eval-runtime.mjs ]]
 unset DX_COMPILER
 export DX_TRACE="$work/value-compiler"
 start_session 'exec ./dx eval'
@@ -159,3 +159,37 @@ expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
 printf '(text/builder)\r' >&3
 expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
 finish_session 0
+
+# Check exit status and both channels against the same installation with Node blocked.
+expect_eval() {
+  local expected=$1 out=$2 err=$3 status=0 log=$work/eval-${BASH_LINENO[0]}
+  shift 3
+  timeout -k 2 15 ./dx eval "$@" >"$log.out" 2>"$log.err" || status=$?
+  if [[ $status != "$expected" ]] || ! diff -u <(printf %s "$out") "$log.out" ||
+      ! diff -u <(printf %s "$err") "$log.err"; then
+    printf 'Evaluation at line %s expected status %s, got %s\n' "${BASH_LINENO[0]}" "$expected" "$status" >&2
+    cat "$log.out" "$log.err" >&2
+    return 1
+  fi
+}
+
+help=$(./dx eval --help 2>&1)
+[[ $help == 'Usage: dx eval '* && $help == *'Use --timeout '* ]]
+expect_eval 0 '' "$help"$'\n' --type --help
+expect_eval 1 '' $'--compiler requires FILE.wasm\n' --compiler
+expect_eval 1 '' $'Cannot read compiler: missing.wasm\n' --compiler missing.wasm 42
+expect_eval 2 '' "${help%%$'\n'*}"$'\n' --type --timeout 50 42
+expect_eval 2 '' $'--timeout expects an integer from 1 to 2147483647 milliseconds\n' --timeout 0 42
+expect_eval 0 $'"hi" : text/T\n' '' '"hi"'
+expect_eval 0 $'text/T\n' '' --compiler lib/dx.wasm --type '"hi"'
+expect_eval 0 $'42 : i32/T\n"hi" : text/T\n' '' <<< $'(+ 40\n2)\n"hi"'
+answer='{"ok":true,"type":"i32/T","value":"42"}'
+expired='{"ok":false,"diagnostic":"execution timed out after 50 ms"}'
+expect_eval 0 "$expired"$'\n'"$answer"$'\n' '' --timeout 50 --stdio <<< $'(while true ())\n42'
+
+# A missing helper must only invalidate the expression that needs it.
+rm lib/eval-*.wasm
+missing='missing native display helper'
+expect_eval 1 '' "$missing"$'\n' '"hi"'
+expect_eval 0 $'42 : i32/T\n' "$missing"$'\n' <<< $'"hi"\n42'
+expect_eval 0 $'{"ok":false,"diagnostic":"missing native display helper"}\n'"$answer"$'\n' '' --stdio <<< $'"hi"\n42'

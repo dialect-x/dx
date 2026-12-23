@@ -66,7 +66,7 @@ expect 42 dx run main.dx
 if [[ ${2-} == --native ]]; then
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     bash "$bundle/tools/build-host.sh"
-    bash "$bundle/tools/test-host.sh"
+    bash "$bundle/tools/test-host.sh" --install
     node "$tests/build-session.mjs" --compiler "$bundle/lib/dx.wasm" --launcher "$bundle/dx"
     mkdir "$work/no-node"
     : > "$work/no-node/calls"

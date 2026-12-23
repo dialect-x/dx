@@ -16,7 +16,7 @@ Keep the compiler pipe open after an interrupted call and drain both replies bef
 Never apply this rule to a plain or JSON pipeline, where the caller can submit several requests at once.
 Keep CR as the Readline delimiter because the default LF delimiter discards later lines in a bracketed paste.
 Return from the active read on Ctrl+C so the next edit starts empty.
-Run `tests/commands.sh --compiler FILE.wasm --native eval-terminal` on Linux amd64 to check editing and compiler reuse with Node blocked.
+Run `tests/commands.sh --compiler FILE.wasm --native eval-terminal` on Linux amd64 to check editing, compiler reuse and installed commands with both JavaScript evaluators absent.
 The pseudoterminal test uses util-linux `script` and restores default SIGINT handling for the asynchronous job.
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
 For one-shot deadlines, test both a scalar loop and a text literal with Node blocked.
@@ -69,8 +69,8 @@ Check both decimal literals and bit constructors because their lowering paths di
 Reinterpret NaNs as integers inside Wasm before comparing payloads so a host conversion cannot quiet them.
 Check both signed limits and transitions through zero because instruction selection can change the executable.
 The host must compare executable bytes and instantiate fresh memory even after a trap.
-Pass `--preview tools/eval-runtime.mjs` before the helpers for mixed sessions.
-Count preview process starts across native replies, general previews and traps.
+Advertise `@native` in `DX_EVAL_HELPERS` to check the missing-helper diagnostic before emission.
+Test a missing helper between two scalar requests and repeat after restoring the helper with Node blocked.
 Send a CR and wait for its reply before sending the LF to catch blocking reads at a split CRLF.
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.

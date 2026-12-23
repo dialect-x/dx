@@ -2009,24 +2009,17 @@ async function focused() {
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
 }
 
+const missingDisplay = {ok: false, diagnostic: 'missing native display helper'}
+
 async function mixedStream(args, native, options, reference) {
   // Delay the LF of a split CRLF until after the first reply.
-  // The missing f32 helper should start one preview runtime after the native replies.
-  const trace = join(cwd, 'preview starts')
-  const tracedBin = join(cwd, 'preview bin')
-  mkdirSync(tracedBin)
-  writeFileSync(join(tracedBin, 'node'), '#!/bin/sh\nprintf x >> "$TRACE"\nexec "$NODE" "$@"\n',
-    {flag: 'wx', mode: 0o755})
-  const preview = ['--eval-stream', '--preview', join(checkout, 'tools/eval-runtime.mjs')]
-  const session = [...preview, ...native.slice(1)]
-  const traced = {...env, TRACE: trace, NODE: process.execPath, PATH: tracedBin + ':' + env.PATH}
   const nested = '(array/literal _ (array/literal i32/T 42))'
   const requests = ['42', '"native"', '(+ 1 true)', '(f32/from-bits 1)', 'false', nested,
     '(if true (trap) ' + nested + ')', '(array/literal _ (array/literal text/T "π🌱"))',
     '(array/literal _ (array/literal bool/T false))', '(array/literal _ (i32x4/splat 0))',
     '(cli/println "blocked")', '(i32// 1 0)', nested, '43']
   const answers = reference(requests.join('\n')).trimEnd().split('\n')
-  const child = spawn(host, session, {cwd, env: traced, timeout: 15000})
+  const child = spawn(host, native, {cwd, env: blocked, timeout: 15000})
   const closed = once(child, 'close')
   const lines = protocolLines(child.stdout)
   let errors = ''
@@ -2036,30 +2029,26 @@ async function mixedStream(args, native, options, reference) {
     assert.equal((await lines.next()).value, answers[0])
     child.stdin.write('\n' + requests.slice(1, 3).join('\r') + '\r')
     for (const answer of answers.slice(1, 3)) assert.equal((await lines.next()).value, answer)
-    assert.equal(existsSync(trace), false)
     child.stdin.end(requests.slice(3).join('\r\n'))
     for (const answer of answers.slice(3)) assert.equal((await lines.next()).value, answer)
     assert.ok((await lines.next()).done)
     assert.deepEqual(await closed, [0, null])
     assert.equal(errors, '')
-    assert.equal(readFileSync(trace, 'utf8'), 'x')
   } finally {
     child.kill()
     await closed
   }
-  // Exercise large preview records and results on both sides of a native request.
+  // A large expression must leave the next scalar intact even when no display helpers are installed.
   const large = [JSON.stringify('π🌱'.repeat(16000)), '42', '"again"'].join('\n')
-  assert.equal(execFileSync(host, [...preview, ...args.slice(1)], {...options, input: large}), reference(large))
-  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal _ (i32x4/splat 0))\n43\n'})
-  assert.equal(stopped.status, 1)
-  assert.equal(stopped.stdout, answers[0] + '\n')
-  assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
+  const run = argv => execFileSync(host, argv, {...options, env: blocked, input: large})
+  assert.equal(run(native), reference(large))
+  assert.deepEqual(run(args).trimEnd().split('\n').map(line => JSON.parse(line)), [missingDisplay, JSON.parse(answers[0]), missingDisplay])
 }
 
 // Invoke the hosted evaluator directly so the launcher cannot select a native reference.
-function pipedEvaluation(evaluate, native, options) {
+function pipedEvaluation(evaluate, native, options, installed) {
   const args = evaluate.slice(0, -1)
-  const plain = ['--eval-stream', '--lines', '--preview', join(checkout, 'tools/eval-runtime.mjs'),
+  const plain = ['--eval-stream', '--lines',
     ...native.slice(1).map(arg => arg === '--stream' ? '--lines' : arg)]
   const scalar = '; ignored\r\n(+ 20\r 22)\n(unknown\n\ufeff:cancel\u00a0\n(+ 1\n true)\n(i32// 1 0)\n42'
   const nested = '(array/literal _ (array/literal text/T "a🌱"))'
@@ -2067,19 +2056,19 @@ function pipedEvaluation(evaluate, native, options) {
     '(pair/make "π"\n "🌱")', '(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
     '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")',
     '(text/split-once "k=a" "=")', '(text/split-once "k=🌱" "=")', '(text/split-once "k=b" "=")', 'false'].join('\n')
-  for (const [input, status, command, argv, environment] of [
-    [scalar, 0, launcher, args, blocked],
-    [scalar, 0, launcher, ['eval', '--compiler', compiler, ...args.slice(1)], blocked],
-    [scalar + '\n(+ 1\n  (*', 1, launcher, args, blocked],
-    ['(\n\u0085:cancel\n', 1, launcher, args, blocked],
-    [helpers, 0, host, plain, blocked],
-    [nullableRoots.slice(0, 10).join('\n'), 0, host, plain, blocked],
-    [helpers + '\n' + nested + '\n(if true (trap) ' + nested + ')\n42', 0, launcher, args, env],
-    [Buffer.from([34, 0x80, 34, 13, 10, 52, 50]), 0, launcher, args, env],
+  for (const [input, status, command, argv] of [
+    [scalar, 0, launcher, args],
+    [scalar, 0, launcher, ['eval', '--compiler', compiler, ...args.slice(1)]],
+    [scalar + '\n(+ 1\n  (*', 1, launcher, args],
+    ['(\n\u0085:cancel\n', 1, launcher, args],
+    [helpers, 0, host, plain],
+    [nullableRoots.slice(0, 10).join('\n'), 0, host, plain],
+    [helpers + '\n' + nested + '\n(if true (trap) ' + nested + ')\n42', 0, installed, args],
+    [Buffer.from([34, 0x80, 34, 13, 10, 52, 50]), 0, installed, args],
   ]) {
     const expected = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
       ...args.slice(1)], {...options, input})
-    const actual = spawnSync(command, argv, {...options, input, env: environment})
+    const actual = spawnSync(command, argv, {...options, input, env: blocked})
     assert.equal(expected.status, status, expected.stderr)
     assert.equal(actual.status, status, actual.stderr)
     assert.equal(actual.stdout, expected.stdout)
@@ -2200,7 +2189,7 @@ async function compareStreams(native, evaluate, options, inputs) {
 }
 
 // Wait for each reply before sending the next request so a stuck guest cannot hide behind EOF.
-async function checkDeadlines(timed, options, general) {
+async function checkDeadlines(timed, options, general, complete) {
   const path = join(timed, 'dx')
   const log = join(cwd, 'timed compiler.calls')
   const traced = {...blocked, DX_TEST_TRACE: log, PATH: join(checkout, 'trace-engine') + ':' + blocked.PATH}
@@ -2243,8 +2232,10 @@ async function checkDeadlines(timed, options, general) {
   assert.equal(lines.stdout, '42 : i32/T\n')
   assert.equal(lines.stderr, timeout.diagnostic + '\n')
   const input = '(do ' + loop + ' ' + general + ')\n42\n'
-  const mixed = execFileSync(path, args, {...options, env, input})
-  assert.deepEqual(mixed.trim().split('\n').map(line => JSON.parse(line)), [timeout, answer])
+  const mixed = () => execFileSync(path, args, {...options, env: blocked, input}).trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(mixed(), [missingDisplay, answer])
+  complete()
+  assert.deepEqual(mixed(), [timeout, answer])
 }
 
 async function scalarStream() {
@@ -2285,7 +2276,7 @@ async function scalarStream() {
     'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair', 'std/list']
   const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
   assert.equal(execFileSync(host, args, {...options, env: blocked}), scalarOutput)
-  assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
+  assert.deepEqual(JSON.parse(execFileSync(host, args, {...options, env: blocked, input: '"hello"'})), missingDisplay)
 
   const readers = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
   const helper = name => join(cwd, 'eval-' + name + '.wasm')
@@ -2303,10 +2294,12 @@ async function scalarStream() {
   const timed = join(cwd, 'timed')
   mkdirSync(join(timed, 'lib'), {recursive: true})
   mkdirSync(join(timed, 'tools'))
-  for (const path of ['dx', 'tools/eval-command.sh', 'tools/eval-helpers.txt', 'tools/eval-runtime.mjs', 'tools/transfer.mjs', 'lib/test-host']) {
+  for (const path of ['dx', 'tools/eval-command.sh', 'tools/eval-helpers.txt', 'lib/test-host']) {
     cpSync(join(checkout, path), join(timed, path), {force: false, errorOnExist: true})
   }
-  for (const name of ['text', 'text-array']) cpSync(helper(name), join(timed, 'lib', 'eval-' + name + '.wasm'))
+  const installHelper = name => cpSync(helper(name), join(timed, 'lib', 'eval-' + name + '.wasm'), {force: false, errorOnExist: true})
+  const initial = ['text', 'text-array']
+  for (const name of initial) installHelper(name)
   const deadline = (expr, status, expected, ms = '50') => {
     const child = spawnSync(join(timed, 'dx'), ['eval', '--compiler', compiler, '--timeout', ms, expr],
       {...options, env: blocked, input: '', timeout: 5000})
@@ -2324,15 +2317,20 @@ async function scalarStream() {
   cpSync(compiler, join(timed, 'lib/dx.wasm'), {force: false, errorOnExist: true})
   // The private installation deliberately omits the recursive array helper.
   symlinkSync(join(checkout, 'std'), join(timed, 'std'))
-  const partialLauncher = join(timed, 'dx')
+  const installed = join(timed, 'dx')
   const general = '(array/literal _ (text/builder))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
-  assert.equal(execFileSync(partialLauncher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
-  const failed = spawnSync(partialLauncher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, reference('42'))
-  assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
-  await checkDeadlines(timed, options, '(array/literal _ (i32x4/splat 0))')
+  const partialOutput = execFileSync(installed, evaluate, {...options, env: blocked, input: mixedInput})
+  const missingLine = JSON.stringify(missingDisplay) + '\n'
+  assert.equal(partialOutput, scalarOutput + missingLine.repeat(3) + reference('43') + missingLine)
+  const plain = spawnSync(installed, evaluate.slice(0, -1), {...options, env: blocked, input: '42\n' + general + '\n43\n'})
+  assert.equal(plain.status, 0)
+  assert.equal(plain.stdout, '42 : i32/T\n43 : i32/T\n')
+  assert.equal(plain.stderr, missingDisplay.diagnostic + '\n')
+  await checkDeadlines(timed, options, '(array/literal _ (i32x4/splat 0))', () => {
+    for (const name of readers) if (!initial.includes(name)) installHelper(name)
+  })
+  assert.equal(execFileSync(installed, evaluate, {...options, env: blocked, input: mixedInput}), reference(mixedInput))
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
     '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',
@@ -2376,7 +2374,7 @@ async function scalarStream() {
   const bits64 = [[0, 0], [-2147483648, 0], [0, 1], [2146435072, 0], [2146435072, 42], [-1, -1]]
   const bitEdits = [...bits32.map(n => `(i32/reinterpret-f32 (f32/from-bits ${n}))`),
     ...bits64.map(([hi, lo]) => `(i64/reinterpret-f64 (f64/from-bits ${hi} ${lo}))`)].join('\n')
-  pipedEvaluation(evaluate, native, options)
+  pipedEvaluation(evaluate, native, options, installed)
   const boundary = [126, 127, 128, 129].flatMap(n => {
     const part = 'x'.repeat(n)
     return [
@@ -2778,16 +2776,16 @@ async function scalarStream() {
   assert.equal(results.at(-4).truncated, false)
   assert.equal(results.at(-3).truncated, false)
   assert.equal(results.at(-2).truncated, true)
+  await mixedStream(args, native, options, reference)
   const withoutTree = nativeStream(readers.filter(name => name !== 'tree-array'))
-  assert.match(execFileSync(host, withoutTree, {...options, input: '(array/literal _ (i32x4/splat 0))'}), /^preview /)
+  const missingTree = execFileSync(host, withoutTree, {...options, env: blocked, input: '(array/literal _ (i32x4/splat 0))'})
+  assert.deepEqual(JSON.parse(missingTree), missingDisplay)
 
-  // A missing helper must preserve previews and an unused helper must never be compiled.
+  // A missing helper affects only its request and an unused helper must never be compiled.
   rmSync(helper('f32'))
   writeFileSync(helper('f64'), 'unused')
-  const partial = execFileSync(host, native, {...options, input: '(f32/from-bits 1)\n"ok"\n42'})
-  const [preview, ...rest] = partial.split('\n')
-  assert.match(preview, /^preview /)
-  assert.equal(rest.join('\n'), reference('"ok"\n42'))
+  const partial = execFileSync(host, native, {...options, env: blocked, input: '(f32/from-bits 1)\n"ok"\n42'})
+  assert.equal(partial, missingLine + reference('"ok"\n42'))
   const invalid = spawnSync(host, native, {...options, env: blocked, input: '(f64/literal 1.0)'})
   assert.equal(invalid.status, 1)
   assert.equal(invalid.stdout, '')
@@ -2819,7 +2817,6 @@ async function scalarStream() {
   assert.equal(boundedFrames.match(/"ok":false/g).length, 6)
 
   await repeatedExpression(runtime)
-  await mixedStream(args, withoutTree, options, reference)
 
   for (const reply of ['display "wrong" : i32/T', 'value 42']) {
     const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=text', ...stream],

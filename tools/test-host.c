@@ -907,15 +907,6 @@ static bool finish_eval(struct worker w) {
   return WIFEXITED(child) && !WEXITSTATUS(child);
 }
 
-// Only checked preview records reach this worker, which never receives the source request.
-static ssize_t eval_preview(struct worker *runtime, char **args, char **line, size_t *cap, size_t size) {
-  if (size < 10 || (*line)[size-1] != '\n' || (*line)[8] != '{') return -1;
-  if (!runtime->pid) *runtime = start(args, false);
-  if (fwrite(*line + 8, 1, size - 8, runtime->send) != size - 8 || fflush(runtime->send)) return -1;
-  ssize_t n = getline(line, cap, runtime->receive);
-  return n >= 2 && (*line)[n-1] == '\n' ? n : -1;
-}
-
 // Only the caller supplies paths and the dX compiler selects among available names.
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
@@ -926,22 +917,13 @@ static int eval_stream(char **args) {
     args++;
   }
   long ms = 0;
-  char *timeout = NULL;
   if (!strcmp(args[0], "--timeout")) {
     if (!args[1] || !args[2]) return 2;
     char *end;
     ms = strtol(args[1], &end, 10);
     if (*end || ms < 1 || ms > INT32_MAX) return 2;
-    timeout = args[1];
     args += 2;
   }
-  char *preview[] = {"node", "--", NULL, plain ? "--lines" : "--stdio", timeout, NULL};
-  if (!strcmp(args[0], "--preview")) {
-    if (!args[1] || !args[2]) return 2;
-    preview[2] = args[1];
-    args += 2;
-  }
-  struct worker runtime = {0};
   char **runner = args;
   while (!strcmp(*runner, "--helper")) {
     if (!runner[1] || !runner[2] || !runner[3]) return 2;
@@ -957,7 +939,7 @@ static int eval_stream(char **args) {
   size_t length = 0;
   FILE *list = open_memstream(&names, &length);
   if (!list) return 1;
-  if (fputs("@pool ", list) < 0) return 1;
+  if (fputs("@pool @native ", list) < 0) return 1;
   size_t available = 0;
   for (; args < runner; args += 3) {
     const char *name = args[1], *path = args[2];
@@ -1028,19 +1010,20 @@ static int eval_stream(char **args) {
       if (n < 1 || line[n-1] || fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
       continue;
     }
-    if (preview[2] && !strncmp(line, "preview ", 8)) {
-      n = eval_preview(&runtime, preview, &line, &cap, n);
-      if (n < 0) {
-        fputs("Evaluation preview runtime failed\n", stderr);
-        goto done;
-      }
+    // Older compiler streams can still send a general preview for an unavailable helper.
+    if (!strncmp(line, "preview {", 9)) {
+      FILE *out = plain ? stderr : stdout;
+      const char *message = plain ? "missing native display helper\n"
+        : "{\"ok\":false,\"diagnostic\":\"missing native display helper\"}\n";
+      if (fputs(message, out) < 0 || fflush(out)) goto done;
+      continue;
     }
     size_t offset = 0;
     if (plain) {
       if (n == 5 && !memcmp(line, "skip\n", 5)) continue;
       if (strncmp(line, "print ", 6)) goto done;
       offset = 6;
-    } else if (line[0] != '{' && (preview[2] || strncmp(line, "preview ", 8))) goto done;
+    } else if (line[0] != '{') goto done;
     size_t bytes = (size_t)n - offset;
     if (fwrite(line + offset, 1, bytes, stdout) != bytes || fflush(stdout)) goto done;
   }
@@ -1056,7 +1039,6 @@ done:
   free(helpers);
   if (displays) wasm_engine_delete(displays);
   if (engine) wasm_engine_delete(engine);
-  if (runtime.pid && !finish_eval(runtime)) status = 1;
   if (!finish_eval(w)) status = 1;
   return status;
 }

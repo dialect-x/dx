@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-On Linux amd64 with Bash 5, interactive `dx eval` uses one compiler and the native stream host.
-Ctrl+C interrupts the current expression and leaves the session ready for more input.
-Native terminal sessions work without either JavaScript evaluator file.
+On Linux amd64 with the native hosts, [evaluation](docs/spec/evaluator.md) runs single expressions, pipelines and interactive sessions without Node.
+The native installer removes the portable JavaScript evaluators before checking the staged toolchain.
+Missing display helpers and execution timeouts leave the next request independent.
 
 ## Next small milestone
 
-Remove the JavaScript evaluator dependency from one-shot and piped evaluation in the Linux amd64 distribution.
-Verify plain and JSON sessions, help, invalid arguments, deadlines and unavailable display helpers with both evaluator scripts absent.
-Keep the browser host independent and preserve the native launcher's error recovery.
+Build a local component target on Linux amd64 with Node blocked.
+Use dX and wasm-tools to validate the selected WIT world and encode the component from the compiler's core module.
+Check the installed command, reject symlinked WIT inputs and preserve an existing output on failure.
+Keep provider resolution and dependency reports consistent with the encoded component.
 
 ## Bootstrap details
 
