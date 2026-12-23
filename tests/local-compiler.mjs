@@ -155,10 +155,10 @@ function checkSourcePreviews(launches) {
   rmSync(guide)
   assert.equal(run(['fix', '-'], input), fixed)
   assert.equal(readFileSync(launches, 'utf8'), '')
-  // An embedded NUL cannot turn an unknown file into a script.
+  // Read-only checks accept an unusual filename even with an embedded NUL in the source.
   writeFileSync(script, '#\0!/usr/bin/env dx\n' + fixed)
   assert.equal(run(['fmt', '--check', 'preview-tool']), '')
-  assert.match(readFileSync(launches, 'utf8'), /indent-dx\.mjs/)
+  assert.equal(readFileSync(launches, 'utf8'), '')
   rmSync(script)
 
   writeFileSync(dependency, '(fn label [] text/T "one")', {flag: 'wx'})

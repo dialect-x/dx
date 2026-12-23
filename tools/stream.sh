@@ -141,7 +141,7 @@ query_group() {
   fi
   case $status in 0) result=0 ;; 1) ;; *) exit "$status" ;; esac
 }
-# Build a selected formatter before consuming input or opening any file for writing.
+# Build a selected formatter before consuming stdin or opening any file for writing.
 prepare_formatter() {
   local selected=$1
   if [[ -z $selected ]] && prepare_stream_tool preview --cached; then return 0; fi
@@ -150,20 +150,22 @@ prepare_formatter() {
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
     --std-preopen --entry preview.dx build </dev/null > "$run_module"
 }
+# Reject a directory link even when a trailing slash makes the shell follow it.
+format_directory() {
+  local path=$1
+  while [[ $path == */ && $path != / ]]; do path=${path%/}; done
+  stream_directory "$path"
+}
 # Use a directory grant only for an explicitly requested tree.
 # Keep named files on stdin so siblings outside the requested tree stay private.
 format_inputs() {
   local selected=$1 operation=$2 work= run_module path status result=0
   local -a grants=() labels=()
   shift 2
-  for path in "$@"; do
-    while [[ $path == */ && $path != / ]]; do path=${path%/}; done
-    if [[ -d $path && -L $path ]]; then echo "Refusing to format a directory link: $path" >&2; exit 1; fi
-  done
   if [[ $operation == format-trees && $1 != - ]]; then
     for path in "$@"; do
       grants+=("--dir=$path::${#grants[@]}")
-      stream_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
+      format_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
     done
   fi
   prepare_formatter "$selected" || exit 1
@@ -177,12 +179,13 @@ format_inputs() {
     "${plain_compiler[@]}" "${grants[@]}" "$run_module" format-trees "$@" </dev/null || exit $?
     exit 0
   fi
+  if stream_regular_files "$@"; then stream_checks "$@"; fi
   while (( $# )); do
     status=0
-    if stream_directory "$1"; then
+    if format_directory "$1"; then
       grants=()
       labels=()
-      while (( $# )) && stream_directory "$1"; do
+      while (( $# )) && format_directory "$1"; do
         grants+=("--dir=$1::${#grants[@]}")
         labels+=("$1")
         shift
@@ -207,13 +210,9 @@ format_inputs() {
 }
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
-  local work= run_module path sizes size status i=0 count=0 total=0 result=0
+  local path sizes size status i=0 count=0 total=0 result=0
   local maximum=524288
   local -a lengths=() files=() sources=() options=()
-  stream_arguments "$@" && format_paths "$@" && type -P wasmtime >/dev/null || return 0
-  stream_regular_files "$@" || return 0
-  if [[ $OSTYPE != linux* && $# -gt 16 ]]; then return 0; fi
-  if ! prepare_stream_tool preview; then release_stream_tool; return 0; fi
   if (( $# > 16 )) && can_frame_sources; then
     status=0
     frame_sources "$@" || status=$?
@@ -252,12 +251,12 @@ stream_checks() {
     if [[ -f $path && ! -L $path ]] && { exec 3< "$path"; } 2>/dev/null; then
       "${plain_compiler[@]}" "$run_module" check "$path" <&3 3<&- || status=$?
       exec 3<&-
-      shift
-      i=$((i + 1))
     else
-      node "$repo/tools/indent-dx.mjs" --check "$@" || status=$?
-      set --
+      echo "Cannot open formatting path: $path" >&2
+      status=1
     fi
+    shift
+    i=$((i + 1))
     case $status in 0) ;; 1) result=1 ;; *) exit "$status" ;; esac
   done
   check_stream_group

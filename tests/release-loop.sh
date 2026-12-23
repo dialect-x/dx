@@ -1218,6 +1218,18 @@ OUT
   grep -E '^src/(error|invalid)\.dx:' expected > errors
   { cat errors; echo 'file name.dx'; } > named
   cmp named actual
+  printf '; comment\0tail\n(do\n1)\n' > unusual.data
+  if dx fmt --check 'file name.dx' missing.dx unusual.data src/error.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  cat > mixed <<'OUT'
+file name.dx
+missing.dx: cannot open file (ENOENT)
+unusual.data
+src/error.dx:1:1: unexpected ']'
+OUT
+  cmp mixed actual
+  if dx fmt --check unusual.data 'file name.dx' unusual.data src/error.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  { echo unusual.data; grep -v '^missing.dx:' mixed; } > repeated
+  cmp repeated actual
   dx fmt --compiler "$1" - < 'file name.dx' > formatted
   [[ $(<formatted) == $'(do\n  1)' ]]
   dx fmt --compiler "$1" --check - < formatted
@@ -1241,6 +1253,8 @@ OUT
   [[ ! -s stdout && $(<last/end.dx) == $'(do\n1)' ]]
   rm src/error.dx src/invalid.dx
   ln -s src linked
+  if dx fmt --check last linked/ unusual.data 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  cmp actual - <<< $'last/end.dx\nCannot open formatting path: linked/\nunusual.data'
   if dx fmt last linked/ 2>| actual; then exit 1; fi
   if dx fmt last 'file name.dx' 2>| actual; then exit 1; fi
   [[ $(<last/end.dx) == $'(do\n1)' ]]

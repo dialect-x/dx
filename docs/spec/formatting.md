@@ -25,6 +25,8 @@ The formatter accepts up to 8 MiB including the lengths and checks that every re
 An incomplete or oversized stream falls back to groups of up to 64 files totaling at most 512 KiB each.
 The same groups work without the native host.
 An individual file over 512 KiB or containing a NUL can be checked separately between groups.
+With Wasmtime the same dX command checks explicitly named files of any extension, including lists with missing paths.
+Only Markdown filenames select the Markdown reader.
 Diagnostics retain the original order and a later clean file cannot cancel an earlier failure.
 An installation without Wasmtime can still format files and stdin through Node with the bundled dX catalog.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
@@ -51,9 +53,6 @@ The `std/wasm` declaration functions keep their compact output.
 The remaining Node fallback reuses one Wasm reader for both Markdown and dX files.
 In a checkout its first decoded input selects the documentation reader for Markdown or the source reader for dX.
 An installation uses the bundled documentation reader unless `--compiler` selects a compiler to build the source reader.
-
-For checks on up to sixteen regular dX and Markdown files, the installed launcher can run the bundled formatter separately for each file when the batch reader and Node are unavailable.
-It preserves diagnostic order and the combined status.
 
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
 The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.

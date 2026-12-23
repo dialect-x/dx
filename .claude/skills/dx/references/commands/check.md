@@ -23,8 +23,8 @@ In a checkout, formatting uses the cached [dX formatter](../standard-library/sou
 On Linux with `sha256sum`, `./dx fmt -`, checks on stdin or a list of regular files and `./dx fix` previews can reuse one compiled command after verifying its inputs.
 The installed command bundles the same dX formatter.
 File checks pass the requested files on standard input without granting access to their directories.
-With Bash and Wasmtime, the installed launcher can check up to sixteen readable regular files without Node.
-Pass `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files or [extensionless scripts](targets.md) beginning with `#!`.
+With Bash and Wasmtime, the installed launcher checks named files without Node, including inputs outside the batch limits.
+Explicit checks treat any filename except one ending in `.md` as dX source, including `dx.lib` manifests, `.sexp` files and [extensionless scripts](targets.md).
 For example, run `./dx fmt --check app/chart/dx.lib app/chart/scene.dx`.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
 Use `./dx fmt --check std` for the standard library or `./dx fmt --check .` for the entire checkout without Node.

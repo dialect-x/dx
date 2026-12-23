@@ -685,9 +685,10 @@ release_stream_tool() {
 }
 # Stream individual files without granting access to their parent directories.
 stream_tool() {
-  local tool=$1 input=$2 status=0 work= run_module
+  local tool=$1 input=$2 status=0 work= run_module policy=
   shift 2
-  if prepare_stream_tool "$tool"; then
+  if [[ $mode == fmt ]]; then policy=--cached; fi
+  if prepare_stream_tool "$tool" "$policy"; then
     if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
     if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
     else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
@@ -715,7 +716,7 @@ if [[ $mode == fix || $mode == fmt ]]; then
   elif [[ $# == 2 && $mode == fix && $1 == --edits ]]; then
     preview=edits
     input=$2
-  elif [[ $# == 2 && $mode == fmt && $1 == --check ]] && { [[ $2 == - ]] || format_paths "$2"; }; then
+  elif [[ $# == 2 && $mode == fmt && $1 == --check ]]; then
     preview=check
     input=$2
   fi
@@ -838,12 +839,9 @@ if [[ $mode == fmt ]]; then
       format_inputs "${flags[1]-}" "$operation" "$@"
     fi
   done
-  if [[ -n ${flags[1]-} && ( $operation == check-trees || $1 == - ) ]] &&
+  if [[ $operation == check-trees || $1 == - ]] &&
      type -P wasmtime >/dev/null && load_stream_tools; then
-    format_inputs "${flags[1]}" "$operation" "$@"
-  fi
-  if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then
-    stream_checks "$@"
+    format_inputs "${flags[1]-}" "$operation" "$@"
   fi
   if [[ $operation == format-trees && $1 != - ]] && load_stream_tools; then
     if [[ $# == 1 && -z ${flags[1]-} ]]; then edit_file "$1"

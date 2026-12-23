@@ -203,7 +203,7 @@ The host checks the workspace, granted directories and manifest presence before 
 A change of directory identity redirects the pending request to the general checker with the original workspace argument.
 The compiler tracks content changes, including changes to the paths behind dependency aliases.
 
-On macOS the installed launcher groups adjacent files up to 8 KiB each when checking formatting for four to sixteen regular files.
+On macOS the installed launcher groups adjacent files up to 8 KiB each when checking formatting for four or more regular files.
 It checks larger files individually and preserves diagnostic order.
 
 On Linux the [launcher](../../dx) can send regular files to one dX command without a directory grant.

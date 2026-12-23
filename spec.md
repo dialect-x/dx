@@ -263,10 +263,12 @@ The installed command builds the editing module before reading the input stream.
 [Explicit compiler selection](docs/spec/formatting.md) now covers Linux writes to regular files through the same batch writer as default builds.
 The installed checks exercise successful and rejected batches with Node blocked.
 
+[Named formatting checks](docs/spec/formatting.md) use Wasmtime across batch boundaries and handle missing files, unusual extensions and embedded NULs in argument order.
+
 ## Next small milestone
 
-Complete the Wasmtime path for `dx fmt --check` on named inputs outside the fast batch limits.
-Keep diagnostics in argument order for missing files, unusual extensions and embedded NULs without retrying through JavaScript.
+Retire the JavaScript formatter by staging remaining named writes with the dX preview command.
+Check every input before publishing any change and preserve the Linux retry through the original file descriptor.
 
 ## Bootstrap details
 
