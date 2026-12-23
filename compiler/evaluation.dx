@@ -34,8 +34,8 @@
 (struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
   (wrappers source/Cache) (mut aggregate (option/T Aggregate))])
 
-; Each snapshot retains at most one checked scalar record or enum wrapper.
-(struct/private Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan)])
+; Each snapshot retains at most one checked constructor wrapper with its selected helper.
+(struct/private Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan) (helper text/T)])
 
 ; Creates an empty cache for a new evaluator session.
 (fn cache [] Cache (new Cache (source/cache) (variant _ None)))
@@ -166,7 +166,7 @@
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
       some :rest))}}) args (:array payload)}
-      (and (direct-payload some "Some" param) (or (direct-field payload) (direct-pair payload))))
+      (and (direct-payload some "Some" param) (or (direct-field payload) (direct-pair (signature/underlying payload)))))
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
@@ -457,11 +457,13 @@
         (_ "")))
     (_ "")))
 
+(fn/private advertised [(available text/T) (name text/T)] bool/T
+  (and (! (text/= name "")) (text/contains (text/format " " available " ") (text/format " " name " "))))
+
 (fn/private select-helper [(available text/T) (type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (if (text/= available "") ""
     (let name (helper type shape result)
-      (if (and (! (text/= name "")) (text/contains (text/format " " available " ") (text/format " " name " ")))
-        name ""))))
+      (if (advertised available name) name ""))))
 
 ; Compiles a complete expression for the selected runtime.
 (fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
@@ -595,10 +597,8 @@
   (let/* [
     (sources (try/option imports))
     (snapshot (try/option (get (get sources cache) previous)))
-    (saved (try/option (get snapshot aggregate)))
-    (plan (get saved plan))]
-    (if (and (text/= prefix (get saved prefix))
-      (! (text/= (select-helper available (get plan type) (get plan shape) (get saved result)) "")))
+    (saved (try/option (get snapshot aggregate)))]
+    (if (and (text/= prefix (get saved prefix)) (advertised available (get saved helper)))
       (variant _ Some saved) (variant _ None))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
@@ -684,9 +684,9 @@
     (checked (try/result (check) :map-error report))
     (_ (match snapshot
       ((Some saved)
-        (set saved aggregate (if (and (or (text/= selected "enum") (text/= selected "record"))
-          (short-expression expression))
-          (variant _ Some (new Aggregate prefix (get sig result) plan)) (variant _ None))))
+        ; Direct helpers already compile in a single pass.
+        (set saved aggregate (if (and (get plan wrapped) (constructor-helper selected) (short-expression expression))
+          (variant _ Some (new Aggregate prefix (get sig result) plan selected)) (variant _ None))))
       (_ ())))
     (exports ((vector/create graph/Export)))]
     (do

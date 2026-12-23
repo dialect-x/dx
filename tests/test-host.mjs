@@ -2337,8 +2337,18 @@ async function scalarStream() {
     '(array/repeat (array/repeat "π" 8) 3)', '(if true (trap) (array/literal (array/T text/T)))',
     '(array/literal (array/T text/T))')
   const arrays = nested.join('\n')
+  // Keep the source shape stable across edits that change the active constructor or trap.
+  const constructorEdits = [
+    '(pair/make (i32// 12 $) (ref/nullable "null"))',
+    '(if (= $ 0) (variant (option/T (pair/T i32/T (Nullable text/T))) None) ' +
+      '(variant (option/T (pair/T i32/T (Nullable text/T))) Some (pair/make $ (ref/null text/T))))',
+    '(option/map (variant (option/T i32/T) Some $) (lambda [(n i32/T)] (pair/make n (ref/null text/T))))',
+    '(if (= $ 0) (variant (result/T i32/T (Nullable i31/T)) Err (ref/null i31/T)) ' +
+      '(variant (result/T i32/T (Nullable i31/T)) Ok $))',
+  ].flatMap(expr => [2, 0, -3].map(i => expr.replaceAll('$', String(i)))).join('\n')
   // Start the longest comparisons first.
   const repliesFor = await compareStreams(native, evaluate, options, {
+    constructorEdits: {input: constructorEdits},
     enums: {input: enums}, optionalPairs: {input: optionalPairs}, sequences: {input: sequences},
     edits: {input: edits}, lists: {input: lists}, arrays: {input: arrays}, mixed: {input: mixed},
     records: {extra: ['std/line-index', 'std/shrink'], input: [
@@ -2354,6 +2364,12 @@ async function scalarStream() {
     ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  assert.deepEqual(repliesFor('constructorEdits').map(row => row.ok ? row.value : row.diagnostic), [
+    '(Pair 6 "null")', 'divide by zero', '(Pair -4 "null")',
+    '(Some (Pair 2 null))', '(None)', '(Some (Pair -3 null))',
+    '(Some (Pair 2 null))', '(Some (Pair 0 null))', '(Some (Pair -3 null))',
+    '(Ok 2)', '(Err null)', '(Ok -3)',
+  ])
   const publicEnums = repliesFor('publicEnums')
   assert.deepEqual(publicEnums.map(r => r.value), [
     '(Cycle)', '(InvalidNumber 7)', undefined, '(UnexpectedClose 12 34)', '(Object)', '(Cycle)',

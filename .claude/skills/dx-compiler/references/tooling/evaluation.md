@@ -26,6 +26,8 @@ Use a separate reader cache for the generated wrapper so the inference pass cann
 Keep the imports ahead of the edited value function because the reader needs an unchanged root before it can share the suffix.
 Validate a prediction against the current result type and spelling before checking or emitting the wrapper.
 Compare cached and fresh diagnostics, helper names, Wasm bytes and literal pools through a type change, a failed edit and a dependency change.
+Test a generic callback returning a pair through `option/map` alongside a direct `Some` expression.
+Resolve the substituted payload with `signature/underlying` before checking the pair declaration and run the native stream with Node blocked to detect silent fallback.
 Run the proof for each expression because callback arguments can change the permitted calls.
 Give emission a read-only view of the checked standard bodies.
 Cache local reads only for the exact body already retained under its definition and match the folding mode on lookup.

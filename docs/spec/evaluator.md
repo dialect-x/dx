@@ -53,6 +53,7 @@ The [optional mixed pair helper](../../tools/eval-option-pair-values.dx) handles
 The wrapper evaluates the option once and returns a null record for `None`.
 For `Some` it widens both fields and uses the same [pair formatter](../../tools/constructor-preview.dx) as a direct pair.
 The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.
+For a generic function such as `option/map`, the compiler resolves the substituted payload type before inspecting the pair declaration.
 Each field must store its corresponding type parameter directly because the helper reads the pair by position.
 Reordered fields use the general evaluator even when both values are text.
 
@@ -254,9 +255,11 @@ The [revision tests](../../compiler/revision.test.dx) check that a new expressio
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
 
-The planner validates all fields of an outer record or enum before deciding whether to generate general accessors.
+The planner validates all fields of an outer record, pair or enum before deciding whether to generate general accessors.
 An available native helper can read the value directly or through a typed wrapper.
-For native scalar records and enums, each library snapshot remembers at most one wrapper plan for expressions up to 4,096 UTF-16 code units.
+Each library snapshot remembers at most one native constructor wrapper for expressions up to 4,096 UTF-16 code units.
+This covers scalar records and enums, mixed pairs, optional mixed pairs and results that use the shared field formatter.
+Helpers that read the checked value directly already compile in one pass.
 A short literal edit can enter the same compiler pass as the predicted wrapper when the generated name prefix, available helper and complete library snapshot still match.
 The reader compares the input with the previous wrapper source before sharing syntax.
 The compiler rebuilds the expression scope, infers the new result and requires both the same underlying type and the same displayed spelling.

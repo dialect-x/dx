@@ -175,11 +175,14 @@ It checks every constructor before matching the expression once and reading only
 The [resident evaluator](docs/spec/evaluator.md) reuses a checked record or enum wrapper across literal edits when the library and inferred type still match.
 It skips general accessors for native outer records and enums and checks every edited expression against its host effect bound.
 
+The [resident evaluator](docs/spec/evaluator.md) reuses native wrappers for mixed pairs, optional pairs and results across literal edits.
+It recognizes a pair inferred through a generic callback such as `option/map` and checks both field types against the current standard library.
+
 ## Next small milestone
 
-Extend native wrapper reuse to mixed pairs, optional pairs and results on Linux amd64.
-Compare resident edits with fresh compilations across nullable payloads, constructor changes, traps and altered library declarations.
-Measure the effect on representative standard library calls on linux.local.
+Reduce repeated compiler work for native vector and nested array previews on Linux amd64.
+Compare edits against fresh compilations across element types, mutability, null references, traps and unsupported shapes.
+Measure resident edits on linux.local and preserve length reporting, truncation and general fallback.
 
 ## Bootstrap details
 

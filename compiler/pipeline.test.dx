@@ -4182,6 +4182,68 @@
         ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
+(fn/private same-evaluation [(actual (result/T evaluation/T text/T)) (fresh (result/T evaluation/T text/T))
+  (expected text/T)] bool/T
+  (match actual
+    ((Ok (Compiled type _ {bytes bytes helper helper pool pool}))
+      (match fresh
+        ((Ok (Compiled other _ {bytes code helper selected pool data}))
+          (and (text/= expected helper) (text/= helper selected) (text/= type other)
+            (equal/same bytes code) (equal/same pool data)))
+        (_ false)))
+    ((Err reason) (match fresh
+      ((Err message) (and (text/= expected "error") (text/= reason message)))
+      (_ false)))
+    (_ false)))
+
+(test "mixed constructor wrappers preserve fresh Wasm, literal pools and errors across edits"
+  (let/* [
+    (pair "(struct (T A B) [(first A) (second B)])")
+    (option (text/format "(enum (T A) (None) (Some A)) "
+      "(fn (map A B) [(value (T A)) (f (-> A B))] (T B) "
+      "(match value ((None) (variant T None)) ((Some a) (variant T Some (f a)))))"))
+    (result "(enum (T A B) (Ok A) (Err B))")
+    (modules (array/literal _ pair option result))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok (array/get modules (match file
+        ("std/pair.dx" 0) ("std/option.dx" 1) ("std/result.dx" 2) (_ (trap)))))))
+    (session (evaluation/cache))
+    (names (array/literal _ "std/pair" "std/option" "std/result"))
+    (all "pair-values option-pair-values result-values text-pair result-text-i32")
+    (run (lambda [cache expr helpers]
+      (evaluation/evaluate expr :imports (variant _ Some (new evaluation/Imports names load cache))
+        :helpers helpers :pooled true)))
+    (same (lambda [expr expected]
+      (same-evaluation (run session expr all) (run (evaluation/cache) expr all) expected)))
+    (item "(new (pair/T i32/T (Nullable text/T)) 1 (ref/null text/T))")
+    (some (text/format "(variant (option/T (pair/T i32/T (Nullable text/T))) Some " item ")"))
+    (none "(variant (option/T (pair/T i32/T (Nullable text/T))) None)")
+    (ok "(variant (result/T (Nullable i31/T) text/T) Ok (ref/null i31/T))")
+    (err "(variant (result/T (Nullable i31/T) text/T) Err \"null\")")]
+    (and
+      (same item "pair-values")
+      (same "(new (pair/T i32/T (Nullable text/T)) -42 (ref/nullable \"π\"))" "pair-values")
+      (same (text/format "(if true (trap) " item ")") "pair-values")
+      (same "(new (pair/T i32/T (Nullable text/T)) false (ref/null text/T))" "error")
+      (same "(new (pair/T text/T text/T) \"a\" \"b\")" "text-pair")
+      (same none "option-pair-values")
+      (same (text/format "(option/map (variant (option/T i32/T) Some 3) "
+        "(lambda [(n i32/T)] (new (pair/T i32/T (Nullable text/T)) n (ref/null text/T))))") "option-pair-values")
+      (same some "option-pair-values")
+      (same none "option-pair-values")
+      (same-evaluation (run session some "pair-values") (run (evaluation/cache) some "pair-values") "")
+      (same ok "result-values")
+      (same err "result-values")
+      (same "(variant (result/T (Nullable i31/T) text/T) Ok (ref/nullable (i31/from-i32 -1)))" "result-values")
+      (same "(variant (result/T text/T i32/T) Err 7)" "result-text-i32")
+      (same ok "result-values")
+      (do (array/set modules 2 "(enum (T A B) (Err B) (Ok A))") (same err ""))
+      (same some "option-pair-values")
+      (do (array/set modules 1 "(enum (T A) (Some A) (None))") (same none ""))
+      (same item "pair-values")
+      (do (array/set modules 0 "(struct (T A B) [(second B) (first A)])")
+        (same "(new (pair/T i32/T (Nullable text/T)) (ref/null text/T) 1)" "")))))
+
 (test "native wrapper predictions preserve fresh results through edits and changed dependencies"
   (let/* [
     (library (array/literal _ "(enum (Event A) (Empty) (Data A)) (struct Point [(x i32/T)])"))
@@ -4202,17 +4264,7 @@
         ; A changed dependency can be read again during a full reload.
         (verified (or (! (text/= original (array/get library 0))) (= (array/get reads 0) (+ before 1))))
         (fresh (run (evaluation/cache) expr helpers))]
-        (and verified (match actual
-          ((Ok (Compiled type _ {bytes bytes helper helper pool pool}))
-            (match fresh
-              ((Ok (Compiled other _ {bytes code helper selected pool data}))
-                (and (text/= expected helper) (text/= helper selected) (text/= type other)
-                  (equal/same bytes code) (equal/same pool data)))
-              (_ false)))
-          ((Err reason) (match fresh
-            ((Err message) (and (text/= expected "error") (text/= reason message)))
-            (_ false)))
-          (_ false))))))
+        (and verified (same-evaluation actual fresh expected)))))
     (native "enum record")
     (event "(variant (demo/Event i32/T) Data 1)")
     (point "(new demo/Point 3)")]
