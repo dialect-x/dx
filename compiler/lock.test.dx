@@ -83,3 +83,31 @@
       (do (vector/push reads file) (variant _ Ok ""))))
       ((Err why) (and (= (vector/length reads) 0) (text/contains why "invalid dx.lock file inventory")))
       (_ false))))
+
+(fn/private staged [(files (array/T text/T)) (labels text/T :default "🌱")] (result/T lock/Inventory text/T)
+  (lock/inventory "provider" files (lambda [file]
+    (match file
+      ("provider/dx.lib" (variant _ Ok "(library \"lib\")"))
+      ("provider/value.dx" (variant _ Ok "(import \"labels 🌱.json\" :as cfg)"))
+      ("provider/labels 🌱.json" (variant _ Ok labels))
+      (_ (raise "unexpected read"))))))
+
+(test "staged inventories preserve version 2 digests and sort a copy of the paths"
+  (let files (array/literal text/T "value.dx" "labels 🌱.json" "dx.lib")
+    (and
+      (match (staged files)
+        ((Ok {files (:array "dx.lib" "labels 🌱.json" "value.dx")
+          digest "5bbe15619079a1d6d12d6aeefb35ec1fb9377db853276535bc3169f5314e65ce"}) true)
+        (_ false))
+      (text/= (array/get files 0) "value.dx")
+      (match (staged files "🙂")
+        ((Ok {digest "79c5cec746d3b91a067a649b11e9b60c6196ecd0c2aba0db56bc972627a1f9f5"}) true)
+        (_ false)))))
+
+(test "staged inventories require a manifest and reject duplicates and escaping paths"
+  (and
+    (result/is-err (staged (array/literal text/T "value.dx")))
+    (result/is-err (staged (array/literal text/T "dx.lib" "dx.lib")))
+    (match (staged (array/literal text/T "dx.lib" "../bad.dx"))
+      ((Err why) (text/contains why "invalid dx.lock file inventory"))
+      (_ false))))

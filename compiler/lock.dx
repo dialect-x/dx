@@ -38,22 +38,38 @@
     (module/valid-path file) (or (text/= file "dx.lib") (text/ends-with file ".dx") (module/data-path file))
     (! (text/contains file "\n")) (! (text/contains file "\r"))))
 
-; Verifies the entire inventory before interpreting any provider declarations.
-(fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
-  (result/T Snapshot text/T)
+; Lists staged files in lock order with the digest of their UTF-8 inventory.
+(struct Inventory [(files (array/T text/T)) (digest text/T)] :derive [json/Encode])
+
+(fn/private fingerprint [(dir text/T) (files (array/T text/T)) (load source/Loader)
+  (sources (option/T (map/T text/T text/T)))] (result/T text/T text/T)
   (let/* [
-    (sources ((map/create text/T text/T)))
     (lines ((vector/create text/T)))
-    (_ (try/result (array/try-fold (get entry files) "" (lambda [(previous text/T) (file text/T)] (result/T text/T text/T)
+    (_ (try/result (array/try-fold files "" (lambda [(previous text/T) (file text/T)] (result/T text/T text/T)
       (let/* [
         (_ (if (valid previous file) () (raise (text/format dir ": invalid dx.lock file inventory"))))
         (path (path/join dir file))
         (text (try/result (apply load path) :map-error (lambda [why] (text/format path ": " why))))
         (digest (try/result (hash text)))]
-        (do (map/put sources path text)
+        (do (match sources ((Some saved) (map/put saved path text)) (_ ()))
           (vector/push lines (text/format digest "  " file "\n"))
-          (variant _ Ok file)))))))
-    (digest (try/result (hash (text/join (array/of-vector lines) ""))))
+          (variant _ Ok file)))))))]
+    (hash (text/join (array/of-vector lines) ""))))
+
+; Computes a candidate inventory without changing the input order or retaining file contents.
+(fn inventory [(dir text/T) (names (array/T text/T)) (load source/Loader)] (result/T Inventory text/T)
+  (let/* [
+    (files (array/sorted names))
+    (_ (if (array/any files (lambda [file] (text/= file "dx.lib"))) () (raise "missing staged dx.lib")))
+    (digest (try/result (fingerprint dir files load (variant _ None))))]
+    (variant _ Ok (new Inventory files digest))))
+
+; Verifies the entire inventory before interpreting any provider declarations.
+(fn verify [(dir text/T) (entry Entry) (load source/Loader) (workspace text/T :default ".")]
+  (result/T Snapshot text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (digest (try/result (fingerprint dir (get entry files) load (variant _ Some sources))))
     (file (path/join dir "dx.lib"))
     (input (match (map/get sources file)
       ((Some text) :when (text/= digest (get entry digest)) text)

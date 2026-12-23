@@ -1,7 +1,7 @@
 // Git and filesystem adapter.
 // The compiler owns both manifest parsing and validation of the complete proposed lock before it replaces dx.lock.
 import {execFileSync} from 'node:child_process'
-import {createHash, randomUUID} from 'node:crypto'
+import {randomUUID} from 'node:crypto'
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -28,15 +28,13 @@ const project = resolve(args[0] ?? '.')
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cache = join(project, '_build', 'dx-deps')
 const lock = join(project, 'dx.lock')
-const hash = value => createHash('sha256').update(value).digest('hex')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
-// Pass the repository origin or candidate contents as data, outside the CLI option grammar.
-function driver(mode, directory, value) {
+// Pass the repository origin, staged file list or candidate lock as data, outside the CLI option grammar.
+function driver(mode, directory, input) {
   const {root, file} = sourceLayout(join(directory, 'dx.lib'), directory === project ? workspace : null)
   if (root.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
-  const input = mode === '--fetch-plan' ? value : readFileSync(value)
   return execFileSync('wasmtime', ['run', '-W', compilerFeatures, '-O', projectHeap,
     '--dir', root + '::.', standalone, '--entry', dirname(file), mode.slice(2)], {...options, input})
 }
@@ -80,7 +78,6 @@ function readGit(pin, work) {
   }
   if (!blobs.has('dx.lib')) throw new Error('Pinned repository has no root dx.lib')
   const snapshot = join(work, 'snapshot')
-  const hashes = new Map()
   function stage(names) {
     const ids = names.map(name => {
       if (!blobs.has(name)) throw new Error('Missing Git source entry ' + JSON.stringify(name))
@@ -100,7 +97,6 @@ function readGit(pin, work) {
       if (end < pos || id !== ids[i] || type !== 'blob' || data[next] !== 10) throw new Error('Invalid Git blob stream')
       const bytes = data.subarray(end + 1, next)
       decoder.decode(bytes)
-      hashes.set(file, hash(bytes))
       const path = join(snapshot, file)
       mkdirSync(dirname(path), {recursive: true})
       writeFileSync(path, bytes, {flag: 'wx'})
@@ -111,9 +107,9 @@ function readGit(pin, work) {
   const plan = fetchPlan(snapshot, pin.repository)
   if (plan.paths.length || plan.allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
   if (plan.dataFiles.length) stage(plan.dataFiles)
-  const files = [...hashes.keys()].sort()
-  const index = files.map(file => hashes.get(file) + '  ' + file + '\n').join('')
-  return {files, digest: hash(index), snapshot, name: plan.name, git: plan.git}
+  const names = JSON.stringify([...sources, ...plan.dataFiles])
+  const {files, digest} = JSON.parse(driver('--fetch-inventory', snapshot, names))
+  return {files, digest, snapshot, name: plan.name, git: plan.git}
 }
 
 function fetchLibrary(pin, previous) {
@@ -187,13 +183,15 @@ function fetchAll() {
   for (const name of [...byName.keys()].sort()) libraries[name] = byName.get(name).entry
   const bytes = JSON.stringify({version: 2, roots, libraries}, null, 2) + '\n'
   if (locked && !isDeepStrictEqual(old, JSON.parse(bytes))) throw new Error('Resolved graph differs from dx.lock')
-  const candidate = join(project, '.dx.lock-' + randomUUID())
-  writeFileSync(candidate, bytes, {flag: 'wx'})
-  try {
-    driver('--check-lock', project, candidate)
-    if (!locked) renameSync(candidate, lock)
-  } finally {
-    rmSync(candidate, {force: true})
+  driver('--check-lock', project, bytes)
+  if (!locked) {
+    const candidate = join(project, '.dx.lock-' + randomUUID())
+    writeFileSync(candidate, bytes, {flag: 'wx'})
+    try {
+      renameSync(candidate, lock)
+    } finally {
+      rmSync(candidate, {force: true})
+    }
   }
   for (const [name, entry] of Object.entries(libraries)) console.log(name + ' ' + entry.commit)
 }

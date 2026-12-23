@@ -79,7 +79,9 @@ The integration fixture in `tests/deps.mjs` checks shared opaque types, position
 
 Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
 Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
-The adapter supplies an origin to `fetch-plan` or candidate lockfile text to `check-lock` on stdin.
+The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` on stdin.
+Compare the returned file order and digest against a version 2 fixture before changing the inventory algorithm.
+The compiler sorts new inventories but must reject disordered lists in existing locks.
 An empty origin selects the local root.
 For a Git provider the compiler walks its exposed namespaces and their local imports to find [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV columns](../../../../../docs/spec/csv-imports.md).
 The `dataFiles` field of the fetch plan lists their paths relative to the library.

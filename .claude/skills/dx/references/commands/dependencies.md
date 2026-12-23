@@ -114,7 +114,7 @@ Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared
 The directory defaults to the current directory.
 Git is required for this command.
 Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch.
-The compiler reads the manifests and validates the proposed lockfile.
+Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
 The Node.js host retrieves Git objects and installs snapshots.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
 For the [calculator example](../language/namespaces.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository.

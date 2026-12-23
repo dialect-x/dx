@@ -32,7 +32,9 @@ Shared providers have one nominal identity, and `dx fetch --locked` checks the c
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Each snapshot contains the provider's `dx.lib`, its dX sources and the private data files imported from exposed namespaces or their local dependencies.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
-The host sorts all selected paths together before computing the inventory digest.
+The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
+Verification requires the recorded order and retains the verified source text for compilation.
+The host sends the candidate lock to the compiler before creating a temporary file, so a locked fetch needs write access only to the dependency cache inside the project.
 Run `tests/commands.sh git-libraries git-graph` to exercise both Git object formats, failed updates, cache corruption and builds with the original repository absent.
 
 ## Namespace aliases and binders

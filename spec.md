@@ -229,11 +229,14 @@ It keeps spaces and newlines intact and emits one machine record per successful 
 [Dependency previews](docs/spec/dependencies.md) print direct Git pins, authorized repositories and local directories as JSON with `dx fetch --plan [DIR]`.
 The installed launcher reads the root manifest with Node and Git blocked, even when the lockfile is stale or providers are missing.
 
+The compiler now computes [Git snapshot inventories](docs/spec/dependencies.md) in dX for both fetching and offline verification.
+A locked fetch validates the complete graph without staging a replacement lockfile.
+
 ## Next small milestone
 
-Share the compiler's [snapshot inventory](compiler/lock.dx) calculation between lock verification and dependency fetching.
-Have dX produce the ordered file list and digest for a staged Git provider and compare the result with existing locks.
-Exercise imported data, non-ASCII names, invalid paths and modified content before switching the fetch host to the shared calculation.
+Move Git tree selection from the [fetch host](tools/fetch.mjs) into dX.
+Read NUL-delimited tree entries, retain source and data candidates and validate selected files before asking Git for their contents.
+Exercise both object formats, non-ASCII paths, unsupported modes and unselected data files through the existing Git library checks.
 
 ## Bootstrap details
 
