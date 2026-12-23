@@ -1333,21 +1333,59 @@ function checkExpressionTypes() {
   ])
 }
 
-function checkScalarEvaluation() {
+function compareEvaluation(expression, path = env.PATH) {
+  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, expression],
+    {cwd: app, env: {...env, PATH: path}, encoding: 'utf8', timeout: 15000})
+  assert.ok([0, 1].includes(reference.status), reference.stderr)
+  assert.equal(invoke(['eval', expression], {status: reference.status, timeout: 15000}),
+    reference.status ? reference.stderr : reference.stdout, expression)
+}
+
+// Count every compiler start, including any retry after the runtime reports a trap.
+function checkPreviewExecution() {
+  // The compiler itself imports WASI and must be rejected before instantiation.
+  const denied = spawnSync(process.execPath, [join(checkout, 'tools/eval-runtime.mjs')], {
+    cwd: app, env, encoding: 'utf8', input: JSON.stringify({wasm: readFileSync(compiler, 'base64')}),
+  })
+  assert.equal(denied.status, 1)
+  assert.equal(denied.stdout, '')
+  assert.equal(denied.stderr, 'expression requires host access\n')
+  const monitor = mkdtempSync(join(work, 'preview '))
+  const trace = join(monitor, 'wasmtime.calls')
+  const path = env.PATH
+  writeFileSync(join(monitor, 'wasmtime'), [
+    '#!/bin/bash',
+    'printf x >> "$0.calls"',
+    'exec "$ENGINE" "$@"',
+    '',
+  ].join('\n'), {flag: 'wx', mode: 0o755})
+  env.ENGINE = realpathSync(join(bin, 'wasmtime'))
+  env.PATH = monitor + ':' + path
+  try {
+    for (const expression of ['()', '"π🌱"', '(array/literal _ "a" "b")', '(if true (trap) "unused")',
+      '"' + 'x'.repeat(24000) + '"']) {
+      compareEvaluation(expression, path)
+      assert.equal(readFileSync(trace, 'utf8'), 'x')
+      rmSync(trace)
+    }
+  } finally {
+    env.PATH = path
+    delete env.ENGINE
+  }
+}
+
+function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const tools = ['head', 'od', 'mkfifo']
   tools.forEach(tool => linkTool(tool))
   try {
+    checkPreviewExecution()
     withScriptCache(blockNode => {
       blockNode()
       for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
         '(array/get (array/literal i32/T) 1)']) {
-        const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, expression],
-          {cwd: app, env, encoding: 'utf8', timeout: 15000})
-        assert.ok([0, 1].includes(reference.status), reference.stderr)
-        assert.equal(invoke(['eval', expression], {status: reference.status, timeout: 15000}),
-          reference.status ? reference.stderr : reference.stdout, expression)
+        compareEvaluation(expression)
       }
       for (const args of [['()'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '42']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
@@ -3430,7 +3468,7 @@ async function checkSessions() {
   await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
-  checkScalarEvaluation()
+  checkOneShotEvaluation()
   checkEvaluation()
   checkEvaluationImports()
   if (!workerData?.split) await checkPreviews()

@@ -72,20 +72,21 @@
     ((Incomplete message) (raise message))
     ((Compiled _ _ _) (trap))))
 
-; Carries the checked scalar type and an executable module with no host dependencies.
-(struct Scalar [(type text/T) (bytes byte-array/T)])
+; Preserves the checked module and the display information needed by its runtime.
+(enum Execution (Scalar text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
 
-; Compiles a complete expression and leaves other result shapes to the general evaluator.
-(fn scalar [(expression text/T)] (result/T (option/T Scalar) text/T)
+; Selects a runtime after compiling a complete expression once.
+(fn execution [(expression text/T)] (result/T Execution text/T)
   (match (try/result (evaluate expression))
     ((Compiled type (Leaf name) module) :when (and (text/= type name)
       (or (text/= type "i32/T") (text/= type "bool/T")))
       (match (wasm/imports (get module bytes))
-        ((Ok (Empty)) (variant _ Ok (variant _ Some (new Scalar type (get module bytes)))))
+        ((Ok (Empty)) (variant _ Ok (variant _ Scalar type (get module bytes))))
         (_ (raise "expression requires host access"))))
     ((Empty) (raise "expected one expression"))
     ((Incomplete message) (raise message))
-    (_ (variant _ Ok (variant _ None)))))
+    ((Compiled type shape module) (variant _ Ok (variant _ Preview type shape module)))
+    ((Typed _) (trap))))
 
 ; Formats a signed Wasm i32 result using the original dX type.
 (fn display-scalar [(type text/T) (value i32/T)] text/T

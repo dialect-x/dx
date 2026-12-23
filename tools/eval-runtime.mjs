@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs'
 import {createContext, Script} from 'node:vm'
 import {parentPort} from 'node:worker_threads'
 import {transfer} from './transfer.mjs'
@@ -172,4 +173,13 @@ export function execute(reply, timeout) {
 
 if (import.meta.main && parentPort) {
   parentPort.on('message', ({reply, timeout}) => parentPort.postMessage(execute(reply, timeout)))
+} else if (import.meta.main) {
+  try {
+    const reply = execute(JSON.parse(readFileSync(0, 'utf8')))
+    if (!reply.ok) throw new Error(reply.diagnostic)
+    console.log(reply.value + ' : ' + reply.type)
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
 }

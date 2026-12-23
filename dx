@@ -1517,15 +1517,21 @@ scalar_trap() {
     *) cat "$work/trap" ;;
   esac
 }
-# The compiler sends one length-prefixed module then waits for a signed integer on stdin.
-# Keep it alive for formatting and never retry once the module reaches the runtime.
-expression_scalar() {
+# A scalar module needs a reply for formatting.
+# Forward other checked previews directly to the runtime without starting another compiler.
+expression_once() {
   local size value
   local -a statuses
   mkfifo "$work/reply" || return 0
-  if "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 "$compiler" eval-scalar -- "$1" \
+  if "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 "$compiler" eval-once -- "$1" \
     <"$work/reply" 2>"$work/error" | (
-    IFS= read -r size && [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || exit 0
+    IFS= read -r size || exit 0
+    if [[ $size == preview ]]; then
+      exec 3>&-
+      : >"$work/preview"
+      exec node "$repo/tools/eval-runtime.mjs"
+    fi
+    [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || exit 0
     head -c "$size" >"$work/value.wasm" || exit 1
     if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
       scalar_trap >&2
@@ -1539,8 +1545,8 @@ expression_scalar() {
   else
     statuses=("${PIPESTATUS[@]}")
   fi
-  if [[ ${statuses[1]} != 0 ]]; then exit 1; fi
-  if [[ -e $work/value.wasm || ${statuses[0]} == 3 ]]; then
+  if [[ ${statuses[1]} != 0 ]]; then exit "${statuses[1]}"; fi
+  if [[ -e $work/value.wasm || -e $work/preview || ${statuses[0]} == 3 ]]; then
     cat "$work/error" >&2
     if [[ ${statuses[0]} == 0 ]]; then exit 0; fi
     exit 1
@@ -1586,7 +1592,7 @@ expression_query() {
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   if [[ -z $type ]]; then
-    expression_scalar "$1"
+    expression_once "$1"
     rm -rf -- "$work"
     trap - EXIT
     return 0

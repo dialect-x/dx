@@ -6,6 +6,8 @@ The compiler writes the module length and bytes to stdout and waits for a signed
 The launcher invokes `value` once with Wasmtime and returns the integer to the same compiler for display.
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
+For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
+The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
 Only requests that have yet to reach execution can fall back to the general evaluator.
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
