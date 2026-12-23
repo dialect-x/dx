@@ -1523,8 +1523,7 @@ expression_once() {
   local size value
   local -a statuses
   mkfifo "$work/reply" || return 0
-  if "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 "$compiler" eval-once -- "$1" \
-    <"$work/reply" 2>"$work/error" | (
+  if "$@" <"$work/reply" 2>"$work/error" | (
     IFS= read -r size || exit 0
     if [[ $size == preview ]]; then
       exec 3>&-
@@ -1561,20 +1560,23 @@ expression_query() {
     shift 2
   elif [[ -z $local_seed || $OSTYPE != linux* ]]; then return 0
   fi
-  while (( $# > 1 )); do
+  while (( $# )); do
     case $1 in
       --type) [[ -z $type ]] || return 0; type=1 ;;
       --import)
-        [[ $2 =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
+        if [[ ! ${2-} =~ ^std/[a-z][a-z0-9-]*$ ]]; then
+          echo '--import expects a standard library namespace such as std/path' >&2
+          exit 2
+        fi
         imports+=("$2")
         shift ;;
-      *) return 0 ;;
+      *) break ;;
     esac
     shift
   done
   [[ $# == 1 && $1 != -h ]] || return 0
   if [[ -z $type ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ${#imports[@]} == 0 && $1 != --* ]] &&
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $1 != --* ]] &&
       type -P mkfifo head od >/dev/null || return 0
   fi
   # Only the matching compiler can consume stdin without a version probe.
@@ -1591,14 +1593,16 @@ expression_query() {
   work=$(mktemp -d 2>/dev/null) || return 0
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then checkout_for_query; fi
+  local query=eval-type
+  if [[ -z $type ]]; then query=eval-once; fi
+  local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
+    ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
   if [[ -z $type ]]; then
-    expression_once "$1"
+    expression_once "${run[@]}"
     rm -rf -- "$work"
     trap - EXIT
     return 0
   fi
-  local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
-    ${standard[@]+"${standard[@]}"} eval-type -- "$1" ${imports[@]+"${imports[@]}"})
   if [[ $1 == --stdio ]]; then
     "${run[@]}" || status=$?
     if [[ $status == 3 ]]; then status=1; fi

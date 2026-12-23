@@ -1421,6 +1421,28 @@
         (_ (trap))))
     (_ (cli/exit 2))))
 
+; Only the compiler can read standard sources and the runtime receives the checked module.
+(fn/private expression-once [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (cache (fresh-session entry (lambda [name] name)))
+    (imports (try/result (evaluation-imports cache modules)))
+    (execution (try/result (evaluation/execution source :imports imports)))]
+    (variant _ Ok (match execution
+      ((Scalar type bytes)
+        (do
+          (cli/println (byte-array/length bytes))
+          (cli/write-bytes bytes)
+          (match (cli/read-stdin-text)
+            ((Ok answer)
+              (match (text/parse-i64 answer)
+                ((Some value) (cli/println (evaluation/display-scalar type value)))
+                (_ (cli/exit 1))))
+            (_ (cli/exit 1)))))
+      ((Preview type shape module)
+        (do
+          (cli/println "preview")
+          (cli/write-bytes (preview-reply cache type shape module))))))))
+
 ; A fresh loader validates each standard file before the expression reuses checked imports.
 (fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
   (evaluation/type source :imports (try/result (evaluation-imports cache modules))))
@@ -1616,30 +1638,12 @@
               (batch input owner query (array/literal text/T) :proof (new InputProof path root repo (array/get names 3))))))
         (_ (trap))))
     ((Inspection) (inspection entry names))
-    ((EvaluationOnce)
-      (match names
-        ((:array expression)
-          (match (evaluation/execution expression)
-            ((Ok (Scalar type bytes))
-              (do
-                (cli/println (byte-array/length bytes))
-                (cli/write-bytes bytes)
-                (match (cli/read-stdin-text)
-                  ((Ok answer)
-                    (match (text/parse-i64 answer)
-                      ((Some value) (cli/println (evaluation/display-scalar type value)))
-                      (_ (cli/exit 1))))
-                  (_ (cli/exit 1)))))
-            ((Ok (Preview type shape module))
-              (do
-                (cli/println "preview")
-                (cli/write-bytes (preview-reply (fresh-session entry (lambda [name] name)) type shape module))))
-            ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
-        (_ (cli/exit 2))))
-    ((EvaluationType)
+    ((:or (EvaluationOnce) (EvaluationType))
       (match names
         ((:array expression :rest modules)
-          (match (expression-types entry expression modules)
+          (match (match query
+            ((EvaluationOnce) (expression-once entry expression modules))
+            (_ (expression-types entry expression modules)))
             ((Ok _) ())
             ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
         (_ (cli/exit 2))))

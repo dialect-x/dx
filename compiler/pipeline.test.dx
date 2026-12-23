@@ -3528,6 +3528,9 @@
         (new evaluation/Imports (array/literal _ name) load (evaluation/cache)))))
     (demo (imports "std/demo"))]
     (and
+      (match (evaluation/execution "(demo/answer)" :imports demo)
+        ((Ok (Scalar "i32/T" bytes)) (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+        (_ false))
       (match (evaluation/evaluate "(demo/answer)" :imports demo)
         ((Ok (Compiled "i32/T" (Leaf "i32/T") {strings false})) true)
         (_ false))

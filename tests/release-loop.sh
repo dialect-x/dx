@@ -1220,6 +1220,7 @@ DX
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect 'false : bool/T' dx eval '(= 20 22)'
       expect '() : unit/T' dx eval '()'
+      expect '7 : i32/T' dx eval --import std/path --import std/text '(text/code-unit-length (path/resolve "lib" "../main.dx"))'
       expect '9223372036854775807 : i64/T' dx eval '(i64/literal "9223372036854775807")'
     fi
     # Drive both sessions from dX while the child inherits the Node blocker.

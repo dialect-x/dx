@@ -76,8 +76,9 @@
 (enum Execution (Scalar text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
 
 ; Selects a runtime after compiling a complete expression once.
-(fn execution [(expression text/T)] (result/T Execution text/T)
-  (match (try/result (evaluate expression))
+(fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))]
+  (result/T Execution text/T)
+  (match (try/result (evaluate expression :imports imports))
     ((Compiled (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") type) (Leaf name) module)
       :when (text/= type name)
       (match (wasm/imports (get module bytes))

@@ -32,10 +32,11 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Allow standard library imports in one-shot Linux amd64 evaluation without Node for integer, boolean and unit results.
-Reuse the import selection and diagnostics of type queries and give only the compiler access to the bundled standard directory.
-Preserve the import-free Wasm requirement for execution and the single compilation path for other previews.
-Check valid and invalid imports, host access rejection and installed launcher behavior.
+Run one-shot `dx eval` for `text/T` results without Node on native Linux amd64 installations.
+Use the same host isolation as integer evaluation and keep quoting in dX.
+Compare empty and long text, control characters, supplementary characters, unpaired surrogates and traps against the general runtime.
+Avoid evaluating expressions twice and preserve the general runtime when a required native host is unavailable.
+Measure startup with matching seeds and a packaged installation.
 
 ## Bootstrap details
 
@@ -44,9 +45,10 @@ The launcher can reuse the previous verified compiler after undo and reduces Was
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
-[One-shot evaluation](docs/spec/evaluator.md) runs import-free `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
+[One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The dX compiler checks the generated module for host imports and formats the value returned by Wasmtime.
-Other one-shot previews without imports or deadlines pass the checked module and its display description directly to the general runtime.
+Explicit standard imports grant only the compiler access to the bundled standard directory.
+Other one-shot previews without deadlines pass the checked module and its display description directly to the general runtime.
 Loose scripts and library entry files that use only WASI Preview 1 and the monotonic clock can run without Node using `--allow-clock`.
 The native installation includes a clock-only runner that needs no C compiler or SDK at run time.
 The launcher verifies separate records for ordinary and mapped clock commands and checks the grant on each run.

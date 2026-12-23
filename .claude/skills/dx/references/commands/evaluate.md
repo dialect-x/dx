@@ -3,7 +3,9 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
-On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node when it needs no imports or deadline.
+On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node when it has no deadline.
+Use `--import` to include standard modules in these expressions.
+The compiler reads the bundled library and the expression runs without host access.
 Other value previews, deadlines and interactive evaluation still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.

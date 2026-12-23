@@ -1355,6 +1355,7 @@ function checkPreviewExecution() {
   const path = env.PATH
   writeFileSync(join(monitor, 'wasmtime'), [
     '#!/bin/bash',
+    'case " $* " in *" --invoke "*) [[ " $* " != *" --dir "* ]] || exit 92 ;; esac',
     'printf x >> "$0.calls"',
     'exec "$ENGINE" "$@"',
     '',
@@ -1368,6 +1369,13 @@ function checkPreviewExecution() {
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
+    const args = ['eval', '--import', 'std/path', '--import', 'std/text']
+    const resolved = '(path/resolve "lib" "../main.dx")'
+    assert.equal(invoke([...args, resolved]), '"main.dx" : text/T\n')
+    assert.equal(readFileSync(trace, 'utf8'), 'x')
+    rmSync(trace)
+    assert.equal(invoke([...args, '(text/code-unit-length ' + resolved + ')']), '7 : i32/T\n')
+    assert.equal(readFileSync(trace, 'utf8'), 'xx')
   } finally {
     env.PATH = path
     delete env.ENGINE
@@ -1389,7 +1397,14 @@ function checkOneShotEvaluation() {
         '(array/get (array/literal i32/T) 1)']) {
         compareEvaluation(expression)
       }
-      for (const args of [['"hello"'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '42']]) {
+      for (const args of [[], ['std/../answer', '42']]) {
+        assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)
+      }
+      assert.equal(invoke(['eval', '--import', 'std/text', '(text/= "a" "b")']), 'false : bool/T\n')
+      assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
+      assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
+        /cannot verify :effects \[\]: .*cli\/println/)
+      for (const args of [['"hello"'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })

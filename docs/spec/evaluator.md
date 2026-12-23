@@ -1,6 +1,8 @@
 # Expression evaluation and value previews
 
-On Linux amd64 the [launcher](../../dx) sends a single expression without imports or a deadline to the standalone compiler.
+On Linux amd64 the [launcher](../../dx) sends a single expression without a deadline to the standalone compiler.
+Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
+The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for an integer, boolean or unit result.
 The compiler writes the module length and bytes to stdout and waits for a signed integer on a private pipe.
 The launcher invokes `value` once with Wasmtime and returns the integer to the same compiler for display.
