@@ -19,16 +19,21 @@ Use dX for the portable command logic and keep the engine integration small.
 
 Verify Apple Silicon coverage separately on a native macOS host.
 
-The Linux amd64 candidate at [ebdc66fa](https://github.com/dialect-x/dx/commit/ebdc66fa5742c8878a9e56159a7c1edab77a9124afa989ee225f13538e234b77) passed the installed development loop and upgrade from v0.3.0.
-A clean bootstrap from the pinned release reproduced the command and adapter byte for byte.
-With Node blocked, the package discovered and ran all 5,666 tests in an external project in the same order.
-On linux.local with 32 logical CPUs and a warm Wasmtime cache, discovery took 1.36 seconds with an empty dX cache and execution took another 5.82 seconds.
-Listing the same tests again took 89 ms and reproduced the original output byte for byte.
+The Linux amd64 candidate at [b1e075fc](https://github.com/dialect-x/dx/commit/b1e075fcb3e5246c75262c4558239ffa0d52299258da1de8c2e4865c7782936f) passed the installed development loop and upgrade from v0.3.0.
+Independent builds from the pinned seed reproduced the command, adapter and release archive byte for byte.
+All 65 installed evaluation helpers matched the bootstrap.
+Removing individual helpers triggered the general evaluator and restoring them returned the same requests to native execution.
 The upgraded installation exercised workspace tests and directory grants while a resident v0.3.0 builder kept its compiler and observed a dependency edit.
-Across nine measured rounds on eight logical CPUs on linux.local, median first replies improved by 32% for checks, 26% for command builds, 31% for modules, 31% for large modules and 35% for tests.
+
+With Node blocked, the package discovered and ran all 5,680 tests in an external project in the same order.
+On linux.local with 32 logical CPUs, the first run after discovery took 10.37 seconds.
+Across three more runs with a fresh dX cache each time and a warm Wasmtime cache, median discovery took 1.38 seconds and execution took 5.83 seconds.
+Listing the tests again took 86 ms and reproduced the original output byte for byte.
+
+Across nine measured rounds on eight logical CPUs on linux.local, median first replies improved by 34% for checks, 29% for command builds, 34% for modules, 34% for large modules and 35% for tests.
 Warm, edit and recovery medians improved for all five workloads.
-Command builds had the longest median first reply at 52.8 ms, down from 71.3 ms.
-Large module edits took 1.13 ms, down from 2.34 ms.
+Command builds had the longest median first reply at 51.0 ms, down from 71.6 ms.
+Large module edits took 1.12 ms, down from 2.35 ms.
 The v0.3.0 package, current general runner and current native package agreed on replies and emitted bytes through a failed edit and recovery.
 See the [release notes](../../releases/v0.4.0.md) for the upgrade path and the commands that still use Node.
 Repeat the [installed package checks](../../tests/release-loop.sh) and [bootstrap](../../tools/bootstrap.sh) before tagging.

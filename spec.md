@@ -145,7 +145,7 @@ The host loads only requested helpers and keeps expression modules in memory for
 
 Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scalar or text elements and report the logical length independently of spare capacity.
 
-The [Linux v0.4.0 candidate](docs/spec/milestones.md#v040-release-milestone) at `ebdc66fa` reduced median first replies by 26–35% across five resident workloads on linux.local.
+The [Linux v0.4.0 candidate](docs/spec/milestones.md#v040-release-milestone) at `b1e075fc` reduced median first replies by 29–35% across five resident workloads on linux.local.
 
 The [launcher](docs/spec/self-entry.md) loads test and evaluation functions only for their respective commands.
 
@@ -190,11 +190,14 @@ Calls to `utf8/encode` and `utf16/encode-bytes` show up to 15 bytes or the error
 Standard options of mutable and immutable byte arrays use the same 15-byte limit.
 The native stream distinguishes `(None)` from `(Some [])` and reports truncation on the option.
 
+The Linux amd64 v0.4.0 rehearsal passed with the published v0.3.0 seed and a live builder during upgrade.
+Independent builds reproduced the release files and the installed package ran all 5,680 tests without Node.
+
 ## Next small milestone
 
-Verify the Linux amd64 v0.4.0 candidate against the published v0.3.0 package.
-Compare independent package builds and exercise installed commands and evaluator fallback with the current helper inventory.
-Measure the current edit loop against v0.3.0 and record any remaining release blockers.
+Reduce first-run test latency on Linux amd64.
+Measure discovery and execution separately with independent dX and Wasmtime caches.
+Identify repeated compilation or setup work and verify the improvement against the same project with identical test order, output and failure diagnostics.
 
 ## Bootstrap details
 
