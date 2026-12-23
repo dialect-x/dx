@@ -32,11 +32,11 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Let a dX script supply binary stdin to a child process and capture bounded stdout under the existing executable grant.
-Exercise a batch of requests to an installed `dx check --stdio` from dX on Linux amd64 with Node blocked.
-Preserve the current behavior when no input is supplied.
-Check empty input, embedded zero bytes, simultaneous large input and output, early child exit, output limits and denied execution.
-Use this path to replace a JavaScript or shell driver in a repeated development task.
+Move the installed checker’s structured reply checks in [the external project test](tests/release-project.sh) from JavaScript to dX.
+Exercise the same assertions on Linux amd64 through the dX session driver with Node blocked.
+Check the reply count, types, definition locations and effects as structured values.
+Reject missing, malformed or reordered replies and cover a failed overlay followed by recovery.
+Keep the assertions usable with the ordinary portable runner as well.
 
 ## Bootstrap details
 
@@ -218,6 +218,8 @@ Each runner preopens the requested directory on every invocation and keeps scrip
 
 A loose Linux amd64 script that adds only `std/process` to WASI can run with repeated `--allow-run` grants without Node or a C build.
 The launcher verifies the process command separately and supplies the exact executable paths afresh on every run.
+[Binary child input](.claude/skills/dx/references/commands/processes.md#capturing-stdout) lets `process/capture-input` supply stdin and capture bounded stdout in a single call.
+The [dX session driver](verify/stdio.dx) uses this call to exercise installed check and test sessions with Node blocked.
 The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
 Source-mapped process scripts support both combinations in loose files and library entry files.
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.

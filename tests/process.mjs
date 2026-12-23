@@ -6,6 +6,15 @@ export function checkProcess(compile, work) {
   const mod = new WebAssembly.Module(compile(`
 (import std/process)
 (import std/result)
+(fn feed [(n i32/T) (limit i32/T)] i32/T
+  (let data (byte-array/repeat 0 n)
+    (do
+      (if (> n 0) (byte-array/set data (- n 1) 255) ())
+      (match (process/capture-input "/bin/x" (array/literal text/T "" "λ") data limit)
+        ((Ok out) (byte-array/get (get out stdout) 0))
+        ((Err (InvalidArgument)) -2)
+        ((Err (OutputLimit)) -4)
+        (_ -1)))))
 (fn/private status [(r (result/T process/Status process/Error))] i32/T
   (match r
     ((Ok (Exited code)) code)
@@ -31,7 +40,10 @@ export function checkProcess(compile, work) {
   (match r ((Ok output) (byte-array/get (get output stdout) i)) (_ (trap))))
 (fn many [(n i32/T)] i32/T
   (status (process/run "/bin/x" (array/repeat "" n))))`))
-  assert.deepEqual(WebAssembly.Module.imports(mod), [{module: 'dx_process_v1', name: 'run', kind: 'function'}])
+  // Standalone modules retain every declared import from std/process.
+  assert.deepEqual(WebAssembly.Module.imports(mod), ['run', 'capture'].map(name =>
+    ({module: 'dx_process_v1', name, kind: 'function'})))
+  const requests = []
   let calls = 0, response = 0, args, reported = 3
   const api = new WebAssembly.Instance(mod, {dx_process_v1: {run(size, limit) {
     calls++
@@ -45,7 +57,24 @@ export function checkProcess(compile, work) {
       data.set([0, 255, 10], 4)
     } else assert.equal(limit, -1)
     return response
+  }, capture(size, limit, length) {
+    const buffer = Buffer.from(api.dx_process_memory.buffer)
+    assert.deepEqual(buffer.subarray(0, size), Buffer.from('/bin/x\0\0λ\0'))
+    assert.ok(buffer.length >= Math.max(size + length, 4 + limit))
+    const input = Buffer.alloc(length)
+    if (length) input[length - 1] = 255
+    assert.deepEqual(buffer.subarray(size, size + length), input)
+    requests.push(length)
+    buffer.writeUInt32LE(1)
+    buffer[4] = 193
+    return 0
   }}}).exports
+  assert.equal(api.feed(2, -1), -2)
+  assert.equal(api.feed(2, 2147483644), -2)
+  assert.equal(api.feed(0, 1), 193)
+  assert.equal(api.feed(262144, 1), 193)
+  assert.equal(api.feed(3, 0), -4)
+  assert.deepEqual(requests, [0, 262144, 3])
   const path = pack('/bin/x')
   assert.equal(api.run(pack('relative'), pack('x')), -2)
   assert.equal(api.run(path, pack('a\0b')), -2)

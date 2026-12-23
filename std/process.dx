@@ -5,6 +5,9 @@
 ; Passes the request size and capture limit to obtain an encoded status or failure.
 (import/fn spawn "dx_process_v1" "run" [i32/T i32/T] i32/T)
 
+; Captures stdout with a binary stdin payload following the packed arguments.
+(import/fn exchange "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
+
 ; Stages a process request in linear memory.
 ; Reserves space for NUL-terminated arguments and captured output.
 (memory arguments 1)
@@ -56,18 +59,17 @@
     (pack (try/result (push start (array/get args at))) args (+ at 1))
     (variant result/T Ok start)))
 
-(fn/private execute [(size i32/T) (limit i32/T)] (result/T Status Error)
-  (let code (spawn size limit)
-    (match code
-      (-1 (raise (variant Error Denied)))
-      (-2 (raise (variant Error InvalidArgument)))
-      (-3 (raise (variant Error TooLarge)))
-      (-4 (raise (variant Error OutputLimit)))
-      (_ (if (< code 0)
-        (raise (variant Error Host (- -256 code)))
-        (if (< code 256)
-          (variant result/T Ok (variant Status Exited code))
-          (variant result/T Ok (variant Status Signaled (- code 256)))))))))
+(fn/private status [(code i32/T)] (result/T Status Error)
+  (match code
+    (-1 (raise (variant Error Denied)))
+    (-2 (raise (variant Error InvalidArgument)))
+    (-3 (raise (variant Error TooLarge)))
+    (-4 (raise (variant Error OutputLimit)))
+    (_ (if (< code 0)
+      (raise (variant Error Host (- -256 code)))
+      (if (< code 256)
+        (variant result/T Ok (variant Status Exited code))
+        (variant result/T Ok (variant Status Signaled (- code 256))))))))
 
 (fn/private direct [(program text/T) (args (array/T text/T))] (result/T i32/T Error)
   (if (or (= (text/code-unit-length program) 0) (!= (text/code-unit-at program 0) 47))
@@ -87,27 +89,52 @@
 ; Executes a program without shell expansion.
 ; Passes an absolute program path and separate arguments and returns its termination status.
 (fn run [(program text/T) (args (array/T text/T))] (result/T Status Error)
-  (execute (try/result (direct program args)) -1))
+  (status (spawn (try/result (direct program args)) -1)))
 
 ; Runs a shell script with positional parameters.
 ; Invokes /bin/sh with the supplied script and passes arguments starting at $1.
 (fn shell [(script text/T) (args (array/T text/T))] (result/T Status Error)
-  (execute (try/result (script-args script args)) -1))
+  (status (spawn (try/result (script-args script args)) -1)))
 
 (fn/private read-output [(out byte-array/T) (at i32/T)] byte-array/T
   (if (= at (byte-array/length out)) out
     (do (byte-array/set out at (memory/load-byte arguments (+ 4 at)))
       (read-output out (+ at 1)))))
 
-(fn/private collect [(size i32/T) (limit i32/T)] (result/T Output Error)
+(fn/private prepare [(limit i32/T)] (result/T unit/T Error)
   (if (or (< limit 0) (> limit 2147483643)) (raise (variant Error InvalidArgument))
-    (do
-      (try/result (reserve (+ limit 4)))
-      (let/* [
-        (status (try/result (execute size limit)))
-        (n (memory/load-i32 arguments 0))]
-        (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
-          (variant result/T Ok (new Output status (read-output (byte-array/repeat 0 n) 0))))))))
+    (reserve (+ limit 4))))
+
+(fn/private output [(code i32/T) (limit i32/T)] (result/T Output Error)
+  (let/* [
+    (state (try/result (status code)))
+    (n (memory/load-i32 arguments 0))]
+    (if (i32/greater-unsigned n limit) (raise (variant Error OutputLimit))
+      (variant result/T Ok (new Output state (read-output (byte-array/repeat 0 n) 0))))))
+
+(fn/private collect [(size i32/T) (limit i32/T)] (result/T Output Error)
+  (do (try/result (prepare limit))
+    (output (spawn size limit) limit)))
+
+(fn/private write-input [(start i32/T) (data byte-array/T) (at i32/T)] unit/T
+  (if (< at (byte-array/length data))
+    (do (memory/store-byte arguments (+ start at) (byte-array/get data at))
+      (write-input start data (+ at 1)))
+    ()))
+
+; Supplies exact bytes on stdin to an absolute executable and captures its stdout.
+; Empty input gives immediate EOF and stderr stays inherited.
+; @param limit Maximum number of stdout bytes, inclusive.
+(fn capture-input [(program text/T) (args (array/T text/T)) (input byte-array/T) (limit i32/T)]
+  (result/T Output Error)
+  (let/* [
+    (size (try/result (direct program args)))
+    (n (byte-array/length input))
+    (_ (if (> n (- 2147483647 size)) (raise (variant Error TooLarge)) ()))
+    (_ (try/result (prepare limit)))
+    (_ (try/result (reserve (+ size n))))
+    (_ (write-input size input 0))]
+    (output (exchange size limit n) limit)))
 
 ; Collects a program’s standard output.
 ; Runs an absolute path and reports OutputLimit if stdout exceeds the byte budget.

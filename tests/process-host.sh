@@ -61,6 +61,66 @@ for n in 0 8 65536; do
   [[ $status == 2 && ! -s out ]]
   grep -Fxq 'stdout exceeds --limit' err
 done
+# Reject malformed host calls before attempting to launch a child.
+cat >bounds.dx <<'DX'
+(import std/cli)
+(import/fn feed "dx_process_v1" "capture" [i32/T i32/T i32/T] i32/T)
+(memory arguments 1)
+(export "dx_process_memory" (memory arguments))
+(fn main [] unit/T
+  (do
+    (memory/store-byte arguments 0 47)
+    (if (and (= (feed 2 -1 0) -2) (= (feed 2 0 -1) -2)
+      (= (feed 2 0 65535) -2) (= (feed 2 65533 0) -2)
+      (= (feed 2 0 2147483647) -3))
+      () (cli/exit 1))))
+DX
+"$repo/dx" run --allow-run /bin/sh bounds.dx
+# Supply arbitrary bytes without inheriting the caller's stdin.
+cat >feed.dx <<'DX'
+(import std/cli)
+(import std/process)
+(fn main [] unit/T
+  (let/* [
+    (args (cli/args))
+    (mode (array/get args 0))
+    (payload (match mode
+      ("empty" (byte-array/literal))
+      ("bytes" (byte-array/literal 0 255 10))
+      (_ (byte-array/repeat 42 262144))))
+    (limit (match mode ("empty" 0) ("bytes" 3) ("overflow" 262143) (_ 524288)))
+    (path (match mode ("denied" "/bin/../bin/sh") (_ "/bin/sh")))]
+    (match (process/capture-input path (array/literal text/T "-c" (array/get args 1)) payload limit)
+      ((Ok out)
+        (do (cli/write-bytes (get out stdout))
+          (match (get out status)
+            ((Exited code) (cli/exit code))
+            ((Signaled number) (cli/exit (+ 128 number))))))
+      ((Err (Denied)) (cli/println "denied"))
+      ((Err (OutputLimit)) (cli/println "overflow"))
+      (_ (cli/exit 1)))))
+DX
+"$repo/dx" build --allow-run /bin/sh feed.dx --format native -o feed
+printf ignored | timeout 10 ./feed empty cat >out
+[[ ! -s out ]]
+printf '\000\377\n' >expected
+timeout 10 ./feed bytes cat <&- >out
+cmp out expected
+"$repo/dx" run --allow-run /bin/sh feed.dx bytes cat >out
+cmp out expected
+[[ $("$repo/dx" run feed.dx bytes cat) == denied ]]
+[[ $(./feed denied 'echo unexpected') == denied ]]
+[[ $(timeout 10 ./feed overflow cat) == overflow ]]
+status=0
+timeout 10 ./feed early 'printf done; exit 37' >out || status=$?
+[[ $status == 37 && $(<out) == done ]]
+# The child writes more than a pipe buffer before consuming any input.
+timeout 10 ./feed both 'head -c 262144 /dev/zero; cat' >out
+head -c 262144 /dev/zero >expected
+head -c 262144 /dev/zero | tr '\000' '*' >>expected
+cmp out expected
+printf inherited | ./capture -- /bin/sh -c cat >out
+[[ $(<out) == inherited ]]
 cat >repeat.dx <<'DX'
 (import std/cli)
 (import std/process)
@@ -69,6 +129,12 @@ cat >repeat.dx <<'DX'
     (do
       (match (process/capture-shell "printf abc" (array/literal text/T) 2)
         ((Err (OutputLimit)) ())
+        (_ (cli/exit 1)))
+      (match (process/capture-input "/bin/sh" (array/literal text/T "-c" "cat") (byte-array/literal 1) 0)
+        ((Err (OutputLimit)) ())
+        (_ (cli/exit 1)))
+      (match (process/capture-input "/missing" (array/literal text/T) (byte-array/literal) 0)
+        ((Err (Host _)) ())
         (_ (cli/exit 1)))
       (match (process/capture "/missing" (array/literal text/T) 5)
         ((Err (Host _)) ())

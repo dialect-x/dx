@@ -1202,9 +1202,14 @@ DX
     printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
-    printf 'list\ntest\ntest\n' | expect "$listing"$'\n'"$result"$'\n'"$result" dx test --stdio answer.test.dx
-    printf '%s\n' check 'check-source "(fn f [] bool/T true)" type 1 5' check |
-      expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' dx check --stdio main.dx
+    # Drive both sessions from dX while the child inherits the Node blocker.
+    local launcher
+    launcher=$(command -v dx)
+    cp "${BASH_SOURCE[0]%/*}/../verify/stdio.dx" "$work/native/stdio.dx"
+    local driver=(dx run --allow-run "$launcher" --env PATH --env HOME --env DX_CACHE_DIR "$work/native/stdio.dx" "$launcher")
+    expect "$listing"$'\n'"$result"$'\n'"$result" "${driver[@]}" test answer.test.dx list test test
+    expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' \
+      "${driver[@]}" check main.dx check 'check-source "(fn f [] bool/T true)" type 1 5' check
     mkdir consumer provider
     printf '%s\n' '(library "provider" (expose api))' > provider/dx.lib
     printf '%s\n' '(fn value [] i32/T 42)' > provider/api.dx

@@ -16,9 +16,9 @@
 (fn clock-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "wasi:clocks/monotonic-clock@0.2.0") (text/= name "now")))
 
-; Recognizes the exact child process function provided by the embedded command host.
+; Recognizes the child process functions provided by the embedded command host.
 (fn process-import [(owner text/T) (name text/T)] bool/T
-  (and (text/= owner "dx_process_v1") (text/= name "run")))
+  (and (text/= owner "dx_process_v1") (or (text/= name "run") (text/= name "capture"))))
 
 ; Selects a runner from the final imports after tree shaking.
 (fn/private command-tag [(bytes byte-array/T)] text/T

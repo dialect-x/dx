@@ -1,0 +1,27 @@
+(import std/cli)
+(import std/process)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 2)))
+
+; Sends one request per argument to a resident dX command and forwards the complete reply batch.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx command file :rest requests) :when (> (array/length requests) 0)
+      (let args (array/literal text/T command "--stdio" file)
+        (match (utf8/encode (text/format (text/join requests "\n") "\n"))
+          ((Err _) (fail "Invalid request text"))
+          ((Ok input)
+            (match (process/capture-input dx args input 1048576)
+              ((Ok out)
+                (do
+                  (cli/write-bytes (get out stdout))
+                  (match (get out status)
+                    ((Exited code) (cli/exit code))
+                    ((Signaled signal) (cli/exit (+ 128 signal))))))
+              ((Err (Denied)) (fail (text/format "Requires --allow-run " dx)))
+              ((Err (OutputLimit)) (fail "Replies exceed 1 MiB"))
+              ((Err _) (fail "Cannot start dX session")))))))
+    (_ (fail "Usage: stdio DX COMMAND FILE REQUEST..."))))

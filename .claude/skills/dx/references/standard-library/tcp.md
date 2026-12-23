@@ -71,4 +71,5 @@ The HTTP example still requires fixed-length framing and does not implement HTTP
 ## Processes
 
 Use [process/run and process/shell](../commands/processes.md#child-processes) for synchronous host commands.
+Use [process/capture-input](../commands/processes.md#capturing-stdout) to send binary stdin and collect bounded stdout.
 A process grant gives the chosen executable access to the host as the current user.

@@ -36,8 +36,8 @@ Compilers without `check-inputs` always perform a fresh check.
 
 For a loose script that needs only WASI Preview 1 functions, the Linux launcher can store a validated command in `_build/dx-run-v1/`.
 On Linux amd64 a script that also reads the monotonic clock uses `_build/dx-clock-v1/` and needs `--allow-clock` on every run.
-A loose script that instead adds only `dx_process_v1.run` uses `_build/dx-process-v1/` and checks the exact executable grant at each call.
-A command that uses both imports has its own `_build/dx-clock-process-v1/` record and checks both grants independently.
+A loose script that adds only `dx_process_v1.run`, `dx_process_v1.capture` or both to WASI uses `_build/dx-process-v1/` and checks the exact executable grant at each call.
+A command that uses both process and clock imports has its own `_build/dx-clock-process-v1/` record and checks both grants independently.
 A plain Wasm build can reuse the same validated command as a run.
 Loose module builds use a separate `_build/dx-module-v1/` record.
 Each build verifies a private copy before writing the requested output.

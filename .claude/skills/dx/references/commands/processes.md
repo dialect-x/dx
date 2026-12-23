@@ -96,8 +96,9 @@ When building with `--format native`, the allowed paths are embedded in the bina
 
 The first implementation uses the Linux x86-64 embedded host with the Wasmtime C SDK and glibc's `posix_spawn_file_actions_addclosefrom_np`.
 Even a denied call needs that host.
-Portable modules import `dx_process_v1.run(size, limit)` and export `dx_process_memory`.
-Ordinary WASI Preview 1 runtimes need an additional adapter for this import.
+Standalone modules using `std/process` retain both `dx_process_v1.run(size, limit)` and `dx_process_v1.capture(size, limit, length)` and export `dx_process_memory`.
+Runnable commands keep only the functions they call.
+Ordinary WASI Preview 1 runtimes need an additional adapter for these imports.
 Portable builds reject embedded grants.
 The host reads a NUL-terminated sequence of program and arguments from byte zero, checks the path against the grants and closes nonstandard descriptors for the child.
 
@@ -107,7 +108,23 @@ Use `(process/capture program arguments limit)` or `(process/capture-shell scrip
 The result is `(result/T process/Output process/Error)`.
 Read `(get out stdout)` as exact bytes and `(get out status)` for exit or signal status.
 Nonzero exits preserve output.
-Stdin and stderr remain inherited.
+Both functions inherit stdin and stderr.
+
+Use `(process/capture-input program arguments input limit)` to supply a `byte-array/T` on stdin with the same grant, result and stdout limit.
+An empty array gives immediate EOF.
+NUL bytes and invalid UTF-8 pass through unchanged.
+The Linux host copies the complete input into a sealed anonymous file before starting the child.
+This lets the child write a response before it reads stdin.
+The input is seekable and stderr remains inherited.
+The argument byte count plus the input length must fit a signed i32.
+The 1 MiB argument limit applies only to the argument vector.
+
+The [session driver](../../../../../verify/stdio.dx) sends one batch to a resident command.
+For example, run these commands from a checkout with the native hosts installed.
+
+```sh
+./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check std/process.dx check check
+```
 
 The inclusive byte limit ranges from 0 through 2147483643.
 Choose a small bound because the guest reserves space up front.
@@ -116,6 +133,7 @@ The host drains the pipe before waiting and kills and reaps the direct child on 
 There is no timeout.
 A descendant holding stdout open can delay completion.
 
-The host takes limit -1 for inherited stdout.
+The `run` import takes limit -1 for inherited stdout.
+The `capture` import requires a nonnegative limit and reads `length` input bytes immediately after the `size` bytes of packed arguments.
 For capture it reuses argument memory for a little-endian four-byte length followed by the payload.
 See [capture.dx](../../../../../app/capture.dx) for a complete command.
