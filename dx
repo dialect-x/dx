@@ -1334,18 +1334,20 @@ collect_listing_slot() {
   # Drain the batch on fallback, on older Bash or when wait could not select a child.
   collect_listings
 }
-# Bound concurrent compilers by the CPU and memory available to this process.
+# Bound compiler processes and test threads by the available CPUs and memory.
 test_limit() {
   local value
   limit=$(nproc 2>/dev/null) || limit=1
   (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
   if (( ! test_jobs )); then
-    (( limit > 12 )) && limit=12
+    (( limit > 32 )) && limit=32
     if available_memory 2>/dev/null; then
       (( limit > value / 1048576 )) && limit=$((value / 1048576))
     else limit=1
     fi
   fi
+  execution_limit=$limit
+  if (( ! test_jobs && limit > 12 )); then limit=12; fi
   return 0
 }
 # Publish in input order and diagnose an empty selection once across all files.
@@ -1398,7 +1400,7 @@ extract_page() {
 }
 # Stage all replies so an unsupported page can redirect the entire request.
 list_test_files() {
-  local i limit retry=0 failed=0
+  local i limit execution_limit retry=0 failed=0
   local -a files=() out=() err=() pids=()
   if (( ${#test_roots[@]} == 1 )); then
     if list_test_file "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
@@ -2578,7 +2580,7 @@ append_suites() {
 }
 # Preflight every module and Markdown fence together before executing any test.
 run_pages() {
-  local count=${1-} stage=$work session_image=$work/dx.wasm limit snapshot
+  local count=${1-} stage=$work session_image=$work/dx.wasm limit execution_limit snapshot
   local -a suites=() report=()
   local pages=$work
   test_limit
@@ -2628,7 +2630,7 @@ run_pages() {
     report=(--pages "$filter" "$first_seed" "$cases" "${files[@]:1}")
   fi
   cmp -s -- "$test_compiler" "$session_image" || return 2
-  report_tests "$pages" --page "$first_seed" "$cases" "$limit" ${suites[@]+"${suites[@]}"}
+  report_tests "$pages" --page "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
 # Verify modules together so siblings share import hashes and one reader startup.
 restore_suites() {
@@ -2724,11 +2726,11 @@ run_plan() {
     printf '%s\0' "${items[@]}" >"$stage/plan" || return 2
   fi
   local -a report=(--batch "$first_seed" "$cases")
-  report_tests "$stage" --batch "$first_seed" "$cases" "$limit" "${suites[@]}"
+  report_tests "$stage" --batch "$first_seed" "$cases" "$execution_limit" "${suites[@]}"
 }
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
-  local work= i=1 j=0 limit size value failed=0 retry=0 dir file verified_ready=0
+  local work= i=1 j=0 limit execution_limit=1 size value failed=0 retry=0 dir file verified_ready=0
   local -a files=() group=() pids=() out=() err=()
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
   local -a listing_grant=()

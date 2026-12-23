@@ -38,6 +38,9 @@ The reporter reads the same expanded source for failure excerpts.
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.
 An empty filter selects every test.
 The launcher prepares selected modules in parallel and reuses verified loose and library modules.
+On Linux amd64 the default allows up to twelve compiler processes and then up to 32 threads for loading and executing a batch.
+Both phases respect available CPUs and budget one GiB of available memory per worker.
+An explicit `--jobs` limit applies to both phases.
 After verification it counts the remaining suites that need individual preparation.
 When more than 16 remain and multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
 A single changed suite keeps its usual heap even in a large selection.
@@ -203,7 +206,7 @@ The native host makes that decision before starting a case so a fallback cannot 
 
 Both native modes schedule independent tests concurrently, including tests in small modules.
 The host uses the selected table size to limit work and reports in declaration order.
-It uses at most twelve threads within the process CPU affinity and runs a single test on the calling thread.
+The single-file host uses at most twelve threads within the process CPU affinity and runs a single test on the calling thread.
 The same thread runs all seeds of a property until the first failure or the end of the requested range.
 
 ## Worker setup

@@ -1619,7 +1619,7 @@ async function core() {
   writeFileSync(join(early, 'suite.wasm'), startTrap, {flag: 'wx'})
   // The first input error decides between a file failure and a request for fallback.
   for (const mode of ['--batch', '--page']) {
-    for (const jobs of ['1', '2', '12']) {
+    for (const jobs of ['1', '2', '12', '32']) {
       for (const [status, left, right] of [[1, missing, stages[1]], [2, stages[1], missing]]) {
         const result = spawnSync(host,
           [mode, '0', '1', jobs, early, stages[0], left, right], {env: blocked, encoding: 'utf8'})
@@ -1632,7 +1632,7 @@ async function core() {
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
   const expected = execFileSync(host, ['--batch', '2147483647', '3', '1', stages[0]], {env: blocked})
   assert.deepEqual(rows(full), expected)
-  for (const jobs of ['1', '2', '12']) {
+  for (const jobs of ['1', '2', '12', '32']) {
     const results = execFileSync(host, ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
     assert.deepEqual(results, Buffer.concat([expected, expected]))
   }
