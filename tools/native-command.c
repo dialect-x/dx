@@ -25,22 +25,11 @@
 #include "process-host.h"
 #endif
 
-#ifndef DX_SCRIPT
-// Keep empty environments from falling back to the account database.
-static bool cache_location(const char *name) {
-  const char *path = secure_getenv(name);
-  if (!path) path = secure_getenv("HOME");
-  return path && *path == '/';
-}
-#endif
-
 static bool use_cache(void) {
 #ifdef DX_SCRIPT
   return true;
 #else
-  const char *cache = secure_getenv("DX_NATIVE_CACHE");
-  return (!cache || strcmp(cache, "0")) &&
-    cache_location("XDG_CACHE_HOME") && cache_location("XDG_CONFIG_HOME");
+  return native_cache_enabled();
 #endif
 }
 

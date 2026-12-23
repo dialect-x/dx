@@ -104,7 +104,7 @@ A value longer than 128 UTF-16 units ends at the last complete character within 
 An isolated surrogate is escaped even at the boundary.
 Arrays of `(Nullable text/T)` use separate [mutable](../../tools/eval-nullable-text-array.dx) and [immutable](../../tools/eval-immutable-nullable-text-array.dx) helpers because their Wasm element types admit null references.
 Each null occupies one array slot and displays as `null`, while present elements use the same quoting and length limit as other text elements.
-Nested arrays still use the general preview runtime.
+Deeper nesting and unsupported element types use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
@@ -298,7 +298,12 @@ The host advertises readable regular files by name through `DX_EVAL_HELPERS`, wh
 The native host prefixes that list with `@pool ` to accept a separate [literal pool](../../compiler/literal-pool.dx).
 Without this marker every native expression module must be import-free.
 The compiler uses the ordinary preview record for missing or unsupported helpers.
-The host compiles each helper at first use and collects its complete output before replying.
+The host loads each helper at first use and collects its complete output before replying.
+A separate Wasmtime engine can cache compiled display helpers across sessions.
+The expression engine accepts only the compiled image returned directly by Wasmtime’s serializer in the same process.
+It compiles expression modules without a persistent cache and instantiates each helper in the expression’s fresh store.
+Set `DX_NATIVE_CACHE=0` to skip the helper cache.
+An unavailable cache, invalid configuration or failed transfer falls back to compiling the original helper bytes in the expression engine.
 It forwards compiler diagnostics unchanged and instantiates each native expression without a linker.
 The only permitted import is the private `dx.text` memory of an expression with a separate pool.
 Only the display helper receives WASI with a private output stream and no directory grants.

@@ -2061,6 +2061,48 @@ async function repeatedExpression(runtime) {
   }
 }
 
+// Give the host a private cache while the compiler keeps its usual configuration.
+function displayCache(native, options, reference) {
+  const root = join(cwd, 'display-cache')
+  const config = join(root, 'config')
+  const cache = join(root, 'cache')
+  const settings = join(config, 'wasmtime/config.toml')
+  mkdirSync(join(config, 'wasmtime'), {recursive: true})
+  const args = [...native]
+  const reset = ['env', '-u', 'XDG_CACHE_HOME', '-u', 'XDG_CONFIG_HOME']
+  for (const key of ['XDG_CACHE_HOME', 'XDG_CONFIG_HOME']) {
+    if (blocked[key] !== undefined) reset.push(key + '=' + blocked[key])
+  }
+  args.splice(args.indexOf('wasmtime'), 0, ...reset)
+  const run = (input, extra = {}) => {
+    const env = {...blocked, XDG_CACHE_HOME: cache, XDG_CONFIG_HOME: config, DX_NATIVE_CACHE: '1', ...extra}
+    assert.equal(execFileSync(host, args, {...options, env, input}), reference(input))
+  }
+  const edits = ['"one"', '"π🌱"', '(if true (trap) "hidden")', '"two"', '42'].join('\n')
+  run(edits, {DX_NATIVE_CACHE: '0'})
+  run(edits, {XDG_CONFIG_HOME: 'relative'})
+  writeFileSync(settings, '[cache\n', {flag: 'wx'})
+  run(edits)
+  rmSync(settings)
+  run('42\n(+ 1 2)\n(i32// 1 0)\n43')
+  assert.ok(!existsSync(cache))
+
+  const sdk = env.WASMTIME_C_API || join(env.XDG_DATA_HOME || join(env.HOME, '.local/share'), 'dx/wasmtime-v48.0.11')
+  const supported = /^#define WASMTIME_FEATURE_CACHE\b/m.test(readFileSync(join(sdk, 'include/wasmtime/conf.h'), 'utf8'))
+  function modules() {
+    if (!supported) return []
+    const dir = join(cache, 'wasmtime/modules')
+    return readdirSync(dir, {recursive: true}).filter(name => !name.includes('.') && statSync(join(dir, name)).isFile()).sort()
+  }
+  run(edits)
+  const first = modules()
+  assert.equal(first.length, supported ? 1 : 0)
+  run('"three"\n"four"\n(+ 8 9)')
+  assert.deepEqual(modules(), first)
+  run('(array/literal _ (array/literal _ true))')
+  assert.equal(modules().length, supported ? 2 : 0)
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
@@ -2131,6 +2173,7 @@ async function scalarStream() {
     '(f64/from-bits 2146435072 0)', '(f64/from-bits -1048576 0)', '(if true (trap) (f64/literal 0.0))',
     JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
   const native = nativeStream(readers)
+  displayCache(native, options, reference)
   const edits = [
     '"a"', '"🌱b"', '"🌱b"', '""', '"x\\ny"',
     '(text/code-unit-length "a")', '(text/code-unit-length "π🌱")', '(text/code-unit-length "λ")',
@@ -2279,6 +2322,9 @@ async function scalarStream() {
   const [preview, ...rest] = partial.split('\n')
   assert.match(preview, /^preview /)
   assert.equal(rest.join('\n'), reference('"ok"\n42'))
+  const invalid = spawnSync(host, native, {...options, env: blocked, input: '(f64/literal 1.0)'})
+  assert.equal(invalid.status, 1)
+  assert.equal(invalid.stdout, '')
   assert.equal(spawnSync(host, nativeStream(['text', 'text']), options).status, 2)
 
   // A pool is optional and belongs only to the next module.

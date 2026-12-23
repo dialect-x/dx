@@ -137,11 +137,14 @@ Rows and elements share 16 slots and each visible string has its own limit of 12
 When the Linux amd64 checkout builds its native test host, it checks whether the seed supports [evaluation streams](docs/spec/evaluator.md).
 Selecting the same compiler bytes with the same Wasmtime executable can skip a second compiler process at startup.
 
+Linux amd64 evaluation streams can reuse compiled [display helpers](docs/spec/evaluator.md) through Wasmtime’s cache.
+The host loads only requested helpers and keeps expression modules in memory for the session.
+
 ## Next small milestone
 
-Reduce first-use latency for native `dx eval` display helpers on Linux amd64.
-Measure installed scalar startup and the first and repeated uses of small and large helpers separately.
-Keep unused helpers lazy, transient expression modules out of persistent caches and fresh state for every request.
+Display `std/vector` values with scalar elements in native `dx eval` on Linux amd64.
+Reuse the checked element formatters and preserve the logical length, preview limit and truncation flag.
+Compare empty vectors, spare capacity, literal edits and trap recovery against the general evaluator.
 
 ## Bootstrap details
 

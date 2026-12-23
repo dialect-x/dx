@@ -61,6 +61,9 @@ Alternate boolean and integer arrays with identical stored bits to check that mo
 Check one-shot evaluation, plain pipelines and `node tests/test-host.mjs scalarStream` because the first two use the short helper argument list.
 For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
 Measure each helper's first use separately from later requests in mixed sessions.
+Compare empty, warm and disabled helper caches with the compiler cache held constant.
+Give the compiler worker a separate cache directory when counting helper artifacts and confirm scalar-only requests leave the helper cache untouched.
+Only pass the direct in-process result of `wasmtime_module_serialize` to `wasmtime_module_deserialize`.
 Keep output private until the helper finishes so a trap can still return one complete reply.
 Carry truncation from the original text length through the helper reply because a quoted value can contain a literal ellipsis.
 Exercise each field independently at the UTF-16 boundary and compare the full JSON line including the checked type spelling.

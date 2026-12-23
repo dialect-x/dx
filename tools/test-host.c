@@ -438,10 +438,16 @@ static char *restore(struct session *s) {
   return NULL;
 }
 
-static wasm_engine_t *test_engine(bool transient) {
-  wasm_config_t *config = command_config(!transient);
+enum engine_mode { SUITE, TRANSIENT, DISPLAY };
+
+static wasm_engine_t *test_engine(enum engine_mode mode) {
+  wasm_config_t *config = command_config(mode == SUITE);
+  if (mode == DISPLAY && !enable_command_cache(config)) {
+    wasm_config_delete(config);
+    return NULL;
+  }
   wasmtime_config_wasm_exceptions_set(config, true);
-  if (transient) {
+  if (mode != SUITE) {
     wasmtime_config_cranelift_opt_level_set(config, WASMTIME_OPT_LEVEL_NONE);
     wasmtime_config_cranelift_regalloc_algorithm_set(config, WASMTIME_REGALLOC_SINGLE_PASS);
   }
@@ -644,6 +650,32 @@ struct eval_helper {
   wasmtime_module_t *module;
 };
 
+// Only helper modules enter the persistent cache.
+// The helper and expression must share an engine to exchange WasmGC references.
+static wasmtime_module_t *display_module(wasm_engine_t *engine, wasm_engine_t *displays, FILE *file) {
+  if (!displays) return read_command(engine, file);
+  size_t size;
+  unsigned char *bytes = read_command_bytes(file, &size);
+  wasmtime_module_t *compiled, *module;
+  wasmtime_error_t *error = wasmtime_module_new(displays, bytes, size, &compiled);
+  if (!error) {
+    wasm_byte_vec_t image;
+    error = wasmtime_module_serialize(compiled, &image);
+    wasmtime_module_delete(compiled);
+    if (!error) {
+      // Only deserialize the image returned directly by Wasmtime in this process.
+      error = wasmtime_module_deserialize(engine, (const uint8_t *)image.data, image.size, &module);
+      wasm_byte_vec_delete(&image);
+    }
+  }
+  if (error) {
+    wasmtime_error_delete(error);
+    check(wasmtime_module_new(engine, bytes, size, &module), NULL);
+  }
+  free(bytes);
+  return module;
+}
+
 // Forward exactly one expression before switching the compiler pipe to runtime replies.
 // A CR completes a request immediately even if the optional LF arrives later.
 static int eval_request(FILE *send, bool *after_cr) {
@@ -718,7 +750,9 @@ static int eval_stream(char **args) {
   if (fclose(list) || setenv("DX_EVAL_HELPERS", names, 1)) return 1;
   free(names);
   struct worker w = start(runner, false);
-  wasm_engine_t *engine = test_engine(true);
+  wasm_engine_t *engine = test_engine(TRANSIENT);
+  wasm_engine_t *displays = NULL;
+  bool tried_displays = false;
   struct eval_cache cache = {0};
   struct pool pool = {0};
   char *line = NULL;
@@ -743,7 +777,11 @@ static int eval_stream(char **args) {
       if (!item->module) {
         FILE *file = fopen(item->path, "rb");
         if (!file) goto done;
-        item->module = read_command(engine, file);
+        if (!tried_displays) {
+          tried_displays = true;
+          if (native_cache_enabled()) displays = test_engine(DISPLAY);
+        }
+        item->module = display_module(engine, displays, file);
       }
       command.module = item->module;
       break;
@@ -780,6 +818,7 @@ done:
   for (size_t i = 0; i < available; i++)
     if (helpers[i].module) wasmtime_module_delete(helpers[i].module);
   free(helpers);
+  if (displays) wasm_engine_delete(displays);
   if (engine) wasm_engine_delete(engine);
   if (runtime.pid && !finish_eval(runtime)) status = 1;
   if (!finish_eval(w)) status = 1;
@@ -899,7 +938,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
   release_module(&s->previous);
   wasm_engine_t *engine = s->engine;
   if (s->quick && edit_size(size)) {
-    if (!s->edits) s->edits = test_engine(true);
+    if (!s->edits) s->edits = test_engine(TRANSIENT);
     if (s->edits) engine = s->edits;
   }
   if (s->edits && edit_size(size) && edit_size(s->active.size) &&
@@ -1245,7 +1284,7 @@ int main(int argc, char **argv) {
   struct session s = {.seed = (int32_t)strtol(argv[2], NULL, 10),
                       .cases = (int32_t)strtol(argv[3], NULL, 10)};
   if (s.cases <= 0) return 2;
-  s.engine = test_engine(false);
+  s.engine = test_engine(SUITE);
   if (!s.engine) return 1;
   int status = 2;
   if (!reporter && !strcmp(argv[1], "--stdio")) status = serve(&s, argc, argv, out, false);
