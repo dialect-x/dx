@@ -102,7 +102,7 @@
           ((Some [command _])
             (require (text/contains (page (text/format "topic-" command)) (text/format "dx " command " ")) command))
           (_ (require false row)))))
-      (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings") syntax)
+      (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings" "lint") syntax)
       (contains "topic-run" (array/literal _ "dx run " "--target"))
       (contains "topic-run" (array/literal _ "dx run " "--allow-run"))
       (contains "topic-select" (array/literal _ "(exact FORM)"))

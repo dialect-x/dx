@@ -2,6 +2,11 @@
 
 [Specification](../../spec.md) · [Reader and developer tools](index.md#reader-and-developer-tools) · [Glossary](../glossary.md)
 
+[`dx lint FILE`](../../pkg/analysis/README.md#finding-unread-names) checks explicit local names and parameters without executing the program.
+The launcher obtains a binding snapshot and stages a copy of the entry source.
+The dX reader validates the source digest before reporting warnings against the original path.
+The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
+
 The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
 With `--bindings`, a checked read of an outer `:as` on either pattern leads to the subject.
 For `if/let`, the new binding is visible in the guard and the successful branch.

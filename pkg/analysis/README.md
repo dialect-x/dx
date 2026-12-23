@@ -5,6 +5,10 @@ It has no compiler imports or host dependencies.
 
 ## Finding unread names
 
+Run `./dx lint FILE` to check one source file and report unread parameters and local names.
+The command uses the binding snapshot and source digest described below.
+It ignores `_` and distinguishes declarations that share a name.
+
 The [command](check.dx) reads a snapshot from standard input and reads the source from a directory you grant.
 
 From the repository root, try a file with an unused name.

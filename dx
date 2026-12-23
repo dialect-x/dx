@@ -9,6 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
+    lint) forms=("$head FILE") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -49,7 +50,7 @@ if [[ $# == 2 && ( $2 == -h || $2 == --help ) ]]; then
   case $1 in
     eval) source "$repo/tools/command-help.sh" direct eval >&2; exit ;;
     test|deps|fetch|recover) source "$repo/tools/command-help.sh" direct "$1"; exit ;;
-    bindings|calls|effects|type|definition|references|rename)
+    lint|bindings|calls|effects|type|definition|references|rename)
       source "$repo/tools/command-help.sh" inspection "$1"
       exit ;;
   esac
@@ -1075,6 +1076,31 @@ if [[ $mode == select ]]; then
   # Only checked edits need the inspection helpers above.
   if (( ${#checked_edit[@]} )); then edit_file "${checked_edit[@]}"; fi
   exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
+fi
+if [[ $mode == lint ]]; then
+  request=("$@")
+  lint_compiler=()
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || inspection_usage 0
+    lint_compiler=(--compiler "$2")
+    shift 2
+  fi
+  if [[ ${1-} == --workspace ]]; then
+    [[ -n ${2-} ]] || inspection_usage 0
+    shift 2
+  fi
+  [[ $# == 1 && -n $1 && $1 != - && $1 != --* && $1 != -h ]] || inspection_usage 0
+  stream_work
+  "$repo/dx" bindings "${request[@]}" > "$work/bindings"
+  # The reader checks this copy against the snapshot digest before reporting ranges.
+  cat < "$1" > "$work/source"
+  reader=$repo/lib/lint.wasm
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    reader=$work/lint.wasm
+    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/analysis/check.dx" -o "$reader"
+  fi
+  "${plain_compiler[@]}" --dir "$work::." "$reader" -- source "$1" < "$work/bindings"
+  exit
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # Locate the source once for both routes and leave the query to the dX request validator.

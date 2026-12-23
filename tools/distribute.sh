@@ -56,6 +56,7 @@ compile_entry compiler target-entry build -- --batch dependency-report.dx |
   "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
 compile_entry pkg catalog module > "$out/lib/catalog.wasm"
 compile_entry tools test-discovery module > "$out/lib/test-discovery.wasm"
+compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"
 
 entries=(select.dx search.dx trace.dx mapped.dx operation-example.dx)

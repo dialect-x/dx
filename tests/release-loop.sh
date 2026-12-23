@@ -57,6 +57,14 @@ DX
 check_pipeline() {
   local output=$work/$1
   mkdir "$output"
+  local file="$output/unread λ.dx"
+  printf '%s\n' '(fn first [(x i32/T) (_ i32/T)] i32/T (let x 7 x))' > "$file"
+  expect "$file:12..13 warning [unused-local] No read of 'x' in this snapshot." dx lint "$file"
+  printf '%s\n' '(fn first [(x i32/T)] i32/T true)' >| "$file"
+  if dx lint "$file" > "$output/lint-out" 2> "$output/lint-error"; then exit 1; fi
+  [[ ! -s $output/lint-out && -s $output/lint-error ]]
+  printf '%s\n' '(fn first [(x i32/T)] i32/T x)' >| "$file"
+  expect '' dx lint "$file"
   printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
     dx fix - |
     dx rename - --select '(inside (form +) (atom x))' amount |

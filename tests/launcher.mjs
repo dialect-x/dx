@@ -3804,7 +3804,7 @@ async function checkLauncher() {
   assert.deepEqual(readdirSync(join(repo, 'tools')).filter(name => /^eval-[a-z0-9-]+\.dx$/.test(name)).sort(),
     helpers.map(name => name + '.dx').sort())
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm',
-    ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
+    ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'lint.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
     'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),

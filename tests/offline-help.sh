@@ -51,7 +51,7 @@ capture mixed help Run
 capture missing help missing
 capture extra help run extra
 capture extra-flag help --help extra
-for command in type definition references rename effects calls bindings; do
+for command in type definition references rename effects calls bindings lint; do
   capture "usage-$command" "$command" --help
 done
 wait "$topics"

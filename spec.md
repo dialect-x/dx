@@ -201,12 +201,15 @@ On Linux amd64, broad unfiltered test runs can prepare up to four small loose si
 Each module keeps its own input proof and source snapshot.
 If an entry changes during preparation, only that entry needs a focused retry.
 
+[`dx lint FILE`](docs/spec/bindings.md) reports unread parameters and local names without executing the program.
+The installed [dX rule](pkg/analysis/README.md#finding-unread-names) checks the source digest and ignores the placeholder `_`.
+
 ## Next small milestone
 
-Start the [v0.5.0 lint command](docs/spec/milestones.md#v050-release-milestone) with `dx lint FILE` for unread names.
-Use the [existing binding rule](pkg/analysis/README.md#finding-unread-names) and compare its output with the direct snapshot pipeline.
-Test shadowing, ignored names, invalid input and a clean rerun after editing the file.
-Verify the command from an installed package with Node blocked before adding cross-file rules.
+Add a machine-readable report to the [v0.5.0 lint command](docs/spec/milestones.md#v050-release-milestone).
+Include the rule ID, severity, source revision and half-open UTF-16 range for each unread name.
+Reuse the [analysis diagnostics](pkg/analysis/README.md#reading-flow-diagnostics) conventions and verify a clean file and paths with quotes and non-ASCII text.
+Keep the existing human-readable output as the default.
 
 ## Bootstrap details
 

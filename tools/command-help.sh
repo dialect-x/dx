@@ -18,7 +18,7 @@ command_forms() {
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
     'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
   )
-  for mode in calls bindings effects type definition references rename; do
+  for mode in lint calls bindings effects type definition references rename; do
     inspection_forms "$mode"
     syntax+=("${forms[@]}")
   done
@@ -148,6 +148,10 @@ if [[ $1 == inspection ]]; then
   inspection_forms "$2"
   printf 'Usage: %s\n' "${forms[@]}"
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
+  if [[ $2 == lint ]]; then
+    printf '%s\n' 'Report unread names without executing the file.'
+    return
+  fi
   printf '%s\n' "$source_note"
   case $2 in
     bindings|calls)
@@ -280,6 +284,7 @@ $type_note"
 describe definition 'Locate a declaration.' "$source_note"
 describe references 'Find uses of a binding.' "$source_note"
 describe rename 'Rename a binding and its references.' "$source_note"
+describe lint 'Report unread names without executing the file.' 'Warnings use zero-based UTF-16 ranges and leave the exit status at zero.'
 describe bindings 'List bindings in a source file.' "$source_note"
 describe calls 'Inspect calls in a source file.' "$source_note"
 describe effects 'Explain host access for one or more functions.' "$source_note"
