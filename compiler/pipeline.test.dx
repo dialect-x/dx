@@ -4209,6 +4209,20 @@
     (match (evaluation/helper-value "text/T" "\"\" : i32/T") ((Err _) true) (_ false))
     (match (evaluation/helper-value "text/T" " : text/T") ((Err _) true) (_ false))))
 
+(test "native literal prediction follows the last validated expression"
+  (let/* [
+    (prior (new evaluation/LiteralPattern ""))
+    (run (lambda [(source text/T)]
+      (result/and-then (evaluation/evaluate source :helpers "text" :pattern (variant _ Some prior))
+        evaluation/execution-of)))]
+    (and
+      (match (run "\"🌱\\\"b\"") ((Ok (Helper "text" "text/T" _)) true) (_ false))
+      (match (run "\"\"") ((Ok (Pooled _ (Helper "text" "text/T" _))) true) (_ false))
+      (match (run "(+ 1 2)") ((Ok (Scalar _ _)) true) (_ false))
+      (match (run "(+ -1 3)") ((Ok (Pooled _ (Scalar _ _))) true) (_ false))
+      (match (run "(- 4 2)") ((Ok (Scalar _ _)) true) (_ false))
+      (match (run "(- 7 1)") ((Ok (Pooled _ (Scalar _ _))) true) (_ false)))))
+
 (test "native text edits separate data from code only for supported values"
   (let/* [
     (run (lambda [(source text/T)]
@@ -4216,11 +4230,6 @@
     (left "\"a\"")
     (right "\"🌱b\"")]
     (and
-      (evaluation/literal-edit left right)
-      (evaluation/literal-edit "(f \"a\\\"b\" \"c\")" "(f \"d\" \"\")")
-      (evaluation/literal-edit "(f 1 \"a\")" "(f 2 \"b\")")
-      (! (evaluation/literal-edit left "\"unfinished"))
-      (! (evaluation/literal-edit "(+ 1 2)" "(- 1 2)"))
       (match (run left)
         ((Ok (Pooled first (Helper "text" "text/T" code)))
           (match (run right)
@@ -4243,14 +4252,13 @@
     (run (lambda [(source text/T)]
       (result/and-then (evaluation/evaluate source :pooled true) evaluation/execution-of)))
     (same (lambda [(a text/T) (b text/T) (expected byte-array/T)]
-      (and (evaluation/literal-edit a b)
-        (match (run a)
-          ((Ok (Pooled first (Scalar _ code)))
-            (match (run b)
-              ((Ok (Pooled second (Scalar _ next)))
-                (and (equal/same code next) (! (equal/same first second)) (equal/same second expected)))
-              (_ false)))
-          (_ false)))))]
+      (match (run a)
+        ((Ok (Pooled first (Scalar _ code)))
+          (match (run b)
+            ((Ok (Pooled second (Scalar _ next)))
+              (and (equal/same code next) (! (equal/same first second)) (equal/same second expected)))
+            (_ false)))
+        (_ false))))]
     (and
       (same "2147483647" "-2147483648" (byte-array/literal 8 0 0 0 0 0 0 128))
       (same "0" "0xffffffff" (byte-array/literal 8 0 0 0 255 255 255 255))

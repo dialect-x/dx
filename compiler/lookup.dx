@@ -1542,7 +1542,7 @@
         (cli/write-bytes (preview-reply cache type shape module))
         (cli/println ""))))))
 
-(struct/private LastExpression [(source text/T) (execution evaluation/Execution)])
+(struct/private LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
 
 (struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
   (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T)
@@ -1557,10 +1557,11 @@
 
 ; A stream fixes the compiler, import names and helper list for its lifetime.
 ; Retain one small checked module and always send it back to the host for a fresh instance.
-(fn/private remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)] unit/T
+(fn/private remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)
+  (pattern (option/T evaluation/LiteralPattern))] unit/T
   (let size (execution-size execution)
-    (if (and (<= (text/code-unit-length source) 4096) (<= size 65536))
-      (set stream last (variant _ Some (new LastExpression source execution))) ())))
+    (if (and (evaluation/short-expression source) (<= size 65536))
+      (set stream last (variant _ Some (new LastExpression source execution pattern))) ())))
 
 ; Refresh imports on every attempt, including a repeated line.
 (fn/private expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
@@ -1577,17 +1578,15 @@
           ((Ready) line)
           ((Pending previous _) (text/format previous "\n" line))))
         (imports (try/result (evaluation-imports cache (get stream modules))))
-        (pool (match (get stream last)
+        (pattern (match (get stream last)
           ((Some previous) :when (and (text/= source (get previous source))
             (match imports ((Some sources) (evaluation/current sources)) (_ true)))
             (do
               (try/result (send-execution cache (get previous execution) (get stream lines) plain))
               (return (variant _ Ok (variant _ Ready)))))
-          ((Some previous)
-            (do (set stream last (variant _ None))
-              (and (get stream pooled) (evaluation/literal-edit (get previous source) source))))
-          (_ false)))
-        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers) :pooled pool))]
+          ((Some previous) (do (set stream last (variant _ None)) (get previous pattern)))
+          (_ (if (get stream pooled) (variant _ Some (new evaluation/LiteralPattern "")) (variant _ None)))))
+        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers) :pattern pattern))]
         (do
           (match checked
             ((Ok (Incomplete message)) :when plain
@@ -1600,7 +1599,7 @@
               (match (result/and-then checked evaluation/execution-of)
                 ((Ok execution)
                   (do
-                    (remember-expression stream source execution)
+                    (remember-expression stream source execution pattern)
                     (try/result (send-execution cache execution (get stream lines) plain))))
                 ((Err message)
                   (if plain (do (cli/eprintln message) (skip-expression types))

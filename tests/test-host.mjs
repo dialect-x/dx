@@ -2155,6 +2155,17 @@ async function scalarStream() {
   assert.deepEqual(numbers.match(/DXPOOL1 \d+\n/g), ['DXPOOL1 8\n', 'DXPOOL1 12\n'])
   assert.match(numbers, /DXPOOL1 8\n\x08\0\0\0\xff{4}scalar /)
 
+  // Only the last successful short request can supply the next literal pattern.
+  const boundedFrames = execFileSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=@pool text', ...stream],
+    {...options, encoding: 'latin1', input: [
+      '1', 'value 1', '2 (', '3', 'value 3', '(', '4', 'value 4',
+      '"' + 'a'.repeat(4094) + '"', 'trap probe', '"b"', 'trap probe',
+      '"' + 'c'.repeat(4095) + '"', 'trap probe', '"d"', 'trap probe', ''
+    ].join('\n')})
+  assert.deepEqual(boundedFrames.match(/DXPOOL1 \d+\n/g), ['DXPOOL1 10\n'])
+  assert.match(boundedFrames, /DXPOOL1 10\n.{8}b\0text /s)
+  assert.equal(boundedFrames.match(/"ok":false/g).length, 6)
+
   await repeatedExpression(runtime)
   await mixedStream(args, native, options, reference)
 

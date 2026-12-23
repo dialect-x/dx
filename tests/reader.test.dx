@@ -57,6 +57,17 @@
     (match (reader/read-one "\"🌱\"  (") ((Err (ExtraForm 6)) true) (_ false))
     (match (reader/read "1 2") ((Ok {roots (:array _ _)}) true) (_ false))))
 
+(test "single documents retain written spans without scanning a second root"
+  (and
+    (match (reader/read-one-document "(🌱 1)")
+      ((Ok {roots (:array _) written (:array {start 1 end 3} {start 4 end 5} {start 0 end 6})}) true)
+      (_ false))
+    (match (reader/read-one-document "1" :written false)
+      ((Ok {roots (:array _) written (:array)}) true) (_ false))
+    (match (reader/read-one-document "; comment") ((Ok {roots (:array) written (:array)}) true) (_ false))
+    (match (reader/read-one-document "\"🌱\"  (") ((Err (ExtraForm 6)) true) (_ false))
+    (match (reader/read-one-document "(f [1 {") ((Err (Unclosed 6 125)) true) (_ false))))
+
 (test "only open groups can continue on another line"
   (and
     (match (reader/read-one "(f [1 {") ((Err (Unclosed 6 125)) true) (_ false))

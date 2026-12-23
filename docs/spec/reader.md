@@ -55,7 +55,9 @@ Clause selectors compare the written strings, so different escapes for the same 
 The [source reader](../../std/reader.dx) keeps pending children in one growable array.
 Each open group remembers its starting index so a closing delimiter can replace just that suffix with the completed group.
 The [reader tests](../../tests/reader.test.dx) check child identity across array growth and shorthand fields in nested pipelines.
-`reader/read-one` skips collecting the separate list of written occurrences.
+`reader/read-one-document` collects written occurrences in closing order and rejects the start of a second root before reading its contents.
+Pass `:written false` to leave the occurrence list empty.
+`reader/read-one` uses this mode and returns only the optional root.
 
 The [source cache](../../compiler/source.dx) reuses collected namespaces for identical text at the same path and owner when neither load uses a custom resolver.
 A fresh editor check can share declaration scopes for those units under the same entry.

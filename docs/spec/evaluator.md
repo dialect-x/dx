@@ -290,6 +290,8 @@ The trap handler checks the faulting opcode to distinguish division from remaind
 
 For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents and 32-bit integer literals to predict when pooling may help.
 Quoted `i64/literal` operands also qualify.
+For short requests the evaluator uses the [written occurrences](reader.md) from the single-expression check to mask these literals.
+It retains the masked source only with the last eligible module, so predicting a match requires no extra parse of either expression.
 The compiler still checks and emits every changed expression.
 Only direct integer operands that survive folding and instruction selection in the entry module can move into the pool.
 Global initializers and library functions keep their immediate integers.

@@ -350,11 +350,11 @@
     (push items (new Form (get item start) (get item end) (variant Value Symbol name)))))
 
 ; A filtered read can drop completed roots that contain no selected forms.
-(enum/private Mode (All) (Single) (Filter (-> Form bool/T)) (Roots))
+(enum/private Mode (All) (Single bool/T) (Filter (-> Form bool/T)) (Roots))
 
 (fn/private finish [(mode Mode) (items Pending) (frame Frame) (out (vector/T Form)) (item Form)] unit/T
   (match mode
-    ((All) (vector/push out item))
+    ((:or (All) (Single true)) (vector/push out item))
     ((Filter keep)
       (do
         ; Field shorthands inspect the first root and distinguish zero, one, two or more preceding roots.
@@ -380,7 +380,7 @@
         (59 (scan s (text/line-end s (+ at 1)) items frame out mode))
         (32 (scan s (+ at 1) items frame out mode))
         (_ :when (separator c) (scan s (after-indent s (+ at 1)) items frame out mode))
-        (_ :when (and (match mode ((Single) true) (_ false)) (> (get items size) 0) (ref/is-null (get frame parent)))
+        (_ :when (and (match mode ((Single _) true) (_ false)) (> (get items size) 0) (ref/is-null (get frame parent)))
           (raise (variant Error ExtraForm at)))
         ((:or 40 91 123)
           (scan s (+ at 1) items (open-group items frame at c) out mode))
@@ -859,10 +859,16 @@
         (vector/append-range out found 0 (array/length found))
         (read-ranges source ranges (+ i 1) keep out)))))
 
+; Reads at most one root with its written occurrences in closing order.
+; Rejects the start of a second form before scanning its contents.
+; @param written Skips the occurrence list when false.
+(fn read-one-document [(source text/T) (written bool/T :default true)] (result/T Document Error)
+  (parse source (variant _ Single written)))
+
 ; Reads at most one root and rejects a second form even when it is unfinished.
 ; @returns None for separators and comments alone.
 (fn read-one [(source text/T)] (result/T (option/T Form) Error)
-  (let doc (try/result (parse source (variant _ Single)))
+  (let doc (try/result (read-one-document source :written false))
     (variant _ Ok (array/maybe-get (get doc roots) 0))))
 
 ; Written offsets use UTF-16.

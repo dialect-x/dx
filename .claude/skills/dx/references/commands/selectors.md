@@ -69,6 +69,8 @@ Treat forms and their nested arrays as read-only.
 Use `reader/read-one` to accept at most one root.
 It returns `None` for comments and separators alone and reports `ExtraForm` at the start of a second root, even if that form is incomplete.
 
+Use `reader/read-one-document` for the same root limit when you also need written occurrences and their UTF-16 spans.
+
 ## Prepared inputs
 
 Import [`std/selector-input`](../../../../../std/selector-input.dx) as `input` to query plain source, [JSON and CSV](search.md#inspecting-data-files) or [Markdown](markdown.md) with one API.

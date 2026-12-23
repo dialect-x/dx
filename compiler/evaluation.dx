@@ -53,47 +53,55 @@
       (raise "expected a standard library namespace such as std/path")))))
     (variant _ Ok (text/join lines ""))))
 
-; Mask text, including quoted 64-bit literals, and direct 32-bit integers.
-(fn/private literal-pattern [(source text/T)] text/T
-  (match (reader/read source)
-    ((Ok {written forms})
-      (let/* [
-        (out (text/builder))
-        (end (array/fold forms 0 (lambda [at form]
-          (match (get form value)
-            ((Text _)
-              (do (text/append out (text/slice-code-units source at (+ (get form start) 1)))
-                (- (get form end) 1)))
-            ((Number _ _) :when (option/is-some (reader/maybe-i32-literal form))
-              (do (text/append out (text/slice-code-units source at (get form start)))
-                (text/append out "0")
-                (get form end)))
-            (_ at)))))]
-        (if (= end 0) ""
-          (do (text/append out (text/slice-code-units source end (text/code-unit-length source)))
-            (text/of-builder out)))))
-    (_ "")))
+; Limits source retention and literal tracking in native evaluation streams.
+(fn short-expression [(source text/T)] bool/T (<= (text/code-unit-length source) 4096))
 
-; Predicts whether consecutive expressions may share code after separating literals.
-; The host must still compare the complete executable before reuse.
-(fn literal-edit [(before text/T) (after text/T)] bool/T
-  (and (<= (text/code-unit-length after) 4096) (<= (text/code-unit-length before) 4096)
-    (let pattern (literal-pattern before)
-      (and (! (text/= pattern "")) (text/= pattern (literal-pattern after))))))
+; Holds the masked source of the last retained request in a native stream.
+(struct LiteralPattern [(mut value text/T)])
+
+; Mask text, including quoted 64-bit literals, and direct 32-bit integers.
+(fn/private literal-pattern [(source text/T) (forms (array/T reader/Form))] text/T
+  (let/* [
+    (out (text/builder))
+    (end (array/fold forms 0 (lambda [at form]
+      (match (get form value)
+        ((Text _)
+          (do (text/append out (text/slice-code-units source at (+ (get form start) 1)))
+            (- (get form end) 1)))
+        ((Number _ _) :when (option/is-some (reader/maybe-i32-literal form))
+          (do (text/append out (text/slice-code-units source at (get form start)))
+            (text/append out "0")
+            (get form end)))
+        (_ at)))))]
+    (if (= end 0) ""
+      (do (text/append out (text/slice-code-units source end (text/code-unit-length source)))
+        (text/of-builder out)))))
+
+; The previous pattern is only a hint and the host still compares the entire module.
+(fn/private literal-edit [(prior LiteralPattern) (source text/T) (forms (array/T reader/Form))] bool/T
+  (let/* [
+    (before (get prior value))
+    (after (literal-pattern source forms))]
+    (do (set prior value after) (and (! (text/= before "")) (text/= before after)))))
 
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
-; @param pooled Allows a separate literal pool only for a native stream that advertised support.
+; @param pooled Allows a separate literal pool for a native request.
+; @param pattern Predicts pool reuse from the last short expression in a native stream.
 (fn evaluate [(expression text/T) (type-only bool/T :default false)
-  (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)]
+  (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)
+  (pattern (option/T LiteralPattern) :default (variant _ None))]
   (result/T T text/T)
-  (match (reader/read-one expression)
-    ((Ok (None)) (variant _ Ok (variant _ Empty)))
-    ((Ok (Some _))
-      (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
-        (compile-expression expression imports header helpers pooled :type-only type-only)))
-    ((Err (:as (Unclosed _ _) error))
-      (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
-    ((Err error) (raise (reader/format-error "<eval>" expression error)))))
+  (let track (and (option/is-some pattern) (short-expression expression))
+    (match (reader/read-one-document expression :written track)
+      ((Ok {roots (:array)}) (variant _ Ok (variant _ Empty)))
+      ((Ok {written forms})
+        (let/* [
+          (header (match imports ((Some sources) (try/result (import-header sources))) (_ "")))
+          (reuse (match pattern ((Some prior) :when track (literal-edit prior expression forms)) (_ false)))]
+          (compile-expression expression imports header helpers (or pooled reuse) :type-only type-only)))
+      ((Err (:as (Unclosed _ _) error))
+        (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
+      ((Err error) (raise (reader/format-error "<eval>" expression error))))))
 
 ; Checks a complete expression and reports empty or incomplete input as a diagnostic.
 (fn type [(expression text/T) (imports (option/T Imports) :default (variant _ None))]

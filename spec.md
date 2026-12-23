@@ -105,13 +105,14 @@ Resident evaluation now reuses the [analysis of local reads](docs/spec/evaluator
 Fresh expressions still receive independent effect checks and emission analysis.
 
 On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across edits to text and 32-bit or 64-bit integer literals.
+The evaluator now uses the written forms from validation to predict literal edits and retains one bounded pattern with the previous module.
 The compiler still checks each changed expression and pools direct operands after instruction selection.
 
 ## Next small milestone
 
-Measure the parsing cost of predicting literal edits in native evaluation streams.
-Investigate reusing the reader's existing work on each request.
-Compare unrelated calls, incomplete input and literal edits while preserving diagnostics and bounded session state.
+Measure time to the first result for a filtered dX test after a source edit on Linux amd64.
+Compare edits to a test body, its dependencies and unrelated files with an unchanged rerun.
+Identify repeated work that can be skipped while preserving discovery order, diagnostics and dependency invalidation.
 
 ## Bootstrap details
 
