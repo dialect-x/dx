@@ -32,6 +32,7 @@ On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a sep
 For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
 Alternate edited listings and execution with the previous suite records in place.
+When comparing cache readers, check the ordered plan and every staged source and Wasm module before timing the complete run.
 For [saved test sessions](../../../../../docs/spec/tests.md), compare each edited reply and the complete cached module with a fresh run.
 Keep an independent dependency unchanged when checking invalidation because the [revision planner](../../../../../compiler/revision.dx) starts over if an edit affects every unit.
 Include a type error in a standard function reachable only from an excluded test.

@@ -2632,7 +2632,7 @@ run_pages() {
   cmp -s -- "$test_compiler" "$session_image" || return 2
   report_tests "$pages" --page "$first_seed" "$cases" "$execution_limit" ${suites[@]+"${suites[@]}"}
 }
-# Verify modules together so siblings share import hashes and one reader startup.
+# Share import hashes within each reader and preserve the plan positions across readers.
 restore_suites() {
   local root modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 reader=$repo/lib/test-record.wasm
   local compiler=$test_compiler k entry dir
@@ -2656,8 +2656,21 @@ restore_suites() {
       "$reader" --libraries "$PWD" "$root" "$repo/std" "$digest" "$filter" <"$stage/plan" >/dev/null 2>/dev/null
   else
     if [[ -n $local_seed ]]; then compiler=$standalone; fi
-    "${wasm_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std" "${grants[@]}" --dir "$stage::stage" \
-      "$reader" --loose "$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}" <"$stage/plan" >/dev/null 2>/dev/null
+    local count=$((${#slots[@]} / 16)) index pid error=0
+    local -a readers=() command=("${wasm_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std"
+      "${grants[@]}" --dir "$stage::stage" "$reader" --loose)
+    local -a inputs=("$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}")
+    (( count <= limit )) || count=$limit
+    if (( count < 2 )); then
+      "${command[@]}" 0 1 "${inputs[@]}" <"$stage/plan" >/dev/null 2>/dev/null
+      return
+    fi
+    for (( index=0; index<count; index++ )); do
+      "${command[@]}" "$index" "$count" "${inputs[@]}" <"$stage/plan" >/dev/null 2>/dev/null &
+      readers+=("$!")
+    done
+    for pid in "${readers[@]}"; do wait "$pid" || error=1; done
+    (( ! error ))
   fi
 }
 # Check for one GiB per worker before sharing the larger Wasmtime heap setting.

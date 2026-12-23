@@ -280,11 +280,13 @@
     (_ (try/option (option/of-result (cli/replace-file-at stage (text/format i "/source") source))))]
     (option/of-result (cli/replace-file-at stage (text/format i "/suite.wasm") module))))
 
-(fn/private restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T)] unit/T
-  (if (= i (array/length items)) ()
+; Interleave large neighboring suites while keeping each output in its original numbered directory.
+(fn/private restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T) (step i32/T)] unit/T
+  (if (>= i (array/length items)) ()
     (do
       (restore-loose request stage (array/get items i) i)
-      (restore-suites request stage items (+ i 1)))))
+      (if (>= step (- (array/length items) i)) ()
+        (restore-suites request stage items (+ i step) step)))))
 
 (fn/private restore-page [(page Suite) (size i32/T) (i i32/T)] unit/T
   (if (>= i size) ()
@@ -448,14 +450,17 @@
 ; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "--loose" cwd std compiler filter :rest names)
+    ((:array "--loose" index count cwd std compiler filter :rest names)
       (let/* [
+        (start (match (text/parse-i32 index) ((Some n) n) (_ (trap))))
+        (step (match (text/parse-i32 count) ((Some n) n) (_ (trap))))
+        (_ (if (and (>= start 0) (< start step)) () (cli/exit 2)))
         (roots ((map/create text/T Root)))
         (plan (match (cli/read-stdin-text) ((Ok data) data) (_ (trap))))]
         (do
           (grants roots names 0)
           (restore-suites (new Request false cwd std compiler filter (root std 4) roots "")
-            (+ 5 (array/length names)) (text/split plan (nul)) 0))))
+            (+ 5 (array/length names)) (text/split plan (nul)) start step))))
     ((:array "--workspace" workspace std entry compiler label filter)
       (match (listing (root workspace 5) (root std 4) entry workspace std compiler label filter)
         ((Some lines) :when (> (array/length lines) 0) (array/for-each lines cli/println))

@@ -590,13 +590,17 @@ function batchCompilation(project, files, trace, env, initial) {
   mkdirSync(library)
   writeFileSync(join(library, 'dx.lib'), '(library "batch")', {flag: 'wx'})
   writeFileSync(join(library, 'sample.test.dx'), '(test "library" true)', {flag: 'wx'})
-  const builds = () => {
+  const edited = join(project, files[1])
+  utimesSync(edited, 1, 1)
+  const builds = (jobs = '3') => {
     writeFileSync(trace + '.build', '')
-    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', '3', ...files, 'batch/sample.test.dx'],
+    writeFileSync(trace + '.readers', '')
+    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', jobs, ...files, 'batch/sample.test.dx'],
       {cwd: project, env, encoding: 'utf8'})
     assert.equal(got.status, 0, got.stdout + got.stderr)
     assert.match(got.stdout, /36 passed, 0 failed, 0 file errors/)
-    return readFileSync(trace + '.build', 'utf8').trim().split('\n')
+    if (readFileSync(edited, 'utf8').includes('edits')) assert.match(got.stdout, /range 01\.test\.dx · edits/)
+    return readFileSync(trace + '.build', 'utf8').trim().split('\n').filter(Boolean)
   }
   const compiled = builds()
   assert.equal(compiled.length, files.length + 1)
@@ -606,10 +610,20 @@ function batchCompilation(project, files, trace, env, initial) {
     assert.equal(heap(small), heap(compiled.find(line => line.includes('--library'))))
     assert.equal(heap(small), heap(initial.calls.split('\n').find(line => line.includes(files[1]))))
   }
-  writeFileSync(join(project, files[1]), '(test "edited" true)')
+  writeFileSync(edited, '(test "edits" true)')
+  utimesSync(edited, 1, 1)
   const rebuilds = builds()
   assert.equal(rebuilds.length, 1)
   assert.equal(heap(rebuilds[0]), '134217728')
+  const readers = () => readFileSync(trace + '.readers', 'utf8').trim().split('\n').sort()
+  if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
+    assert.deepEqual(readers(), ['0 2', '1 2'])
+    writeFileSync(trace + '.reject', '', {flag: 'wx'})
+    assert.deepEqual(builds(), [])
+    rmSync(trace + '.reject')
+  }
+  assert.deepEqual(builds('1'), [])
+  assert.deepEqual(readers(), ['0 1'])
 }
 
 // Count compiler requests separately from discovery and cache checks.
@@ -623,6 +637,13 @@ case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
   *" --test-block tests "*) echo "$*" >> "$TRACE.build" ;;
   *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
+  *" --loose "*)
+    trace_reader() {
+      while test "$1" != --loose; do shift; done
+      echo "$2 $3" >> "$TRACE.readers"
+      if test "$2" = 1 && test -f "$TRACE.reject"; then exit 1; fi
+    }
+    trace_reader "$@" ;;
   *"/test-record.wasm "*)
     if test -f "$TRACE.fail"; then
       printf 'partial output'

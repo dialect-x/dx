@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native test batches](docs/spec/tests.md#native-test-discovery) can use up to 32 execution threads after compilation with up to twelve workers by default.
-Both phases respect CPU availability and the memory budget, and `--jobs` sets a common limit.
+On Linux amd64 the [dX test reader](compiler/test-record.dx) verifies large batches of cached loose suites in parallel.
+Each reader checks every nth suite and writes to the original position in the plan.
 
 ## Next small milestone
 
-Measure the cost of verifying cached test modules in large external projects on Linux amd64.
-Improve repeat runs while preserving directory grants, same-size edit detection and recovery from incomplete cache entries.
+Measure warm test preparation in external projects that mix loose files and local libraries on Linux amd64.
+Reuse verified library modules where the original directory grants suffice and test manifest changes, duplicate paths and damaged records.
 
 ## Bootstrap details
 
