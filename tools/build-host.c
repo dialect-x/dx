@@ -107,9 +107,16 @@ enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
 enum operation { RESIDENT, BUILD_ONCE, RUN_ONCE };
 enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK, NEEDS_PROCESS, NEEDS_BOTH };
 
+// Retain one validated module for the lifetime of this engine.
+struct validated_module {
+  uint8_t *bytes;
+  size_t size;
+};
+
 // The worker owns diagnostic formatting and the host sees only complete, counted binary frames.
 static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
-                        const struct grants *grants, enum operation operation, int pinned) {
+                        const struct grants *grants, enum operation operation, int pinned,
+                        struct validated_module *previous) {
   bool once = operation != RESIDENT;
   if (!unchanged(args + ROOT, grants)) return REDIRECT;
   const char *request = *args[MODE] ? "module" : "build";
@@ -180,7 +187,8 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     goto done;
   }
   bool unsupported = false;
-  if (!valid(engine, bytes, size, &unsupported)) {
+  bool identical = previous && previous->size == size && !memcmp(previous->bytes, bytes, size);
+  if (!identical && !valid(engine, bytes, size, &unsupported)) {
     if (unsupported) {
       result = REDIRECT;
       goto done;
@@ -201,6 +209,16 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
     }
   } else if (publish(args[OUTPUT], args[COMPILER], args[SEED], args[ENTRY], names, length, bytes, size,
                      grants->library, pinned)) {
+    // Only a successful resident publication can transfer its frame to the cache.
+    if (previous && !identical) {
+      free(previous->bytes);
+      *previous = (struct validated_module){0};
+      if (size <= 16777216) {
+        previous->bytes = bytes;
+        previous->size = size;
+        bytes = NULL;
+      }
+    }
     if (!once) puts("{\"ok\":true}");
   } else if (once) {
     fprintf(stderr, "Invalid output path: %s\n", args[OUTPUT]);
@@ -548,7 +566,7 @@ int main(int argc, char **argv) {
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
   if (!engine) return 1;
   if (once) {
-    enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned);
+    enum reply reply = build(w, engine, argv, &grants, run ? RUN_ONCE : BUILD_ONCE, pinned, NULL);
     if (pinned >= 0) close(pinned);
     if (!replay) stop(w);
     wasm_engine_delete(engine);
@@ -559,6 +577,7 @@ int main(int argc, char **argv) {
     if (reply == NEEDS_BOTH) return 7;
     return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
   }
+  struct validated_module previous = {0};
   char *fallback[] = {"node", argv[SCRIPT], argv[ENTRY], argv[OUTPUT], argv[FORMAT],
     argv[COMPILER], argv[WORKSPACE], argv[SEED], argv[MODE], image, NULL};
   char line[6];
@@ -568,7 +587,7 @@ int main(int argc, char **argv) {
     if (used != 5 || memcmp(line, "build", 5))
       puts("{\"ok\":false,\"diagnostic\":\"expected build\"}");
     else {
-      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, RESIDENT, -1);
+      enum reply reply = redirected ? REDIRECT : build(w, engine, argv, &grants, RESIDENT, -1, &previous);
       if (reply == REDIRECT && !redirected) {
         stop(w);
         w = start(fallback, false);
@@ -583,6 +602,7 @@ int main(int argc, char **argv) {
     if (fflush(stdout)) break;
   }
   stop(w);
+  free(previous.bytes);
   wasm_engine_delete(engine);
   return 0;
 }

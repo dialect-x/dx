@@ -178,14 +178,19 @@ A successful check saves an input report when the cache and the dX verifier are 
 Before reusing it, the verifier checks the compiler digest, entry, directory grants and contents of the recorded inputs, including the manifest and optional lockfile.
 An unreadable or stale record triggers a fresh check.
 
-On Linux amd64, `dx check --stdio FILE` can check loose files in the installation’s own `std/` directory with the native build host.
+On Linux amd64, `dx check --stdio FILE` and `dx build --stdio FILE` can process loose files in the installation’s own `std/` directory with the native build host.
 The host grants that directory as both the entry root and the standard library.
 The launcher keeps the `std/` prefix on the compiler entry so saved and unsaved revisions share the same module identity.
 A workspace, manifest or symlink at the standard entry selects the general runner.
-Direct checks of loose files in the checkout’s `compiler/` directory use a separate entry root alongside the standard library.
+Direct checks and resident Wasm builds of loose files in the checkout’s `compiler/` directory use a separate entry root alongside the standard library.
 The worker keeps the compiler it opened at startup even if a saved edit breaks the next bootstrap.
 To start a new session with broken compiler sources, run `./dx check --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx` from the checkout root.
-Compiler builds, nested compiler paths and explicit workspaces for compiler sources still use the general runner.
+For repeated self-builds, run `./dx build --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx -o lookup.wasm` and send `build` after each edit.
+Nested compiler paths, WAT builds and explicit workspaces for compiler sources still use the general runner.
+
+A resident publisher can retain one successfully published module of at most 16 MiB in memory.
+Only a byte-for-byte match in the same engine can reuse validation.
+The host still checks grants, input aliases and the destination before every atomic replacement.
 The [checkout tests](../../tests/build-session.mjs) compare native replies with the general checker after dependency edits and recovery.
 
 The native build host also supports resident checks of local libraries.

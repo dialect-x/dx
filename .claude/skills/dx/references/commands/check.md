@@ -165,7 +165,10 @@ With wasm-tools available, the first checkout session builds the compiler from l
 It validates the Wasm and rechecks the seed, sources and command against the compiler's recorded hashes before publication.
 Later sessions reuse a verified copy while those files still match.
 If direct bootstrap is unavailable the launcher can use Node to select the compiler.
-WAT output and the compiler directory still use the Node host.
+For repeated self-builds use `./dx build --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx -o lookup.wasm` from the checkout root.
+The selected compiler stays open across broken edits and the last successful output remains available.
+Direct regular files in `compiler/` and `std/` can use the native host without a workspace or manifest.
+WAT output and nested compiler paths still use the Node host.
 Compile-time expressions use an isolated Wasmtime process and keep the native session running.
 A changed directory grant or unsupported Wasm proposal can switch a running session to Node.
 

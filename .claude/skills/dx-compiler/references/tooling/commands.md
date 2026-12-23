@@ -61,13 +61,15 @@ See `supervise` for a timer-driven host check.
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
 Run `tests/commands.sh --native check-session` for resident checks of loose files, compiler sources, the standard library and local and workspace libraries.
 The native checker boots an isolated checkout with Node blocked.
-Each reference comparison starts a fresh dX checker while the native session stays open across edits.
+Each check comparison starts a fresh dX checker while the native session stays open across edits.
+For direct toolchain builds this group compares the published module with the general builder and checks preservation after a failed edit.
 The two library cases run in separate directories and can run concurrently.
 Use `--jobs 1` to serialize them.
 Run `tests/commands.sh --native build-session` for checkout compiler selection with Node blocked from the first build.
 With at least six CPU and memory slots it runs checkout checks alongside standalone builds.
 Each group of three slots allows one library build at a time across the four combinations of workspace selection and output kind.
 Use `tests/commands.sh --native --jobs 1 build-session` to serialize the checks.
+When changing validation reuse, exercise a valid frame, an identical repeat, two identical malformed frames of the same size and a repair in one session.
 The test changes a compiler input during Wasm validation and checks that the previous proof survives.
 It checks stale inputs with restored timestamps, compiler aliases introduced during the session and a directory grant change after replacing the cached command.
 Pass `--list` with either mode to see the available groups.

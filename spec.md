@@ -146,11 +146,14 @@ The [Linux v0.4.0 candidate](docs/spec/milestones.md#v040-release-milestone) at 
 
 The [launcher](docs/spec/self-entry.md) loads test and evaluation functions only for their respective commands.
 
+[Resident Wasm builds](docs/spec/launcher.md) can compile direct checkout compiler and standard library files on Linux amd64 without Node.
+The publisher reuses validation for identical bytes while rechecking grants and output aliases.
+
 ## Next small milestone
 
-Reduce the cost of starting the compiler on Linux amd64.
-Measure the engine’s share of time before the compiler enters `main` and compare smaller compiler builds with the packaged command.
-Keep one source of truth for compilation, preserve diagnostics and verify the installed development loop against the [release baseline](docs/spec/milestones.md#v040-release-milestone).
+Reduce the time to recover a successful compiler build after a broken source edit.
+Measure which stages repeat when a dependency returns to its previous contents.
+Keep diagnostics current and compare the repaired compiler byte for byte with a clean bootstrap.
 
 ## Bootstrap details
 

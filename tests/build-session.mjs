@@ -143,12 +143,44 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     }
   }
   assert.equal(check(['--workspace', root, '--stdio', entry], 'check\n').status, 45)
-  const build = spawnSync(launcher, ['build', '--module', '--stdio', entry, '-o', join(root, 'host.wasm')],
+  const target = join(root, 'host.wasm')
+  for (const file of [entry, source]) {
+    const expected = join(root, 'reference.wasm')
+    const general = spawnSync(process.execPath, [join(root, 'tools/build-session.mjs'),
+      file, expected, 'wasm', standalone, '', '', '--module'],
+      {cwd: root, env: regular, input: 'build\n', encoding: 'utf8'})
+    assert.equal(general.status, 0, general.stderr)
+    assert.deepEqual(JSON.parse(general.stdout), {ok: true})
+    const worker = spawn(launcher, ['build', '--module', '--stdio', file, '-o', target],
+      {cwd: root, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
+    const done = once(worker, 'close')
+    const replies = protocolLines(worker.stdout)
+    const original = readFileSync(file, 'utf8')
+    async function build(expectedReply) {
+      worker.stdin.write('build\n')
+      assert.deepEqual(JSON.parse((await replies.next()).value), expectedReply)
+      assert.deepEqual(readFileSync(target), readFileSync(expected))
+    }
+    try {
+      await build({ok: true})
+      edit(file, '(fn f [] i32/T true)')
+      await build({ok: false, diagnostic: file + ':1:16: function result expects i32/T, got bool/T'})
+      edit(file, original)
+      await build({ok: true})
+    } finally {
+      edit(file, original)
+      worker.stdin.end()
+      assert.deepEqual(await done, [0, null])
+    }
+  }
+  const restricted = (file, flags = []) => spawnSync(launcher,
+    ['build', '--compiler', standalone, ...flags, '--module', '--stdio', file, '-o', target],
     {cwd: root, env: blocked, input: 'build\n'})
-  assert.equal(build.status, 45)
+  assert.equal(restricted(entry, ['--workspace', root]).status, 45)
 
   const alias = join(root, 'standard alias')
   symlinkSync(standard, alias)
+  assert.equal(restricted(join(alias, 'result.dx')).status, 45)
   assert.equal(check(['--stdio', join(alias, 'result.dx')], 'check\n').status, 45)
   assert.equal(check(['--workspace', root, '--stdio', source], 'check\n').status, 45)
 }
@@ -641,7 +673,11 @@ function invalidFrames() {
   writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" --stream "*) echo stream >> calls; cat frame ;;
-  *" session publish "*) read -r request && cat frame ;;
+  *" session publish "*)
+    for file in frame frame rejected rejected frame; do
+      read -r request && cat "$file" || break
+      [ -f rejected ] || break
+    done ;;
   *) PATH="$REAL_PATH" exec wasmtime "$@" ;;
 esac
 `, {flag: 'wx', mode: 0o755})
@@ -656,6 +692,20 @@ esac
     assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic: index ? 'Build worker failed' : 'Invalid standalone Wasm output'})
     assert.deepEqual(readFileSync(output), saved)
   }
+  // A valid module and two malformed replacements have identical lengths.
+  // Neither matching the size nor repeating rejected bytes is proof of validity.
+  const corrupt = Buffer.from(saved)
+  assert.ok(corrupt.length > 8)
+  corrupt[8] = 255
+  const header = Buffer.from('DXBUILD1 ' + names.length + ' ' + saved.length + '\n')
+  writeFileSync(join(cwd, 'frame'), Buffer.concat([header, names, saved, Buffer.from('\n')]))
+  writeFileSync(join(cwd, 'rejected'), Buffer.concat([header, names, corrupt, Buffer.from('\n')]), {flag: 'wx'})
+  const replies = execFileSync(dx, ['build', '--stdio', entry, '-o', output],
+    {cwd, input: 'build\n'.repeat(5), encoding: 'utf8', env: {...process.env, PATH: bin + ':' + process.env.PATH}})
+  const rejected = {ok: false, diagnostic: 'Invalid standalone Wasm output'}
+  assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)),
+    [{ok: true}, {ok: true}, rejected, rejected, {ok: true}])
+  assert.deepEqual(readFileSync(output), saved)
   // A truncated or overlong frame must retry with the original stdin bytes.
   writeFileSync(join(cwd, 'calls'), '', {flag: 'wx'})
   const wasm = invalid.subarray(0, 8)
