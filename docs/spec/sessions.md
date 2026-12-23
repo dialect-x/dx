@@ -43,8 +43,10 @@ Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
 A changed or unreadable input invalidates the replies for that revision.
 The first unsaved edit shares the saved syntax and checked baseline but keeps later replacements separate.
-Successive unsaved edits update that same working copy.
-Returning to disk drops the working copy and revalidates every saved input in its original read order, including imports absent from the last edit.
+When an unsaved edit changes the set of source paths, the checker can retain one previous working copy for undo.
+The first and most recent texts of that copy guide selection.
+The checker still revalidates the recorded inputs before using a reply and resolves imports again for changed text.
+Returning to disk drops both working copies and revalidates every saved input in its original read order, including imports absent from the last edit.
 This also preserves the baseline for the next edit after undo.
 Each revision keeps one independently prepared snapshot as a baseline and resolves all inputs before considering reuse.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.

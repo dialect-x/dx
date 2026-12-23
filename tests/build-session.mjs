@@ -222,6 +222,24 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(true)
     assert.equal((await compare(true, 'type 2 5')).type, '(-> i32/T)')
     await compare(true, 'definition 2 21')
+    // Undo between unsaved texts must revalidate files absent from the active graph.
+    const imported = 'check-source ' + JSON.stringify(code)
+    const detached = 'check-source "(fn other [] i32/T 42)"'
+    const left = join(root, 'left/api.dx')
+    const definition = imported + ' definition 2 21'
+    const initial = (await compare(true, definition)).definition
+    await compare(false, overlay)
+    await compare(true, detached)
+    assert.equal((await compare(true, definition)).definition, initial)
+    await compare(true, detached)
+    edit(left, '\n(fn value [] i32/T 42)')
+    assert.notEqual((await compare(true, definition)).definition, initial)
+    await compare(true, detached)
+    edit(left, '(fn value [] i32/T true)')
+    assert.ok((await compare(false, imported)).diagnostic.startsWith(left + ':'))
+    edit(left, '(fn value [] i32/T 42)')
+    await compare(true, detached)
+    assert.equal((await compare(true, definition)).definition, initial)
     await compare(false, overlay)
     edit(manifest, dependency('right'))
     await compare(false)
