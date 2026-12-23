@@ -46,14 +46,14 @@ grep -q -- '--limit' err
 grep -Fq -- '-l, --limit <BYTES>' help
 ./capture -l0 -- /usr/bin/printf '' >out
 [[ ! -s out ]]
-./capture --limit=3 -- /usr/bin/printf '\000\377\n' >out
+./capture --limit=3 -- /usr/bin/printf '\000\377\n' >capture-bytes.out
 printf '\000\377\n' >expected
-cmp out expected
+cmp capture-bytes.out expected
 status=0
-timeout 10 ./capture -l 262144 -- /bin/sh -c 'head -c 262144 /dev/zero; echo notice >&2; exit 37' >out 2>err || status=$?
+timeout 10 ./capture -l 262144 -- /bin/sh -c 'head -c 262144 /dev/zero; echo notice >&2; exit 37' >capture-large.out 2>err || status=$?
 [[ $status == 37 ]]
 head -c 262144 /dev/zero >expected
-cmp out expected
+cmp capture-large.out expected
 grep -Fxq notice err
 for n in 0 8 65536; do
   status=0
@@ -104,10 +104,10 @@ DX
 printf ignored | timeout 10 ./feed empty cat >out
 [[ ! -s out ]]
 printf '\000\377\n' >expected
-timeout 10 ./feed bytes cat <&- >out
-cmp out expected
-"$repo/dx" run --allow-run /bin/sh feed.dx bytes cat >out
-cmp out expected
+timeout 10 ./feed bytes cat <&- >feed-closed-stdin.out
+cmp feed-closed-stdin.out expected
+"$repo/dx" run --allow-run /bin/sh feed.dx bytes cat >run-feed.out
+cmp run-feed.out expected
 [[ $("$repo/dx" run feed.dx bytes cat) == denied ]]
 [[ $(./feed denied 'echo unexpected') == denied ]]
 [[ $(timeout 10 ./feed overflow cat) == overflow ]]
@@ -115,10 +115,10 @@ status=0
 timeout 10 ./feed early 'printf done; exit 37' >out || status=$?
 [[ $status == 37 && $(<out) == done ]]
 # The child writes more than a pipe buffer before consuming any input.
-timeout 10 ./feed both 'head -c 262144 /dev/zero; cat' >out
+timeout 10 ./feed both 'head -c 262144 /dev/zero; cat' >feed-both.out
 head -c 262144 /dev/zero >expected
 head -c 262144 /dev/zero | tr '\000' '*' >>expected
-cmp out expected
+cmp feed-both.out expected
 printf inherited | ./capture -- /bin/sh -c cat >out
 [[ $(<out) == inherited ]]
 cat >repeat.dx <<'DX'
