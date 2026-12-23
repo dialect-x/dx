@@ -82,12 +82,14 @@ Repeat `--allow-run` before the script name for each additional executable.
 Use `--env NAME` to share a variable with the script and its children.
 Add `--allow-clock` to time child processes as in [the timing example](../../app/time.dx).
 Use `--source-map` to show dX locations when the script traps.
-Keep the SDK and C compiler for network grants and native builds.
+For [loopback TCP](../../.claude/skills/dx/references/commands/processes.md), pass `--allow-listen 127.0.0.1:PORT` to the server and `--allow-connect 127.0.0.1:PORT` to the client.
+Installed native hosts check those grants on each run without compiling another host.
+Keep the SDK and C compiler for native builds.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
-Keep Node.js 26 available for custom host requirements such as TCP.
+Keep Node.js 26 available for `dx build --format native`.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill

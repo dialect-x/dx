@@ -91,9 +91,16 @@ static uint8_t *tcp_buffer(wasmtime_caller_t *caller) {
   return buffer;
 }
 
-static int tcp_exchange(wasmtime_caller_t *caller, int port, int size, int timeout) {
+typedef struct {
+  uint16_t connect_port, listen_port;
+  int listener, peer, remaining, timeout;
+  int received, sent, eof;
+  int64_t deadline;
+} tcp_server_t;
+
+static int tcp_exchange(const tcp_server_t *server, wasmtime_caller_t *caller, int port, int size, int timeout) {
   if (port < 1 || port > 65535 || timeout < 1 || timeout > 30000 || size < 0) return -2;
-  if (port != DX_TCP_PORT) return -1;
+  if (port != server->connect_port) return -1;
   if (size > TCP_PAGE) return -3;
   uint8_t *buffer = tcp_buffer(caller);
   if (!buffer) return -2;
@@ -108,17 +115,11 @@ static int tcp_exchange(wasmtime_caller_t *caller, int port, int size, int timeo
 
 static wasm_trap_t *tcp_callback(void *data, wasmtime_caller_t *caller,
     const wasmtime_val_t *args, size_t nargs, wasmtime_val_t *out, size_t nresults) {
-  (void)data; (void)nargs; (void)nresults;
+  (void)nargs; (void)nresults;
   out->kind = WASMTIME_I32;
-  out->of.i32 = tcp_exchange(caller, args[0].of.i32, args[1].of.i32, args[2].of.i32);
+  out->of.i32 = tcp_exchange(data, caller, args[0].of.i32, args[1].of.i32, args[2].of.i32);
   return NULL;
 }
-
-typedef struct {
-  int listener, peer, remaining, timeout;
-  int received, sent, eof;
-  int64_t deadline;
-} tcp_server_t;
 
 static void tcp_release_peer(tcp_server_t *server) {
   if (server->peer >= 0) close(server->peer);
@@ -134,7 +135,7 @@ static void tcp_close(tcp_server_t *server) {
 static int tcp_listen(tcp_server_t *server, int port, int count, int timeout) {
   if (port < 1 || port > 65535 || count < 1 || count > 1024 ||
       timeout < 1 || timeout > 30000 || server->listener >= 0) return -2;
-  if (port != DX_LISTEN_PORT) return -1;
+  if (port != server->listen_port) return -1;
   struct sockaddr_in address = {
     .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK), .sin_port = htons(port)
   };

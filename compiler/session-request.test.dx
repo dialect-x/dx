@@ -53,6 +53,23 @@
       (text/= (apply tag foreign true) "DXBUILD1")
       (text/= (apply tag (byte-array/literal 0) true) "DXBUILD1"))))
 
+(test "TCP publication recognizes only the bounded loopback interface"
+  (let tag (lambda [(name text/T)] text/T
+    ; The import section declares one zero-argument function with a five-byte field name.
+    (match (utf8/encode (text/format
+      "\u0000asm\u0001\u0000\u0000\u0000\u0001\u0005\u0001\u0060\u0000\u0001\u007f"
+      "\u0002\u0013\u0001\u0009dx_tcp_v1\u0005" name "\u0000\u0000"))
+      ((Ok bytes) (match (session-request/publication bytes (array/literal _ "/app") :command true)
+        ((Ok frame) (match (utf8/decode frame) ((Ok text) text) (_ "")))
+        (_ "")))
+      (_ "")))
+    (and
+      (array/all (array/literal _ "exchange" "listen" "accept" "read" "reply" "close")
+        (lambda [name] (session-request/tcp-import "dx_tcp_v1" name)))
+      (! (session-request/tcp-import "other" "exchange"))
+      (text/starts-with (apply tag "close") "DXTCP1 ")
+      (text/starts-with (apply tag "other") "DXBUILD1 "))))
+
 (test "documentation batches keep padded lines and escaped strings in order"
   (let/* [
     (first "\n\n(test \"🪶\" true)\r\n")

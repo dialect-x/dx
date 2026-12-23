@@ -158,12 +158,21 @@ validate_core() {
   core_binary < "$1" &&
     wasm-tools validate --features stack-switching,custom-descriptors,custom-page-sizes,wide-arithmetic "$1" </dev/null >/dev/null 2>&1
 }
+# The build host returns four plus the clock, process and TCP bits for a custom runner.
+script_kinds=('' clock process clock-process tcp clock-tcp process-tcp clock-process-tcp)
+script_features() {
+  local clock=false process=false tcp=false
+  case -$1- in *-clock-*) clock=true ;; esac
+  case -$1- in *-process-*) process=true ;; esac
+  case -$1- in *-tcp-*) tcp=true ;; esac
+  command_imports="$clock $process $tcp"
+}
 # Verify the same ordered inputs used by saveProof before skipping Node.
 verify_inputs() {
   local proof=$1 actual
   shift
   actual=$(set -o pipefail; {
-    if [[ $mode == trace || $mode == *-trace || $mode == clock || $mode == process || $mode == clock-process ]]; then printf 'dx-%s-v1\n' "$mode"; fi
+    if [[ $mode == trace || $mode == *-trace || $mode == clock || $mode == process || $mode == clock-process || $mode == *tcp ]]; then printf 'dx-%s-v1\n' "$mode"; fi
     if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter"; fi
     if [[ $mode == test && -n ${page_block-} ]]; then
       # The compiler hashes the padded source under the physical page name.
@@ -522,7 +531,7 @@ cached_host_command() {
 }
 # Check or build a loose file against a private copy of its compiler.
 # Exit 2 leaves older compilers and host failures to the ordinary runner.
-# Exits 4 through 6 identify the clock, process or combined command host.
+# Exits 5 through 11 identify the same import sets as the library build host.
 refresh_file() (
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key base snapshot selected heap message status
   local evaluator=defer work query=check-inputs result=inputs name=${entry##*/} first_proof= command_hash=
@@ -574,17 +583,12 @@ refresh_file() (
   if [[ $mode != check ]]; then
     type -P wasm-tools >/dev/null || exit 2
     local host=$repo/lib/build-host
-    local excluded=std/tcp
+    local excluded=
     if [[ ${1-} != --bootstrap && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
           -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
       evaluator=binary
     else
-      excluded+=$'\n(compile'
-    fi
-    # A build can publish either way, but a cold run might otherwise compile twice.
-    if [[ ${1-} == --publish ]]; then
-      excluded=
-      if [[ $evaluator != binary ]]; then excluded='(compile'; fi
+      excluded='(compile'
     fi
     if [[ -n $excluded && ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
       file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
@@ -633,13 +637,17 @@ refresh_file() (
     --entry "$name" "$query" -- --proof "$dir" "$repo" "$snapshot" </dev/null 2>"$work/error" >"$work/$result"; then
     if [[ $mode != check ]]; then
       message=$(< "$work/error")
-      local header=dx-$mode-v1
+      local header=dx-$mode-v1 kind mask=0
       if [[ $mode == run ]]; then
         if [[ ${1-} == --publish && $message == "dx-build-v1 "* ]]; then header=dx-build-v1
-        elif [[ ( $message == "dx-clock-v1 "* || $message == "dx-process-v1 "* ||
-                $message == "dx-clock-process-v1 "* ) && ( ${1-} == --publish ||
-                ( ${1-} == --execute && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ) ]]; then
-          header=${message%% *}
+        elif [[ ${1-} == --publish || ( ${1-} == --execute && $OSTYPE == linux* && $HOSTTYPE == x86_64 ) ]]; then
+          for kind in "${!script_kinds[@]}"; do
+            if (( kind )) && [[ $message == "dx-${script_kinds[kind]}-v1 "* ]]; then
+              header=${message%% *}
+              mask=$kind
+              break
+            fi
+          done
         fi
       fi
       [[ $message == "$header "* ]] && cp -- "$work/$result" "$run_module" 2>/dev/null || exit 2
@@ -652,13 +660,9 @@ refresh_file() (
       fi
       [[ ${message%%$'\n'*} == "$header ${key%% *}" ]] || exit 2
       # A retained host import prevents a plain WASI cache entry.
-      if [[ $header == dx-clock-v1 || $header == dx-process-v1 || $header == dx-clock-process-v1 ]]; then
+      if (( mask )); then
         save_host_command 2>/dev/null || :
-        if [[ ${1-} == --execute ]]; then
-          if [[ $header == dx-clock-process-v1 ]]; then exit 6; fi
-          if [[ $header == dx-process-v1 ]]; then exit 5; fi
-          exit 4
-        fi
+        if [[ ${1-} == --execute ]]; then exit "$((4 + mask))"; fi
         exit 0
       fi
       if [[ $header == dx-build-v1 ]]; then exit 0; fi
@@ -1724,27 +1728,17 @@ reuse_file() {
   if "$verify" --check-times 2>/dev/null; then return 0
   elif [[ $? == 2 ]]; then return 1
   fi
-  if [[ $mode == run ]] && cached_host_command clock 2>/dev/null; then
-    command_imports='true false false'
-    return 0
+  local kind status
+  if [[ $mode == run ]]; then
+    for kind in "${script_kinds[@]:1}"; do
+      if cached_host_command "$kind" 2>/dev/null; then script_features "$kind"; return 0; fi
+    done
   fi
-  if [[ $mode == run ]] && cached_host_command process 2>/dev/null; then
-    command_imports='false true false'
+  if refresh_file "$@"; then return 0; else status=$?; fi
+  if (( status == 1 )); then exit 1; fi
+  if [[ ${1-} == --execute ]] && (( status >= 5 && status <= 11 )); then
+    script_features "${script_kinds[status-4]}"
     return 0
-  fi
-  if [[ $mode == run ]] && cached_host_command clock-process 2>/dev/null; then
-    command_imports='true true false'
-    return 0
-  fi
-  if refresh_file "$@"; then return 0
-  else
-    case $? in
-      1) exit 1 ;;
-      # Only the validated private command selects a host for this invocation.
-      6) if [[ ${1-} == --execute ]]; then command_imports='true true false'; return 0; fi ;;
-      5) if [[ ${1-} == --execute ]]; then command_imports='false true false'; return 0; fi ;;
-      4) if [[ ${1-} == --execute ]]; then command_imports='true false false'; return 0; fi ;;
-    esac
   fi
   return 1
 }
@@ -1980,7 +1974,7 @@ library_build() (
           --load-build "${session_source[1]}" "$key" 2>/dev/null <"$record" | publish_build "--${action}replay" ""; then exit 0
       else
         status=$?
-        case $status in 1|3|4|5|6|7) exit "$status" ;; esac
+        case $status in 1|3|4|[5-9]|10|11) exit "$status" ;; esac
       fi
     fi
     if mkdir -p -- "$cache" 2>/dev/null && [[ ! $parent -ef $cache ]] && stream_work "$cache/.build-XXXXXXXX"; then
@@ -1996,7 +1990,7 @@ library_build() (
   status=0
   publish_build "--${action}once" "$stage" || status=$?
   # Reuse verified commands and check their grants on every run.
-  if [[ ( $status == 0 || $status == [567] ) && -n $stage && -f $stage ]]; then
+  if (( status == 0 || (status >= 5 && status <= 11) )) && [[ -n $stage && -f $stage ]]; then
     mv -fT -- "$stage" "$record" 2>/dev/null || :
   fi
   exit "$status"
@@ -2052,7 +2046,9 @@ fi
 # A mapped command is reusable only with its original source names and marker stream.
 cached_trace() {
   local mode=trace run_module=$work/mapping
-  for mode in trace clock-trace process-trace clock-process-trace; do
+  local kind
+  for kind in "${script_kinds[@]}"; do
+    mode=${kind:+$kind-}trace
     if [[ -d ${cache%/*}/dx-$mode-v1 ]] && cached_inputs --key "$1" --check-times; then
       trace_mode=$mode
       return 0
@@ -2114,7 +2110,6 @@ mapped_compile() {
     # Loose files only receive their own directory even inside a wider workspace.
     root=$dir
   fi
-  if [[ $compiler_choice == explicit && ${#source[@]} != 2 ]]; then return 1; fi
   mapped_root=$root
   if (( ${#source[@]} == 2 )) && [[ $cache == /* && $entry$repo$standalone != *[$'\r\n\\']* ]] &&
      type -P sha256sum cp mkdir mv >/dev/null && key=$(printf '%s' "$entry" | sha256sum); then
@@ -2143,7 +2138,8 @@ mapped_compile() {
     snapshot="${snapshot%% *}  $standalone"
   fi
   if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
-  [[ $compiler_choice == default || ${#proof[@]} == 1 ]] || return 1
+  # A mapped library run can identify its imports without a loose-file cache proof.
+  [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace ]] || return 1
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2156,13 +2152,12 @@ mapped_compile() {
   [[ $status == 0 ]] || return 1
   local header
   if IFS= read -r header < "$work/error"; then
-    case ${header%% *} in
-      dx-trace-v1) ;;
-      dx-clock-trace-v1) trace_mode=clock-trace ;;
-      dx-process-trace-v1) trace_mode=process-trace ;;
-      dx-clock-process-trace-v1) trace_mode=clock-process-trace ;;
-      *) [[ $compiler_choice == default ]] || return 1 ;;
-    esac
+    local kind tag
+    for kind in "${script_kinds[@]}"; do
+      tag=${kind:+$kind-}trace
+      if [[ ${header%% *} == dx-$tag-v1 ]]; then trace_mode=$tag; break; fi
+    done
+    [[ ${header%% *} == dx-$trace_mode-v1 || $compiler_choice == default ]] || return 1
     if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-$trace_mode-v1/${trace_base##*/}; fi
   elif [[ $compiler_choice == explicit ]]; then
     return 1
@@ -2275,9 +2270,7 @@ run_library() {
   library_build </dev/null || status=$?
   case $status in
     0) command_imports='false false false' ;;
-    5) command_imports='true false false' ;;
-    6) command_imports='false true false' ;;
-    7) command_imports='true true false' ;;
+    [5-9]|10|11) script_features "${script_kinds[status-4]}" ;;
     1) exit 1 ;;
     3) exit 2 ;;
     *) return 1 ;;
@@ -2305,12 +2298,8 @@ if (( stream )); then
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
-  case $trace_mode in
-    clock-trace) imports='true false false' ;;
-    process-trace) imports='false true false' ;;
-    clock-process-trace) imports='true true false' ;;
-    trace) imports='false false false' ;;
-  esac
+  script_features "$trace_mode"
+  imports=$command_imports
 elif [[ $mode == run && ${#map_flags[@]} == 0 && -f ${entry%/*}/dx.lib ]] && run_library; then
   imports=$command_imports
 elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $repo/lib/build-host ) ]] && build_target; then
@@ -2425,22 +2414,25 @@ else
       exit 2
     fi
     # The entry point selects directory permissions independently of retained imports.
-    if [[ $mode == run && $tcp == false && $tcp_port == 0 && $listen_port == 0 ]]; then
+    if [[ $mode == run ]]; then
       script_imports=wasi
       if [[ $process == true ]]; then
         script_imports=process-host
         if (( needs_clock )); then script_imports=clock-process-host; fi
       elif (( needs_clock )); then script_imports=clock-host
       fi
-      script_host=$repo/lib/$script_imports
+      script_kind=$script_imports
+      if [[ $tcp == true ]]; then script_kind=tcp-host; fi
+      script_host=$repo/lib/$script_kind
       if [[ -n $grant_dir ]]; then
         script_host=$repo/lib/read-host
         if (( dir_writable )); then script_host=$repo/lib/write-host; fi
       fi
-      if [[ -x $script_host && -f $script_host && ! -L $script_host ]]; then
+      if [[ -x $script_host && -f $script_host && ! -L $script_host && ( $tcp != true || -x $repo/lib/tcp-host ) ]]; then
         # Keep paths separate from arguments and environment values out of files and caches.
         {
-          if [[ -n $grant_dir ]]; then printf '%s\0%s\0' "$grant_dir" "$script_imports"; fi
+          if [[ -n $grant_dir ]]; then printf '%s\0%s\0' "$grant_dir" "$script_kind"; fi
+          if [[ $tcp == true ]]; then printf '%s\0%s\0%s\0' "$tcp_port" "$listen_port" "$script_imports"; fi
           if [[ $process == true ]]; then write_grants "${programs[@]}"
           else write_grants
           fi

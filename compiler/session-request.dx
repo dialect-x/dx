@@ -20,6 +20,13 @@
 (fn process-import [(owner text/T) (name text/T)] bool/T
   (and (text/= owner "dx_process_v1") (or (text/= name "run") (text/= name "capture"))))
 
+; Recognizes the bounded loopback operations supplied by the TCP host.
+(fn tcp-import [(owner text/T) (name text/T)] bool/T
+  (and (text/= owner "dx_tcp_v1")
+    (match name
+      ((:or "exchange" "listen" "accept" "read" "reply" "close") true)
+      (_ false))))
+
 ; Selects a runner from the final imports after tree shaking.
 (fn/private command-tag [(bytes byte-array/T)] text/T
   (match (wasm/imports bytes)
@@ -27,12 +34,16 @@
       (match (get item descriptor)
         ((Function _) (or (text/= (get item module) "wasi_snapshot_preview1")
           (or (clock-import (get item module) (get item name))
-            (process-import (get item module) (get item name)))))
+            (or (process-import (get item module) (get item name))
+              (tcp-import (get item module) (get item name))))))
         (_ false))))
       (let/* [
         (clock (list/any imports (lambda [item] (clock-import (get item module) (get item name)))))
-        (process (list/any imports (lambda [item] (process-import (get item module) (get item name)))))]
-        (if process (if clock "DXCPROC1" "DXPROC1") (if clock "DXCLOCK1" "DXWASI1"))))
+        (process (list/any imports (lambda [item] (process-import (get item module) (get item name)))))
+        (tcp (list/any imports (lambda [item] (tcp-import (get item module) (get item name)))))]
+        (if tcp
+          (if process (if clock "DXCPTCP1" "DXPTCP1") (if clock "DXCTCP1" "DXTCP1"))
+          (if process (if clock "DXCPROC1" "DXPROC1") (if clock "DXCLOCK1" "DXWASI1")))))
     (_ "DXBUILD1")))
 
 ; Frames a successful build for the publisher with byte counts followed by UTF-8 paths and raw Wasm.

@@ -328,18 +328,22 @@
 (fn/private process-host [(host emit/HostFunction)] bool/T
   (session-request/process-import (get host module) (get host name)))
 
+(fn/private tcp-host [(host emit/HostFunction)] bool/T
+  (session-request/tcp-import (get host module) (get host name)))
+
 (fn/private script-hosts [(hosts (vector/T emit/HostFunction))] bool/T
   (vector/all hosts (lambda [host]
     (or (text/= (get host module) "wasi_snapshot_preview1")
-      (or (clock-host host) (process-host host))))))
+      (or (clock-host host) (or (process-host host) (tcp-host host)))))))
 
 ; Plain WASI commands retain their original untagged checksum sequence.
 (fn/private script-tag [(hosts (vector/T emit/HostFunction)) (mapped bool/T)] text/T
   (let/* [
     (clock (vector/any hosts clock-host))
-    (process (vector/any hosts process-host))]
-    (if (or mapped (or clock process))
-      (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if mapped "trace-" "") "v1")
+    (process (vector/any hosts process-host))
+    (tcp (vector/any hosts tcp-host))]
+    (if (or (or mapped tcp) (or clock process))
+      (text/format "dx-" (if clock "clock-" "") (if process "process-" "") (if tcp "tcp-" "") (if mapped "trace-" "") "v1")
       "")))
 
 ; Share one source graph and declaration index.
@@ -1896,7 +1900,7 @@
           ((:array "--trace" _ _) (batch input owner query (array/literal text/T) :command-hosts hosts))
           (_ (batch input owner query (array/literal text/T)))))
         ; A direct run must identify custom hosts even when no cache proof is available.
-        (_ (if (and (text/= (array/get names 0) "--trace") (! (standard-hosts hosts)))
+        (_ (if (text/= (array/get names 0) "--trace")
           (if (script-hosts hosts)
             (let tag (script-tag hosts true)
               (match reply

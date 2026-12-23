@@ -47,6 +47,9 @@ A loose command that also reads the monotonic clock uses the separate `dx-clock-
 Mapped scripts that launch children use `dx-process-trace-v1` or `dx-clock-process-trace-v1` when they also read the clock.
 Every run checks any required `--allow-clock` grant before launching the embedded host, including hits from a previous mapped build.
 The process runner checks the current executable grants on every child call.
+A mapped command retaining TCP imports adds `tcp` immediately before `trace` in its cache tag.
+The launcher supplies the current listen and connect ports even on a cache hit.
+A mapped library run identifies the retained imports without a loose-file proof, including when the compiler is selected explicitly.
 A build with other retained custom host imports can publish its module and map but cannot create a direct-run record.
 The launcher checks the command, paths and markers together against the compiler and source inputs.
 It verifies content digests even when timestamps are unchanged.

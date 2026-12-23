@@ -410,6 +410,100 @@ DX
   cmp documented.wasm revised.wasm
 )
 
+# The installed server owns its loopback port before the first client can use it.
+check_tcp_script() (
+  local app=${BASH_SOURCE[0]%/*}/../app pid= port address other ready file attempt
+  mkdir -p "$work/tcp project/shared"
+  cd "$work/tcp project"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  cp "$app"/{serve,request}.dx .
+  cp "$app/shared"/{rpc,json-http}.dx shared/
+  mkfifo startup
+  trap 'if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi' EXIT
+
+  denied() {
+    local grant=$1
+    shift
+    if timeout -k 2 20 dx run "$@" >| out 2>| err; then exit 1; else [[ $? == 1 ]]; fi
+    [[ ! -s out ]]
+    printf 'requires --allow-%s %s\n' "$grant" "$address" | cmp - err
+  }
+
+  # Retry only a local bind collision, without probing or contacting an unknown listener.
+  for attempt in {1..8}; do
+    port=$((49152 + RANDOM % 16384))
+    address=127.0.0.1:$port
+    other=127.0.0.1:$((port - 1))
+    denied listen serve.dx "$port"
+    timeout -k 2 30 dx run --allow-listen "$address" serve.dx "$port" --count 2 --timeout 15000 > startup 2>| server-error &
+    pid=$!
+    if IFS= read -r -t 20 ready < startup; then break; fi
+    wait "$pid" || :
+    pid=
+    if [[ $(<server-error) != 'TCP error 98' ]]; then cat server-error >&2; exit 1; fi
+  done
+  [[ -n $pid && $ready == "listening on $address" ]]
+
+  denied connect request.dx "$port" blocked
+  local records=("$DX_CACHE_DIR"/dx-tcp-v1/*.inputs)
+  [[ ${#records[@]} == 2 ]]
+  ln "${records[@]}" .
+  expect 'first 🌱' timeout -k 2 20 dx run --allow-connect "$address" request.dx "$port" 'first 🌱'
+  denied connect --allow-connect "$other" request.dx "$port" blocked
+  denied connect --allow-listen "$address" request.dx "$port" blocked
+  denied connect request.dx "$port" blocked
+  expect second timeout -k 2 20 dx run --read-dir . --allow-connect "$address" request.dx "$port" second
+  wait "$pid"
+  pid=
+  [[ ! -s server-error ]]
+  denied listen --allow-listen "$other" serve.dx "$port"
+  denied listen --allow-connect "$address" serve.dx "$port"
+  denied listen serve.dx "$port"
+  for file in "${records[@]}"; do [[ $file -ef ${file##*/} ]]; done
+)
+
+# Exercise the combined runner without opening a socket, even on a matching port.
+check_tcp_modes() (
+  local compiler=$1 host=${1%/*}/tcp-host grant=127.0.0.1:4023 status field
+  mkdir "$work/tcp modes"
+  cd "$work/tcp modes"
+  export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
+  cat > main.dx <<'DX'
+(import std/cli)
+(import std/clock)
+(import std/process)
+(import/fn exchange "dx_tcp_v1" "exchange" [i32/T i32/T i32/T] i32/T)
+
+; A matching port reaches the size check and an absent grant stops earlier.
+(fn main [] unit/T
+  (do
+    (clock/now)
+    (match (process/run "/usr/bin/true" (array/literal text/T))
+      ((Ok (Exited 0)) (cli/println (exchange 4023 65537 1)))
+      ((Err (Denied)) (cli/println "denied"))
+      (_ (cli/exit 1)))))
+DX
+  expect -1 dx run --source-map --allow-clock --allow-run /usr/bin/true main.dx
+  expect -3 dx run --source-map --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" main.dx
+  [[ -d $DX_CACHE_DIR/dx-clock-process-tcp-trace-v1 ]]
+  printf '%s\n' '(library "mix" (target mix (command "main.dx")))' > dx.lib
+  expect -3 dx run --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" --target mix
+  expect -1 dx run --allow-clock --allow-run /usr/bin/true --allow-listen "$grant" --target mix
+  expect denied dx run --allow-clock --allow-connect "$grant" --target mix
+  expect -3 dx run --compiler "$compiler" --source-map --allow-clock --allow-run /usr/bin/true --allow-connect "$grant" --target mix
+  status=0
+  dx run --allow-connect "$grant" --target mix > out 2> err || status=$?
+  [[ $status == 1 && ! -s out && $(<err) == 'Monotonic clock access requires --allow-clock' ]]
+
+  # The installed entry point independently checks port fields before loading any guest.
+  for field in '' 01 +1 -1 65536 4294967297; do
+    printf '%s\0%s\0wasi\0\0' "$field" 0 >| grants
+    status=0
+    "$host" 5< grants || status=$?
+    [[ $status == 2 ]]
+  done
+)
+
 # A directory grant belongs to the current invocation, including on a command cache hit.
 check_directory_script() (
   mkdir "$work/read project"
@@ -1450,6 +1544,8 @@ check_release_loop() {
   check_listing_slots
   check_suite_slots
   check_listing_imports
+  check_tcp_script
+  check_tcp_modes "$1"
   check_directory_script
   check_process_script "${1%/*}/process-host"
   check_timed_script

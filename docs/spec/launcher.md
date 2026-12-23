@@ -303,28 +303,31 @@ The [emitter](../../compiler/emit.dx) reports the retained host functions and th
 On Linux amd64 a loose command that needs only WASI Preview 1 and the monotonic clock can run without Node.
 The compiler recognizes the exact `now` import from `wasi:clocks/monotonic-clock@0.2.0` after tree shaking.
 The launcher checks `--allow-clock` on every run before invoking the embedded host.
-On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
+On Linux amd64 [the host build](../../tools/compile-host.sh) installs `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/tcp-host`, `lib/read-host`, `lib/write-host` and `lib/build-host` as hard links to one executable.
 The script entry points dispatch by executable name before parsing host options so script arguments pass through unchanged.
 Each reads the validated private module from descriptor 3 and starts a fresh WASI instance with the current arguments and standard streams.
 The clock runner links the monotonic clock without granting directory access.
 Both directory runners preopen the current path as `.`.
 Only the `write-host` entry point enables mutation.
-The launcher supplies the directory runners with the retained imports so they can link the clock, process calls or both.
+The launcher supplies the directory runners with the retained imports so they can also link clock, process and TCP calls.
 Both `process-host` and `clock-process-host` link `dx_process_v1.run` and `dx_process_v1.capture`.
 The latter also links the monotonic clock after the launcher checks `--allow-clock`.
 The [process host](../../tools/process-host.h) supplies explicit binary input through a sealed anonymous file on descriptor zero after checking the executable grant.
 Each installed script runner reads its grants from descriptor 5 and closes it before starting the guest.
 Directory runners first read the preopen path and import selection as two NUL-terminated strings.
-The import selection is `wasi`, `clock-host`, `process-host` or `clock-process-host`.
+The import selection is `wasi`, `clock-host`, `process-host`, `clock-process-host` or `tcp-host`.
+The TCP entry point and a directory runner selecting `tcp-host` read three more NUL-terminated fields.
+These encode the connect port, listen port and remaining non-TCP import selection.
+Each port is a canonical decimal integer from 0 through 65535 and zero denies the corresponding operation.
 The executable list contains only exact absolute paths and must be empty when the command does not import process calls.
 An empty executable list denies every child request.
 An optional second list contains only the names requested with `--env`.
 Each entry ends in NUL and an empty entry terminates each list.
 The host reads the current values once and supplies the same environment to the guest and every child.
 It skips absent names and preserves empty values.
-The installed script runners expose no network grants.
+Only the TCP selection links the [bounded loopback operations](../../tools/tcp-host.h).
 For mapped runs the installed runner sends trap offsets over descriptor 4 and keeps the guest’s stderr separate.
-Network grants or a missing script host select the temporary runner.
+A missing script host selects the temporary runner.
 Other custom imports still use the general runner.
 The [launcher tests](../../tests/local-compiler.mjs) check an edit during compilation and a newly reachable clock import.
 
@@ -332,6 +335,7 @@ On Linux a [Wasm or WAT build](../../.claude/skills/dx/references/commands/scrip
 A fresh build lets the compiler decide which host imports survive tree shaking.
 A command with only WASI Preview 1 function imports can seed the run cache.
 The retained imports select `dx-clock-v1` for the clock, `dx-process-v1` for child processes and `dx-clock-process-v1` for both.
+Loopback TCP adds `tcp` after any clock and process names in the tag.
 Each input digest starts with the record tag and a newline so moving the files into the plain cache fails verification.
 Other retained custom host imports yield a `dx-build-v1` digest for this build alone.
 After checking the binary and its digest the launcher can publish it without granting host access or saving a run record.

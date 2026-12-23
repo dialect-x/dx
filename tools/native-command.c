@@ -14,7 +14,7 @@
 #endif
 
 #include "command-engine.h"
-#ifdef DX_TCP_PORT
+#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
 #include "tcp-host.h"
 #endif
 #ifdef DX_CLOCK
@@ -71,13 +71,16 @@ int main(void) {
 #endif
   const char *directory = (const char *)dx_directory;
   const bool writable = dx_writable;
+#ifdef DX_TCP_PORT
+  const uint16_t *ports = (const uint16_t[]){DX_TCP_PORT, DX_LISTEN_PORT};
+#endif
 #ifdef DX_CLOCK
   const bool clock_enabled = true;
 #endif
 #else
 // The launcher supplies the grant names afresh for this invocation.
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
-                     const char *allowed) {
+                     const char *allowed, const uint16_t *ports) {
 #endif
   wasm_engine_t *engine = command_engine(use_cache());
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
@@ -100,9 +103,13 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   struct process_grants grants = {paths, env};
   if (paths) link_process(linker, &grants);
 #endif
-#ifdef DX_TCP_PORT
+#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
   tcp_server_t server = {.listener = -1, .peer = -1};
-  link_tcp(linker, &server);
+  if (ports) {
+    server.connect_port = ports[0];
+    server.listen_port = ports[1];
+    link_tcp(linker, &server);
+  }
 #endif
 #ifdef DX_CLOCK
   if (clock_enabled) {
@@ -126,7 +133,7 @@ int installed_script(const char *directory, bool writable, const char *paths, bo
   wasmtime_error_t *error = wasmtime_linker_instantiate(linker, context, module, &instance, &trap);
   check(error, trap);
   run_start(context, &instance);
-#ifdef DX_TCP_PORT
+#if defined(DX_TCP_PORT) || defined(DX_INSTALLED_HOST)
   tcp_close(&server);
 #endif
   wasmtime_module_delete(module);

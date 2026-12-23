@@ -20,6 +20,8 @@ A program that needs both operations must receive both grants.
 A connection grant permits repeated exchanges with any service occupying that port.
 A listener accepts local clients without authenticating them.
 
+With the [native hosts installed](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64), `dx run` reads the current port grants on each invocation, including cached runs.
+It needs neither Node nor a C compiler to run these commands.
 Native packaging embeds the grants on the recipient’s machine.
 
 ```sh

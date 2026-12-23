@@ -42,15 +42,15 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64 the [component launcher](docs/spec/components.md) checks, builds and reports local WIT targets with dX and wasm-tools.
-The native build host handles compile-time expressions.
-An unchanged core can be reused while WIT validation and provider resolution run against the current interfaces.
+On Linux amd64 the installed launcher runs [bounded loopback TCP](.claude/skills/dx/references/commands/processes.md) scripts without Node or a C compiler.
+It checks listen and connect grants independently on every run, including cache hits.
+Mapped scripts and library targets can combine TCP with clock, process and directory grants.
 
 ## Next small milestone
 
-Run a loopback TCP command on Linux amd64 with Node blocked and the installed native host.
-Keep listen and connect grants independent and check them on every invocation, including cache hits.
-Verify denied ports, bounded exchanges and successful retries through the installed launcher.
+Build standalone commands with `dx build --format native` on Linux amd64 with Node blocked.
+Use the compiler's retained imports to select the runtime and apply the current grants when packaging cached code.
+Verify standalone TCP, clock and process commands and preserve existing outputs on failure.
 
 ## Bootstrap details
 

@@ -105,7 +105,8 @@ static bool valid(wasm_engine_t *engine, const uint8_t *bytes, size_t size, bool
 enum { SCRIPT = 1, ENTRY, OUTPUT, FORMAT, COMPILER, WORKSPACE, SEED, MODE,
        ROOT, STANDARD, MANIFEST, TOOLS, RUNNER };
 enum operation { RESIDENT, BUILD_ONCE, RUN_ONCE };
-enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK, NEEDS_PROCESS, NEEDS_BOTH };
+enum reply { DONE, REDIRECT, FAILED, REJECTED, INVALID_PATH, NEEDS_HOST, NEEDS_CLOCK, NEEDS_PROCESS, NEEDS_BOTH,
+             NEEDS_TCP, NEEDS_CLOCK_TCP, NEEDS_PROCESS_TCP, NEEDS_ALL };
 
 // Retain one validated module for the lifetime of this engine.
 struct validated_module {
@@ -157,7 +158,9 @@ static enum reply build(struct worker w, wasm_engine_t *engine, char **args,
   char check[48];
   static const struct { const char *tag; enum reply runner; } commands[] = {
     {"DXWASI1 ", DONE}, {"DXCLOCK1 ", NEEDS_CLOCK},
-    {"DXPROC1 ", NEEDS_PROCESS}, {"DXCPROC1 ", NEEDS_BOTH}
+    {"DXPROC1 ", NEEDS_PROCESS}, {"DXCPROC1 ", NEEDS_BOTH},
+    {"DXTCP1 ", NEEDS_TCP}, {"DXCTCP1 ", NEEDS_CLOCK_TCP},
+    {"DXPTCP1 ", NEEDS_PROCESS_TCP}, {"DXCPTCP1 ", NEEDS_ALL}
   };
   const char *tag = "DXBUILD1 ";
   enum reply runner = NEEDS_HOST;
@@ -472,12 +475,25 @@ invalid:
 
 // Runs a script with the grants selected by its installed entry point.
 int installed_script(const char *directory, bool writable, const char *paths, bool clock_enabled,
-                     const char *allowed);
+                     const char *allowed, const uint16_t *ports);
 
 // Accept only the environment name grammar understood by the launcher.
 static bool environment_name(const char *name) {
   return *name && (*name < '0' || *name > '9') &&
     !name[strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789")];
+}
+
+// Each TCP port is a canonical decimal number, with zero denying that operation.
+static bool port_grant(const char *field, uint16_t *port) {
+  if (!*field || (*field == '0' && field[1])) return false;
+  unsigned value = 0;
+  for (; *field; field++) {
+    if (*field < '0' || *field > '9') return false;
+    value = value * 10 + (*field - '0');
+    if (value > UINT16_MAX) return false;
+  }
+  *port = value;
+  return true;
 }
 
 // Directory runners receive a preopen path and the retained import set before the grant lists.
@@ -489,6 +505,17 @@ static int run_script(const char *host, const char *data, size_t size) {
     directory = data;
     at = strlen(directory) + 1;
     if (!*directory || at >= size) return 2;
+    host = data + at;
+    at += strlen(host) + 1;
+  }
+  uint16_t ports[2];
+  const bool tcp = !strcmp(host, "tcp-host");
+  if (tcp) {
+    for (size_t i = 0; i < 2; i++) {
+      if (at >= size || !port_grant(data + at, &ports[i])) return 2;
+      at += strlen(data + at) + 1;
+    }
+    if (at >= size) return 2;
     host = data + at;
     at += strlen(host) + 1;
   }
@@ -506,7 +533,7 @@ static int run_script(const char *host, const char *data, size_t size) {
   const char *names = data + at;
   while (at < size && environment_name(data + at)) at += strlen(data + at) + 1;
   if (at != size - 1) return 2;
-  return installed_script(directory, writable, paths, clock, names);
+  return installed_script(directory, writable, paths, clock, names, tcp ? ports : NULL);
 }
 
 // Read the private descriptor once and close it before starting the guest.
@@ -528,7 +555,7 @@ int main(int argc, char **argv) {
   const char *name = argc ? basename(argv[0]) : "";
   if (!strcmp(name, "clock-host") || !strcmp(name, "process-host") ||
       !strcmp(name, "clock-process-host") || !strcmp(name, "read-host") ||
-      !strcmp(name, "write-host")) return script(name);
+      !strcmp(name, "write-host") || !strcmp(name, "tcp-host")) return script(name);
   if (argc >= 6 && !strcmp(argv[1], "--format")) {
     for (int i = 3; i < argc - 1; i++)
       if (!strcmp(argv[i], "stage-frames")) return format_files(argv + 2, argv + i + 1, argc - i - 1);
@@ -572,9 +599,8 @@ int main(int argc, char **argv) {
     wasm_engine_delete(engine);
     if (reply == INVALID_PATH) return 3;
     if (reply == NEEDS_HOST) return 4;
-    if (reply == NEEDS_CLOCK) return 5;
-    if (reply == NEEDS_PROCESS) return 6;
-    if (reply == NEEDS_BOTH) return 7;
+    // Runner statuses encode clock, process and TCP as successive bits above status 4.
+    if (reply >= NEEDS_CLOCK && reply <= NEEDS_ALL) return 5 + (reply - NEEDS_CLOCK);
     return reply == DONE ? 0 : reply == REJECTED ? 1 : 2;
   }
   struct validated_module previous = {0};

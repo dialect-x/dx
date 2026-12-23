@@ -35,7 +35,9 @@ For single-invocation commands the compiler inspects the final Wasm imports and 
 The digest covers this tag along with the source paths and module.
 Single-invocation builds accept `DXBUILD1` and all runnable tags.
 When staging a command for execution, the publisher returns status 5 for `DXCLOCK1`, 6 for `DXPROC1` and 7 for `DXCPROC1`.
-The launcher checks the clock grant for statuses 5 and 7 and supplies the current executable list for statuses 6 and 7.
+TCP commands return 8 for `DXTCP1`, 9 for `DXCTCP1`, 10 for `DXPTCP1` and 11 for `DXCPTCP1`.
+Subtract 4 to recover the import mask with bit values 1 for clock, 2 for process and 4 for TCP.
+The launcher checks the clock grant and supplies current executable and port grants according to this mask.
 For `--run-once` and `--run-replay` it returns status 4 for a build-only frame so the launcher can select the general runner without starting the guest.
 Exercise cold, warm and damaged records with the [installed project](../../../../../tests/release-loop.sh).
 

@@ -22,9 +22,9 @@ For explicit compiler runs, replace the selected file at the same path and resto
 The launcher verifies a private copy of the compiler and passes the seed checksum and any checkout inputs in `sha256sum` order.
 The compiler combines these with digests of the sources it read and returns the same record as `saveProof`.
 For a plain command or module the compiler emits the binary on stdout and its digest and record on stderr.
-Only a successful compiler process with the matching `dx-run-v1`, `dx-clock-v1`, `dx-process-v1`, `dx-clock-process-v1` or `dx-module-v1` digest header can supply a reusable binary.
-For clock and process commands, prefix the ordered checksums with the exact record tag and a newline.
-Use `dx-clock-process-v1` when both imports survive and check both grants after every hit.
+Only a successful compiler process with the matching command or module digest header can supply a reusable binary.
+For commands retaining clock, process or TCP imports, prefix the ordered checksums with the exact record tag and a newline.
+List retained imports in clock, process and TCP order as in `dx-clock-process-tcp-v1` and check each grant after every hit.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` to exercise both indirect and extensionless scripts.
 Preserve the shebang when replacing an extensionless fixture so the launcher reaches host selection.
 A `dx-build-v1` digest allows one Wasm or WAT build of a command with retained custom host imports.
@@ -104,9 +104,11 @@ Read each `DXSCALAR2 ID SNAPSHOT KIND SIZE` line followed by exactly SIZE bytes 
 Return `DXRESULT2 ID SNAPSHOT STATUS HEX` on one line with a dash for an empty payload.
 Use [the shared engine options](../../../../../tools/scalar-options.txt) and the trusted wrapper for the requested type.
 Rebuild with `tools/build-host.sh` after changing the options, host or script runners.
-It links [the native command runner](../../../../../tools/native-command.c) into the publisher and installs hard links named `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/read-host` and `lib/write-host`.
+It links [the native command runner](../../../../../tools/native-command.c) into the publisher and installs hard links named `lib/clock-host`, `lib/process-host`, `lib/clock-process-host`, `lib/tcp-host`, `lib/read-host` and `lib/write-host`.
 When adding an entry point, update `.gitignore` and check `git status --short` after rebuilding the host.
 Use `CC=false` and a missing `WASMTIME_C_API` path to verify execution with a clock grant, repeated executable grants or a single directory grant independently of the temporary runner.
+For TCP, block Node and exercise both port grants through [installed scripts](../../../../../tests/release-loop.sh).
+Include `--compiler FILE --source-map --target NAME` because mapped library targets can bypass loose-file cache proofs.
 Test with Node blocked on the resident command and compare against fresh builds that retain their regular evaluator.
 The [installed checks](../../../../../tests/build-session.mjs) also pipeline a failed computation and verify recovery.
 
