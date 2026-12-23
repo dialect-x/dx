@@ -130,6 +130,14 @@ The [selector checks](../../tests/select.mjs) exercise both limits, same-length 
 
 The [reader](../../compiler/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
 [`sexp/json-view`](../../std/sexp.dx) writes a single S-expression directly from validated JSON, preserving duplicate keys, number spellings and the depth limit of the tagged tree.
+For JSON details, the renderer records both pairs of UTF-16 boundaries as each value closes.
+Field ranges begin at the opening quote of the key and end immediately after the value.
+Keys and string values include the original quotes and escapes.
+Number and boolean payloads share the range of the enclosing value.
+The [prepared input](../../std/selector-input.dx) looks up a generated range by binary search on the ordered end offsets and checks the start before returning a match.
+This keeps repeated values distinct and excludes generated tags.
+Both the native selector and the reader bridge use this index for [structured results](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files).
+
 The 64 MiB budget includes a final newline.
 Near that boundary [`utf8/encoded-length`](../../std/utf8.dx) counts the bytes in an i64 without allocating a byte array.
 The [distribution tests](../../tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.

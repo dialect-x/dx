@@ -81,10 +81,12 @@ The listing needs no directory grant and runs without Node on Linux amd64.
 [Nested JSON settings](docs/spec/data-imports.md#nested-arrays) support rows of scalars with different lengths and leading empty rows.
 The [JSON readers](docs/spec/json.md) can retain one additional level of array locations with `:locate-nested-arrays true`.
 
+[JSON selectors](docs/spec/selector.md) report original UTF-16 ranges for values, fields and keys alongside generated ranges in `--json` and `--stdio` replies.
+
 ## Next small milestone
 
-Check how the structured data selector handles nested JSON rows.
-Make row and cell queries preserve exact source ranges, including empty rows and escaped text.
+Extend original selector ranges to CSV rows and cells.
+Cover quoted newlines, doubled quotes, empty cells and blank records in both single queries and sessions.
 
 ## Bootstrap details
 

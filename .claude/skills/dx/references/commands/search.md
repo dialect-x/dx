@@ -82,6 +82,17 @@ JSON keys remain data even when they contain syntax.
 The generated view may occupy up to 64 MiB of UTF-8 including its final newline.
 Use the [JSON adapter](../../../../../tools/json-sexp.dx) directly to inspect the same rendering in a checkout.
 
+For JSON files, `--json` and `--stdio` also return an `original` object with the file path and half-open UTF-16 offsets `start` and `end`.
+These ranges cover whole values, fields, keys and scalar payloads.
+A generated tag such as the atom `array` has no original range.
+Use the outer match offsets with the generated view and the nested offsets with the file.
+
+```sh
+./dx select --json '(nth (form field "groups") 2 1 1)' tests/fixtures/settings.json
+```
+
+The match shows `"🍋"` and the original range covers the entire spelling `"\ud83c\udf4b"`, including the quotes.
+
 The CSV view is `(csv (row "code" "label") (row "0012" "Lemon"))` for a header and one data record.
 All fields are text, including numbers and literal dX syntax.
 A blank record becomes `(row)` and a quoted empty field becomes `(row "")`.

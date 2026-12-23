@@ -94,3 +94,33 @@
             (match (input/position input 0) ({line 1 column 1} true) (_ false))
             (result/is-err (input/try-replace-many input missing))))
         (_ false))))))
+
+(fn/private original [(doc input/T) (raw text/T) (expr text/T) (expected text/T)] bool/T
+  (match (input/try-select-forms doc (parse expr))
+    ((Ok (:array form))
+      (match (input/original-range doc form)
+        ((Some {:start :end}) (text/= expected (text/slice-code-units raw start end)))
+        (_ (text/= expected ""))))
+    (_ false)))
+
+(test "JSON selectors locate original nested rows, fields and escaped tokens"
+  (let raw " \r\n{ \"🍋\" : [ [ ], [ \"\\u0061\", -1.00e2, false, null ] ], \"z\" : {} } "
+    (match (input/try-prepare "x.json" raw :locate-json true :groups (groups "(atom absent)"))
+      ((Ok {:input skip true})
+        (and
+          (original input raw "(nth (form field \"🍋\") 2 1)" "[ ]")
+          (original input raw "(text \"a\")" "\"\\u0061\"")
+          (original input raw "(form number)" "-1.00e2")
+          (original input raw "(nth (form number) 1)" "-1.00e2")
+          (original input raw "(form bool)" "false")
+          (original input raw "(nth (form bool) 1)" "false")
+          (original input raw "(form nil)" "null")
+          (original input raw "(form field \"z\")" "\"z\" : {}")
+          (original input raw "(text \"z\")" "\"z\"")
+          (original input raw "(atom number)" "")))
+      (_ false))))
+
+(test "JSON range indexing is optional for single queries"
+  (match (input/try-prepare "x.json" " true " :room -1)
+    ((Ok {:input}) (original input " true " "(form bool)" ""))
+    (_ false)))

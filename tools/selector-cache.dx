@@ -45,7 +45,7 @@
     (cache (get scan cache))
     (items (get cache entries))
     (room (if (< (map/size items) (get cache files)) (- (get cache max) (get cache used)) -1))
-    ({input doc :skip :units} (try/result (input/try-prepare label (get snapshot text) :groups (get scan groups) :room room)))]
+    ({input doc :skip :units} (try/result (input/try-prepare label (get snapshot text) :groups (get scan groups) :room room :locate-json true)))]
     (do
       (match units
         ((Some n)

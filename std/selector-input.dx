@@ -23,13 +23,19 @@
 (import std/result)
 (import std/selector)
 (import std/text)
+(import std/vector)
+
+; Identifies a half-open UTF-16 range in the original file.
+(struct Range [(start i32/T) (end i32/T)])
+
+(struct/private Entry [(lo i32/T) (hi i32/T) (original Range)])
 
 ; A miss can enter the cache without a tree after syntax validation.
 (enum/private State (Single) (Checked) (Parsed selector/Document))
 
 ; Holds one immutable source revision and its lazily built indexes.
 (struct/opaque T [(path text/T) (label text/T) (source text/T)
-  (mut state State) (mut lines (option/T line-index/T))])
+  (origins (option/T (vector/T Entry))) (mut state State) (mut lines (option/T line-index/T))])
 
 ; Describes the first query and the cost of retaining its input.
 ; A skipped input has valid syntax and cannot match the supplied literal groups.
@@ -44,6 +50,24 @@
 
 ; Returns the exact text addressed by match offsets, without an extra newline.
 (fn source [(input T)] text/T (get input source))
+
+(fn/private find-range [(entries (vector/T Entry)) (form reader/Form) (low i32/T) (high i32/T)] (option/T Range)
+  (if (>= low high) (variant _ None)
+    (let/* [
+      (mid (+ low (i32/shift-right-unsigned (- high low) 1)))
+      (entry (vector/get entries mid))]
+      (match (get entry hi)
+        (_ :when (< (get entry hi) (get form end)) (find-range entries form (+ mid 1) high))
+        (_ :when (> (get entry hi) (get form end)) (find-range entries form low mid))
+        (_ :when (= (get entry lo) (get form start)) (variant _ Some (get entry original)))
+        (_ (variant _ None))))))
+
+; Returns the original range of a JSON value, field, key or scalar payload selected from this input.
+; Generated tags and inputs prepared without JSON locations have no original range.
+(fn original-range [(input T) (form reader/Form)] (option/T Range)
+  (match (get input origins)
+    ((Some entries) (find-range entries form 0 (vector/length entries)))
+    (_ (variant _ None))))
 
 ; Count the newline appended by the view writer without overflowing a signed length.
 (fn/private cost [(raw text/T) (body text/T) (view bool/T) (room i32/T)] (option/T i32/T)
@@ -60,14 +84,21 @@
 ; Pass a negative value for a single query without retention.
 ; @param limit Maximum generated UTF-8 bytes including the final newline.
 ; @param contains Optional substring test on the raw text, ignored for generated views.
+; @param locate-json Indexes original JSON ranges for `original-range`.
 (fn try-prepare [(path text/T) (raw text/T)
   (groups (option/T (array/T (array/T text/T))) :optional)
   (room i32/T :default 2147483647) (limit i32/T :default 67108864)
-  (contains (option/T (-> text/T bool/T)) :optional)] (result/T Prepared text/T)
+  (contains (option/T (-> text/T bool/T)) :optional)
+  (locate-json bool/T :default false)] (result/T Prepared text/T)
   (let/* [
     (view (option/is-some (selector/view-kind path)))
     (label (if view (text/format path "#sexp") path))
-    (body (if view (try/result (selector/try-data-view path raw :limit limit)) raw))
+    (origins (if (and locate-json (text/ends-with path ".json"))
+      (variant option/T Some ((vector/create Entry))) (variant _ None)))
+    (locate (option/map origins (lambda [entries]
+      (lambda [(lo i32/T) (hi i32/T) (start i32/T) (end i32/T)]
+        (vector/push entries (new Entry lo hi (new Range start end)))))))
+    (body (if view (try/result (selector/try-data-view path raw :limit limit :locate-json locate)) raw))
     (units (cost raw body view room))
     (skip (match groups
       ((None) false)
@@ -79,7 +110,7 @@
       ((None) (variant State Single))
       (_ :when skip (variant State Checked))
       (_ (variant State Parsed (try/result (selector/try-read label body))))))]
-    (variant _ Ok (new Prepared (new T path label body state (variant _ None)) skip units))))
+    (variant _ Ok (new Prepared (new T path label body origins state (variant _ None)) skip units))))
 
 (fn/private tree [(input T)] (result/T selector/Document text/T)
   (match (get input state)

@@ -35,13 +35,14 @@ export function standaloneReader(compiler) {
           hits.push([page.getInt32(i, true), page.getInt32(i + 4, true)])
         }
       },
-      hit(start, end, h, he, n, ne, replacement, line, column) {
+      hit(start, end, h, he, n, ne, replacement, line, column, lo, hi) {
         const {label: path, source} = file
         const node = {path, line, column, start, end, text: source.slice(start, end)}
         if (he) {
           node.head = source.slice(h, he)
           node.name = ne ? source.slice(n, ne) : undefined
         }
+        if (hi) node.original = {path: path.slice(0, -'#sexp'.length), start: lo, end: hi}
         if (replacement !== null) node.replacement = decoded.getOrInsertComputed(replacement, decode)
         hits.push(node)
       },

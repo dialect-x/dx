@@ -17,7 +17,8 @@
 
 ; Reports the matched range, optional head and name ranges, replacement and one-based source position.
 ; A null replacement selects the form and empty text removes it.
-(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T] unit/T)
+; The final two offsets identify the original JSON range or both equal zero.
+(import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T i32/T i32/T] unit/T)
 
 ; Uses the host's native substring search over its current source text.
 (import/fn contains "reader" "contains" [extern/T text/T] bool/T)
@@ -179,9 +180,9 @@
   (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T input/Prepared text/T)
   (let {:label :source} (try/result (file data name :views true))
     (match groups
-      (null (input/try-prepare label source :room room :limit limit))
+      (null (input/try-prepare label source :room room :limit limit :locate-json true))
       ((non-null words)
-        (input/try-prepare label source :groups words :room room :limit limit
+        (input/try-prepare label source :groups words :room room :limit limit :locate-json true
           :contains (lambda [word] (contains original word)))))))
 
 (fn/private document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
@@ -301,13 +302,16 @@
     (end (get form end))
     (point (input/position doc start))
     (line (get point line))
-    (column (get point column))]
+    (column (get point column))
+    (original (input/original-range doc form))
+    (lo (match original ((Some {:start}) start) (_ 0)))
+    (hi (match original ((Some {:end}) end) (_ 0)))]
     (match (selector/maybe-head form)
       ((Some head)
         (match (selector/maybe-name form)
-          ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) replacement line column))
-          (_ (hit start end (get head start) (get head end) 0 0 replacement line column))))
-      (_ (hit start end 0 0 0 0 replacement line column)))))
+          ((Some name) (hit start end (get head start) (get head end) (get name start) (get name end) replacement line column lo hi))
+          (_ (hit start end (get head start) (get head end) 0 0 replacement line column lo hi))))
+      (_ (hit start end 0 0 0 0 replacement line column lo hi)))))
 
 (enum/private Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
 

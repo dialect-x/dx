@@ -720,6 +720,19 @@ async function checkSession() {
     await compare('(remove ' + fields + ')')
     writeFileSync(data, '{"id":8,"id":"🙂"}')
     assert.match((await compare(fields)).matches[0].text, /"8"/)
+    const nested = ' {"🍋":0,"a":[[ ],["\\u0061","a"]],"a":[[]]}'
+    writeFileSync(data, nested)
+    const rows = '(inside (file "item.json") (form array))'
+    const slices = async (query, raw) => (await compare(query)).matches.map(({original}) => {
+      assert.equal(original.path, 'item.json')
+      return raw.slice(original.start, original.end)
+    })
+    assert.deepEqual(await slices(rows, nested), ['[[ ],["\\u0061","a"]]', '[ ]', '["\\u0061","a"]', '[[]]', '[]'])
+    const cells = '(inside (file "item.json") (text "a"))'
+    assert.deepEqual(await slices(cells, nested), ['"a"', '"\\u0061"', '"a"', '"a"'])
+    const shifted = '\r\n' + nested
+    writeFileSync(data, shifted)
+    assert.deepEqual(await slices(cells, shifted), ['"a"', '"\\u0061"', '"a"', '"a"'])
     writeFileSync(data, Buffer.from([0xff]))
     assert.equal((await compare(fields)).ok, false)
     rmSync(data)

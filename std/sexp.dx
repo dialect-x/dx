@@ -3,6 +3,7 @@
 (import std/iter)
 (import std/json)
 (import std/markdown)
+(import std/option)
 (import std/parser :as p)
 (import std/result)
 (import std/text)
@@ -88,8 +89,72 @@
 ; Converts objects into ordered field nodes and preserves number spellings.
 (fn of-json [(value json/T)] (result/T T Error) (convert value 0))
 
-; Write the validated JSON directly so selection needs no intermediate tagged tree.
-(fn/private emit-json [(out text/Builder) (value json/T) (depth i32/T)] (result/T unit/T Error)
+; Tracks the original token while writing the generated view without an intermediate tagged tree.
+(struct/private Trace [(raw text/T) (mut at i32/T) (record (-> i32/T i32/T i32/T i32/T unit/T))])
+
+; The JSON reader has already validated punctuation and nesting.
+(fn/private next-token [(raw text/T) (at i32/T)] i32/T
+  (match (text/code-unit-at raw at)
+    ((:or 9 10 13 32 44 58) (next-token raw (+ at 1)))
+    (_ at)))
+
+(fn/private begin-token [(trace (option/T Trace))] i32/T
+  (match trace
+    ((Some t) (next-token (get t raw) (get t at)))
+    (_ 0)))
+
+(fn/private string-end [(raw text/T) (start i32/T)] i32/T
+  (match (json/try-skip-string-at raw start) ((Ok end) end) (_ (trap))))
+
+(fn/private record [(t Trace) (lo i32/T) (hi i32/T) (start i32/T) (end i32/T)] unit/T
+  (do
+    (set t at end)
+    (let send (get t record) (send lo hi start end))))
+
+(fn/private emit-json [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
+  (let/* [
+    (start (begin-token trace))
+    (lo (text/builder-length out))
+    (_ (match trace
+      ((Some t) (set t at (+ start 1)))
+      (_ ())))
+    (_ (try/result (emit-value out value depth trace)))
+    (hi (text/builder-length out))]
+    (variant _ Ok (match trace
+      ((Some t)
+        (let end (match value
+          ((:or (Array _) (Object _)) (+ 1 (begin-token trace)))
+          ((String _) (string-end (get t raw) start))
+          ((Number n) (+ start (text/code-unit-length n)))
+          ((Bool false) (+ start 5))
+          (_ (+ start 4)))
+          (do
+            (match value
+              ((Number _) (record t (+ lo (text/code-unit-length "(number ")) (- hi 1) start end))
+              ((Bool _) (record t (+ lo (text/code-unit-length "(bool ")) (- hi 1) start end))
+              (_ ()))
+            (record t lo hi start end))))
+      (_ ())))))
+
+(fn/private emit-field [(out text/Builder) (member json/Member) (depth i32/T) (trace (option/T Trace))]
+  (result/T unit/T Error)
+  (let/* [
+    (start (begin-token trace))
+    (lo (+ 1 (text/builder-length out)))
+    (_ (text/append out " (field "))
+    (key (text/builder-length out))
+    (_ (text/append out (json/quote (get member key))))
+    (_ (match trace
+      ((Some t) (record t key (text/builder-length out) start (string-end (get t raw) start)))
+      (_ ())))
+    (_ (text/append out " "))
+    (_ (try/result (emit-json out (get member value) (+ depth 2) trace)))
+    (_ (text/append out ")"))]
+    (variant _ Ok (match trace
+      ((Some t) (record t lo (text/builder-length out) start (get t at)))
+      (_ ())))))
+
+(fn/private emit-value [(out text/Builder) (value json/T) (depth i32/T) (trace (option/T Trace))] (result/T unit/T Error)
   (if (too-deep value depth) (raise (variant Error TooDeep))
     (match value
       ((Null) (variant _ Ok (text/append out "(nil)")))
@@ -105,28 +170,26 @@
         (do
           (text/append out "(array")
           (try/result (array/try-for-each items (lambda [item]
-            (do (text/append out " ") (emit-json out item (+ depth 1))))))
+            (do (text/append out " ") (emit-json out item (+ depth 1) trace)))))
           (variant _ Ok (text/append out ")"))))
       ((Object members)
         (do
           (text/append out "(object")
-          (try/result (array/try-for-each members (lambda [(member json/Member)] (result/T unit/T Error)
-            (do
-              (text/append out " (field ")
-              (text/append out (json/quote (get member key)))
-              (text/append out " ")
-              (try/result (emit-json out (get member value) (+ depth 2)))
-              (variant _ Ok (text/append out ")"))))))
+          (try/result (array/try-for-each members (lambda [member]
+            (emit-field out member depth trace))))
           (variant _ Ok (text/append out ")")))))))
 
 ; Renders a JSON document as a single S-expression without a trailing newline.
 ; Preserves duplicate keys and number spellings and reports invalid JSON at its UTF-16 offset.
-(fn json-view [(source text/T)] (result/T text/T text/T)
+; @param locate Receives generated start and end followed by original start and end in UTF-16 units.
+; Values, fields, keys and scalar payloads arrive in increasing end order, possibly before a depth error.
+(fn json-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
   (let/* [
     (value (try/result (json/read source)
       :map-error (lambda [at] (text/format "invalid JSON at UTF-16 offset " at))))
     (out (text/builder))
-    (_ (try/result (emit-json out value 0) :map-error (lambda [_] "tree too deep")))]
+    (trace (option/map locate (lambda [f] (new Trace source 0 f))))
+    (_ (try/result (emit-json out value 0 trace) :map-error (lambda [_] "tree too deep")))]
     (variant _ Ok (text/of-builder out))))
 
 (fn/private append-row [(out text/Builder) (fields csv/Row)] unit/T

@@ -43,6 +43,11 @@
         (text/format prefix (get at line) ",\"column\":" (get at column)
           ",\"start\":" (get form start) ",\"end\":" (get form end)
           ",\"text\":" (json/quote (written source form)) (fields source form)
+          (match (input/original-range doc form)
+            ((Some {:start :end})
+              (text/format ",\"original\":{\"path\":" (json/quote (input/path doc))
+                ",\"start\":" start ",\"end\":" end "}"))
+            (_ ""))
           (match replacement
             ((Some value) (text/format ",\"replacement\":" (json/quote value)))
             (_ "")) "}")))))
@@ -138,7 +143,7 @@
 
 (fn/private scan [(mode text/T) (label text/T) (source text/T) (action selector/Action)
   (groups (array/T (array/T text/T)))] bool/T
-  (match (input/try-prepare label source :groups groups :room -1)
+  (match (input/try-prepare label source :groups groups :room -1 :locate-json (text/= mode "json"))
     ((Err message) (do (fail message) false))
     ((Ok {skip true}) false)
     ((Ok {input doc})
