@@ -336,25 +336,25 @@
   (do (cli/eprintln message) (cli/exit 2)))
 
 (fn/private visit-file [(p Pattern) (list bool/T) (fold bool/T) (root text/T)
-  (directory i32/T) (progress repository/Progress) (step directory/Step)] unit/T
+  (directory i32/T) (step directory/Step)] bool/T
   (match step
-    ((Err problem) (stop (text/format "Cannot list directory: " (repository-path/label root (get problem path)))))
+    ((Err problem) (do (stop (text/format "Cannot list directory: " (repository-path/label root (get problem path)))) false))
     ((Ok {:path})
       (let label (repository-path/label root path)
         (match (read-path directory path (get p start))
-          ((Err cause) (stop (read-error cause label)))
-          ((Ok end) (if (scan-input p list fold label end) (repository/published progress path) ())))))))
+          ((Err cause) (do (stop (read-error cause label)) false))
+          ((Ok end) (scan-input p list fold label end)))))))
 
 (fn/private tree [(p Pattern) (list bool/T) (fold bool/T) (skills bool/T)]
-  (-> i32/T text/T repository/Progress unit/T)
-  (lambda [directory label progress]
+  (-> i32/T text/T bool/T)
+  (lambda [directory label]
     (let/* [
       (root (repository-path/directory-label label))
       (read (lambda [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
         (cli/read-directory-at directory path)))
       (entries (repository-path/files "." read))
       (all (if skills (iter/chain entries (repository-path/files ".claude/skills" read)) entries))]
-      (iter/for-each all (lambda [step] (visit-file p list fold root directory progress step))))))
+      (iter/fold all false (lambda [found step] (or (visit-file p list fold root directory step) found))))))
 
 ; Keep the original bytes for literal matches and restart each file at line one.
 ; Validate the complete batch before printing anything that a retry could repeat.

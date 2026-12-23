@@ -288,10 +288,13 @@ The [dX benchmark](bench/launch.md#cached-repository-search) verifies each timed
 [Structural queries](docs/spec/selector.md) with an explicit compiler now run on named files and stdin through Wasmtime.
 Mixed input lists preserve order and single-input patch previews support `--source` without Node.
 
+[Directory queries](docs/spec/selector.md) now run in dX with either compiler and preserve earlier output on a traversal error.
+Search and selection share the same launcher for mixed files, directories and stdin.
+
 ## Next small milestone
 
-Run directory queries with an explicit compiler through the dX selector.
-Keep matches from earlier files on a traversal failure and avoid replaying output through the host reader.
+Run `dx select --stdio DIR ...` over multiple directory grants in dX.
+Preserve repeated roots, refresh each file on each request and keep individual file sessions restricted to the named files.
 
 ## Bootstrap details
 

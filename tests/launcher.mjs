@@ -3682,8 +3682,8 @@ function checkSearchDash() {
   }
 }
 
-// An invalid directory entry requires the host reader after a nested file has already printed.
-function checkDirectoryResume() {
+// An invalid directory entry stops traversal after earlier output has been published.
+function checkDirectoryFailure() {
   if (process.platform !== 'linux') return
   const tree = join(app, 'resume')
   const bad = Buffer.concat([Buffer.from(tree + '/z/'), Buffer.from([0xff]), Buffer.from('.dx')])
@@ -3699,13 +3699,16 @@ function checkDirectoryResume() {
     const direct = list()
     const live = list('--compiler', compiler)
     assert.equal(direct.status, 2)
-    assert.equal(direct.stdout, '(f earlier)\n(f sibling)\n(f last)\n')
+    assert.equal(direct.stdout, '(f earlier)\n(f sibling)\n')
+    assert.equal(direct.stderr, 'Cannot list directory: resume/z\n')
+    assert.equal(live.status, 2)
+    assert.equal(live.stdout, direct.stdout)
     assert.equal(direct.stderr, live.stderr)
-    // With the sibling gone, the resume path itself needs JSON escaping.
+    // A quoted filename can be the last successful match.
     rmSync(join(tree, 'a.dx'))
     const nested = list()
     assert.equal(nested.status, 2)
-    assert.equal(nested.stdout, '(f earlier)\n(f last)\n')
+    assert.equal(nested.stdout, '(f earlier)\n')
     assert.equal(nested.stderr, live.stderr)
     const patch = (...args) => spawnSync(dx, ['select', ...args, '--json', '(remove (form f))', 'resume'],
       {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
@@ -3723,7 +3726,7 @@ function checkDirectoryResume() {
     assert.equal(resumed.stderr, 'Cannot list directory: resume/z\n')
     assert.equal(resumed.stdout, original.stdout)
     assert.equal(resumed.stderr, original.stderr)
-    // A cursor in a mixed list must also skip any preceding regular file.
+    // A missing first argument stops a mixed list before the directory.
     const mixed = (...flags) => spawnSync(dx, ['search', ...flags, '(f ', 'resume/a.dx', 'resume', 'resume/a.dx'],
       {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
     const actual = mixed()
@@ -3731,8 +3734,7 @@ function checkDirectoryResume() {
     assert.equal(actual.status, 2)
     assert.equal(actual.stdout, expected.stdout)
     assert.equal(actual.stderr, expected.stderr)
-    // The fallback index counts every argument, including a file between two directories.
-    // With no local match yet the cursor must retain the earlier result without replaying it.
+    // Repeated roots and explicit files publish matches only until the failing directory.
     const quoted = 'resume/a/quoted "\t\\\n.dx'
     for (const paths of [['resume/a', quoted, 'resume', quoted], [quoted, 'resume/z', quoted]]) {
       for (const args of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
@@ -3741,11 +3743,13 @@ function checkDirectoryResume() {
         const replay = attempt()
         const control = attempt('--compiler', compiler)
         assert.equal(replay.status, 2)
+        const count = paths.length === 4 ? 3 : 1
+        assert.equal(replay.stdout, (args[0] === 'select' ? '(f earlier)\n' : quoted + '\n').repeat(count))
         assert.equal(replay.stdout, control.stdout)
         assert.equal(replay.stderr, control.stderr)
       }
     }
-    // A cursor in the second root must skip the first even when its paths repeat.
+    // A failure in the second root leaves both earlier matches intact.
     for (const [tool, ...options] of [['select', '--forms', '(form f)'], ['search', '-l', '(f ']]) {
       const attempt = (...flags) => spawnSync(dx, [tool, ...flags, ...options, 'resume/a', 'resume', 'resume/a'],
         {cwd: app, env: {...env, DX_COMPILER: ''}, encoding: 'utf8'})
@@ -4030,7 +4034,7 @@ async function checkDirect() {
   checkFormatRetry()
   checkDirectoryParents()
   checkSearchDash()
-  checkDirectoryResume()
+  checkDirectoryFailure()
   if (focus === '--previews') {
     await checkPreviews()
     console.log('Standalone launcher preview checks passed')

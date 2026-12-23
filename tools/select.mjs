@@ -57,23 +57,15 @@ const sourceFile = path => /\.(dx|sexp)$/.test(path) || basename(path) === 'dx.l
  * Enumerates structural query candidates in sorted directory order.
  * Skips hidden entries, build output and installed Node dependencies.
  * @param all Includes every visible file for metadata or an explicitly named data view.
- * @param after Relative path components of the last file already printed for a directory query.
  */
-export function* files(paths, file, all, after) {
-  function* visit(path, directory, nested, boundary) {
+export function* files(paths, file, all) {
+  function* visit(path, directory, nested) {
     if (directory) {
       const entries = readdirSync(path, {withFileTypes: true})
       const prefix = nested ? path + '/' : directoryPrefix(path)
       entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
       for (const entry of entries) {
         if (entry.name.startsWith('.') || entry.name === '_build' || entry.name === 'node_modules') continue
-        // Skip the already published prefix, even if a previous entry disappeared.
-        if (boundary && entry.name <= boundary[0]) {
-          if (entry.name === boundary[0] && entry.isDirectory() && boundary.length > 1) {
-            yield* visit(prefix + entry.name, true, true, boundary.slice(1))
-          }
-          continue
-        }
         if (entry.isDirectory() || entry.isFile()) yield* visit(prefix + entry.name, entry.isDirectory(), true)
       }
     } else if ((file === undefined || basename(path) === file) &&
@@ -82,8 +74,7 @@ export function* files(paths, file, all, after) {
     }
   }
   for (const root of paths) {
-    yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false, after)
-    after = undefined
+    yield* visit(root, root !== '-' && lstatSync(root).isDirectory(), false)
   }
 }
 
@@ -152,9 +143,8 @@ export function selectionSession(session, paths, {maxUnits = 8 * 1024 * 1024, ma
 /**
  * Runs a structural query and prints matches or previews edits.
  * Only `--write` applies replacements.
- * @param after Resumes a directory query after the given relative path components.
  */
-export function run(args, session, print, after) {
+export function run(args, session, print) {
   const {request, mode, paths, workspace, write, check} = session.command(args)
   // A supplied callback receives one match at a time, including multiline forms.
   const batch = !print
@@ -170,10 +160,10 @@ export function run(args, session, print, after) {
   }
   print ??= mode === 'source' ? writePreview : line
   const emit = mode === 'details' ? hit => print(JSON.stringify(hit)) : print
-  return execute(session, request, paths, {mode, batch, write, check, workspace, after}, emit, flush)
+  return execute(session, request, paths, {mode, batch, write, check, workspace}, emit, flush)
 }
 
-function execute(session, request, paths, {mode = 'details', batch, write, check, workspace, cached, after}, emit, flush) {
+function execute(session, request, paths, {mode = 'details', batch, write, check, workspace, cached}, emit, flush) {
   const {patch, file, metadata} = request
   const revised = mode === 'source'
   if ((check || revised) && paths[0] !== '-' && !lstatSync(paths[0]).isFile()) {
@@ -182,7 +172,7 @@ function execute(session, request, paths, {mode = 'details', batch, write, check
   if (write && (paths[0] === '-' || !lstatSync(paths[0]).isFile())) throw new Error('Cannot write a directory, link or stream')
   let count = 0
   const all = metadata || (file !== undefined && !!session.viewKind(file))
-  for (const path of files(paths, file, all, after)) {
+  for (const path of files(paths, file, all)) {
     count += scan(path)
     // Publish this file before the next input can block or fail.
     flush?.()
@@ -242,14 +232,11 @@ async function serve(session, paths) {
 
 if (import.meta.main) {
   try {
-    const [progress, ...args] = process.argv.slice(2)
+    const args = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
     const session = standaloneReader(compiler)
     if (args[0] === '--stdio') await serve(session, args.slice(1))
-    else {
-      const after = progress ? JSON.parse(progress).split('/') : undefined
-      if (!run(args, session, undefined, after) && !after) process.exitCode = 1
-    }
+    else if (!run(args, session)) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
     process.exitCode = 2

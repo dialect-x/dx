@@ -26,13 +26,13 @@ Only the compiler receives the [source root](inspection.md) and standard library
 The check does not publish a cache entry for an unsaved revision.
 
 The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.
-The [directory traversal](../../tools/repository.dx) keeps repeated paths and remembers the last published file for a host retry.
+The [directory traversal](../../tools/repository.dx) keeps repeated paths and combines match results without skipping later inputs.
 
 The Linux [launcher](../../dx) reads each cache record in one pass and checks every listed input before using the saved command.
 The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
 On Linux amd64 with wasm-tools, a first checkout search or selection builds its dX command through the checkout launcher without Node.
 The build reads from an empty stream and the launcher verifies the saved command against its inputs before reading the query.
-If the cache cannot supply a verified search command, the launcher builds a private copy with the selected compiler or a fresh checkout compiler.
+If the cache cannot supply a verified search or selection command, the launcher builds a private copy with the selected compiler or a fresh checkout compiler.
 A failed private build reports the compiler diagnostic and exits with status 2 without consuming stdin.
 
 Checkout checks, compiler lookups, searches, selections and previews can reuse their [entry path keys](../../tools/standalone-cache.mjs).
@@ -230,8 +230,8 @@ A mixed list of 2 to 64 files and directories can also share one dX search or se
 Only the explicit files count towards the byte limit.
 The [reader](../../tools/repository.dx) consumes a directory descriptor only for a directory argument and traverses it in place.
 It verifies all stream boundaries before reporting the first match.
-Search reports directory errors directly and keeps matches already printed.
-A selector retry after a directory error skips the completed arguments, preserving earlier matches even if the current directory has produced none.
+Both commands report the first directory error directly and exit with status 2.
+Earlier matches remain on stdout exactly once.
 
 For two to five paths the launcher can also run the dX search or selection command once per path.
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.

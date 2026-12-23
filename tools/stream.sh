@@ -3,27 +3,6 @@
 stream_directory() {
   [[ $1 != - && $1 != *::* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
 }
-# Reserve stderr for a diagnostic or a resume position while publishing rows directly.
-run_directories() {
-  local count=$1 status message
-  shift
-  if { message=$("${plain_compiler[@]}" "$@" 2>&1 >&3 3>&-); } 3>&1; then
-    return 0
-  else status=$?
-  fi
-  if [[ $status == 3 ]]; then
-    skip=0
-    if [[ -n $message ]]; then
-      skip=${message%% *}
-      # A position without a quoted path means that no earlier argument matched.
-      after=${message#"$skip"}
-      after=${after# }
-      [[ $skip =~ ^(0|[1-9][0-9]*)$ ]] && (( skip < count )) || exit 2
-    fi
-  elif [[ -n $message ]]; then printf '%s\n' "$message" >&2
-  fi
-  return "$status"
-}
 # Keep each file separate until its exact byte count and EOF have been verified.
 capture_stream_file() {
   local path=$1 size=$2 i=$3 status=0 LC_ALL=C source
@@ -45,7 +24,6 @@ read_stream_inputs() {
     [[ ${roles:i:1} != d ]] || continue
     size=${lengths[i]}
     [[ $size =~ ^(0|[1-9][0-9]{0,5})$ && $size -le $maximum ]] || return 1
-    if (( size > 65536 )); then large=1; fi
     total=$((total + size))
   done
   (( total <= limit )) || return 1
@@ -124,13 +102,11 @@ query_pair() {
 query_group() {
   local status=0 half
   if (( $# == 1 )); then
-    if [[ $1 == - && -z ${host[0]-} ]]; then
+    if [[ $1 == - ]]; then
       "${plain_compiler[@]}" "$run_module" "${options[@]}" - || status=$?
-    elif [[ -f $1 && ( ! -L $1 || -z ${host[0]-} ) ]] && { exec 3< "$1"; } 2>/dev/null; then
+    elif [[ -f $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
       "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
       exec 3<&-
-    elif [[ -n ${host[0]-} ]]; then
-      node "${host[@]}" "$1" || status=$?
     else
       echo "Cannot open $mode path: $1" >&2
       exit 2
@@ -285,107 +261,6 @@ stream_checks() {
   check_stream_group
   exit "$result"
 }
-# Short lists share one verified command and grant only explicitly named directories.
-# Longer lists share the session host's startup across all inputs.
-stream_files() {
-  local path status work= run_module limit=5 kinds= skip after=
-  local -a tool options host files=() sources=() grants=()
-  local batch= large= maximum=65536
-  tool=("$mode" --cached)
-  options=("$1" "$2")
-  shift 2
-  local prefix=$((${#request[@]} - $#))
-  host=("$repo/tools/$mode.mjs" "" "${request[@]:0:prefix}")
-  if [[ $OSTYPE == linux* ]]; then
-    limit=16
-    # Skip the extra reads on a cold checkout.
-    if [[ ! -f $repo/tools/bootstrap.mjs || -f ${DX_CACHE_DIR:-$repo/_build}/dx-run-v1/${tool[0]}.dx.key ]]; then
-      limit=64
-      maximum=524288
-    fi
-  fi
-  (( $# >= 2 )) && stream_arguments "${options[@]}" "$@" || return 0
-  if (( $# > 5 )) && can_frame_sources && stream_regular_files "$@"; then
-    if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
-      local result=1 parallel=1
-      query_group "$@"
-      exit "$result"
-    fi
-    release_stream_tool
-    return 0
-  fi
-  (( $# <= limit )) || return 0
-  for path in "$@"; do
-    if [[ $path != - && -f $path && ! -L $path && -r $path ]]; then
-      kinds+=f
-    elif stream_directory "$path"; then
-      kinds+=d
-      grants+=("--dir=$path::${#grants[@]}")
-    else return 0
-    fi
-  done
-  [[ $kinds == *f* ]] || return 0
-  # For larger lists, prefer the shared reader when the batch is ineligible and Node is available.
-  if [[ $kinds == *d* || $mode == select || $# -ge 4 ]]; then
-    if read_stream_inputs 524288 "$maximum" "$kinds" "$@"; then
-      batch=1
-      # A wider batch can reuse a bundled or verified command without building it on a cold checkout.
-      if [[ -z $large && $# -le 16 ]]; then tool=("${tool[0]}")
-      fi
-    elif (( $# > 5 )); then return 0
-    fi
-  fi
-  if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
-    if [[ -n $batch && $kinds == *d* ]]; then
-      status=0
-      run_directories "$#" "${grants[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" \
-        < <(LC_ALL=C; builtin printf '%s' "${sources[@]}") || status=$?
-      if [[ $status == 3 ]]; then
-        host[1]=$after
-        status=0
-        node "${host[@]}" "${@:skip+1}" || status=$?
-        exit "$status"
-      fi
-      if [[ $status != 4 ]]; then exit "$status"; fi
-    elif [[ -n $batch ]]; then
-      # Expand the source array as bytes without changing the reader's locale.
-      status=0
-      { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
-        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" || status=$?
-      if [[ $status != 4 ]]; then exit "$status"; fi
-    fi
-    # Keep any match from an earlier query.
-    local result=1 resume=0
-    while (( $# )); do
-      status=0
-      if [[ $kinds == d* ]] && stream_directory "$1"; then
-        run_directories 1 "--dir=$1::0" "$run_module" "${options[@]}" directory "$1" </dev/null || status=$?
-        if [[ $status == 3 ]]; then host[1]=$after; resume=1; fi
-      elif [[ $kinds == f* && -f $1 && ! -L $1 ]] && { exec 3< "$1"; } 2>/dev/null; then
-        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$1" <&3 3<&- || status=$?
-        exec 3<&-
-      else
-        # A later path may have changed while processing the previous file.
-        resume=1
-      fi
-      if (( resume )); then
-        status=0
-        node "${host[@]}" "$@" || status=$?
-        set --
-      else
-        kinds=${kinds#?}
-        shift
-      fi
-      case $status in
-        1) ;;
-        0) result=0 ;;
-        *) exit "$status" ;;
-      esac
-    done
-    exit "$result"
-  fi
-  release_stream_tool
-}
 # Verify a command against the requested compiler or build it privately before reading stdin.
 prepare_query_command() {
   local tool=$1 selected=$2
@@ -409,8 +284,8 @@ prepare_query_command() {
 query_inputs() {
   local tool=$1
   shift
-  local selected=$1 work= run_module path status result=1 kinds= large= parallel=1 kind=directory
-  local -a options=("$2" "$3") host=() files=() sources=() labels=() grants=()
+  local selected=$1 work= run_module path status result=1 kinds= parallel=1 kind=directory
+  local -a options=("$2" "$3") files=() sources=() labels=() grants=()
   shift 3
   prepare_query_command "$tool" "$selected"
   stream_arguments "$@" || { echo "Expected UTF-8 $tool paths." >&2; exit 2; }
@@ -466,7 +341,7 @@ query_inputs() {
 # Keep stdin for requests and grant only the directories the caller chose.
 query_session() {
   local tool=$mode compiler=$1 flags=$2 path work= run_module status=0
-  local -a roots grants=() runner
+  local -a roots grants=()
   shift 2
   if [[ $# == 0 ]]; then roots=(.)
   elif [[ ${2-} == -- ]]; then roots=("$1")
@@ -481,14 +356,7 @@ query_session() {
     fi
     grants+=("--dir=$path::${#grants[@]}")
   done
-  if [[ $tool == search || -n $compiler ]]; then
-    prepare_query_command "$tool" "$compiler"
-  elif ! prepare_stream_tool "$tool" --cached; then
-    [[ -n $work ]] || stream_work || exit 2
-    run_module=$work/session.wasm
-    runner=("$repo/tools/local-compiler.mjs" --invoke)
-    node "${runner[@]}" "" "" "$repo/tools/$tool.dx" "$run_module" run </dev/null >/dev/null || exit 2
-  fi
+  prepare_query_command "$tool" "$compiler"
   # A repository-wide scan can retain parsed forms across many requests.
   if [[ $tool == select ]]; then wasm_runner+=(-O gc-heap-initial-size=536870912); fi
   if [[ -z $work ]]; then wasm_runner=(exec "${wasm_runner[@]}"); fi
@@ -496,29 +364,6 @@ query_session() {
   exit "$status"
 }
 
-# Bind one preopen per requested directory in argument order, including repeated roots.
-stream_directories() {
-  local flags=$1 query=$2 kind=$3 path work= run_module status skip prefix
-  local -a grants=()
-  shift 3
-  stream_arguments "$flags" "$query" "$@" || return 0
-  for path in "$@"; do
-    stream_directory "$path" || return 0
-    grants+=("--dir=$path::${#grants[@]}")
-  done
-  if type -P wasmtime >/dev/null && prepare_stream_tool "$mode"; then
-    if run_directories "$#" "${grants[@]}" "$run_module" "$flags" "$query" "$kind" "$@" </dev/null; then
-      exit 0
-    else status=$?
-    fi
-    if [[ $status != 3 ]]; then exit "$status"; fi
-    if (( skip )); then
-      prefix=$((${#request[@]} - $#))
-      request=("${request[@]:0:prefix}" "${@:skip+1}")
-    fi
-  fi
-  release_stream_tool
-}
 # Retry a short copy from the complete revision through the original descriptor.
 copy_revision() {
   { cat < "$1" >| "$2"; } 2>/dev/null || command -p cat < "$1" >| "$2"
@@ -794,7 +639,7 @@ edit_file() {
     if prepare_stream_tool select; then
       stage_edit "$@" 3<&0
       # An older tool can decline a request after the source has been consumed.
-      node "$repo/tools/select.mjs" "$after" "${request[@]}" <"$work/source"
+      node "$repo/tools/select.mjs" "${request[@]}" <"$work/source"
       exit $?
     fi
     release_stream_tool

@@ -635,7 +635,7 @@ refresh_file() (
     fi
     exit 1
   fi
-  [[ $status == 1 && ${1-} != search ]] || exit 2
+  [[ $status == 1 && ${1-} != search && ${1-} != select ]] || exit 2
   IFS= read -r -d '' message < "$work/error" || :
   if [[ ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
     node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" < "$work/error"
@@ -684,10 +684,9 @@ release_stream_tool() {
 }
 # Stream individual files without granting access to their parent directories.
 stream_tool() {
-  local tool=$1 input=$2 status=0 work= run_module policy=
+  local tool=$1 input=$2 status=0 work= run_module
   shift 2
-  if [[ $tool == preview || $tool == search ]]; then policy=--cached; fi
-  if prepare_stream_tool "$tool" "$policy"; then
+  if prepare_stream_tool "$tool" --cached; then
     if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
     if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
     else "${plain_compiler[@]}" "$run_module" "$@" < "$input" || status=$?
@@ -767,7 +766,7 @@ fi
 if [[ $mode == select ]]; then
   request=("$@")
   select_stream() {
-    local view=list compiler= path
+    local view=list compiler=
     if [[ $1 == --compiler ]]; then
       [[ -n ${2-} ]] || return 0
       compiler=$2
@@ -780,22 +779,13 @@ if [[ $mode == select ]]; then
     fi
     case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
     [[ $# -ge 2 && $1 != --* ]] || return 0
-    if [[ -n $compiler ]]; then
-      [[ $view != source || $# == 2 ]] || return 0
-      for path in "${@:2}"; do
-        [[ $path == - || ( ! -d $path && ( $view != source || ! -L $path ) ) ]] || return 0
-      done
-      load_stream_tools || return 0
-      query_inputs select "$compiler" "$view" "$@"
-    fi
-    if [[ $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]]; then
+    if [[ $view == source && ( $# != 2 || ( $2 != - && ( -d $2 || -L $2 ) ) ) ]]; then return 0; fi
+    if [[ -z $compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
       stream_tool select "$2" "$view" "$1" "$2"
-    elif [[ $view != source ]] && load_stream_tools; then
-      if (( $# > 2 )); then stream_files "$view" "$@"; fi
-      stream_directories "$view" "$1" directory "${@:2}"
     fi
+    load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }
+    query_inputs select "$compiler" "$view" "$@"
   }
-  after=
   select_stream "$@"
   checked_edit=()
   if [[ $1 == --check || $1 == --write || $1 == --json || $1 == --source ]] &&
@@ -1059,7 +1049,7 @@ fi
 if [[ $mode == select ]]; then
   # Only checked edits need the inspection helpers above.
   if (( ${#checked_edit[@]} )); then edit_file "${checked_edit[@]}"; fi
-  exec node "$repo/tools/select.mjs" "$after" "${request[@]}"
+  exec node "$repo/tools/select.mjs" "${request[@]}"
 fi
 if [[ $mode == lint ]]; then
   lint_compiler=()

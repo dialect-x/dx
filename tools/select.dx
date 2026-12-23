@@ -184,32 +184,31 @@
   (or (text/= name "dx.lib") (text/ends-with name "/dx.lib") (text/ends-with name ".dx") (text/ends-with name ".sexp")))
 
 (fn/private visit [(mode text/T) (root text/T) (request selector/Request) (groups (array/T (array/T text/T)))
-  (project bool/T) (directory i32/T) (progress repository/Progress) (step directory/Step)] unit/T
+  (project bool/T) (directory i32/T) (step directory/Step)] bool/T
   (match step
-    ((Err _) (repository/resume progress))
-    ((Ok {:name}) :when (bool/! (cache/included name (get request file))) ())
+    ((Err problem) (do (fail (text/format "Cannot list directory: " (repository-path/label root (get problem path)))) false))
+    ((Ok {:name}) :when (bool/! (cache/included name (get request file))) false)
     ((Ok {:path :name})
       (let label (repository-path/label root path)
         (match (get request action)
-          ((Files) (do (list-file mode label) (repository/published progress path)))
-          ((Replace _) :when project (fail (read-only-message name)))
+          ((Files) (do (list-file mode label) true))
+          ((Replace _) :when project (do (fail (read-only-message name)) false))
           (_ :when (or project (source-name name))
             (match (cli/read-file-text-at directory path :follow false)
-              ((Err (InvalidUtf8 _)) (fail "The encoded data was not valid for encoding utf-8"))
-              ((Err _) (repository/resume progress))
-              ((Ok source) (if (scan mode label source (get request action) groups)
-                (repository/published progress path) ()))))
-          (_ ()))))))
+              ((Err (InvalidUtf8 _)) (do (invalid) false))
+              ((Err _) (do (fail (text/format "Cannot read " label)) false))
+              ((Ok source) (scan mode label source (get request action) groups))))
+          (_ false))))))
 
 (fn/private walk [(mode text/T) (request selector/Request) (groups (array/T (array/T text/T)))]
-  (-> i32/T text/T repository/Progress unit/T)
+  (-> i32/T text/T bool/T)
   (let project (projected (option/value-or (get request file) ""))
-    (lambda [directory label progress]
+    (lambda [directory label]
       (let/* [
         (root (repository-path/directory-label label))
         (steps (repository-path/files "." (lambda [path] (cli/read-directory-at directory path))))]
-        (iter/for-each steps (lambda [step]
-          (visit mode root request groups project directory progress step)))))))
+        (iter/fold steps false (lambda [found step]
+          (or (visit mode root request groups project directory step) found)))))))
 
 ; Resolve the mode and basename before reading a source stream.
 (fn/private run [(mode text/T) (label text/T) (request selector/Request) (roots (array/T text/T))] unit/T

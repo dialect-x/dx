@@ -132,6 +132,13 @@ esac
     {path: '-', line: 1, column: 5, start: 4, end: 10, text: 'needle'})
   assert.equal(select('--source', '(replace (atom needle) next)', '-').stdout, input.replace('needle', 'next'))
   const path = 'tree/file'
+  // Exercise directory grants with and without an explicit compiler while Node is blocked.
+  const roots = ['tree', 'tree', '-', 'tree']
+  for (const flags of [[], ['--compiler', selected]]) {
+    const list = cold(['select', ...flags, '--forms', '(file "file")', ...roots], cache)
+    assert.equal(list.status, 0, list.stderr)
+    assert.equal(list.stdout, '"tree/file"\n'.repeat(3))
+  }
   const ordered = select(match, path, '-', path)
   assert.equal(ordered.status, 0, ordered.stderr)
   assert.equal(ordered.stdout, 'tree/file:1:1: needle\n-:1:5: needle\ntree/file:1:1: needle\n')
@@ -222,7 +229,7 @@ async function checkModules(warm) {
   }
 
   // Exercise the reader module cache independently of the launcher's WASI command cache.
-  const reader = file => [join(work, 'tools/select.mjs'), '', '--compiler', file, '(form fn a)', 'sample.dx']
+  const reader = file => [join(work, 'tools/select.mjs'), '--compiler', file, '(form fn a)', 'sample.dx']
   const select = reader(compiler)
   assert.equal(execFileSync(process.execPath, select, options), 'sample.dx:2:1: (fn a [] i32/T 1)\n')
   writeFileSync(entry, '(fn a [] i32/T 42)\n')

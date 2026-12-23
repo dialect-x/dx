@@ -1709,12 +1709,16 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     assert.equal(usage.status, 2, usage.stderr)
     assert.match(usage.stderr, /^Usage: dx type /)
     assert.deepEqual(readdirSync(scratch), [])
-    // A broken tool hands the original stream to the live reader.
+    // A broken selector must report the build failure without launching the host reader.
     const listing = join(root, 'tools/select.dx')
     const original = readFileSync(listing)
     writeFileSync(listing, '(')
-    checkListing()
-    assert.match(readFileSync(launches, 'utf8'), /select\.mjs/)
+    writeFileSync(launches, '')
+    const failedListing = spawnSync(dx, select(), {...ordinary, input})
+    assert.equal(failedListing.status, 2, failedListing.stderr)
+    assert.equal(failedListing.stdout, '')
+    assert.match(failedListing.stderr, /select\.dx:1:1: unclosed delimiter/)
+    assert.equal(readFileSync(launches, 'utf8'), '')
     writeFileSync(listing, original)
     writeFileSync(join(root, 'compiler/body.dx'), '(')
     const [invalid, checked, invalidType, broken, stale, rejected] = await requests([

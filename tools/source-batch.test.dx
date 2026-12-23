@@ -46,7 +46,7 @@
               (do
                 (text/append seen (get file label))
                 (= (get file start) 0)))
-            (lambda [fd label _] (text/append seen (text/format fd label)))) false)
+            (lambda [fd label] (do (text/append seen (text/format fd label)) false))) false)
           (text/= (text/of-builder seen) "a3rootb4roota")))
       (_ false))))
 
@@ -57,7 +57,7 @@
         (and (option/value-or (repository/batch "frames" items
           (lambda [file]
             (do (text/append seen (get file label)) (text/= (get file label) "a")))
-          (lambda [_ _ _] unit/T (trap))) false)
+          (lambda [_ _] bool/T (trap))) false)
           (text/= (text/of-builder seen) "abb")))
       (_ false))))
 
@@ -68,7 +68,7 @@
         (lambda [kinds]
           (option/is-none (repository/batch kinds items
             (lambda [_] bool/T (trap))
-            (lambda [_ _ _] unit/T (trap)))))))
+            (lambda [_ _] bool/T (trap)))))))
     (_ false)))
 
 (test "source batches preserve empty and repeated paths in byte order"
