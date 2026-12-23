@@ -1993,7 +1993,8 @@ mapped_compile() {
 # Compile the entry and keep both artifacts in the pinned output directory until validation.
 mapped_build() {
   local mapped_root leaf=${output##*/} directory run_module= path trace_base=
-  [[ -n $output_parent ]] && type -P realpath tail >/dev/null &&
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -n $output_parent ]] &&
+    type -P realpath >/dev/null && type -P tail >/dev/null &&
     IFS= read -r -d '' directory < <(realpath -ze -- "$output_parent") &&
     stream_arguments "$directory" "$leaf" &&
     check_destination "$output_parent/$leaf" && check_destination "$output_parent/$leaf.map" &&
@@ -2023,7 +2024,8 @@ if [[ $mode == build && $format == wasm && ${#map_flags[@]} != 0 ]]; then mapped
 # Extract only the executable frame and leave the position reader cold until a trap.
 mapped_run() {
   local run_module size directory trace_base=
-  type -P realpath stat >/dev/null && IFS= read -r -d '' directory < <(realpath -ze -- .) &&
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
+    type -P realpath >/dev/null && type -P stat >/dev/null && IFS= read -r -d '' directory < <(realpath -ze -- .) &&
     stream_arguments "$directory" && mapped_compile --trace || return 1
   {
     IFS= read -r size && [[ $size =~ ^[1-9][0-9]{0,8}$ ]] &&

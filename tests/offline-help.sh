@@ -116,4 +116,11 @@ fi
 
 # The verifier gets its own working compiler after the offline invocations have finished.
 if [[ $# != 0 ]]; then export DX_COMPILER="$root/lib/dx.wasm"; fi
-DX_CACHE_DIR="$work/verify" "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx"
+export DX_CACHE_DIR="$work/verify"
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  "$root/dx" run --read-dir "$work/pages" "$repo/verify/help.dx"
+else
+  # Only the Linux amd64 launcher embeds the directory host.
+  "$root/dx" build "$repo/verify/help.dx" -o "$work/help.wasm"
+  wasmtime run --dir "$work/pages::." "$work/help.wasm"
+fi
