@@ -134,9 +134,6 @@ if [[ $mode == locate ]]; then
     set -- "$repo/tools/locate.dx" "$@"
   fi
 fi
-if [[ $mode == fetch ]]; then
-  exec node "$repo/tools/fetch.mjs" "$@"
-fi
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
@@ -1364,18 +1361,11 @@ dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
   work=
   if [[ $# == 3 && $1 == --compiler && ( $3 == --help || $3 == -h ) ]]; then
-    source "$repo/tools/command-help.sh" direct deps
+    source "$repo/tools/command-help.sh" direct "$mode"
     exit 0
   fi
-  if [[ -n $local_seed ]]; then
-    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-      compiler=$(manifest_compiler)
-    elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
-      checkout_for_query
-    else
-      compiler=$(node "$repo/tools/local-compiler.mjs")
-    fi
-  else
+  local -a original=("$@")
+  if [[ -z $local_seed ]]; then
     [[ -n ${2-} ]] || { usage; exit 2; }
     case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
     shift 2
@@ -1387,7 +1377,32 @@ dependencies() {
     shift 2
   fi
   query=deps
-  if [[ ${1-} == --json ]]; then query=deps-json; shift; fi
+  if [[ $mode == fetch ]]; then
+    if [[ ${1-} != --plan ]]; then
+      if [[ ${1-} == --locked ]]; then shift; fi
+      if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+        source "$repo/tools/command-help.sh" direct fetch
+        exit 0
+      fi
+      [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+      exec node "$repo/tools/fetch.mjs" "${original[@]}"
+    fi
+    query=fetch-plan
+    shift
+    [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
+  elif [[ ${1-} == --json ]]; then
+    query=deps-json
+    shift
+  fi
+  if [[ -n $local_seed ]]; then
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+      compiler=$(manifest_compiler)
+    elif [[ $OSTYPE == linux* && ${TMPDIR:-/tmp} == /* ]] && type -P rm >/dev/null && stream_work; then
+      checkout_for_query
+    else
+      compiler=$(node "$repo/tools/local-compiler.mjs")
+    fi
+  fi
   local name=
   if [[ ${1-} == --target ]]; then
     [[ -n ${2-} && $2 != -* ]] || { usage; exit 2; }
@@ -1423,6 +1438,11 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  if [[ $query == fetch-plan ]]; then
+    # Stdin supplies the provider context for transitive plans only.
+    "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan </dev/null
+    exit
+  fi
   local run_module
   if [[ $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] &&
      prepare_manifest_tool "$compiler" dependency-report 2>/dev/null; then
@@ -1433,7 +1453,7 @@ dependencies() {
   "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" "$query" -- --manifest-root "$root"
   exit
 }
-if [[ $mode == deps ]]; then dependencies "$@"; fi
+if [[ $mode == deps || $mode == fetch ]]; then dependencies "$@"; fi
 standalone=
 workspace=
 if [[ ( $mode == check || $mode == build || $mode == run ) && ${1-} == --compiler ]]; then

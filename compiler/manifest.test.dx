@@ -14,6 +14,13 @@
       dependencies (:array {nickname "x" directory "../lib"})}) true)
     (_ false)))
 
+(test "fetch plans pair editable names with normalized relative directories"
+  (match (manifest/read "(library \"app\" (depend x (path \"../lib/./\")))")
+    ((Ok data)
+      (text/= (manifest/fetch-plan data (array/literal text/T))
+        "{\"name\":\"app\",\"git\":{},\"allowed\":[],\"paths\":[{\"nickname\":\"x\",\"directory\":\"../lib\"}],\"dataFiles\":[]}"))
+    (_ false)))
+
 (test "manifest shape and syntax errors keep their distinct diagnostics"
   (and (rejects "(library \"std\")" "expected (library")
     (rejects "(library \"a/b\")" "expected (library")

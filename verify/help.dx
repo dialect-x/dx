@@ -81,6 +81,7 @@
         "Use --timeout to limit each expression to MS milliseconds of execution after compilation."))
       (direct "fetch" (array/literal text/T
         "Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock."
+        "Use --plan to print direct dependencies as JSON without fetching or writing a lock."
         "Use --locked to reproduce an existing lock without changing it."))
       (direct "recover" (array/literal text/T
         "Write dX source for the whole module or selected exports to stdout."

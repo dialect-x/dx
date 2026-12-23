@@ -1025,8 +1025,36 @@ DX
   expect 43 dx run main.dx
 )
 
+# Preview only the root even when the lock and providers are unavailable.
+check_fetch_plan() (
+  mkdir "$work/plan" "$work/plan/app" "$work/plan/bin"
+  cd "$work/plan"
+  cat > bin/git <<'BLOCK'
+#!/bin/sh
+touch "${0%/*}/called"
+exit 42
+BLOCK
+  chmod +x bin/git
+  export PATH="$PWD/bin:$PATH"
+  cat > app/dx.lib <<'DX'
+(library "example" (depend local (path "../child")) (depend upstream (git "../repo" "0123456789abcdef0123456789abcdef01234567")))
+DX
+  local expected='{"name":"example","git":{"upstream":{"repository":"../repo","commit":"0123456789abcdef0123456789abcdef01234567"}},"allowed":[],"paths":[{"nickname":"local","directory":"../child"}],"dataFiles":[]}'
+  (cd app && expect "$expected" dx fetch --plan <<< ignored)
+  [[ ! -e app/dx.lock && ! -e app/_build ]]
+  echo untouched > app/dx.lock
+  expect "$expected" dx fetch --compiler "$1" --workspace . --plan app
+  if dx fetch --workspace bin --plan app > out 2> err; then exit 1; fi
+  [[ ! -s out && $(<err) == *'inside the granted workspace'* ]]
+  echo '(library "app" (depend x (path "/abs")))' >| app/dx.lib
+  if dx fetch --plan app >| out 2>| err; then exit 1; fi
+  [[ ! -s out && $(<err) == *'invalid or repeated library field'* ]]
+  [[ $(<app/dx.lock) == untouched && ! -e app/_build && ! -e bin/called ]]
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_fetch_plan "$1"
   check_listing_slots
   check_suite_slots
   check_listing_imports

@@ -213,7 +213,9 @@
       (text/format (json/quote (get pin nickname)) ":{\"repository\":" (json/quote (get pin repository))
         ",\"commit\":" (json/quote (get pin commit)) "}"))))
     (allowed (array/map (get data allowed) json/quote))
-    (paths (array/map (get data dependencies) (lambda [edge] (json/quote (get edge nickname)))))]
+    (paths (array/map (get data dependencies) (lambda [edge]
+      (text/format "{\"nickname\":" (json/quote (get edge nickname))
+        ",\"directory\":" (json/quote (get edge directory)) "}"))))]
     (text/format "{\"name\":" (json/quote (get data name)) ",\"git\":{" (text/join git ",")
       "},\"allowed\":[" (text/join allowed ",") "],\"paths\":[" (text/join paths ",")
       "],\"dataFiles\":[" (text/join (array/map files json/quote) ",") "]}")))

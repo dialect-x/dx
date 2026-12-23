@@ -226,12 +226,14 @@ The [installed checks](tests/release-loop.sh) read a lint report with Node block
 [Directory lint](docs/spec/bindings.md) discovers visible regular dX files in repository order.
 It keeps spaces and newlines intact and emits one machine record per successful source with `--sexp`.
 
+[Dependency previews](docs/spec/dependencies.md) print direct Git pins, authorized repositories and local directories as JSON with `dx fetch --plan [DIR]`.
+The installed launcher reads the root manifest with Node and Git blocked, even when the lockfile is stale or providers are missing.
+
 ## Next small milestone
 
-Expose the compiler's direct [dependency fetch plan](docs/spec/dependencies.md) through `dx fetch --plan [DIR]`.
-Report declared Git pins and local paths without contacting repositories, creating a dependency cache or changing the lockfile.
-Verify the installed command with Node and Git blocked, including a workspace library and an invalid manifest.
-Keep the compiler responsible for interpreting the manifest as the fetch host moves to dX.
+Share the compiler's [snapshot inventory](compiler/lock.dx) calculation between lock verification and dependency fetching.
+Have dX produce the ordered file list and digest for a staged Git provider and compare the result with existing locks.
+Exercise imported data, non-ASCII names, invalid paths and modified content before switching the fetch host to the shared calculation.
 
 ## Bootstrap details
 

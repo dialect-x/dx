@@ -105,6 +105,11 @@ Only the host can grant access at runtime.
 
 ## Fetching pinned Git libraries
 
+Run `./dx fetch --plan [DIR]` to inspect the [direct dependencies](../../../../../docs/spec/dependencies.md) as JSON before downloading anything.
+For a nested library use `./dx fetch --workspace . --plan calculator`.
+Use a current compiler for local directory names in `paths`.
+The preview needs neither Git nor installed providers and does not check the lockfile.
+
 Use `./dx fetch [--locked] [DIR]` to install the graph of exact commits declared by the root `dx.lib` and its Git dependencies.
 The directory defaults to the current directory.
 Git is required for this command.

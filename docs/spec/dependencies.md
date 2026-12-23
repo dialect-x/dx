@@ -21,6 +21,11 @@ Each invocation still reads the requested graph.
 Manifest queries for `deps`, `fetch` and `--target` use the same Wasmtime configuration as ordinary project checks so they can reuse its compiled code.
 The [Git host](../../tools/fetch.mjs) selects the checkout compiler once for the whole fetch.
 
+`dx fetch --plan [DIR]` reads only the selected `dx.lib` and prints the compiler's direct dependency plan as JSON.
+The `git` object maps nicknames to repositories and commits, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
+The root plan includes the library `name` and an empty `dataFiles` array because only staged providers require data discovery.
+The command ignores standard input and leaves the lockfile and dependency cache untouched.
+
 [`dx fetch`](../../.claude/skills/dx/references/commands/dependencies.md#fetching-pinned-git-libraries) installs direct and transitive Git dependencies pinned to exact commits.
 Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.

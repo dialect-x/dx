@@ -9,7 +9,7 @@ import {isDeepStrictEqual} from 'node:util'
 import {compilerFeatures, incompatibleCompiler, projectHeap, sourceLayout, takeCommandCompiler} from './standalone.mjs'
 
 const args = process.argv.slice(2)
-const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
+const usage = 'Usage: dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
 function invalid() {
   console.error(usage)
   process.exit(2)
@@ -23,10 +23,6 @@ if (standalone && args[0] === '--workspace') {
 }
 const locked = args[0] === '--locked'
 if (locked) args.shift()
-if (args.length === 1 && ['-h', '--help'].includes(args[0])) {
-  console.log(usage + '\nFetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.\nUse --locked to reproduce an existing lock without changing it.')
-  process.exit(0)
-}
 if (args.length > 1 || args[0]?.startsWith('-')) invalid()
 const project = resolve(args[0] ?? '.')
 const repo = fileURLToPath(new URL('../', import.meta.url))

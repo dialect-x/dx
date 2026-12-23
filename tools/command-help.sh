@@ -4,7 +4,7 @@ command_forms() {
   local -a forms
   syntax=(
     'dx eval [--compiler FILE.wasm] [--import std/NAME]... [--type | --timeout MS] [EXPR | --stdio]'
-    'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked] [DIR]'
+    'dx fetch [--compiler FILE.wasm [--workspace DIR]] [--locked | --plan] [DIR]'
     'dx deps [--compiler FILE.wasm [--workspace DIR]] [--json] [--target NAME [--resolve PLATFORM ABI [--feature NAME]... [--provider FILE]... [--grant NAME]...]] [DIR]'
     'dx inspect|run [--allow-wasi ID] [--deny-wasi ID] [--allow-ffi ID] [--deny-ffi ID] FILE.wasm'
     'dx test [--compiler FILE.wasm [--workspace DIR]] [--list] [--filter TEXT] [--seed N] [--cases N] [--jobs N] [FILE | DIR ... | - | --stdin-file FILE.dx | --stdio FILE.dx]'
@@ -44,6 +44,7 @@ if [[ $1 == direct ]]; then
           'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
         fetch) printf '%s\n' \
           'Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.' \
+          'Use --plan to print direct dependencies as JSON without fetching or writing a lock.' \
           'Use --locked to reproduce an existing lock without changing it.' ;;
         recover) printf '%s\n' \
           'Write dX source for the whole module or selected exports to stdout.' \
