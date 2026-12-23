@@ -203,6 +203,7 @@ If an entry changes during preparation, only that entry needs a focused retry.
 
 ## Next small milestone
 
+For [v0.5.0](docs/spec/milestones.md#v050-release-milestone), measure focused test latency after editing a test body and a shared dependency against the installed v0.4.0 baseline.
 Reuse checks of unchanged imports while preparing sibling test modules.
 Start from the [discovery checks](docs/spec/test-discovery.md) and measure how often their conditions hold during execution.
 Compare the complete emitted modules, cache proofs and diagnostics against fresh builds after transitive edits and failures.

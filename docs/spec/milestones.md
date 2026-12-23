@@ -2,6 +2,20 @@
 
 [Specification](../../spec.md) · [Direction and open work](index.md#direction-and-open-work) · [Glossary](../glossary.md)
 
+## v0.5.0 release milestone
+
+Shorten the time from saving a source file to seeing its test result on Linux amd64.
+Use the installed v0.4.0 toolchain as the baseline on linux.local.
+
+- Cut median elapsed time from invoking a focused test after an edit to receiving its result by at least 20% for both a test body edit and a shared dependency edit.
+  Measure the same projects in alternating pairs with warm caches and report cold starts separately.
+- Reuse checked imports across [sibling test modules](tests.md#native-test-discovery) when the source and checking context still agree.
+  Compare test names, diagnostics, emitted Wasm and cache proofs with isolated clean builds after transitive edits, failed checks and recovery.
+- Keep full suite throughput and resident check and build latency within baseline variation or better.
+  Record the host, toolchain, worker count and cache state using the [benchmark guide](../../bench/README.md).
+- Run the installed edit and test loop with Node blocked and verify a live upgrade from v0.4.0.
+  Keep portable compiler and test selection logic in dX.
+
 ## v0.4.0 release milestone
 
 The everyday dX development loop runs without Node on Linux amd64.
