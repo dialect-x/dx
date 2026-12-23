@@ -4,6 +4,9 @@
 
 The [launcher](../../dx) loads the [test functions](../../tools/test-command.sh) only for `dx test` and the [evaluation functions](../../tools/eval-command.sh) only for `dx eval`.
 Other commands skip parsing both files on startup.
+For a [focused test](tests.md#native-focused-tests), the test script returns after defining the single-file handlers.
+Listings, Markdown pages and discovery load the remaining functions.
+The launcher dispatches tests before it parses build targets and run grants.
 
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.

@@ -118,48 +118,6 @@ focused_test() {
   [[ -z $unsaved ]] || (( ! resident )) || return 1
   [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo" "$test_workspace"
 }
-# The source and compiler snapshots identify the exact request that produced this listing.
-list_saved() (
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 key record snapshot sum encoded status=0 heap=
-  local work compiler=$repo/lib/dx.wasm dir entry
-  local -a source=()
-  [[ $OSTYPE == linux* && $cache != */../* && ! -L $repo/tools && ! -L $repo/std &&
-     ! -L $repo/tools/standalone.mjs && ! -L $repo/tools/local-compiler.mjs &&
-     ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
-    type -P sha256sum mktemp grep base64 cp cmp mkdir mv cat rm stat wasmtime >/dev/null &&
-    stream_arguments "$filter" "$label" "$repo" && inspection_file "" --saved-test &&
-    [[ ${#source[@]} == 2 && -n $heap ]] || exit 1
-  key=$(printf 'standalone\0%s\0%s' "$repo/std" "$entry" | sha256sum) || exit 1
-  record=$cache/${key%% *}.bin
-  umask 077
-  mkdir -p -- "$cache" && work=$(mktemp -d "$cache/.list.XXXXXXXX") || exit 1
-  trap 'rm -r -- "$work" </dev/null' EXIT
-  cp -- "$entry" "$work/source" && file_excludes '@example' "$work/source" || exit 1
-  if [[ -e $record || -L $record ]]; then
-    # Even a timestamp-only edit can reuse a full module.
-    [[ -f $record && ! -L $record ]] && cp -l -- "$record" "$work/old" &&
-      sum=$(sha256sum < "$work/source") && file_excludes "${sum%% *}" "$work/old" || exit 1
-  fi
-  if [[ -z $local_seed ]] || ! cached_checkout "$work/dx.wasm" --capture; then
-    if [[ -n $local_seed ]]; then compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null) || exit 1; fi
-    cp -- "$compiler" "$work/dx.wasm" && snapshot=$(sha256sum < "$work/dx.wasm") || exit 1
-  fi
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
-    "${source[@]}" test-list -- --record "$dir" "$repo" "$label" "$filter" \
-    "${snapshot%% *}" "gc-heap-initial-size=$heap" <"$work/source" >"$work/lines" 2>"$work/encoded" || status=$?
-  [[ ( $status == 0 && -s $work/encoded || $status == 3 ) && -s $work/lines &&
-     ! -L $entry ]] && cmp -s -- "$work/source" "$entry" || exit 1
-  # Another process may have published a full module while the compiler was running.
-  if [[ -s $work/encoded ]]; then
-    IFS= read -r encoded <"$work/encoded" && [[ $encoded == 'DXTEST4 '* ]] &&
-      base64 --decode <<< "${encoded#* }" >"$work/record" || exit 1
-    if [[ -e $work/old ]]; then [[ $record -ef $work/old ]] && mv -T -- "$work/record" "$record"
-    else mv -nT -- "$work/record" "$record"
-    fi
-  fi
-  if [[ $status == 3 ]]; then cat "$work/lines" >&3; exit 3; fi
-  cat "$work/lines"
-)
 # Markdown errors name the source relative to the page, then identify its caller.
 page_root=
 test_diagnostic() {
@@ -173,241 +131,6 @@ test_diagnostic() {
   fi
   cat "$1" >&2
 }
-# A saved library keeps its workspace-relative entry when resolving sibling imports.
-list_workspace() (
-  local compiler=$test_compiler work dir entry heap=134217728 status=0
-  local -a source=()
-  [[ ! -L $repo/std && ! -L $repo/tools && ! -L $repo/tools/test.mjs ]] &&
-    stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" &&
-    inspection_file "$workspace" --saved-test && stream_work || exit 2
-  if [[ -n $local_seed ]]; then checkout_for_query; fi
-  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
-  local -a grant=()
-  if [[ ${source[2]-} == --library && $cache != *::* && ! -L $cache ]] &&
-      { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
-      { [[ -n $local_seed ]] || { cp -- "$compiler" "$work/dx.wasm" && compiler=$work/dx.wasm; }; } &&
-      digest=$(sha256sum <"$compiler"); then
-    digest=${digest%% *}
-    grant=(--dir "$cache::cache")
-    if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
-        "${wasm_runner[@]}" "${grant[@]}" --dir "$repo/std::std" --dir "$dir::." \
-        "$repo/lib/test-record.wasm" --workspace "$dir" "$repo/std" "$entry" "$digest" "$label" "$filter" \
-        </dev/null >"$work/list" 2>/dev/null; then
-      cat "$work/list" || exit 1
-      exit 0
-    fi
-  else digest=
-  fi
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${grant[@]}" "$compiler" --std-preopen \
-    "${source[@]}" test-list -- --list-file "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$label" \
-    </dev/null >"$work/list" 2>"$work/error" || status=$?
-  case $status in
-    0) cat "$work/list" ;;
-    3) cat "$work/error" >&2; exit 1 ;;
-    *) exit 2 ;;
-  esac
-)
-# Unsaved listings never create or reuse a saved test artifact.
-list_input() {
-  local work root probe compiler=$repo/lib/dx.wasm status=0 dir entry
-  local -a source=()
-  if [[ $listing == block ]]; then
-    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
-    source+=(--test-block)
-    workspace=$dir
-  fi
-  # A write-only descriptor can still name a readable file.
-  if (( BASH_VERSINFO[0] >= 5 )); then
-    IFS= read -r -n 0 probe 2>/dev/null || return 0
-  fi
-  [[ ! -d /dev/stdin && -f $compiler && -r $compiler &&
-     ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
-    stream_arguments "$filter" "$label" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
-  # Earlier Bash consumes the whole first line for -n 0.
-  # Save a single byte, including NUL, and let cat copy the rest unchanged.
-  if (( BASH_VERSINFO[0] < 5 )); then
-    if LC_ALL=C IFS= read -r -d '' -n 1 probe 2>"$work/read-error"; then
-      if [[ -z $probe ]]; then printf '\0'; else printf '%s' "$probe"; fi >"$work/source"
-      cat >>"$work/source"
-      exec <"$work/source"
-    elif [[ -s $work/read-error ]]; then
-      rm -rf -- "$work"
-      trap - EXIT
-      return 0
-    fi
-  fi
-  if [[ -n $local_seed ]]; then checkout_for_query; fi
-  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
-    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
-  if [[ $status == 0 ]]; then exit 0; fi
-  if [[ $status == 3 ]]; then cat "$work/error" >&2
-  else node "$repo/tools/standalone.mjs" --source-error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
-  fi
-  exit 1
-}
-# Wait for every worker before removing scratch files or redirecting the complete request.
-collect_listings() {
-  local pid
-  for pid in "${pids[@]}"; do
-    if wait "$pid"; then :
-    elif [[ $? == 3 ]]; then failed=1
-    else retry=1
-    fi
-  done
-  pids=()
-  (( ! retry ))
-}
-# Refill one worker slot while slower listings or module builds finish.
-collect_listing_slot() {
-  local finished status=0 i
-  if (( limit > 1 && (BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)) )); then
-    wait -n -p finished "${pids[@]}" 2>/dev/null || status=$?
-    if [[ -n ${finished-} ]]; then
-      for i in "${!pids[@]}"; do
-        if [[ ${pids[i]} == "$finished" ]]; then
-          unset 'pids[i]'
-          if (( status == 3 )); then failed=1
-          elif (( status != 0 )); then retry=1; break
-          fi
-          return 0
-        fi
-      done
-    fi
-  fi
-  # Drain the batch on fallback, on older Bash or when wait could not select a child.
-  collect_listings
-}
-# Bound compiler processes and test threads by the available CPUs and memory.
-test_limit() {
-  local value
-  limit=$(nproc 2>/dev/null) || limit=1
-  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
-  if (( ! test_jobs )); then
-    (( limit > 32 )) && limit=32
-    if available_memory 2>/dev/null; then
-      (( limit > value / 1048576 )) && limit=$((value / 1048576))
-    else limit=1
-    fi
-  fi
-  execution_limit=$limit
-  if (( ! test_jobs && limit > 12 )); then limit=12; fi
-  return 0
-}
-# Publish in input order and diagnose an empty selection once across all files.
-finish_listings() {
-  if (( ${#out[@]} )); then
-    cat "${out[@]}" >"$work/list" || exit 2
-    if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
-    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 1; fi
-    if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
-  fi
-  if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
-  exit 1
-}
-# Share one compiler heap across siblings while recording each suite's focused build heap.
-list_suites() {
-  local label=$1 dir entry heap=134217728 compiler=$session_image
-  local -a source=()
-  inspection_file "${discovery_workspace:-}" --saved-test || return 2
-  if (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
-    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
-  fi
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
-    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
-}
-# Each worker sees only its own source directory and the standard library.
-list_test_file() (
-  local label=$1 entry dir heap
-  if [[ $label == *.dx ]]; then
-    local session_image=$test_compiler digest= shared_heap=0
-    local -a listing_grant=()
-    list_suites "$label"
-    exit $?
-  fi
-  local -a source=()
-  inspection_file "" --test-block 2>/dev/null || exit 2
-  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
-  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
-    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
-)
-# Only the walker gets all directory grants, and each compiler gets its own source directory.
-discover_test_files() {
-  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
-    >"$work/files" </dev/null 2>/dev/null || return 2
-  mapfile -d '' -t files <"$work/files" || return 2
-  (( ${#files[@]} )) || return 2
-}
-extract_page() {
-  count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
-  [[ $count =~ ^[0-9]{1,10}$ ]]
-}
-# Stage all replies so an unsupported page can redirect the entire request.
-list_test_files() {
-  local i limit execution_limit retry=0 failed=0
-  local -a files=() out=() err=() pids=()
-  if (( ${#test_roots[@]} == 1 )); then
-    if list_test_file "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
-    elif [[ $? == 3 ]]; then failed=1
-    else return 2
-    fi
-    cat "$work/list" || return 1
-    if (( failed )); then cat "$work/error" >&2; return 1; fi
-    return 0
-  fi
-  if [[ -z $page_stamp ]]; then
-    cp -- "$test_compiler" "$work/dx.wasm" || return 2
-    test_compiler=$work/dx.wasm
-  fi
-  discover_test_files && (( ${#files[@]} > 1 )) || return 2
-  test_limit
-  for (( i=1; i<${#files[@]}; i++ )); do
-    out+=("$work/$i.out")
-    err+=("$work/$i.err")
-    list_test_file "${files[i]}" "$i" --partial-blocks >"$work/$i.out" 2>"$work/$i.err" &
-    pids+=("$!")
-    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
-  done
-  collect_listings || return 2
-  finish_listings
-}
-# Keep the private checkout compiler outside the writable block directory.
-page_test() (
-  local work= snapshot page_stamp=
-  # Keep one explicit compiler selection without evicting the default compiler's suites.
-  if [[ $compiler_choice == explicit ]]; then
-    local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
-  fi
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
-    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
-  fi
-  if [[ -n $local_seed ]]; then
-    stream_work || exit 2
-    prepare_checkout "$work/dx.wasm" --capture || exit $?
-    test_compiler=$work/dx.wasm
-    # A private path changes on every invocation, so key the digest by its source entry.
-    page_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
-    local_seed=
-  fi
-  page_request
-)
-page_request() (
-  local work= page_root=.
-  stream_work || exit 2
-  if [[ $listing == page ]]; then
-    list_test_files
-  else
-    local count
-    [[ $work == /* && $work != *::* ]] || exit 2
-    if (( ${#test_roots[@]} > 1 )); then run_pages; exit $?; fi
-    extract_page "$work" || exit 2
-    if (( count != 1 )); then run_pages "$count"; exit $?; fi
-    if run_focused_test "" "$work/input"; then exit 0
-    elif [[ $? != 2 ]]; then exit 1
-    fi
-    unsaved=block
-    run_input_test <"$work/input"
-  fi
-)
 # Pass the reporter arguments separately so labels cannot become host options.
 report_tests() {
   local stage=$1
@@ -662,6 +385,290 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
+if ! test_listing "$@"; then
+  discover=0 listing=run page_stamp=
+  test_args=("$@")
+  # Single-file requests need no listing, page or batch functions.
+  if focused_test "$@"; then return 0; fi
+  if ! test_discovery "$@"; then exec node "$repo/tools/test.mjs" "$@"; fi
+fi
+# The source and compiler snapshots identify the exact request that produced this listing.
+list_saved() (
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 key record snapshot sum encoded status=0 heap=
+  local work compiler=$repo/lib/dx.wasm dir entry
+  local -a source=()
+  [[ $OSTYPE == linux* && $cache != */../* && ! -L $repo/tools && ! -L $repo/std &&
+     ! -L $repo/tools/standalone.mjs && ! -L $repo/tools/local-compiler.mjs &&
+     ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
+    type -P sha256sum mktemp grep base64 cp cmp mkdir mv cat rm stat wasmtime >/dev/null &&
+    stream_arguments "$filter" "$label" "$repo" && inspection_file "" --saved-test &&
+    [[ ${#source[@]} == 2 && -n $heap ]] || exit 1
+  key=$(printf 'standalone\0%s\0%s' "$repo/std" "$entry" | sha256sum) || exit 1
+  record=$cache/${key%% *}.bin
+  umask 077
+  mkdir -p -- "$cache" && work=$(mktemp -d "$cache/.list.XXXXXXXX") || exit 1
+  trap 'rm -r -- "$work" </dev/null' EXIT
+  cp -- "$entry" "$work/source" && file_excludes '@example' "$work/source" || exit 1
+  if [[ -e $record || -L $record ]]; then
+    # Even a timestamp-only edit can reuse a full module.
+    [[ -f $record && ! -L $record ]] && cp -l -- "$record" "$work/old" &&
+      sum=$(sha256sum < "$work/source") && file_excludes "${sum%% *}" "$work/old" || exit 1
+  fi
+  if [[ -z $local_seed ]] || ! cached_checkout "$work/dx.wasm" --capture; then
+    if [[ -n $local_seed ]]; then compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null) || exit 1; fi
+    cp -- "$compiler" "$work/dx.wasm" && snapshot=$(sha256sum < "$work/dx.wasm") || exit 1
+  fi
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$work/dx.wasm" --std-preopen \
+    "${source[@]}" test-list -- --record "$dir" "$repo" "$label" "$filter" \
+    "${snapshot%% *}" "gc-heap-initial-size=$heap" <"$work/source" >"$work/lines" 2>"$work/encoded" || status=$?
+  [[ ( $status == 0 && -s $work/encoded || $status == 3 ) && -s $work/lines &&
+     ! -L $entry ]] && cmp -s -- "$work/source" "$entry" || exit 1
+  # Another process may have published a full module while the compiler was running.
+  if [[ -s $work/encoded ]]; then
+    IFS= read -r encoded <"$work/encoded" && [[ $encoded == 'DXTEST4 '* ]] &&
+      base64 --decode <<< "${encoded#* }" >"$work/record" || exit 1
+    if [[ -e $work/old ]]; then [[ $record -ef $work/old ]] && mv -T -- "$work/record" "$record"
+    else mv -nT -- "$work/record" "$record"
+    fi
+  fi
+  if [[ $status == 3 ]]; then cat "$work/lines" >&3; exit 3; fi
+  cat "$work/lines"
+)
+# A saved library keeps its workspace-relative entry when resolving sibling imports.
+list_workspace() (
+  local compiler=$test_compiler work dir entry heap=134217728 status=0
+  local -a source=()
+  [[ ! -L $repo/std && ! -L $repo/tools && ! -L $repo/tools/test.mjs ]] &&
+    stream_arguments "$workspace" "$label" "$filter" "$repo" "$compiler" &&
+    inspection_file "$workspace" --saved-test && stream_work || exit 2
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
+  local -a grant=()
+  if [[ ${source[2]-} == --library && $cache != *::* && ! -L $cache ]] &&
+      { [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null; } &&
+      { [[ -n $local_seed ]] || { cp -- "$compiler" "$work/dx.wasm" && compiler=$work/dx.wasm; }; } &&
+      digest=$(sha256sum <"$compiler"); then
+    digest=${digest%% *}
+    grant=(--dir "$cache::cache")
+    if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]] &&
+        "${wasm_runner[@]}" "${grant[@]}" --dir "$repo/std::std" --dir "$dir::." \
+        "$repo/lib/test-record.wasm" --workspace "$dir" "$repo/std" "$entry" "$digest" "$label" "$filter" \
+        </dev/null >"$work/list" 2>/dev/null; then
+      cat "$work/list" || exit 1
+      exit 0
+    fi
+  else digest=
+  fi
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${grant[@]}" "$compiler" --std-preopen \
+    "${source[@]}" test-list -- --list-file "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$label" \
+    </dev/null >"$work/list" 2>"$work/error" || status=$?
+  case $status in
+    0) cat "$work/list" ;;
+    3) cat "$work/error" >&2; exit 1 ;;
+    *) exit 2 ;;
+  esac
+)
+# Unsaved listings never create or reuse a saved test artifact.
+list_input() {
+  local work root probe compiler=$repo/lib/dx.wasm status=0 dir entry
+  local -a source=()
+  if [[ $listing == block ]]; then
+    stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
+    source+=(--test-block)
+    workspace=$dir
+  fi
+  # A write-only descriptor can still name a readable file.
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    IFS= read -r -n 0 probe 2>/dev/null || return 0
+  fi
+  [[ ! -d /dev/stdin && -f $compiler && -r $compiler &&
+     ! -L $repo/tools/test.mjs && ! -L $repo/tools/test-compiler.mjs ]] &&
+    stream_arguments "$filter" "$label" "$workspace" "$repo" && stdin_workspace "$workspace" || return 0
+  # Earlier Bash consumes the whole first line for -n 0.
+  # Save a single byte, including NUL, and let cat copy the rest unchanged.
+  if (( BASH_VERSINFO[0] < 5 )); then
+    if LC_ALL=C IFS= read -r -d '' -n 1 probe 2>"$work/read-error"; then
+      if [[ -z $probe ]]; then printf '\0'; else printf '%s' "$probe"; fi >"$work/source"
+      cat >>"$work/source"
+      exec <"$work/source"
+    elif [[ -s $work/read-error ]]; then
+      rm -rf -- "$work"
+      trap - EXIT
+      return 0
+    fi
+  fi
+  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  "${plain_compiler[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
+    ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
+  if [[ $status == 0 ]]; then exit 0; fi
+  if [[ $status == 3 ]]; then cat "$work/error" >&2
+  else node "$repo/tools/standalone.mjs" --source-error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
+  fi
+  exit 1
+}
+# Wait for every worker before removing scratch files or redirecting the complete request.
+collect_listings() {
+  local pid
+  for pid in "${pids[@]}"; do
+    if wait "$pid"; then :
+    elif [[ $? == 3 ]]; then failed=1
+    else retry=1
+    fi
+  done
+  pids=()
+  (( ! retry ))
+}
+# Refill one worker slot while slower listings or module builds finish.
+collect_listing_slot() {
+  local finished status=0 i
+  if (( limit > 1 && (BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1)) )); then
+    wait -n -p finished "${pids[@]}" 2>/dev/null || status=$?
+    if [[ -n ${finished-} ]]; then
+      for i in "${!pids[@]}"; do
+        if [[ ${pids[i]} == "$finished" ]]; then
+          unset 'pids[i]'
+          if (( status == 3 )); then failed=1
+          elif (( status != 0 )); then retry=1; break
+          fi
+          return 0
+        fi
+      done
+    fi
+  fi
+  # Drain the batch on fallback, on older Bash or when wait could not select a child.
+  collect_listings
+}
+# Bound compiler processes and test threads by the available CPUs and memory.
+test_limit() {
+  local value
+  limit=$(nproc 2>/dev/null) || limit=1
+  (( test_jobs > 0 && test_jobs < limit )) && limit=$test_jobs
+  if (( ! test_jobs )); then
+    (( limit > 32 )) && limit=32
+    if available_memory 2>/dev/null; then
+      (( limit > value / 1048576 )) && limit=$((value / 1048576))
+    else limit=1
+    fi
+  fi
+  execution_limit=$limit
+  if (( ! test_jobs && limit > 12 )); then limit=12; fi
+  return 0
+}
+# Publish in input order and diagnose an empty selection once across all files.
+finish_listings() {
+  if (( ${#out[@]} )); then
+    cat "${out[@]}" >"$work/list" || exit 2
+    if [[ $action == --selected && -s $work/list ]]; then run_plan; exit $?; fi
+    if (( ${#err[@]} )); then cat "${err[@]}" >&2 || exit 1; fi
+    if [[ -s $work/list ]]; then cat "$work/list" || exit 1; exit "$failed"; fi
+  fi
+  if (( ! failed )); then printf '%s\n' "${files[0]}" >&2; fi
+  exit 1
+}
+# Share one compiler heap across siblings while recording each suite's focused build heap.
+list_suites() {
+  local label=$1 dir entry heap=134217728 compiler=$session_image
+  local -a source=()
+  inspection_file "${discovery_workspace:-}" --saved-test || return 2
+  if (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
+    plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
+  fi
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
+    "${source[@]}" test-list -- "$action" "$dir" "$repo" "$digest" "gc-heap-initial-size=$heap" "$filter" "$@" </dev/null
+}
+# Each worker sees only its own source directory and the standard library.
+list_test_file() (
+  local label=$1 entry dir heap
+  if [[ $label == *.dx ]]; then
+    local session_image=$test_compiler digest= shared_heap=0
+    local -a listing_grant=()
+    list_suites "$label"
+    exit $?
+  fi
+  local -a source=()
+  inspection_file "" --test-block 2>/dev/null || exit 2
+  "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
+  "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
+    "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
+)
+# Only the walker gets all directory grants, and each compiler gets its own source directory.
+discover_test_files() {
+  "${wasm_runner[@]}" "${test_grants[@]}" "$repo/lib/test-files.wasm" "$PWD" "$filter" "${test_roots[@]}" \
+    >"$work/files" </dev/null 2>/dev/null || return 2
+  mapfile -d '' -t files <"$work/files" || return 2
+  (( ${#files[@]} )) || return 2
+}
+extract_page() {
+  count=$("${wasm_runner[@]}" --dir "$1::." "$repo/lib/test-files.wasm" --extract <"$label" 2>/dev/null) || return 2
+  [[ $count =~ ^[0-9]{1,10}$ ]]
+}
+# Stage all replies so an unsupported page can redirect the entire request.
+list_test_files() {
+  local i limit execution_limit retry=0 failed=0
+  local -a files=() out=() err=() pids=()
+  if (( ${#test_roots[@]} == 1 )); then
+    if list_test_file "$label" 0 --display-blocks >"$work/list" 2>"$work/error"; then :
+    elif [[ $? == 3 ]]; then failed=1
+    else return 2
+    fi
+    cat "$work/list" || return 1
+    if (( failed )); then cat "$work/error" >&2; return 1; fi
+    return 0
+  fi
+  if [[ -z $page_stamp ]]; then
+    cp -- "$test_compiler" "$work/dx.wasm" || return 2
+    test_compiler=$work/dx.wasm
+  fi
+  discover_test_files && (( ${#files[@]} > 1 )) || return 2
+  test_limit
+  for (( i=1; i<${#files[@]}; i++ )); do
+    out+=("$work/$i.out")
+    err+=("$work/$i.err")
+    list_test_file "${files[i]}" "$i" --partial-blocks >"$work/$i.out" 2>"$work/$i.err" &
+    pids+=("$!")
+    if (( ${#pids[@]} == limit )); then collect_listings || return 2; fi
+  done
+  collect_listings || return 2
+  finish_listings
+}
+# Keep the private checkout compiler outside the writable block directory.
+page_test() (
+  local work= snapshot page_stamp=
+  # Keep one explicit compiler selection without evicting the default compiler's suites.
+  if [[ $compiler_choice == explicit ]]; then
+    local DX_CACHE_DIR=${DX_CACHE_DIR:-$repo/_build}/explicit
+  fi
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    [[ -f $repo/lib/test-host.inputs ]] && "$repo/tools/test-host.sh" --check 2>/dev/null || exit 2
+  fi
+  if [[ -n $local_seed ]]; then
+    stream_work || exit 2
+    prepare_checkout "$work/dx.wasm" --capture || exit $?
+    test_compiler=$work/dx.wasm
+    # A private path changes on every invocation, so key the digest by its source entry.
+    page_stamp="${snapshot%% *}  $repo/compiler/lookup.dx"
+    local_seed=
+  fi
+  page_request
+)
+page_request() (
+  local work= page_root=.
+  stream_work || exit 2
+  if [[ $listing == page ]]; then
+    list_test_files
+  else
+    local count
+    [[ $work == /* && $work != *::* ]] || exit 2
+    if (( ${#test_roots[@]} > 1 )); then run_pages; exit $?; fi
+    extract_page "$work" || exit 2
+    if (( count != 1 )); then run_pages "$count"; exit $?; fi
+    if run_focused_test "" "$work/input"; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
+    unsaved=block
+    run_input_test <"$work/input"
+  fi
+)
 # Each root argument corresponds to a distinct directory descriptor in the reader.
 suite_grant() {
   local dir=$1

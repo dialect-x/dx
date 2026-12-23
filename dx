@@ -135,12 +135,6 @@ if [[ $mode == fetch ]]; then
   exec node "$repo/tools/fetch.mjs" "$@"
 fi
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
-if [[ $mode == test ]] && ! test_listing "$@"; then
-  discover=0 listing=run page_stamp=
-  if ! focused_test "$@" && ! test_discovery "$@"; then exec node "$repo/tools/test.mjs" "$@"; fi
-  test_args=("$@")
-  if [[ $listing == run ]]; then set -- "$label"; fi
-fi
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
   local LC_ALL=C prefix
@@ -1175,6 +1169,32 @@ session_compiler() {
     exit 2
   fi
 }
+if [[ $mode == test ]]; then
+  # Test requests have their own compiler, workspace and option parser.
+  standalone= workspace=
+  if (( discover )); then
+    session_image=$test_compiler
+    if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
+    if list_discovered; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
+    fi
+  elif [[ $unsaved == page ]]; then
+    if page_test; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
+  elif [[ -n $unsaved ]]; then
+    if run_input_test; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
+  elif (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]; then
+    if session_test; then exit 0
+    elif [[ $? != 2 ]]; then exit 1
+    fi
+  elif run_focused_test; then exit 0
+  elif [[ $? != 2 ]]; then exit 1
+  fi
+  exec node "$repo/tools/test.mjs" "${test_args[@]}"
+fi
 # Verify the helper against the selected checkout compiler or use the bundled command.
 prepare_manifest_tool() {
   local standalone=$1 entry=$repo/compiler/$2.dx mode=run local_seed=
@@ -1522,30 +1542,6 @@ native_session() {
     if [[ -n $local_seed && -z $target_name ]]; then session_compiler; fi
   fi
 }
-if [[ $mode == test ]]; then
-  if (( discover )); then
-    session_image=$test_compiler
-    if [[ -n $local_seed ]]; then session_image=; session_compiler; fi
-    if list_discovered; then exit 0
-    elif [[ $? == 1 ]]; then exit 1
-    fi
-  elif [[ $unsaved == page ]]; then
-    if page_test; then exit 0
-    elif [[ $? != 2 ]]; then exit 1
-    fi
-  elif [[ -n $unsaved ]]; then
-    if run_input_test; then exit 0
-    elif [[ $? != 2 ]]; then exit 1
-    fi
-  elif (( resident )) || [[ -n $test_workspace || -f ${label%/*}/dx.lib || ( $label != */* && -f dx.lib ) ]]; then
-    if session_test; then exit 0
-    elif [[ $? != 2 ]]; then exit 1
-    fi
-  elif run_focused_test; then exit 0
-  elif [[ $? != 2 ]]; then exit 1
-  fi
-  exec node "$repo/tools/test.mjs" "${test_args[@]}"
-fi
 reuse_file() {
   local verify=cached_inputs
   if [[ $mode == check && -n $local_seed ]]; then verify=cached_entry; fi

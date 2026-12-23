@@ -53,6 +53,7 @@ The `core` selection runs one-shot tests, resident edits and pooled data edits i
 The reference can run alongside the installed command while the default and explicit compiler checks still exercise the same cache in order.
 
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
+Focused requests skip parsing the listing, Markdown and batch handlers.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
 On Linux amd64 the [piped `dx eval` session](docs/spec/evaluator.md) with or without `--stdio` uses the native host when available.
@@ -161,9 +162,9 @@ The compiler resolves bare type parameters directly when checking record fields 
 
 ## Next small milestone
 
-Measure installed one-shot `dx test FILE` latency on Linux amd64 for repeated runs, filter switches and edits.
-Reduce repeated work in the launcher or the dX cache reader where measurements justify it.
-Preserve source and compiler validation, failure locations, cache recovery and operation with Node blocked.
+Extend native [evaluation](docs/spec/evaluator.md) to direct pairs with nullable text and signed 31-bit reference fields on Linux amd64.
+Check null, quoted text, truncation and traps in both field positions against the general evaluator.
+Keep the inferred type and evaluate the pair only once in both one-shot and piped requests.
 
 ## Bootstrap details
 
