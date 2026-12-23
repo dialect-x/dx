@@ -7,6 +7,7 @@ A nonempty list exposes its first form through the `head` field.
 ## Try it
 
 Run these commands from the repository root with Git, Node.js, npm and a C compiler installed.
+Use a Git checkout because the [source coverage test](test/sources.mjs) reads the index with `git ls-files`.
 
 ```sh
 cd tree-sitter-dx

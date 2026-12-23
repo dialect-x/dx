@@ -299,11 +299,15 @@ The [v0.5.0 lint rehearsal](docs/spec/milestones.md#v050-release-milestone) on L
 Existing builders observed dependency edits across the upgrade and new lint invocations followed changes to imported annotations.
 [Lint source paths](docs/spec/bindings.md) now resolve parent steps consistently while reports retain the supplied spelling.
 
+The [v0.5.0 notes](releases/v0.5.0.md) demonstrate an unread parameter and a unit mismatch in a timeout.
+The [installed checks](tests/release-loop.sh) compare the documented diagnostics with the command output and verify that the repaired function preserves one second.
+The seed stays at v0.3.0 until a newer published compiler has been verified.
+
 ## Next small milestone
 
-Prepare v0.5.0 release notes with a runnable lint example and verify the documented output in a fresh installation.
-Cover the default rule, opt-in flow analysis, incomplete results and automation exit codes.
-Check the tagged workflow prerequisites and keep the published seed pinned until release verification succeeds.
+Extend the [lint path rules](docs/spec/bindings.md) to source inspections.
+Keep the original source label in diagnostics and resolve directory links and parent steps consistently for `dx bindings`, `dx calls` and `dx type`.
+Exercise workspace boundaries and invalid inputs with Node blocked on Linux amd64.
 
 ## Bootstrap details
 

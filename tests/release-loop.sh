@@ -53,6 +53,37 @@ DX
   chmod +x greet
 }
 
+# Compare the release example with the installed command without executing shell text from Markdown.
+check_lint_example() (
+  mkdir "$work/lint-example"
+  cp "$1" "$work/lint-example/notes.md"
+  cd "$work/lint-example"
+  sed -n '/^```dx$/,/^```$/{ /^```/!p; }' notes.md > timeout.dx
+  sed -n '/^```text$/,/^```$/{ /^```/!p; }' notes.md > expected
+  dx check timeout.dx
+  dx lint timeout.dx > actual
+  dx lint --rule flow --explain timeout.dx >> actual
+  cmp expected actual
+  for rule in unused-local flow; do
+    if dx lint --rule "$rule" --deny-warnings timeout.dx > /dev/null; then exit 1
+    else [[ $? == 3 ]]; fi
+  done
+  local patch='(patch (replace (atom name) _) (replace (atom duration/milliseconds) duration/nanoseconds))'
+  grep -Fqx "dx select --check --write '$patch' timeout.dx" notes.md
+  dx select --check --write "$patch" timeout.dx > edits
+  expect '' dx lint --deny-warnings timeout.dx
+  dx lint --rule flow --deny-warnings timeout.dx > clean
+  tail -n 2 expected | cmp clean -
+  cat >> timeout.dx <<'DX'
+
+(test "preserves one second"
+  (i64/= (duration/nanoseconds (restore "timer" (duration/of-milliseconds 1000)))
+    (i64/from-i32 1000000000)))
+DX
+  dx test timeout.dx > result
+  grep -Fxq '1 passed, 0 failed, 0 file errors' result
+)
+
 # Exercise annotation changes across libraries without changing the consumer.
 check_lint_rules() (
   cd "$1"
@@ -1396,6 +1427,7 @@ check_release_loop() {
   check_page_cache
   check_shared_fences
   check_module_examples "$1"
+  check_lint_example "${BASH_SOURCE[0]%/*}/../releases/v0.5.0.md"
   cp "${BASH_SOURCE[0]%/*}/../releases/v0.4.0.md" release.md
   expect 'release.md:20:16 answer' dx test --list release.md
   expect $'ok release.md · answer\n1 passed, 0 failed, 0 file errors' dx test --filter answer release.md

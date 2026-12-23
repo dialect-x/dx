@@ -4,8 +4,9 @@
 
 ## v0.5.0 release milestone
 
-Ship an opt-in `dx lint` command that explains mistakes across files without running the program.
-Keep [analysis rules](../../pkg/analysis/README.md) in dX and use the compiler for resolved names, calls and source locations.
+The opt-in `dx lint` command explains mistakes across files without running the program.
+The [analysis rules](../../pkg/analysis/README.md) use the compiler for resolved names, calls and source locations.
+The [release example](../../releases/v0.5.0.md) checks a timeout and repairs a mismatch between milliseconds and nanoseconds.
 
 - Run `dx lint FILE` from the installed Linux amd64 toolchain with Node blocked.
   Report unread bindings, mismatched units and mismatched encodings without shell pipelines or hand-written file mappings.
