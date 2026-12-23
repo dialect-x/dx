@@ -56,6 +56,19 @@ Pass each line to [`batch/try-parse`](batch.dx) to get its display path and nest
 The batch reader validates only the outer form and report kind.
 Validate each nested report against sources you selected independently of the reported path.
 
+If you expect a complete batch, pass the original array of paths and all output text to `batch/try-reports`.
+It checks record count and order and returns the nested reports in the same order.
+The [unread name script](../unread.dx) takes its file list from its arguments and checks every revision before writing any output.
+Pass the same paths to both commands, relative to the granted directory.
+
+```sh
+./dx lint --sexp app/hello.dx app/time.dx |
+  ./dx run --read-dir . pkg/unread.dx app/hello.dx app/time.dx
+```
+
+The script prints `PATH: NAME` for each unread binding.
+An empty result indicates success only when the script exits with status zero.
+
 ## Reading lint reports
 
 Use [`lint/try-parse`](lint.dx) with source text and the output of `dx lint --sexp FILE`.

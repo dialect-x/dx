@@ -1,26 +1,41 @@
 ; @module
-; Lists unread names from a lint report and a caller-selected source.
+; Lists unread names from lint reports and caller-selected sources.
 
+(import analysis/batch)
 (import analysis/lint)
 (import std/array)
 (import std/cli)
 (import std/result)
 (import std/text)
 
-(fn/private run [(file text/T)] (result/T unit/T text/T)
+(fn/private names [(file text/T) (input text/T) (multiple bool/T)] (result/T (array/T text/T) text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
-    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read lint report")))
-    (report (try/result (lint/try-parse source input)))]
-    (variant _ Ok (array/for-each (get report findings) (lambda [item]
-      (let span (get item span)
-        (cli/println (text/slice-code-units source (get span start) (get span end)))))))))
+    (report (try/result (lint/try-parse source input)))
+    (_ (if (and multiple (! (text/= file (get report path)))) (raise "unexpected nested lint path") ()))]
+    (variant _ Ok (array/map (get report findings) (lambda [item]
+      (let/* [
+        (span (get item span))
+        (name (text/slice-code-units source (get span start) (get span end)))]
+        (if multiple (text/format file ": " name) name)))))))
 
-; Reads a lint report from stdin and prints one written name per warning.
+(fn/private run [(files (array/T text/T))] (result/T unit/T text/T)
+  (let/* [
+    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read lint report")))
+    (multiple (> (array/length files) 1))
+    (reports (if multiple (try/result (batch/try-reports files input)) (array/literal text/T input)))
+    (rows (try/result (array/try-init (array/length files) (lambda [i]
+      (let file (array/get files i)
+        (match (names file (array/get reports i) multiple)
+          ((Ok items) (variant _ Ok items))
+          ((Err why) (variant _ Err (text/format file ": " why)))))))))]
+    (variant _ Ok (array/for-each rows (lambda [items]
+      (array/for-each items (lambda [name] (cli/println name))))))))
+
+; Prints unread names only after checking all requested files and revisions.
 (fn main [] unit/T
-  (match (cli/args)
-    ((:array file)
-      (match (run file)
+  (let files (cli/args)
+    (if (= (array/length files) 0) (do (cli/eprintln "Usage: unread FILE...") (cli/exit 2))
+      (match (run files)
         ((Ok _) ())
-        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
-    (_ (do (cli/eprintln "Usage: unread FILE") (cli/exit 2)))))
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))))

@@ -1,6 +1,7 @@
 ; @module
 ; Associates one successful lint report with its command-line path.
 
+(import std/array)
 (import std/json)
 (import std/reader)
 (import std/result)
@@ -21,3 +22,13 @@
       {start lo end hi value (Group 40 (:array {value (:or (Symbol "lint") (Symbol "diagnostics"))} :rest))}))})
       (variant _ Ok (new Item path (text/slice-code-units line lo hi))))
     (_ (raise "expected a source path and lint report"))))
+
+; Checks the count and order of source records against the exact command-line paths.
+; Callers still need to validate each nested report against the corresponding source.
+(fn try-reports [(paths (array/T text/T)) (input text/T)] (result/T (array/T text/T) text/T)
+  (let lines (text/lines input)
+    (if (!= (array/length lines) (array/length paths)) (raise "unexpected lint report count")
+      (array/try-init (array/length paths) (lambda [(i i32/T)] (result/T text/T text/T)
+        (let item (try/result (try-parse (array/get lines i)))
+          (if (text/= (get item path) (array/get paths i)) (variant _ Ok (get item report))
+            (raise (text/format "unexpected lint path at record " (+ i 1))))))))))

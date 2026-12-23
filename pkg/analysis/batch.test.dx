@@ -1,4 +1,5 @@
 (import batch)
+(import std/array)
 (import std/text)
 
 (test "batch records retain quoted paths and the original nested report"
@@ -20,3 +21,23 @@
 (test "batch readers reject other reports, missing labels and extra forms"
   (and (rejects "(source x (lint 1))") (rejects "(source \"x\" (calls 1))")
     (rejects "(source \"x\" (lint 1)) ()") (rejects "(source \"x\")")))
+
+(test "matching paths preserve repeated files, whitespace and line endings"
+  (let/* [
+    (paths (array/literal _ "a b.dx" "a b.dx" "λ.dx"))
+    (input (text/join (array/map paths (lambda [path] (batch/write path "(lint 1)"))) "\r\n"))]
+    (match (batch/try-reports paths (text/format input "\n"))
+      ((Ok (:array "(lint 1)" "(lint 1)" "(lint 1)")) true)
+      (_ false))))
+
+(test "a missing, extra or reordered record rejects the batch"
+  (let/* [
+    (paths (array/literal text/T "a" "b"))
+    (a (batch/write "a" "(lint 1)"))
+    (b (batch/write "b" "(lint 1)"))]
+    (and
+      (match (batch/try-reports paths a) ((Err "unexpected lint report count") true) (_ false))
+      (match (batch/try-reports paths (text/format a "\n" b "\n" b))
+        ((Err "unexpected lint report count") true) (_ false))
+      (match (batch/try-reports paths (text/format b "\n" a))
+        ((Err "unexpected lint path at record 1") true) (_ false)))))

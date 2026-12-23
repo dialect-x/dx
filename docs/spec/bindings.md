@@ -16,6 +16,7 @@ Invalid command syntax gives status 2 before checking any file.
 A failed source check writes a diagnostic to standard error and leaves subsequent entries eligible for checking.
 Status 1 for a failed check takes precedence over status 3 for denied warnings.
 With several files, text summaries include the supplied path and [machine reports](../../pkg/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
+The [unread name script](../../pkg/unread.dx) checks report order and source revisions against its arguments before printing results.
 
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../pkg/README.md#running-the-flow-rules) for annotated calls.
 The launcher checks the compiler entry name and grants the source directory and standard library separately.

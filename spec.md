@@ -217,11 +217,14 @@ The [unread name example](pkg/unread.dx) reads a [checked lint report](pkg/analy
 With `--sexp`, each successful entry produces one `(source "PATH" REPORT)` record.
 A failed check takes precedence over denied warnings.
 
+The [unread name script](pkg/unread.dx) checks multi-file lint reports against its arguments in order.
+A missing report, an unexpected path or a changed source revision stops the script before any names are printed.
+
 ## Next small milestone
 
-Extend the [unread name script](pkg/unread.dx) to process several lint reports from stdin.
-Accept only entries requested by the caller and check order, completeness and source revisions before displaying names.
-Exercise missing, extra and reordered reports as well as paths with spaces.
+Keep library runs on the native Linux amd64 host when a physical source directory is spelled with an internal parent component.
+Compare the result with the direct path, preserve workspace boundaries and check that a symlink before a parent component cannot redirect the compiler to another library.
+Verify a script with directory access and Node blocked.
 
 ## Bootstrap details
 

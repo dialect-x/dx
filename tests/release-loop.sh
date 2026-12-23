@@ -1098,6 +1098,20 @@ MD
   [[ $(<combined.err) == "$(cat errors.err guide.err)" ]]
   expect 'two words' ./greet 'two words'
   check_pipeline native
+  (
+    local unread
+    unread=$(cd -P -- "${BASH_SOURCE[0]%/*}/../pkg" && pwd -P)/unread.dx
+    cd "$work/native"
+    cp left/item.dx 'first λ.dx'
+    cp left/item.dx last.dx
+    dx lint --sexp 'first λ.dx' last.dx > both
+    expect $'first λ.dx: x\nlast.dx: x' dx run --read-dir . "$unread" 'first λ.dx' last.dx < both
+    if dx run --read-dir . "$unread" last.dx 'first λ.dx' < both > reordered 2> reordered-error; then exit 1; fi
+    [[ ! -s reordered && $(<reordered-error) == 'unexpected lint path at record 1' ]]
+    echo >> last.dx
+    if dx run --read-dir . "$unread" 'first λ.dx' last.dx < both > stale 2> stale-error; then exit 1; fi
+    [[ ! -s stale && $(<stale-error) == 'last.dx: source revision mismatch' ]]
+  )
   mkdir "$work/native/target"
   cp main.dx answer.dx answer.test.dx "$work/native/target/"
   (
