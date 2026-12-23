@@ -101,6 +101,13 @@ A successful build of a multi-unit program can supply one independent baseline f
 The first editor check or query after an edit can reuse those functions while checking current test bodies and recording new source positions.
 The [revision planner](../../compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
 The baseline includes standard functions reached during lowering.
+
+When a loose build adds or removes namespaces, the planner can match units by namespace and loader identity across both graphs.
+It rechecks changed files and all their transitive importers, including cycles.
+Changed source files must contain only imports, ordinary functions, type aliases or simple record and enum declarations.
+A change affecting a standard namespace, explicit implementation or recursive group on either side requires a fresh check.
+This fallback starts from a successful build without a recorded editor pass or test suite.
+
 If checking or lowering records call target predictions, the next build checks those bodies again to reproduce their metadata.
 The extra build baseline covers multi-unit programs with up to 1,048,576 UTF-16 code units by default.
 Resident command and module publication sessions and test workers allow up to 4,194,304 code units.

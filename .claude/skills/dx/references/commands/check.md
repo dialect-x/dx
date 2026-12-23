@@ -152,6 +152,7 @@ The standalone session keeps Wasmtime running and validates source bytes before 
 Unchanged files can retain their syntax trees across edits.
 While all inputs remain identical, a repeated build can reuse a successful reply for the same output kind.
 After an edit, a resident binary build can reuse checked dependencies even for projects the size of the dX compiler.
+For loose files, independent dependencies can stay checked when you add or remove an import.
 A source, manifest or lockfile change prevents reuse while it differs.
 After a failed build, restoring all previous inputs lets the session reuse the last successful output of the requested kind.
 The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.

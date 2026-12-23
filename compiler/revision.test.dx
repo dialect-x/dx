@@ -1206,6 +1206,53 @@
       (accepts 4194304 true true)
       (accepts 4194305 true false))))
 
+(test "resident builds retain independent units across added and removed imports"
+  (let/* [
+    (documents (source/cache))
+    (load (lambda [(body text/T)]
+      (match (source/load-entry "app.dx" (lambda [path]
+        (match path
+          ("app.dx" (variant _ Ok "(import dep) (import stable) (fn answer [] i32/T (+ (dep/value) (stable/value)))"))
+          ("dep.dx" (variant _ Ok body))
+          ("stable.dx" (variant _ Ok "(fn value [] i32/T 1)"))
+          ("left.dx" (variant _ Ok "(fn value [] i32/T 41)"))
+          ("right.dx" (variant _ Ok "(fn value [] i32/T 42)"))
+          ("host.dx" (variant _ Ok "(import/fn read \"env\" \"read\" [] i32/T)"))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+        ((Ok input) input)
+        (_ (trap)))))
+    (before (load "(import left) (fn value [] i32/T (left/value))"))
+    (history (pipeline/history))
+    (prepare (lambda [(state pipeline/History) (input source/Program)]
+      (match (pipeline/prepare-edit state input "function" "") ((Ok ready) ready) (_ (trap)))))
+    (first (build/prepared (prepare history before) true))
+    (same (lambda [(body text/T) (valid bool/T)]
+      (let/* [
+        (input (load body))
+        (next (prepare history input))
+        (fresh (prepare (pipeline/history) input))
+        (actual (build/prepared next true))]
+        (and (equal/same (result/is-ok actual) valid)
+          (equal/same actual (build/prepared fresh true))
+          ; The build must detach the unchanged entry because it imports the edited file.
+          (! (ref/same (array/get (get input units) 0) (array/get (get (get next graph) units) 0)))
+          (match (revision/relink before input)
+            ((Some {input {units units} edits (None)})
+              (array/all units (lambda [unit]
+                (equal/same (text/= (get (get unit body) owner) "stable")
+                  (array/any (get before units) (lambda [old] (ref/same old unit)))))))
+            (_ false))))))
+    (plain "(fn value [] i32/T 43)")]
+    (and
+      (result/is-ok first)
+      (same "(fn value [] i32/T true)" false)
+      (same plain true)
+      (same "(import right) (fn value [] i32/T (right/value))" true)
+      (same "(import left) (import right) (fn value [] i32/T (+ (left/value) (right/value)))" true)
+      (same "(fn value [] bool/T true)" false)
+      (option/is-none (revision/relink before (load "(import host) (fn value [] i32/T (host/read))")))
+      (option/is-none (revision/relink (load "(import host) (fn value [] i32/T (host/read))") (load plain))))))
+
 (test "fresh builds use planned declarations before checking an edit"
   (let/* [
     (history (pipeline/history))

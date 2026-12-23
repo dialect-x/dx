@@ -321,6 +321,53 @@
             ((Group 40 (:array {value (Symbol "wasm/rec")} :rest)) layouts)
             (_ false))))))))
 
+; An unchanged importer must lose its old definition identities when a dependency changes.
+(fn/private detached [(unit source/Unit)] source/Unit
+  (new source/Unit (get unit source) (get unit body) (get unit roots) (get unit snapshot)))
+
+; Restrict added, removed and replaced files to declarations local to their importers.
+(fn/private local-file [(unit source/Unit)] bool/T
+  (and (written-entry unit)
+    (array/all (get unit roots) (lambda [form]
+      (or (match (get form value)
+        ((Group 40 (:array {value (Symbol "import")} :rest)) true)
+        (_ false))
+        (type-alias form) (option/is-some (plain-members form)) (option/is-some (function-body form)))))))
+
+; Retains independent units after a loose build adds or drops imports.
+; Both sides must exclude changes to global implementations and recursive groups.
+(fn relink [(before source/Program) (after source/Program)] (option/T Plan)
+  (let/* [
+    (left (get before units))
+    (right (get after units))
+    (_ (if (and (text/= (get before entry) (get after entry)) (option/is-none (get before resolver))
+      (option/is-none (get after resolver)) (attached before) (attached after)) () (return (variant _ None))))
+    (old ((map/create text/T source/Unit)))
+    (_ (array/for-each left (lambda [unit] (map/put old (get (get unit body) owner) unit))))
+    (roots ((vector/create text/T)))
+    (_ (if (array/all right (lambda [unit]
+      (let/* [
+        (name (get (get unit body) owner))
+        (prior (map/take old name))]
+        (match prior
+          ((Some previous) :when (ref/same previous unit) true)
+          (_ (do (vector/push roots name)
+            (and (local-file unit) (match prior ((Some previous) (local-file previous)) (_ true)))))))))
+      () (return (variant _ None))))
+    ; Leave changes within the same set of namespaces to the ordinary planner.
+    (_ (if (and (= (map/size old) 0) (= (array/length left) (array/length right))) (return (variant _ None)) ()))
+    (_ (if (array/all (map/entries-unsorted old) (lambda [entry]
+      (do (vector/push roots (get entry first)) (local-file (get entry second))))) () (return (variant _ None))))
+    (changed (affected right roots))
+    (_ (if (and (set/contains changed (get after entry))
+      (array/any right (lambda [unit] (! (set/contains changed (get (get unit body) owner)))))
+      (! (array/any left (lambda [unit] (global-change unit changed true))))
+      (! (array/any right (lambda [unit] (global-change unit changed true))))) () (return (variant _ None))))
+    (units (array/map right (lambda [unit]
+      (if (set/contains changed (get (get unit body) owner))
+        (detached unit) unit))))]
+    (variant _ Some (new Plan (with after {units units}) (variant _ None)))))
+
 ; Selects the previous units whose complete import closure remains unchanged.
 ; Free functions, type aliases and tests can change, appear or disappear between unchanged declarations.
 ; Plain records and enums outside explicit recursive groups may change their members under the same header.
@@ -350,7 +397,7 @@
     (units (array/init size (lambda [i]
       (let unit (array/get right i)
         (if (set/contains changed (get (get unit body) owner))
-          (new source/Unit (get unit source) (get unit body) (get unit roots) (get unit snapshot))
+          (detached unit)
           (array/get left i))))))
     (edits (if (get changes ordinary)
       (variant (option/T (array/T Edit)) None)

@@ -454,7 +454,11 @@
     (previous (match pass
       ((Some checked) (get checked index))
       ((None) (get (try/option built) index))))
-    (plan (try/option (revision/plan (get old graph) expanded)))
+    (plan (match (revision/plan (get old graph) expanded)
+      ((Some ready) ready)
+      (_ :when (and plain (option/is-none pass) (option/is-none (get (try/option built) tests)))
+        (try/option (revision/relink (get old graph) expanded)))
+      (_ (return (variant _ None)))))
     (input (get plan input))
     (index (try/option (option/of-result (symbol/collect input trait/resolve-item (variant _ Some previous)))))
     ; A revision may read the original baseline but cannot extend its dependency table.
