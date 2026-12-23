@@ -206,6 +206,24 @@ export const indexedExpressions = [
   '(if true (trap) (line-index/create ""))',
 ]
 
+/** Exercises logical lengths and shared budgets across different positional collections. */
+export const nestedSequences = [
+  '(vector/with-capacity 32 (array/literal _ 99))',
+  '(let v (vector/with-capacity 32 (array/literal _ 99)) (do (vector/push v (array/literal _ 7)) v))',
+  '(ref/null (vector/T i32/T))',
+  '(array/literal _ (ref/null (vector/T i32/T)) (ref/nullable (vector/single 42)))',
+  '(vector/single (vector/single "x"))',
+  '(vector/single (i32x4/splat 1))',
+  '(array/repeat (vector/of-iter (iter/range 0 14)) 2)',
+  '(array/literal _ '.repeat(16) + '(vector/single 1)' + ')'.repeat(16),
+  '(vector/single ' + indexedExpressions[0] + ')',
+  '(array/literal _ ' + indexedExpressions[4] + ')',
+  '(array/literal _ ' + lockedSortedArray + ')',
+  '(sorted-array/of-array (array/literal _ (vector/single 9) (vector/single 4)) (lambda [v] (vector/get v 0)))',
+  '(if true (trap) (vector/single (vector/single 1)))',
+  '(ref/nullable (vector/single 7))',
+]
+
 /** Supplies the ordered collection modules for both evaluation modes. */
 export const orderedImports = ['std/rb-tree', 'std/range-set', 'std/range-map', 'std/array', 'std/iter']
 

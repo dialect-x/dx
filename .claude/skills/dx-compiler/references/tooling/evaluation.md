@@ -142,7 +142,9 @@ For native growable vectors, check the opaque field order, mutability and elemen
 The reader prefixes bracketed fields with a `list` symbol in `Group 91`.
 Test both a matching declaration and a reordered one in `compiler/pipeline.test.dx`.
 When one sequence helper serves scalar and text elements, check the inferred type in `sequence-reply` before accepting truncation below the slot limit.
-For general growable vector previews, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
+Use public `length` and `maybe-get` for growable vectors in recursive rows and general accessors.
+Read the logical length once per native row and check the shared budget before each item.
+Keep the generated structural row in sync with `constructor-preview/Row` and rebuild both `eval-tree` and `eval-tree-array` after changing its fields.
 For line indexes, use `size` and `maybe-at` to read UTF-16 line starts as `i32/T` without a text reader.
 For ordered bags and sorted arrays, use `size` and `maybe-at` so each occurrence costs one slot.
 For sorted arrays, qualify the cached key type and its arguments in generated signatures but plan a display shape only for the item.

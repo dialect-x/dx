@@ -31,6 +31,7 @@ Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gat
 The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers the everyday dX development loop without Node.
 
 The Node-free bootstrap builds the driver and evaluation helpers in one compiler invocation.
+If an existing checkout has recursive evaluation helpers from before labeled rows, rebuild both with `./dx build tools/eval-tree.dx -o lib/eval-tree.wasm` and `./dx build tools/eval-tree-array.dx -o lib/eval-tree-array.wasm`.
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
 The [v0.5.0 lint rehearsal](docs/spec/milestones.md#v050-release-milestone) on Linux amd64 passed live upgrades from published v0.3.0 and tagged v0.4.0.
@@ -42,15 +43,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Native evaluation displays standard formatted values such as text builders, durations and UUIDs.
-It preserves their inferred types and applies the nested text limit inside recursive previews.
+Native recursive previews support growable vectors, line indexes, bags and sorted arrays.
+The display reads only visible positions and reports logical lengths independently of capacity.
 General previews still use Node.
 
 ## Next small milestone
 
-Extend native recursive previews to growable vectors of compound values and vectors nested inside other containers.
-Read only visible elements and report the logical length independently of spare capacity.
-Compare empty, nullable and truncated vectors with the general evaluator.
+Extend native recursive previews to sets, directed graphs, bitsets and radix tries.
+Use their bounded snapshots and preserve the distinction between unvisited members and an empty collection.
+Compare sparse scans, nested text limits and compound elements with the general evaluator.
 
 ## Bootstrap details
 

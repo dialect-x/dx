@@ -104,7 +104,7 @@ Packed byte and 16-bit arrays display unsigned values with two or four lowercase
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
 The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, nullable 31-bit references, booleans, floating-point values and unit values with either mutability at each level.
 Each unit element displays as `()` and each absent 31-bit reference displays as `null`, distinct from the signed value `0`.
-For growable vectors and two-dimensional scalar arrays the compiler verifies the complete type and effect bound before widening the result.
+For growable vectors of scalars and two-dimensional scalar arrays the compiler verifies the complete type and effect bound before widening the result.
 It applies `eq/of-ref` to the checked expression and exports the same function as `value` returning non-null `eq/T`.
 This avoids generating and checking a second function, including for arrays evaluated without imports.
 The compiler keeps the inferred type for display and leaves library functions unchanged.
@@ -115,7 +115,9 @@ The preview reports the outer length and marks truncation when it omits any row 
 A trap while constructing an omitted row or element still fails the request.
 
 For three or more dimensions or nullable rows the compiler generates a bounded snapshot.
-The [recursive array helper](../../tools/eval-tree-array.dx) reads the original length and the number of filled slots for each visible row.
+The [recursive array helper](../../tools/eval-tree-array.dx) reads the logical length, filled slot count and collection label for each visible row.
+An empty label selects array brackets.
+A named row uses parentheses and keeps its label even when no items remain visible.
 The wrapper decrements one shared counter before entering a row or reading a leaf.
 At depth sixteen it records the row length without reading any children.
 The renderer visits only filled slots and counts omitted siblings separately at each level.
@@ -287,7 +289,11 @@ The [native vector helper](../../tools/eval-vector.dx) displays top-level growab
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
 Each visible string gets up to 128 UTF-16 code units and clipping any string sets `truncated` even when every element fits.
 The compiler checks the opaque storage declaration before passing the vector as `eq/T` and supplies the checked type to distinguish booleans from integers.
-Other vector previews use `vector/length` and `vector/maybe-get`.
+The recursive helper handles nullable vectors, nested vectors and vectors of compound values.
+It reads `vector/length` once and calls `vector/maybe-get` only for visible elements.
+For example, a vector of fourteen integers repeated twice in an array leaves one slot for the second vector and none for its elements.
+The second vector displays as `(vector … 14 more)`.
+Line indexes, bags and sorted arrays can also nest with these rows through their public `size` and `maybe-at` operations.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays standard lists in order as `(list item ...)`.

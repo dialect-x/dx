@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2522,6 +2522,7 @@ async function scalarStream() {
     recursive: {input: recursiveExpressions.join('\n'), extra: ['std/json', 'std/reader']},
     trees: {input: treeExpressions.join('\n')},
     ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
+    nestedSequences: {input: nestedSequences.join('\n'), extra: [...indexedImports, 'std/vector', 'std/iter']},
     indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
     members: {input: memberExpressions.join('\n'), extra: memberImports},
     sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
@@ -2699,6 +2700,18 @@ async function scalarStream() {
   assert.ok(ordered[7].value.endsWith('(range 10 … …))'))
   assert.ok(ordered[8].value.endsWith('(range 10 … …) … 94 more)'))
   assert.equal(ordered.at(-1).diagnostic, 'unreachable')
+  const nestedReplies = repliesFor('nestedSequences')
+  assert.deepEqual(nestedReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
+  assert.deepEqual(nestedReplies.slice(0, 2).map(reply => [reply.length, reply.value]), [[0, '(vector)'], [1, '(vector [7])']])
+  assert.deepEqual(nestedReplies.slice(2, 5).map(reply => reply.value), ['null', '[null (vector 42)]', '(vector (vector "x"))'])
+  assert.ok(nestedReplies[5].value.endsWith('… 1 more])'))
+  assert.ok(nestedReplies[6].value.endsWith('(vector … 14 more)]'))
+  assert.equal(nestedReplies[7].value, '['.repeat(16) + '(vector … 1 more)' + ']'.repeat(16))
+  assert.equal(nestedReplies[8].value, '(vector (line-index 0 4 6))')
+  assert.equal(nestedReplies[9].value, '[(bag' + ' 4'.repeat(15) + ' … 2147483632 more)]')
+  assert.equal(nestedReplies[10].value, '[(sorted-array 3 1 2 4)]')
+  assert.equal(nestedReplies[11].value, '(sorted-array (vector 4) (vector 9))')
+  assert.equal(nestedReplies[13].value, '(vector 7)')
   const indexed = repliesFor('indexed')
   assert.ok(indexed.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(indexed.slice(0, -1).map(reply => [reply.length, reply.truncated]),

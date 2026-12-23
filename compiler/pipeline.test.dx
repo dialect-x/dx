@@ -4641,6 +4641,9 @@
           :imports (variant _ Some imports) :helpers helpers))))
     (layout "(mut items (array/T A)) (mut size i32/T)")]
     (and
+      (match (run layout "(array/T i32/T)" "tree-array")
+        ((Ok (Helper "tree-array" "(vector/T (array/T i32/T))" _)) true)
+        (_ false))
       (match (run layout "i32/T" "i32-array")
         ((Ok (Preview _ _ _)) true)
         (_ false))

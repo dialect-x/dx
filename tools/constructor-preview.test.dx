@@ -44,9 +44,9 @@
 (test "recursive array display reads only the filled prefix of each row"
   (let/* [
     (empty (array/literal (Nullable eq/T)))
-    (child (new constructor-preview/Row 3 0 (eq/of-ref empty)))
+    (child (new constructor-preview/Row 3 0 (eq/of-ref empty) (eq/of-ref "")))
     (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref child)) (ref/null eq/T)))
-    (row (new constructor-preview/Row 2 1 (eq/of-ref items)))]
+    (row (new constructor-preview/Row 2 1 (eq/of-ref items) (eq/of-ref "")))]
     (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 1 128 "T" true 2)
       "true 2 [[… 3 more] … 1 more] : T")))
 
@@ -56,7 +56,7 @@
     (fields (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref value)) (ref/null eq/T)))
     (node (new constructor-preview/Node (eq/of-ref "Both") 2 (eq/of-ref fields) 0))
     (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref node))))
-    (row (new constructor-preview/Row 1 1 (eq/of-ref items)))]
+    (row (new constructor-preview/Row 1 1 (eq/of-ref items) (eq/of-ref "")))]
     (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 2 128 "T" true 1)
       "true 1 [(Both null …)] : T")))
 
@@ -74,6 +74,15 @@
     (slot (lambda [(kind i32/T)]
       (ref/nullable (eq/of-ref (new constructor-preview/Member kind (i64/from-i32 255) (f64/literal 0.0) (ref/null eq/T))))))
     (items (array/literal _ (slot 8) (slot 9)))
-    (row (new constructor-preview/Row 2 2 (eq/of-ref items)))]
+    (row (new constructor-preview/Row 2 2 (eq/of-ref items) (eq/of-ref "")))]
     (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 16 128 "T" true 2)
       "false 2 [0xff 0x00ff] : T")))
+
+(test "empty and fully clipped vector rows retain their names"
+  (let/* [
+    (items (eq/of-ref (array/literal (Nullable eq/T))))
+    (render (lambda [(n i32/T)] (constructor-preview/format (lambda [p]
+      (constructor-preview/tree p (new constructor-preview/Row n 0 items (eq/of-ref "vector")))) 1 128 "T" true n)))]
+    (and
+      (text/= (render 0) "false 0 (vector) : T")
+      (text/= (render 9) "true 9 (vector … 9 more) : T"))))

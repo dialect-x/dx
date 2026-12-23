@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1648,6 +1648,7 @@ async function checkPreviewExecution() {
       ['tree', recursiveExpressions[0], ['--import', 'std/json']],
       ['formatted', '(text/builder)', ['--import', 'std/text']],
       ['formatted', '(ref/null duration/T)', ['--import', 'std/duration']],
+      ['tree-array', nestedSequences[0], vectorFlags],
       ['tree-array', treeExpressions[0]],
       ['tree-array', '(array/literal _ (i32x4/splat 0))'],
       ['tree-array', '(if true (trap) (array/literal v128/T))'],
@@ -1855,6 +1856,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(recursiveExpressions, ['--import', 'std/json', '--import', 'std/reader'])
       await compareEvaluationBatch(aggregateExpressions, aggregateImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(orderedExpressions, orderedImports.flatMap(path => ['--import', path]))
+      await compareEvaluationBatch(nestedSequences, [...indexedImports, 'std/vector', 'std/iter'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(memberExpressions, memberImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(setExpressions, ['--import', 'std/set', '--import', 'std/iter'])

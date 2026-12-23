@@ -144,8 +144,8 @@
       (text/format "(" label (if (> count 0) (text/format " " (text/join parts " ")) "")
         (if (< count length) (text/format " … " (- length count) " more") "") ")"))))
 
-; Holds a bounded prefix of the original row and its full length.
-(struct Row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)
+; Holds a bounded prefix, the logical length and a collection label that is empty for arrays.
+(struct Row [(length i32/T) (count i32/T) (items eq/T) (label eq/T)] :wasm/structural)
 
 ; Attaches a public record label to a visible field.
 (struct Named [(label eq/T) (item eq/T)] :wasm/structural)
@@ -191,8 +191,11 @@
       (match (array/get items i)
         ((non-null item) (tree-item preview item))
         (null (trap))))))
-    (missing (- (get row length) (get row count)))]
+    (missing (- (get row length) (get row count)))
+    (label (ref/cast text/T (get row label)))
+    (body (text/format (text/join parts " ")
+      (if (> missing 0) (text/format (if (> (get row count) 0) " " "") "… " missing " more") "")))]
     (do
       (if (> missing 0) (set preview truncated true) ())
-      (text/format "[" (text/join parts " ")
-        (if (> missing 0) (text/format (if (> (get row count) 0) " " "") "… " missing " more") "") "]"))))
+      (if (text/= label "") (text/format "[" body "]")
+        (text/format "(" label (if (= (get row length) 0) "" " ") body ")")))))

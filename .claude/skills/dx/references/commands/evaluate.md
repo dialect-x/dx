@@ -26,8 +26,8 @@ The native host uses them for single expressions and piped input with or without
 - [Formatted values](previews.md#text-and-formatted-values) include text builders, dates, durations and UUIDs.
   They keep their inferred types and can appear inside recursive previews.
 - [Arrays and collections](previews.md#arrays-and-collections) include mutable and immutable arrays, packed byte and 16-bit arrays, bitsets, radix tries and line indexes.
-  Packed arrays and SIMD vectors can also occur inside recursive previews.
-  The host also displays top-level growable vectors, hash tables, graphs, ordered bags, sorted arrays, ordered trees and ranges with scalar fields.
+  Growable vectors, line indexes, bags and sorted arrays can nest with ordinary arrays, packed arrays and SIMD vectors.
+  The host also displays top-level hash tables, graphs, ordered trees and ranges with scalar fields.
 - [Lists, records and variants](previews.md#lists-records-and-variants) can nest with standard pairs and ordinary arrays when their leaves are supported scalars or formatted values.
   This includes options, results and recursive JSON values.
   Ordinary arrays, public records, enums, pairs and lists can hold null references or be nullable themselves.
