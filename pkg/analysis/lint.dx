@@ -3,6 +3,7 @@
 
 (import binding)
 (import std/array)
+(import std/json)
 (import std/set)
 (import std/text)
 
@@ -20,3 +21,11 @@
     (array/map (array/sorted-by unused (lambda [local] (get (get local span) start)))
       (lambda [local] (new Finding "unused-local" "warning" (get local span)
         (text/format "No read of '" (get local name) "' in this snapshot."))))))
+
+; Writes the entry revision and all unread names in one versioned S-expression.
+(fn write [(facts binding/T) (label text/T)] text/T
+  (text/format "(lint 1 (file " (json/quote label) " " (json/quote (get facts revision)) ")"
+    (text/join (array/map (unused facts) (lambda [item]
+      (let span (get item span)
+        (text/format " (" (get item severity) " " (get item rule) " (at " (get span start) " "
+          (get span end) ") " (json/quote (get item message)) ")")))) "") ")"))

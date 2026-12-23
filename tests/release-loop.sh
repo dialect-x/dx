@@ -65,6 +65,11 @@ check_pipeline() {
   [[ ! -s $output/lint-out && -s $output/lint-error ]]
   printf '%s\n' '(fn first [(x i32/T)] i32/T x)' >| "$file"
   expect '' dx lint "$file"
+  (
+    cd "$output"
+    expect '(lint 1 (file "unread λ.dx" "sha256:de79400ead5db68d3c0c05e582f3beae94783f5cb5a0b1bf0c18d59184264503"))' \
+      dx lint --sexp 'unread λ.dx'
+  )
   printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
     dx fix - |
     dx rename - --select '(inside (form +) (atom x))' amount |

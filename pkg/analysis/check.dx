@@ -9,22 +9,24 @@
 (import std/result)
 (import std/text)
 
-(fn/private run [(file text/T) (label text/T)] (result/T unit/T text/T)
+(fn/private run [(file text/T) (label text/T) (sexp bool/T)] (result/T unit/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
     (report (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
     (facts (try/result (binding/try-parse source report)))]
-    (variant _ Ok (array/for-each (lint/unused facts) (lambda [item]
-      (let span (get item span)
-        (cli/println (text/format label ":" (get span start) ".." (get span end) " "
-          (get item severity) " [" (get item rule) "] " (get item message)))))))))
+    (variant _ Ok (if sexp (cli/println (lint/write facts label))
+      (array/for-each (lint/unused facts) (lambda [item]
+        (let span (get item span)
+          (cli/println (text/format label ":" (get span start) ".." (get span end) " "
+            (get item severity) " [" (get item rule) "] " (get item message))))))))))
 
 ; Reports unread names without executing the checked program.
 (fn main [] unit/T
   (let args (cli/parse "check" "Check a dx bindings snapshot from stdin."
-    (array/literal _ (argument/required "file" "Source path under the granted directory.")
+    (array/literal _ (argument/flag "sexp" :help "Write a versioned lint report.")
+      (argument/required "file" "Source path under the granted directory.")
       (argument/optional "label" "Original path to display for a staged source.")))
     (let file (argument/expect-value args "file")
-      (match (run file (match (argument/value args "label") ((Some name) name) (_ file)))
+      (match (run file (match (argument/value args "label") ((Some name) name) (_ file)) (argument/has args "sexp"))
         ((Ok _) ())
         ((Err why) (do (cli/eprintln why) (cli/exit 1)))))))

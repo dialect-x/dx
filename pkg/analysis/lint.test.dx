@@ -62,3 +62,12 @@
     (match (binding/try-parse source snapshot)
       ((Ok facts) (match (lint/unused facts) ((:array) true) (_ false)))
       (_ false))))
+
+(test "lint reports preserve the revision and quote the displayed path"
+  (match (binding/try-parse (sample) (report))
+    ((Ok facts)
+      (text/= (lint/write facts "a\"λ.dx")
+        (text/format "(lint 1 (file \"a\\\"λ.dx\" \"" (get facts revision) "\")"
+          " (warning unused-local (at 67 70) \"No read of 'log' in this snapshot.\")"
+          " (warning unused-local (at 130 131) \"No read of 'x' in this snapshot.\"))")))
+    (_ false)))

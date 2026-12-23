@@ -71,6 +71,7 @@ Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form 
 ## Binding snapshots
 
 Run `./dx lint FILE` for [unread names](../../../../../pkg/analysis/README.md#finding-unread-names) without running the program.
+Use `./dx lint --sexp FILE` to read the rule ID, severity, source revision and ranges in one versioned report.
 Warnings show half-open UTF-16 ranges on standard output and leave the exit status at zero.
 An unread name can still have an initializer with effects.
 

@@ -8,6 +8,16 @@ It has no compiler imports or host dependencies.
 Run `./dx lint FILE` to check one source file and report unread parameters and local names.
 The command uses the binding snapshot and source digest described below.
 It ignores `_` and distinguishes declarations that share a name.
+Use `./dx lint --sexp FILE` for a single versioned report.
+For the source below, running the command in the source directory produces this line.
+
+```text
+(lint 1 (file "example.dx" "sha256:73cbb93412e96e87d60b2202c2e7831f92d902c875d9eb18b5d3bbafd2acbdf3") (warning unused-local (at 22 23) "No read of 'y' in this snapshot."))
+```
+
+The file row preserves the supplied path and identifies the exact UTF-8 source including its final newline.
+Each warning names its rule and gives a half-open UTF-16 range and a message.
+A clean report contains only the file row.
 
 The [command](check.dx) reads a snapshot from standard input and reads the source from a directory you grant.
 

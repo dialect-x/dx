@@ -5,6 +5,7 @@
 [`dx lint FILE`](../../pkg/analysis/README.md#finding-unread-names) checks explicit local names and parameters without executing the program.
 The launcher obtains a binding snapshot and stages a copy of the entry source.
 The dX reader validates the source digest before reporting warnings against the original path.
+With `--sexp`, [the report](../../pkg/analysis/README.md#finding-unread-names) includes the revision even when no warnings remain.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
 The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
