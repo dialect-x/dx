@@ -2,7 +2,7 @@ import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
 import {PassThrough, Readable} from 'node:stream'
-import {compileStandalone, compilerHeaps, projectHeap} from '../tools/standalone.mjs'
+import {compileStandalone, compilerFeatures, compilerHeaps, projectHeap} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {chmodSync, closeSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
@@ -1569,12 +1569,77 @@ function checkTypeInput() {
   }
 }
 
+// Alternate requests and runtime replies over one compiler process, including trap recovery.
+async function checkScalarStream() {
+  const flags = ['--import', 'std/text', '--import', 'std/cli']
+  const requests = ['42', 'false', '()', '(i64/literal "-9223372036854775808")', '(text/code-unit-length "a🌱")',
+    '(i32// 1 0)', '(i32// 12 3)', '(+ 1 true)', '(', '', '(cli/println "blocked")',
+    '(text/split-once "a=b" "=")', '42']
+  const expected = invoke(['eval', ...flags, '--stdio'], {input: requests.join('\n') + '\n'}).trimEnd().split('\n')
+  const args = ['run', '-W', compilerFeatures, '-O', 'gc-heap-initial-size=33554432',
+    '--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream', 'std/text', 'std/cli']
+  const child = spawn('wasmtime', args, {cwd: app, env, timeout: 15000})
+  const closed = once(child, 'close')
+  let diagnostic = ''
+  child.stderr.setEncoding('utf8').on('data', part => { diagnostic += part })
+  const chunks = child.stdout[Symbol.asyncIterator]()
+  let buffer = Buffer.alloc(0)
+  async function take(size) {
+    while (size ? buffer.length < size : !buffer.includes(10)) {
+      const chunk = await chunks.next()
+      assert.ok(!chunk.done, 'incomplete evaluation stream')
+      buffer = Buffer.concat([buffer, chunk.value])
+    }
+    const end = size || buffer.indexOf(10) + 1
+    const part = buffer.subarray(0, end)
+    buffer = buffer.subarray(end)
+    return part
+  }
+  try {
+    let calls = 0
+    for (const [i, request] of requests.entries()) {
+      child.stdin.write(request + '\n')
+      let line = (await take()).toString().trimEnd()
+      if (line.startsWith('scalar ')) {
+        assert.match(line, /^scalar [1-9][0-9]*$/)
+        const module = new WebAssembly.Module(await take(Number(line.slice(7))))
+        assert.deepEqual(WebAssembly.Module.imports(module), [])
+        const instance = new WebAssembly.Instance(module)
+        calls++
+        try {
+          child.stdin.write('value ' + instance.exports.value() + '\n')
+        } catch (error) {
+          assert.ok(error instanceof WebAssembly.RuntimeError)
+          child.stdin.write('trap ' + error.message + '\n')
+        }
+        line = (await take()).toString().trimEnd()
+      }
+      if (line.startsWith('preview ')) line = JSON.stringify(execute(JSON.parse(line.slice(8))))
+      assert.equal(line, expected[i], request)
+    }
+    assert.equal(calls, 8)
+    // EOF during a scalar exchange must fail instead of publishing a fabricated result.
+    child.stdin.end('42\n')
+    const frame = (await take()).toString()
+    assert.match(frame, /^scalar [1-9][0-9]*\n$/)
+    await take(Number(frame.slice(7)))
+    assert.equal(buffer.length, 0)
+    assert.ok((await chunks.next()).done)
+    assert.deepEqual(await closed, [3, null])
+    assert.equal(diagnostic, 'missing scalar reply\n')
+  } finally {
+    child.kill()
+    await closed
+  }
+}
+
 async function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const tools = ['head', 'od']
   if (Number(execFileSync('bash', ['-c', 'echo "${BASH_VERSINFO[0]}"'])) < 5) tools.push('mkfifo')
   tools.forEach(tool => linkTool(tool))
   try {
+    await checkScalarStream()
     await checkPreviewExecution()
     await withScriptCache(async blockNode => {
       blockNode()

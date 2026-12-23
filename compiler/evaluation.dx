@@ -215,11 +215,14 @@
 
 ; Formats the signed result of a successful Wasm call using the original dX type.
 (fn display-scalar [(type text/T) (value i64/T)] text/T
-  (let rendered (match type
+  (text/format (scalar-value type value) " : " type))
+
+; Renders a signed scalar reply without its type label.
+(fn scalar-value [(type text/T) (value i64/T)] text/T
+  (match type
     ("unit/T" "()")
     ("bool/T" (if (i64/= value (i64/literal "0")) "false" "true"))
-    (_ (text/of-i64 value)))
-    (text/format rendered " : " type)))
+    (_ (text/of-i64 value))))
 
 (fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]

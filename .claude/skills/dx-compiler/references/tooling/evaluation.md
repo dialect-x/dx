@@ -28,6 +28,9 @@ Discard the snapshot whenever a check records call target predictions, including
 Compare the emitted Wasm across requests because missing hints can leave the displayed value unchanged.
 Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
 Keep the default session free of directory grants.
+For the [internal scalar stream](../../../../../docs/spec/evaluator.md), alternate expression requests and runtime replies on the same input.
+Use one line iterator for both so a buffered read cannot lose a reply.
+The launcher checks compare the JSON lines with `dx eval --stdio` and instantiate a fresh module for every scalar.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 The launcher group gives session edits and command checks separate copies of the installed distribution.
 Keep mutable compiler, engine, application and library inputs separate and wait for both branches before deleting the shared temporary home.

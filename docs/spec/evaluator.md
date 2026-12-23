@@ -210,6 +210,15 @@ Without it, the compiler accumulates unfinished expressions, accepts `:cancel` a
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
 An explicitly selected compiler retains the existing host protocol so a version check never consumes input.
+The internal `eval-once -- --stream` compiler mode keeps the checked standard library across requests.
+Its host sends one expression line and waits for a complete reply before sending the next expression.
+A failed check returns one JSON diagnostic and a general value returns `preview ` followed by the ordinary preview record.
+For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of import-free Wasm.
+The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
+The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
+A malformed or missing scalar reply terminates the stream with status 3.
+The public `dx eval --stdio` command continues to use the hosted session.
+
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.
 The evaluator keeps `--stdio` requests independent and treats an open group as a failed request.

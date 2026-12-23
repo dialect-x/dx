@@ -4164,6 +4164,9 @@
       ((Ok (Helper "text" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))
     (match (evaluation/execution "") ((Err "expected one expression") true) (_ false))
+    (text/= (evaluation/scalar-value "unit/T" (i64/literal "0")) "()")
+    (text/= (evaluation/scalar-value "i64/T" (i64/literal "-9223372036854775808")) "-9223372036854775808")
+    (text/= (evaluation/scalar-value "bool/T" (i64/literal "1")) "true")
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
