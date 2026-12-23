@@ -266,10 +266,9 @@
       (variant _ Ok ()))))
 
 (fn/private session-file [(scan cache/Scan) (reply Reply) (request selector/Request)
-  (root repository/Root) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
+  (fd i32/T) (label text/T) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
   (let/* [
     (file (get request file))
-    (label (repository-path/label (get root base) relative))
     (action (get request action))]
     (match action
       (_ :when (! (cache/included label file)) (variant _ Ok ()))
@@ -280,11 +279,11 @@
         (let/* [
           (doc (try/result (cache/try-input scan label
             (lambda [saved]
-              (match (cli/file-matches-at (get root fd) relative saved :follow false)
+              (match (cli/file-matches-at fd relative saved :follow false)
                 ((Ok same) (variant _ Ok same))
                 (_ (raise (text/format "Cannot read " label)))))
             (lambda []
-              (match (cli/read-file-snapshot-at (get root fd) relative :follow false)
+              (match (cli/read-file-snapshot-at fd relative :follow false)
                 ((Ok snapshot) (variant _ Ok snapshot))
                 ((Err (InvalidUtf8 _)) (raise "The encoded data was not valid for encoding utf-8"))
                 (_ (raise (text/format "Cannot read " label))))))))]
@@ -305,33 +304,70 @@
                 ((Directory) true)
                 (_ (text/= (get item name) name))))))))))))
 
-(fn/private answer [(cache cache/T) (roots (array/T repository/Root)) (expr text/T)] (result/T Reply text/T)
+(enum/private Target (Granted repository/Root) (Named i32/T text/T))
+
+; A single private snapshot at descriptor 3 serves all individually named files in order.
+; Only indices cross the control pipe, so the selector cannot request a different host path.
+(fn/private visit-target [(scan cache/Scan) (reply Reply) (request selector/Request)
+  (target Target) (requests (iter/T (result/T text/T i32/T)))] (result/T unit/T text/T)
+  (match target
+    ((Granted root)
+      (repository/try-visit (get root fd) (get root base) (get root path)
+        (session-reader (get root fd) (get request file))
+        (lambda [relative direct]
+          (session-file scan reply request (get root fd)
+            (repository-path/label (get root base) relative) relative direct))))
+    ((Named index label)
+      (let metadata (match (get request action) ((Files) true) (_ false))
+        (do
+          (cli/eprintln (text/format (if (or metadata (! (cache/included label (get request file)))) "stat " "read ") index))
+          (match (iter/next requests)
+            ((Some (Ok "ok")) (session-file scan reply request 3 label "source" true))
+            (_ (raise (text/format "Cannot read " label)))))))))
+
+(fn/private answer [(cache cache/T) (targets (array/T Target)) (expr text/T)
+  (requests (iter/T (result/T text/T i32/T)))] (result/T Reply text/T)
   (let/* [
     (request (try/result (selector/try-parse-request expr)))
     (scan (cache/begin cache request))
     (reply (new Reply (vector/create) (text/builder)))
-    (_ (try/result (array/try-for-each roots (lambda [root]
-      (repository/try-visit (get root fd) (get root base) (get root path)
-        (session-reader (get root fd) (get request file))
-        (lambda [relative direct] (session-file scan reply request root relative direct)))))))]
+    (_ (try/result (array/try-for-each targets (lambda [target]
+      (visit-target scan reply request target requests)))))]
     (do (cache/finish scan) (variant _ Ok reply))))
 
-(fn/private session [(roots (array/T repository/Root))] unit/T
+(fn/private session [(targets (array/T Target)) (staged bool/T)] unit/T
   (let/* [
     (cache (cache/create))
     (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
-    (iter/for-each requests (lambda [request]
-      (match request
-        ((Err code) (fail (text/format "stdin error " code)))
-        ((Ok expr)
-          (match (answer cache roots expr)
-            ((Ok reply) (publish reply))
-            ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))))))))))
+    (do
+      (if staged (cli/eprintln "query") ())
+      (iter/for-each requests (lambda [request]
+        (match request
+          ((Err code) (fail (text/format "stdin error " code)))
+          ((Ok expr)
+            (do
+              (match (answer cache targets expr requests)
+                ((Ok reply) (publish reply))
+                ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))))
+              (if staged (cli/eprintln "query") ())))))))))
+
+; Number directory grants independently of file arguments and keep repeated targets.
+(fn/private staged-targets [(kinds text/T) (paths (array/T text/T))] (array/T Target)
+  (let grants (iter/range 4 (+ 4 (array/length paths)))
+    (array/map-indexed paths (lambda [index path]
+      (if (= (text/code-unit-at kinds index) 100)
+        (match (iter/next grants)
+          ((Some fd) (variant Target Granted (new repository/Root fd (repository-path/directory-label path) "." false)))
+          ((None) (trap)))
+        (variant Target Named index path))))))
 
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "session" "" :rest paths) (session (repository/require-session-roots "selector" paths)))
+    ((:array "session" "" :rest paths)
+      (session (array/map (repository/require-session-roots "selector" paths)
+        (lambda [root] (variant Target Granted root))) false))
+    ((:array "staged-session" kinds :rest paths) (session (staged-targets kinds paths) true))
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))

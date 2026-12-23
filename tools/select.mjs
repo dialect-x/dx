@@ -1,8 +1,6 @@
 import {compileStandalone, sourceDiagnostic, takeCompiler, withSourceLayout} from './standalone.mjs'
 import {localCompiler} from './local-compiler.mjs'
 import {standaloneReader, writePreview} from './reader.mjs'
-import {once} from 'node:events'
-import {protocolLines} from './standalone-session.mjs'
 import {basename} from 'node:path'
 import {
   closeSync, fchmodSync, lstatSync, openSync, readdirSync, readFileSync, readSync, renameSync, unlinkSync, writeFileSync,
@@ -216,27 +214,12 @@ function execute(session, request, paths, {mode = 'details', batch, write, check
   }
 }
 
-async function serve(session, paths) {
-  session.sessionPaths(paths)
-  const select = selectionSession(session, paths)
-  for await (const query of protocolLines(process.stdin)) {
-    let reply
-    try {
-      reply = {ok: true, matches: select(query)}
-    } catch (error) {
-      reply = {ok: false, diagnostic: error.message}
-    }
-    if (!process.stdout.write(JSON.stringify(reply) + '\n')) await once(process.stdout, 'drain')
-  }
-}
-
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2)
     const compiler = takeCompiler(args) ?? localCompiler()
     const session = standaloneReader(compiler)
-    if (args[0] === '--stdio') await serve(session, args.slice(1))
-    else if (!run(args, session)) process.exitCode = 1
+    if (!run(args, session)) process.exitCode = 1
   } catch (error) {
     console.error(error.message)
     process.exitCode = 2

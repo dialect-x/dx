@@ -659,28 +659,113 @@ async function checkDirectorySession() {
   }
 }
 
+// The staged reader must see same-length edits without gaining access to sibling files.
+async function checkFileSession() {
+  const root = mkdtempSync(join(dir, 'files '))
+  const name = 'item "with\nspaces".dx'
+  const file = join(root, name)
+  const nested = mkdtempSync(join(root, 'tree '))
+  const other = join(nested, 'other.dx')
+  const sibling = join(root, 'hidden.dx')
+  writeFileSync(sibling, '(read hidden)', {flag: 'wx'})
+  writeFileSync(other, '(read two)', {flag: 'wx'})
+  writeFileSync(join(root, 'node'), '#!/bin/sh\nexit 91\n', {mode: 0o755, flag: 'wx'})
+  const env = {...process.env, PATH: root + ':' + process.env.PATH, DX_COMPILER: ''}
+  const query = '(form read)'
+  const child = spawn(dx, ['select', ...flags, '--stdio', name, nested, name],
+    {cwd: root, env, stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(child, 'close')
+  const replies = protocolLines(child.stdout)
+  async function receive() {
+    const next = await replies.next()
+    assert.ok(!next.done)
+    return JSON.parse(next.value)
+  }
+  async function ask() {
+    child.stdin.write(query + '\n')
+    return receive()
+  }
+  try {
+    const missing = {ok: false, diagnostic: 'Cannot read ' + name}
+    assert.deepEqual(await ask(), missing)
+    writeFileSync(file, '(read one)', {flag: 'wx'})
+    child.stdin.write(query + '\r')
+    const first = await receive()
+    assert.deepEqual(first.matches.map(hit => hit.path), [name, other, name])
+    assert.deepEqual(first.matches.map(hit => hit.text), ['(read one)', '(read two)', '(read one)'])
+    writeFileSync(file, '(read new)')
+    child.stdin.write('\n(\n' + query + '\n')
+    assert.equal((await receive()).ok, false)
+    assert.deepEqual((await receive()).matches.map(hit => hit.text), ['(read new)', '(read two)', '(read new)'])
+    writeFileSync(file, Buffer.from([255]))
+    assert.equal((await ask()).ok, false)
+    rmSync(file)
+    symlinkSync(sibling, file)
+    assert.deepEqual(await ask(), missing)
+    rmSync(file)
+    writeFileSync(file, '(read end)', {flag: 'wx'})
+    assert.equal((await ask()).matches[0].text, '(read end)')
+  } finally {
+    child.stdin.end()
+    assert.equal((await closed)[0], 0)
+  }
+  // Replace the checked path just as the snapshot begins and reject the link before publication.
+  writeFileSync(join(root, 'cp'), `#!/bin/sh
+if [ "$3" = "$NAMED" ] && [ ! -e saved ]; then
+  mv -- "$NAMED" saved && ln -s hidden.dx "$NAMED" || exit 1
+  command -p cp "$@"
+  result=$?
+  mv -f saved "$NAMED"
+  exit "$result"
+fi
+exec "$REAL_CP" "$@"
+`, {mode: 0o755, flag: 'wx'})
+  const copy = spawnSync('bash', ['-c', 'type -P cp'], {encoding: 'utf8'})
+  const race = spawnSync(dx, ['select', ...flags, '--stdio', name], {
+    cwd: root, env: {...env, NAMED: name, REAL_CP: copy.stdout.trim()}, input: query + '\n', encoding: 'utf8',
+  })
+  assert.equal(race.status, 0, race.stderr)
+  assert.deepEqual(JSON.parse(race.stdout), {ok: false, diagnostic: 'Cannot read ' + name})
+  rmSync(join(root, 'cp'))
+  const bare = spawnSync(dx, ['select', '--stdio', name],
+    {cwd: root, env, input: ' '.repeat(4100) + query, encoding: 'utf8'})
+  assert.equal(bare.status, 0, bare.stderr)
+  assert.deepEqual(JSON.parse(bare.stdout).matches.map(hit => hit.text), ['(read end)'])
+  rmSync(root, {recursive: true, force: true})
+}
+
 async function checkSession() {
   for (const args of [[], ['-'], ['--write', '.'], ['absent.dx', '--forms']]) {
     const invalid = command('select', '--stdio', ...args)
     assert.equal(invalid.status, 2)
     assert.match(invalid.stderr, /^Usage: dx select /)
   }
-  // Keep the independent host comparison while sessions over individual files still use it.
-  const readers = [[dx, 'select'], [dx, 'select', '--', '.'], [process.execPath, fileURLToPath(new URL('../tools/select.mjs', import.meta.url))]]
-    .map(([program, command, ...paths]) => {
-      const child = spawn(program, [command, ...flags, '--stdio', '.', ...paths],
-        {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
-      return {child, closed: once(child, 'close'), replies: protocolLines(child.stdout)}
-    })
+  const reference = selectionSession(session, ['.'])
+  function expected(selector) {
+    const cwd = process.cwd()
+    try {
+      process.chdir(dir)
+      return {ok: true, matches: reference(selector)}
+    } catch (error) {
+      return {ok: false, diagnostic: error.message}
+    } finally {
+      process.chdir(cwd)
+    }
+  }
+  const readers = [[], ['--', '.']].map(paths => {
+    const child = spawn(dx, ['select', ...flags, '--stdio', '.', ...paths],
+      {cwd: dir, stdio: ['pipe', 'pipe', 'inherit']})
+    return {child, closed: once(child, 'close'), replies: protocolLines(child.stdout)}
+  })
   async function compare(selector) {
-    const [actual, granted, host] = await Promise.all(readers.map(async ({child, replies}) => {
+    const [actual, granted] = await Promise.all(readers.map(async ({child, replies}) => {
       child.stdin.write(selector + '\n')
       const next = await replies.next()
       assert.ok(!next.done, selector)
       return JSON.parse(next.value)
     }))
     assert.deepEqual(granted, actual, selector)
-    assert.deepEqual(actual, host, selector)
+    assert.deepEqual(actual, JSON.parse(JSON.stringify(expected(selector))), selector)
     const fresh = command('select', '--json', selector, '.')
     if (fresh.status === 2) {
       assert.deepEqual(actual, {ok: false, diagnostic: fresh.stderr.trimEnd()})
@@ -840,6 +925,7 @@ try {
   checkViewCache()
   await checkSession()
   await checkDirectorySession()
+  await checkFileSession()
   checkReplacementTransfer()
   await checkProjections()
   {

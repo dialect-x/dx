@@ -4603,6 +4603,17 @@ function checkInstalledCommands() {
   const replies = invoke(resident, {...auto, input: queries})
   assert.equal(invoke(resident, {selected: compiler, input: queries, cold: true}), replies)
   assert.equal(JSON.parse(replies.split('\n')[1]).matches[0].replacement, '')
+  const individual = ['select', '--stdio', 'answer.dx']
+  for (const tool of ['mkdir', 'mkfifo']) {
+    if (!existsSync(join(bin, tool))) {
+      const failed = invoke(individual, {...auto, status: 2, input: queries})
+      assert.ok(failed.includes(tool), failed)
+      assert.doesNotMatch(failed, /unbound variable/)
+      linkTool(tool)
+    }
+  }
+  assert.equal(invoke(individual, {...auto, input: queries}), replies)
+  assert.equal(invoke(individual, {selected: compiler, input: queries, cold: true}), replies)
   const scope = '(inside (file "answer.dx") (atom 42))'
   const repeated = ['select', '--stdio', '.', '.']
   const inputRows = scope + '\n'

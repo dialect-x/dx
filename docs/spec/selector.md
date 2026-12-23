@@ -62,7 +62,7 @@ The first unreadable directory stops the query before any of its entries are pub
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
 With an explicit compiler the launcher builds the same dX selector for directories, regular files and stdin, including mixed lists and single-input patch previews.
 The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
-The [host reader](../../tools/select.mjs) still handles explicit workspaces and sessions over individual files.
+The [host reader](../../tools/select.mjs) still handles explicit workspaces for checked edits.
 Its [dX reader](../../compiler/span.dx) checks the flags before parsing the query and validates the operation before opening any source file.
 It reads the option prefix and query through the UTF-16 transfer page and returns the argument positions of the workspace and first path.
 The host keeps the file names and handles filesystem access.
@@ -114,8 +114,13 @@ Both forms use the [same traversal](../../tools/repository.dx) as literal search
 A failed request discards its buffered matches across all roots and leaves the session ready for another query.
 It can list files from metadata alone and filters unrelated names before sorting a directory for a scoped query.
 The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
-The [host reader](../../tools/select.mjs) still accepts individual files without a directory grant.
-Both sessions retain the validated text of skipped files up to the same limits.
+When any argument names a file, the [launcher](../../tools/stream.sh) reserves descriptor 3 for a private snapshot directory.
+Explicit directory grants then start at descriptor 4.
+The selector requests metadata or contents by argument index over a control pipe and labels each result with the original path.
+The launcher checks that the index names an explicit file, stages a copy without following the final link and publishes only regular files.
+A missing or invalid file fails the current request and the following request checks the path again.
+The selector receives no grant for the parent of an individual file.
+All session modes retain the validated text of skipped files up to the same limits.
 [`reader/try-validate`](../../std/reader.dx) keeps the UTF-16 offsets of open delimiters on a reusable stack.
 A run of matching closers stops at the first mismatch, leaving its original offset available for the diagnostic.
 A bare colon always needs a name, while only keywords directly inside braces can be field shorthand.
@@ -210,7 +215,7 @@ A collision in the low six bits only keeps extra candidates for exact comparison
 Full comparisons in this window scan stay disjoint until the last possible start or a switch to linear prefix search.
 Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.
 
-The [resident selector](../../tools/select.mjs) compares every file with its last successful byte sequence before decoding it again.
+The [resident selector](../../tools/select.dx) compares every file with its last successful byte sequence before decoding it again.
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
 [Session tests](../../tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
 

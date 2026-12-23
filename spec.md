@@ -294,10 +294,13 @@ Search and selection share the same launcher for mixed files, directories and st
 [Selector sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) over directories now run in dX with either compiler.
 Repeated roots keep argument order and a failed request publishes no partial matches, even across directory grants.
 
+[Selector sessions](docs/spec/selector.md) now run in dX for individual files and mixed lists without granting their parent directories.
+The launcher stages one requested regular file at a time and a later request can recover after a missing, malformed or replaced file.
+
 ## Next small milestone
 
-Run selector sessions over individually named regular files without Node.
-Read each file again for each request without granting its parent directory, preserve input order and recover after a missing or invalid file.
+Run `dx select --compiler FILE.wasm --check` previews and writes through the selected compiler on Linux amd64 without Node.
+Check the staged revision in the original workspace and preserve files and output on failed checks.
 
 ## Bootstrap details
 

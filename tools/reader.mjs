@@ -99,9 +99,6 @@ export function standaloneReader(compiler) {
       return {request: request(plan), mode: decode(mode), paths: args.slice(first),
         workspace: workspace < 0 ? undefined : args[workspace], write, check}
     },
-    sessionPaths(paths) {
-      check(api['session-paths'](paths, paths.length))
-    },
     viewKind(label) {
       return decode(api['view-kind'](load(label)))
     },

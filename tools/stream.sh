@@ -1,7 +1,10 @@
 # The launcher loads these helpers on demand.
 # Pass the root verbatim and exclude ambiguous preopens and links at the root.
 stream_directory() {
-  [[ $1 != - && $1 != *::* && -d $1 && ! -L $1 && -r $1 && -x $1 ]]
+  local path=$1
+  # A trailing slash makes the final symlink appear to be a directory.
+  while [[ $path == */ && $path != / ]]; do path=${path%/}; done
+  [[ $1 != - && $1 != *::* && -d $1 && ! -L $path && -r $1 && -x $1 ]]
 }
 # Keep each file separate until its exact byte count and EOF have been verified.
 capture_stream_file() {
@@ -149,12 +152,6 @@ repair_input() {
   fi
   exit 0
 }
-# Reject a directory link even when a trailing slash makes the shell follow it.
-format_directory() {
-  local path=$1
-  while [[ $path == */ && $path != / ]]; do path=${path%/}; done
-  stream_directory "$path"
-}
 # Use a directory grant only for an explicitly requested tree.
 # Keep named files on stdin so siblings outside the requested tree stay private.
 format_inputs() {
@@ -164,7 +161,7 @@ format_inputs() {
   if [[ $operation == format-trees && $1 != - ]]; then
     for path in "$@"; do
       grants+=("--dir=$path::${#grants[@]}")
-      format_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
+      stream_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
     done
   fi
   prepare_formatter "$selected" || exit 1
@@ -181,10 +178,10 @@ format_inputs() {
   if stream_regular_files "$@"; then stream_checks "$@"; fi
   while (( $# )); do
     status=0
-    if format_directory "$1"; then
+    if stream_directory "$1"; then
       grants=()
       labels=()
-      while (( $# )) && format_directory "$1"; do
+      while (( $# )) && stream_directory "$1"; do
         grants+=("--dir=$1::${#grants[@]}")
         labels+=("$1")
         shift
@@ -338,27 +335,97 @@ query_inputs() {
   done
   exit "$result"
 }
+# Relay one request at a time so a pipelined query cannot be mistaken for a snapshot reply.
+# A bare CR terminates immediately even when the optional LF arrives later.
+selector_input() {
+  local LC_ALL=C line char chunk pending= cr= index path operation
+  while IFS= read -r line; do
+    case $line in
+      query)
+        pending= chunk=
+        while IFS= read -r -d '' -n 1 char <&5; do
+          if [[ -n $cr ]]; then cr=; if [[ $char == $'\n' ]]; then continue; fi; fi
+          case $char in
+            $'\r'|$'\n') if [[ $char == $'\r' ]]; then cr=1; fi; break ;;
+            '') builtin printf '%s\0' "$chunk" >&3; chunk= ;;
+            *)
+              chunk+=$char
+              if (( ${#chunk} == 4096 )); then builtin printf '%s' "$chunk" >&3; chunk=; fi ;;
+          esac
+          pending=1
+        done
+        [[ -n $char || -n $pending ]] || return 0
+        builtin printf '%s\n' "$chunk" >&3 ;;
+      'stat '*|'read '*)
+        operation=${line%% *}
+        index=${line#* }
+        [[ $index =~ ^(0|[1-9][0-9]{0,8})$ ]] && (( index < $# )) && [[ ${kinds:index:1} == f ]] || return 2
+        path=${@:index+1:1}
+        if [[ -f $path && ! -L $path ]] && {
+          [[ $operation == stat ]] ||
+          { command cp -P -- "$path" "$work/copy" && [[ ! -L $work/copy && -f $work/copy ]] &&
+            command mv -f -- "$work/copy" "$work/snapshot/source"; } 2>/dev/null
+        }; then
+          builtin printf 'ok\n' >&3
+        else
+          rm -f -- "$work/copy" || return 2
+          builtin printf 'missing\n' >&3
+        fi ;;
+      *) builtin printf '%s\n' "$line" >&2 ;;
+    esac
+  done
+}
+# The selector sees only a private copy of one named file and any explicit directory grants.
+staged_selector_session() {
+  [[ -n $work ]] || stream_work || exit 2
+  [[ $work != *::* ]] || { echo 'Ambiguous selector snapshot directory.' >&2; exit 2; }
+  mkdir "$work/snapshot" && mkfifo "$work/replies" || exit 2
+  set -o pipefail
+  {
+    "${wasm_runner[@]}" "--dir=$work/snapshot::files" \
+      ${grants[@]+"${grants[@]}"} "$run_module" staged-session "$kinds" "$@" <"$work/replies" 2>&1 >&4 |
+      selector_input "$@" 3>"$work/replies"
+  } 4>&1 5<&0 || status=$?
+  exit "$status"
+}
 # Keep stdin for requests and grant only the directories the caller chose.
 query_session() {
-  local tool=$mode compiler=$1 flags=$2 path work= run_module status=0
+  local tool=$mode compiler=$1 flags=$2 path work= run_module status=0 kinds= named=
   local -a roots grants=()
   shift 2
+  if [[ $tool == select && ${2-} != -- ]]; then
+    named=1
+    if (( $# == 0 )); then
+      echo 'Usage: dx select [--compiler FILE.wasm] --stdio FILE...' >&2
+      exit 2
+    fi
+  fi
   if [[ $# == 0 ]]; then roots=(.)
   elif [[ ${2-} == -- ]]; then roots=("$1")
   else roots=("$@")
   fi
   stream_arguments "$@" || { echo "Expected UTF-8 $tool arguments." >&2; exit 2; }
   for path in "${roots[@]}"; do
-    if ! stream_directory "$path"; then
+    if [[ -n $named && ( $path == - || $path == --* ) ]]; then
+      echo 'Usage: dx select [--compiler FILE.wasm] --stdio FILE...' >&2
+      exit 2
+    elif stream_directory "$path"; then
+      kinds+=d
+      grants+=("--dir=$path::${#grants[@]}")
+    elif [[ -n $named ]]; then
+      kinds+=f
+    else
       echo "Expected a readable directory for --stdio: $path" >&2
       echo 'Use --stdio DIR -- PATH ... to select files within it.' >&2
       exit 2
     fi
-    grants+=("--dir=$path::${#grants[@]}")
   done
   prepare_query_command "$tool" "$compiler"
   # A repository-wide scan can retain parsed forms across many requests.
-  if [[ $tool == select ]]; then wasm_runner+=(-O gc-heap-initial-size=536870912); fi
+  if [[ $tool == select ]]; then
+    wasm_runner+=(-O gc-heap-initial-size=536870912)
+    if [[ $kinds == *f* ]]; then staged_selector_session "$@"; fi
+  fi
   if [[ -z $work ]]; then wasm_runner=(exec "${wasm_runner[@]}"); fi
   "${wasm_runner[@]}" "${grants[@]}" "$run_module" session "$flags" "$@" || status=$?
   exit "$status"
