@@ -84,10 +84,13 @@ The [JSON readers](docs/spec/json.md) can retain one additional level of array l
 [JSON and CSV selectors](docs/spec/selector.md) report original UTF-16 ranges alongside generated ranges in `--json` and `--stdio` replies.
 CSV ranges preserve original quotes, multiline fields and empty records.
 
+[Selector sessions](docs/spec/selector.md) index decoded string literals for repeated exact text queries.
+Prepared inputs keep original ranges in a flat vector of UTF-16 offsets.
+
 ## Next small milestone
 
-Measure repeated JSON and CSV queries on Linux amd64, including misses and large tables.
-Reduce the cost of retaining original ranges while preserving exact offsets and cache invalidation.
+Measure repeated choices of a few exact tokens on large documents.
+Avoid allocating a document-sized scratch array for a short `any` query while preserving source order and duplicate handling.
 
 ## Bootstrap details
 

@@ -565,16 +565,21 @@
         (_ (collect-chain query doc out)))
       (source-order (array/of-vector out)))))
 
-; Prepend from right to left so every bucket visits written atoms in source order.
+; Prepend from right to left to visit candidates in source order.
+; Decoded text and written atoms share buckets and the final match checks their kinds.
 (fn/private index-tokens [(doc Document) (heads (array/T i32/T)) (next (array/T i32/T)) (i i32/T)] unit/T
   (if (< i 0) ()
-    (let word (token (get doc source) (array/get (get doc forms) i))
+    (let form (array/get (get doc forms) i)
       (do
-        (if (text/= word "") ()
-          (let slot (i32/rem-unsigned (hash/of word) (array/length heads))
-            (do
-              (array/set next i (array/get heads slot))
-              (array/set heads slot i))))
+        (match (get form value)
+          ((Group _ _) ())
+          (_
+            (let/* [
+              (word (match (get form value) ((Text s) s) (_ (token (get doc source) form))))
+              (slot (i32/rem-unsigned (hash/of word) (array/length heads)))]
+              (do
+                (array/set next i (array/get heads slot))
+                (array/set heads slot i)))))
         (index-tokens doc heads next (- i 1))))))
 
 ; Only a written first child can supply a parenthesized form head.
@@ -642,13 +647,14 @@
 
 (fn/private indexed-key [(rule Pattern)] text/T
   (match rule
-    ((:or (Atom key) (Head key) (Named key _) (Quoted key _)) key)
+    ((:or (Atom key) (Head key) (Named key _) (Quoted key _) (TextLiteral (Some key))) key)
     ((Exact source {value (Group 40 (:array head :rest))} _ _) (token source head))
     (_ "")))
 
 (fn/private indexed-pattern [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (array/all rules indexed-pattern))
+    ((TextLiteral (Some _)) true)
     (_ (! (text/= (indexed-key rule) "")))))
 
 (fn/private indexed-query [(query T)] bool/T
@@ -663,7 +669,7 @@
   (let/* [
     (out ((vector/create reader/Form)))
     (atoms (! (groups-only rule)))
-    (groups (! (atoms-only rule)))]
+    (groups (match rule ((TextLiteral _) false) (_ (! (atoms-only rule)))))]
     (match rule
       ((Any rules)
         (let seen (array/repeat false (array/length heads))
@@ -1087,7 +1093,7 @@
 (fn/private short-lookup [(rule Pattern)] bool/T
   (match rule
     ((Any rules) (and (short-choice rules) (array/all rules short-lookup)))
-    ((:or (Atom _) (Head _) (Named _ _) (Quoted _ _)) true)
+    ((:or (Atom _) (Head _) (Named _ _) (Quoted _ _) (TextLiteral (Some _))) true)
     (_ false)))
 
 (fn/private direct-lookup [(query T)] bool/T

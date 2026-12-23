@@ -28,14 +28,16 @@
 ; Identifies a half-open UTF-16 range in the original file.
 (struct Range [(start i32/T) (end i32/T)])
 
-(struct/private Entry [(lo i32/T) (hi i32/T) (original Range)])
+; Pack the generated and original start and end offsets consecutively.
+; Materialize a Range only for a match returned to the caller.
+(type/alias/private Origins (vector/T i32/T))
 
 ; A miss can enter the cache without a tree after syntax validation.
 (enum/private State (Single) (Checked) (Parsed selector/Document))
 
 ; Holds one immutable source revision and its lazily built indexes.
 (struct/opaque T [(path text/T) (label text/T) (source text/T)
-  (origins (option/T (vector/T Entry))) (mut state State) (mut lines (option/T line-index/T))])
+  (origins (option/T Origins)) (mut state State) (mut lines (option/T line-index/T))])
 
 ; Describes the first query and the cost of retaining its input.
 ; A skipped input has valid syntax and cannot match the supplied literal groups.
@@ -51,22 +53,24 @@
 ; Returns the exact text addressed by match offsets, without an extra newline.
 (fn source [(input T)] text/T (get input source))
 
-(fn/private find-range [(entries (vector/T Entry)) (form reader/Form) (low i32/T) (high i32/T)] (option/T Range)
+(fn/private find-range [(entries Origins) (form reader/Form) (low i32/T) (high i32/T)] (option/T Range)
   (if (>= low high) (variant _ None)
     (let/* [
       (mid (+ low (i32/shift-right-unsigned (- high low) 1)))
-      (entry (vector/get entries mid))]
-      (match (get entry hi)
-        (_ :when (< (get entry hi) (get form end)) (find-range entries form (+ mid 1) high))
-        (_ :when (> (get entry hi) (get form end)) (find-range entries form low mid))
-        (_ :when (= (get entry lo) (get form start)) (variant _ Some (get entry original)))
+      (at (* 4 mid))
+      (hi (vector/get entries (+ at 1)))]
+      (match ()
+        (_ :when (< hi (get form end)) (find-range entries form (+ mid 1) high))
+        (_ :when (> hi (get form end)) (find-range entries form low mid))
+        (_ :when (= (vector/get entries at) (get form start))
+          (variant _ Some (new Range (vector/get entries (+ at 2)) (vector/get entries (+ at 3)))))
         (_ (variant _ None))))))
 
 ; Returns the original range of a JSON value, field, key or scalar payload or a CSV document, row or field.
 ; Generated tags and inputs prepared without original locations have no original range.
 (fn original-range [(input T) (form reader/Form)] (option/T Range)
   (match (get input origins)
-    ((Some entries) (find-range entries form 0 (vector/length entries)))
+    ((Some entries) (find-range entries form 0 (i32/>>> (vector/length entries) 2)))
     (_ (variant _ None))))
 
 ; Count the newline appended by the view writer without overflowing a signed length.
@@ -94,10 +98,14 @@
     (view (option/is-some (selector/view-kind path)))
     (label (if view (text/format path "#sexp") path))
     (origins (if (and locate-original (or (text/ends-with path ".json") (text/ends-with path ".csv")))
-      (variant option/T Some ((vector/create Entry))) (variant _ None)))
+      (variant option/T Some ((vector/create i32/T))) (variant _ None)))
     (locate (option/map origins (lambda [entries]
       (lambda [(lo i32/T) (hi i32/T) (start i32/T) (end i32/T)]
-        (vector/push entries (new Entry lo hi (new Range start end)))))))
+        (do
+          (vector/push entries lo)
+          (vector/push entries hi)
+          (vector/push entries start)
+          (vector/push entries end))))))
     (body (if view (try/result (selector/try-data-view path raw :limit limit :locate-original locate)) raw))
     (units (cost raw body view room))
     (skip (match groups

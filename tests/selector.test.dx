@@ -260,6 +260,27 @@
       "(form new flag)" "(form with flag)" "(form with :flag)" "(nth (form new flag) 1 0)"
       "(inside (form new Item) (atom :flag))" "(inside (form λ 🐦) (form get item))"))))
 
+(test "text queries alone build an index and distinguish empty strings from a wildcard"
+  (let/* [
+    (doc (read "\"\" \"a\" a \"\\u0061\""))
+    (action (variant selector/Action Select (parse "(text \"a\")")))]
+    (and
+      (= 0 (count doc "(text \"missing\")"))
+      (! (selector/prefer-index doc action))
+      (= 1 (count doc "(text \"\")"))
+      (selector/prefer-index doc action)
+      (= 2 (count doc "(text \"a\")"))
+      (= 1 (count doc "(atom a)"))
+      (= 3 (count doc "(text)")))))
+
+(test "indexed text matches decoded strings, empty values and collisions without confusing atoms"
+  (let source "(Aa \"Aa\" Aa \"BB\" \"\" (BB \"\\u0041a\" \"🍋\")) \"BB\" \"\""
+    (agrees-with-scans source (array/literal _
+      "(text \"\")" "(text \"Aa\")" "(atom Aa)" "(form Aa)" "(text \"BB\")"
+      "(text \"🍋\")" "(text)" "(text \"absent\")"
+      "(inside (form Aa) (text \"Aa\"))" "(enclosing (form BB) (text \"🍋\"))"
+      "(any (atom Aa) (text \"BB\") (form Aa) (text \"Aa\") (text \"\"))"))))
+
 (test "indexed alternatives visit each colliding atom and head once in source order"
   (let source "(Aa a (BB BB) (Aa a Aa)) (BB Aa) (g Aa (BB x))"
     (agrees-with-scans source (array/literal _
@@ -768,6 +789,9 @@
       (! (ready expr))
       (= 1 (count doc "(atom start)"))
       (ready expr)
+      (ready "(text \"\")")
+      (ready "(text \"start\")")
+      (! (ready "(text)"))
       (= 0 (count doc expr))
       (ready "(patch (remove (atom x)) (remove (any (form f) (form g)) :expect 1))")
       (! (ready "(any (atom x) (atom y) (atom z) (atom k))"))

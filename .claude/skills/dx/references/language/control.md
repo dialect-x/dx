@@ -28,6 +28,8 @@ The guard runs only if the pattern matches and must produce `bool/T` or terminat
 An empty array skips the guard and a nonpositive first element fails it.
 Both cases select the fallback in the outer scope.
 A guarded wildcard leaves the fallback reachable.
+Use `_` for a catch-all arm or `(:as _ value)` to bind the whole matched value.
+A bare variable name in the arm's pattern position produces `unsupported match pattern`.
 
 Without a guard, a pattern that always matches makes the fallback unreachable and the compiler reports the error at the fallback expression.
 Use `let` for unconditional destructuring.

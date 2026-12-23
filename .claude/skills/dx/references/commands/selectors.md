@@ -12,7 +12,9 @@ A syntax error anywhere in the source still returns a diagnostic.
 
 For multiple queries on plain source, use `selector/try-read` and reuse the document until the source changes.
 For mixed input or a limited cache, use [prepared inputs](#prepared-inputs).
-Queries using `(atom WORD)`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
+Queries using `(atom WORD)`, `(text "VALUE")`, `(form HEAD ...)` or [complete forms](select.md) such as `(exact (f x))` with an unquoted head can share a token index.
+Text queries use the decoded value, including the empty string.
+Use `(text)` to scan for every string regardless of its value.
 The same index supports combinations with `any`, `inside`, `child` and `enclosing`.
 The first such query scans the document and the second builds the index.
 For a cursor position, `(selector/maybe-at doc offset)` returns the innermost written form or `None`.

@@ -117,8 +117,11 @@ Both paths report the first error at its original offset.
 The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
 The [reader module](../../compiler/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
 The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
-The [selector](../../std/selector.dx) indexes written atoms on the second query that uses only exact atom or form patterns against a document.
-Once that index exists, a resident reader can use it directly for one-step atom or headed form queries, including choices of up to three such patterns.
+The [selector](../../std/selector.dx) indexes written atoms and decoded text on the second query that uses only indexable patterns against a document.
+Once that index exists, a resident reader can use it directly for one-step atom, exact text or headed form queries, including choices of up to three such patterns.
+An empty string is a valid index key for `(text "")`.
+The unrestricted `(text)` selector still scans the document.
+An atom and a string with the same contents share a bucket and the matcher checks each candidate's kind.
 Each clause of an edit must qualify and literal replacements retain the source filter to avoid reparsing them on misses.
 Exact subtrees, larger choices and scoped queries still use the literal filter.
 For `inside`, `child` and `enclosing` steps it walks indexed candidates in source order to find matching ancestors.
@@ -136,6 +139,7 @@ Keys and string values include the original quotes and escapes.
 Number and boolean payloads share the range of the enclosing value.
 The [prepared input](../../std/selector-input.dx) looks up a generated range by binary search on the ordered end offsets and checks the start before returning a match.
 This keeps repeated values distinct and excludes generated tags.
+The index stores four consecutive integers per entry and constructs a range only for a returned match.
 Both the native selector and the reader bridge use this index for [structured results](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files).
 
 For CSV, [`csv/visit-rows`](../../std/csv.dx) delivers one located record at a time.
