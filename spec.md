@@ -33,7 +33,7 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 The Node-free bootstrap builds the driver and evaluation helpers in one compiler invocation.
 The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
 
-With the default compiler on Linux amd64, [piped type queries](docs/spec/evaluator.md) run without Node.
+With a current compiler on Linux amd64, [piped type queries](docs/spec/evaluator.md) run without Node.
 Plain input supports multiline expressions and cancellation while `--stdio` returns an independent JSON reply per line.
 
 The evaluator reuses successful [effect proofs](docs/spec/evaluator.md) for direct monomorphic standard calls without caller-specific facts.
@@ -54,9 +54,10 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) with or without `--stdio` uses the native host when available.
+On Linux amd64 the [piped `dx eval` session](docs/spec/evaluator.md) with or without `--stdio` uses the native host when available.
 It starts Node only for general previews and reuses that process across requests.
-Explicit compiler selections and execution deadlines keep using the hosted value stream.
+With `--compiler` or `DX_COMPILER`, the launcher checks the multiline protocol with a private blank line before reading user input.
+Older compilers and execution deadlines keep using the hosted value stream.
 
 On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 31-bit references, nullable 31-bit references and nullable text.
 Null references display as `null` and the string `"null"` keeps its quotes.
@@ -66,8 +67,8 @@ Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with 
 
 ## Next small milestone
 
-Support piped evaluation with an explicitly selected current compiler on Linux amd64 without starting Node for native values.
-Check protocol support before reading user input and preserve the hosted path for older compilers.
+Rehearse the Linux amd64 upgrade from v0.3.0 with the current package and rerun the resident benchmarks on linux.local.
+Check the v0.4.0 release criteria against installed commands, test discovery and byte-for-byte compiler reproduction.
 
 ## Bootstrap details
 

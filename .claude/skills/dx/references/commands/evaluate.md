@@ -21,10 +21,11 @@ Standard results work without Node when one payload is `text/T` and the other is
 For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.
-With the default compiler and a current native host on Linux amd64, piped `dx eval` with or without `--stdio` displays these values without starting Node.
+With a current compiler and native host on Linux amd64, piped `dx eval` with or without `--stdio` displays these values without starting Node.
 The session starts Node on the first general preview or missing display helper and reuses it for later general previews.
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
-Explicit compiler selections for value streams, execution deadlines and interactive evaluation still use Node.
+You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
+Older compilers without the multiline protocol, execution deadlines and interactive evaluation still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -39,7 +40,7 @@ i32/T
 ```
 
 Omit the expression after `--type` to keep checking types interactively.
-With the default compiler on Linux amd64, piped type queries run without Node.
+With a current compiler on Linux amd64, piped type queries run without Node.
 Use plain input for multiline expressions or add `--stdio` for independent JSON replies.
 
 ```sh

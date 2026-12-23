@@ -1647,16 +1647,15 @@ expression_query() {
     esac
     shift
   done
-  # Keep terminal editing and explicitly selected compilers on the hosted protocol.
+  # Keep terminal editing on the hosted protocol.
   local lines=
-  if [[ $# == 0 && $compiler_choice == default && $OSTYPE == linux* &&
+  if [[ $# == 0 && $OSTYPE == linux* &&
         $HOSTTYPE == x86_64 && ! -d /dev/stdin && ! ( -t 0 && -t 1 ) ]]; then
     lines=1
     set -- --lines
   fi
   [[ $# == 1 && $1 != -h ]] || return 0
-  # Only the matching compiler can consume stdin without a version probe.
-  [[ -n $lines || $1 != --* || ( $1 == --stdio && $compiler_choice == default && ! -d /dev/stdin ) ]] || return 0
+  [[ -n $lines || $1 != --* || ( $1 == --stdio && ! -d /dev/stdin ) ]] || return 0
   local -a runtime=()
   if [[ -z $type ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
@@ -1664,7 +1663,7 @@ expression_query() {
       [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
          -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
          ! -L $repo/lib/dx.wasm ]] || return 0
-      [[ -z $local_seed || -f $repo/lib/test-host.inputs ]] || return 0
+      [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
       runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} --preview "$repo/tools/eval-runtime.mjs")
     else
       type -P head od >/dev/null || return 0
@@ -1680,7 +1679,15 @@ expression_query() {
     standard=(--std)
   fi
   type -P wasmtime >/dev/null || return 0
-  if [[ -n $local_seed ]] || (( ! ${#runtime[@]} )); then
+  if [[ $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+    # Multiline support includes the earlier JSON protocol.
+    # Probe with a private blank line so an older compiler leaves the caller's input untouched.
+    local reply
+    reply=$("${wasm_runner[@]}" "$compiler" eval-once -- --lines <<<'' 2>/dev/null) || return 0
+    [[ $reply == skip ]] || return 0
+  fi
+  if [[ -f $repo/tools/bootstrap.mjs ]] || (( ! ${#runtime[@]} )); then
     [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
     work=$(mktemp -d 2>/dev/null) || return 0
     local verifier=

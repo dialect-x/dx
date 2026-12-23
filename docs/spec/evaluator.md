@@ -213,12 +213,14 @@ Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [`./dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
 With explicit imports the compiler receives only the bundled standard library directory.
-On Linux amd64 the default compiler reads piped `eval --type` and `eval` input with `utf8/read-lossy-chunks` and `text/try-lines`.
+On Linux amd64 the current compiler reads piped `eval --type` and `eval` input with `utf8/read-lossy-chunks` and `text/try-lines`.
 With `--stdio` the compiler reports one independent JSON answer per line.
 Without it, the compiler accumulates unfinished expressions, accepts `:cancel` and prints each type or evaluated value as soon as it is ready.
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
-An explicitly selected compiler retains the existing host protocol so a version check never consumes input.
+When `--compiler` or `DX_COMPILER` selects a compiler, the launcher first supplies a private blank line to `eval-once -- --lines` without imports or grants.
+A successful `skip` reply identifies the multiline protocol, which also supports JSON streams.
+An unsuccessful probe leaves the original input untouched for the hosted evaluator.
 
 The internal `eval-once -- --lines` mode shares the multiline reader with type queries.
 The compiler sends `skip` for each blank, pending or cancelled line and each diagnostic written to stderr.
@@ -265,11 +267,10 @@ The native host finishes one reply before reading the next expression and never 
 A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
 CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
 
-On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with the default compiler and no deadline.
+On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with a current compiler and no deadline.
 A checkout verifies the native host sources and executable identity while preparing the compiler.
 The [host check](../../tools/test-host.sh) omits the test reporters, which evaluation never runs.
 An unavailable host or a failed identity check leaves the input untouched for the hosted session.
-Selecting a compiler with `--compiler` or `DX_COMPILER` also keeps the hosted session.
 Once the native host starts, its status is final even if the first expression failed.
 
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.

@@ -1220,6 +1220,9 @@ DX
       printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
         expect $'text/T\nbool/T' dx eval --type --import std/path
       printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio
+      printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --compiler "$1" --type --stdio
+      printf '(+ 20\n22)\n' | expect '42 : i32/T' dx eval --compiler "$1"
+      printf 'false\n' | DX_COMPILER="$1" expect '{"ok":true,"type":"bool/T","value":"false"}' dx eval --stdio
       printf '%s\n' '(variant (option/T bool/T) Some false)' '(variant (option/T bool/T) None)' |
         expect '{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(Some false)"}
 {"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(None)"}' dx eval --import std/option --stdio

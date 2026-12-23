@@ -1789,7 +1789,7 @@ async function mixedStream(args, native, options, reference) {
   assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
 }
 
-// Compare both output channels and the final status with the explicit compiler's hosted session.
+// Invoke the hosted evaluator directly so the launcher cannot select a native reference.
 function pipedEvaluation(evaluate, native, options) {
   const args = evaluate.slice(0, -1)
   const plain = ['--eval-stream', '--lines', '--preview', join(checkout, 'tools/eval-runtime.mjs'),
@@ -1801,13 +1801,15 @@ function pipedEvaluation(evaluate, native, options) {
     '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")', 'false'].join('\n')
   for (const [input, status, command, argv, environment] of [
     [scalar, 0, launcher, args, blocked],
+    [scalar, 0, launcher, ['eval', '--compiler', compiler, ...args.slice(1)], blocked],
     [scalar + '\n(+ 1\n  (*', 1, launcher, args, blocked],
     ['(\n\u0085:cancel\n', 1, launcher, args, blocked],
     [helpers, 0, host, plain, blocked],
     [helpers + '\n' + nested + '\n(if true (trap) ' + nested + ')\n42', 0, launcher, args, env],
     [Buffer.from([34, 0x80, 34, 13, 10, 52, 50]), 0, launcher, args, env],
   ]) {
-    const expected = spawnSync(launcher, args, {...options, input})
+    const expected = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
+      ...args.slice(1)], {...options, input})
     const actual = spawnSync(command, argv, {...options, input, env: environment})
     assert.equal(expected.status, status, expected.stderr)
     assert.equal(actual.status, status, actual.stderr)
@@ -1824,7 +1826,8 @@ async function scalarStream() {
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
   const evaluate = ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
     '--import', 'std/pair', '--import', 'std/list', '--stdio']
-  const reference = input => execFileSync(launcher, evaluate, {...options, input})
+  const reference = input => execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
+    ...evaluate.slice(1)], {...options, input})
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
   const general = '(array/literal _ (array/literal text/T "π🌱"))'
   const mixedInput = [input, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
@@ -1833,10 +1836,15 @@ async function scalarStream() {
   assert.equal(failed.status, 1)
   assert.equal(failed.stdout, reference('42'))
   assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
-  for (const args of [['--compiler', compiler], ['--timeout', '100']]) {
-    assert.equal(spawnSync(launcher, ['eval', ...args, '--stdio'], {...options, env: blocked}).status, 45)
-  }
-  assert.equal(spawnSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}).status, 45)
+  assert.equal(spawnSync(launcher, ['eval', '--timeout', '100', '--stdio'], {...options, env: blocked}).status, 45)
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}), reference(input))
+  // An incompatible compiler must hand the entire stream back to the hosted evaluator.
+  const legacy = join(cwd, 'legacy')
+  mkdirSync(legacy)
+  writeFileSync(join(legacy, 'wasmtime'), '#!/bin/sh\ncat >/dev/null\necho unsupported\n', {flag: 'wx', mode: 0o755})
+  writeFileSync(join(legacy, 'node'), '#!/bin/sh\ncat\n', {flag: 'wx', mode: 0o755})
+  const fallback = {...env, DX_COMPILER: compiler, PATH: legacy + ':' + env.PATH}
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: fallback}), input)
   const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
     'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair', 'std/list']
