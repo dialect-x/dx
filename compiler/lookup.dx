@@ -1795,19 +1795,27 @@
         (_ (cli/exit 2))))
     (_ (cli/exit 2))))
 
-; Report only commands the ordinary Wasmtime runner can execute without additional grants.
-(fn/private target-command [(entry Input) (root text/T) (repo text/T)] unit/T
+; A native packager also needs the retained host imports for commands without cache proofs.
+(fn/private target-command [(entry Input) (root text/T) (repo text/T) (native bool/T)] unit/T
   (let/* [
     (binary (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
     (input (if binary (with entry {host (compile-host/open true)}) entry))
     (hosts ((vector/create emit/HostFunction)))
     (reply (batch input (variant _ None) (variant _ Build) (array/literal text/T) :command-hosts hosts))
-    (locate (locations root repo false))]
-    (if (! (standard-hosts hosts)) (cli/exit 2)
-      (if binary (binary-reply entry locate reply)
-        (match (show-diagnostic entry locate reply)
-          ((Ok (Bytes bytes)) (cli/write-bytes bytes))
-          (_ (cli/exit 2)))))))
+    (locate (locations root repo (option/is-none (get entry entry))))]
+    (if native
+      (binary-reply entry locate (match reply
+        ((Ok (Bytes bytes))
+          (if (script-hosts hosts)
+            (let tag (script-tag hosts false)
+              (variant _ Ok (variant _ WithProof bytes (if (text/= tag "") "dx-run-v1" tag))))
+            (variant _ Err "Unsupported native command imports")))
+        (_ reply)))
+      (if (! (standard-hosts hosts)) (cli/exit 2)
+        (if binary (binary-reply entry locate reply)
+          (match (show-diagnostic entry locate reply)
+            ((Ok (Bytes bytes)) (cli/write-bytes bytes))
+            (_ (cli/exit 2))))))))
 
 ; A private staging directory receives only complete siblings under numeric names.
 ; Leave misses to the focused compiler, including examples and compile-time host calls.
@@ -1842,7 +1850,11 @@
     ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--command" _ _) true) (_ false)))
-      (target-command entry (array/get names 1) (array/get names 2)))
+      (target-command entry (array/get names 1) (array/get names 2) false))
+    ((Build) :when (and (get entry separate) (! (get entry block)) (option/is-none owner)
+      (match names ((:array "--native" _ _) true) (_ false))
+      (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
+      (target-command entry (array/get names 1) (array/get names 2) true))
     ((Tests) :when (and (get entry table) (get entry separate) (! (get entry block)) (! (get entry library))
       (option/is-none owner) (match names ((:array "--siblings" _ _ _ _ _ :rest) true) (_ false)))
       (match names

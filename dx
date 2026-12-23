@@ -1892,7 +1892,14 @@ case $mode in
     if [[ $entry == - && -z $output ]]; then output=-; fi
     case $format in
       wasm|wat) output=${output:-${entry%.dx}.$format} ;;
-      native) output=${output:-${entry%.dx}.bin} ;;
+      native)
+        output=${output:-${entry%.dx}.bin}
+        if [[ $entry != - ]]; then
+          lexical_source "$entry"
+          if ! physical_directory "${resolved%/*}/"; then echo "Invalid source path: $entry" >&2; exit 1; fi
+          entry=${root%/}/${resolved##*/}
+          proof_entry=$entry
+        fi ;;
       *) usage; exit 2 ;;
     esac
     if (( ${#module_flags[@]} )) && [[ $format == native || ${#map_flags[@]} != 0 ]]; then
@@ -1955,8 +1962,9 @@ publish_build() {
 library_build() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-library-build-v1 reader=$repo/lib/test-record.wasm
   local digest key record stage= work= copy parent=. action= status=0
-  if [[ $mode == run ]]; then
+  if [[ $mode == run || $format == native ]]; then
     action=run-
+    session[3]=wasm
     output=$run_module
     session[2]=$output
   fi
@@ -2020,7 +2028,7 @@ check_destination() {
 output_parent=
 stage_output() {
   local directory=. fd parent
-  [[ $mode == build && -n $output && $format != native &&
+  [[ $mode == build && -n $output &&
      $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 1
   if [[ $output == */* ]]; then directory=${output%/*}/; fi
   { exec {fd}<"$directory"; } 2>/dev/null || return 1
@@ -2036,7 +2044,7 @@ if [[ $mode == build && $format == wasm && $entry != - &&
   fi
 fi
 stream=0
-if [[ $entry == - && $format != native ]] && { [[ $format == wasm ]] || type -P wasm-tools >/dev/null; } &&
+if [[ $entry == - ]] && { [[ $format == wasm ]] || type -P wasm-tools >/dev/null; } &&
    check_destination && prepare_stdin; then
   stream=1
 else
@@ -2228,7 +2236,7 @@ set_host_flags() {
 run_module=$work/command.wasm
 runner+=("$output")
 compiler_format=$format
-if [[ $mode == build && $OSTYPE == linux* && ( $format == wasm || $format == wat ) && $entry != - &&
+if [[ $mode == build && $OSTYPE == linux* && ( $format == wasm || $format == wat || $format == native ) && $entry != - &&
       ${#map_flags[@]} == 0 ]] && type -P sha256sum >/dev/null && proof_layout &&
       { [[ $format != wat ]] || type -P wasm-tools >/dev/null; }; then
   compiler_format=run
@@ -2241,7 +2249,7 @@ reuse_wasm() {
   local mode=$compiler_format entry=$proof_entry
   check_destination || return 1
   command_imports='false false false'
-  if [[ $request == build ]]; then reuse_file --publish
+  if [[ $request == build && $format != native ]]; then reuse_file --publish
   else reuse_file --execute
   fi
 }
@@ -2276,6 +2284,47 @@ run_library() {
     *) return 1 ;;
   esac
 }
+# The library publisher sees a private Wasm output while the linker writes the executable.
+native_destination() {
+  local path=$1 dir=${entry%/*}
+  if [[ $path != /* ]]; then path=$PWD/$path; fi
+  [[ ! -L $path ]] && check_destination "$path" || return 1
+  if [[ $entry != - && -f $dir/dx.lib ]]; then
+    [[ ! $path -ef $dir/dx.lib && ! $path -ef $dir/dx.lock &&
+       ( ${path##*/} != dx.lock || ! ${path%/*} -ef $dir ) ]] || return 1
+  fi
+}
+# Stdin and uncached sources need the same retained imports as a command proof.
+native_compile() {
+  local compiler=$standalone label=$entry dir heap status=0 tag kind host=$repo/lib/build-host
+  local -a source=() input=()
+  [[ -x $host && ! -L $host && ! -L $repo/tools ]] || return 1
+  if [[ $entry == - ]]; then
+    (( stream )) || return 1
+    dir=$root
+    mkdir -- "$work/stream" && cat >"$work/stream/input" || return 1
+    input=(--dir "$work/stream::stream")
+  else
+    inspection_file "$workspace" --skip-size || return 1
+    if [[ -n $local_seed && -z $target_name ]]; then
+      compiler=$work/dx.wasm
+      prepare_checkout "$compiler" || return 1
+    fi
+  fi
+  "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary \
+    --dir "$dir::." --dir "$repo/std::std" "${input[@]}" "$compiler" --std-preopen \
+    "${source[@]}" build -- --native "$dir" "$repo" </dev/null >"$run_module" 2>"$work/error" || status=$?
+  if (( status )); then
+    if [[ -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
+    return 1
+  fi
+  tag=$(< "$work/error")
+  if [[ $tag == dx-run-v1 ]]; then script_features ""; return 0; fi
+  for kind in "${script_kinds[@]:1}"; do
+    if [[ $tag == dx-$kind-v1 ]]; then script_features "$kind"; return 0; fi
+  done
+  return 1
+}
 # A host build can publish a proof when the printer sees the same loose source directory.
 host_wat_proof() {
   local dir=${proof_entry%/*}
@@ -2285,7 +2334,19 @@ host_wat_proof() {
 print_wat=(wasm-tools print --name-unnamed "$run_module" -o "$work/command.wat")
 # Plain builds can reuse the same validated command as a run.
 # The embedded runner applies the current directory grant after validation.
-if (( stream )); then
+if [[ $format == native ]]; then
+  if ! native_destination "$output"; then
+    echo "Invalid output path: $output" >&2
+    exit 2
+  fi
+  if [[ $entry != - && -f ${entry%/*}/dx.lib ]] && run_library; then :
+  elif [[ $compiler_format == run ]] && reuse_wasm; then :
+  elif ! native_compile; then
+    echo 'Cannot compile native command. Check the compiler and installed build host.' >&2
+    exit 1
+  fi
+  imports=$command_imports
+elif (( stream )); then
   query=build
   if (( ${#module_flags[@]} )); then query=module; fi
   query_stdin "$query" "$run_module"
@@ -2332,7 +2393,10 @@ replace_core() {
     echo "Invalid output path: $output" >&2
     exit 2
   fi
-  if [[ -f $destination ]]; then chmod --reference="$destination" -- "$source" || exit 1; fi
+  if [[ $format == native ]]; then
+    if ! native_destination "$destination"; then echo "Invalid output path: $output" >&2; exit 2; fi
+    chmod 755 -- "$source" || exit 1
+  elif [[ -f $destination ]]; then chmod --reference="$destination" -- "$source" || exit 1; fi
   mv -fT -- "$source" "$destination"
 }
 # A streamed build already owns a workspace outside the output directory.
@@ -2469,7 +2533,7 @@ else
       touch -r "$runtime" "$work/command.bin" 2>/dev/null || true
       run_embedded "$work/command.bin" "$@"
     else
-      install -m 755 -- "$work/command.bin" "$output"
+      publish_core "$work/command.bin"
     fi
   elif (( ${#map_flags[@]} == 0 )); then
     publish_core "$work/command.wasm"

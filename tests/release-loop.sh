@@ -462,6 +462,46 @@ check_tcp_script() (
   for file in "${records[@]}"; do [[ $file -ef ${file##*/} ]]; done
 )
 
+# Package the combined fixture again with different grants under the installed Node blocker.
+check_native_package() (
+  local compiler=$1 grant=127.0.0.1:4023
+  local -a build=(dx build --allow-clock --allow-run /usr/bin/true)
+  mkdir "$work/native package"
+  cd "$work/native package"
+  export DX_CACHE_DIR=$PWD/cache
+  cp "$work/tcp modes/main.dx" .
+  "${build[@]}" --allow-connect "$grant" main.dx --format native -o service
+  PATH='' expect -3 ./service
+  local proof=("$DX_CACHE_DIR"/dx-clock-process-tcp-v1/*.inputs)
+  [[ ${#proof[@]} == 1 && -f ${proof[0]} ]]
+  ln "${proof[0]}" saved
+  mkdir child
+  "${build[@]}" --allow-listen "$grant" child/../main.dx --format native -o service
+  [[ saved -ef ${proof[0]} ]]
+  PATH='' expect -1 ./service
+  ln service original
+  if dx build - --format native -o service 2> source-error <<< '(fn main [] unit/T true)'; then exit 1; fi
+  grep -Fq '<stdin>:1:20: function result expects unit/T' source-error
+  ln main.dx source-alias
+  if "${build[@]}" main.dx --format native -o source-alias 2> source-output; then exit 1; fi
+  [[ source-alias -ef main.dx ]]
+  if dx build main.dx --format native -o service 2> missing; then exit 1; fi
+  grep -Fq 'requires --allow-clock' missing
+  if CC=false "${build[@]}" main.dx --format native -o service; then exit 1; fi
+  ln -s service alias
+  if "${build[@]}" main.dx --format native -o alias 2> invalid; then exit 1; fi
+  grep -Fq 'Invalid output path' invalid
+  [[ -L alias && original -ef service ]]
+  PATH='' expect -1 ./service
+  dx build --compiler "$compiler" --allow-clock --allow-connect "$grant" - --format native -o service < main.dx
+  PATH='' expect denied ./service
+  cp "$work/tcp modes/dx.lib" .
+  if "${build[@]}" --target mix --format native -o dx.lock 2> reserved; then exit 1; fi
+  [[ ! -e dx.lock ]]
+  "${build[@]}" --allow-connect "$grant" --target mix --format native -o service
+  PATH='' expect -3 ./service
+)
+
 # Exercise the combined runner without opening a socket, even on a matching port.
 check_tcp_modes() (
   local compiler=$1 host=${1%/*}/tcp-host grant=127.0.0.1:4023 status field

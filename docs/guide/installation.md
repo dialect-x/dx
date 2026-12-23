@@ -84,13 +84,12 @@ Add `--allow-clock` to time child processes as in [the timing example](../../app
 Use `--source-map` to show dX locations when the script traps.
 For [loopback TCP](../../.claude/skills/dx/references/commands/processes.md), pass `--allow-listen 127.0.0.1:PORT` to the server and `--allow-connect 127.0.0.1:PORT` to the client.
 Installed native hosts check those grants on each run without compiling another host.
-Keep the SDK and C compiler for native builds.
+For [standalone native builds](scripts.md#native-build-tools), keep the SDK, C compiler and xxd available.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
 With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
 Install the native build host to use compile-time expressions in components.
-Keep Node.js 26 available for `dx build --format native`.
-A source checkout also uses Node for packaging and parts of the integration suite.
+A source checkout still uses Node for parts of the integration suite.
 
 ## Install the dX skill
 

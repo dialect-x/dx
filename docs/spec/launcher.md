@@ -275,6 +275,12 @@ For an existing temporary workspace, including a streamed input, it copies into 
 The [publication checks](../../tests/launcher.mjs) exercise interrupted staging, a moved parent directory and open readers.
 Standard output and builds with source maps keep their own publication paths.
 
+The [native packager](../guide/scripts.md#native-build-tools) uses the same verified Wasm and retained imports as a run.
+For stdin and uncached inputs, the compiler sends a counted command and its host tag through the native build host.
+The launcher checks the clock grant and links the current executable, TCP, environment and directory grants on every build.
+It stages the executable beside the destination and publishes it with mode `0755` only after linking succeeds.
+A library build also protects its manifest and lockfile path while the publisher stages the intermediate Wasm privately.
+
 ## Library commands
 
 On Linux amd64, `dx run` and `dx build` share the verified command record for a local or workspace library.

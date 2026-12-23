@@ -122,7 +122,9 @@ When packaging, `./dx build --env LANG script.dx --format native` records the na
 
 On Linux x86-64, `./dx build app/hello.dx --format native -o hello` produces an executable with Wasmtime embedded.
 Run `./hello "hello 🙂"` on a compatible Linux system.
-Building requires a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
+With the [native hosts installed](installation.md#native-sessions-on-linux-amd64), the build runs without Node.
+Building requires wasm-tools, a C compiler, xxd and the Wasmtime v48.0.11 x86-64 Linux C API SDK.
+Rebuild the executable to change its grants, even when dX can reuse the same compiled Wasm.
 Set `WASMTIME_C_API` to the unpacked SDK or place it in `~/.local/share/dx/wasmtime-v48.0.11`.
 The recipient can run this executable without installing dX or Wasmtime.
 It uses system libraries such as glibc.

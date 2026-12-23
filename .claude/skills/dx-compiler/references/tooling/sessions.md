@@ -132,6 +132,9 @@ Verify engine cache reuse across separate processes with different grants.
 Check module files in an isolated cache, since usage counters update asynchronously.
 Keep the baseline launcher’s C headers together when comparing revisions.
 Run `tests/commands.sh --native files directory clock process-host packaging` for binary stdin, grant changes and standalone execution.
+When changing native packaging, check a cold build and a second build with different grants against the same Wasm record.
+The [installed package check](../../../../../tests/release-loop.sh) compares the record inode and runs each executable with an empty `PATH`.
+Also package stdin with an explicit compiler to cover the direct `build -- --native` response outside the cache.
 
 When caching parsed source metadata, run a check and a mapped command build on unchanged inputs in one session, then switch back.
 Include a user import.

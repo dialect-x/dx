@@ -4,6 +4,8 @@
 
 Use `./dx build FILE -o app.wasm` for portable WasmGC, or `--format wat` for WAT.
 On Linux x86-64, `--format native` embeds the module and a static Wasmtime runtime in an executable.
+The installed Linux amd64 hosts can package a file, a library command or piped source without Node.
+Pass `-o FILE` for stdin and supply the grants to each build.
 See the [native build tools](../../../../../docs/guide/scripts.md#native-build-tools).
 
 When the SDK supports caching, the native host uses Wasmtime’s default compilation cache between launches.

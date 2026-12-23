@@ -42,15 +42,15 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64 the installed launcher runs [bounded loopback TCP](.claude/skills/dx/references/commands/processes.md) scripts without Node or a C compiler.
-It checks listen and connect grants independently on every run, including cache hits.
-Mapped scripts and library targets can combine TCP with clock, process and directory grants.
+On Linux amd64 the installed launcher [builds standalone executables](docs/guide/scripts.md#native-build-tools) from files, library commands and stdin without Node.
+Each build applies the current grants to the retained imports, including when the compiler reuses a command.
+Failed builds preserve the previous executable.
 
 ## Next small milestone
 
-Build standalone commands with `dx build --format native` on Linux amd64 with Node blocked.
-Use the compiler's retained imports to select the runtime and apply the current grants when packaging cached code.
-Verify standalone TCP, clock and process commands and preserve existing outputs on failure.
+Remove the portable JavaScript test runner and its exclusive dependencies from native Linux amd64 installations.
+Run discovery, filtered tests, stdin, examples and resident test requests with Node blocked.
+Verify the installed file list and check diagnostics when a native test cannot start.
 
 ## Bootstrap details
 
