@@ -330,10 +330,13 @@ The isolated display host limits the expression call and leaves result formattin
 [Timed evaluation streams](docs/spec/evaluator.md) keep the compiler alive across timeouts and traps.
 Native scalar and display calls on Linux amd64 have independent execution deadlines in plain and `--stdio` mode.
 
+[Hash map previews](docs/spec/evaluator.md) display up to eight scalar pairs without Node on Linux amd64.
+One-shot and streamed evaluation use a single bounded snapshot and count omitted entries against the original table size.
+
 ## Next small milestone
 
-Display hash maps with scalar keys and values through the native evaluator without Node.
-Use the bounded `map/preview` snapshot once and retain the original length, omission count and nested text limits.
+Display top-level hash sets with scalar members through the native evaluator without Node.
+Use one bounded `set/preview` snapshot and preserve the full size, sparse omissions and text limits.
 Compare one-shot and streamed output with the general preview renderer.
 
 ## Bootstrap details

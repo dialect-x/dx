@@ -236,6 +236,30 @@
     (if (text/= (get (signature/underlying item) name) "Nullable")
       (text/format "(Nullable " leaf ")") leaf)))
 
+(fn/private pair-declaration [(fields text/T)] text/T
+  (text/format "(struct " fields
+    " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))"
+    " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)\n"))
+
+; Capture the table once and widen only the pairs in its bounded snapshot.
+(fn/private map-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+  (let/* [
+    (args (get (signature/underlying result) args))
+    (key (preview/scalar-field (array/get args 0)))
+    (value (preview/scalar-field (array/get args 1)))
+    (fields (text/format prefix "fields"))
+    (snapshot (text/format prefix "snapshot"))
+    (source (text/format
+      "(import std/map :as " prefix "map)\n(import std/array :as " prefix "array)\n"
+      (pair-declaration fields)
+      "(struct " snapshot " [(length i32/T) (items eq/T)] :wasm/structural)\n"
+      "(fn " prefix "preview [] " snapshot " (let table (" prefix "value) "
+      "(new " snapshot " (" prefix "map/size table) (eq/of-ref (" prefix "array/map "
+      "(" prefix "map/preview table " (i32// (preview/limit) 2) ") "
+      "(lambda [item] (eq/of-ref (new " fields " "
+      (field-payload key "(get item first)") " " (field-payload value "(get item second)") "))))))))"))]
+    (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+
 ; Evaluate the pair once and represent an absent pair with a null record.
 (fn/private pair-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
@@ -255,9 +279,7 @@
       (text/format "(Nullable " fields ") (match (" prefix "value) ((None) (ref/null " fields
         ")) ((Some item) (ref/nullable " record ")))")
       (text/format fields " (let item (" prefix "value) " record ")")))
-    (source (text/format "(struct " fields
-      " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))"
-      " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)\n"
+    (source (text/format (pair-declaration fields)
       "(fn " prefix "preview [] " body ")"))]
     (new preview/Plan (get plan type) shape false true (array/literal text/T) source)))
 
@@ -357,6 +379,11 @@
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
+    ((Indexed "map" 0 _) :when (match (signature/underlying result)
+      ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key item)}
+        (and (direct-field key) (direct-field item)))
+      (_ false))
+      "map")
     ((Record 0 fields)
       :when (and (match (get (signature/underlying result) head) ((Named _) true) (_ false))
         (array/all fields (lambda [slot] (! (text/= (get slot scalar) "")))))
@@ -530,7 +557,7 @@
 
 ; Checks whether a selected helper reports the original sequence length.
 (fn sequence-helper [(name text/T)] bool/T
-  (or (text/= name "simd") (text/= name "vector") (text/ends-with name "-array")))
+  (or (text/= name "simd") (text/= name "map") (text/= name "vector") (text/ends-with name "-array")))
 
 ; Removes the checked type label from a one-line display helper result.
 (fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
@@ -695,6 +722,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
+    (_ (if (and (text/= selected "map") (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (map-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "enum") (! (get plan wrapped)))

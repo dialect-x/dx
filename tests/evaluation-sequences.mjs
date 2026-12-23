@@ -137,3 +137,18 @@ export const packedVariants = [
   '(variant (result/T byte-array/T immutable-byte-array/T) Ok (byte-array/literal 128))',
   '(variant (result/T byte-array/T (Nullable text/T)) Err (ref/null text/T))',
 ]
+
+/** Exercises the shared map preview budget, sparse scans and independent text limits. */
+export const mapExpressions = [
+  '((map/create i32/T text/T))',
+  '(let m ((map/create i32/T text/T)) (do (map/put m 2 "first") (map/put m 2 "λ🙂") m))',
+  '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 10) (lambda [x] (map/put m x (+ x 1)))) m))',
+  '(let m ((map/create i32/T i32/T)) (do (iter/for-each (iter/range 0 100) (lambda [x] (map/put m x x))) ' +
+    '(iter/for-each (iter/range 0 99) (lambda [x] (do (map/remove m x) ()))) m))',
+  '(let m ((map/create text/T text/T)) (do (map/put m "' + 'x'.repeat(127) + '🌱" "' + 'a'.repeat(129) + '") m))',
+  '(let m ((map/create text/T (Nullable text/T))) (do (map/put m "name" (ref/null text/T)) m))',
+  '(let m ((map/create text/T f64/T)) (do (map/put m "λ" (f64/literal -0.0)) m))',
+  '(let m ((map/create i32/T unit/T)) (do (map/put m 7 ()) m))',
+  '(let m ((map/create i32/T i64/T)) (do (map/put m 1 (i64/literal "-9223372036854775808")) m))',
+  '(if true (trap) ((map/create i32/T bool/T)))',
+]

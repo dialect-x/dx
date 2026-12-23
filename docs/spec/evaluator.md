@@ -142,6 +142,9 @@ Each visible item uses one of the 16 slots shared by the preview.
 Each key, value or member costs one slot in the shared budget of 16.
 The evaluator visits at most 64 buckets per table without hashing or comparing keys.
 A sparse table can display fewer entries than fit and still reports the exact omitted count.
+On Linux amd64 the native evaluator displays top-level maps with scalar keys and values from one snapshot of at most eight entries.
+Each text field has its own limit of 128 UTF-16 code units.
+Streamed replies retain the original map size even when the snapshot is empty.
 
 A [directed graph](../../std/digraph.dx) uses the same bounded snapshot protocol to show node keys only.
 Each key consumes a slot before its contents and the evaluator never follows edges.

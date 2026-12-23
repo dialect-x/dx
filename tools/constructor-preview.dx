@@ -53,11 +53,11 @@
 (struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))
   (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)
 
-; Formats both fields of a direct or optional pair with independent text limits.
-(fn pair [(preview Preview) (item PairFields)] text/T
-  (text/format "(Pair "
+; Renders a pair or a hash map entry with independent text limits.
+(fn pair [(preview Preview) (item PairFields) (entry bool/T :default false)] text/T
+  (text/format (if entry "[" "(Pair ")
     (field preview (get item kind) (get item integer) (get item real) (get item reference)) " "
-    (field preview (get item kind2) (get item integer2) (get item real2) (get item reference2)) ")"))
+    (field preview (get item kind2) (get item integer2) (get item real2) (get item reference2)) (if entry "]" ")")))
 
 ; Quotes both sides of a pair with the same per-field limit.
 (fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
@@ -82,17 +82,29 @@
 (fn/private positive [(arg text/T)] i32/T
   (match (text/parse-i32 arg) ((Some n) :when (> n 0) n) (_ (trap))))
 
-(fn/private write [(render (-> Preview text/T)) (slots text/T) (units text/T) (type text/T) (stream bool/T)] unit/T
+; Formats a constructor or bounded snapshot with optional stream metadata.
+(fn format [(render (-> Preview text/T)) (slots i32/T) (units i32/T) (type text/T) (stream bool/T)
+  (length i32/T :default -1)] text/T
   (let/* [
-    (preview (new Preview (positive slots) (positive units) false))
+    (preview (new Preview slots units false))
     (value (render preview))]
-    (cli/println (text/format
+    (text/format
       (if stream (if (get preview truncated) "true " "false ") "")
-      value " : " type))))
+      (if (and stream (>= length 0)) (text/format length " ") "") value " : " type)))
 
 ; Displays one value and reports whether the item or text limit clipped it.
-(fn display [(render (-> Preview text/T))] unit/T
-  (match (cli/args)
-    ((:array slots units type) (write render slots units type false))
-    ((:array "--stream" slots units type) (write render slots units type true))
-    (_ (trap))))
+(fn display [(render (-> Preview text/T)) (length i32/T :default -1)] unit/T
+  (cli/println (match (cli/args)
+    ((:array slots units type) (format render (positive slots) (positive units) type false length))
+    ((:array "--stream" slots units type) (format render (positive slots) (positive units) type true length))
+    (_ (trap)))))
+
+; Shows the visible map entries and counts omissions from the original table size.
+(fn entries [(preview Preview) (length i32/T) (items (array/T eq/T))] text/T
+  (let/* [
+    (count (array/length items))
+    (parts (array/map items (lambda [item] (pair preview (ref/cast PairFields item) :entry true))))]
+    (do
+      (if (< count length) (set preview truncated true) ())
+      (text/format "(map" (if (> count 0) (text/format " " (text/join parts " ")) "")
+        (if (< count length) (text/format " … " (- length count) " more") "") ")"))))

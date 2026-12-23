@@ -1,0 +1,17 @@
+(import constructor-preview)
+(import std/text)
+
+(test "a sparse map reports unvisited pairs using its original length"
+  (text/= (constructor-preview/format (lambda [p]
+    (constructor-preview/entries p 3 (array/literal eq/T))) 16 128 "T" true 3)
+    "true 3 (map … 3 more) : T"))
+
+(test "map fields have independent text limits and keep surrogate pairs intact"
+  (let/* [
+    (entry (new constructor-preview/PairFields 0 (i64/from-i32 0) (f64/literal 0.0)
+      (ref/nullable (eq/of-ref "a🌱")) 0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref "ab"))))
+    (items (array/literal eq/T (eq/of-ref entry)))
+    (render (lambda [(p constructor-preview/Preview)] (constructor-preview/entries p 1 items)))]
+    (and
+      (text/= (constructor-preview/format render 16 2 "T" true 1) "true 1 (map [\"a\"… \"ab\"]) : T")
+      (text/= (constructor-preview/format render 16 3 "T" false 1) "(map [\"a🌱\" \"ab\"]) : T"))))

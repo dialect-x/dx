@@ -1,4 +1,4 @@
-import {i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1648,6 +1648,7 @@ async function checkPreviewExecution() {
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
       ['vector', '(vector/single 42)', vectorFlags],
+      ['map', mapExpressions[1], ['--import', 'std/map']],
       ['nested-array', '(array/literal (array/T i32/T))'],
       ['nested-text-array', '(array/literal (array/T text/T))'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
@@ -1838,6 +1839,7 @@ async function checkOneShotEvaluation() {
         '(array/get (array/literal i32/T) 1)')
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
+      await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
       await compareEvaluationBatch(byteOptions, ['--import', 'std/option'])
       await compareEvaluationBatch(inferredByteOptions, ['--import', 'std/array'])
       await compareEvaluationBatch(byteResults, ['--import', 'std/utf8', '--import', 'std/utf16'])
