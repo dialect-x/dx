@@ -1,0 +1,10 @@
+(import constructor-preview)
+(import std/list)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (list/T text/T))
+
+; Quotes the visible list elements with independent UTF-16 limits.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (constructor-preview/linked preview (value) (lambda [s] (constructor-preview/quote preview s))))))

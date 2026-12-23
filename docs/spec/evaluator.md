@@ -21,8 +21,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, text pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For text pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For text arrays, lists, text pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For lists, text pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -158,6 +158,9 @@ The reported length counts appended elements and the shared display budget appli
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays standard lists in order as `(list item ...)`.
 Each element shares the 16-slot budget with nested containers.
 The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
+Native helpers handle top-level lists of [signed 32-bit integers](../../tools/eval-i32-list.dx) and [text](../../tools/eval-text-list.dx).
+The compiler requires the standard declaration with `Empty` first and `Link` carrying the element and a list of that same element type.
+The [shared renderer](../../tools/constructor-preview.dx) marks a list as truncated if either an item is omitted or an individual string exceeds its UTF-16 limit.
 
 The evaluator displays `std/pair/T` as `(Pair first second)`.
 Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
@@ -224,11 +227,11 @@ The host runs `value` once in a fresh instance and returns a line containing `va
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
 For an available display helper the compiler sends `NAME N` followed by N bytes of import-free Wasm.
 It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
-For supported pairs, options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
+For supported lists, pairs, options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
 These are `--stream`, the element limit, the nested text limit and the checked type spelling.
 Spaces within that spelling belong to the final argument.
 The host returns `display ` followed by the helper's output or the same trap reply as for scalars.
-The [constructor renderer](../../tools/constructor-preview.dx) prefixes its stream output with `true ` if any quoted field exceeded the UTF-16 limit and `false ` otherwise.
+The [constructor renderer](../../tools/constructor-preview.dx) prefixes its stream output with `true ` if any item was omitted or any quoted field exceeded the UTF-16 limit and `false ` otherwise.
 The compiler checks that flag and includes it as the JSON boolean `truncated`.
 Both halves of a text pair have the full nested text allowance and either can cause truncation.
 The [array renderer](../../tools/array-preview.dx) reports truncation when elements were omitted or visible text was shortened.

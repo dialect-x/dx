@@ -1,4 +1,4 @@
-import {sequenceExpressions} from './evaluation-sequences.mjs'
+import {listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -1710,7 +1710,8 @@ function pipedEvaluation(evaluate, native, options) {
     ...native.slice(1).map(arg => arg === '--stream' ? '--lines' : arg)]
   const scalar = '; ignored\r\n(+ 20\r 22)\n(unknown\n\ufeff:cancel\u00a0\n(+ 1\n true)\n(i32// 1 0)\n42'
   const nested = '(array/literal _ (array/literal text/T "a🌱"))'
-  const helpers = ['(pair/make "π"\n "🌱")', '(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
+  const helpers = ['(list/prepend 1\n (list/empty))', '(list/of-array (array/repeat "π" 17))',
+    '(pair/make "π"\n "🌱")', '(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
     '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")', 'false'].join('\n')
   for (const [input, status, command, argv, environment] of [
     [scalar, 0, launcher, args, blocked],
@@ -1736,7 +1737,7 @@ async function scalarStream() {
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
   const evaluate = ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
-    '--import', 'std/pair', '--stdio']
+    '--import', 'std/pair', '--import', 'std/list', '--stdio']
   const reference = input => execFileSync(launcher, evaluate, {...options, input})
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
   const general = '(array/literal _ (array/literal text/T "π🌱"))'
@@ -1752,7 +1753,7 @@ async function scalarStream() {
   assert.equal(spawnSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}).status, 45)
   const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
-    'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair']
+    'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair', 'std/list']
   const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
   assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
@@ -1796,6 +1797,12 @@ async function scalarStream() {
       '(text/split-once "a=' + part + '🌱" "=")',
     ]
   })
+  const lists = [...listExpressions(), '42'].join('\n')
+  const listOutput = reference(lists)
+  const listReplies = listOutput.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
+  assert.ok(listReplies.every(reply => !('length' in reply)))
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: lists}), listOutput)
   const enums = ['(variant (option/T i32/T) Some -2147483648)', '(variant (option/T i32/T) None)',
     '(variant (option/T i64/T) Some (i64/literal "-9223372036854775808"))',
     '(variant (option/T f32/T) Some (f32/literal "0.1"))',

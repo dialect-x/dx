@@ -44,6 +44,7 @@ Count preview process starts across native replies, general previews and traps.
 Send a CR and wait for its reply before sending the LF to catch blocking reads at a split CRLF.
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
+For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
 Measure each helper's first use separately from later requests in mixed sessions.
 Keep output private until the helper finishes so a trap can still return one complete reply.
 Carry truncation from the original text length through the helper reply because a quoted value can contain a literal ellipsis.

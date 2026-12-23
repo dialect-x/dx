@@ -1,4 +1,4 @@
-import {i31Inputs, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, listExpressions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
@@ -1430,11 +1430,13 @@ async function checkPreviewExecution() {
     const option = ['--import', 'std/option']
     const result = ['--import', 'std/result']
     const pair = ['--import', 'std/pair', ...option]
+    const listFlags = ['--import', 'std/list']
     const somePair = '(variant (option/T (pair/T text/T text/T)) Some (pair/make "left" "right"))'
     const ok = '(variant (result/T text/T i32/T) Ok "ready")'
     const err = '(variant (result/T i32/T text/T) Err "missing")'
     for (const [flags, before, after, expression] of [
       [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
+      [listFlags, '(Empty) (Link Item (T Item))', '(Link Item (T Item)) (Empty)', '(list/prepend 42 (list/empty))'],
       [pair, '(first A) (second B)', '(second A) (first B)', somePair],
       [pair, '(first A) (second B)', '(second A) (first B)', '(pair/make "left" "right")'],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
@@ -1479,6 +1481,8 @@ async function checkPreviewExecution() {
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
       ['text-pair', '(pair/make "left" "right")', pair],
+      ['i32-list', '((list/empty i32/T))', listFlags],
+      ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
@@ -1681,6 +1685,7 @@ async function checkOneShotEvaluation() {
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
         '(array/get (array/literal i32/T) 1)')
       await compareEvaluationBatch(expressions)
+      await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch([
         '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
         '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',

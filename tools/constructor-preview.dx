@@ -1,9 +1,12 @@
 (import array-preview)
+(import std/array)
 (import std/cli)
+(import std/list)
 (import std/text)
+(import std/vector)
 
-; Tracks the per-field text limit and any truncation while rendering one constructor.
-(struct/opaque Preview [(limit i32/T) (mut truncated bool/T)])
+; Tracks the item and text limits and any truncation while rendering a value.
+(struct/opaque Preview [(slots i32/T) (limit i32/T) (mut truncated bool/T)])
 
 ; Quotes one field and remembers whether it exceeded the nested text limit.
 (fn quote [(preview Preview) (value text/T)] text/T
@@ -16,18 +19,36 @@
 (fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
   (text/format "(Pair " (quote preview first) " " (quote preview second) ")"))
 
-(fn/private write [(render (-> Preview text/T)) (units text/T) (type text/T) (stream bool/T)] unit/T
+(fn/private (prefix T) [(preview Preview) (items (list/T T)) (render (-> T text/T))
+  (parts (vector/T text/T)) (remaining i32/T)] unit/T
+  (match items
+    ((Empty) ())
+    (_ :when (= remaining 0)
+      (do (set preview truncated true) (vector/push parts "…")))
+    ((Link head tail)
+      (do (vector/push parts (render head))
+        (prefix preview tail render parts (- remaining 1))))))
+
+; Shows a list prefix without counting the omitted tail.
+(fn (linked T) [(preview Preview) (items (list/T T)) (render (-> T text/T))] text/T
+  (let parts (vector/single "list")
+    (do (prefix preview items render parts (get preview slots))
+      (text/format "(" (text/join (array/of-vector parts) " ") ")"))))
+
+(fn/private positive [(arg text/T)] i32/T
+  (match (text/parse-i32 arg) ((Some n) :when (> n 0) n) (_ (trap))))
+
+(fn/private write [(render (-> Preview text/T)) (slots text/T) (units text/T) (type text/T) (stream bool/T)] unit/T
   (let/* [
-    (limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap))))
-    (preview (new Preview limit false))
+    (preview (new Preview (positive slots) (positive units) false))
     (value (render preview))]
     (cli/println (text/format
       (if stream (if (get preview truncated) "true " "false ") "")
       value " : " type))))
 
-; Displays one constructor and reports whether any quoted field exceeded the nested text limit.
+; Displays one value and reports whether the item or text limit clipped it.
 (fn display [(render (-> Preview text/T))] unit/T
   (match (cli/args)
-    ((:array _ units type) (write render units type false))
-    ((:array "--stream" _ units type) (write render units type true))
+    ((:array slots units type) (write render slots units type false))
+    ((:array "--stream" slots units type) (write render slots units type true))
     (_ (trap))))

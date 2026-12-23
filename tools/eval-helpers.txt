@@ -7,6 +7,7 @@ f64-array
 i31
 i31-array
 i32-array
+i32-list
 i64-array
 immutable-bool-array
 immutable-byte-array
@@ -34,6 +35,7 @@ result-i32-text
 result-text-i32
 text
 text-array
+text-list
 text-pair
 u16-array
 unit-array
