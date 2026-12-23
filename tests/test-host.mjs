@@ -1703,6 +1703,32 @@ async function mixedStream(args, native, options, reference) {
   assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
 }
 
+// Compare both output channels and the final status with the explicit compiler's hosted session.
+function pipedEvaluation(evaluate, native, options) {
+  const args = evaluate.slice(0, -1)
+  const plain = ['--eval-stream', '--lines', '--preview', join(checkout, 'tools/eval-runtime.mjs'),
+    ...native.slice(1).map(arg => arg === '--stream' ? '--lines' : arg)]
+  const scalar = '; ignored\r\n(+ 20\r 22)\n(unknown\n\ufeff:cancel\u00a0\n(+ 1\n true)\n(i32// 1 0)\n42'
+  const nested = '(array/literal _ (array/literal text/T "a🌱"))'
+  const helpers = ['(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
+    '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")', 'false'].join('\n')
+  for (const [input, status, command, argv, environment] of [
+    [scalar, 0, launcher, args, blocked],
+    [scalar + '\n(+ 1\n  (*', 1, launcher, args, blocked],
+    ['(\n\u0085:cancel\n', 1, launcher, args, blocked],
+    [helpers, 0, host, plain, blocked],
+    [helpers + '\n' + nested + '\n(if true (trap) ' + nested + ')\n42', 0, launcher, args, env],
+    [Buffer.from([34, 0x80, 34, 13, 10, 52, 50]), 0, launcher, args, env],
+  ]) {
+    const expected = spawnSync(launcher, args, {...options, input})
+    const actual = spawnSync(command, argv, {...options, input, env: environment})
+    assert.equal(expected.status, status, expected.stderr)
+    assert.equal(actual.status, status, actual.stderr)
+    assert.equal(actual.stdout, expected.stdout)
+    assert.equal(actual.stderr, expected.stderr)
+  }
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
@@ -1756,6 +1782,7 @@ async function scalarStream() {
     '(f64/from-bits 2146435072 0)', '(f64/from-bits -1048576 0)', '(if true (trap) (f64/literal 0.0))',
     JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
   const native = nativeStream(readers)
+  pipedEvaluation(evaluate, native, options)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
   const boundary = [126, 127, 128, 129].flatMap(n => {
     const part = 'x'.repeat(n)

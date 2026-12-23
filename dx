@@ -1616,7 +1616,7 @@ expression_query() {
   done
   # Keep terminal editing and explicitly selected compilers on the hosted protocol.
   local lines=
-  if [[ $# == 0 && -n $type && $compiler_choice == default && $OSTYPE == linux* &&
+  if [[ $# == 0 && $compiler_choice == default && $OSTYPE == linux* &&
         $HOSTTYPE == x86_64 && ! -d /dev/stdin && ! ( -t 0 && -t 1 ) ]]; then
     lines=1
     set -- --lines
@@ -1627,12 +1627,12 @@ expression_query() {
   local -a runtime=()
   if [[ -z $type ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
-    if [[ $1 == --stdio ]]; then
+    if [[ -n $lines || $1 == --stdio ]]; then
       [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
          -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
          ! -L $repo/lib/dx.wasm ]] || return 0
       [[ -z $local_seed || -f $repo/lib/test-host.inputs ]] || return 0
-      runtime=("$repo/lib/test-host" --eval-stream --preview "$repo/tools/eval-runtime.mjs")
+      runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} --preview "$repo/tools/eval-runtime.mjs")
     else
       type -P head od >/dev/null || return 0
       if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
@@ -1684,7 +1684,7 @@ expression_query() {
     fi
     if (( ${#runtime[@]} )); then
       grant+=(--env DX_EVAL_HELPERS)
-      set -- --stream
+      if [[ -z $lines ]]; then set -- --stream; fi
     elif [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers")
     fi
   fi

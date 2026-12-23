@@ -204,12 +204,17 @@ Packed values participate in the same 16-slot budget as nested ordinary arrays.
 
 [`./dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) uses a standalone compiler session without directory grants by default.
 With explicit imports the compiler receives only the bundled standard library directory.
-On Linux amd64 the default compiler reads piped `eval --type` input with `utf8/read-lossy-chunks` and `text/try-lines`.
+On Linux amd64 the default compiler reads piped `eval --type` and `eval` input with `utf8/read-lossy-chunks` and `text/try-lines`.
 With `--stdio` the compiler reports one independent JSON answer per line.
-Without it, the compiler accumulates unfinished expressions, accepts `:cancel` and prints each inferred type as soon as it is ready.
+Without it, the compiler accumulates unfinished expressions, accepts `:cancel` and prints each type or evaluated value as soon as it is ready.
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
 An explicitly selected compiler retains the existing host protocol so a version check never consumes input.
+
+The internal `eval-once -- --lines` mode shares the multiline reader with type queries.
+The compiler sends `skip` for each blank, pending or cancelled line and each diagnostic written to stderr.
+The host prints completed values as `VALUE : TYPE` and translates an unfinished expression at EOF to exit status 1.
+
 The internal `eval-once -- --stream` compiler mode keeps the checked standard library across requests.
 Its host sends one expression line and waits for a complete reply before sending the next expression.
 A failed check returns one JSON diagnostic and a general value returns `preview ` followed by the ordinary preview record.
@@ -244,13 +249,14 @@ The trap handler checks the faulting opcode to distinguish division from remaind
 
 Pass `--preview FILE` before the helper list to run general previews with the [preview runtime](../../tools/eval-runtime.mjs).
 Without this option the host forwards the original `preview ` records for inspection.
-The first general preview starts a Node process that receives the checked JSON record and returns one JSON result per line.
+The first general preview starts a Node process that receives the checked JSON record and returns one JSON result per line in `--stdio` mode.
+In plain mode the preview runtime replies with `print VALUE : TYPE` or writes a diagnostic to stderr and replies with `skip`.
 Later general previews reuse that process with a fresh Wasm instance for each expression.
 The native host finishes one reply before reading the next expression and never replays a request after a runtime failure.
 A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
 CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
 
-On Linux amd64 the [launcher](../../dx) selects the native value stream for `dx eval --stdio` with the default compiler and no deadline.
+On Linux amd64 the [launcher](../../dx) selects the native value stream for piped `dx eval` and `dx eval --stdio` with the default compiler and no deadline.
 A checkout verifies the native host sources and executable identity while preparing the compiler.
 The [host check](../../tools/test-host.sh) omits the test reporters, which evaluation never runs.
 An unavailable host or a failed identity check leaves the input untouched for the hosted session.

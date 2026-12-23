@@ -33,6 +33,8 @@ Use the default compiler to measure the public Linux amd64 path and select the s
 Verify the checkout host with `tools/test-host.sh --check-eval` before comparing starts.
 Run `tests/commands.sh --native test-host` to check stale host fallback and independence from the test reporters.
 Use one line iterator for both so a buffered read cannot lose a reply.
+In `--lines` mode acknowledge every blank, pending, cancelled or failed line with `skip` because the host waits for a reply before forwarding more input.
+Check that a complete expression following cancellation prints before EOF and that `--stream` still treats each line independently.
 The launcher checks compare the JSON lines with `dx eval --stdio` and instantiate a fresh module for every scalar.
 On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current command to check native replies, fresh mutable globals and import rejection.
 Pass `--helper text lib/eval-text.wasm` and other named helpers to the host and `--env DX_EVAL_HELPERS` to Wasmtime so the compiler sees only the available names.

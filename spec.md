@@ -54,15 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-On Linux amd64 the default [`dx eval --stdio` session](docs/spec/evaluator.md) uses the native host when available.
+On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) with or without `--stdio` uses the native host when available.
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
 ## Next small milestone
 
-Extend native evaluation to plain piped expressions on Linux amd64.
-Share multiline input handling with piped type queries and preserve `:cancel`, diagnostics, recovery and exit status at EOF.
-Compare output with the hosted evaluator and keep terminal editing on its existing path.
+Measure warm checkout startup for `./dx search` and `./dx select` on Linux amd64 and reduce the largest avoidable cost.
+Compare results against a fresh checkout and check invalidation after a same-size source edit with restored timestamps.
 
 ## Bootstrap details
 

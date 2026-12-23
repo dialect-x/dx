@@ -4151,6 +4151,14 @@
       ((Ok "(-> text/T)") true)
       (_ false))))
 
+(test "evaluation preserves incomplete input before selecting an installed helper"
+  (and
+    (match (evaluation/evaluate "(if true" :helpers "text") ((Ok (Incomplete _)) true) (_ false))
+    (match (evaluation/evaluate "; ignored" :helpers "text") ((Ok (Empty)) true) (_ false))
+    (match (evaluation/evaluate "(if true\n \"a\" \"b\")" :helpers "text")
+      ((Ok checked) (match (evaluation/execution-of checked) ((Ok (Helper "text" "text/T" _)) true) (_ false)))
+      (_ false))))
+
 (test "evaluation helpers distinguish sequence lengths from constructor metadata"
   (and
     (evaluation/sequence-helper "v128")

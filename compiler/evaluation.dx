@@ -54,16 +54,13 @@
 
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
 (fn evaluate [(expression text/T) (type-only bool/T :default false)
-  (imports (option/T Imports) :default (variant _ None))] (result/T T text/T)
-  (evaluate-with expression type-only imports ""))
-
-(fn/private evaluate-with [(expression text/T) (type-only bool/T) (imports (option/T Imports)) (available text/T)]
+  (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "")]
   (result/T T text/T)
   (match (reader/read-one expression)
     ((Ok (None)) (variant _ Ok (variant _ Empty)))
     ((Ok (Some _))
       (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
-        (compile-expression expression imports header available :type-only type-only)))
+        (compile-expression expression imports header helpers :type-only type-only)))
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
@@ -195,7 +192,11 @@
 (fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
   (helpers text/T :default "")]
   (result/T Execution text/T)
-  (match (try/result (evaluate-with expression false imports helpers))
+  (execution-of (try/result (evaluate expression :imports imports :helpers helpers))))
+
+; Selects a runtime for a checked expression without parsing or compiling the input again.
+(fn execution-of [(checked T)] (result/T Execution text/T)
+  (match checked
     ((Compiled type shape module)
       (let/* [
         (scalar (match shape

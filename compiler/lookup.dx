@@ -1421,6 +1421,12 @@
         (_ (trap))))
     (_ (cli/exit 2))))
 
+(fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
+  (text/format separator (preview/limit)
+    (if (evaluation/enum-helper name)
+      (text/format separator (preview/text-limit) separator type)
+      (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
+
 ; Only the compiler can read standard sources and the runtime receives the checked module.
 (fn/private expression-once [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
   (let/* [
@@ -1431,10 +1437,7 @@
     (variant _ Ok (match execution
       ((Helper name type bytes)
         (do
-          (cli/println (text/format "helper " name " " (preview/limit)
-            (if (evaluation/enum-helper name)
-              (text/format " " (preview/text-limit) " " type)
-              (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) ""))))
+          (cli/println (text/format "helper " name (helper-arguments name type " ")))
           (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do
@@ -1470,10 +1473,14 @@
     (_ (raise "missing display length"))))
 
 ; The host sends one result or trap before submitting another expression.
-(fn/private stream-reply [(type text/T) (tag text/T) (line text/T)] (result/T text/T text/T)
+(fn/private stream-reply [(type text/T) (tag text/T) (line text/T) (plain bool/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
-      (variant _ Ok (session-failure message)))
+      (variant _ Ok (if plain (do (cli/eprintln message) "skip") (session-failure message))))
+    ((Some {first "display" second display}) :when (and plain (! (text/= tag "scalar")))
+      (do
+        (try/result (evaluation/helper-value type display))
+        (variant _ Ok (text/format "print " display))))
     ((Some {first "display" second display}) :when (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
       (match (text/split-once display " ")
         ((Some {first (:as (:or "true" "false") flag) second line})
@@ -1486,81 +1493,101 @@
       (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
     ((Some {first "value" second number}) :when (text/= tag "scalar")
       (match (text/parse-i64 number)
-        ((Some n) (variant _ Ok (stream-value type (evaluation/scalar-value type n))))
+        ((Some n) (variant _ Ok (if plain (text/format "print " (evaluation/display-scalar type n))
+          (stream-value type (evaluation/scalar-value type n)))))
         (_ (raise "invalid scalar value"))))
     (_ (raise "expected an evaluation result or trap"))))
 
-; Only the compiler reads standard sources and the host instantiates each checked module afresh.
-(fn/private expression-stream [(entry Input) (modules (array/T text/T))] (result/T unit/T text/T)
-  (let/* [
-    (cache (fresh-session entry (lambda [name] name)))
-    (helpers (option/value-or (cli/env "DX_EVAL_HELPERS") ""))
-    (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))]
-    (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
+(enum/private ExpressionInput (Ready) (Pending text/T text/T))
+
+; ECMAScript trim includes the byte order mark and excludes NEXT LINE.
+(fn/private cancel-expression [(line text/T)] bool/T
+  (and (text/contains line ":cancel") (! (text/contains line "\u0085"))
+    (text/= (text/trim (text/replace line "\ufeff" " ")) ":cancel")))
+
+; A plain value session still owes the host one acknowledgement for every input line.
+(fn/private skip-expression [(types bool/T)] unit/T
+  (if types () (cli/println "skip")))
+
+(fn/private send-execution [(cache SessionCache) (execution evaluation/Execution)
+  (lines (iter/T (result/T text/T i32/T))) (plain bool/T)] (result/T unit/T text/T)
+  (variant _ Ok (match execution
+    ((:or (Scalar type bytes) (Helper _ type bytes))
       (let/* [
-        (source (try/result row :map-error (lambda [_] "cannot read evaluation input")))
-        (imports (try/result (evaluation-imports cache modules)))]
-        (variant _ Ok (match (evaluation/execution source :imports imports :helpers helpers)
-          ((Err message) (cli/println (session-failure message)))
-          ((Ok (:as (:or (Scalar type bytes) (Helper _ type bytes)) execution))
-            (let tag (match execution ((Helper name _ _) name) (_ "scalar"))
+        (tag (match execution ((Helper name _ _) name) (_ "scalar")))
+        (args (if (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
+          (if plain (helper-arguments tag type "\t")
+            (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
+          ""))]
+        (do
+          (cli/println (text/format tag " " (byte-array/length bytes) args))
+          (cli/write-bytes bytes)
+          (match (iter/next lines)
+            ((Some (Ok answer)) (cli/println (try/result (stream-reply type tag answer plain))))
+            (_ (raise "missing evaluation reply"))))))
+    ((Preview type shape module)
+      (do
+        (cli/print "preview ")
+        (cli/write-bytes (preview-reply cache type shape module))
+        (cli/println ""))))))
+
+(struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T)
+  (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T)])
+
+; Keep only unfinished input across plain lines and refresh imports on every attempt.
+(fn/private expression-line [(stream EvaluationStream) (input ExpressionInput) (line text/T)]
+  (result/T ExpressionInput text/T)
+  (let/* [
+    (plain (get stream plain))
+    (types (get stream types))
+    (cache (get stream cache))]
+    (do
+      (if (and plain (cancel-expression line))
+        (do (skip-expression types) (return (variant _ Ok (variant _ Ready)))) ())
+      (let/* [
+        (source (match input
+          ((Ready) line)
+          ((Pending previous _) (text/format previous "\n" line))))
+        (imports (try/result (evaluation-imports cache (get stream modules))))
+        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers)))]
+        (do
+          (match checked
+            ((Ok (Incomplete message)) :when plain
               (do
-                (cli/println (text/format tag " " (byte-array/length bytes)
-                  (if (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
-                    (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type)
-                    "")))
-                (cli/write-bytes bytes)
-                (match (iter/next lines)
-                  ((Some (Ok answer)) (cli/println (try/result (stream-reply type tag answer))))
-                  (_ (raise "missing evaluation reply"))))))
-          ((Ok (Preview type shape module))
-            (do
-              (cli/print "preview ")
-              (cli/write-bytes (preview-reply cache type shape module))
-              (cli/println ""))))))))))
+                (skip-expression types)
+                (return (variant _ Ok (variant _ Pending source message)))))
+            ((Ok (Empty)) :when plain (skip-expression types))
+            ((Ok (Typed type)) (cli/println type))
+            (_
+              (match (result/and-then checked evaluation/execution-of)
+                ((Ok execution) (try/result (send-execution cache execution (get stream lines) plain)))
+                ((Err message)
+                  (if plain (do (cli/eprintln message) (skip-expression types))
+                    (cli/println (session-failure message)))))))
+          (variant _ Ok (variant _ Ready)))))))
+
+(fn/private expression-stream [(cache SessionCache) (modules (array/T text/T)) (plain bool/T)
+  (types bool/T :default false)] (result/T unit/T text/T)
+  (let/* [
+    (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
+    (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
+    (stream (new EvaluationStream cache modules helpers lines plain types))
+    (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
+      (lambda [input row] (result/T ExpressionInput text/T)
+        (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input")))))))]
+    (match last
+      ((Ready) (variant _ Ok ()))
+      ((Pending _ message) (raise message)))))
 
 ; A fresh loader validates each standard file before the expression reuses checked imports.
 (fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)
   (evaluation/type source :imports (try/result (evaluation-imports cache modules))))
 
-(enum/private TypeInput (Ready) (Pending text/T text/T))
-
-; ECMAScript trim includes the byte order mark and excludes NEXT LINE.
-(fn/private cancel-type [(line text/T)] bool/T
-  (and (text/contains line ":cancel") (! (text/contains line "\u0085"))
-    (text/= (text/trim (text/replace line "\ufeff" " ")) ":cancel")))
-
-; Keep only unfinished input across lines and retry imports after each edit.
-(fn/private type-line [(cache SessionCache) (modules (array/T text/T)) (input TypeInput) (line text/T)]
-  (result/T TypeInput text/T)
-  (if (cancel-type line) (variant _ Ok (variant _ Ready))
-    (let/* [
-      (source (match input
-        ((Ready) line)
-        ((Pending previous _) (text/format previous "\n" line))))
-      (imports (try/result (evaluation-imports cache modules)))]
-      (do
-        (match (evaluation/evaluate source :type-only true :imports imports)
-          ((Ok (Incomplete message)) (return (variant _ Ok (variant _ Pending source message))))
-          ((Ok (Empty)) ())
-          ((Ok (Typed type)) (cli/println type))
-          ((Ok (Compiled _ _ _)) (trap))
-          ((Err message) (cli/eprintln message)))
-        (variant _ Ok (variant _ Ready))))))
-
 ; Match the interactive host’s UTF-8 replacement and CR, LF and CRLF handling.
 (fn/private expression-types [(entry Input) (source text/T) (modules (array/T text/T))] (result/T unit/T text/T)
   (let cache (fresh-session entry (lambda [name] name))
     (match source
-      ("--lines"
-        (let/* [
-          (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
-          (last (try/result (iter/try-fold lines (variant TypeInput Ready)
-            (lambda [input row] (result/T TypeInput text/T)
-              (type-line cache modules input (try/result row :map-error (lambda [_] "cannot read evaluation input")))))))]
-          (match last
-            ((Ready) (variant _ Ok ()))
-            ((Pending _ message) (raise message)))))
+      ("--lines" (expression-stream cache modules true :types true))
       ("--stdio"
         (let/* [
           (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
@@ -1753,7 +1780,8 @@
       (match names
         ((:array expression :rest modules)
           (match (match query
-            ((EvaluationOnce) :when (text/= expression "--stream") (expression-stream entry modules))
+            ((EvaluationOnce) :when (or (text/= expression "--stream") (text/= expression "--lines"))
+              (expression-stream (fresh-session entry (lambda [name] name)) modules (text/= expression "--lines")))
             ((EvaluationOnce) (expression-once entry expression modules))
             (_ (expression-types entry expression modules)))
             ((Ok _) ())

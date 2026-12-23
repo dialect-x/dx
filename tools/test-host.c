@@ -627,13 +627,18 @@ static ssize_t eval_preview(struct worker *runtime, char **args, char **line, si
   if (!runtime->pid) *runtime = start(args, false);
   if (fwrite(*line + 8, 1, size - 8, runtime->send) != size - 8 || fflush(runtime->send)) return -1;
   ssize_t n = getline(line, cap, runtime->receive);
-  return n >= 3 && (*line)[0] == '{' && (*line)[n-1] == '\n' ? n : -1;
+  return n >= 2 && (*line)[n-1] == '\n' ? n : -1;
 }
 
 // Only the caller supplies paths and the dX compiler selects among available names.
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
-  char *preview[] = {"node", "--", NULL, "--stdio", NULL};
+  bool plain = !strcmp(args[0], "--lines");
+  if (plain) {
+    if (!args[1]) return 2;
+    args++;
+  }
+  char *preview[] = {"node", "--", NULL, plain ? "--lines" : "--stdio", NULL};
   if (!strcmp(args[0], "--preview")) {
     if (!args[1] || !args[2]) return 2;
     preview[2] = args[1];
@@ -696,17 +701,21 @@ static int eval_stream(char **args) {
       n = getline(&line, &cap, w.receive);
     }
     if (n < 2 || line[n-1] != '\n') goto done;
-    if (line[0] != '{') {
-      if (strncmp(line, "preview ", 8)) goto done;
-      if (preview[2]) {
-        n = eval_preview(&runtime, preview, &line, &cap, n);
-        if (n < 0) {
-          fputs("Evaluation preview runtime failed\n", stderr);
-          goto done;
-        }
+    if (preview[2] && !strncmp(line, "preview ", 8)) {
+      n = eval_preview(&runtime, preview, &line, &cap, n);
+      if (n < 0) {
+        fputs("Evaluation preview runtime failed\n", stderr);
+        goto done;
       }
     }
-    if (fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
+    size_t offset = 0;
+    if (plain) {
+      if (n == 5 && !memcmp(line, "skip\n", 5)) continue;
+      if (strncmp(line, "print ", 6)) goto done;
+      offset = 6;
+    } else if (line[0] != '{' && (preview[2] || strncmp(line, "preview ", 8))) goto done;
+    size_t bytes = (size_t)n - offset;
+    if (fwrite(line + offset, 1, bytes, stdout) != bytes || fflush(stdout)) goto done;
   }
   if (!request) status = 0;
 done:
