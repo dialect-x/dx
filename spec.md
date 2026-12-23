@@ -154,16 +154,14 @@ The publisher reuses validation for identical bytes while rechecking grants and 
 Resident binary builds can reuse checked dependencies across edits to the compiler itself.
 For loose files, adding or dropping an import can preserve checked bodies outside the affected files and their importers.
 
-During lowering, the compiler can reuse a successful callback storage check for the same checked function signature.
-
-Resident builds reuse checked fields and cases of unchanged declarations without type arguments.
-Each emitted module assigns its own Wasm heap indices.
+The compiler resolves bare type parameters directly when checking record fields and enum payloads.
+[Generic layout](docs/spec/specialization.md) reuses distinct copies of type arguments without children during recursive growth checks.
 
 ## Next small milestone
 
-Measure repeated layout work for generic records and enums whose fields or payloads use type arguments directly.
-Reduce the cost of resolving those projections while preserving slot identity, recursive growth checks and callback contracts.
-Compare specialized bytes and diagnostics against fresh builds.
+Profile the native evaluation stream checks in `tests/test-host.mjs` on Linux amd64.
+Reduce the time spent rebuilding helpers and starting repeated processes where measurements justify it.
+Preserve the independent evaluator comparison, failure checks, cache isolation and runs with Node blocked.
 
 ## Bootstrap details
 

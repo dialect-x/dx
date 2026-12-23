@@ -710,14 +710,18 @@
   (ref/nullable (checking returned)))
 
 ; Only an outer alias can supply a bound or checked receiver to the current boundary.
+(fn/private alias-value [(ctx signature/Context) (written reader/Form) (receiver bool/T) (type signature/Type)]
+  (result/T signature/Type signature/Error)
+  (match (get type head)
+    ((Alias _ value) :when (signature/receiver value)
+      (if receiver (variant _ Ok value)
+        (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))))
+    ((Alias _ value) :when (signature/bounded value) (variant _ Ok value))
+    (_ (variant _ Ok type))))
+
 (fn/private outer-alias [(ctx signature/Context) (written reader/Form) (receiver bool/T) (finish Finish)] Check
   (variant _ Ok (variant signature/Boundary Request written (lambda [(type signature/Type)] Check
-    (match (get type head)
-      ((Alias _ value) :when (signature/receiver value)
-        (if receiver (apply finish value)
-          (raise (signature/error ctx written "a receiver with checked inputs requires a checked parameter"))))
-      ((Alias _ value) :when (signature/bounded value) (apply finish value))
-      (_ (apply finish type)))))))
+    (apply finish (try/result (alias-value ctx written receiver type)))))))
 
 ; Keep each original form to resolve its head at the right location on the way out.
 (fn/private option-layers [(ctx signature/Context) (site reader/Form) (outer (list/T reader/Form))]
@@ -769,8 +773,13 @@
   (parameters (option/T (array/T declaration/Parameter)) :default (variant _ None))
   (mixed bool/T :default false)]
   (result/T signature/Type signature/Error)
-  (signature/boundary-type ctx (try/result (checked-wrapper ctx written parameters mixed false resolved))
-    holes (checking (option/is-some parameters))))
+  ; A bare type parameter or name has no enclosing wrapper to resume.
+  (let check (checking (option/is-some parameters))
+    (match (get written value)
+      ((Symbol _) (alias-value ctx written false
+        (try/result (signature/type-form ctx written holes (ref/nullable check)))))
+      (_ (signature/boundary-type ctx (try/result (checked-wrapper ctx written parameters mixed false resolved))
+        holes check)))))
 
 ; Validate each wrapper only after its payload has been resolved on the signature stack.
 (fn/private checked-wrapper [(ctx signature/Context) (written reader/Form)

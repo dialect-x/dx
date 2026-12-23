@@ -448,9 +448,13 @@
   (let slots (separate-slots input)
     (match (describe state slots)
       ((Ok shape)
-        (let pending (try/option (projected-dependencies (get input args) (get slots args)
-          (dependencies shape) 0 (list/empty)))
-          (variant _ Some (new Entry input shape pending true))))
+        (let parts (dependencies shape)
+          (match (projected-dependencies (get input args) (get slots args) parts 0 (list/empty))
+            ((Some pending) (variant _ Some (new Entry input shape pending true)))
+            ; With no descendants to copy, the separated slots are already fresh for growth checks.
+            (_ :when (array/all (get slots args) (lambda [arg] (= (array/length (get arg args)) 0)))
+              (variant _ Some (new Entry slots shape parts false)))
+            (_ (variant _ None)))))
       (_ (variant _ None)))))
 
 ; Follow direct projections before starting the occurrence-sensitive growth walk.

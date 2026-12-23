@@ -9691,8 +9691,8 @@
 (test "host effects never promote a substituted callback to a storage contract"
   (let/* [
     (input (load-program (text/format
-      "(type/alias/private Hook (-> i32/T :effects [])) (type/alias (Id A) A) "
-      "(struct (Box A) [(direct A) (through (Id A))]) (enum (Event A) (Run A (Id A))) "
+      "(type/alias Hook (-> i32/T :effects [])) (type/alias (Id A) A) "
+      "(struct (Box A) [(direct A) (through (Id A)) (fixed Hook)]) (enum (Event A) (Run A (Id A) Hook)) "
       "(fn/private f [(k Hook) (b (Box i32/T)) (e (Event i32/T))] unit/T ())") ""))
     (index (match (symbol/collect input trait/resolve-item) ((Ok table) table) (_ (trap))))
     (item (match (symbol/lookup index (get input entry) (variant _ Function) "f") ((Ok found) found) (_ (trap))))
@@ -9703,8 +9703,10 @@
     (fields (record/fields ctx (get item owner) (with (param 1) {args args}) (get item source) (get item token)))
     (cases (choice/cases ctx (with (param 2) {args args}) (get item source) (get item token)))]
     (and (symbol/has-checked-storage index) (signature/bounded (param 0))
-      (match fields ((Ok (:array {checked false} {checked false})) true) (_ false))
-      (match cases ((Ok (:array run)) (and (! (choice/bounded run 0)) (! (choice/bounded run 1)))) (_ false)))))
+      (match fields ((Ok (:array {checked false} {checked false} {checked true})) true) (_ false))
+      (match cases
+        ((Ok (:array run)) (and (! (choice/bounded run 0)) (! (choice/bounded run 1)) (choice/bounded run 2)))
+        (_ false)))))
 
 (test "host effects discover aliased storage without inline contracts"
   (let/* [

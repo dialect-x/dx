@@ -72,6 +72,10 @@ Check argument order with the [lazy fallback tests](../../../../../tests/lazy-de
 When profiling an optimized command, compare the code section with the actual build before using a named copy.
 Requesting a source map can change instructions as well as custom sections.
 
+For [generic layouts](../../../../../compiler/layout.dx), test a repeated leaf, two distinct leaves and a nested argument.
+When a field introduces a new dependency, only arguments without descendants can reuse the shallow copies for growth checks.
+Run `./dx test compiler/layout.test.dx` and `./dx test --filter "substituted callback" compiler/program.test.dx` to check both occurrence identity and written callback guarantees.
+
 The [emitter](../../../../../compiler/emit.dx) reuses successful layouts within one plan while its heap indices and each frame’s inference bindings remain stable.
 A source offset picks a cache slot.
 Check both the type and binding identities because two types can share an offset and one generic body can have several specializations.

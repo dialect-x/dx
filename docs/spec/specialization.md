@@ -45,7 +45,14 @@ A shallow copy can reuse the cached layout key when it has the same resolved con
 The growth check still distinguishes the two occurrences.
 Each direct edge enters a proper subtree, where none of the earlier slot occurrences can reappear.
 At the first edge that cannot be established this way, the resolver separates the remaining occurrences and tracks them through recursive specializations.
+If every resolved argument has no children, the immediate copies already separate every occurrence.
+The resolver reuses the checked shape and those copies for the ordinary growth check.
+Nested arguments still require fresh copies of their descendants.
 A nested pair can then contain an array of the first slot’s type without looking like a recursive expansion.
+
+For a bare type name in a field, payload or result, the [function checker](../../compiler/function.dx) resolves the type and checks the outer alias directly.
+A callback bound on an alias still applies at the boundary.
+Substituting a bounded callback for a generic parameter does not add a bound to the declaration.
 
 Recursive calls and layouts can reuse one type in several parameter positions and later specialize those positions independently.
 The [specialization tests](../../tests/standalone/specialization.test.dx) exercise finite permutations, forwarded wrappers and resets in emitted Wasm.

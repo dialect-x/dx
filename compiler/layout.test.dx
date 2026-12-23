@@ -66,6 +66,26 @@
       (same "i32/T" "" "(Leaf bool/T) (Link text/T)" false)
       (equal/same first (emit cache "i32/T" "" base)))))
 
+(test "recursive generic layouts preserve repeated leaves and nested arguments"
+  (let/* [
+    (emit (lambda [(first text/T) (second text/T)]
+      (let code (text/format
+        "(type/alias (Id T) T) (struct (Cell A B) [(head A) (tail (Chain B A))]) "
+        "(enum (Chain A B) (End) (Next B (Cell A B))) "
+        "(fn cell [(x (Cell " first " " second "))] unit/T ()) "
+        "(fn chain [(x (Chain " first " " second "))] unit/T ())")
+        (match (source/single (source/create "input.dx" code))
+          ((Ok input) (build/module (build/cache) input))
+          (_ (trap))))))
+    (same (lambda [(a text/T) (b text/T)]
+      (let direct (emit a b)
+        (and (result/is-ok direct)
+          (equal/same direct (emit (text/format "(Id " a ")") (text/format "(Id " b ")")))))))]
+    (and
+      (same "i32/T" "i32/T")
+      (same "i32/T" "text/T")
+      (same "text/T" "(array/T i32/T)"))))
+
 (test "layout follows resolved alias slots when their arity changes"
   (let/* [
     (input "(struct (Pair A B) [(left A) (right B)]) (type/alias (Twice T) (Pair T T)) (fn f [(x (Twice i32/T))] unit/T ())")
