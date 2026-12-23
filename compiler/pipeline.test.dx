@@ -4205,6 +4205,30 @@
         ((Ok (Helper "option-f64" "(option/T f64/T)" _)) true) (_ false))
       (match (run single "option-f64") ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "optional text pairs require two direct immutable fields in declaration order"
+  (let/* [
+    (run (lambda [(fields text/T) (helpers text/T)]
+      (let imports (new evaluation/Imports (array/literal _ "std/option" "std/pair")
+        (lambda [file]
+          (match file
+            ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
+            ("std/pair.dx" (variant _ Ok (text/format "(struct (T A B) [" fields "])")))
+            (_ (variant _ Err "not found"))))
+        (evaluation/cache))
+        (evaluation/execution "(variant (option/T (pair/T text/T text/T)) None)"
+          :imports (variant _ Some imports) :helpers helpers))))
+    (standard "(first A) (second B)")
+    (helper "option-text-pair")]
+    (and
+      (match (run standard helper)
+        ((Ok (Helper "option-text-pair" "(option/T (pair/T text/T text/T))" bytes))
+          (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run standard "option-text") ((Ok (Preview _ _ _)) true) (_ false))
+      (array/all (array/literal text/T "(second B) (first A)" "(first B) (second A)"
+        "(mut first A) (second B)" "(first A) (second B) (extra A)" "(first A) (second text/T)")
+        (lambda [fields] (match (run fields helper) ((Ok (Preview _ _ _)) true) (_ false)))))))
+
 (test "result helpers require both direct payloads and the original constructor order"
   (let/* [
     (normal "(enum (T A B) (Ok A) (Err B))")

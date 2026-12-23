@@ -96,14 +96,30 @@
       (and (text/= tag name) (text/= payload param)))
     (_ false)))
 
+; Pair previews read fields by name but the typed helper relies on their physical order.
+(fn/private direct-option-item [(item signature/Type)] bool/T
+  (match item
+    ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    ({head (Named {owner "std/pair" form {value (Group 40 (:as (:array
+      {value (Symbol "struct")}
+      {value (Group 40 (:array {value (Symbol "T")} {value (Symbol a)} {value (Symbol b)}))}
+      {value (Group _ (:array {value (Symbol "list")} first second))} :rest) forms))}})
+      args (:array {head (Builtin) name "text/T"} {head (Builtin) name "text/T"})}
+      (and (direct-payload first "first" a) (direct-payload second "second" b)
+        (match forms
+          ((:array _ _ _) true)
+          ((:array _ _ _ {value (Keyword "derive")} _) true)
+          (_ false))))
+    (_ false)))
+
 (fn/private direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/option" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
-      some :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T")})}
-      (direct-payload some "Some" param))
+      some :rest))}}) args (:array payload)}
+      (and (direct-payload some "Some" param) (direct-option-item payload)))
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
@@ -122,6 +138,13 @@
         ((:or "(option/T i64/T)" "(std/option/T i64/T)") :when (text/= item "i64/T") "option-i64")
         ((:or "(option/T f32/T)" "(std/option/T f32/T)") :when (text/= item "f32/T") "option-f32")
         ((:or "(option/T f64/T)" "(std/option/T f64/T)") :when (text/= item "f64/T") "option-f64")
+        (_ "")))
+    ((Enum 0 (:array {name "None" items (:array)}
+      {name "Some" items (:array (Pair _ (Leaf "text/T") (Leaf "text/T")))}))
+      :when (get module direct-payloads)
+      (match type
+        ((:or "(option/T (pair/T text/T text/T))" "(std/option/T (std/pair/T text/T text/T))"
+          "(option/T (std/pair/T text/T text/T))" "(std/option/T (pair/T text/T text/T))") "option-text-pair")
         (_ "")))
     ((Enum 0 (:array {name "Ok" items (:array (Leaf ok))} {name "Err" items (:array (Leaf err))}))
       :when (get module direct-payloads)

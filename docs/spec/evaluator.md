@@ -26,6 +26,12 @@ When a matching helper is absent, the compiler returns the usual preview for tha
 The option helpers require the standard `None` and `Some` constructors in declaration order.
 They display [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
+
+The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
+The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.
+Each field must store its corresponding type parameter directly because the helper reads the pair by position.
+Reordered fields use the general evaluator even when both values are text.
+
 The standard result helpers accept [text successes with integer errors](../../tools/eval-result-text-i32.dx) and [integer successes with text errors](../../tools/eval-result-i32-text.dx).
 Both require the standard constructor order of `Ok` followed by `Err` and use signed 32-bit integers.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.

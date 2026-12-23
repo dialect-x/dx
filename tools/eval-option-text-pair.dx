@@ -1,0 +1,16 @@
+(import array-preview)
+(import enum-preview)
+(import std/option)
+(import std/pair)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T (pair/T text/T text/T)))
+
+; Quotes each side of a present pair with its own UTF-16 limit.
+(fn main [] unit/T
+  (enum-preview/display (lambda [limit]
+    (match (value)
+      ((None) "(None)")
+      ((Some {first a second b})
+        (text/format "(Some (Pair " (array-preview/quote a limit) " " (array-preview/quote b limit) "))"))))))

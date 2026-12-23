@@ -42,7 +42,7 @@ Each request still validates the imported source bytes, checks the new expressio
 [Resident sessions](docs/spec/sessions.md) compare saved file contents with 16-byte SIMD blocks.
 They check all bytes across short reads and partial blocks, including edits with unchanged file size and timestamps.
 
-One-shot [evaluation](docs/spec/evaluator.md) displays text options and results with one text and one signed 32-bit integer payload without Node on Linux amd64.
+One-shot [evaluation](docs/spec/evaluator.md) displays numeric and text options and results with one text and one signed 32-bit integer payload without Node on Linux amd64.
 The compiler checks each constructor and payload before selecting a helper and preserves the inferred type spelling.
 
 The [launcher checks](.claude/skills/dx-compiler/references/tooling/commands.md) run up to eight independent installed evaluations concurrently on Linux amd64.
@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-Native option previews cover `i32/T`, `i64/T`, `f32/T` and `f64/T` on Linux amd64.
-Values returned by numeric parsers use the same precision and formatting as standalone numbers.
+On Linux amd64 `dx eval` displays the optional text pair returned by `text/split-once` without Node.
+The compiler checks the pair layout and the [native helper](tools/eval-option-text-pair.dx) limits each fragment separately.
 
 ## Next small milestone
 
-Preview the optional text pairs returned by `text/split-once` without Node on Linux amd64.
-Validate the nested option and pair layouts before execution and preserve inferred type spelling and text limits.
-Compare empty fragments, missing separators, Unicode boundaries and fallback against the general evaluator.
+Avoid compiling unused preview accessors when a native one-shot helper reads the result directly.
+Keep wrappers for converted values and preserve general previews, effect checks and host import checks.
+Measure expression module size and warm evaluation time for arrays, options and results on linux.local.
 
 ## Bootstrap details
 

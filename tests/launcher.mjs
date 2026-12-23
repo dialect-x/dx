@@ -1430,10 +1430,13 @@ async function checkPreviewExecution() {
     const resolved = '(path/resolve "lib" "../main.dx")'
     const option = ['--import', 'std/option']
     const result = ['--import', 'std/result']
+    const pair = ['--import', 'std/pair', ...option]
+    const somePair = '(variant (option/T (pair/T text/T text/T)) Some (pair/make "left" "right"))'
     const ok = '(variant (result/T text/T i32/T) Ok "ready")'
     const err = '(variant (result/T i32/T text/T) Err "missing")'
     for (const [flags, before, after, expression] of [
       [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
+      [pair, '(first A) (second B)', '(second A) (first B)', somePair],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', err],
     ]) {
@@ -1441,7 +1444,7 @@ async function checkPreviewExecution() {
       await compareEvaluation(trap, path, flags)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
-      // A different constructor order must reach the general runtime before executing the expression.
+      // Changed constructor or field order must reach the general runtime before executing the expression.
       const module = join(checkout, flags[1] + '.dx')
       const original = readFileSync(module, 'utf8')
       try {
@@ -1474,6 +1477,7 @@ async function checkPreviewExecution() {
       ['option-i32', '(variant (option/T i32/T) Some 0)', option],
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
+      ['option-text-pair', somePair, pair],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
@@ -1628,6 +1632,10 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch([
         '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
         '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',
+        '(text/split-once "=value" "=")', '(text/split-once "key=" "=")', '(text/split-once "a=b=c" "=")',
+        '(text/split-once "π🌱" "")', '(text/split-once "missing" "=")', '(text/split-once "a🌱b" "🌱")',
+        '(text/split-once (ref/cast text/T (u16-array/literal 55296 61 56320 34 92)) "=")',
+        ...[126, 127, 128].map(n => '(text/split-once "' + 'x'.repeat(n) + '🌱!=' + 'y'.repeat(n) + '🌱!" "=")'),
         '(text/parse-i64 "-9223372036854775808")', '(text/parse-i64 "9223372036854775807")',
         '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
