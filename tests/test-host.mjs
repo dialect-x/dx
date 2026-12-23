@@ -1426,6 +1426,19 @@ async function core() {
     {flag: 'wx'})
   const rows = path => execFileSync(join(cwd, 'lib/test-host'), [path, '2147483647', '3'], {env: blocked})
   assert.deepEqual(rows(padded), rows(full))
+  // Metadata can change without changing execution, but it cannot hide a malformed tail.
+  const decorated = join(cwd, 'decorated.wasm')
+  const metadata = Buffer.from('\x00\x0b\x09dx.inputs!')
+  const extended = Buffer.concat([readFileSync(full), metadata])
+  writeFileSync(decorated, extended, {flag: 'wx'})
+  assert.deepEqual(rows(decorated), rows(full))
+  for (const tail of [Buffer.of(0), Buffer.of(0, 0x80), Buffer.of(0, 0x80, 0x80, 0x80, 0x80, 16),
+    Buffer.of(0, 12, 9), Buffer.of(0, 2, 1, 255), Buffer.of(10, 1, 0)]) {
+    writeFileSync(decorated, Buffer.concat([extended, tail]))
+    const invalid = spawnSync(join(cwd, 'lib/test-host'), [decorated, '0', '1'], {env: blocked})
+    assert.equal(invalid.status, 1, tail.toString('hex'))
+    assert.equal(invalid.stdout.length, 0)
+  }
   // A reporter failure after execution must never return the preflight fallback status.
   const reporter = join(cwd, 'exit.wasm')
   const exit = execFileSync('wasm-tools', ['parse'], {input: `(module
@@ -1500,6 +1513,9 @@ async function core() {
   compare(0, '--filter', 'fresh')
   compare(1, '--filter', 'value')
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
+  // Identical code still reports the new line of a failed comparison.
+  writeFileSync(entry, '\n\n' + source)
+  compare(1, '--filter', 'value')
   writeFileSync(entry, source + '\n(test "broken" absent)')
   utimesSync(entry, 1, 1)
   compare(1, '--filter', 'value')

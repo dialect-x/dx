@@ -639,13 +639,39 @@ struct loading {
   atomic_int next;
 };
 
-static int load_suite(struct session *s, struct batch *suite, const char *dir, bool page) {
-  char *path;
-  if (asprintf(&path, "%s/suite.wasm", dir) < 0) return 1;
-  FILE *in = fopen(path, "rb");
-  if (!in) suite->open_error = errno;
-  free(path);
-  if (!in) return 1;
+// dX emits these short custom section names with a one-byte length.
+static bool named_section(const uint8_t *data, size_t size, const char *name) {
+  size_t length = strlen(name);
+  return size > length && data[0] == length && !memcmp(data + 1, name, length);
+}
+
+// Only the reporter needs test locations and input hashes.
+// Keep them in the verified file but outside Wasmtime's code cache key.
+static size_t executable_size(const uint8_t *data, size_t size) {
+  if (size <= 8) return size;
+  size_t end = 8;
+  for (size_t at = 8; at < size;) {
+    uint8_t id = data[at++];
+    uint32_t length = 0;
+    for (unsigned shift = 0; ; shift += 7) {
+      // Leave malformed sections intact for Wasmtime to diagnose.
+      if (at == size || (shift == 28 && data[at] > 15)) return size;
+      uint8_t byte = data[at++];
+      length |= (uint32_t)(byte & 127) << shift;
+      if (byte < 128) break;
+    }
+    if (length > size - at) return size;
+    bool metadata = id == 0 &&
+        (named_section(data + at, length, "dx.test-list") || named_section(data + at, length, "dx.inputs"));
+    at += length;
+    if (!metadata) end = at;
+  }
+  return end;
+}
+
+// Compile from the same private snapshot for single suites and batches.
+static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **module,
+                         size_t *bytes, wasmtime_error_t **error) {
   struct stat info;
   if (fstat(fileno(in), &info) || info.st_size <= 0) {
     fclose(in);
@@ -655,8 +681,21 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
   fclose(in);
   if (data == MAP_FAILED) return 1;
-  wasmtime_error_t *error = wasmtime_module_new(s->engine, data, size, &suite->module);
+  if (bytes) *bytes = size;
+  *error = wasmtime_module_new(engine, data, executable_size(data, size), module);
   munmap(data, size);
+  return 0;
+}
+
+static int load_suite(struct session *s, struct batch *suite, const char *dir, bool page) {
+  char *path;
+  if (asprintf(&path, "%s/suite.wasm", dir) < 0) return 1;
+  FILE *in = fopen(path, "rb");
+  if (!in) suite->open_error = errno;
+  free(path);
+  if (!in) return 1;
+  wasmtime_error_t *error;
+  if (compile_suite(s->engine, in, &suite->module, NULL, &error)) return 1;
   suite->engine = s->engine;
   suite->seed = s->seed;
   suite->cases = s->cases;
@@ -783,9 +822,10 @@ int main(int argc, char **argv) {
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }
-    struct stat info;
-    size_t bytes = !fstat(fileno(input), &info) ? info.st_size : 0;
-    s.active.module = read_command(s.engine, input);
+    size_t bytes;
+    wasmtime_error_t *error;
+    if (compile_suite(s.engine, input, &s.active.module, &bytes, &error)) return 1;
+    check(error, NULL);
     if (test_imports(s.active.module, false)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes, s.pool) ? 0 : 1;
   }
   clear(&s);

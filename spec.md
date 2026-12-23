@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure the cost of running a large filtered compiler test on Linux amd64 after its Wasm module is ready.
-Separate engine startup, test execution and reporting for unchanged runs and edits that change the module.
-Reduce the dominant cost while preserving test isolation, failure locations and ordinary runner output.
-Check both small and large suites with the seed and an edited checkout compiler.
+Measure how often edits to the selected test body can reuse native code across separate filtered test invocations on Linux amd64.
+Try sharing the resident runner's literal pool for large saved suites and measure the full cost of compilation, loading and execution.
+Keep the verified module and its data together, preserve ordinary diagnostics and check fresh stores across property seeds.
+Require a measured improvement for literal edits without penalizing small suites or changing standalone Wasm output.
 
 ## Bootstrap details
 
@@ -179,6 +179,7 @@ The native runner reuses per-fence cache entries across individual and combined 
 It reports results in page and fence order and counts each page with compilation errors once.
 Loose Markdown pages in one directory share one extractor and one cache verifier.
 The verifier reuses import digests under the same directory grant for that request.
+The native host omits trailing test metadata from Wasmtime compilation while keeping the complete file for verification and reporting.
 The native host passes ordered test results directly to the dX reporter in memory.
 The reporter shares the engine and uses a separate store with read-only staging access.
 Only failed tests require source excerpts.

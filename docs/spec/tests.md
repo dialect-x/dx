@@ -103,7 +103,10 @@ If a focused test requires compile-time evaluation, the host exchanges binary re
 An evaluation error returns the same source diagnostic as the general runner.
 
 The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
-For every selected test and property seed it creates a fresh store and instance.
+For saved test modules it leaves trailing `dx.test-list` and `dx.inputs` sections out of the bytes passed to Wasmtime.
+Moving a test or editing an unrelated case can then reuse native code when the executable bytes stay identical.
+The launcher still verifies the whole file and the reporter reads the current locations from it.
+For every selected test and property seed the host creates a fresh store and instance.
 The [dX reporter](../../compiler/test-output.dx) matches outcomes with the embedded test list in declaration order.
 Floating-point operands cross as bit patterns and text operands as hexadecimal UTF-16 units so diagnostics can distinguish negative zero and unpaired surrogates.
 The [comparison checks](../../tests/test-host.mjs) run with Node blocked and compare both output streams and exit status against the general runner.
