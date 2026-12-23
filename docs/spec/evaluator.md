@@ -1,6 +1,6 @@
 # Expression evaluation and value previews
 
-On Linux amd64 the [launcher](../../dx) sends a single expression without a deadline to the standalone compiler.
+On Linux amd64 the [launcher](../../dx) sends a single expression to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
@@ -177,7 +177,7 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive evaluation and execution with a deadline use the [session host](../../tools/eval.mjs).
+Interactive evaluation and timed streams use the [session host](../../tools/eval.mjs).
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -425,6 +425,13 @@ It evaluates the expression once and uses [specialized accessors](../../.claude/
 [`dx eval --timeout MS`](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) bounds execution independently for each expression.
 The [launcher tests](../../tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
 The [benchmark](../../bench/eval.mjs) accepts the same timeout flag.
+
+For one-shot integer, boolean and unit results the launcher applies the Wasmtime timeout to the guest invocation.
+For display helpers the [native host](../../tools/test-host.c) instantiates the expression without WASI and links the helper to a timed import of `expr.value`.
+The isolated process arms a timer around that call and exits with status 124 on expiration.
+The launcher reports the deadline and exits with status 1.
+The timer excludes compilation, module loading and formatting.
+General previews and displays without the native host use the [preview runtime](../../tools/eval-runtime.mjs) with the same deadline.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/evaluate.md) reads multiline expressions, preserves diagnostic locations and supports cancellation of unfinished input.
 The [reader tests](../../tests/reader.test.dx) distinguish incomplete groups from extra roots, invalid closers and unfinished strings.

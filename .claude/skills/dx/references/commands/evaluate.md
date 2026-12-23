@@ -3,7 +3,7 @@
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
-On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node when it has no deadline.
+On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node with or without a deadline.
 Packaged installations and checkouts built with `tools/bootstrap.sh` also display `i31/T`, floating-point values, text and `v128/T` without Node.
 Vectors display as 16 hexadecimal bytes in lane order.
 The evaluator widens `f32/T` values to `f64/T` for display, so `./dx eval '(f32/literal "0.1")'` prints `0.10000000149011612 : f32/T`.
@@ -31,7 +31,7 @@ The session starts Node on the first general preview or missing display helper a
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
 You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
-Older compilers without the multiline protocol, execution deadlines and interactive evaluation still use Node.
+Timed streams, interactive sessions and older compilers without the multiline protocol still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -131,6 +131,8 @@ The optional limit applies separately to each call into the compiled expression.
 It excludes compilation, module instantiation and display formatting.
 Supply a positive decimal integer from 1 through 2147483647 in milliseconds.
 The default has no deadline.
+On Linux amd64 the native host supports timed one-shot calls for values with a bundled display helper.
+General previews still use Node.
 
 ```sh
 printf '%s\n' '(while true ())' '(+ 40 2)' | ./dx eval --timeout 100 --stdio

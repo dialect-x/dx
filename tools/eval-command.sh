@@ -5,6 +5,9 @@ scalar_trap() {
   local diagnostic offset opcode
   diagnostic=$(<"$work/trap")
   case $diagnostic in
+    *'wasm trap: interrupt'*)
+      if [[ -n $deadline ]]; then printf 'execution timed out after %s ms\n' "$deadline"
+      else cat "$work/trap"; fi ;;
     *'wasm trap: integer divide by zero'*)
       if [[ $diagnostic =~ 0:[[:space:]]+(0x[[:xdigit:]]+)[[:space:]]+- ]]; then
         offset=${BASH_REMATCH[1]}
@@ -30,6 +33,8 @@ expression_compiler() {
 }
 # Read the checked module from stdin and use descriptor 3 only for scalar replies.
 expression_reply() {
+  local -a guest=("${wasm_runner[@]}")
+  if [[ -n $deadline ]]; then guest+=(-W "timeout=${deadline}ms"); fi
   local size value helper limit text_limit label
   IFS=' ' read -r size helper limit text_limit label || return 0
   if [[ $size == helper ]]; then
@@ -37,6 +42,16 @@ expression_reply() {
     [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || return 1
     exec 3>&-
     cat >"$work/value.wasm" || return 1
+    if [[ -n $deadline ]]; then
+      local status=0
+      "$repo/lib/test-host" --timed-display "$deadline" "$repo/lib/eval-$helper.wasm" \
+        "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} <"$work/value.wasm" || status=$?
+      if [[ $status == 124 ]]; then
+        printf 'execution timed out after %s ms\n' "$deadline" >&2
+        return 1
+      fi
+      return "$status"
+    fi
     if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" \
         "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
       scalar_trap >&2
@@ -47,12 +62,12 @@ expression_reply() {
   if [[ $size == preview ]]; then
     exec 3>&-
     : >"$work/preview"
-    node "$repo/tools/eval-runtime.mjs"
+    node "$repo/tools/eval-runtime.mjs" ${deadline:+"$deadline"}
     return $?
   fi
   [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || return 0
   head -c "$size" >"$work/value.wasm" || return 1
-  if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
+  if ! value=$("${guest[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
     scalar_trap >&2
     return 1
   fi
@@ -94,7 +109,7 @@ expression_once() {
   fi
 }
 expression_query() {
-  local compiler type= status=0 work LC_ALL=C
+  local compiler type= deadline= status=0 work LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} && /$2 != */../* && -f $2 ]] || return 0
@@ -104,7 +119,15 @@ expression_query() {
   fi
   while (( $# )); do
     case $1 in
-      --type) [[ -z $type ]] || return 0; type=1 ;;
+      --type) [[ -z $type$deadline ]] || return 0; type=1 ;;
+      --timeout)
+        [[ -z $type$deadline ]] || return 0
+        if [[ ! ${2-} =~ ^[1-9][0-9]{0,9}$ ]] || (( $2 > 2147483647 )); then
+          echo '--timeout expects an integer from 1 to 2147483647 milliseconds' >&2
+          exit 2
+        fi
+        deadline=$2
+        shift ;;
       --import)
         if [[ ! ${2-} =~ ^std/[a-z][a-z0-9-]*$ ]]; then
           echo '--import expects a standard library namespace such as std/path' >&2
@@ -116,6 +139,8 @@ expression_query() {
     esac
     shift
   done
+  # Resident deadlines still use the hosted evaluator for each request.
+  if [[ -n $deadline && ( $# != 1 || ${1-} == --stdio ) ]]; then return 0; fi
   # Keep terminal editing on the hosted protocol.
   local lines=
   if [[ $# == 0 && $OSTYPE == linux* &&
@@ -187,6 +212,11 @@ expression_query() {
   if [[ -z $type ]]; then
     query=eval-once
     local name path helpers= list=$repo/tools/eval-helpers.txt
+    # Timed displays need a host that can interrupt just the imported value call.
+    if [[ -n $deadline ]] && { [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]] ||
+       { [[ -f $repo/tools/bootstrap.mjs ]] && ! "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null; }; }; then
+      list=
+    fi
     if [[ -f $list && ! -L $list && -r $list ]]; then
       while IFS= read -r name; do
         [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue
@@ -201,7 +231,8 @@ expression_query() {
     if (( ${#runtime[@]} )); then
       grant+=(--env DX_EVAL_HELPERS)
       if [[ -z $lines ]]; then set -- --stream; fi
-    elif [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers")
+    elif [[ -n $helpers ]]; then
+      grant+=(--env "DX_EVAL_HELPERS=$helpers")
     fi
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \

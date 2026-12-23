@@ -11,6 +11,10 @@ For `eval --type --stdio` the default compiler accepts `eval-type -- --stdio [st
 For plain piped `eval --type`, the launcher supplies the internal `--lines` marker so the compiler retains unfinished input.
 Keep terminal editing on the host protocol and verify explicitly selected compilers before consuming stream input.
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
+For one-shot deadlines, test both a scalar loop and a text literal with Node blocked.
+Wasmtime 48 can interrupt a preload before it arms the CLI timeout.
+Keep timed display calls in the native host and run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler.
+
 Call `evaluation-imports` once per expression because its loader memoizes file reads for a single request.
 Check a same-size library edit with restored timestamps in the open stream before measuring imported queries.
 Keep closed effect proofs with the [evaluator snapshot](../../../../../compiler/evaluation.dx).

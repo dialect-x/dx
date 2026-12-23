@@ -50,6 +50,8 @@ async function checkExecutionLimits() {
   const args = ['eval', '--timeout', '50']
   const limit = {ok: false, diagnostic: 'execution timed out after 50 ms'}
   assert.equal(invoke([...args, loop], {status: 1, timeout: 15000}), limit.diagnostic + '\n')
+  const preview = '(do (while true ()) (array/literal _ (array/literal _ (array/literal _ true))))'
+  assert.equal(invoke([...args, preview], {status: 1, timeout: 15000}), limit.diagnostic + '\n')
   const input = [loop, '(+ 20 22)', '(i32// 1 0)', loop, '"π🌱"'].join('\n')
   const replies = invoke([...args, '--stdio'], {input, timeout: 15000}).trimEnd().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies, [
@@ -2003,7 +2005,11 @@ async function checkOneShotEvaluation() {
       assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
         /cannot verify :effects \[\]: .*cli\/println/)
       assert.equal(invoke(['eval', '(array/literal _ (array/literal _ true))']), '[[true]] : (array/T (array/T bool/T))\n')
-      for (const args of [['(array/literal _ (array/literal _ (array/literal _ true)))'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
+      assert.equal(invoke(['eval', '--timeout', '100', '42']), '42 : i32/T\n')
+      assert.equal(invoke(['eval', '--import', 'std/text', '--timeout', '100', '(text/code-unit-length "abc")']), '3 : i32/T\n')
+      assert.equal(invoke(['eval', '--timeout', '50', '(while true ())'], {status: 1, timeout: 5000}),
+        'execution timed out after 50 ms\n')
+      for (const args of [['(array/literal _ (array/literal _ (array/literal _ true)))'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })

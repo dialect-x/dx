@@ -324,11 +324,14 @@ Search ignores the filename and never loads imports.
 [Stdin builds](docs/spec/launcher.md) validate the full core Wasm header and can use Wasmtime without Node or wasm-tools.
 The fallback compiles the staged bytes without running the guest or rereading stdin.
 
+One-shot [execution deadlines](docs/spec/evaluator.md) work without Node for scalar results and native display helpers on Linux amd64.
+The isolated display host limits the expression call and leaves result formatting outside the deadline.
+
 ## Next small milestone
 
-Run one-shot `dx eval --timeout MS EXPR` through Wasmtime without Node on Linux amd64.
-Apply the deadline only to guest execution and preserve timeout diagnostics, ordinary traps and successful results.
-Test a nonterminating guest with an independent outer deadline.
+Support per-expression deadlines for native `dx eval --timeout MS --stdio` sessions.
+Keep the compiler alive across timeouts, traps and successful requests.
+Verify that a blocked guest cannot delay the next reply and that consecutive calls get fresh deadlines.
 
 ## Bootstrap details
 

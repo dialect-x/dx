@@ -189,7 +189,7 @@ if (import.meta.main && parentPort) {
   }
 } else if (import.meta.main) {
   try {
-    const reply = execute(JSON.parse(readFileSync(0, 'utf8')))
+    const reply = execute(JSON.parse(readFileSync(0, 'utf8')), Number(process.argv[2]))
     if (!reply.ok) throw new Error(reply.diagnostic)
     console.log(reply.value + ' : ' + reply.type)
   } catch (error) {

@@ -2257,6 +2257,28 @@ async function scalarStream() {
   writeFileSync(join(cwd, 'unpack.wasm'), run(['unpack-builds.dx', 'build']), {flag: 'wx'})
   execFileSync('wasmtime', [...runtime, '--dir', '.', 'unpack.wasm', ...readers.map(name => 'eval-' + name + '.wasm')],
     {cwd, env: blocked, input: batch})
+  // Use a private installation so concurrent checks keep their own set of helpers.
+  const timed = join(cwd, 'timed')
+  mkdirSync(join(timed, 'lib'), {recursive: true})
+  mkdirSync(join(timed, 'tools'))
+  for (const path of ['dx', 'tools/eval-command.sh', 'tools/eval-helpers.txt', 'tools/eval-runtime.mjs', 'lib/test-host']) {
+    cpSync(join(checkout, path), join(timed, path), {force: false, errorOnExist: true})
+  }
+  for (const name of ['text', 'text-array']) cpSync(helper(name), join(timed, 'lib', 'eval-' + name + '.wasm'))
+  const deadline = (expr, status, expected, ms = '50') => {
+    const child = spawnSync(join(timed, 'dx'), ['eval', '--compiler', compiler, '--timeout', ms, expr],
+      {...options, env: blocked, input: '', timeout: 5000})
+    assert.equal(child.status, status, expr + ': ' + (child.error ?? child.stderr))
+    assert.equal(child.stdout, status ? '' : expected + '\n')
+    assert.equal(child.stderr, status ? expected + '\n' : '')
+  }
+  deadline('(while true ())', 1, 'execution timed out after 50 ms')
+  deadline('(do (while true ()) "literal")', 1, 'execution timed out after 50 ms')
+  deadline('(do (i32/% 1 0) "literal")', 1, 'remainder by zero')
+  deadline('"π🌱"', 0, '"π🌱" : text/T', '2147483647')
+  deadline('(array/literal text/T "one" "two")', 0, '["one" "two"] : (array/T text/T)')
+  deadline('(+ 40 2)', 0, '42 : i32/T')
+  deadline('42', 2, '--timeout expects an integer from 1 to 2147483647 milliseconds', '2147483648')
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
     '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',

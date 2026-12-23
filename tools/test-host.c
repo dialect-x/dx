@@ -8,6 +8,7 @@
 #include <sched.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
+#include <sys/time.h>
 #include <time.h>
 
 static void require(bool valid) {
@@ -489,12 +490,42 @@ static const char *eval_trap(wasm_trap_t *trap, struct compiled *m) {
   }
 }
 
+// This deadline belongs to a single isolated process with no subsequent requests.
+static void elapsed(int signal_number) {
+  (void)signal_number;
+  _exit(124);
+}
+
+struct timed_call {
+  wasmtime_func_t value;
+  struct itimerval timer;
+  struct compiled expression;
+};
+
+// Arm the timer only across the expression call, after both modules have been instantiated.
+static wasm_trap_t *timed_value(void *data, wasmtime_caller_t *caller, const wasmtime_val_t *args,
+                                size_t nargs, wasmtime_val_t *results, size_t nresults) {
+  struct timed_call *call = data;
+  wasm_trap_t *trap = NULL;
+  if (setitimer(ITIMER_REAL, &call->timer, NULL)) _exit(1);
+  wasmtime_error_t *error = wasmtime_func_call(wasmtime_caller_context(caller), &call->value,
+                                               args, nargs, results, nresults, &trap);
+  if (setitimer(ITIMER_REAL, &(struct itimerval){0}, NULL)) _exit(1);
+  if (trap) {
+    fprintf(stderr, "%s\n", eval_trap(trap, &call->expression));
+    exit(1);
+  }
+  check(error, NULL);
+  return NULL;
+}
+
 // Collect the whole display line before sending a result so traps cannot leave a partial reply.
 static ptrdiff_t eval_write(void *file, const unsigned char *bytes, size_t size) {
   return fwrite(bytes, 1, size, file) == size ? (ptrdiff_t)size : -EIO;
 }
 
 struct display_command {
+  struct timed_call *deadline;
   wasmtime_module_t *module;
   int argc;
   const char *argv[5];
@@ -539,7 +570,13 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
   wasi_config_set_stdout_custom(wasi, eval_write, file, NULL);
   wasmtime_error_t *error = wasmtime_context_set_wasi(context, wasi);
   if (!error) error = wasmtime_linker_define_wasi(linker);
-  if (!error) error = wasmtime_linker_define_instance(linker, context, "expr", 4, instance);
+  if (!error && command->deadline) {
+    wasm_functype_t *type = wasmtime_func_type(context, &command->deadline->value);
+    error = wasmtime_linker_define_func(linker, "expr", 4, "value", 5, type, timed_value, command->deadline, NULL);
+    wasm_functype_delete(type);
+  } else if (!error) {
+    error = wasmtime_linker_define_instance(linker, context, "expr", 4, instance);
+  }
   wasmtime_instance_t display;
   if (!error) error = wasmtime_linker_instantiate(linker, context, command->module, &display, trap);
   if (!error && !*trap) error = call_start(context, &display, trap);
@@ -548,9 +585,48 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
   bool ok = !error || (wasmtime_error_exit_status(error, &status) && !status);
   if (error) wasmtime_error_delete(error);
   if (fclose(file) || *trap || !size || data[size-1] != '\n' || memchr(data, '\n', size-1)) ok = false;
-  if (ok) ok = fputs("display ", w.send) >= 0 && fwrite(data, 1, size, w.send) == size;
+  if (ok && !command->deadline) ok = fputs("display ", w.send) >= 0;
+  if (ok) ok = fwrite(data, 1, size, w.send) == size;
   free(data);
   return ok;
+}
+
+// Wasmtime CLI deadlines can interrupt a preload before the value function starts.
+static int timed_display(int argc, char **argv) {
+  char *end;
+  long ms = strtol(argv[0], &end, 10);
+  if (argc > 6 || *end || ms < 1 || ms > INT32_MAX) return 2;
+  sigset_t alarm;
+  sigemptyset(&alarm);
+  sigaddset(&alarm, SIGALRM);
+  if (signal(SIGALRM, elapsed) == SIG_ERR || sigprocmask(SIG_UNBLOCK, &alarm, NULL)) return 1;
+  struct timed_call call = {.timer.it_value = {ms / 1000, (ms % 1000) * 1000}};
+  wasm_engine_t *engine = test_engine(TRANSIENT);
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  wasmtime_context_t *context = wasmtime_store_context(store);
+  call.expression.bytes = read_command_bytes(stdin, &call.expression.size);
+  check(wasmtime_module_new(engine, call.expression.bytes, call.expression.size, &call.expression.module), NULL);
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = instantiate(context, call.expression.module, (struct pool){0}, &instance, &trap);
+  check(error, trap);
+  wasmtime_extern_t value;
+  if (!wasmtime_instance_export_get(context, &instance, "value", 5, &value) ||
+      value.kind != WASMTIME_EXTERN_FUNC) return 1;
+  call.value = value.of.func;
+  FILE *file = fopen(argv[1], "rb");
+  if (!file) return 1;
+  struct display_command command = {.deadline = &call, .module = read_command(engine, file), .argc = argc - 1};
+  for (int i = 1; i < argc; i++) command.argv[i-1] = argv[i];
+  bool ok = eval_display((struct worker){.send = stdout}, engine, context, &instance, &command, &trap);
+  check(NULL, trap);
+  wasmtime_extern_delete(&value);
+  wasmtime_module_delete(command.module);
+  wasmtime_module_delete(call.expression.module);
+  free(call.expression.bytes);
+  wasmtime_store_delete(store);
+  wasm_engine_delete(engine);
+  return ok ? 0 : 1;
 }
 
 static bool valid_pool_size(size_t size) {
@@ -1262,6 +1338,7 @@ static void output(wasm_engine_t *engine, const char *stage, int argc, char **ar
 
 /** Runs compiled suites or retains a module between test requests. */
 int main(int argc, char **argv) {
+  if (argc >= 5 && !strcmp(argv[1], "--timed-display")) return timed_display(argc - 2, argv + 2);
   if (argc >= 3 && !strcmp(argv[1], "--eval-stream")) return eval_stream(argv + 2);
   if (argc < 4) return 2;
   if (!strcmp(argv[1], "--prepare")) return prepare("DXTEST1 ", argv[2], argv + 3);
