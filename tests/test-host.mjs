@@ -1710,7 +1710,7 @@ function pipedEvaluation(evaluate, native, options) {
     ...native.slice(1).map(arg => arg === '--stream' ? '--lines' : arg)]
   const scalar = '; ignored\r\n(+ 20\r 22)\n(unknown\n\ufeff:cancel\u00a0\n(+ 1\n true)\n(i32// 1 0)\n42'
   const nested = '(array/literal _ (array/literal text/T "a🌱"))'
-  const helpers = ['(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
+  const helpers = ['(pair/make "π"\n "🌱")', '(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
     '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")', 'false'].join('\n')
   for (const [input, status, command, argv, environment] of [
     [scalar, 0, launcher, args, blocked],
@@ -1736,7 +1736,7 @@ async function scalarStream() {
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
   const evaluate = ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
-    '--stdio']
+    '--import', 'std/pair', '--stdio']
   const reference = input => execFileSync(launcher, evaluate, {...options, input})
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
   const general = '(array/literal _ (array/literal text/T "π🌱"))'
@@ -1752,7 +1752,7 @@ async function scalarStream() {
   assert.equal(spawnSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}).status, 45)
   const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
-    'std/text', 'std/cli', 'std/option', 'std/result']
+    'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair']
   const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
   assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
@@ -1790,6 +1790,8 @@ async function scalarStream() {
       '(variant (option/T text/T) Some "' + part + '")',
       '(variant (result/T text/T i32/T) Ok "' + part + '🌱")',
       '(variant (result/T i32/T text/T) Err "' + part + '🌱!")',
+      '(pair/make "' + part + '🌱" "end")',
+      '(pair/make "start" "' + part + '🌱")',
       '(text/split-once "' + part + '🌱=a" "=")',
       '(text/split-once "a=' + part + '🌱" "=")',
     ]
@@ -1799,6 +1801,7 @@ async function scalarStream() {
     '(variant (option/T f32/T) Some (f32/literal "0.1"))',
     '(variant (option/T f64/T) Some (f64/literal -0.0))',
     '(variant (option/T text/T) Some "literal \\"…")', '(variant (option/T text/T) None)',
+    '(pair/make (ref/cast text/T (u16-array/literal 55296 34 92)) (ref/cast text/T (u16-array/literal 56320)))',
     '(text/split-once "a=b" "=")', '(text/split-once "missing" "=")',
     '(text/split-once (ref/cast text/T (u16-array/literal 55296 61 56320 34 92)) "=")',
     '(variant (result/T text/T i32/T) Err -1)', '(variant (result/T i32/T text/T) Ok 42)',

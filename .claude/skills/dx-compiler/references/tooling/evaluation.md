@@ -59,6 +59,8 @@ Infer the result type before generating typed accessors in [the preview planner]
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
 Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
 For one-shot evaluation select the advertised helper before compiling accessors.
+Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
+Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
 Keep the conversion wrapper for `v128/T` and run the expression's effect and host import checks even when accessors are omitted.
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.

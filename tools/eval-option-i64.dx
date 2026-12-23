@@ -1,4 +1,4 @@
-(import enum-preview)
+(import constructor-preview)
 (import std/option)
 (import std/text)
 
@@ -7,7 +7,7 @@
 
 ; Prints the signed value when present.
 (fn main [] unit/T
-  (enum-preview/display (lambda [_]
+  (constructor-preview/display (lambda [_]
     (match (value)
       ((None) "(None)")
       ((Some n) (text/format "(Some " (text/of-i64 n) ")"))))))

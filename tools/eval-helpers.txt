@@ -34,6 +34,7 @@ result-i32-text
 result-text-i32
 text
 text-array
+text-pair
 u16-array
 unit-array
 v128

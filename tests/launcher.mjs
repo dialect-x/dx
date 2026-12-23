@@ -1436,6 +1436,7 @@ async function checkPreviewExecution() {
     for (const [flags, before, after, expression] of [
       [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
       [pair, '(first A) (second B)', '(second A) (first B)', somePair],
+      [pair, '(first A) (second B)', '(second A) (first B)', '(pair/make "left" "right")'],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', err],
     ]) {
@@ -1477,6 +1478,7 @@ async function checkPreviewExecution() {
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
+      ['text-pair', '(pair/make "left" "right")', pair],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
@@ -1689,6 +1691,10 @@ async function checkOneShotEvaluation() {
         '(text/parse-i64 "-9223372036854775808")', '(text/parse-i64 "9223372036854775807")',
         '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
+      await compareEvaluationBatch([
+        '(pair/make "" "π🌱")', '(pair/make (ref/cast text/T (u16-array/literal 55296 34 92)) "end")',
+        ...[126, 127, 128].map(n => '(pair/make "' + 'x'.repeat(n) + '🌱!" "' + 'y'.repeat(n) + '🌱")'),
+      ], ['--import', 'std/pair'])
       await compareEvaluationBatch([
         '(f32/of-text "0.1")', '(f32/of-text "bad")', '(f64/of-text "-0")', '(f64/of-text "bad")',
       ], ['--import', 'std/f32', '--import', 'std/f64'])

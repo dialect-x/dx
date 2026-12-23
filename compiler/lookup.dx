@@ -1423,7 +1423,7 @@
 
 (fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
   (text/format separator (preview/limit)
-    (if (evaluation/enum-helper name)
+    (if (evaluation/constructor-helper name)
       (text/format separator (preview/text-limit) separator type)
       (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
 
@@ -1481,7 +1481,7 @@
       (do
         (try/result (evaluation/helper-value type display))
         (variant _ Ok (text/format "print " display))))
-    ((Some {first "display" second display}) :when (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
+    ((Some {first "display" second display}) :when (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
       (match (text/split-once display " ")
         ((Some {first (:as (:or "true" "false") flag) second line})
           (if (evaluation/sequence-helper tag) (sequence-reply type tag flag line)
@@ -1515,7 +1515,7 @@
     ((:or (Scalar type bytes) (Helper _ type bytes))
       (let/* [
         (tag (match execution ((Helper name _ _) name) (_ "scalar")))
-        (args (if (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
+        (args (if (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
           (if plain (helper-arguments tag type "\t")
             (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
           ""))]

@@ -36,7 +36,7 @@ while IFS= read -r name; do
   outputs+=("eval-$name.wasm")
 done < "$repo/tools/eval-helpers.txt"
 (( ${#helpers[@]} ))
-cp -- "$repo/tools/unpack-builds.dx" "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "$repo/tools/enum-preview.dx" "${helpers[@]}" "$work/source/tools/"
+cp -- "$repo/tools/unpack-builds.dx" "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "$repo/tools/constructor-preview.dx" "${helpers[@]}" "$work/source/tools/"
 cd "$work/source"
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=536870912 --dir .)
 command_build() {

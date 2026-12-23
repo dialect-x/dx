@@ -1,4 +1,4 @@
-(import enum-preview)
+(import constructor-preview)
 (import std/option)
 (import std/text)
 
@@ -7,7 +7,7 @@
 
 ; Quotes a present string using the nested text limit.
 (fn main [] unit/T
-  (enum-preview/display (lambda [preview]
+  (constructor-preview/display (lambda [preview]
     (match (value)
       ((None) "(None)")
-      ((Some s) (text/format "(Some " (enum-preview/quote preview s) ")"))))))
+      ((Some s) (text/format "(Some " (constructor-preview/quote preview s) ")"))))))

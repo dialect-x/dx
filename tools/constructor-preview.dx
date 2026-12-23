@@ -12,6 +12,10 @@
       (if (> (text/code-unit-length value) limit) (set preview truncated true) ())
       (array-preview/quote value limit))))
 
+; Quotes both sides of a pair with the same per-field limit.
+(fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
+  (text/format "(Pair " (quote preview first) " " (quote preview second) ")"))
+
 (fn/private write [(render (-> Preview text/T)) (units text/T) (type text/T) (stream bool/T)] unit/T
   (let/* [
     (limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap))))

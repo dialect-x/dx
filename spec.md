@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-The [binary writer](docs/spec/binary-writer.md) groups private direct-call signatures in large commands to reduce runtime type registration.
-Imports, callbacks and the exported command wrapper retain their own type identities.
+Native [evaluation](docs/spec/evaluator.md) displays standard text pairs directly and inside options.
+It checks field order and clips each text independently, including pairs constructed by generic functions.
 
 ## Next small milestone
 
-Display standard pairs of two text values in native `dx eval` on Linux amd64.
-Share the layout checks with optional pairs and compare escaping, truncation and type labels with the hosted evaluator in one-shot and piped sessions.
+Extend native evaluation on Linux amd64 to standard lists of signed 32-bit integers.
+Check the list declaration before using a typed helper and compare empty, short and clipped lists with hosted output in one-shot and piped sessions.
 
 ## Bootstrap details
 

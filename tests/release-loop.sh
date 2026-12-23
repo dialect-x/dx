@@ -1228,6 +1228,7 @@ DX
 {"ok":true,"type":"bool/T","value":"false"}' dx eval --import std/text --stdio
       printf '; ignored\r\n(+ 20\r 22)\n(\n:cancel\n(text/parse-i32\n "7")\n(array/literal i32/T 1 2)\nfalse' |
         expect $'42 : i32/T\n(Some 7) : (std/option/T i32/T)\n[1 2] : (array/T i32/T)\nfalse : bool/T' dx eval --import std/text
+      expect '(Pair "left" "right") : (pair/T text/T text/T)' dx eval --import std/pair '(pair/make "left" "right")'
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
       expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'

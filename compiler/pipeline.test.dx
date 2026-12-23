@@ -4166,9 +4166,9 @@
     (evaluation/sequence-helper "byte-array")
     (! (evaluation/sequence-helper "text"))
     (! (evaluation/sequence-helper "option-text-pair"))
-    (evaluation/enum-helper "option-text-pair")
-    (evaluation/enum-helper "result-text-i32")
-    (! (evaluation/enum-helper "option-bad"))))
+    (evaluation/constructor-helper "option-text-pair")
+    (evaluation/constructor-helper "result-text-i32")
+    (! (evaluation/constructor-helper "option-bad"))))
 
 (test "evaluation helper removes only its checked trailing type label"
   (and
@@ -4234,30 +4234,41 @@
         ((Ok (Helper "option-f64" "(option/T f64/T)" _)) true) (_ false))
       (match (run single "option-f64") ((Ok (Preview _ _ _)) true) (_ false)))))
 
-(test "optional text pairs require two direct immutable fields in declaration order"
+(test "direct and optional text pairs require two direct immutable fields in declaration order"
   (let/* [
-    (run (lambda [(fields text/T) (helpers text/T)]
+    (run (lambda [(fields text/T) (helpers text/T) (expr text/T)]
       (let imports (new evaluation/Imports (array/literal _ "std/option" "std/pair")
         (lambda [file]
           (match file
             ("std/option.dx" (variant _ Ok "(enum (T A) (None) (Some A))"))
-            ("std/pair.dx" (variant _ Ok (text/format "(struct (T A B) [" fields "])")))
+            ("std/pair.dx" (variant _ Ok (text/format "(struct (T A B) [" fields "]) "
+              "(fn (make A B) [(left A) (right B)] (T A B) (new T left right))")))
             (_ (variant _ Err "not found"))))
         (evaluation/cache))
-        (evaluation/execution "(variant (option/T (pair/T text/T text/T)) None)"
+        (evaluation/execution expr
           :imports (variant _ Some imports) :helpers helpers))))
     (standard "(first A) (second B)")
-    (helper "option-text-pair")]
+    (helper "option-text-pair")
+    (none "(variant (option/T (pair/T text/T text/T)) None)")
+    (pair "(new (pair/T text/T text/T) \"left\" \"right\")")]
     (and
-      (match (run standard helper)
+      (match (run standard "text-pair" "(pair/make \"left\" \"right\")")
+        ((Ok (Helper "text-pair" "(pair/T text/T text/T)" _)) true)
+        (_ false))
+      (match (run standard "text-pair" pair)
+        ((Ok (Helper "text-pair" "(pair/T text/T text/T)" _)) true)
+        (_ false))
+      (match (run standard helper pair) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run standard helper none)
         ((Ok (Helper "option-text-pair" "(option/T (pair/T text/T text/T))" bytes))
           (and (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
             (match (wasm/exports bytes) ((Ok (Link {name "value"} (Empty))) true) (_ false))))
         (_ false))
-      (match (run standard "option-text") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run standard "option-text" none) ((Ok (Preview _ _ _)) true) (_ false))
       (array/all (array/literal text/T "(second B) (first A)" "(first B) (second A)"
         "(mut first A) (second B)" "(first A) (second B) (extra A)" "(first A) (second text/T)")
-        (lambda [fields] (match (run fields helper) ((Ok (Preview _ _ _)) true) (_ false)))))))
+        (lambda [fields] (match (run fields helper none) ((Ok (Preview _ _ _)) true) (_ false))))
+      (match (run "(second B) (first A)" "text-pair" pair) ((Ok (Preview _ _ _)) true) (_ false)))))
 
 (test "result helpers require both direct payloads and the original constructor order"
   (let/* [

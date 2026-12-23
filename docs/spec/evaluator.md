@@ -21,8 +21,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, options and results the compiler appends a second limit in UTF-16 code units.
-For options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For text arrays, text pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For text pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -35,6 +35,7 @@ The option helpers require the standard `None` and `Some` constructors in declar
 They display [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
+The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
 The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.
 Each field must store its corresponding type parameter directly because the helper reads the pair by position.
@@ -43,7 +44,7 @@ Reordered fields use the general evaluator even when both values are text.
 The standard result helpers accept [text successes with integer errors](../../tools/eval-result-text-i32.dx) and [integer successes with text errors](../../tools/eval-result-i32-text.dx).
 Both require the standard constructor order of `Ok` followed by `Err` and use signed 32-bit integers.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.
-The [enum formatter](../../tools/enum-preview.dx) preserves the inferred spelling, such as `result/T` for a direct import and `std/result/T` for a transitive one.
+The [constructor formatter](../../tools/constructor-preview.dx) preserves the inferred spelling, such as `result/T` for a direct import and `std/result/T` for a transitive one.
 Text inside `Some`, `Ok` or `Err` follows the same quoting and truncation rules as a text array element.
 A different constructor order or payload layout selects the general runtime before the expression runs.
 
@@ -223,11 +224,11 @@ The host runs `value` once in a fresh instance and returns a line containing `va
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
 For an available display helper the compiler sends `NAME N` followed by N bytes of import-free Wasm.
 It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
-For supported options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
+For supported pairs, options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
 These are `--stream`, the element limit, the nested text limit and the checked type spelling.
 Spaces within that spelling belong to the final argument.
 The host returns `display ` followed by the helper's output or the same trap reply as for scalars.
-The [constructor renderer](../../tools/enum-preview.dx) prefixes its stream output with `true ` if any quoted field exceeded the UTF-16 limit and `false ` otherwise.
+The [constructor renderer](../../tools/constructor-preview.dx) prefixes its stream output with `true ` if any quoted field exceeded the UTF-16 limit and `false ` otherwise.
 The compiler checks that flag and includes it as the JSON boolean `truncated`.
 Both halves of a text pair have the full nested text allowance and either can cause truncation.
 The [array renderer](../../tools/array-preview.dx) reports truncation when elements were omitted or visible text was shortened.
