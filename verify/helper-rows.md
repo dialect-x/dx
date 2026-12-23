@@ -114,6 +114,14 @@ Check all four grant combinations and accept either shortest diagnostic when bot
 The checker inspects these inline lambdas in the caller, so their paths go directly from `root` to the host operation.
 Deferring every lambda argument must allow a forbidden read.
 
+Run `node verify/effect.mjs --model importedCaptures --mutate` for 128 programs with two closures.
+One closure captures `read` and the other captures a local function.
+Each closure can also capture the value of `tick` during argument evaluation.
+The [imported helpers](../tests/fixtures/transform-data.dx) independently invoke or skip each closure.
+Check both inferred signatures, the order-sensitive result, each host call count and all four grant combinations.
+The first mutation witness skips both callbacks but still calls `tick` while constructing the first closure.
+Ignoring argument evaluation admits this forbidden call.
+
 ## Numeric and packed transforms
 
 Run `node verify/effect.mjs --model numericRows --mutate` for 64 programs using vectors and tagged integers.

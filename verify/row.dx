@@ -613,6 +613,36 @@
         (with (grants program i execution "")
           {queries (array/literal _ (array/literal _ "7 17" type) (array/literal _ "8 17" type))}))))))
 
+; Separates the effects of building two closures from calls through their captured functions.
+(fn imported-captures [] (array/T Case)
+  (let/* [
+    (call (lambda [(x text/T) (host bool/T) (invoke bool/T) (setup bool/T)]
+      (text/format "(" (if invoke "data/through" "data/skip") " " x
+        " (let op " (if host "read" "local") " (let offset " (if setup "(tick)" "0")
+        " (lambda [n] (+ (* 16 n) (+ offset (op)))))))")))
+    (step (lambda [(x i32/T) (host bool/T) (invoke bool/T) (setup bool/T)]
+      (if invoke (+ (* 16 x) (+ (if setup 11 0) (if host 7 1))) x)))
+    (signature (lambda [(invoke bool/T)]
+      (if invoke "(-> i32/T (-> i32/T i32/T :effects [(row 1)]) i32/T :effects [(row 1)])"
+        "(-> i32/T (-> i32/T i32/T) i32/T :effects [])")))]
+    (array/init 128 (lambda [i]
+      (let/* [
+        ; Put a skipped callback with an effectful initializer first among the denied cases.
+        (before (bit i 2))
+        (first (bit i 3))
+        (second (bit i 4))
+        (host (bit i 5))
+        (after (bit i 6))
+        (source (text/format "(import data)\n" (prelude :local 1) "(fn root [] i32/T\n  (let x\n    "
+          (call "0" host first before) "\n    " (call "x" (! host) second after) "))"))
+        (calls (if (if host first second) 1 0))
+        (ticks (+ (if before 1 0) (if after 1 0)))
+        (x (step 0 host first before))
+        (execution (new Run 0 calls ticks (step x (! host) second after)))]
+        (with (grants source i execution "")
+          {queries (array/literal _ (array/literal _ "7 6" (signature first))
+            (array/literal _ "8 6" (signature second)))}))))))
+
 (fn/private method-row [(i i32/T)] Case
   (let/* [
     (wrong (bit i 0))

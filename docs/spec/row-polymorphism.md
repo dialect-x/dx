@@ -47,6 +47,8 @@ Evaluating the arguments still contributes to the caller’s effects even if it 
 
 At two calls to the same imported helper, the checker substitutes each call’s own callback effects even when both calls use the same type arguments.
 The [repeatedRows model](../../verify/helper-rows.md#independent-calls-across-a-library-boundary) checks this substitution against observed host calls.
+When an imported helper ignores a callback, the checker still charges any host calls that initialize its captures.
+The `importedCaptures` model checks that distinction with separate permissions for construction and invocation.
 
 Higher-order helper types can select one callback by name or by position and case.
 An omitted optional callback, a known `None` or the data case of a result contributes no invocation effects to the helper or a returned closure.

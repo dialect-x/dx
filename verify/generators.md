@@ -91,6 +91,9 @@ Of their 1,280 programs, 480 deny a host read, 480 grant a host read and 320 exe
 The [repeatedRows model](helper-rows.md#independent-calls-across-a-library-boundary) varies two callbacks independently while keeping the imported helper and its type argument fixed.
 The [importedRows model](helper-rows.md#independent-calls-across-a-library-boundary) in [row.dx](row.dx) uses the same helper with two independent host grants and an order-sensitive result.
 
+The [importedCaptures model](helper-rows.md#independent-calls-across-a-library-boundary) checks calls made during argument evaluation separately from calls through captured functions.
+The [grant matrix tests](row.test.dx) parse generated programs before checking the predicted denials and diagnostic alternatives.
+
 The callback helper module generates `packedRows`, `numericRows`, `arrayRows`, `aggregateRows`, `nullableDataRows`, `declaredArrayRows` and `recursiveArrayRows` with a common model of generic transforms.
 The [data fixture](../tests/fixtures/transform-data.dx) declares the named array types and the helpers that call or skip a transform.
 Each transform checks the result, the host calls and the root’s effect report, including reports with an empty path.

@@ -2,6 +2,8 @@
 (import std/array)
 (import std/bool)
 (import std/iter)
+(import std/reader)
+(import std/result)
 (import std/set)
 (import std/text)
 
@@ -336,6 +338,7 @@
   (let alternatives (array/filter cases (lambda [item] (= (array/length (get item diagnostics)) 2)))
     (and
       (selection cases count rejected 2)
+      (array/all cases (lambda [item] (result/is-ok (reader/read-roots (get item text)))))
       (= (array/length alternatives) ties)
       (= (array/count-if cases (lambda [item] (= (array/length (get item denied)) 2))) both)
       (array/all alternatives (lambda [item]
@@ -369,6 +372,23 @@
         (_ false))
       (match (array/get cases 94)
         ({expected false runs (:array {calls 0 ticks 1 result 11})} true)
+        (_ false)))))
+
+(test "skipping a captured host function still evaluates its closure initializer"
+  (let cases (row/imported-captures)
+    (and
+      (masks cases 128 68 12 12)
+      (match (array/get cases 54)
+        ({expected false runs (:array {calls 0 ticks 1 result 1})} true)
+        (_ false))
+      (match (array/get cases 68)
+        ({denied (:array "tick") runs (:array {calls 0 ticks 2 result 0})} true)
+        (_ false))
+      (match (array/get cases 124)
+        ({denied (:array "read" "tick") runs (:array {calls 1 ticks 2 result 300})} true)
+        (_ false))
+      (match (array/get cases 92)
+        ({denied (:array "read" "tick") runs (:array {calls 1 ticks 2 result 210})} true)
         (_ false)))))
 
 (test "a delayed shared row drops the helper from both forbidden call paths"
