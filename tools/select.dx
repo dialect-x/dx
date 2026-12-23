@@ -266,10 +266,10 @@
       (variant _ Ok ()))))
 
 (fn/private session-file [(scan cache/Scan) (reply Reply) (request selector/Request)
-  (base text/T) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
+  (root repository/Root) (relative text/T) (direct bool/T)] (result/T unit/T text/T)
   (let/* [
     (file (get request file))
-    (label (repository-path/label base relative))
+    (label (repository-path/label (get root base) relative))
     (action (get request action))]
     (match action
       (_ :when (! (cache/included label file)) (variant _ Ok ()))
@@ -280,11 +280,11 @@
         (let/* [
           (doc (try/result (cache/try-input scan label
             (lambda [saved]
-              (match (cli/file-matches-at 3 relative saved :follow false)
+              (match (cli/file-matches-at (get root fd) relative saved :follow false)
                 ((Ok same) (variant _ Ok same))
                 (_ (raise (text/format "Cannot read " label)))))
             (lambda []
-              (match (cli/read-file-snapshot-at 3 relative :follow false)
+              (match (cli/read-file-snapshot-at (get root fd) relative :follow false)
                 ((Ok snapshot) (variant _ Ok snapshot))
                 ((Err (InvalidUtf8 _)) (raise "The encoded data was not valid for encoding utf-8"))
                 (_ (raise (text/format "Cannot read " label))))))))]
@@ -293,9 +293,9 @@
             ((None) (variant _ Ok ()))))))))
 
 ; Keep directories for descent but discard unrelated files before sorting each listing.
-(fn/private session-reader [(file (option/T text/T))] directory/Reader
+(fn/private session-reader [(fd i32/T) (file (option/T text/T))] directory/Reader
   (lambda [path]
-    (let entries (cli/read-directory-at 3 path)
+    (let entries (cli/read-directory-at fd path)
       (match file
         ((None) entries)
         ((Some name)
@@ -305,35 +305,33 @@
                 ((Directory) true)
                 (_ (text/= (get item name) name))))))))))))
 
-(fn/private answer [(cache cache/T) (base text/T) (paths (array/T text/T)) (expr text/T)] (result/T Reply text/T)
+(fn/private answer [(cache cache/T) (roots (array/T repository/Root)) (expr text/T)] (result/T Reply text/T)
   (let/* [
     (request (try/result (selector/try-parse-request expr)))
-    (read (session-reader (get request file)))
     (scan (cache/begin cache request))
     (reply (new Reply (vector/create) (text/builder)))
-    (_ (try/result (array/try-for-each paths (lambda [path]
-      (repository/try-visit 3 base path read
-        (lambda [relative direct] (session-file scan reply request base relative direct)))))))]
+    (_ (try/result (array/try-for-each roots (lambda [root]
+      (repository/try-visit (get root fd) (get root base) (get root path)
+        (session-reader (get root fd) (get request file))
+        (lambda [relative direct] (session-file scan reply request root relative direct)))))))]
     (do (cache/finish scan) (variant _ Ok reply))))
 
-(fn/private session [(root text/T) (paths (array/T text/T))] unit/T
-  (if (! (repository/valid-paths paths)) (fail "Expected relative paths after DIR -- in a selector session.")
-    (let/* [
-      (base (repository-path/directory-label root))
-      (cache (cache/create))
-      (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
-      (iter/for-each requests (lambda [request]
-        (match request
-          ((Err code) (fail (text/format "stdin error " code)))
-          ((Ok expr)
-            (match (answer cache base paths expr)
-              ((Ok reply) (publish reply))
-              ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))))))))))
+(fn/private session [(roots (array/T repository/Root))] unit/T
+  (let/* [
+    (cache (cache/create))
+    (requests (text/try-lines (utf8/read-lossy-chunks (lambda [] (cli/read-bytes)))))]
+    (iter/for-each requests (lambda [request]
+      (match request
+        ((Err code) (fail (text/format "stdin error " code)))
+        ((Ok expr)
+          (match (answer cache roots expr)
+            ((Ok reply) (publish reply))
+            ((Err message) (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))))))))))
 
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "session" "" root "--" :rest paths) (session root paths))
+    ((:array "session" "" :rest paths) (session (repository/require-session-roots "selector" paths)))
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))

@@ -385,12 +385,10 @@
     ((InputLimit) (text/format "Search input too large: " name))
     ((Io _) (text/format "Cannot read " name))))
 
-; A root keeps its original relative path for file labels and its own directory grant.
-(struct/private Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
 (struct/private Query [(pattern Pattern) (list bool/T) (fold bool/T)
   (escapes (array/T byte-array/T)) (mut size i32/T) (mut width i32/T)])
 
-(fn/private label [(root Root) (path text/T)] text/T
+(fn/private label [(root repository/Root) (path text/T)] text/T
   (repository-path/label (get root base) path))
 
 ; Holds one unpublished reply independently of the file and directory buffers.
@@ -448,7 +446,7 @@
 
 ; Each later match in the file can reuse the first row's escaped path.
 ; Allow one comma, the quoted path, two colons and ten decimal digits.
-(fn/private row-start [(query Query) (root Root) (path text/T) (first i32/T) (at i32/T)] i32/T
+(fn/private row-start [(query Query) (root repository/Root) (path text/T) (first i32/T) (at i32/T)] i32/T
   (let/* [
     (begin (if (= at 0) 0 (+ at 1)))
     (next (if (= at first)
@@ -475,7 +473,7 @@
         (memory/store-byte pending (+ next n) 58)
         (quoted-line (get query escapes) (+ (+ next n) 1) start end)))))
 
-(fn/private collector [(query Query) (root Root) (path text/T)] Hit
+(fn/private collector [(query Query) (root repository/Root) (path text/T)] Hit
   (let first (get query size)
     (lambda [line start end]
       (let at (get query size)
@@ -493,7 +491,7 @@
         (cli/write-bytes (page-bytes 0 n))
         (publish (+ at n) end)))))
 
-(fn/private collect-file [(query Query) (root Root) (path text/T)] (result/T unit/T text/T)
+(fn/private collect-file [(query Query) (root repository/Root) (path text/T)] (result/T unit/T text/T)
   (let p (get query pattern)
     (match (read-path (get root fd) path (get p start))
       ((Err cause) (variant _ Err (read-error cause (label root path))))
@@ -501,7 +499,7 @@
         (let _ (scan-input p (get query list) (get query fold) path end :capture (collector query root path))
           (if (< (get query size) 0) (variant _ Err "Search output too large") (variant _ Ok ())))))))
 
-(fn/private collect-root [(query Query) (root Root)] (result/T unit/T text/T)
+(fn/private collect-root [(query Query) (root repository/Root)] (result/T unit/T text/T)
   (repository/try-visit (get root fd) (get root base) (get root path)
     (lambda [path] (cli/read-directory-at (get root fd) path))
     (lambda [path _] (collect-file query root path)) :optional (get root optional)))
@@ -509,7 +507,7 @@
 (fn/private diagnostic [(message text/T)] unit/T
   (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
 
-(fn/private answer [(query Query) (roots (array/T Root))] unit/T
+(fn/private answer [(query Query) (roots (array/T repository/Root))] unit/T
   (match (array/try-for-each roots (lambda [root] (collect-root query root)))
     ((Err message) (diagnostic message))
     ((Ok _)
@@ -518,22 +516,13 @@
         (publish 0 (get query size))
         (cli/print "]}\n")))))
 
-(fn/private session-roots [(args (array/T text/T))] (array/T Root)
+(fn/private session-roots [(args (array/T text/T))] (array/T repository/Root)
   (match args
-    ((:array) (array/literal Root (new Root 3 "." "." false) (new Root 3 "." ".claude/skills" true)))
-    ((:array base "--" :rest paths)
-      (if (! (repository/valid-paths paths))
-        (do
-          (cli/eprintln "Expected relative paths after DIR -- in a search session.")
-          (cli/exit 2)
-          (array/literal Root))
-        (let prefix (repository-path/directory-label base)
-          (array/map paths (lambda [path] (new Root 3 prefix path false))))))
-    (_ (array/map-indexed args (lambda [i path]
-      (new Root (+ 3 i) (repository-path/directory-label path) "." false))))))
+    ((:array) (array/literal repository/Root (new repository/Root 3 "." "." false) (new repository/Root 3 "." ".claude/skills" true)))
+    (_ (repository/require-session-roots "search" args))))
 
 ; Keep the scan offset fixed for the lifetime of a session, including after memory grows.
-(fn/private session [(flags text/T) (roots (array/T Root))] unit/T
+(fn/private session [(flags text/T) (roots (array/T repository/Root))] unit/T
   (let/* [
     (start (* 65536 (memory/size cli/scratch)))
     (fold (text/contains flags "i"))

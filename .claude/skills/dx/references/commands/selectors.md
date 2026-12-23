@@ -107,6 +107,12 @@ For example, this batch finds call sites, shows the enclosing functions and prev
 EOF
 ```
 
+When every argument is a directory, the dX selector opens one grant per argument and keeps it until the session ends.
+This works with the checkout or a selected compiler without Node.
+Repeated directories repeat matches in argument order.
+Each request reads current file contents and returns one diagnostic without partial matches if any input fails.
+The next request can still succeed after an edit.
+
 Use `./dx select --stdio DIR -- PATH ...` to grant the dX command one directory and query paths inside it.
 For example, these two lookups share one parsed file.
 
@@ -119,8 +125,7 @@ Use `.` to walk the directory and keep the usual [file selection rules](select.m
 The command preserves argument order and repeats, checks each path on each request and skips symlinks encountered in a walk.
 An unreadable path or a path naming a final symlink returns `Cannot read PATH`.
 A source must contain valid UTF-8.
-Installed commands can run this session without Node.
-Use the original `--stdio FILE...` form to give the reader individual files without granting their parent directories.
+Sessions with individual files still use the host reader so they can open only the named files without granting their parent directories.
 
 A successful reply contains `{"ok":true,"matches":[...]}` with the same records as `--json`.
 No matches gives an empty array.

@@ -108,7 +108,10 @@ Only an explicit dash selects stdin, so a discovered file named `-` cannot consu
 The [search benchmark](../../bench/search.dx) checks the output of the public command on each timed run.
 
 A [selector session](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) accepts one request per line and publishes matches only after every selected input succeeds.
-With `--stdio DIR -- PATH ...`, [the dX command](../../tools/select.dx) checks paths under one preopen with the [same traversal](../../tools/repository.dx) as literal search.
+For `--stdio DIR ...`, [the dX command](../../tools/select.dx) retains one descriptor per directory in argument order, including repeated roots.
+With `--stdio DIR -- PATH ...`, it checks all paths under one descriptor.
+Both forms use the [same traversal](../../tools/repository.dx) as literal search.
+A failed request discards its buffered matches across all roots and leaves the session ready for another query.
 It can list files from metadata alone and filters unrelated names before sorting a directory for a scoped query.
 The [cache](../../tools/selector-cache.dx) compares complete byte snapshots and drops missing entries only after a successful source scan in their scope.
 The [host reader](../../tools/select.mjs) still accepts individual files without a directory grant.

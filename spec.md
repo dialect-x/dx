@@ -291,10 +291,13 @@ Mixed input lists preserve order and single-input patch previews support `--sour
 [Directory queries](docs/spec/selector.md) now run in dX with either compiler and preserve earlier output on a traversal error.
 Search and selection share the same launcher for mixed files, directories and stdin.
 
+[Selector sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) over directories now run in dX with either compiler.
+Repeated roots keep argument order and a failed request publishes no partial matches, even across directory grants.
+
 ## Next small milestone
 
-Run `dx select --stdio DIR ...` over multiple directory grants in dX.
-Preserve repeated roots, refresh each file on each request and keep individual file sessions restricted to the named files.
+Run selector sessions over individually named regular files without Node.
+Read each file again for each request without granting its parent directory, preserve input order and recover after a missing or invalid file.
 
 ## Bootstrap details
 

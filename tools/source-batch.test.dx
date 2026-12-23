@@ -34,6 +34,16 @@
         (Ok {path "nested/inside.test.dx"}) (Ok {path "😀.test.dx"}) (Ok {path "\ue000.test.dx"})) true)
       (_ false))))
 
+(test "session roots keep repeated directory grants distinct and share an explicit base"
+  (and
+    (option/is-none (repository/session-roots (array/literal _ "src" "--" "/a.dx")))
+    (match (repository/session-roots (array/literal _ "./src" "test/" "src"))
+      ((Some (:array {fd 3 base "src" path "."} {fd 4 base "test" path "."} {fd 5 base "src" path "."})) true)
+      (_ false))
+    (match (repository/session-roots (array/literal _ "./src" "--" "a.dx" "nested"))
+      ((Some (:array {fd 3 base "src" path "a.dx"} {fd 3 base "src" path "nested"})) true)
+      (_ false))))
+
 (test "mixed inputs advance the preopen only for directories and keep earlier matches"
   (let/* [
     (seen (text/builder))

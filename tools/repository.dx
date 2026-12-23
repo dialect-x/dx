@@ -32,10 +32,33 @@
       (_ (raise (text/format "Cannot read " (repository-path/label base relative)))))))
 
 ; Checks the path arguments following the directory grant and separator.
-(fn valid-paths [(paths (array/T text/T))] bool/T
+(fn/private valid-paths [(paths (array/T text/T))] bool/T
   (and (> (array/length paths) 0)
     (array/all paths (lambda [path]
       (! (or (text/= path "") (text/= path "-") (text/starts-with path "/")))))))
+
+; A root keeps its original relative path for file labels and its own directory grant.
+(struct Root [(fd i32/T) (base text/T) (path text/T) (optional bool/T)])
+
+; Assigns one preopen per directory or shares a single grant for the paths following `--`.
+(fn session-roots [(args (array/T text/T))] (option/T (array/T Root))
+  (match args
+    ((:array base "--" :rest paths)
+      (if (! (valid-paths paths)) (variant _ None)
+        (let prefix (repository-path/directory-label base)
+          (variant _ Some (array/map paths (lambda [path] (new Root 3 prefix path false)))))))
+    (_ (variant _ Some (array/map-indexed args (lambda [i path]
+      (new Root (+ 3 i) (repository-path/directory-label path) "." false)))))))
+
+; Reports invalid relative paths before reading any session requests.
+(fn require-session-roots [(tool text/T) (args (array/T text/T))] (array/T Root)
+  (match (session-roots args)
+    ((Some roots) roots)
+    ((None)
+      (do
+        (cli/eprintln (text/format "Expected relative paths after DIR -- in a " tool " session."))
+        (cli/exit 2)
+        (trap)))))
 
 (fn/private next [(labels (array/T text/T)) (walk (-> i32/T text/T bool/T))
   (i i32/T) (prior bool/T)] bool/T

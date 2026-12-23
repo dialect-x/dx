@@ -4604,6 +4604,11 @@ function checkInstalledCommands() {
   assert.equal(invoke(resident, {selected: compiler, input: queries, cold: true}), replies)
   assert.equal(JSON.parse(replies.split('\n')[1]).matches[0].replacement, '')
   const scope = '(inside (file "answer.dx") (atom 42))'
+  const repeated = ['select', '--stdio', '.', '.']
+  const inputRows = scope + '\n'
+  const listed = invoke(repeated, {...auto, input: inputRows})
+  assert.equal(invoke(repeated, {selected: compiler, input: inputRows, cold: true}), listed)
+  assert.deepEqual(JSON.parse(listed).matches.map(hit => hit.path), ['answer.dx', 'answer.dx'])
   assert.equal(invoke(['select', '--source', '(replace ' + scope + ' (+ 1  41))', 'answer.dx'], auto),
     '(fn get [] i32/T (+ 1  41))\n')
   // Comments and file scopes share the regular dX request parser.

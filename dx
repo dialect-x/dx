@@ -766,14 +766,19 @@ fi
 if [[ $mode == select ]]; then
   request=("$@")
   select_stream() {
-    local view=list compiler=
+    local view=list compiler= path
     if [[ $1 == --compiler ]]; then
       [[ -n ${2-} ]] || return 0
       compiler=$2
       shift 2
     fi
-    if [[ $1 == --stdio && ${3-} == -- ]]; then
+    if [[ $1 == --stdio && $# -ge 2 ]]; then
       shift
+      if [[ ${2-} != -- ]]; then
+        for path in "$@"; do
+          [[ $path != --* && -d $path && ! -L $path ]] || return 0
+        done
+      fi
       load_stream_tools || { echo 'Missing tools/stream.sh for dx select --stdio.' >&2; exit 2; }
       query_session "$compiler" "" "$@"
     fi
