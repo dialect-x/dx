@@ -61,10 +61,13 @@ Explicit compiler selections and execution deadlines keep using the hosted value
 On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 31-bit references, nullable 31-bit references and nullable text.
 Null references display as `null` and the string `"null"` keeps its quotes.
 
+The [native host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run evaluation streams alongside the core tests in separate scratch directories.
+Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler to check evaluation in isolation.
+
 ## Next small milestone
 
-Measure cold and warm Linux amd64 startup for one-shot and streamed native evaluation as the set of display helpers grows.
-Reduce repeated helper discovery work where measurable and preserve fallback when a helper is absent.
+Support piped evaluation with an explicitly selected current compiler on Linux amd64 without starting Node for native values.
+Check protocol support before reading user input and preserve the hosted path for older compilers.
 
 ## Bootstrap details
 

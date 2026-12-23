@@ -1986,7 +1986,8 @@ async function scalarStream() {
 
 // Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.
 const batches = [
-  {core, scalarStream},
+  {core},
+  {scalarStream},
   {workspace: workspaceSessions},
   {mixed: mixedInputs},
   {examples: sourceExamples, unsaved},
