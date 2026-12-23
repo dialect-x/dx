@@ -2,8 +2,12 @@
 ; Checks local binding facts independently of the compiler and filesystem.
 
 (import binding)
+(import snapshot)
 (import std/array)
 (import std/json)
+(import std/map)
+(import std/reader)
+(import std/result)
 (import std/set)
 (import std/text)
 
@@ -29,3 +33,40 @@
       (let span (get item span)
         (text/format " (" (get item severity) " " (get item rule) " (at " (get span start) " "
           (get span end) ") " (json/quote (get item message)) ")")))) "") ")"))
+
+; Groups unread names from one verified revision with its original display path.
+(struct Report [(path text/T) (revision text/T) (findings (array/T Finding))])
+
+(fn/private finding [(index snapshot/Index) (row reader/Form)] (result/T Finding text/T)
+  (match (get row value)
+    ((Group 40 (:array {value (Symbol "warning")} {value (Symbol "unused-local")}
+      {value (Group 40 (:array {value (Symbol "at")} first last))} {value (Text message)}))
+      (let/* [
+        (start (try/result (snapshot/number first)))
+        (end (try/result (snapshot/number last)))]
+        (match (map/get (get index written) start)
+          ((Some {end stop value (:or (Symbol name) (Keyword name))})
+            :when (and (= end stop) (! (text/= name "_")))
+            (variant _ Ok (new Finding "unused-local" "warning" (new binding/Span start end) message)))
+          (_ (raise "expected the range of a written name")))))
+    (_ (raise "invalid lint finding"))))
+
+(fn/private ordered [(items (array/T Finding)) (at i32/T)] bool/T
+  (or (>= at (array/length items))
+    (and (<= (get (get (array/get items (- at 1)) span) end) (get (get (array/get items at) span) start))
+      (ordered items (+ at 1)))))
+
+; Validates the revision, diagnostic rows and exact token ranges without opening the reported path.
+(fn try-parse [(source text/T) (report text/T)] (result/T Report text/T)
+  (let input (try/result (reader/read-one report) :map-error (lambda [_] "invalid lint report syntax"))
+    (match input
+      ((Some {value (Group 40 (:as (:array {value (Symbol "lint")} {value (Number "1" _)}
+        {value (Group 40 (:array {value (Symbol "file")} {value (Text path)} {value (Text revision)}))} :rest) rows))})
+        (let/* [
+          (_ (try/result (snapshot/verify source revision)))
+          (index (try/result (snapshot/index source :pipelines false)))
+          (items (try/result (array/try-init (- (array/length rows) 3)
+            (lambda [i] (finding index (array/get rows (+ 3 i)))))))]
+          (if (ordered items 1) (variant _ Ok (new Report path revision items))
+            (raise "expected distinct findings in source order"))))
+      (_ (raise "expected a lint version 1 report")))))

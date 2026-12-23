@@ -7,6 +7,7 @@ For the default `unused-local` rule the launcher obtains a binding snapshot and 
 The dX reader validates the source digest before reporting warnings against the original path.
 With `--sexp`, [the report](../../pkg/analysis/README.md#finding-unread-names) includes the revision even when no warnings remain.
 With `--deny-warnings`, a report containing warnings gives exit status 3 in either output format.
+Scripts can [parse the unread-name report](../../pkg/analysis/README.md#reading-lint-reports) against caller-supplied source text.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../pkg/README.md#running-the-flow-rules) for annotated calls.

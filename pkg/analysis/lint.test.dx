@@ -71,3 +71,35 @@
           " (warning unused-local (at 67 70) \"No read of 'log' in this snapshot.\")"
           " (warning unused-local (at 130 131) \"No read of 'x' in this snapshot.\"))")))
     (_ false)))
+
+(fn/private warnings [] text/T
+  (match (binding/try-parse (sample) (report))
+    ((Ok facts) (lint/write (get facts revision) "a λ.dx" (lint/unused facts)))
+    (_ (trap))))
+
+(fn/private invalid [(before text/T) (after text/T)] bool/T
+  (match (lint/try-parse (sample) (text/replace (warnings) before after))
+    ((Err _) true)
+    (_ false)))
+
+(test "lint readers preserve the label and expose source ranges after a surrogate pair"
+  (match (lint/try-parse (sample) (warnings))
+    ((Ok {path "a λ.dx" findings (:array {span {start 67 end 70}} {span {start 130 end 131}})}) true)
+    (_ false)))
+
+(test "lint readers reject stale text, unknown syntax and duplicate or partial names"
+  (and
+    (match (lint/try-parse (text/format (sample) " ") (warnings)) ((Err _) true) (_ false))
+    (invalid "lint 1" "lint 2")
+    (invalid "unused-local" "other")
+    (invalid "warning" "note")
+    (invalid "67 70" "67 69")
+    (invalid "67 70" "68 70")
+    (invalid "130 131" "67 70")
+    (invalid "130 131" "130 999")))
+
+(test "a clean lint report still checks the source revision"
+  (match (lint/try-parse "(fn first [(x i32/T)] i32/T x)\n"
+    "(lint 1 (file \"clean.dx\" \"sha256:de79400ead5db68d3c0c05e582f3beae94783f5cb5a0b1bf0c18d59184264503\"))")
+    ((Ok {findings (:array)}) true)
+    (_ false)))

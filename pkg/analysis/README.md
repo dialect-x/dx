@@ -42,6 +42,27 @@ The program being checked never runs.
 example.dx:22..23 warning [unused-local] No read of 'y' in this snapshot.
 ```
 
+## Reading lint reports
+
+Use [`lint/try-parse`](lint.dx) with source text and the output of `dx lint --sexp FILE`.
+The [unread name example](../unread.dx) prints `y` for the example above.
+
+```sh
+dir=$(mktemp -d)
+printf '%s\n' '(fn first [(x i32/T) (y i32/T)] i32/T x)' > "$dir/example.dx"
+./dx lint --sexp "$dir/example.dx" | ./dx run --read-dir "$dir" pkg/unread.dx example.dx
+rm "$dir/example.dx"
+rmdir "$dir"
+```
+
+The reader checks the source revision, the version and shape of the report and the ordered ranges of complete name tokens.
+The reported path is a display label.
+Use a trusted producer for binding identity and the warning itself.
+The reader does not repeat type checking or infer whether a name is used.
+For `--rule flow`, use the separate [flow reader](#reading-flow-diagnostics).
+
+## Checking a repository file
+
 For a repository file, use a directory relative to the checkout.
 
 ```sh

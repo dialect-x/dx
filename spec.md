@@ -211,12 +211,14 @@ Use `--workspace DIR` before `--rule` to follow declarations across local librar
 The checker validates source revisions and distinguishes incomplete inputs from warnings.
 Use `dx lint --rule flow --explain FILE` to run both on one snapshot and see why a trace stopped.
 The [duration accessors](.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) identify raw counts so the unit rule can catch passing milliseconds to `duration/of-nanoseconds`.
+The [unread name example](pkg/unread.dx) reads a [checked lint report](pkg/analysis/README.md#reading-lint-reports) against a caller-selected source file.
 
 ## Next small milestone
 
-Let [lint reports](docs/spec/bindings.md) drive dX scripts without hand-written S-expression parsing.
-Provide a checked reader for unread-name diagnostics alongside the existing flow reader.
-Reject stale revisions, malformed spans and unsupported versions and demonstrate a script that lists unread names.
+Support a list of source files in the [lint command](docs/spec/bindings.md).
+Keep input order and show the original path for each file.
+Define how the command combines warnings and failed checks before adding directory discovery.
+Exercise the installed tool on a mixed set of clean, invalid and warning-producing files.
 
 ## Bootstrap details
 

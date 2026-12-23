@@ -1,0 +1,26 @@
+; @module
+; Lists unread names from a lint report and a caller-selected source.
+
+(import analysis/lint)
+(import std/array)
+(import std/cli)
+(import std/result)
+(import std/text)
+
+(fn/private run [(file text/T)] (result/T unit/T text/T)
+  (let/* [
+    (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
+    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read lint report")))
+    (report (try/result (lint/try-parse source input)))]
+    (variant _ Ok (array/for-each (get report findings) (lambda [item]
+      (let span (get item span)
+        (cli/println (text/slice-code-units source (get span start) (get span end)))))))))
+
+; Reads a lint report from stdin and prints one written name per warning.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array file)
+      (match (run file)
+        ((Ok _) ())
+        ((Err why) (do (cli/eprintln why) (cli/exit 1)))))
+    (_ (do (cli/eprintln "Usage: unread FILE") (cli/exit 2)))))
