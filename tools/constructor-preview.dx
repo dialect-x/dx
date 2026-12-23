@@ -15,6 +15,12 @@
       (if (> (text/code-unit-length value) limit) (set preview truncated true) ())
       (array-preview/quote value limit))))
 
+; Formats one widened pair or result field without rounding integers through floating point.
+(fn field [(preview Preview) (floating i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))] text/T
+  (match string
+    ((non-null s) (quote preview (ref/cast text/T s)))
+    (null (if (= floating 1) (text/of-f64 real) (text/of-i64 integer)))))
+
 ; Quotes both sides of a pair with the same per-field limit.
 (fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
   (text/format "(Pair " (quote preview first) " " (quote preview second) ")"))

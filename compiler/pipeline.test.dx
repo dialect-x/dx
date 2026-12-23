@@ -4370,7 +4370,7 @@
         "(Empty) (Link A (T i32/T))" "(Empty) (Link A (T A)) (Other)")
         (lambda [cases] (match (run cases "i32/T" helpers) ((Ok (Preview _ _ _)) true) (_ false)))))))
 
-(test "direct and optional text pairs require two direct immutable fields in declaration order"
+(test "direct pairs and optional text pairs require two direct immutable fields in declaration order"
   (let/* [
     (run (lambda [(fields text/T) (helpers text/T) (expr text/T)]
       (let imports (new evaluation/Imports (array/literal _ "std/option" "std/pair")
@@ -4394,6 +4394,14 @@
       (match (run standard "text-pair" pair)
         ((Ok (Helper "text-pair" "(pair/T text/T text/T)" _)) true)
         (_ false))
+      (match (run standard "pair-fields" "(pair/make 42 \"hi\")")
+        ((Ok (Helper "pair-fields" "(pair/T i32/T text/T)" bytes))
+          (match (wasm/exports bytes) ((Ok (Link {name "value"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (run standard "pair-fields" "(pair/make 42 (ref/null text/T))")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(mut first A) (second B)" "pair-fields" "(pair/make 42 43)")
+        ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard helper pair) ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard helper none)
         ((Ok (Helper "option-text-pair" "(option/T (pair/T text/T text/T))" bytes))

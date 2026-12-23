@@ -1487,6 +1487,7 @@ async function checkPreviewExecution() {
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
+      ['pair-fields', '(pair/make 42 "hi")', pair],
       ['text-pair', '(pair/make "left" "right")', pair],
       ['bool-list', '(list/prepend false (list/empty))', listFlags],
       ['unit-list', '((list/empty unit/T))', listFlags],
@@ -1713,6 +1714,8 @@ async function checkOneShotEvaluation() {
         '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
       await compareEvaluationBatch([
+        '(pair/make (i64/literal "-9223372036854775808") "hi")',
+        '(pair/make (f64/literal -0.0) (f32/from-bits 1))', '(pair/make "hi" (i32// 1 0))',
         '(pair/make "" "π🌱")', '(pair/make (ref/cast text/T (u16-array/literal 55296 34 92)) "end")',
         ...[126, 127, 128].map(n => '(pair/make "' + 'x'.repeat(n) + '🌱!" "' + 'y'.repeat(n) + '🌱")'),
       ], ['--import', 'std/pair'])

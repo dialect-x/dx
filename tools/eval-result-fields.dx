@@ -12,7 +12,6 @@
   (constructor-preview/display (lambda [preview]
     (let/* [
       (fields (value))
-      (item (match (get fields string)
-        ((non-null s) (constructor-preview/quote preview (ref/cast text/T s)))
-        (null (if (= (get fields floating) 1) (text/of-f64 (get fields real)) (text/of-i64 (get fields integer))))))]
+      (item (constructor-preview/field preview
+        (get fields floating) (get fields integer) (get fields real) (get fields string)))]
       (text/format (if (= (get fields ok) 1) "(Ok " "(Err ") item ")")))))

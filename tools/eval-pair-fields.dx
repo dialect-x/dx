@@ -1,0 +1,17 @@
+(import constructor-preview)
+(import std/text)
+
+; Matches the two widened fields returned by the checked pair wrapper.
+(struct Fields [(floating i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))
+  (floating2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)
+
+; Reads the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] Fields)
+
+; Displays both fields with independent text limits.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (let item (value)
+      (text/format "(Pair "
+        (constructor-preview/field preview (get item floating) (get item integer) (get item real) (get item string)) " "
+        (constructor-preview/field preview (get item floating2) (get item integer2) (get item real2) (get item string2)) ")")))))

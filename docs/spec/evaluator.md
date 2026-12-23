@@ -21,8 +21,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, lists, text pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For lists, text pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For text arrays, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -40,6 +40,9 @@ A unit option displays `(Some ())` or `(None)` according to its tag.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
 The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
+The [mixed pair helper](../../tools/eval-pair-fields.dx) covers the other combinations of `text/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+The compiler evaluates the pair once and widens both fields into a single structural record.
+Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
 The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.
 Each field must store its corresponding type parameter directly because the helper reads the pair by position.
