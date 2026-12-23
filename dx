@@ -379,6 +379,59 @@ cached_checkout() {
   key=$(printf '%s' "$entry" | sha256sum) || return 1
   cached_inputs --key "${key%% *}.previous" --parallel "${2-}"
 }
+# Collapse source path components before following directory links.
+# Keep workspace grants separate because the filesystem resolves those paths.
+lexical_source() {
+  local path=$1 part
+  if [[ $path != /* ]]; then path=$PWD/$path; fi
+  path=$path/
+  resolved=
+  while [[ -n $path ]]; do
+    part=${path%%/*}
+    path=${path#*/}
+    case $part in
+      ''|.) ;;
+      ..) resolved=${resolved%/*} ;;
+      *) resolved=$resolved/$part ;;
+    esac
+  done
+  resolved=${resolved:-/}
+}
+# Expand only the leading source position against the original compiler grant.
+# The exact entry may have no suffix or contain punctuation and newlines.
+source_message() {
+  local dir=$1 file=$2 line=$3 path= resolved
+  local position=$'^([^:\r\n]+[.](dx|json|csv)):[0-9]+:[0-9]+: '
+  shift 3
+  if [[ -n $file && $line != '<stdin>:'* ]]; then
+    if [[ $line == "$file":* && ${line#"$file"} =~ ^:[0-9]+:[0-9]+:' ' ]]; then
+      path=$file
+    elif [[ $line =~ $position ]]; then
+      path=${BASH_REMATCH[1]}
+    fi
+    if [[ -n $path ]]; then
+      case $path in
+        /*) lexical_source "$path" ;;
+        std/*) lexical_source "$repo/$path" ;;
+        *) lexical_source "$dir/$path" ;;
+      esac
+      line=$resolved${line#"$path"}
+    fi
+  fi
+  printf '%s' "$line"
+  if (( $# )); then printf '\0%s' "$@"; fi
+  printf '\n'
+}
+# Keep NUL boundaries while trimming the last field of a captured error.
+source_error() {
+  local part
+  local -a fields=()
+  while IFS= read -r -d '' part; do fields+=("$part"); done
+  part=${part%"${part##*[![:space:]]}"}
+  if [[ ${#fields[@]} == 0 && -z $part ]]; then printf '%s\n' "$3" >&2
+  else source_message "$1" "$2" ${fields[@]+"${fields[@]}"} "$part" >&2
+  fi
+}
 # Bash command substitution would discard NULs in a source diagnostic.
 # The assembler uses one final newline and a fallback for an empty message.
 print_diagnostic() {
@@ -638,7 +691,7 @@ refresh_file() (
   [[ $status == 1 && ${1-} != search && ${1-} != select ]] || exit 2
   IFS= read -r -d '' message < "$work/error" || :
   if [[ ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
-    node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" < "$work/error"
+    source_error "$dir" "$name" "Standalone compiler exited with $status" < "$work/error"
     exit 1
   fi
   exit 2
@@ -850,24 +903,6 @@ stdin_workspace() {
   fi
   trap 'rm -rf -- "$work"' EXIT
 }
-# Collapse source path components before following directory links.
-# Keep workspace grants separate because the filesystem resolves those paths.
-lexical_source() {
-  local path=$1 part
-  if [[ $path != /* ]]; then path=$PWD/$path; fi
-  path=$path/
-  resolved=
-  while [[ -n $path ]]; do
-    part=${path%%/*}
-    path=${path#*/}
-    case $part in
-      ''|.) ;;
-      ..) resolved=${resolved%/*} ;;
-      *) resolved=$resolved/$part ;;
-    esac
-  done
-  resolved=${resolved:-/}
-}
 # Only leading parent components can be removed before following directory links.
 # Start at a physical working directory so the compiler and host agree on the caller.
 relative_query() {
@@ -918,12 +953,6 @@ inspection_heap() {
     if (( heap < ${2:-0} )); then heap=$2; fi
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
-}
-# Reassemble diagnostic bytes split at NULs without expanding their contents.
-inspection_message() {
-  printf '%s' "$1"
-  if (( $# > 1 )); then printf '\0%s' "${@:2}"; fi
-  printf '\n'
 }
 inspection_usage() {
   inspection_forms "$mode"
@@ -1002,11 +1031,11 @@ inspect_source() {
   tail=${parts[last]}
   parts[last]=${tail%"${tail##*[![:space:]]}"}
   if [[ $last != 0 || -n ${parts[0]} ]]; then
-    # Only a source position can require path expansion by the legacy renderer.
-    if [[ $status == 3 || ! ${parts[0]} =~ :[0-9]+:[0-9]+:' ' ]]; then
-      inspection_message "${parts[@]}" >&2
-      exit 1
-    fi
+    local file=${source[1]-$label}
+    # Status 3 already carries a final diagnostic from the compiler.
+    if [[ $status == 3 ]]; then file=; fi
+    source_message "$dir" "$file" "${parts[@]}" >&2
+    exit 1
   elif [[ $status == 2 ]]; then
     inspection_usage "$variant"
   elif [[ $status -gt 128 ]]; then
@@ -1014,13 +1043,7 @@ inspect_source() {
     local signal
     if signal=$(kill -l "$status" 2>/dev/null); then status=SIG$signal; fi
   fi
-  if [[ $last == 0 && -z ${parts[0]} ]]; then
-    echo "Standalone compiler exited with $status" >&2
-    exit 1
-  fi
-  # A workspace link can change while the compiler runs.
-  # Resolve diagnostics against the directory passed to the compiler.
-  inspection_message "${parts[@]}" | node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-$label}" "Standalone compiler exited with $status"
+  echo "Standalone compiler exited with $status" >&2
   exit 1
 }
 # Keep the verified private command alive until the last compiler call.
@@ -1795,7 +1818,7 @@ query_stream() {
   if IFS= read -r -n 8 prefix < "$work/error" && [[ $prefix == '<stdin>:' ]]; then
     cat "$work/error" >&2
   else
-    node "$repo/tools/standalone.mjs" --source-error "$root" '<stdin>' "Command failed: ${args[*]}" < "$work/error"
+    source_error "$root" '<stdin>' "Command failed: ${args[*]}" < "$work/error"
   fi
   exit 1
 }
@@ -2270,7 +2293,7 @@ else
 fi
 # A printer failure must leave the destination intact without retrying the tool.
 if [[ $format == wat && $compiler_format != wat ]] && ! "${print_wat[@]}" </dev/null >/dev/null 2>"$work/error"; then
-  node "$repo/tools/standalone.mjs" --source-error "${proof_entry%/*}" "${proof_entry##*/}" \
+  source_error "${proof_entry%/*}" "${proof_entry##*/}" \
     "Command failed: ${print_wat[*]}" <"$work/error"
   exit 1
 fi

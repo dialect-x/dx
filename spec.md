@@ -307,11 +307,14 @@ The seed stays at v0.3.0 until a newer published compiler has been verified.
 Malformed requests take precedence over missing directories without consuming stdin.
 The installed command no longer ships the JavaScript workspace helper.
 
+The launcher resolves [source diagnostics](docs/spec/launcher.md) from selected compilers without Node.
+Inspection, test discovery and build failures share the same path handling and preserve embedded NULs.
+
 ## Next small milestone
 
-Finish rendering one-shot inspection diagnostics without Node.
-Preserve source paths, quoted text and embedded NULs when the compiler returns an unresolved error.
-Exercise the remaining diagnostic path with a selected compiler and Node blocked.
+Handle invalid module help requests without Node.
+Keep the usage, missing file and unknown module diagnostics consistent in installed commands and seeded checkouts.
+Verify these cases with Node blocked.
 
 ## Bootstrap details
 

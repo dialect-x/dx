@@ -507,7 +507,7 @@ list_input() {
     ${source[@]+"${source[@]}"} test-list -- --display "$root" "$repo" "$label" "$filter" 2>"$work/error" || status=$?
   if [[ $status == 0 ]]; then exit 0; fi
   if [[ $status == 3 ]]; then cat "$work/error" >&2
-  else node "$repo/tools/standalone.mjs" --source-error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
+  else source_error "$root" "${source[1]-$label}" "Standalone compiler exited with $status" < "$work/error"
   fi
   exit 1
 }

@@ -511,9 +511,5 @@ if (import.meta.main) {
       console.error(sourceDiagnostic(error.message, layout))
       process.exitCode = 1
     }
-  } else if (args.length === 4 && args[0] === '--source-error') {
-    const [, root, file, fallback] = args
-    const message = readFileSync(0, 'utf8').trimEnd()
-    console.error(message ? sourceDiagnostic(message, {stdin: file === '<stdin>', root, file}) : fallback)
   } else await runStandalone(...args)
 }

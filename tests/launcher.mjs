@@ -4274,6 +4274,28 @@ function checkCompilerReplies() {
     '    (cli/println (if (asked "mapped-build") ' + literal(mapping) + ' ' + literal(plan) + ')))))\n', {flag: 'wx'})
   writeFileSync(selected, compileStandalone(compiler, command, 'build'), {flag: 'wx'})
   writeFileSync(file, '(fn main [] unit/T ())', {flag: 'wx'})
+  // Feed unresolved positions to a selected compiler without requiring another release.
+  const echo = join(root, 'diagnostic.dx')
+  const diagnostic = join(root, 'diagnostic.wasm')
+  const script = join(root, 'entry [1]')
+  writeFileSync(script, '()', {flag: 'wx'})
+  writeFileSync(echo, '(import std/cli)\n' +
+    '(fn main [] unit/T (do (cli/eprintln (match (cli/read-stdin-text) ' +
+    '((Ok "") "entry [1]:1:2: script") ((Ok value) value) (_ "failed"))) (cli/exit 1)))', {flag: 'wx'})
+  writeFileSync(diagnostic, compileStandalone(compiler, echo, 'build'), {flag: 'wx'})
+  const failure = {selected: diagnostic, status: 1}
+  assert.equal(invoke(['type', script, '1', '5'], failure), script + ':1:2: script\n')
+  const tail = ':2:4: "other.dx:3:4: quoted"\0\0end\0'
+  for (const [label, expected] of [
+    ['a/../file name.json', join(app, 'file name.json')],
+    ['rows.csv', join(app, 'rows.csv')],
+    ['std/text.dx', join(checkout, 'std/text.dx')],
+    ['<stdin>', '<stdin>'],
+    ['note: other.dx', 'note: other.dx'],
+    ['first line\nother.dx', 'first line\nother.dx']
+  ]) {
+    assert.equal(invoke(['type', '--workspace', '.', '-', '1', '5'], {...failure, input: label + tail + '  '}), expected + tail + '\n')
+  }
   // A NUL before the first visible character is still part of the compiler diagnostic.
   for (const mode of ['type', 'definition']) {
     assert.equal(invoke([mode, file, '1', '5'], {selected, status: 1}), '\0problem\0\n')

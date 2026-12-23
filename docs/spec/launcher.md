@@ -113,6 +113,10 @@ Source paths follow the [lint path rules](bindings.md), including the distinctio
 A failed position query uses the original label while a declaration location uses its resolved path.
 If the directory cannot be opened, the launcher asks the compiler to validate the request without a directory grant or access to stdin.
 A malformed query reports usage before any path error.
+The launcher prints final compiler diagnostics directly.
+For an unresolved position it expands the leading entry name or a relative dX, JSON or CSV path against the original directory grant.
+Paths under `std/` use the installation root.
+Quoted positions in the message and embedded NUL bytes survive unchanged.
 
 On Linux amd64, file and stdin inspections can build the checkout compiler from an empty cache before reading the query.
 With wasm-tools and sha256sum the launcher can reuse a verified compiler.
