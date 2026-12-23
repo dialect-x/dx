@@ -1223,6 +1223,19 @@ OUT
   dx fmt --compiler "$1" --check - < formatted
   if dx fmt --compiler "$1" --check - < 'file name.dx' 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   [[ $(<actual) == '<stdin>' ]]
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    cp 'file name.dx' first.dx
+    cp first.dx second.dx
+    if dx fmt --compiler "$1" first.dx src/error.dx src/invalid.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+    cmp errors actual
+    cmp first.dx 'file name.dx'
+    dx fmt --compiler "$1" first.dx second.dx
+    cmp formatted first.dx
+    cmp formatted second.dx
+    cp 'file name.dx' first.dx
+    dx fmt --compiler "$1" first.dx
+    cmp formatted first.dx
+  fi
   if dx fmt last src >| stdout 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp errors actual
   [[ ! -s stdout && $(<last/end.dx) == $'(do\n1)' ]]

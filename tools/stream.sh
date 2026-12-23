@@ -141,6 +141,15 @@ query_group() {
   fi
   case $status in 0) result=0 ;; 1) ;; *) exit "$status" ;; esac
 }
+# Build a selected formatter before consuming input or opening any file for writing.
+prepare_formatter() {
+  local selected=$1
+  if [[ -z $selected ]] && prepare_stream_tool preview --cached; then return 0; fi
+  [[ -n $work ]] || stream_work || return 1
+  run_module=$work/format.wasm
+  "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
+    --std-preopen --entry preview.dx build </dev/null > "$run_module"
+}
 # Use a directory grant only for an explicitly requested tree.
 # Keep named files on stdin so siblings outside the requested tree stay private.
 format_inputs() {
@@ -157,12 +166,7 @@ format_inputs() {
       stream_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
     done
   fi
-  if [[ -n $selected ]] || ! prepare_stream_tool preview --cached; then
-    [[ -n $work ]] || stream_work
-    run_module=$work/format.wasm
-    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
-      --std-preopen --entry preview.dx build </dev/null > "$run_module" || exit $?
-  fi
+  prepare_formatter "$selected" || exit 1
   if [[ $1 == - ]]; then
     local action=fmt
     if [[ $operation == check-trees ]]; then action=check; fi
@@ -428,6 +432,8 @@ stream_directories() {
 # Stage every revision before opening any destination for writing.
 # Status 4 hands an unsupported batch back to the ordinary reader.
 format_files() (
+  local selected=$1
+  shift
   local path work= run_module status=0 fd i other size original extra
   local -a files=() sources=() report=() held=() edits=()
   # The content comparison must remain case-sensitive under inherited shell options.
@@ -438,12 +444,13 @@ format_files() (
     type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" && format_paths "$@" || exit 4
   stream_regular_files "$@" || exit 4
   if can_frame_sources; then
-    prepare_stream_tool preview || exit 4
+    prepare_formatter "$selected" || exit 1
     "$repo/lib/build-host" --format "${plain_compiler[@]}" "$run_module" stage-frames "$@" || exit $?
     exit 0
   fi
   (( $# <= 16 )) && read_stream_inputs 262144 65536 "" "$@" &&
-    stream_work && prepare_stream_tool preview || exit 4
+    stream_work || exit 4
+  prepare_formatter "$selected" || exit 1
   { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
     "${plain_compiler[@]}" "$run_module" stages "${files[@]}" >"$work/result" 2>"$work/report" || status=$?
   if [[ $status == 3 && -s $work/report ]]; then cat "$work/report" >&2; exit 1; fi

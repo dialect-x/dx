@@ -35,6 +35,7 @@ A `.md` extension selects Markdown formatting regardless of case.
 Stdin and delimiter repair always use the dX reader.
 On Linux the launcher can stage changes to regular dX and Markdown files without granting the formatter access to their directories.
 On Linux amd64 with the native build host, multi-file writes use one stream of up to 8 MiB including four bytes per path.
+An explicit compiler uses the same batch writer for one or more regular files on Linux.
 Without that host, Bash 4.4 or newer can combine two to sixteen files of at most 64 KiB each and 256 KiB in total.
 The formatter holds each revision until every file has passed.
 It writes changed bytes to stdout and one status per input followed by a completion marker to stderr.

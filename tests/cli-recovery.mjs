@@ -2548,7 +2548,8 @@ assert.equal(mutableSeed.stdout, '')
 assert.match(mutableSeed.stderr, /expected an immutable global at index 0/)
 
 {
-  const formatter = ['tools/indent-dx.mjs', '--compiler', compiler]
+  const dx = fileURLToPath(new URL('../dx', import.meta.url))
+  const formatter = ['fmt', '--compiler', compiler]
   const input = [
     '( ; trait/private&object in a comment',
     '  trait/private&object Count :type T :pack pack (current [Self] i32/T))',
@@ -2558,10 +2559,10 @@ assert.match(mutableSeed.stderr, /expected an immutable global at index 0/)
     '',
   ]
   const source = file('format/sample.dx', input.join('\n'))
-  assert.equal(spawnSync(process.execPath, [...formatter, '--check', source]).status, 1)
-  execFileSync(process.execPath, [...formatter, source])
+  assert.equal(spawnSync(dx, [...formatter, '--check', source]).status, 1)
+  execFileSync(dx, [...formatter, source])
   input[1] = input[1].replace('private&object', 'object&private')
   input[4] = input[4].replace('view&private', 'private&view')
   assert.equal(readFileSync(source, 'utf8'), input.join('\n'))
-  execFileSync(process.execPath, [...formatter, '--check', source])
+  execFileSync(dx, [...formatter, '--check', source])
 }

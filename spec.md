@@ -260,10 +260,13 @@ Run `./dx fmt .` to format the checkout without Node.
 [Explicit formatter builds](docs/spec/formatting.md) handle stdin and named checks with Node blocked.
 The installed command builds the editing module before reading the input stream.
 
+[Explicit compiler selection](docs/spec/formatting.md) now covers Linux writes to regular files through the same batch writer as default builds.
+The installed checks exercise successful and rejected batches with Node blocked.
+
 ## Next small milestone
 
-Support `dx fmt --compiler FILE.wasm FILE...` through the Linux formatter with Node blocked.
-Reuse the descriptor checks for ordinary file writes and verify that a bad later input leaves every file untouched.
+Complete the Wasmtime path for `dx fmt --check` on named inputs outside the fast batch limits.
+Keep diagnostics in argument order for missing files, unusual extensions and embedded NULs without retrying through JavaScript.
 
 ## Bootstrap details
 

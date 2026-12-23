@@ -46,6 +46,7 @@ Larger batches, symlinks and unsupported extensions can fall back to the Node ho
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 With Wasmtime, this also works without Node for lists of files, directories and stdin.
 Run `./dx fmt --compiler FILE.wasm -` to format stdin with that compiler.
+On Linux, `./dx fmt --compiler FILE.wasm FILE...` uses the same batch limits and file checks as a multi-file write, even for one input.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
 An unexpected, mismatched or unclosed delimiter or an unterminated string in dX source prevents all writes.

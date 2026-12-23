@@ -845,11 +845,11 @@ if [[ $mode == fmt ]]; then
   if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then
     stream_checks "$@"
   fi
-  if [[ -z ${flags[0]-} ]] && load_stream_tools; then
-    if [[ $# == 1 ]]; then edit_file "$1"
+  if [[ $operation == format-trees && $1 != - ]] && load_stream_tools; then
+    if [[ $# == 1 && -z ${flags[1]-} ]]; then edit_file "$1"
     elif declare -F format_files >/dev/null; then
       status=0
-      format_files "$@" || status=$?
+      format_files "${flags[1]-}" "$@" || status=$?
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
   fi

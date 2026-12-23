@@ -4654,7 +4654,7 @@ function checkInstalledCommands() {
   invoke(['fmt', '--check', ...formatPaths], {selected: missing})
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
-  assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /ENOENT/)
+  assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /missing\.wasm/)
   // The host can format every kind of input with the installed catalog and no tool cache.
   const onlyNode = mkdtempSync(join(work, 'format host '))
   symlinkSync(join(bin, 'bash'), join(onlyNode, 'bash'))
