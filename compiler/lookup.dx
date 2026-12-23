@@ -1531,14 +1531,15 @@
     (_ (raise "missing display length"))))
 
 ; The host sends one result or trap before submitting another expression.
-(fn/private stream-reply [(type text/T) (tag text/T) (line text/T) (plain bool/T)] (result/T text/T text/T)
+(fn/private stream-reply [(type text/T) (tag text/T) (line text/T) (plain bool/T) (terminal bool/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
-      (variant _ Ok (if plain (do (cli/eprintln message) "skip") (session-failure message))))
+      (variant _ Ok (if terminal (text/format "-" message)
+        (if plain (do (cli/eprintln message) "skip") (session-failure message)))))
     ((Some {first "display" second display}) :when (and plain (! (text/= tag "scalar")))
       (do
         (try/result (evaluation/helper-value type display))
-        (variant _ Ok (text/format "print " display))))
+        (variant _ Ok (text/format (if terminal "+" "print ") display))))
     ((Some {first "display" second display})
       :when (and (text/starts-with display "null ") (or (text/= tag "tree") (text/= tag "tree-array"))
         (text/= display (text/format "null : " type)))
@@ -1555,7 +1556,7 @@
       (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
     ((Some {first "value" second number}) :when (text/= tag "scalar")
       (match (text/parse-i64 number)
-        ((Some n) (variant _ Ok (if plain (text/format "print " (evaluation/display-scalar type n))
+        ((Some n) (variant _ Ok (if plain (text/format (if terminal "+" "print ") (evaluation/display-scalar type n))
           (stream-value type (evaluation/scalar-value type n)))))
         (_ (raise "invalid scalar value"))))
     (_ (raise "expected an evaluation result or trap"))))
@@ -1568,36 +1569,42 @@
     (text/= (text/trim (text/replace line "\ufeff" " ")) ":cancel")))
 
 ; A plain value session still owes the host one acknowledgement for every input line.
-(fn/private skip-expression [(types bool/T)] unit/T
-  (if types () (cli/println "skip")))
+(fn/private skip-expression [(stream EvaluationStream)] unit/T
+  (if (get stream types) () (cli/println (if (get stream terminal) "reply" "skip"))))
 
-(fn/private send-execution [(cache SessionCache) (execution evaluation/Execution)
-  (lines (iter/T (result/T text/T i32/T))) (plain bool/T)] (result/T unit/T text/T)
-  (variant _ Ok (match execution
-    ((Pooled data run)
-      (do
-        (cli/println (text/format "DXPOOL1 " (byte-array/length data)))
-        (cli/write-bytes data)
-        (try/result (send-execution cache run lines plain))))
-    ((:or (Scalar type bytes) (Helper _ type bytes))
-      (let/* [
-        (tag (match execution ((Helper name _ _) name) (_ "scalar")))
-        (args (if (text/= tag "formatted") (helper-arguments tag type "\t")
-          (if (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
-            (if plain (helper-arguments tag type "\t")
-              (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
-            "")))]
+(fn/private send-execution [(stream EvaluationStream) (execution evaluation/Execution)] (result/T unit/T text/T)
+  (let/* [
+    (plain (get stream plain))
+    (terminal (get stream terminal))]
+    (variant _ Ok (match execution
+      ((Pooled data run)
         (do
-          (cli/println (text/format tag " " (byte-array/length bytes) args))
-          (cli/write-bytes bytes)
-          (match (iter/next lines)
-            ((Some (Ok answer)) (cli/println (try/result (stream-reply type tag answer plain))))
-            (_ (raise "missing evaluation reply"))))))
-    ((Preview type shape module)
-      (do
-        (cli/print "preview ")
-        (cli/write-bytes (preview-reply cache type shape module))
-        (cli/println ""))))))
+          (cli/println (text/format "DXPOOL1 " (byte-array/length data)))
+          (cli/write-bytes data)
+          (try/result (send-execution stream run))))
+      ((:or (Scalar type bytes) (Helper _ type bytes))
+        (let/* [
+          (tag (match execution ((Helper name _ _) name) (_ "scalar")))
+          (args (if (text/= tag "formatted") (helper-arguments tag type "\t")
+            (if (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
+              (if plain (helper-arguments tag type "\t")
+                (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
+              "")))]
+          (do
+            (cli/println (text/format tag " " (byte-array/length bytes) args))
+            (cli/write-bytes bytes)
+            (match (iter/next (get stream lines))
+              ((Some (Ok answer))
+                (let reply (try/result (stream-reply type tag answer plain terminal))
+                  (if terminal (do (cli/println "reply") (cli/print reply)) (cli/println reply))))
+              (_ (raise "missing evaluation reply"))))))
+      ((Preview _ _ _) :when terminal
+        (do (cli/println "reply") (cli/print "-missing native display helper")))
+      ((Preview type shape module)
+        (do
+          (cli/print "preview ")
+          (cli/write-bytes (preview-reply (get stream cache) type shape module))
+          (cli/println "")))))))
 
 (struct/private LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
 
@@ -1629,7 +1636,7 @@
     (cache (get stream cache))]
     (do
       (if (and plain (cancel-expression line))
-        (do (skip-expression types) (return (variant _ Ok (variant _ Ready)))) ())
+        (do (skip-expression stream) (return (variant _ Ok (variant _ Ready)))) ())
       (let/* [
         (source (match input
           ((Ready) line)
@@ -1639,7 +1646,7 @@
           ((Some previous) :when (and (text/= source (get previous source))
             (match imports ((Some sources) (evaluation/current sources)) (_ true)))
             (do
-              (try/result (send-execution cache (get previous execution) (get stream lines) plain))
+              (try/result (send-execution stream (get previous execution)))
               (return (variant _ Ok (variant _ Ready)))))
           ((Some previous) (do (set stream last (variant _ None)) (get previous pattern)))
           (_ (if (get stream pooled) (variant _ Some (new evaluation/LiteralPattern "")) (variant _ None)))))
@@ -1648,20 +1655,20 @@
           (match checked
             ((Ok (Incomplete message)) :when plain
               (do
-                (skip-expression types)
+                (skip-expression stream)
                 (return (variant _ Ok (variant _ Pending source message)))))
-            ((Ok (Empty)) :when plain (skip-expression types))
+            ((Ok (Empty)) :when plain (skip-expression stream))
             ((Ok (Typed type)) (if (get stream terminal) (cli/print (text/format "+" type)) (cli/println type)))
             (_
               (match (result/and-then checked evaluation/execution-of)
                 ((Ok execution)
                   (do
                     (remember-expression stream source execution pattern)
-                    (try/result (send-execution cache execution (get stream lines) plain))))
+                    (try/result (send-execution stream execution))))
                 ((Err message)
                   (if (get stream terminal)
-                    (cli/print (text/format "-" (text/replace message "\u0000" "\\0")))
-                    (if plain (do (cli/eprintln message) (skip-expression types))
+                    (do (skip-expression stream) (cli/print (text/format "-" (text/replace message "\u0000" "\\0"))))
+                    (if plain (do (cli/eprintln message) (skip-expression stream))
                       (cli/println (session-failure message))))))))
           (variant _ Ok (variant _ Ready)))))))
 
@@ -1671,7 +1678,7 @@
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
     (stream (new EvaluationStream cache modules helpers (text/starts-with helpers "@pool ") lines plain types terminal (variant _ None)))
-    (_ (if terminal (cli/println "DXTYPE1") ()))
+    (_ (if terminal (cli/println (if types "DXTYPE1" "DXVALUE1")) ()))
     (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
       (lambda [input row] (result/T ExpressionInput text/T)
         (let next (try/result (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input"))))
@@ -1918,6 +1925,8 @@
       (match names
         ((:array expression :rest modules)
           (match (match query
+            ((EvaluationOnce) :when (text/= expression "--terminal")
+              (expression-stream (fresh-session entry (lambda [name] name)) modules true :terminal true))
             ((EvaluationOnce) :when (or (text/= expression "--stream") (text/= expression "--lines"))
               (expression-stream (fresh-session entry (lambda [name] name)) modules (text/= expression "--lines")))
             ((EvaluationOnce) (expression-once entry expression modules))

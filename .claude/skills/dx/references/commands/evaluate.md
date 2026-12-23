@@ -36,14 +36,16 @@ The native host uses them for single expressions and piped input with or without
 
 [Sixteen shared slots](previews.md#json-and-preview-limits) bound the preview even for cyclic data.
 Each visible null consumes one slot and each text fragment has its own limit.
-The session starts Node on the first general preview or missing display helper and reuses it for later general previews.
+Piped sessions start Node on the first general preview or missing display helper and reuse it for later general previews.
 
 ## Compiler selection and type queries
 
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
 You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
-Interactive value sessions and older compilers without the requested protocol still use Node.
+With Bash 5, `stty` and a current compiler on Linux amd64, interactive value sessions use the native host.
+If a display helper is missing, the terminal reports the problem and accepts the next expression.
+An unavailable host or an older compiler can still require Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -58,7 +60,7 @@ i32/T
 ```
 
 Omit the expression after `--type` to keep checking types interactively.
-With a current compiler on Linux amd64, piped type queries and interactive type queries in Bash 5 run without Node.
+With a current compiler on Linux amd64, piped type queries and interactive type queries with Bash 5 and `stty` run without Node.
 Use the arrow keys to recall earlier input and Ctrl+C to clear an unfinished expression.
 Use plain input for multiline expressions or add `--stdio` for independent JSON replies.
 
@@ -147,7 +149,7 @@ The default has no deadline.
 On Linux amd64 the native host supports deadlines for one-shot expressions and streams.
 After a timeout the stream accepts another expression with its full time allowance.
 Time spent waiting for input does not count toward that allowance.
-General previews still use Node.
+General previews outside native terminal sessions still use Node.
 
 ```sh
 printf '%s\n' '(while true ())' '(+ 40 2)' | ./dx eval --timeout 100 --stdio

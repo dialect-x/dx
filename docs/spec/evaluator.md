@@ -229,8 +229,11 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive type queries on Linux amd64 use Bash 5 Readline and one standalone compiler.
-Interactive value queries and older compilers use the [session host](../../tools/eval.mjs).
+Interactive type and value queries on Linux amd64 use Bash 5 Readline, `stty` and one standalone compiler.
+The editor accepts Ctrl+C as a quoted character while editing so a deferred Bash signal cannot consume the next line.
+It restores the terminal settings before evaluation and checks for an interrupt queued just after Enter.
+Value sessions also require the [native stream host](../../tools/test-host.c).
+When the host is unavailable or the compiler lacks the terminal protocol, the launcher can still use the [session host](../../tools/eval.mjs).
 
 For a type query with both standard input and output attached to a terminal, the launcher starts `eval-type -- --terminal` with the requested modules.
 It waits for `DXTYPE1` before reading user input, so an older compiler can fall back without losing a line.
@@ -241,6 +244,21 @@ The launcher sends each line of a pasted edit separately and waits for its reply
 Ctrl+C discards the current edit or drains an outstanding reply and sends `:cancel` to the same compiler.
 EOF closes the input pipe and an unfinished group produces a diagnostic and exit status 1.
 The [terminal checks](../../tests/eval-terminal.sh) exercise editing, history and interruption through a pseudoterminal.
+
+For interactive values the native host starts `eval-once -- --terminal` and forwards the compiler's `DXVALUE1` greeting.
+The compiler sends the same literal pools, helper names and Wasm modules as for plain piped input.
+A `reply` header introduces a NUL-terminated terminal reply in place of a module or after execution.
+The leading `+` now carries a value and its type.
+If a required display helper is missing, the compiler reports a diagnostic and leaves the session ready for another expression.
+
+The terminal editor waits for each reply before submitting more input, including pasted lines.
+Only Ctrl+C can queue `:cancel` during a request.
+The host keeps that pipe unbuffered so the watchdog can detect queued input without consuming the cancellation.
+It checks for cancellation after receiving a module, before invoking the expression and at intervals of at most 10 milliseconds while the call is active.
+The watchdog uses the earlier of the next interrupt check and any requested execution deadline.
+Both paths advance the Wasmtime epoch to interrupt a running expression.
+The editor drains the discarded reply and the cancellation acknowledgement before showing a fresh prompt.
+Piped input can contain queued requests and never enables this interrupt check.
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -496,7 +514,7 @@ On Linux amd64 the [launcher](../../dx) selects the native value stream for pipe
 A checkout verifies the native host sources and executable identity while preparing the compiler.
 The [host check](../../tools/test-host.sh) omits the test reporters, which evaluation never runs.
 An unavailable host or a failed identity check leaves the input untouched for the hosted session.
-Once the native host starts, its status is final even if the first expression failed.
+Once the native host accepts input, its status is final even if the first expression failed.
 
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.

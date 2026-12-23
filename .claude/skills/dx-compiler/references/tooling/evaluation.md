@@ -10,7 +10,10 @@ Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it 
 For `eval --type --stdio` the default compiler accepts `eval-type -- --stdio [std/NAME ...]` and returns one JSON object per expression.
 For plain piped `eval --type`, the launcher supplies the internal `--lines` marker so the compiler retains unfinished input.
 Verify explicitly selected compilers before consuming stream input.
-For terminal type checking, wait for the compiler's `DXTYPE1` greeting before starting Readline.
+Wait for the compiler's `DXTYPE1` greeting or the native host's `DXVALUE1` greeting before starting Readline.
+Submit one physical line at a time in terminal mode because a second queued line signals cancellation.
+Keep the compiler pipe open after an interrupted call and drain both replies before accepting more input.
+Never apply this rule to a plain or JSON pipeline, where the caller can submit several requests at once.
 Keep CR as the Readline delimiter because the default LF delimiter discards later lines in a bracketed paste.
 Return from the active read on Ctrl+C so the next edit starts empty.
 Run `tests/commands.sh --compiler FILE.wasm --native eval-terminal` on Linux amd64 to check editing and compiler reuse with Node blocked.

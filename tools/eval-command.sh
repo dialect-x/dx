@@ -108,16 +108,32 @@ expression_once() {
     exit 1
   fi
 }
-# Leaving the active Readline call discards the interrupted edit buffer.
+# Handle Ctrl+C inside Readline so a deferred SIGINT cannot discard the next edit.
 expression_edit() {
-  trap 'printf "\n"; return 130' INT
-  # Readline converts pasted line breaks to LF and accepts the edit with CR.
-  IFS= read -er -d $'\r' -p "$prompt" line 2>&1
+  local result=0 cancelled=
+  trap 'cancelled=1; printf "\n"' INT
+  editing=1
+  stty intr undef eol '^C'
+  IFS= read -er -i "$prefix" -d $'\r' -p "$prompt" line 2>&1 || result=$?
+  prefix=
+  stty "$settings"
+  editing=
+  if [[ -n $cancelled || $line == *$'\003' ]]; then return 130; fi
+  return "$result"
+}
+
+# A second line while a value is running also wakes the native watchdog.
+expression_interrupt() {
+  if [[ -z $interrupted && -z $type ]]; then printf ':cancel\n' >&3; fi
+  interrupted=1
+  printf '\n'
 }
 
 # Keep one compiler alive and let it own the multiline source and diagnostics.
 expression_terminal() {
   local LC_ALL=$terminal_locale pid input output line pasted= reply prompt='dx> ' interrupted= status=0
+  local greeting=DXTYPE1
+  if [[ -z $type ]]; then greeting=DXVALUE1; fi
   coproc expression_compiler "$@" 2>"$work/error"
   pid=$COPROC_PID
   input=${COPROC[1]}
@@ -125,16 +141,22 @@ expression_terminal() {
   exec 3>&"$input" 4<&"$output"
   exec {input}>&- {output}<&-
   printf '\n' >&3
-  if ! IFS= read -r reply <&4 || [[ $reply != DXTYPE1 ]]; then
+  if ! IFS= read -r reply <&4 || [[ $reply != "$greeting" ]]; then
     exec 3>&- 4<&-
     wait "$pid" || :
     return 0
   fi
+  local settings editing= key prefix=
+  settings=$(stty -g)
+  trap 'if [[ -n ${editing:-} ]]; then stty "$settings" || :; fi; rm -rf -- "$work"' EXIT
+  # Append a quoted interrupt character at the end of the edit and accept it.
+  set -o emacs
+  bind '"\C-c":"\C-e\C-v\C-c\C-m"'
   while :; do
     if [[ -z $pasted ]]; then
       status=0
       expression_edit || status=$?
-      trap 'interrupted=1; printf "\n"' INT
+      trap expression_interrupt INT
       case $status in
         0) if [[ -n $line ]]; then history -s "$line"; fi ;;
         130) line=:cancel ;;
@@ -147,6 +169,17 @@ expression_terminal() {
     line=${pasted%%$'\n'*}
     pasted=${pasted#*$'\n'}
     printf '%s\n' "$line" >&3 || { status=1; break; }
+    # Ctrl+C just after Enter may already be queued as a complete terminal record.
+    # Preserve complete lines typed ahead while terminal settings were changing.
+    while [[ -z $interrupted ]] && read -t 0 && IFS= read -r -n 1 -t 0.1 key; do
+      if [[ $key == $'\003' ]]; then expression_interrupt; break; fi
+      if [[ -z $key || $key == $'\r' ]]; then
+        pasted+=$prefix$'\n'
+        prefix=
+      else
+        prefix+=$key
+      fi
+    done
     # Drain an in-flight reply before clearing the compiler's pending source.
     while :; do
       status=0
@@ -155,8 +188,9 @@ expression_terminal() {
       if ((status)); then break 2; fi
       [[ -n $interrupted ]] || break
       interrupted=
+      prefix=
       pasted=
-      printf ':cancel\n' >&3 || { status=1; break 2; }
+      if [[ -n $type ]]; then printf ':cancel\n' >&3 || { status=1; break 2; }; fi
     done
     prompt='dx> '
     case $reply in
@@ -164,7 +198,7 @@ expression_terminal() {
       +*) printf '%s\n' "${reply:1}" ;;
       -*) printf '%s\n' "${reply:1}" >&2 ;;
       '') ;;
-      *) echo 'Invalid terminal type reply' >&2; status=1; break ;;
+      *) echo 'Invalid terminal evaluation reply' >&2; status=1; break ;;
     esac
   done
   trap - INT
@@ -211,7 +245,7 @@ expression_query() {
   if [[ $# == 0 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -d /dev/stdin ]]; then
     lines=1
     if [[ -t 0 && -t 1 ]]; then
-      [[ -n $type && ${BASH_VERSINFO[0]} -ge 5 ]] || return 0
+      [[ ${BASH_VERSINFO[0]} -ge 5 ]] && type -P stty >/dev/null || return 0
       terminal=1
       set -- --terminal
     else
@@ -225,10 +259,14 @@ expression_query() {
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
     if [[ -n $lines || $1 == --stdio ]]; then
       [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
-         -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
+         ( -n $terminal || ( -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs ) ) &&
          ! -L $repo/lib/dx.wasm ]] || return 0
       [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
-      runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"} --preview "$repo/tools/eval-runtime.mjs")
+      if [[ -n $terminal ]]; then
+        runtime=("$repo/lib/test-host" --eval-stream --terminal ${deadline:+--timeout "$deadline"})
+      else
+        runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} ${deadline:+--timeout "$deadline"} --preview "$repo/tools/eval-runtime.mjs")
+      fi
     else
       type -P head od >/dev/null || return 0
       if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
@@ -258,12 +296,12 @@ expression_query() {
       [[ $reply == skip ]] || return 0
     fi
   fi
-  if [[ -f $repo/tools/bootstrap.mjs ]] || (( ! ${#runtime[@]} )); then
+  if [[ -n $terminal || -f $repo/tools/bootstrap.mjs ]] || (( ! ${#runtime[@]} )); then
     [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
     work=$(mktemp -d 2>/dev/null) || return 0
     local verifier=
     trap 'if [[ -n $verifier ]]; then wait "$verifier" || :; fi; rm -rf -- "$work"' EXIT
-    if (( ${#runtime[@]} )); then
+    if [[ -f $repo/tools/bootstrap.mjs ]] && (( ${#runtime[@]} )); then
       # The native host and the checkout compiler have independent inputs.
       "$repo/tools/test-host.sh" "${verify[@]}" </dev/null 2>/dev/null &
       verifier=$!
@@ -307,6 +345,12 @@ expression_query() {
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
+  if [[ -n $terminal ]]; then
+    expression_terminal ${runtime[@]+"${runtime[@]}"} "${run[@]}"
+    rm -rf -- "$work"
+    trap - EXIT
+    return 0
+  fi
   if (( ${#runtime[@]} )); then
     # Never retry an input stream once the native host can have consumed a request.
     "${runtime[@]}" "${run[@]}" || status=$?
@@ -314,12 +358,6 @@ expression_query() {
   fi
   if [[ -z $type ]]; then
     expression_once "${run[@]}"
-    rm -rf -- "$work"
-    trap - EXIT
-    return 0
-  fi
-  if [[ -n $terminal ]]; then
-    expression_terminal "${run[@]}"
     rm -rf -- "$work"
     trap - EXIT
     return 0

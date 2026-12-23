@@ -4,6 +4,7 @@
 #include <endian.h>
 #include <errno.h>
 #include <inttypes.h>
+#include <poll.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -490,7 +491,7 @@ static const char *eval_trap(wasm_trap_t *trap, struct compiled *m) {
   }
 }
 
-// Only a timed evaluator owns a watchdog, shared by its successive fresh stores.
+// A timed or interactive evaluator shares one watchdog across fresh stores.
 struct deadline {
   wasm_engine_t *engine;
   int ms;
@@ -499,8 +500,23 @@ struct deadline {
   pthread_mutex_t lock;
   pthread_cond_t changed;
   struct timespec expires;
-  bool armed, stop;
+  bool armed, stop, terminal, interrupted;
 };
+
+// The terminal editor sends only cancellation while a request is outstanding.
+static bool cancellation_pending(void) {
+  struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
+  return poll(&input, 1, 0) > 0;
+}
+
+static struct timespec after_ms(int ms) {
+  struct timespec at;
+  clock_gettime(CLOCK_MONOTONIC, &at);
+  at.tv_nsec += (ms % 1000) * 1000000L;
+  at.tv_sec += ms / 1000 + at.tv_nsec / 1000000000;
+  at.tv_nsec %= 1000000000;
+  return at;
+}
 
 static void *watch_deadline(void *data) {
   struct deadline *d = data;
@@ -512,8 +528,19 @@ static void *watch_deadline(void *data) {
     }
     // A new request may have armed a different deadline before this thread reacquires the lock.
     struct timespec at = d->expires;
+    bool expires = d->ms != 0;
+    if (d->terminal) {
+      struct timespec check = after_ms(10);
+      if (!expires || check.tv_sec < at.tv_sec || (check.tv_sec == at.tv_sec && check.tv_nsec < at.tv_nsec)) {
+        at = check;
+        expires = false;
+      }
+    }
     int rc = pthread_cond_timedwait(&d->changed, &d->lock, &at);
-    if (rc == ETIMEDOUT && d->armed && at.tv_sec == d->expires.tv_sec && at.tv_nsec == d->expires.tv_nsec) {
+    if (rc == ETIMEDOUT && d->armed) {
+      bool timeout = expires && at.tv_sec == d->expires.tv_sec && at.tv_nsec == d->expires.tv_nsec;
+      d->interrupted = d->terminal && cancellation_pending();
+      if (!timeout && !d->interrupted) continue;
       d->armed = false;
       wasmtime_engine_increment_epoch(d->engine);
     }
@@ -549,12 +576,14 @@ static wasmtime_error_t *invoke_value(struct deadline *d, wasmtime_context_t *ct
                                       const wasmtime_func_t *value, wasmtime_val_t *results,
                                       size_t count, wasm_trap_t **trap) {
   if (!d) return wasmtime_func_call(ctx, value, NULL, 0, results, count, trap);
+  if (d->terminal && cancellation_pending()) {
+    *trap = wasmtime_trap_new("interrupted", 11);
+    return NULL;
+  }
   pthread_mutex_lock(&d->lock);
   wasmtime_context_set_epoch_deadline(ctx, 1);
-  clock_gettime(CLOCK_MONOTONIC, &d->expires);
-  d->expires.tv_nsec += (d->ms % 1000) * 1000000L;
-  d->expires.tv_sec += d->ms / 1000 + d->expires.tv_nsec / 1000000000;
-  d->expires.tv_nsec %= 1000000000;
+  d->expires = after_ms(d->ms);
+  d->interrupted = false;
   d->armed = true;
   pthread_cond_signal(&d->changed);
   pthread_mutex_unlock(&d->lock);
@@ -569,7 +598,8 @@ static wasmtime_error_t *invoke_value(struct deadline *d, wasmtime_context_t *ct
 
 static const char *value_failure(struct deadline *d, wasm_trap_t *trap, struct compiled *expression) {
   wasmtime_trap_code_t code;
-  if (d && wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_INTERRUPT) return d->diagnostic;
+  if (d && wasmtime_trap_code(trap, &code) && code == WASMTIME_TRAP_CODE_INTERRUPT)
+    return d->interrupted ? "interrupted" : d->diagnostic;
   return eval_trap(trap, expression);
 }
 
@@ -755,6 +785,11 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache
     free(bytes);
     return false;
   }
+  // A cancelled compilation still owes the compiler a reply for its complete frame.
+  if (timer && timer->terminal && cancellation_pending()) {
+    free(bytes);
+    return fputs("trap interrupted\n", w.send) >= 0 && !fflush(w.send);
+  }
   struct compiled *m = eval_slot(cache, bytes, size, pool.size != 0);
   if (m->module) {
     free(bytes);
@@ -884,7 +919,8 @@ static ssize_t eval_preview(struct worker *runtime, char **args, char **line, si
 // Only the caller supplies paths and the dX compiler selects among available names.
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
-  bool plain = !strcmp(args[0], "--lines");
+  bool terminal = !strcmp(args[0], "--terminal");
+  bool plain = terminal || !strcmp(args[0], "--lines");
   if (plain) {
     if (!args[1]) return 2;
     args++;
@@ -933,8 +969,9 @@ static int eval_stream(char **args) {
   if (fclose(list) || setenv("DX_EVAL_HELPERS", names, 1)) return 1;
   free(names);
   struct worker w = start(runner, false);
-  struct deadline timer = {0};
-  wasm_engine_t *engine = test_engine(ms ? TIMED : TRANSIENT);
+  struct deadline timer = {.terminal = terminal};
+  bool interruptible = ms || terminal;
+  wasm_engine_t *engine = test_engine(interruptible ? TIMED : TRANSIENT);
   wasm_engine_t *displays = NULL;
   bool tried_displays = false;
   struct eval_cache cache = {0};
@@ -943,8 +980,14 @@ static int eval_stream(char **args) {
   size_t cap = 0, size;
   ssize_t n;
   int status = 1;
-  bool watching = engine && ms && start_deadline(&timer, engine, ms);
-  if (!engine || (ms && !watching)) goto done;
+  bool watching = engine && interruptible && start_deadline(&timer, engine, ms);
+  if (!engine || (interruptible && !watching)) goto done;
+  if (terminal) {
+    // Leave a queued cancellation in the pipe where the watchdog can see it.
+    if (setvbuf(stdin, NULL, _IONBF, 0)) goto done;
+    if (getline(&line, &cap, w.receive) != 9 || strcmp(line, "DXVALUE1\n")) goto done;
+    if (fputs(line, stdout) < 0 || fflush(stdout)) goto done;
+  }
   bool after_cr = false;
   int request;
   while ((request = eval_request(w.send, &after_cr)) > 0) {
@@ -965,7 +1008,7 @@ static int eval_stream(char **args) {
         if (!tried_displays) {
           tried_displays = true;
           // Untimed cached helpers lack epoch checks and cannot share the timed engine.
-          if (!ms && native_cache_enabled()) displays = test_engine(DISPLAY);
+          if (!interruptible && native_cache_enabled()) displays = test_engine(DISPLAY);
         }
         item->module = display_module(engine, displays, file);
       }
@@ -973,12 +1016,18 @@ static int eval_stream(char **args) {
       break;
     }
     if (command.module || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &cache, size, &command, pool, ms ? &timer : NULL)) goto done;
+      if (size < 8 || !eval_value(w, engine, &cache, size, &command, pool, watching ? &timer : NULL)) goto done;
       free(pool.bytes);
       pool = (struct pool){0};
       n = getline(&line, &cap, w.receive);
     }
     if (pool.size || n < 2 || line[n-1] != '\n') goto done;
+    if (terminal) {
+      if (strcmp(line, "reply\n")) goto done;
+      n = getdelim(&line, &cap, 0, w.receive);
+      if (n < 1 || line[n-1] || fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
+      continue;
+    }
     if (preview[2] && !strncmp(line, "preview ", 8)) {
       n = eval_preview(&runtime, preview, &line, &cap, n);
       if (n < 0) {

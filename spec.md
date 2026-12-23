@@ -43,15 +43,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-On Linux amd64 with Bash 5, interactive `dx eval --type` keeps one compiler alive without Node.
-It supports line editing, history, multiline pastes and cancellation during checking.
-Interactive value sessions and general preview fallback still use Node.
+On Linux amd64 with Bash 5, interactive `dx eval` uses one compiler and the native stream host.
+Ctrl+C interrupts the current expression and leaves the session ready for more input.
+Native terminal sessions work without either JavaScript evaluator file.
 
 ## Next small milestone
 
-Run interactive value evaluation on Linux amd64 through the native stream host.
-Reuse the terminal editor and preserve the compiler across interrupts during compilation and execution.
-Verify cancellation of an infinite loop, execution deadlines and subsequent scalar and collection results through a pseudoterminal.
+Remove the JavaScript evaluator dependency from one-shot and piped evaluation in the Linux amd64 distribution.
+Verify plain and JSON sessions, help, invalid arguments, deadlines and unavailable display helpers with both evaluator scripts absent.
+Keep the browser host independent and preserve the native launcher's error recovery.
 
 ## Bootstrap details
 

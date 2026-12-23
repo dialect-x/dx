@@ -17,7 +17,7 @@ DX_ENGINE=$(type -P wasmtime)
 export DX_ENGINE
 cat >"$work/wasmtime" <<'CMD'
 #!/bin/bash
-if [[ " $* " == *" eval-type -- --terminal "* ]]; then echo $$ >>"$DX_TRACE"; fi
+if [[ " $* " == *" -- --terminal "* ]]; then echo $$ >>"$DX_TRACE"; fi
 exec "$DX_ENGINE" "$@"
 CMD
 printf '%s\n' '#!/bin/bash' 'echo unexpected-node; exit 99' >"$work/node"
@@ -29,20 +29,23 @@ expect_reply() {
   local LC_ALL=C output= char
   while [[ $output != *"$1" ]]; do
     if ! IFS= read -r -N 1 -t 10 char <&4; then
-      printf 'Expected %q, received %q\n' "$1" "$output" >&2
+      printf 'Terminal check at line %s expected %q, received %q\n' "${BASH_LINENO[0]}" "$1" "$output" >&2
       return 1
     fi
     output+=$char
   done
+  # A key queued during terminal restoration can precede the kernel's echo setting.
+  if [[ ${2:-} == interrupt && $output == "^C$1" ]]; then return 0; fi
   if [[ $output != "$1" ]]; then
-    printf 'Expected %q, received %q\n' "$1" "$output" >&2
+    printf 'Terminal check at line %s expected %q, received %q\n' "${BASH_LINENO[0]}" "$1" "$output" >&2
     return 1
   fi
 }
 
 start_session() {
   # Bash starts asynchronous jobs with SIGINT ignored, which would mask terminal interrupts.
-  coproc { exec env --default-signal=INT timeout -k 2 45 script -qefc 'exec ./dx eval --type --import std/text' /dev/null; }
+  local command=${1:-'exec ./dx eval --type --import std/text'}
+  coproc { exec env --default-signal=INT timeout -k 2 45 script -qefc "$command" /dev/null; }
   session=$COPROC_PID
   exec 3>&"${COPROC[1]}" 4<&"${COPROC[0]}"
   expect_reply 'dx> '
@@ -71,10 +74,12 @@ printf ':cancel\r' >&3
 expect_reply $':cancel\r\ndx> '
 printf '(\r' >&3
 expect_reply $'(\r\n... '
-printf 'unfinished' >&3
-expect_reply unfinished
-printf '\003' >&3
-expect_reply $'^C\r\ndx> '
+for edit in unfinished retry; do
+  printf '%s' "$edit" >&3
+  expect_reply "$edit"
+  printf '\003' >&3
+  expect_reply $'^C\r\ndx> '
+done
 printf 'bad\r' >&3
 expect_reply $'bad\r\n'"<eval>:1:1: unbound name 'bad'"$'\r\ndx> '
 printf 'true\r' >&3
@@ -88,7 +93,7 @@ kill -STOP "$stopped"
 printf '42\r' >&3
 expect_reply $'42\r\n'
 printf '\003' >&3
-expect_reply $'^C\r\n'
+expect_reply $'\r\n' interrupt
 kill -CONT "$stopped"
 stopped=
 expect_reply 'dx> '
@@ -105,4 +110,52 @@ expect_reply $'<eval>:1:1: unclosed delimiter, expected )\r\n'
 status=0
 wait "$session" || status=$?
 session=
+exec 3>&- 4<&-
 [[ $status == 1 ]]
+
+# The native distribution needs neither a Node executable nor the hosted evaluator.
+tools/distribute.sh "$DX_COMPILER" "$work/installed"
+cd "$work/installed"
+tools/test-host.sh
+rm tools/eval.mjs tools/eval-runtime.mjs
+unset DX_COMPILER
+export DX_TRACE="$work/value-compiler"
+start_session 'exec ./dx eval'
+printf '(+ 1\r' >&3
+expect_reply $'(+ 1\r\n... '
+printf '2)\r' >&3
+expect_reply $'2)\r\n3 : i32/T\r\ndx> '
+printf '(i32// 1 0)\r' >&3
+expect_reply $'(i32// 1 0)\r\ndivide by zero\r\ndx> '
+
+# An interrupt during compilation must also cancel a loop once its module arrives.
+stopped=$(<"$DX_TRACE")
+kill -STOP "$stopped"
+printf '(while true ())\r' >&3
+expect_reply $'(while true ())\r\n'
+printf '\003' >&3
+expect_reply $'\r\n' interrupt
+kill -CONT "$stopped"
+stopped=
+expect_reply 'dx> '
+printf '42\r' >&3
+expect_reply $'42\r\n42 : i32/T\r\ndx> '
+
+for expression in '(while true ())' '(do (while true ()) (array/literal _ 1))'; do
+  printf '%s\r' "$expression" >&3
+  expect_reply "$expression"$'\r\n'
+  sleep 0.2
+  printf '\003' >&3
+  expect_reply $'^C\r\ndx> '
+  printf '(array/literal _ "ok")\r' >&3
+  expect_reply $'(array/literal _ "ok")\r\n["ok"] : (array/T text/T)\r\ndx> '
+done
+[[ $(wc -l <"$DX_TRACE") == 1 ]]
+finish_session 0
+
+start_session 'exec ./dx eval --timeout 50 --import std/text'
+printf '(while true ())\r' >&3
+expect_reply $'(while true ())\r\nexecution timed out after 50 ms\r\ndx> '
+printf '(text/builder)\r' >&3
+expect_reply $'(text/builder)\r\n"" : text/Builder\r\ndx> '
+finish_session 0
