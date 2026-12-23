@@ -17,7 +17,10 @@ Standard results work without Node when one payload is `text/T` and the other is
 For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.
-Other value previews, deadlines and interactive evaluation still use Node.
+With the default compiler and a current native host on Linux amd64, `dx eval --stdio` displays these values without starting Node.
+The session starts Node on the first general preview or missing display helper and reuses it for later general previews.
+Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
+Explicit compiler selections for value streams, execution deadlines and interactive evaluation still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.

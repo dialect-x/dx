@@ -341,13 +341,22 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   writeFileSync(lookup, source)
   await compareAt(cwd, 1, '--list', '--filter', 'absent', page)
 
-  for (const name of ['tools/test-files.dx', 'lib/test-record.wasm', 'lib/test-host']) {
+  for (const name of ['tools/test-files.dx', 'lib/test-record.wasm', 'tools/test-host.c', 'lib/test-host']) {
     const helper = join(cwd, name)
     const original = readFileSync(helper)
     writeFileSync(helper, Buffer.concat([original, Buffer.from('\n')]))
     utimesSync(helper, 1, 1)
     const stale = run(blocked)
     assert.equal(stale.status, 45, name)
+    const evaluation = spawnSync(launcher, ['eval', '--stdio'], {cwd, env: blocked, input: '42', encoding: 'utf8'})
+    if (name === 'tools/test-host.c' || name === 'lib/test-host') {
+      assert.equal(evaluation.status, 45, name)
+      assert.equal(execFileSync(launcher, ['eval', '--stdio'], {cwd, env, input: '42', encoding: 'utf8'}),
+        '{"ok":true,"type":"i32/T","value":"42"}\n')
+    } else {
+      assert.equal(evaluation.status, 0, evaluation.stderr)
+      assert.equal(evaluation.stdout, '{"ok":true,"type":"i32/T","value":"42"}\n')
+    }
     assert.equal(stale.stdout, '')
     assert.equal(run(blocked, '--compiler', compiler).status, 45, name)
     assert.equal(run({...blocked, DX_COMPILER: compiler}, '--list').status, 45, name)
@@ -1700,9 +1709,21 @@ async function scalarStream() {
     '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
-  const reference = input => execFileSync(launcher,
-    ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
-      '--stdio'], {...options, input})
+  const evaluate = ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
+    '--stdio']
+  const reference = input => execFileSync(launcher, evaluate, {...options, input})
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
+  const general = '(array/literal _ (array/literal text/T "π🌱"))'
+  const mixedInput = [input, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
+  assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
+  const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
+  assert.equal(failed.status, 1)
+  assert.equal(failed.stdout, reference('42'))
+  assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
+  for (const args of [['--compiler', compiler], ['--timeout', '100']]) {
+    assert.equal(spawnSync(launcher, ['eval', ...args, '--stdio'], {...options, env: blocked}).status, 45)
+  }
+  assert.equal(spawnSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}).status, 45)
   const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
     'std/text', 'std/cli', 'std/option', 'std/result']

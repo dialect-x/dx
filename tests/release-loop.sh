@@ -1220,6 +1220,12 @@ DX
       printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
         expect $'text/T\nbool/T' dx eval --type --import std/path
       printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio
+      printf '42\r\n(text/parse-i32 "7")\n(array/literal i32/T 1 2)\n(i32// 1 0)\nfalse' |
+        expect '{"ok":true,"type":"i32/T","value":"42"}
+{"ok":true,"type":"(std/option/T i32/T)","truncated":false,"value":"(Some 7)"}
+{"ok":true,"type":"(array/T i32/T)","truncated":false,"length":2,"value":"[1 2]"}
+{"ok":false,"diagnostic":"divide by zero"}
+{"ok":true,"type":"bool/T","value":"false"}' dx eval --import std/text --stdio
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
       expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'

@@ -1622,13 +1622,22 @@ expression_query() {
     set -- --lines
   fi
   [[ $# == 1 && $1 != -h ]] || return 0
-  if [[ -z $type ]]; then
-    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $1 != --* ]] &&
-      type -P head od >/dev/null || return 0
-    if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
-  fi
   # Only the matching compiler can consume stdin without a version probe.
   [[ -n $lines || $1 != --* || ( $1 == --stdio && $compiler_choice == default && ! -d /dev/stdin ) ]] || return 0
+  local -a runtime=()
+  if [[ -z $type ]]; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+    if [[ $1 == --stdio ]]; then
+      [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
+         -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
+         ! -L $repo/lib/dx.wasm ]] || return 0
+      [[ -z $local_seed || -f $repo/lib/test-host.inputs ]] || return 0
+      runtime=("$repo/lib/test-host" --eval-stream --preview "$repo/tools/eval-runtime.mjs")
+    else
+      type -P head od >/dev/null || return 0
+      if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
+    fi
+  fi
   if (( ${#imports[@]} )); then
     # Linked entry points can resolve the bundled library from another installation.
     [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
@@ -1637,10 +1646,27 @@ expression_query() {
     grant=(--dir "$repo/std::std")
     standard=(--std)
   fi
-  [[ ${TMPDIR:-/tmp} == /* ]] && type -P wasmtime mktemp rm cat >/dev/null || return 0
-  work=$(mktemp -d 2>/dev/null) || return 0
-  trap 'rm -rf -- "$work"' EXIT
-  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  type -P wasmtime >/dev/null || return 0
+  if [[ -n $local_seed ]] || (( ! ${#runtime[@]} )); then
+    [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
+    work=$(mktemp -d 2>/dev/null) || return 0
+    local verifier=
+    trap 'if [[ -n $verifier ]]; then wait "$verifier" || :; fi; rm -rf -- "$work"' EXIT
+    if (( ${#runtime[@]} )); then
+      # The native host and the checkout compiler have independent inputs.
+      "$repo/tools/test-host.sh" --check-eval </dev/null 2>/dev/null &
+      verifier=$!
+    fi
+    if [[ -n $local_seed ]]; then checkout_for_query </dev/null; fi
+    if [[ -n $verifier ]]; then
+      if ! wait "$verifier"; then
+        rm -rf -- "$work"
+        trap - EXIT
+        return 0
+      fi
+      verifier=
+    fi
+  fi
   local query=eval-type
   if [[ -z $type ]]; then
     query=eval-once
@@ -1649,13 +1675,26 @@ expression_query() {
       while IFS= read -r name; do
         [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue
         path=$repo/lib/eval-$name.wasm
-        if [[ -f $path && ! -L $path && -r $path ]]; then helpers+=${helpers:+" "}$name; fi
+        if [[ -f $path && ! -L $path && -r $path ]]; then
+          if (( ${#runtime[@]} )); then runtime+=(--helper "$name" "$path")
+          else helpers+=${helpers:+" "}$name
+          fi
+        fi
       done <"$list"
     fi
-    if [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers"); fi
+    if (( ${#runtime[@]} )); then
+      grant+=(--env DX_EVAL_HELPERS)
+      set -- --stream
+    elif [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers")
+    fi
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
+  if (( ${#runtime[@]} )); then
+    # Never retry an input stream once the native host can have consumed a request.
+    "${runtime[@]}" "${run[@]}" || status=$?
+    exit "$status"
+  fi
   if [[ -z $type ]]; then
     expression_once "${run[@]}"
     rm -rf -- "$work"

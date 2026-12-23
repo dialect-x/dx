@@ -127,7 +127,7 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive evaluation, `--stdio` and value execution continue to use the [session host](../../tools/eval.mjs).
+Interactive evaluation and execution with a deadline use the [session host](../../tools/eval.mjs).
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -249,7 +249,13 @@ Later general previews reuse that process with a fresh Wasm instance for each ex
 The native host finishes one reply before reading the next expression and never replays a request after a runtime failure.
 A failed preview process terminates the session while ordinary expression traps return a diagnostic and allow further requests.
 CR and LF each end an input line, with a following LF consumed as part of the preceding CRLF.
-The public `dx eval --stdio` command continues to use the hosted session.
+
+On Linux amd64 the [launcher](../../dx) selects the native value stream for `dx eval --stdio` with the default compiler and no deadline.
+A checkout verifies the native host sources and executable identity while preparing the compiler.
+The [host check](../../tools/test-host.sh) omits the test reporters, which evaluation never runs.
+An unavailable host or a failed identity check leaves the input untouched for the hosted session.
+Selecting a compiler with `--compiler` or `DX_COMPILER` also keeps the hosted session.
+Once the native host starts, its status is final even if the first expression failed.
 
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.
 Only `reader/Unclosed` requests another line in an interactive or plain piped session.

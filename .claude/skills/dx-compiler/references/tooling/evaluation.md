@@ -28,7 +28,10 @@ Discard the snapshot whenever a check records call target predictions, including
 Compare the emitted Wasm across requests because missing hints can leave the displayed value unchanged.
 Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
 Keep the default session free of directory grants.
-For the [internal scalar stream](../../../../../docs/spec/evaluator.md), alternate expression requests and runtime replies on the same input.
+For the [native evaluation stream](../../../../../docs/spec/evaluator.md), alternate expression requests and runtime replies on the same input.
+Use the default compiler to measure the public Linux amd64 path and select the same command explicitly for a hosted comparison.
+Verify the checkout host with `tools/test-host.sh --check-eval` before comparing starts.
+Run `tests/commands.sh --native test-host` to check stale host fallback and independence from the test reporters.
 Use one line iterator for both so a buffered read cannot lose a reply.
 The launcher checks compare the JSON lines with `dx eval --stdio` and instantiate a fresh module for every scalar.
 On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current command to check native replies, fresh mutable globals and import rejection.
