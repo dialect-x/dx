@@ -42,15 +42,15 @@ Each request still validates the imported source bytes, checks the new expressio
 [Resident sessions](docs/spec/sessions.md) compare saved file contents with 16-byte SIMD blocks.
 They check all bytes across short reads and partial blocks, including edits with unchanged file size and timestamps.
 
-One-shot [evaluation](docs/spec/evaluator.md) displays standard options of text and signed 32-bit integers without Node on Linux amd64.
-The compiler checks the declaration and preview shape and preserves the inferred type spelling.
+One-shot [evaluation](docs/spec/evaluator.md) displays options of text and signed 32-bit integers and the text results of `utf8/decode` without Node on Linux amd64.
+The compiler checks each constructor and payload before selecting a helper and preserves the inferred type spelling.
 
 ## Next small milestone
 
-Display `(std/result/T text/T i32/T)` values from `utf8/decode` without Node in one-shot evaluation.
-Share the option and result checks for direct payloads and preserve direct and transitive type names.
-Compare valid text, malformed and truncated UTF-8, long strings and traps with the general evaluator.
-Check that a changed enum layout reaches the general runtime before execution.
+Reduce the time to verify one-shot evaluation on Linux amd64.
+Measure the focused launcher checks and identify repeated setup or independent commands that can run concurrently.
+Keep the same installed invocations, output comparisons, missing helpers, trap counts and Node restrictions.
+Compare focused and integration timings on linux.local and retain a serial path for diagnosis.
 
 ## Bootstrap details
 

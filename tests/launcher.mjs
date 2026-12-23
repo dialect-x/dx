@@ -1403,24 +1403,31 @@ function checkPreviewExecution() {
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
     const resolved = '(path/resolve "lib" "../main.dx")'
     const option = ['--import', 'std/option']
-    const trap = '(if true (trap) (variant (option/T text/T) None))'
-    compareEvaluation(trap, path, option)
-    assert.equal(readFileSync(trace, 'utf8'), 'xx')
-    rmSync(trace)
-    // A different constructor order must reach the general runtime before executing the expression.
-    const module = join(checkout, 'std/option.dx')
-    const original = readFileSync(module, 'utf8')
-    try {
-      const changed = original.replace('(None) (Some Item)', '(Some Item) (None)')
-      assert.notEqual(changed, original)
-      writeFileSync(module, changed)
-      for (const expression of [trap, '(variant (option/T i32/T) Some 42)']) {
-        compareEvaluation(expression, path, option)
-        assert.equal(readFileSync(trace, 'utf8'), 'x')
-        rmSync(trace)
+    const result = ['--import', 'std/result']
+    const ok = '(variant (result/T text/T i32/T) Ok "ready")'
+    for (const [flags, before, after, expression] of [
+      [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
+      [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
+    ]) {
+      const trap = '(if true (trap) ' + expression + ')'
+      compareEvaluation(trap, path, flags)
+      assert.equal(readFileSync(trace, 'utf8'), 'xx')
+      rmSync(trace)
+      // A different constructor order must reach the general runtime before executing the expression.
+      const module = join(checkout, flags[1] + '.dx')
+      const original = readFileSync(module, 'utf8')
+      try {
+        const changed = original.replace(before, after)
+        assert.notEqual(changed, original)
+        writeFileSync(module, changed)
+        for (const input of [trap, expression]) {
+          compareEvaluation(input, path, flags)
+          assert.equal(readFileSync(trace, 'utf8'), 'x')
+          rmSync(trace)
+        }
+      } finally {
+        writeFileSync(module, original)
       }
-    } finally {
-      writeFileSync(module, original)
     }
     // Removing a listed name must disable even a still-installed binary.
     const list = join(checkout, 'tools/eval-helpers.txt')
@@ -1436,6 +1443,7 @@ function checkPreviewExecution() {
     for (const [name, expression, flags] of [
       ['option-i32', '(variant (option/T i32/T) Some 0)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
+      ['result-text-i32', ok, result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1593,6 +1601,17 @@ function checkOneShotEvaluation() {
         '(variant (option/T i32/T) Some 0)', '(variant (option/T i32/T) None)',
         '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
       ], ['--import', 'std/option'])
+      compareEvaluationBatch([
+        ...['', '0 34 92', '240 159 140 177', '65 255', '65 226 130', '192 128', '237 160 128', '244 144 128 128']
+          .map(bytes => '(utf8/decode (byte-array/literal ' + bytes + '))'),
+        '(utf8/decode (byte-array/repeat 65 65537))',
+      ], ['--import', 'std/utf8'])
+      compareEvaluationBatch([
+        ...[126, 127, 128].map(n => '(variant (result/T text/T i32/T) Ok "' + 'x'.repeat(n) + '🌱!")'),
+        '(variant (result/T text/T i32/T) Err -2147483648)',
+        '(variant (result/T text/T i32/T) Err 2147483647)',
+        '(variant (result/T text/T i32/T) Err (i32// 1 0))',
+      ], ['--import', 'std/result'])
       for (const args of [[], ['std/../answer', '42']]) {
         assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)
       }

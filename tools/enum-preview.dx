@@ -1,0 +1,10 @@
+(import std/cli)
+(import std/text)
+
+; Displays one constructor with the compiler's nested text limit and inferred type spelling.
+(fn display [(render (-> i32/T text/T))] unit/T
+  (match (cli/args)
+    ((:array _ units type)
+      (let limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap)))
+        (cli/println (text/format (render limit) " : " type))))
+    (_ (trap))))

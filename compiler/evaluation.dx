@@ -16,8 +16,8 @@
 (import std/vector)
 (import std/wasm)
 
-; Holds a compiled expression and identifies its text reader and typed option layout.
-(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (option-layout bool/T)])
+; Holds a compiled expression and identifies its text reader and direct enum payloads.
+(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (direct-payloads bool/T)])
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
 (enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
@@ -89,27 +89,41 @@
       direct)))
 
 ; A preview leaf can hide nullability or a display conversion.
-; Require the public option declaration to store its type parameter directly.
-(fn/private option-layout [(result signature/Type)] bool/T
+; Require each payload to store the corresponding type parameter directly.
+(fn/private direct-payload [(form reader/Form) (name text/T) (param text/T)] bool/T
+  (match (get form value)
+    ((Group 40 (:array {value (Symbol tag)} {value (Symbol payload)}))
+      (and (text/= tag name) (text/= payload param)))
+    (_ false)))
+
+(fn/private direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/option" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
-      {value (Group 40 (:array {value (Symbol "Some")} {value (Symbol payload)}))}
-      :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T")})}
-      (text/= param payload))
+      some :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T")})}
+      (direct-payload some "Some" param))
+    ({head (Named {owner "std/result" form {value (Group 40 (:array
+      {value (Symbol "enum")}
+      {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
+      ok err :rest))}}) args (:array {head (Builtin) name "text/T"} {head (Builtin) name "i32/T"})}
+      (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)))
     (_ false)))
 
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (module ExpressionModule)] text/T
   (match shape
     ((Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf item))}))
-      :when (get module option-layout)
+      :when (get module direct-payloads)
       (match type
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
         (_ "")))
+    ((Enum 0 (:array {name "Ok" items (:array (Leaf "text/T"))} {name "Err" items (:array (Leaf "i32/T"))}))
+      :when (and (get module direct-payloads)
+        (match type ("(result/T text/T i32/T)" true) ("(std/result/T text/T i32/T)" true) (_ false)))
+      "result-text-i32")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
@@ -273,4 +287,4 @@
           ((Some _) (variant _ Some (graph/dependency-cache dependencies)))
           (_ dependencies)))
         (bytes (try/result (emit/module owner index checked (array/of-vector exports) :dependencies reuse) :map-error report))]
-        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) (option-layout (get sig result)))))))))
+        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) (direct-payloads (get sig result)))))))))

@@ -12,6 +12,8 @@ Text and 31-bit references can be nullable as individual results or as array ele
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
 One-shot evaluation also displays `Some` and `None` for standard options containing `text/T` or `i32/T`.
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.
+A standard result with a `text/T` success and an `i32/T` error also works without Node.
+For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.
 Other value previews, deadlines and interactive evaluation still use Node.

@@ -1252,6 +1252,9 @@ DX
       expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
       expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
       expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
+      expect '(Ok "🌱") : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 240 159 140 177))'
+      expect '(Err 1) : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'
+      expect '(Err -1) : (result/T text/T i32/T)' dx eval --import std/result '(variant (result/T text/T i32/T) Err -1)'
       expect '7 : i32/T' dx eval --import std/path --import std/text '(text/code-unit-length (path/resolve "lib" "../main.dx"))'
       expect '9223372036854775807 : i64/T' dx eval '(i64/literal "9223372036854775807")'
     fi

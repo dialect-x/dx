@@ -1432,7 +1432,8 @@
       ((Helper name type bytes)
         (do
           (cli/println (text/format "helper " name " " (preview/limit)
-            (if (text/starts-with name "option-") (text/format " " (preview/text-limit) " " type)
+            (if (or (text/starts-with name "option-") (text/starts-with name "result-"))
+              (text/format " " (preview/text-limit) " " type)
               (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) ""))))
           (cli/write-bytes bytes)))
       ((Scalar type bytes)

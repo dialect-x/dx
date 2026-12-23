@@ -42,8 +42,8 @@ Test a short expression against a longer broken import and send a valid request 
 Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
 Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
-Check the actual payload declaration before linking a [typed option helper](../../../../../docs/spec/evaluator.md).
-Its preview shape can hide a nullable field or a display conversion.
+Check each payload declaration before linking a [typed enum helper](../../../../../docs/spec/evaluator.md).
+The preview shape can hide a nullable field or a display conversion.
 Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` to verify the installed helper and fallback paths.
 For a reachable text leaf, send the cached [reader](../../../../../compiler/text-op.dx) with each compiled reply so a replacement worker can read the next result after Ctrl-C.
 Reuse the reader instance only while its bytes match and instantiate the expression afresh for every evaluation.

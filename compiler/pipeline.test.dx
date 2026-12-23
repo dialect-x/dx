@@ -4189,6 +4189,30 @@
       (match (run "(enum (T A) (None) (Some (Nullable text/T)))" none both)
         ((Ok (Preview _ (Enum 0 (:array _ {items (:array (Leaf "text/T"))})) _)) true) (_ false)))))
 
+(test "result helpers require both direct payloads and the original constructor order"
+  (let/* [
+    (normal "(enum (T A B) (Ok A) (Err B))")
+    (run (lambda [(library text/T) (expr text/T) (helpers text/T)]
+      (let imports (new evaluation/Imports (array/literal _ "std/result")
+        (lambda [_] (variant _ Ok library)) (evaluation/cache))
+        (evaluation/execution expr :imports (variant _ Some imports) :helpers helpers))))
+    (ok "(variant (result/T text/T i32/T) Ok \"ready\")")
+    (err "(variant (result/T text/T i32/T) Err 1)")
+    (helper "result-text-i32")]
+    (and
+      (match (run normal ok helper)
+        ((Ok (Helper "result-text-i32" "(result/T text/T i32/T)" data))
+          (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run normal err helper) ((Ok (Helper "result-text-i32" _ _)) true) (_ false))
+      (match (run normal ok "option-text") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal "(variant (result/T (Nullable text/T) i32/T) Ok (ref/null text/T))" helper)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A B) (Err B) (Ok A))" err helper) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A B) (Ok (Nullable text/T)) (Err B))" err helper)
+        ((Ok (Preview _ (Enum 0 (:array {items (:array (Leaf "text/T"))} _)) _)) true) (_ false))
+      (match (run "(enum (T A B) (Ok A) (Err i32/T))" ok helper) ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "vector helpers require the packed preview and keep the original type"
   (and
     (match (evaluation/execution "(i32x4/splat 67305985)" :helpers "byte-array v128")
