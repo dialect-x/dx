@@ -130,6 +130,7 @@ List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree.
 
 Use `tests/commands.sh --list` for focused command checks.
+On Linux amd64, use `tests/commands.sh --native check-session` for resident checker edits and `tests/commands.sh --native build-session` for build and publication changes.
 Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.
 For example, `tests/commands.sh check-edits launcher` covers checker and launcher caching.
 Use `tests/commands.sh --native --timings` for full integration with native packaging.

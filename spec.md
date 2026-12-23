@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten feedback for native resident checker changes on Linux amd64.
-Measure the checkout and library checks in `tests/build-session.mjs` and provide a focused route through the same assertions without running the unrelated build cases.
-Keep full integration coverage, compare default and pinned compilers and verify that dependencies, queries and diagnostics still agree with a fresh checker.
-Use dX for portable checks where that removes repeated process setup.
+Move portable offline help checks from `tests/help.mjs` into dX on Linux amd64.
+Exercise the installed launcher with Node blocked, an unavailable compiler and an unusable compiler cache.
+Compare command usage, topic aliases, unknown topics and exit statuses, including exact case and output streams.
+Keep the same assertions in the checkout and release checks and measure the cost of running them.
 
 ## Bootstrap details
 
@@ -95,6 +95,7 @@ Direct checks of regular files in the installation’s own `std/` directory pres
 Direct checks in `compiler/` keep the selected compiler running even when a saved edit breaks the next bootstrap.
 [Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
+Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.

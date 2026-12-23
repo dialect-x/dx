@@ -55,6 +55,11 @@ Include any required host adapter in the clean checkout and run the example agai
 See `supervise` for a timer-driven host check.
 
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
+Run `tests/commands.sh --native check-session` for resident checks of loose files, compiler sources, the standard library and local and workspace libraries.
+The native checker boots an isolated checkout with Node blocked.
+Each reference comparison starts a fresh dX checker while the native session stays open across edits.
+The two library cases run in separate directories and can run concurrently.
+Use `--jobs 1` to serialize them.
 Run `tests/commands.sh --native build-session` for checkout compiler selection with Node blocked from the first build.
 The test changes a compiler input during Wasm validation and checks that the previous proof survives.
 It checks stale inputs with restored timestamps, compiler aliases introduced during the session and a directory grant change after replacing the cached command.

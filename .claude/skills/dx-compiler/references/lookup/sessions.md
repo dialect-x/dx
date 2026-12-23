@@ -197,7 +197,8 @@ The launcher passes the original workspace spelling in `DX_CHECK_WORKSPACE` for 
 Keep the manifest path beside the entry even when the grant covers sibling libraries.
 Keep `dx.lib` and `dx.lock` diagnostics relative to the resolver while expanding source positions against the active grants.
 A `DXFALLBACK` reply, a switch between library and loose entry or a replaced grant redirects the pending request and later lines to the general runner.
-Use `tests/commands.sh --native build-session` to compare saved and unsaved library edits with fresh checker replies and command and module builds with fresh Wasm bytes.
+Use `tests/commands.sh --native check-session` on Linux amd64 to compare saved and unsaved edits with fresh checker replies.
+Include `build-session` in the same invocation to compare command and module builds with fresh Wasm bytes.
 Check the missing lockfile beside the entry manifest through a directory alias because creating it changes the next library resolution.
 For nested libraries, distinguish that directory from the workspace root when checking output paths.
 The host retains the selected compiler across that switch and forwards each completed reply once.

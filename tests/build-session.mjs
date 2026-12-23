@@ -1,3 +1,4 @@
+import {bootstrapJobs, runPool} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 import {compilerSession, standaloneSession} from '../tools/standalone-session.mjs'
 import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../tools/standalone.mjs'
@@ -8,7 +9,7 @@ import {cpSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, ren
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {protocolLines} from '../tools/standalone-session.mjs'
-import {fileURLToPath} from 'node:url'
+import {fileURLToPath, pathToFileURL} from 'node:url'
 
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
@@ -29,8 +30,19 @@ const fresh = (format, ...flags) => {
   return readFileSync(file)
 }
 
+// Start a fresh dX process for every reference reply without restarting Node.
+async function freshCheck(file, line, workspace = '', start = standaloneSession) {
+  const session = start(standalone, file, workspace, {checker: true})
+  try {
+    return JSON.parse(await session.requestLine(line))
+  } finally {
+    session.close()
+  }
+}
+
 // Compare checks of the toolchain itself with the general checker.
 async function toolchainChecks(launcher, root, blocked, regular) {
+  const {standaloneSession: start} = await import(pathToFileURL(join(root, 'tools/standalone-session.mjs')))
   const standard = join(root, 'std')
   const source = join(standard, 'result.dx')
   const dependency = join(standard, 'option.dx')
@@ -67,7 +79,7 @@ async function toolchainChecks(launcher, root, blocked, regular) {
   const closed = once(proc, 'close')
   const lines = protocolLines(proc.stdout)
   async function compare(request, ok) {
-    const expected = JSON.parse(reference(source, request + '\n'))
+    const expected = await freshCheck(source, request, '', start)
     assert.equal(expected.ok, ok, JSON.stringify(expected))
     proc.stdin.write(request + '\n')
     assert.deepEqual(JSON.parse((await lines.next()).value), expected)
@@ -112,7 +124,7 @@ async function toolchainChecks(launcher, root, blocked, regular) {
       worker.stdin.write(input + '\n')
       const reply = JSON.parse((await replies.next()).value)
       assert.deepEqual(reply, expected)
-      assert.deepEqual(reply, JSON.parse(reference(entry, input + '\n')))
+      assert.deepEqual(reply, await freshCheck(entry, input, '', start))
     }
     try {
       await verify('check', {ok: true})
@@ -207,11 +219,8 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
   const closed = once(proc, 'close')
   const lines = protocolLines(proc.stdout)
   async function compare(ok, line = 'check') {
-    const fresh = spawnSync(process.execPath, [fileURLToPath(new URL('../tools/check-session.mjs', import.meta.url)),
-      source, standalone, workspace], {cwd: project, env: regular, input: line + '\n', encoding: 'utf8'})
-    assert.equal(fresh.status, 0, fresh.stderr)
-    const expected = JSON.parse(fresh.stdout)
-    assert.equal(expected.ok, ok, fresh.stdout)
+    const expected = await freshCheck(source, line, workspace)
+    assert.equal(expected.ok, ok, JSON.stringify(expected))
     proc.stdin.write(line + '\n')
     const reply = await lines.next()
     assert.equal(reply.done, false, line + ' lost the native checker')
@@ -443,7 +452,7 @@ function libraryRuns(launcher, app, blocked, regular) {
 }
 
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.
-async function checkoutBuilds() {
+async function checkoutSessions(checker) {
   const root = join(cwd, 'checkout')
   const app = join(cwd, 'app')
   const bin = join(cwd, 'blocked')
@@ -470,17 +479,20 @@ async function checkoutBuilds() {
   writeFileSync(join(app, 'value.dx'), '(fn value [] i32/T (compile (+ 40 2)))', {flag: 'wx'})
   cpSync(standalone, compiler, {force: false, errorOnExist: true})
   execFileSync(join(root, 'tools/build-host.sh'), [], {env: regular})
-  // Either session must be able to bootstrap the checkout before the other has run.
-  const cold = {...blocked, DX_CACHE_DIR: join(cwd, 'checker cache')}
-  success(spawnSync(launcher, ['check', '--stdio', 'value.dx'],
-    {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
+  // Each group boots its own checkout from an empty cache with Node blocked.
+  if (checker) {
+    success(spawnSync(launcher, ['check', '--stdio', 'value.dx'],
+      {cwd: app, env: blocked, input: 'check\n', encoding: 'utf8'}))
+    await checkoutChecks(launcher, app, blocked, regular)
+    await toolchainChecks(launcher, root, blocked, regular)
+    await runPool([false, true], bootstrapJobs(process.argv[5]),
+      explicit => libraryChecks(launcher, app, blocked, regular, explicit))
+    return
+  }
   success(invoke())
-  await checkoutChecks(launcher, app, blocked, regular)
-  await toolchainChecks(launcher, root, blocked, regular)
   execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
   libraryRuns(launcher, app, blocked, regular)
   for (const explicit of [false, true]) {
-    await libraryChecks(launcher, app, blocked, regular, explicit)
     for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module, explicit)
   }
   const bytes = readFileSync(output)
@@ -824,8 +836,7 @@ async function mixedBuilds() {
   }
 }
 
-try {
-  writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
+async function buildSessions() {
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
   const simple = '(fn go [] unit/T ())'
   writeFileSync(leaf, simple)
@@ -1013,11 +1024,17 @@ try {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
-  if (process.argv[4] === '--native' && process.platform === 'linux' && process.arch === 'x64') await checkoutBuilds()
+  if (process.argv[4] === '--native' && process.platform === 'linux' && process.arch === 'x64') await checkoutSessions(false)
   await replacedDirectory()
   if (installed) invalidFrames()
   await mixedBuilds()
   await batchBuilds()
+}
+
+try {
+  writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
+  if (process.argv[4] === '--native-check') await checkoutSessions(true)
+  else await buildSessions()
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

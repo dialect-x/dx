@@ -69,6 +69,9 @@ groups.set('build-session', [process.execPath, 'tests/build-session.mjs', '--com
   ...(values.native ? ['--native'] : [])])
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    groups.set('check-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command, '--native-check'])
+  }
   groups.set('test-host', [process.execPath, 'tests/test-host.mjs'])
   groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
   groups.set('extension', [process.execPath, 'tests/extension.mjs'])
@@ -104,7 +107,10 @@ if (!Number.isSafeInteger(jobs) || jobs < 1) {
   console.error('--jobs requires a positive integer')
   process.exit(2)
 }
-if (values.native && values.jobs !== undefined) groups.get('test-host').push('--jobs', String(jobs))
+if (values.native && values.jobs !== undefined) {
+  groups.get('test-host').push('--jobs', String(jobs))
+  groups.get('check-session')?.push(String(jobs))
+}
 delete process.env.DX_COMPILER
 const compiler = values.compiler ? resolve(values.compiler) : (await import('../tools/local-compiler.mjs')).localCompiler()
 if (!compiler) {
@@ -124,7 +130,8 @@ const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 // Timed runs report groups on completion and ordinary runs preserve request order.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
-  const heavy = new Set(['effect-model', 'launcher', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines'])
+  const heavy = new Set(['effect-model', 'launcher', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines',
+    'local-compiler', 'build-session', 'test-host'])
   queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
 }
 const results = []

@@ -43,7 +43,9 @@ try {
   assert.ok(available.includes('run-map'))
   for (const name of Object.keys(standaloneEditGroups)) assert.ok(available.includes(name), name)
   for (const name of emissionGroups) assert.ok(available.includes(name + '-emission'), name)
-  for (const group of ['process-host', 'capabilities']) {
+  const native = ['process-host', 'capabilities']
+  if (process.platform === 'linux' && process.arch === 'x64') native.push('check-session')
+  for (const group of native) {
     assert.ok(!available.includes(group))
     assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))
   }
@@ -85,6 +87,15 @@ try {
   writeFileSync(join(cwd, 'tests/focused.mjs'), `
     console.log(JSON.stringify([...process.argv.slice(2)]))
   `, {flag: 'wx'})
+  if (native.includes('check-session')) {
+    copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/build-session.mjs'), constants.COPYFILE_EXCL)
+    const split = run(...selected, '--native', '--jobs', '1', 'check-session', 'build-session')
+    assert.equal(split.status, 0, split.stderr)
+    assert.deepEqual(split.stdout.trim().split('\n'), [
+      JSON.stringify(['--compiler', compiler, '--native-check', '1']),
+      JSON.stringify(['--compiler', compiler, '--native']), 'dX command checks passed',
+    ])
+  }
   function wasm(...args) {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }
