@@ -13,6 +13,9 @@ Keep terminal editing and streams with explicitly selected compilers on the host
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
 Call `evaluation-imports` once per expression because its loader memoizes file reads for a single request.
 Check a same-size library edit with restored timestamps in the open stream before measuring imported queries.
+Keep closed effect proofs with the [evaluator snapshot](../../../../../compiler/evaluation.dx).
+When changing the [effect walk](../../../../../compiler/effect.dx), compare the inputs to `proved` with the visit identity in `enqueue`.
+Run `./dx test --filter "evaluation " compiler/pipeline.test.dx` for rejected walks, callback arguments, returned closures and transitive source changes.
 
 With imports the launcher preopens only the bundled standard library at descriptor 3.
 Validate transitive names before loading them and reuse the session document cache.

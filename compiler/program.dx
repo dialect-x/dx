@@ -391,7 +391,8 @@
     (match (array/concat (array/literal _ first second)) ((Some items) items) (_ (trap)))))
 
 (fn/private verify [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
-  (dependencies (option/T Dependencies)) (staged (vector/T body/Function))] (result/T staging/Plan signature/Error)
+  (dependencies (option/T Dependencies)) (staged (vector/T body/Function))
+  (saved (option/T effect/Closed) :default (variant _ None))] (result/T staging/Plan signature/Error)
   (let/* [
     (resolve (match dependencies
       ((None) check-definition)
@@ -405,7 +406,7 @@
     (do
       (try/result (array/try-for-each computations (lambda [helper] (effect/contracts index helper resolve-body))))
       (try/result (instance/check index all (roots dependencies)))
-      (try/result (effect/check index all previous resolve))
+      (try/result (effect/check index all previous resolve :saved saved))
       (variant _ Ok plan))))
 
 ; Validates test computations with all callable declarations before any test module can execute them.
@@ -445,11 +446,13 @@
 ; Checks local definitions and retains host signatures without executable bodies.
 ; @param command-main Identifies the function the command wrapper will invoke after initialization.
 ; @param dependencies Reuses library bodies only while all standard sources and imported namespaces remain unchanged.
+; @param saved Reuses closed effect proofs within one validated evaluator snapshot.
 ; @param previous Supplies a successful check in declaration order after planning a revision.
 (fn check [(input source/Program) (index symbol/T)
   (command-main (option/T symbol/Definition) :default (variant _ None))
   (previous (array/T body/Function) :default (array/literal _))
-  (dependencies (option/T Dependencies) :default (variant _ None))] (result/T Checked signature/Error)
+  (dependencies (option/T Dependencies) :default (variant _ None))
+  (saved (option/T effect/Closed) :default (variant _ None))] (result/T Checked signature/Error)
   (let/* [
     (out ((vector/create body/Function)))
     (staged ((vector/create body/Function)))
@@ -576,7 +579,7 @@
         (ordered (try/result (ordered-declarations (get input units) groups)))
         (items (array/of-vector out))
         (_ (try/result (growth/check layouts)))
-        (computations (try/result (verify index items previous dependencies staged)))]
+        (computations (try/result (verify index items previous dependencies staged :saved saved)))]
         (variant _ Ok (new Checked input computations rec-groups (array/get (get input units) 0) items
           (vector/maybe-get expressions 0) (vector/maybe-get starts 0)
           (array/of-vector (get ordered imports)) (array/of-vector (get ordered segments))

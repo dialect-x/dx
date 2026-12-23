@@ -1,5 +1,6 @@
 (import body)
 (import emit)
+(import effect)
 (import pipeline)
 (import preview)
 (import program :as graph)
@@ -28,7 +29,7 @@
 ; Keeps one prepared standard library graph per evaluator session.
 (struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))])
 
-(struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies)])
+(struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)])
 
 ; Creates an empty cache for a new evaluator session.
 (fn cache [] Cache (new Cache (source/cache) (variant _ None)))
@@ -187,7 +188,7 @@
       :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
     (prepared (try/result (pipeline/prepare input "function" name)))]
     (do
-      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache))))
+      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed))))
       (variant _ Ok prepared))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
@@ -215,12 +216,14 @@
     (target (try/result (symbol/lookup index owner (variant _ Function) name)
       :map-error (lambda [error] (pipeline/explain "function" name error))))
     (sig (try/result (body/resolve index target) :map-error report))
-    (dependencies (match imports
-      ((Some sources) (option/map (get (get sources cache) previous) (lambda [snapshot] (get snapshot dependencies))))
+    (snapshot (match imports
+      ((Some sources) (get (get sources cache) previous))
       (_ (variant _ None))))
+    (dependencies (option/map snapshot (lambda [saved] (get saved dependencies))))
     ; Call target predictions live in this pass's index and must be recorded again for later emissions.
     (check (lambda []
-      (let answer (graph/check (get prepared graph) index :dependencies dependencies)
+      (let answer (graph/check (get prepared graph) index :dependencies dependencies
+        :saved (option/map snapshot (lambda [saved] (get saved closed))))
         (do
           (match imports
             ((Some sources) :when (symbol/has-predictions index) (set (get sources cache) previous (variant _ None)))

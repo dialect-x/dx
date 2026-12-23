@@ -107,7 +107,14 @@
 (type/alias/private Imports (array/T symbol/Definition))
 (struct/private Allowance [(imports Imports) (callbacks Callbacks)])
 (struct/private Proof [(imports Imports) (mut seen Visits)])
-(struct/private Trial [(keep (set/T Key)) (counts (map/T Key i32/T)) (mut widened bool/T)])
+; Remembers closed calls proved under an empty allowance in one unchanged evaluator library.
+(struct/opaque Closed [(known (map/T Key symbol/Definition))])
+
+; Starts a fresh set of proofs for a newly prepared library graph.
+(fn closed [] Closed (new Closed (map/create)))
+
+(struct/private Trial [(keep (set/T Key)) (counts (map/T Key i32/T)) (mut widened bool/T)
+  (closed (option/T Closed)) (mut pending (list/T symbol/Definition))])
 (enum/private CycleResult (EmptyCycle) (Unproven) (Retry i32/T))
 (enum/private CycleCheck (Cycles (map/T Key CycleResult)) (Probing instance/T i32/T))
 (struct/private Report [(index symbol/T) (owner text/T) (params (array/T declaration/Parameter))
@@ -5728,12 +5735,28 @@
           (variant _ None))))
     (_ (variant _ None))))
 
+; Only direct, unspecialized standard calls without argument facts have a context-free visit.
+; Keep tentative entries private until every queued obligation has succeeded.
+(fn/private proved [(trial Trial) (work Work)] bool/T
+  (match (get trial closed)
+    ((Some saved)
+      (match work
+        ({origin {target item types (:array) parent (Some {parent (None)})}
+          callbacks (Empty) indices (Empty) derived (None) closures (Empty)}
+          :when (text/starts-with (get item owner) "std/")
+          (match (map/get (get saved known) (symbol/result-key item))
+            ((Some prior) :when (ref/same prior item) true)
+            (_ (do (set trial pending (list/prepend item (get trial pending))) false))))
+        (_ false)))
+    (_ false)))
+
 ; Build callee schemes by traversal so recursive calls do not start nested inference.
 ; Leave unresolved calls and shortest diagnostic paths to the same traversal.
 (fn/private discharged [(index symbol/T) (cache Bodies) (search Search) (work Work) (resolve Resolver)] bool/T
   (let/* [
     (mode (get search mode))
     (_ (match mode
+      ((Enforce _ _ (non-null trial)) :when (proved trial work) (return true))
       ((Collect report) (return (empty-cycle index cache resolve work report search)))
       ((Infer {compose false}) (return false))
       ; A general row joins all arms and cannot specialize a known enum input.
@@ -5957,25 +5980,32 @@
 ; Discard every tentative visit before retrying a rejected bound with exact cases.
 ; Only successful walks may contribute shared visits to another root.
 (fn/private enforce [(index symbol/T) (cache Bodies) (proof Proof) (root symbol/Definition) (bound Annotation)
-  (calls Callbacks) (resolve Resolver) (keep (set/T Key))] (result/T unit/T signature/Error)
+  (calls Callbacks) (resolve Resolver) (keep (set/T Key)) (saved (option/T Closed))] (result/T unit/T signature/Error)
   (let/* [
     (imports (get proof imports))
     (before (set/size keep))
-    (trial (new Trial keep (map/create) false))]
+    (trial (new Trial keep (map/create) false saved (list/empty)))]
     (match (walk index cache (get proof seen) root (variant _ Enforce bound imports (ref/nullable trial)) calls resolve)
       ((Err _) :when (get trial widened)
         (do
           (set proof seen (map/create))
           ; Each retry must keep at least one more declaration precise.
           (if (> (set/size keep) before)
-            (enforce index cache proof root bound calls resolve keep)
+            (enforce index cache proof root bound calls resolve keep saved)
             (walk index cache (get proof seen) root (variant _ Enforce bound imports (ref/null Trial)) calls resolve))))
+      ((Ok _)
+        (variant _ Ok (match saved
+          ((Some table) (list/for-each (get trial pending) (lambda [item]
+            (map/put (get table known) (symbol/result-key item) item))))
+          (_ ()))))
       ((:as _ result) result))))
 
 ; Checks explicit host-access bounds against resolved calls before emission.
 ; @param previous Supplies the successful check selected by the revision planner or an empty array.
+; @param saved Requires the same validated standard library graph across evaluator queries.
 (fn check [(index symbol/T) (items (array/T body/Function)) (previous (array/T body/Function))
-  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))]
+  (resolve (-> symbol/T symbol/Definition (result/T body/Function signature/Error)))
+  (saved (option/T Closed) :default (variant _ None))]
   (result/T unit/T signature/Error)
   (if (! (needs-proof items previous 0 0)) (variant _ Ok ())
     (let/* [
@@ -5990,5 +6020,10 @@
                 (let proof (match (get bound methods)
                   ((Empty) (proof-for proofs (get allowed imports)))
                   (_ (new Proof (get allowed imports) (map/create))))
-                  (enforce index cache proof root bound (get allowed callbacks) resolve (set/create)))))
+                  (enforce index cache proof root bound (get allowed callbacks) resolve (set/create)
+                    (match allowed
+                      ({imports (:array) callbacks (Empty)}
+                        :when (and (= (array/length (get bound entries)) 0)
+                          (text/= (get root owner) (symbol/entry index))) saved)
+                      (_ (variant _ None)))))))
             (_ (variant _ Ok ())))))))))

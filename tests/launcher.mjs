@@ -1286,6 +1286,26 @@ async function checkDirectTypes() {
     try {
       child.stdin.write('(format-name/make)\r')
       assert.deepEqual(JSON.parse((await replies.next()).value), {ok: true, type: 'format-name/%s'})
+      const choose = name => '(import/fn poll "host" "poll" [] i32/T) (fn safe [] i32/T 42) ' +
+        '(fn make [] i32/T (' + name + '))'
+      const ask = async () => {
+        child.stdin.write('\n(format-name/make)\r')
+        return JSON.parse((await replies.next()).value)
+      }
+      const replace = name => {
+        writeFileSync(file, choose(name))
+        utimesSync(file, 123456789, 123456789)
+      }
+      replace('safe')
+      assert.deepEqual(await ask(), {ok: true, type: 'i32/T'})
+      assert.deepEqual(await ask(), {ok: true, type: 'i32/T'})
+      replace('poll')
+      assert.match((await ask()).diagnostic, /cannot verify :effects \[\]/)
+      assert.match((await ask()).diagnostic, /cannot verify :effects \[\]/)
+      rmSync(file)
+      assert.match((await ask()).diagnostic, /format-name.dx: not found/)
+      replace('safe')
+      assert.deepEqual(await ask(), {ok: true, type: 'i32/T'})
       writeFileSync(file, source('%d'))
       utimesSync(file, 123456789, 123456789)
       child.stdin.end(Buffer.concat([Buffer.from('\n(format-name/make)\r\n(\r'), Buffer.from([226, 130, 10]), Buffer.from('true')]))

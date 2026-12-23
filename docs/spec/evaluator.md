@@ -149,6 +149,11 @@ A present payload costs one preview slot and an absent option never reads its pa
 
 A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.
 Each request checks the expression and its host effect bound afresh.
+After a successful walk under `:effects []`, the evaluator remembers direct calls to monomorphic standard functions that required no argument facts, derived methods or index mappings.
+The next query can reuse that proof only for the same declaration under the same conditions.
+The cache holds declarations from the validated library snapshot and never retains the previous expression.
+A rejected walk contributes no proofs.
+Calling a returned closure still requires its own check.
 When emitting a value, the compiler can reuse standard library bodies already checked for that proof.
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.

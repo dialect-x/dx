@@ -36,12 +36,15 @@ The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm s
 With the default compiler on Linux amd64, [piped type queries](docs/spec/evaluator.md) run without Node.
 Plain input supports multiline expressions and cancellation while `--stdio` returns an independent JSON reply per line.
 
+The evaluator reuses successful [effect proofs](docs/spec/evaluator.md) for direct monomorphic standard calls without caller-specific facts.
+Each request still validates the imported source bytes, checks the new expression and verifies its callbacks.
+
 ## Next small milestone
 
-Measure where repeated imported type queries spend time in the resident compiler on Linux amd64.
-Reduce the cost of checking unchanged standard imports while retaining content-based validation on every request.
-Verify same-size edits with restored timestamps, missing files and recovery in a live session.
-Compare first replies and repeated queries with and without imports on linux.local.
+Profile repeated type queries that import large standard modules but call only a small function.
+Measure file validation separately from symbol collection and body checking on Linux amd64.
+Reduce the dominant repeat cost while checking exact source contents each time.
+Compare live edits, failures and recovery against a fresh compiler.
 
 ## Bootstrap details
 

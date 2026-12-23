@@ -3578,6 +3578,36 @@
         (array/set leaf 0 pure)
         (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
+(test "evaluation never shares rejected calls or argument-specific effect proofs"
+  (let/* [
+    (library (text/format
+      "(import/fn poll \"host\" \"poll\" [] i32/T) "
+      "(fn read [] i32/T (poll)) "
+      "(fn clean [] i32/T 42) "
+      "(fn make [] (-> i32/T) (lambda [] (poll))) "
+      "(fn use [(f (-> i32/T))] i32/T (f)) "
+      "(enum Switch (On) (Off)) "
+      "(fn choose [(s Switch)] i32/T (match s ((Off) 0) ((On) (poll))))"))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") (lambda [_] (variant _ Ok library)) (evaluation/cache))))
+    (query (lambda [expr] (evaluation/type expr :imports imports)))
+    (denied (lambda [expr]
+      (match (query expr)
+        ((Err message) (text/contains message "cannot verify :effects []"))
+        (_ false))))]
+    (and
+      (denied "(demo/read)")
+      (denied "(+ 1 (demo/read))")
+      (match (query "(demo/clean)") ((Ok "i32/T") true) (_ false))
+      (denied "(do (demo/clean) (demo/read))")
+      (match (query "(demo/make)") ((Ok "(-> i32/T)") true) (_ false))
+      (denied "(apply (demo/make))")
+      (match (query "(demo/use (lambda [] (demo/clean)))") ((Ok "i32/T") true) (_ false))
+      (denied "(demo/use (lambda [] (demo/poll)))")
+      (match (query "(demo/choose (variant _ Off))") ((Ok "i32/T") true) (_ false))
+      (denied "(demo/choose (variant _ On))")
+      (match (query "(+ 1 (demo/clean))") ((Ok "i32/T") true) (_ false)))))
+
 (test "evaluation retains imported call target hints after type and value queries"
   (let/* [
     (library (text/format
