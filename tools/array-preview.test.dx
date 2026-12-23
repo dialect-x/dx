@@ -6,6 +6,21 @@
     (lambda [i] (text/of-i32 (match i (0 -2147483648) (1 2147483647) (_ (trap))))) 2)
     "[-2147483648 2147483647 … 1 more] : (array/T i32/T)"))
 
+(test "nested integer arrays spend one slot per row and only read visible elements"
+  (let/* [
+    (read (lambda [(i i32/T)]
+      (match i
+        (0 (new array-preview/Row 0 (lambda [_] (trap))))
+        (1 (new array-preview/Row 3 (lambda [j] (match j (0 "-1") (1 "2") (_ (trap))))))
+        (_ (trap)))))]
+    (and
+      (text/= (array-preview/format-nested "T" 0 read 1 true) "false 0 [] : T")
+      (text/= (array-preview/format-nested "T" 1 read 1 true) "false 1 [[]] : T")
+      (text/= (array-preview/format-nested "T" 2 read 1 true) "true 2 [[] … 1 more] : T")
+      (text/= (array-preview/format-nested "T" 2 read 2 true) "true 2 [[] [… 3 more]] : T")
+      (text/= (array-preview/format-nested "T" 4 read 4 true) "true 4 [[] [-1 2 … 1 more] … 2 more] : T")
+      (text/= (array-preview/format-nested "T" 2 read 3 false) "[[] [-1 … 2 more]] : T"))))
+
 (test "text preview quotes a bounded prefix without splitting a surrogate pair"
   (and
     (text/= (array-preview/quote "a🙂" 3) "\"a🙂\"")

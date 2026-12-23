@@ -2,6 +2,7 @@
 (import std/cli)
 (import std/json)
 (import std/text)
+(import std/vector)
 
 ; Formats an unsigned packed element with a fixed number of hexadecimal digits.
 (fn hexadecimal [(value i32/T) (width i32/T)] text/T
@@ -13,9 +14,11 @@
 (fn format [(type text/T) (length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
   (let/* [
     (count (if (< length limit) length limit))
-    (items (array/init count render))
-    (suffix (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))]
-    (text/format "[" (text/join items " ") suffix "] : " type)))
+    (items (array/init count render))]
+    (text/format "[" (text/join items " ") (omitted length count) "] : " type)))
+
+(fn/private omitted [(length i32/T) (count i32/T)] text/T
+  (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))
 
 ; Quotes the visible prefix and puts any truncation marker after the closing quote.
 (fn quote [(value text/T) (limit i32/T)] text/T
@@ -31,6 +34,39 @@
 
 (fn/private reply [(length i32/T) (truncated bool/T) (value text/T)] text/T
   (text/format (if truncated "true " "false ") length " " value))
+
+; Supplies the length and indexed display of one visible nested array.
+(struct Row [(length i32/T) (render (-> i32/T text/T))])
+
+; Each row costs a slot before any of its elements can be visited.
+(fn/private rows [(length i32/T) (read (-> i32/T Row)) (remaining i32/T) (out (vector/T text/T))] bool/T
+  (let i (vector/length out)
+    (if (= i length) false
+      (if (= remaining 0) true
+        (let/* [
+          (item (read i))
+          (size (get item length))
+          (budget (- remaining 1))
+          (count (if (< size budget) size budget))
+          (items (array/init count (get item render)))]
+          (do (vector/push out (text/format "[" (text/join items " ") (omitted size count) "]"))
+            (if (< count size) true (rows length read (- budget count) out))))))))
+
+; Formats nested arrays with one shared slot budget and the original outer length.
+(fn format-nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T)] text/T
+  (let/* [
+    (out ((vector/create text/T)))
+    (truncated (rows length read limit out))
+    (value (format type length (lambda [i] (vector/get out i)) (vector/length out)))]
+    (if stream (reply length truncated value) value)))
+
+; Uses the compiler's slot limit for a checked nested array.
+(fn display-nested [(type text/T) (length i32/T) (read (-> i32/T Row))] unit/T
+  (match (cli/args)
+    ((:array count) (cli/println (format-nested type length read (positive count) false)))
+    ((:array "--stream" count _ checked) :when (text/= type checked)
+      (cli/println (format-nested type length read (positive count) true)))
+    (_ (trap))))
 
 ; Renders visible text once and reports either omitted elements or shortened fields in stream mode.
 (fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))

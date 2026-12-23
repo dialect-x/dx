@@ -1,0 +1,54 @@
+(import array-preview)
+(import std/text)
+
+; Reads the checked nested array through the common reference type.
+(import/fn value "expr" "value" [] eq/T)
+
+(fn/private signed [(n i31/T)] text/T (text/of-i32 (i32/from-i31 n)))
+
+(fn/private (row A) [(items (array/T A)) (render (-> A text/T))] array-preview/Row
+  (new array-preview/Row (array/length items) (lambda [i] (render (array/get items i)))))
+
+(fn/private (immutable-row A) [(items (immutable-array/T A)) (render (-> A text/T))] array-preview/Row
+  (new array-preview/Row (immutable-array/length items) (lambda [i] (render (immutable-array/get items i)))))
+
+; Evaluates the expression once and reads each visible row through its checked array type.
+(fn main [] unit/T
+  (match (value)
+    ((:is (array/T (array/T i31/T)) rows)
+      (array-preview/display-nested "(array/T (array/T i31/T))" (array/length rows)
+        (lambda [i] (row (array/get rows i) signed))))
+    ((:is (array/T (array/T i32/T)) rows)
+      (array-preview/display-nested "(array/T (array/T i32/T))" (array/length rows)
+        (lambda [i] (row (array/get rows i) text/of-i32))))
+    ((:is (array/T (array/T i64/T)) rows)
+      (array-preview/display-nested "(array/T (array/T i64/T))" (array/length rows)
+        (lambda [i] (row (array/get rows i) text/of-i64))))
+    ((:is (array/T (immutable-array/T i31/T)) rows)
+      (array-preview/display-nested "(array/T (immutable-array/T i31/T))" (array/length rows)
+        (lambda [i] (immutable-row (array/get rows i) signed))))
+    ((:is (array/T (immutable-array/T i32/T)) rows)
+      (array-preview/display-nested "(array/T (immutable-array/T i32/T))" (array/length rows)
+        (lambda [i] (immutable-row (array/get rows i) text/of-i32))))
+    ((:is (array/T (immutable-array/T i64/T)) rows)
+      (array-preview/display-nested "(array/T (immutable-array/T i64/T))" (array/length rows)
+        (lambda [i] (immutable-row (array/get rows i) text/of-i64))))
+    ((:is (immutable-array/T (array/T i31/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (array/T i31/T))" (immutable-array/length rows)
+        (lambda [i] (row (immutable-array/get rows i) signed))))
+    ((:is (immutable-array/T (array/T i32/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (array/T i32/T))" (immutable-array/length rows)
+        (lambda [i] (row (immutable-array/get rows i) text/of-i32))))
+    ((:is (immutable-array/T (array/T i64/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (array/T i64/T))" (immutable-array/length rows)
+        (lambda [i] (row (immutable-array/get rows i) text/of-i64))))
+    ((:is (immutable-array/T (immutable-array/T i31/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (immutable-array/T i31/T))" (immutable-array/length rows)
+        (lambda [i] (immutable-row (immutable-array/get rows i) signed))))
+    ((:is (immutable-array/T (immutable-array/T i32/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (immutable-array/T i32/T))" (immutable-array/length rows)
+        (lambda [i] (immutable-row (immutable-array/get rows i) text/of-i32))))
+    ((:is (immutable-array/T (immutable-array/T i64/T)) rows)
+      (array-preview/display-nested "(immutable-array/T (immutable-array/T i64/T))" (immutable-array/length rows)
+        (lambda [i] (immutable-row (immutable-array/get rows i) text/of-i64))))
+    (_ (trap))))

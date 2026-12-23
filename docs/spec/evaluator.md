@@ -80,6 +80,11 @@ Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
+The [nested array helper](../../tools/eval-nested-array.dx) also handles arrays of these arrays with either mutability at each level.
+The compiler checks the complete type before wrapping the result with `eq/of-ref`.
+The helper reads the result once and matches its layout with `:is`.
+Each visible row costs one of the 16 slots even when empty and each visible integer costs another.
+The preview reports the outer length and marks truncation when it omits any row or integer.
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.

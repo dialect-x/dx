@@ -1417,7 +1417,9 @@ async function checkPreviewExecution() {
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
+    for (const expression of ['(array/repeat (array/repeat 7 8) 3)', '(if true (trap) (array/literal (array/T i32/T)))',
+      '(immutable-array/literal _ (array/literal _ (i31/from-i32 -1)))',
+      '(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
       '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))',
       '(i32x4/splat 67305985)', '(if true (trap) (i32x4/splat 1))', '(if true (trap) (array/literal unit/T))',
       '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))',
@@ -1518,6 +1520,7 @@ async function checkPreviewExecution() {
       ['text-array', '(array/literal _ "a" "b")'], ['immutable-text-array', '(immutable-array/literal text/T)'],
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
+      ['nested-array', '(array/literal (array/T i32/T))'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
     ]) {
       const helper = join(checkout, 'lib/eval-' + name + '.wasm')

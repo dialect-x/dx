@@ -325,6 +325,10 @@
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
     ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "v128")
+    ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "i31/T" "i32/T" "i64/T") item))))
+      (let matches (lambda [(inner text/T)]
+        (! (text/= (array-helper type (text/format "(" inner " " item ")") "nested-array") "")))
+        (if (or (matches "array/T") (matches "immutable-array/T")) "nested-array" "")))
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")
@@ -524,6 +528,11 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix)))) ()))
+    ; Give the shared nested array helper one exact import signature across element types.
+    (_ (if (and (text/= selected "nested-array") (! (get plan wrapped)))
+      (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")
+        (return (compile-expression expression imports declarations available pooled
+          (variant _ Some (with plan {wrapped true source wrapper names (array/literal text/T)}))))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
     (_ (if (and (or general (get plan wrapped)) (text/= helpers "") (! (text/= (get plan source) "")))

@@ -50,6 +50,9 @@ Count preview process starts across native replies, general previews and traps.
 Send a CR and wait for its reply before sending the LF to catch blocking reads at a split CRLF.
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
+For a shared [nested array helper](../../../../../tools/eval-nested-array.dx), check the complete source type before erasing it because booleans and 32-bit integers share storage.
+Export a wrapper returning `eq/T` via `eq/of-ref` so the one-shot Wasmtime preload sees the exact import signature.
+Match the result once with `:is` and check both one-shot evaluation and `node tests/test-host.mjs scalarStream`.
 For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
 Measure each helper's first use separately from later requests in mixed sessions.
 Keep output private until the helper finishes so a trap can still return one complete reply.

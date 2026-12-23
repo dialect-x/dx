@@ -1984,7 +1984,7 @@ async function mixedStream(args, native, options, reference) {
   // Exercise large preview records and results on both sides of a native request.
   const large = [JSON.stringify('π🌱'.repeat(16000)), '42', '"again"'].join('\n')
   assert.equal(execFileSync(host, [...preview, ...args.slice(1)], {...options, input: large}), reference(large))
-  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n' + nested + '\n43\n'})
+  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal (array/T text/T))\n43\n'})
   assert.equal(stopped.status, 1)
   assert.equal(stopped.stdout, answers[0] + '\n')
   assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
@@ -2221,7 +2221,20 @@ async function scalarStream() {
   assert.equal(results.at(-3).truncated, false)
   assert.equal(results.at(-2).truncated, true)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: sequences}), hosted)
-  assert.match(execFileSync(host, native, {...options, input: '(array/literal _ (array/literal i32/T 42))'}), /^preview /)
+  const nested = ['(array/repeat (array/repeat 7 8) 3)', '(array/repeat (array/literal i32/T) 17)',
+    '(array/repeat (array/repeat 7 15) 1)', '(array/repeat (array/repeat 7 16) 1)',
+    '(if true (trap) (array/literal (array/T i32/T)))', '(array/literal (array/T i32/T))']
+  for (const outer of ['array', 'immutable-array']) {
+    for (const inner of ['array', 'immutable-array']) {
+      for (const [type, value] of [['i31/T', '(i31/from-i32 -1073741824)'], ['i32/T', '-2147483648'],
+        ['i64/T', '(i64/literal "-9223372036854775808")']]) {
+        nested.push(`(${outer}/literal _ (${inner}/literal ${type}) (${inner}/literal _ ${value}))`)
+      }
+    }
+  }
+  const arrays = nested.join('\n')
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: arrays}), reference(arrays))
+  assert.match(execFileSync(host, native, {...options, input: '(array/literal (array/T bool/T))'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
   rmSync(helper('f32'))
@@ -2278,6 +2291,7 @@ async function scalarStream() {
     ['v128', '(i32x4/splat 0)', 'false 15'],
     ['i32-array', '(array/repeat 0 17)', 'false 17'],
     ['i32-array', '(array/literal i32/T)', 'true 0'],
+    ['nested-array', '(array/literal (array/T i32/T))', 'true 0'],
     ['text-array', '(array/literal text/T)', 'false -1'],
     ['text-array', '(array/literal text/T)', 'false 00'],
   ]) {
