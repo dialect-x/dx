@@ -142,11 +142,13 @@ The host loads only requested helpers and keeps expression modules in memory for
 
 Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scalar or text elements and report the logical length independently of spare capacity.
 
+The [Linux v0.4.0 candidate](docs/spec/milestones.md#v040-release-milestone) at `ebdc66fa` reduced median first replies by 26–35% across five resident workloads on linux.local.
+
 ## Next small milestone
 
-Recheck the [v0.4.0 Linux release milestone](docs/spec/milestones.md#v040-release-milestone) with the latest packaged toolchain on linux.local.
-Measure first replies, warm edits and recovery against the pinned release and compare emitted bytes.
-Record the verified revision and identify the largest remaining cost in the everyday development loop.
+Measure where the Linux amd64 resident command builder spends its first 53 ms on linux.local.
+Separate startup from standard library loading, code generation and output publication.
+Use the slowest measured step to guide an improvement and verify emitted bytes and failed edit recovery against the [release baseline](docs/spec/milestones.md#v040-release-milestone).
 
 ## Bootstrap details
 
