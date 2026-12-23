@@ -160,6 +160,13 @@ try {
   (doc "Local **tools**.")`
   assert.equal(run(['help', '--sexp', '--file', path, 'keep']), header + '\n' + member + ')\n')
   localCatalog = run(['help', '--sexp', '--file', path])
+  assert.equal(run(['help', '--sexp', '--file', path, '--search', '@RETURNS']), header + '\n' + member + ')\n')
+  assert.equal(run(['help', '--file', '-', '--search', 'CoUnT'], 0, input), '<stdin>/count  Counts items.\n')
+  assert.equal(run(['help', '--file', '-', '--search', 'helper'], 2, input),
+    'No documentation in <stdin> matches helper.\n')
+  for (const args of [['--search'], ['--search', ''], ['--search', 'keep', 'extra']]) {
+    assert.match(run(['help', '--file', '-', ...args], 2, Buffer.from([0xff])), /Usage: dx help/)
+  }
   assert.ok(localCatalog.includes(member))
   const stdinCatalog = run(['help', '--sexp', '--file', '-'], 0, input)
   assert.equal(stdinCatalog, localCatalog.replaceAll(JSON.stringify(path).slice(1, -1), '<stdin>'))
@@ -209,6 +216,8 @@ function checkExamples() {
     const select = (query, input = catalog) => execFileSync(join(root, 'dx'), ['select', '--forms', query, '-'],
       {...options, input, encoding: 'utf8'})
     assert.equal(select('(form fn)', localCatalog), '(fn (keep A) [(x A)] A :effects [])\n(fn count [] i32/T)\n')
+    const matches = run(['help', '--sexp', '--file', '-', '--search', 'keep'], 0, buffer)
+    assert.equal(select('(form location)', matches), '(location 2 26 50)\n')
     assert.equal(select('(child (form member) (form location))', unsaved),
       '(location 2 8 12)\n(location 2 26 50)\n')
     assert.equal(select('(child (form member) (form doc))', unsaved), '(doc "🦊")\n(doc "")\n')

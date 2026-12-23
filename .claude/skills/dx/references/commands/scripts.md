@@ -15,10 +15,12 @@ Use `./dx help --search TERM` to search public names and documentation without b
 On Linux amd64 a checkout with `lib/dx.wasm` prepares the reader and built-in examples on the first documentation request.
 Later requests reuse them while the inputs match.
 
-Use `./dx help --file FILE [SYMBOL]` to inspect public top-level declarations without checking the source, loading imports or running the module.
+Use `./dx help --file FILE [SYMBOL | --search TERM]` to inspect public top-level declarations without checking the source, loading imports or running the module.
 Pass `-` for stdin, including unsaved edits.
 A module summary shows the first line of each declaration’s documentation.
 A symbol lookup shows the full Markdown.
+Search matches public names and full Markdown case-insensitively and prints a summary for each match.
+Add `--sexp` before `--file` to keep signatures, documentation and original locations for matching declarations.
 The reader omits function bodies, private declarations and opaque layouts.
 Use `./dx check` separately to validate the program.
 
@@ -40,6 +42,7 @@ A name can appear on a later line than its declaration.
 
 ```sh
 ./dx help --file pkg/catalog.dx catalog
+./dx help --sexp --file - --search 'structured local' < pkg/catalog.dx | ./dx select --forms '(form location)' -
 ./dx help --sexp --file pkg/catalog.dx catalog | ./dx select --forms '(child (form member) (form location))' -
 ./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ./dx help --sexp std/immutable-array

@@ -88,7 +88,8 @@
     ((Overview) true)
     ((Detail symbol) (text/= name symbol))
     ((Search term)
-      (text/contains (unicode/lowercase (text/format (get page name) "/" name " " doc)) term))))
+      (let label (if (get page local) name (text/format (get page name) "/" name))
+        (text/contains (unicode/lowercase (text/format label " " doc)) term)))))
 
 (fn/private summary [(doc text/T)] text/T
   (match (text/index-of doc "\n")

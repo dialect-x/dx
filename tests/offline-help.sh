@@ -80,6 +80,11 @@ if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.mjs &
     wait "$first"
     grep -Fq 'Adds two values.' "$work/integer"
     grep -Fq 'A local value.' "$work/local"
+    printf '%s\n' '(import missing)' '; A local value.' '(fn local [] i32/T 1)' > "$work/source.dx"
+    ./dx help --file "$work/source.dx" --search VALUE > "$work/plain"
+    grep -Fxq "$work/source.dx/local  A local value." "$work/plain"
+    ./dx help --sexp --file - --search VALUE < "$work/source.dx" > "$work/filtered"
+    grep -Fq '(location 3 34 38)' "$work/filtered"
     # After the concurrent cold requests only the reader should run.
     export HELP_ENGINE=$(type -P wasmtime)
     cat > "$work/bin/wasmtime" <<'ENGINE'

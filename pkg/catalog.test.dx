@@ -1,6 +1,17 @@
 (import catalog)
 (import std/text)
 
+(test "local search matches public names and Markdown independently of the path"
+  (let/* [
+    (source (text/format "(import unavailable)\n(fn/private hidden [] unit/T ())\n"
+      "; Returns a value.\n; Supports ΟΣ.\n(fn visible [] unit/T (hidden))\n"
+      "(fn other [] unit/T ()) ; Keeps ΟΣ."))
+    (find (lambda [(term text/T)] (catalog/render (catalog/catalog source "hidden.dx" "" term false true))))]
+    (and
+      (text/= (find "hidden") "")
+      (text/= (find "VISIBLE") "hidden.dx/visible  Returns a value.")
+      (text/= (find "ος") "hidden.dx/visible  Returns a value.\nhidden.dx/other  Keeps ΟΣ."))))
+
 (test "structured local help quotes Markdown and preserves UTF-16 locations"
   (let/* [
     (source "; 🦊 \"(fn sample)\"\r\n  (fn (keep T) [(x T)] T x)")

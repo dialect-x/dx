@@ -6,10 +6,14 @@
 
 In the current checkout, inspect a local module without building it or following its imports.
 Pass a symbol for its full documentation or pipe the public signatures into a selector.
+Use `--search` to match public names and their documentation, including lines below the summary.
+Structured results keep the locations in the original source.
 
 ```sh
 ./dx help --file pkg/catalog.dx
 ./dx help --file pkg/catalog.dx catalog
+./dx help --file pkg/catalog.dx --search 'structured local'
+./dx help --sexp --file - --search 'structured local' < pkg/catalog.dx | ./dx select --forms '(form location)' -
 ./dx help --sexp --file - < pkg/catalog.dx | ./dx select --forms '(form fn)' -
 ```
 

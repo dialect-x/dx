@@ -36,10 +36,12 @@ function showLibrary(name, symbol) {
   console.log(text)
 }
 
-function showFile(path, symbol) {
+function showFile(path, symbol, term) {
   try {
     const source = readFile(path === '-' ? 0 : path)
-    const text = catalog(source, path === '-' ? '<stdin>' : path, {sexp, symbol, local: true})
+    const name = path === '-' ? '<stdin>' : path
+    const text = catalog(source, name, {sexp, symbol, term, local: true})
+    if (!text && term) return fail('No documentation in ' + name + ' matches ' + term + '.')
     if (!text) return fail('Unknown symbol ' + symbol + '. Try dx help --file ' + JSON.stringify(path) + '.')
     console.log(text)
   } catch (error) {
@@ -50,11 +52,12 @@ function showFile(path, symbol) {
 
 function help() {
   if (topic === '--file') {
-    if (!arg || topics.length > 3 || member === '') return fail('Usage: dx help [--sexp] --file FILE [SYMBOL]')
+    if (arg && member === '--search' && topics.length === 4 && topics[3]) return showFile(arg, '', topics[3])
+    if (!arg || topics.length > 3 || member === '--search' || member === '') return fail('Usage: dx help [--sexp] --file FILE [SYMBOL | --search TERM]')
     return showFile(arg, member)
   }
   if (sexp && topic !== 'std' && !topic?.startsWith('std/') && topic !== '--search') {
-    return fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}')
+    return fail('Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}')
   }
   if (topic === '--search' && arg && topics.length === 2) {
     let matched = false

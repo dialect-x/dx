@@ -317,11 +317,15 @@ Installed [declaration help](docs/spec/documentation.md) uses the dX reader and 
 The package omits the JavaScript help reader and example loader.
 [Release checks](tests/help.mjs) compile every numbered example and reject gaps.
 
+[Local help](docs/guide/inspection.md) searches public names and Markdown with `dx help --file FILE --search TERM`.
+Use `-` for unsaved edits and `--sexp` for signatures with original source locations.
+Search ignores the filename and never loads imports.
+
 ## Next small milestone
 
-Extend documentation search to a local file or unsaved source with `dx help --file FILE --search TERM`.
-Match public names and documentation without loading imports.
-Keep structured source locations usable by selectors and test both files and stdin with Node blocked.
+Validate standalone stdin builds without Node when wasm-tools is missing or lacks the requested features.
+Check the complete core binary header and validate the staged bytes with Wasmtime without running the guest.
+Cover invalid compiler output and preserve existing destinations on failure.
 
 ## Bootstrap details
 

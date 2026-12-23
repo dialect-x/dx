@@ -2871,6 +2871,12 @@ function checkModuleHelp() {
   try {
     assert.equal(invoke(['help', '--file', file, 'keep'], options), '(fn keep [] i32/T)\n\n🦊 Keeps the value.\n')
     assert.match(invoke(['help', '--sexp', '--file', '-'], options), /\(location 2 23 27\)/)
+    assert.equal(invoke(['help', '--file', file, '--search', 'VALUE'], options),
+      'array.dx/keep  🦊 Keeps the value.\n')
+    assert.equal(invoke(['help', '--sexp', '--file', '-', '--search', '🦊'], options),
+      invoke(['help', '--sexp', '--file', '-', 'keep'], options))
+    assert.equal(invoke(['help', '--file', file, '--search', 'array'], {...options, status: 2}),
+      'No documentation in array.dx matches array.\n')
     assert.equal(invoke(['help', '--file', file, 'get'], {...options, status: 2}),
       'Unknown symbol get. Try dx help --file "array.dx".\n')
     assert.equal(invoke(['help', '--file', '-'], {...options, input: Buffer.from([0xff]), status: 2}),

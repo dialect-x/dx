@@ -73,9 +73,12 @@
         (cli/println "Use dx help std/MODULE or dx help std/MODULE/SYMBOL.\n")
         (array/for-each modules (lambda [name]
           (if (text/ends-with name ".test") () (cli/println (text/format "std/" name)))))))
-    ((:array format kind path symbol :rest examples)
+    ((:array format kind path query :rest examples)
       (let/* [
-        (local (text/= kind "file"))
+        (local (! (text/= kind "module")))
+        (search (text/= kind "search"))
+        (symbol (if search "" query))
+        (term (if search query ""))
         (name (if (text/= path "-") "<stdin>" path))
         (source (if local
           (match (cli/read-stdin-text)
@@ -83,11 +86,12 @@
             ((Err (InvalidUtf8 _)) (do (fail (text/format name ": invalid UTF-8")) (trap)))
             (_ (do (cli/exit 4) (trap))))
           (utf8/decode-lossy (required (cli/read-stdin-bytes 268435456)))))
-        (page (catalog/catalog source name symbol "" (text/= format "sexp") local))
+        (page (catalog/catalog source name symbol term (text/= format "sexp") local))
         (_ (array/for-each examples (lambda [example] (catalog/operations page example))))
         (output (catalog/render page))]
-        (if (text/= output "")
-          (fail (text/format "Unknown symbol " symbol ". Try dx help "
-            (if local (text/format "--file " (json/quote path)) name) "."))
-          (cli/println output))))
+        (match output
+          ("" :when search (fail (text/format "No documentation in " name " matches " term ".")))
+          ("" (fail (text/format "Unknown symbol " symbol ". Try dx help "
+            (if local (text/format "--file " (json/quote path)) name) ".")))
+          (_ (cli/println output)))))
     (_ (cli/exit 4))))

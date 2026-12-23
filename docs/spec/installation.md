@@ -10,9 +10,13 @@ The [Linux installer](../../install.sh) manages a complete release under the use
 Run `dx upgrade` from that installation to check the latest archive and switch toolchains after a successful compilation check.
 Use `dx help` to browse commands and `dx help std` to inspect the standard library without a compiler or network connection.
 [`dx help --sexp std`](../../.claude/skills/dx/references/commands/scripts.md) emits module and member forms with queryable signatures and quoted Markdown.
-Use `dx help --file FILE [SYMBOL]` for public declarations in a local module or `--file -` for unsaved source.
+Use `dx help --file FILE [SYMBOL | --search TERM]` for public declarations in a local module or `--file -` for unsaved source.
 The same `--sexp` format uses the supplied path or `<stdin>` in place of the standard library name.
 Local documentation requires no compiler, import resolution or execution.
+Local search compares the Unicode lowercase forms of the term and each public name and its Markdown.
+The path labels the results and stays out of the search.
+Plain results list each matching name and its first documentation line in source order.
+If nothing matches, the command reports the source and term on stderr and exits with status 2.
 Each local member carries `(location LINE FORM-OFFSET NAME-OFFSET)` in its structured output.
 The line counts from one and both offsets count UTF-16 units from zero in the original source.
 The [help tests](../../tests/help.mjs) compare form positions with selector spans and name positions with compiler definitions.

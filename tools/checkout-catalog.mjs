@@ -99,7 +99,7 @@ export function catalog(source, name, {symbol, term, sexp, local, extra = []} = 
   const needle = !symbol && term?.toLowerCase()
   const operations = extra.flatMap(example => symbol && !example.includes('/' + symbol) ? [] : declarations(example, true).members)
   const found = members.concat(operations).filter(item => (!symbol || item.symbol === symbol) &&
-    (!needle || (name + '/' + item.symbol + ' ' + item.doc).toLowerCase().includes(needle)))
+    (!needle || ((local ? '' : name + '/') + item.symbol + ' ' + item.doc).toLowerCase().includes(needle)))
   if ((symbol || needle) && !found.length) return ''
   const lines = []
   if (sexp) {

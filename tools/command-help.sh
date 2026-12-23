@@ -88,11 +88,15 @@ module_help() {
       [[ $# == 2 && -n $2 ]] || unknown_topic
       kind=library ;;
     --file)
-      if [[ ! ( ( $# == 2 || ( $# == 3 && -n $3 ) ) && -n $2 ) ]]; then
-        echo 'Usage: dx help [--sexp] --file FILE [SYMBOL]' >&2
+      if [[ $# == 4 && -n $2 && $3 == --search && -n $4 ]]; then
+        kind=search symbol=$4
+      elif [[ -n ${2-} && ( $# == 2 || ( $# == 3 && -n $3 && $3 != --search ) ) ]]; then
+        kind=file symbol=${3-}
+      else
+        echo 'Usage: dx help [--sexp] --file FILE [SYMBOL | --search TERM]' >&2
         exit 2
       fi
-      kind=file name=$2 path=$2 symbol=${3-}
+      name=$2 path=$2
       if [[ $path != - ]]; then
         if [[ -d $path ]]; then
           printf '%s: Failed to read file %s: Is a directory (os error 21)\n' "$path" "$path" >&2
@@ -126,7 +130,7 @@ module_help() {
         [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
       fi ;;
     *)
-      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}' >&2
+      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}' >&2
       exit 2 ;;
   esac
   type -P wasmtime >/dev/null || return 0
@@ -159,9 +163,9 @@ module_help() {
     # Sort after dropping the suffix so byte precedes byte-array.
     exec "${plain_compiler[@]}" "$help_command" names "${files[@]%.dx}" </dev/null
   fi
-  if [[ $kind == file && $path == - ]]; then
+  if [[ $kind != module && $path == - ]]; then
     [[ ! -d /dev/stdin ]] || return 0
-    exec "${plain_compiler[@]}" "$help_command" "$format" file - "$symbol"
+    exec "${plain_compiler[@]}" "$help_command" "$format" "$kind" - "$symbol"
   fi
   if [[ $kind == module ]]; then
     local example=$operations/${name#std/}
@@ -247,7 +251,7 @@ describe() {
   for form in "$@"; do printf '%s\n\n' "$form"; done
   command_forms
   syntax+=('dx upgrade  (quick installs only)'
-    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}]
+    "dx help [COMMAND | [--sexp] {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL | --search TERM]}]
 Use --file - to read source from stdin.\
  Local help reads declarations without resolving imports.")
   for form in "${syntax[@]}"; do
@@ -341,4 +345,4 @@ describe upgrade 'Update a managed installation to the latest release.'
 describe help 'Browse commands, standard library documentation and local modules.'
 
 [[ -z $topic ]] || unknown_topic
-printf '\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL]\ndx help --search TERM\ndx help --sexp std\n'
+printf '\ndx help COMMAND\ndx help std\ndx help std/array\ndx help std/array/map\ndx help --file FILE [SYMBOL | --search TERM]\ndx help --search TERM\ndx help --sexp std\n'
