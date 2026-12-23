@@ -83,8 +83,9 @@ The checker skips ambiguous matches and leaves an already bound prefix alone.
 Run `./dx check --stdio FILE` to keep a checker open for edits to one entry.
 On Linux amd64, run `tools/build-host.sh` to enable native check and build sessions with the Wasmtime C API SDK.
 Loose files and local libraries can use the resident checker without Node.
-This includes direct paths to regular files in the installation’s own `std/` directory without a workspace or manifest.
-Use `./dx check --compiler lib/dx.wasm --stdio std/result.dx` to keep checking with the seed if a saved library edit prevents rebuilding the checkout compiler.
+This includes direct paths to regular files in `std/` and `compiler/` at the checkout root without a workspace or manifest.
+A session keeps its initial compiler across saved edits.
+If those edits prevent rebuilding the compiler, start a new native session with an absolute seed path such as `./dx check --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx`.
 Use `dx check --workspace . --stdio app/main.dx` to resolve sibling libraries within the workspace.
 Without `--workspace`, the library resolves dependencies under its manifest directory.
 A loose file always resolves local imports under its own directory.

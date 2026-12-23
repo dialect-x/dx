@@ -160,6 +160,10 @@ On Linux amd64, `dx check --stdio FILE` can check loose files in the installatio
 The host grants that directory as both the entry root and the standard library.
 The launcher keeps the `std/` prefix on the compiler entry so saved and unsaved revisions share the same module identity.
 A workspace, manifest or symlink at the standard entry selects the general runner.
+Direct checks of loose files in the checkout’s `compiler/` directory use a separate entry root alongside the standard library.
+The worker keeps the compiler it opened at startup even if a saved edit breaks the next bootstrap.
+To start a new session with broken compiler sources, run `./dx check --compiler "$PWD/lib/dx.wasm" --stdio compiler/lookup.dx` from the checkout root.
+Compiler builds, nested compiler paths and explicit workspaces for compiler sources still use the general runner.
 The [checkout tests](../../tests/build-session.mjs) compare native replies with the general checker after dependency edits and recovery.
 
 The native build host also supports resident checks of local libraries.

@@ -29,8 +29,8 @@ const fresh = (format, ...flags) => {
   return readFileSync(file)
 }
 
-// Resolve the copied standard library through its own launcher and general checker.
-async function standardChecks(launcher, root, blocked, regular) {
+// Compare checks of the toolchain itself with the general checker.
+async function toolchainChecks(launcher, root, blocked, regular) {
   const standard = join(root, 'std')
   const source = join(standard, 'result.dx')
   const dependency = join(standard, 'option.dx')
@@ -93,6 +93,40 @@ async function standardChecks(launcher, root, blocked, regular) {
     proc.stdin.end()
     assert.deepEqual(await closed, [0, null])
   }
+
+  // Keep the selected compiler alive even when its own sources no longer build.
+  const entry = join(root, 'compiler/compile-host.dx')
+  const saved = readFileSync(entry, 'utf8')
+  for (const flags of [[], ['--compiler', join(root, 'lib/dx.wasm')]]) {
+    const worker = spawn(launcher, ['check', ...flags, '--stdio', 'compiler/compile-host.dx'],
+      {cwd: root, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
+    const done = once(worker, 'close')
+    const replies = protocolLines(worker.stdout)
+    async function verify(input, expected) {
+      worker.stdin.write(input + '\n')
+      const reply = JSON.parse((await replies.next()).value)
+      assert.deepEqual(reply, expected)
+      assert.deepEqual(reply, JSON.parse(reference(entry, input + '\n')))
+    }
+    try {
+      await verify('check', {ok: true})
+      edit(entry, '(fn f [] i32/T true)')
+      const error = {ok: false, diagnostic: entry + ':1:16: function result expects i32/T, got bool/T'}
+      await verify('check', error)
+      await verify('check-source "(fn f [] i32/T 42)" type 1 5', {ok: true, type: '(-> i32/T)'})
+      await verify('check', error)
+      edit(entry, saved)
+      await verify('check', {ok: true})
+    } finally {
+      edit(entry, saved)
+      worker.stdin.end()
+      assert.deepEqual(await done, [0, null])
+    }
+  }
+  assert.equal(check(['--workspace', root, '--stdio', entry], 'check\n').status, 45)
+  const build = spawnSync(launcher, ['build', '--module', '--stdio', entry, '-o', join(root, 'host.wasm')],
+    {cwd: root, env: blocked, input: 'build\n'})
+  assert.equal(build.status, 45)
 
   const alias = join(root, 'standard alias')
   symlinkSync(standard, alias)
@@ -417,7 +451,7 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
-  await standardChecks(launcher, root, blocked, regular)
+  await toolchainChecks(launcher, root, blocked, regular)
   execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
   libraryRuns(launcher, app, blocked, regular)
   for (const explicit of [false, true]) {
