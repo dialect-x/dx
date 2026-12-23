@@ -18,6 +18,19 @@ Keep [analysis rules](../../pkg/analysis/README.md) in dX and use the compiler f
 
 Track edit latency and full suite throughput against v0.4.0 on linux.local as [regression checks](../../bench/README.md).
 
+## Removing JavaScript
+
+The long-term goal is zero JavaScript in the checkout and release archive.
+Track these separately from whether a particular command can run with Node blocked.
+At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, and the toolchain ships 30 `.mjs` files.
+
+- Move remaining command behavior into dX, including package fetching, general evaluation and component tooling.
+  Keep platform integration in small hosts and verify the [supported commands](../guide/installation.md#working-without-node) on each native platform before removing their fallbacks.
+- Replace JavaScript fixtures, test drivers and benchmarks with dX equivalents while preserving independent comparisons, diagnostics and failure cases.
+  Cover bootstrap, packaging, editor grammar generation and release verification in the migration.
+- Verify a clean checkout and installed package with Node and npm unavailable.
+  Inspect both tracked sources and archive contents for JavaScript, including embedded scripts.
+
 ## v0.4.0 release milestone
 
 The everyday dX development loop runs without Node on Linux amd64.
