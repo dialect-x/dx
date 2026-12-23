@@ -18,14 +18,13 @@ build_checker() {
 }
 checker=(wasmtime run -W gc=y,function-references=y,tail-call=y --dir . "$work/check.wasm")
 if [[ $module == check-source ]]; then
-  # Keep the separate readers for a bundled catalog or a documentation compiler override.
-  if [[ ! -e lib/catalog.wasm && -z ${DX_COMPILER-} ]] && build_checker check-source 2>/dev/null; then
+  if build_checker check-source 2>/dev/null; then
     status=0
     "${checker[@]}" || status=$?
     [[ $status == 2 ]] || exit "$status"
   fi
-  # Restore formatting diagnostics first on compiler failure or unreadable paths.
-  node tools/indent-dx.mjs --check
+  # Use the seed formatter when the combined checker cannot build or finish its walk.
+  ./dx fmt --check .
   module=check-docs
 fi
 build_checker "$module"

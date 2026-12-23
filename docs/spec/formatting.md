@@ -6,7 +6,12 @@
 A checkout builds the cached Wasm editing module with `lib/dx.wasm` by default.
 An installation uses `lib/preview.wasm` for `dx fix` previews of stdin and regular files, `dx fmt -` and `dx fmt --check` on stdin or lists of regular files.
 The launcher can use this command for `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files and [extensionless scripts](launcher.md#loose-scripts) beginning with `#!`.
-The repository formatter still discovers only `.dx` and `.md` files.
+Use `dx fmt --check DIR` to check a directory tree without Node.
+The [walker](../../tools/repository-path.dx) includes regular `.dx` and Markdown files, including hidden files.
+It skips symlinks, `_build`, `node_modules` and hidden directories except `.claude`.
+Each directory has a separate WASI grant and the formatter receives explicitly named files through stdin.
+Checks report all problems in argument order and leave the sources untouched.
+The combined repository checker also enforces dX file naming conventions.
 Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../pkg/check-source.dx) built by the checkout compiler.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.
 The command verifies the last boundary against the complete stream before reporting any errors.

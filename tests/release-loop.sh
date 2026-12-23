@@ -1181,8 +1181,47 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Check directory discovery and ordered diagnostics with Node blocked.
+check_format_trees() (
+  mkdir "$work/format project"
+  cd "$work/format project"
+  mkdir -p src/{.claude,.git,_build,node_modules,sub} empty last
+  local unusual=$'src/sub/猫\nname.dx'
+  printf '(do\n1)\n' > "$unusual"
+  cp "$unusual" src/.hidden.dx
+  cp "$unusual" 'file name.dx'
+  cp "$unusual" last/end.dx
+  printf '~~~dx\n(do\n1)\n~~~\n' > src/.claude/skill.md
+  printf ']' > src/error.dx
+  printf '\377' > src/invalid.dx
+  local skip
+  for skip in .git _build node_modules; do cp src/error.dx src/"$skip"/skip.dx; done
+  cp src/error.dx src/other.txt
+  ln -s other.txt src/link.dx
+  ln -s . src/cycle
+  cat > expected <<'OUT'
+src/.claude/skill.md
+src/.hidden.dx
+src/error.dx:1:1: unexpected ']'
+src/invalid.dx: The encoded data was not valid for encoding utf-8
+src/sub/猫
+name.dx
+file name.dx
+last/end.dx
+OUT
+  if dx fmt --check empty ./src/ 'file name.dx' last > stdout 2> actual; then exit 1; else [[ $? == 1 ]]; fi
+  cmp expected actual
+  [[ ! -s stdout && $(<"$unusual") == $'(do\n1)' ]]
+  if dx fmt --compiler "$1" --check src 'file name.dx' last 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  cmp expected actual
+  rm src/error.dx src/invalid.dx
+  dx fmt "$unusual" src/.hidden.dx src/.claude/skill.md last/end.dx
+  dx fmt --check src empty last
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_format_trees "$1"
   check_git_fetch "$1"
   check_fetch_plan "$1"
   check_fetch_blobs "$1"

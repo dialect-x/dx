@@ -1,4 +1,6 @@
+(import repository-path)
 (import revision)
+(import std/iter)
 (import source-batch)
 (import std/array)
 (import std/cli)
@@ -50,9 +52,32 @@
         (do (vector/fold edits () (lambda [_ emit] (emit))) (cli/eprintln "ready")) ())
       (do (cli/eprint errors) (cli/exit (if (staged mode) 3 1))))))
 
-; Repairs, formats or checks a source stream without opening files.
+(fn/private check-entry [(fd i32/T) (base text/T) (path text/T)] text/T
+  (let label (repository-path/label base path)
+    (match (cli/read-file-text-at fd path :follow false)
+      ((Ok source) (preview "check" label source revision/stage))
+      ((Err (InvalidUtf8 _)) (invalid "check" label))
+      ((Err (Io code)) (text/format label ": cannot read file (errno " code ")")))))
+
+(fn/private check-tree [(fd i32/T) (root text/T)] bool/T
+  (let/* [
+    (base (repository-path/directory-label root))
+    (files (repository-path/files "." (lambda [path] (cli/read-directory-at fd path))
+      :suffixes (array/literal text/T ".dx" ".md" ".MD" ".Md" ".mD") :checkout true))]
+    (iter/fold files false (lambda [failed step]
+      (let message (match step
+        ((Ok item) (check-entry fd base (get item path)))
+        ((Err problem) (text/format "Cannot list directory: " (repository-path/label base (get problem path)))))
+        (if (text/= message "") failed (do (cli/eprintln message) true)))))))
+
+(fn/private check-trees [(paths (array/T text/T)) (i i32/T) (failed bool/T)] unit/T
+  (if (= i (array/length paths)) (if failed (cli/exit 1) ())
+    (check-trees paths (+ i 1) (or (check-tree (+ i 3) (array/get paths i)) failed))))
+
+; Repairs, formats or checks source streams and checks explicitly granted directories.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "check-trees" :rest paths) (check-trees paths 0 false))
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
       (batch "check" (source-batch/read args)))
     ((:array "frames" :rest labels)

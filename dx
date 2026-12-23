@@ -830,7 +830,15 @@ if [[ $mode == fmt ]]; then
   for path in "$@"; do
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
-  if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_checks "$@"; fi
+  if [[ ${flags[0]-} == --check || ${flags[2]-} == --check ]]; then
+    for path in "$@"; do
+      if [[ -d $path ]]; then
+        load_stream_tools
+        check_format_trees "${flags[1]-}" "$@"
+      fi
+    done
+    if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_checks "$@"; fi
+  fi
   if [[ -z ${flags[0]-} ]] && load_stream_tools; then
     if [[ $# == 1 ]]; then edit_file "$1"
     elif declare -F format_files >/dev/null; then

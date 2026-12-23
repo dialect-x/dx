@@ -16,7 +16,7 @@ command_forms() {
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
-    'dx fmt [--compiler FILE.wasm] [--check] (FILE... | -)'
+    'dx fmt [--compiler FILE.wasm] (FILE... | --check PATH... | [--check] -)'
   )
   for mode in lint calls bindings effects type definition references rename; do
     inspection_forms "$mode"
@@ -266,7 +266,8 @@ The ABI is component or core.
 Each --provider FILE, --feature NAME and --grant NAME adds one item to this comparison.'
 describe fetch 'Fetch dependencies and check the lockfile.'
 describe fmt 'Format or check dX files and Markdown examples.' \
-'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.'
+'Use - to format dX from stdin and write to stdout or --check - to check without printing the source.
+Use --check DIR to check dX sources and Markdown examples recursively.'
 describe search 'Find literal text in files with optional Unicode case folding (-i or --ignore-case).' \
 'Use --stdio to send one literal term per line and read one JSON reply per request.
 Use --stdio DIR -- PATH ... to search relative paths within a directory grant.

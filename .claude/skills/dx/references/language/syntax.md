@@ -9,7 +9,7 @@ See [local libraries](namespaces.md#local-libraries) for resolving imports acros
 
 Indent dX source with two spaces per level.
 Put each continued child form one level deeper than its parent’s line.
-Run `node tools/indent-dx.mjs` to format dX files or add `--check` to check them.
+Run `./dx fmt FILE...` to format files or `./dx fmt --check .` to check a directory tree.
 
 ## Documentation comments
 

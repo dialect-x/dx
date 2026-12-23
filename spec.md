@@ -251,11 +251,13 @@ The [installed checks](tests/release-loop.sh) fetch and replay a lock with Node 
 [File and directory renames](.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories) use the exact destination under one WASI grant.
 When [concurrent fetches](docs/spec/dependencies.md) install a shared snapshot, both verify the directory published first.
 
+[Directory formatting checks](docs/spec/formatting.md) walk dX and Markdown files with a separate grant for each root.
+The installed command and whole-checkout checks work with Node blocked.
+
 ## Next small milestone
 
-Support `dx fmt --check DIR` through the [dX repository walker](tools/repository.dx) and the installed formatter with Node blocked.
-Include dX and Markdown files, preserve unusual path names and keep the existing rules for ignored directories.
-Use this path for whole-checkout formatting checks before retiring the JavaScript formatter.
+Support `dx fmt DIR` with Node blocked.
+Validate every selected source before writing changes and preserve file permissions, hard links and ignored paths.
 
 ## Bootstrap details
 

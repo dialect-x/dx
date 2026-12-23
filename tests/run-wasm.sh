@@ -67,7 +67,7 @@ case $mode in
         --dir pkg::. --dir std::std "$compiler" --std-preopen --entry check-source.dx --library build \
         >"$work/check.wasm" 2>"$work/build-error"; then
       # Report a malformed dependency before a failure in the checker itself.
-      node tools/indent-dx.mjs "${selection[@]}" --check
+      ./dx fmt "${selection[@]}" --check .
       DX_COMPILER="$compiler" tools/check-docs.sh >/dev/null
       cat "$work/build-error" >&2
       exit 1
@@ -95,8 +95,8 @@ last.dx:1:1: unexpected ']'
 EXPECTED
         ;;
       2)
-        # Preserve platform I/O diagnostics for unreadable files and directories.
-        node tools/indent-dx.mjs "${selection[@]}" --check
+        # Report unreadable paths with the directory formatter.
+        ./dx fmt "${selection[@]}" --check .
         DX_COMPILER="$compiler" tools/check-docs.sh ;;
       *) exit "$status" ;;
     esac ;;

@@ -11,8 +11,9 @@ Use `tests/commands.sh --compiler FILE.wasm format-errors select packaging launc
 Check several edited files together with `./dx fmt --check FILE...` to amortize startup.
 Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout.
 It runs [the dX source checker](../../../../../pkg/check-source.dx) with the checkout compiler and stops on formatting errors.
-A bundled catalog, an explicit `DX_COMPILER`, a checker build failure or a file access failure selects the separate checks.
-Run `node tools/indent-dx.mjs --compiler FILE.wasm --check` for formatting alone with a specific compiler.
+A checker build failure or file access failure selects separate formatting and documentation checks.
+Run `./dx fmt --compiler FILE.wasm --check .` for formatting alone with a specific compiler.
+The [installed checks](../../../../../tests/release-loop.sh) compare mixed file and directory arguments with both default and explicit compiler selection.
 When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
 In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.

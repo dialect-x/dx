@@ -141,6 +141,43 @@ query_group() {
   fi
   case $status in 0) result=0 ;; 1) ;; *) exit "$status" ;; esac
 }
+# Use a directory grant only for an explicitly requested tree.
+# Keep named files on stdin so siblings outside the requested tree stay private.
+check_format_trees() {
+  local selected=$1 work= run_module path status result=0
+  local -a grants=() labels=()
+  shift
+  if [[ -n $selected ]] || ! prepare_stream_tool preview --cached; then
+    [[ -n $work ]] || stream_work
+    run_module=$work/format.wasm
+    "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
+      --std-preopen --entry preview.dx build </dev/null > "$run_module"
+  fi
+  while (( $# )); do
+    status=0
+    if stream_directory "$1"; then
+      grants=()
+      labels=()
+      while (( $# )) && stream_directory "$1"; do
+        grants+=("--dir=$1::${#grants[@]}")
+        labels+=("$1")
+        shift
+      done
+      "${plain_compiler[@]}" "${grants[@]}" "$run_module" check-trees "${labels[@]}" </dev/null || status=$?
+    else
+      path=$1
+      shift
+      if [[ -f $path ]]; then
+        "${plain_compiler[@]}" "$run_module" check "$path" < "$path" || status=$?
+      else
+        echo "Cannot open formatting path: $path" >&2
+        status=1
+      fi
+    fi
+    case $status in 0) ;; 1) result=1 ;; *) exit "$status" ;; esac
+  done
+  exit "$result"
+}
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
   local work= run_module path sizes size status i=0 count=0 total=0 result=0

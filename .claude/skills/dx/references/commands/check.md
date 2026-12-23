@@ -27,7 +27,9 @@ With Bash and Wasmtime, the installed launcher can check up to sixteen readable 
 Pass `.dx` and `.md` files, `dx.lib` manifests, `.sexp` files or [extensionless scripts](targets.md) beginning with `#!`.
 For example, run `./dx fmt --check app/chart/dx.lib app/chart/scene.dx`.
 The Markdown suffix accepts any combination of uppercase and lowercase letters.
-On Linux try `./dx fmt --check std/*.dx` to check the entire standard library without Node.
+Use `./dx fmt --check std` for the standard library or `./dx fmt --check .` for the entire checkout without Node.
+Directory checks visit regular dX and Markdown files in depth-first name order and skip symlinks, `_build`, `node_modules` and hidden directories except `.claude`.
+You can mix directories and named files in one check.
 The [launcher](../../../../../docs/spec/launcher.md) groups up to 64 files totaling at most 512 KiB for each formatter invocation.
 The Linux amd64 native build host can send longer lists in a single stream of up to 8 MiB including the length headers.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.

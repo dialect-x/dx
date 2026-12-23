@@ -26,8 +26,8 @@ Put each binding and the body on their own lines.
 Put each continued child form one level deeper than its parent’s line.
 Use `./dx fmt --check FILE...` to check related dX and Markdown files together and `./dx fmt FILE...` to format them.
 Use `tools/check-docs.sh --source` to check formatting and public documentation across the checkout in one command.
-Use `./dx fmt --check std/*.dx` to check the standard library in one invocation.
-Run `node tools/indent-dx.mjs` without paths to format the whole checkout or add `--check` to check only formatting.
+Use `./dx fmt --check std` to check the standard library or `./dx fmt --check .` for the whole checkout.
+Run `node tools/indent-dx.mjs` without paths to format the whole checkout.
 
 Read the bootstrap section at the top of `spec.md` for current behavior and the next small milestone.
 Replace the previous milestone summary when work advances and keep detailed rules and checks under the [specification index](docs/spec/index.md).

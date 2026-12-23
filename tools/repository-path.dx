@@ -25,15 +25,18 @@
 
 ; Shares file selection across repository tools.
 ; Streams visible files matching the optional suffixes and retains traversal errors.
-(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))] (iter/T directory/Step)
-  (let steps (directory/walk root read :descend visible)
+; @param checkout Includes hidden files and descends into .claude for repository formatting.
+(fn files [(root text/T) (read directory/Reader) (suffixes (array/T text/T) :default (array/literal _))
+  (checkout bool/T :default false)] (iter/T directory/Step)
+  (let steps (directory/walk root read :descend (lambda [item]
+    (or (visible item) (and checkout (text/= (get item name) ".claude")))))
     (iter/filter steps (lambda [step]
       (match step
         ((Err _) true)
         ((Ok item)
           (match (get item kind)
             ((File)
-              (and (visible item)
+              (and (or checkout (visible item))
                 (or (= (array/length suffixes) 0) (matches (get item name) suffixes 0))))
             (_ false))))))))
 
