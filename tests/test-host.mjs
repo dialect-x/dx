@@ -22,7 +22,9 @@ const blocked = {...env, PATH: bin + ':' + env.PATH}
 const file = 'value.test.dx'
 const entry = join(cwd, file)
 const dependency = join(cwd, 'leaf.dx')
-const launcher = join(cwd, 'dx')
+const checkout = workerData?.checkout ?? cwd
+const launcher = join(checkout, 'dx')
+const host = join(checkout, 'lib/test-host')
 
 // Compare the entire public response with the general runner on the same sources.
 function compareInput(directory, input, status, ...args) {
@@ -740,7 +742,7 @@ function repeatedFrame(pooled = false) {
   const success = JSON.stringify([[false, 0, '', '', '', '']])
   const failure = JSON.stringify([[false, 0, 'returned false', '', '', '']])
   const bytes = execFileSync('wasmtime', ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-    '--dir', cwd + '::.', '--dir', join(cwd, 'std') + '::std', compiler, '--std-preopen', '--entry', file,
+    '--dir', cwd + '::.', '--dir', join(checkout, 'std') + '::std', compiler, '--std-preopen', '--entry', file,
     'session', '--', 'tests', file, pooled ? 'focus pool' : 'focus value', '0', '100'],
     {cwd, env: blocked, input: (pooled ? 'edit\n' : 'test\n') + success + '\ntest\n' + failure + '\n'})
   let offset = 0
@@ -1465,7 +1467,7 @@ ${helpers}
     writeFileSync(join(dir, 'suite.wasm'), Buffer.concat([body, section]), {flag: 'wx'})
     return dir
   }
-  const result = execFileSync(join(cwd, 'lib/test-host'), ['--batch', '7', '3', '2', stage(1), stage(0)],
+  const result = execFileSync(host, ['--batch', '7', '3', '2', stage(1), stage(0)],
     {env: blocked, encoding: 'utf8'})
   assert.deepEqual(result.trim().split('\n').map(line => JSON.parse(line)[0].slice(0, 3)),
     [[true, 0, ''], [true, 0, 'returned false']])
@@ -1490,7 +1492,7 @@ async function core() {
   const padded = join(cwd, 'large.wasm')
   writeFileSync(padded, Buffer.concat([readFileSync(full), Buffer.of(0, 0x80, 0x80, 0x10), Buffer.alloc(262144)]),
     {flag: 'wx'})
-  const rows = path => execFileSync(join(cwd, 'lib/test-host'), [path, '2147483647', '3'], {env: blocked})
+  const rows = path => execFileSync(host, [path, '2147483647', '3'], {env: blocked})
   assert.deepEqual(rows(padded), rows(full))
   // Metadata can change without changing execution, but it cannot hide a malformed tail.
   const decorated = join(cwd, 'decorated.wasm')
@@ -1501,7 +1503,7 @@ async function core() {
   for (const tail of [Buffer.of(0), Buffer.of(0, 0x80), Buffer.of(0, 0x80, 0x80, 0x80, 0x80, 16),
     Buffer.of(0, 12, 9), Buffer.of(0, 2, 1, 255), Buffer.of(10, 1, 0)]) {
     writeFileSync(decorated, Buffer.concat([extended, tail]))
-    const invalid = spawnSync(join(cwd, 'lib/test-host'), [decorated, '0', '1'], {env: blocked})
+    const invalid = spawnSync(host, [decorated, '0', '1'], {env: blocked})
     assert.equal(invalid.status, 1, tail.toString('hex'))
     assert.equal(invalid.stdout.length, 0)
   }
@@ -1512,7 +1514,7 @@ async function core() {
     (memory (export "memory") 1)
     (func (export "_start") (call $exit (i32.const 2))))`})
   writeFileSync(reporter, exit, {flag: 'wx'})
-  const failed = spawnSync(join(cwd, 'lib/test-host'), ['--report', cwd, '1', reporter, full, '0', '1'],
+  const failed = spawnSync(host, ['--report', cwd, '1', reporter, full, '0', '1'],
     {env: blocked, encoding: 'utf8'})
   assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, '', ''])
   // A later host import must redirect the batch before the first suite runs.
@@ -1522,7 +1524,7 @@ async function core() {
   writeFileSync(join(stages[0], 'suite.wasm'), readFileSync(full), {flag: 'wx'})
   writeFileSync(join(stages[1], 'suite.wasm'), imported, {flag: 'wx'})
   for (const mode of ['--batch', '--page']) {
-    const batch = spawnSync(join(cwd, 'lib/test-host'), [mode, '0', '1', '2', ...stages], {env: blocked})
+    const batch = spawnSync(host, [mode, '0', '1', '2', ...stages], {env: blocked})
     assert.equal(batch.status, 2)
     assert.equal(batch.stdout.length, 0)
   }
@@ -1537,7 +1539,7 @@ async function core() {
   for (const mode of ['--batch', '--page']) {
     for (const jobs of ['1', '2', '12']) {
       for (const [status, left, right] of [[1, missing, stages[1]], [2, stages[1], missing]]) {
-        const result = spawnSync(join(cwd, 'lib/test-host'),
+        const result = spawnSync(host,
           [mode, '0', '1', jobs, early, stages[0], left, right], {env: blocked, encoding: 'utf8'})
         const error = status === 1 ? `${missing}/suite.wasm: No such file or directory\n` : ''
         assert.deepEqual([result.status, result.stdout, result.stderr], [status, '', error])
@@ -1548,7 +1550,7 @@ async function core() {
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
   const expected = rows(full)
   for (const jobs of ['1', '2', '12']) {
-    const results = execFileSync(join(cwd, 'lib/test-host'), ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
+    const results = execFileSync(host, ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
     assert.deepEqual(results, Buffer.concat([expected, expected]))
   }
   compare(0, '--filter', 'fresh')
@@ -1614,38 +1616,60 @@ async function core() {
   await sessions()
 }
 
-// Pair shorter checks with longer ones to share the cost of building each private host.
-// The page checks invalidate the helper stamps and must run last in their checkout.
+// Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.
 const batches = [
-  {core, unsaved, checks: checkLibraries},
-  {cache: cachedDiscovery, mixed: mixedInputs, library: librarySessions},
-  {filtered: filteredDiscovery, examples: sourceExamples, workspace: workspaceSessions, pool: savedPools},
-  {discovery, loose: looseBatches, modules: libraryDiscovery, pages: checkoutPages}
+  {core},
+  {workspace: workspaceSessions},
+  {mixed: mixedInputs},
+  {examples: sourceExamples, unsaved},
+  {filtered: filteredDiscovery, library: librarySessions, checks: checkLibraries},
+  {modules: libraryDiscovery, discovery, loose: looseBatches, cache: cachedDiscovery, pool: savedPools},
+  {pages: checkoutPages},
 ]
 const checks = Object.assign(Object.create(null), ...batches)
 
-async function run(names) {
+function prepare() {
   for (const path of ['std', 'compiler', 'tools', 'pkg', 'dx']) {
     cpSync(join(root, path), join(cwd, path), {recursive: true, force: false, errorOnExist: true})
   }
   mkdirSync(join(cwd, 'lib'))
-  mkdirSync(bin)
   cpSync(compiler, join(cwd, 'lib/dx.wasm'), {force: false, errorOnExist: true})
-  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
   execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: blocked})
-  for (const name of names) await checks[name]()
 }
 
 try {
-  const {values, positionals} = parseArgs({allowPositionals: true, options: {jobs: {type: 'string'}}})
-  const selected = new Set(workerData ?? positionals)
+  const {values, positionals} = parseArgs({allowPositionals: true, options: {
+    jobs: {type: 'string'}, timings: {type: 'boolean'},
+  }})
+  const selected = new Set(positionals)
   for (const name of selected) assert.ok(Object.hasOwn(checks, name), 'Unknown native test group ' + name)
   const jobs = Number(values.jobs ?? bootstrapJobs())
   assert.ok(Number.isSafeInteger(jobs) && jobs > 0, '--jobs requires a positive integer')
   const groups = batches.map(batch => Object.keys(batch).filter(name => !selected.size || selected.has(name)))
     .filter(group => group.length)
-  if (jobs === 1 || groups.length === 1) await run(groups.flat())
-  else await runPool(groups, jobs, group => runWorker(import.meta.url, group))
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'node'), '#!/bin/sh\nexit 45\n', {flag: 'wx', mode: 0o755})
+  function report(name, start) {
+    if (values.timings) console.error(`test-host/${name} ${((performance.now() - start) / 1000).toFixed(3)}s`)
+  }
+  if (checkout === cwd) {
+    const start = performance.now()
+    prepare()
+    report(workerData ? 'page-setup' : 'setup', start)
+  }
+  if (workerData || jobs === 1 || groups.length === 1) {
+    for (const name of workerData?.names ?? groups.flat()) {
+      const start = performance.now()
+      await checks[name]()
+      report(name, start)
+    }
+  } else {
+    // Only the page checks write to the installation.
+    // Every batch has private test files and caches.
+    await runPool(groups, jobs, names => runWorker(import.meta.url, {
+      names, checkout: names.includes('pages') ? undefined : checkout,
+    }))
+  }
   if (!workerData) console.log('Native focused tests matched the general runner')
 } finally {
   rmSync(cwd, {recursive: true, force: true})

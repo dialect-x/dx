@@ -73,7 +73,7 @@ if (values.native) {
   if (process.platform === 'linux' && process.arch === 'x64') {
     groups.set('check-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command, '--native-check'])
   }
-  groups.set('test-host', [process.execPath, 'tests/test-host.mjs'])
+  groups.set('test-host', [process.execPath, 'tests/test-host.mjs', ...(values.timings ? ['--timings'] : [])])
   groups.set('component-host', [process.execPath, 'tests/component-host.mjs'])
   groups.set('extension', [process.execPath, 'tests/extension.mjs'])
   groups.set('tcp', [process.execPath, 'tests/tcp.mjs'])

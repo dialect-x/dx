@@ -32,11 +32,11 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce feedback time for the native test host on Linux amd64.
-Measure the individual checks in `tests/test-host.mjs` and their shared setup both alone and alongside full integration.
-Balance independent checks across available workers and remove redundant setup where the measurements justify it.
-Preserve cold starts, isolation, failure handling, focused selection and the single-worker path.
-Record linux.local timings and compare total integration time as well as the slowest group.
+Run one-shot `dx eval` for import-free i32 and boolean expressions on Linux amd64 without Node.
+Keep type checking and result formatting in dX, evaluate each expression at most once and preserve the existing host access restrictions.
+Compare stdout, stderr and exit status with the general evaluator for successful expressions, invalid input and traps.
+Preserve the existing routes for timeouts, other result types, interactive use and resident sessions.
+Measure startup with the checkout and installed launchers.
 
 ## Bootstrap details
 
@@ -97,6 +97,7 @@ Direct checks in `compiler/` keep the selected compiler running even when a save
 [Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
 Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
+Use `tests/commands.sh --native --timings test-host` for setup and individual test durations across independent batches with private caches.
 The [offline help checks](verify/help.dx) cover command topics and direct help flags for tests, inspections, evaluation, recovery, dependency listing and fetching without Node, a usable compiler or a valid cache path in the launcher under test.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.

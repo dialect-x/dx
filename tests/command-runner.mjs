@@ -97,6 +97,10 @@ try {
       JSON.stringify(['--compiler', compiler, '--native']), 'dX command checks passed',
     ])
   }
+  copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/test-host.mjs'), constants.COPYFILE_EXCL)
+  const host = run(...selected, '--native', '--jobs', '2', '--timings', 'test-host')
+  assert.equal(host.status, 0, host.stderr)
+  assert.deepEqual(JSON.parse(host.stdout.split('\n')[0]), ['--timings', '--jobs', '2'])
   function wasm(...args) {
     return spawnSync('bash', ['tests/run-wasm.sh', ...args], {cwd, env, encoding: 'utf8'})
   }
