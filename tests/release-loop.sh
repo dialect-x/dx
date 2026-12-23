@@ -76,6 +76,8 @@ DX
   echo '(fn now [] i32/T 1000)' >| clock/time.dx
   expect 'unit checked 0, unknown inputs 1, exhausted inputs 0, indirect calls 0' \
     dx lint --workspace . --rule unit --deny-warnings client/units.dx
+  dx lint --workspace . --rule flow --explain --deny-warnings client/units.dx > incomplete
+  grep -Fq 'note [unit-incomplete] Result without a known unit' incomplete
   cat > encoding.dx <<'DX'
 ; @decode url
 (fn raw [] text/T "a b")
@@ -89,6 +91,14 @@ DX
 DX
   dx lint --rule encoding encoding.dx > encoding
   grep -Fq 'encoding.dx:199..213 warning [double-encoding]' encoding
+  dx lint --rule unit encoding.dx > unit
+  if dx lint --rule flow --deny-warnings encoding.dx > combined; then exit 1
+  else [[ $? == 3 ]]; fi
+  cat unit encoding | cmp - combined
+  local units codecs
+  units=$(dx lint --rule unit --sexp encoding.dx)
+  codecs=$(dx lint --rule encoding --sexp encoding.dx)
+  expect "${units%?} (encoding ${codecs#* (encoding }" dx lint --rule flow --sexp encoding.dx
 )
 
 # Check a generated program without writing source to the project.

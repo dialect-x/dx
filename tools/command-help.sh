@@ -149,7 +149,7 @@ if [[ $1 == inspection ]]; then
   printf 'Usage: %s\n' "${forms[@]}"
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
   if [[ $2 == lint ]]; then
-    printf '%s\n' 'Check unread names or annotated data flow without running the file.' 'Use --rule unit or --rule encoding to check annotated calls.' 'Use --sexp for a versioned report with source revisions.' \
+    printf '%s\n' 'Check unread names or annotated data flow without running the file.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --sexp for a versioned report with source revisions.' \
       'Use --deny-warnings to exit with status 3 after reporting warnings.'
     return
   fi
@@ -286,7 +286,8 @@ describe definition 'Locate a declaration.' "$source_note"
 describe references 'Find uses of a binding.' "$source_note"
 describe rename 'Rename a binding and its references.' "$source_note"
 describe lint 'Check unread names or annotated data flow without running the file.' 'The default rule is unused-local.
-Use --rule unit or --rule encoding to check annotated calls and report incomplete inputs.
+Use --rule unit or --rule encoding to check annotated calls, or --rule flow to run both.
+Add --explain to show incomplete inputs in the text report.
 Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
 Use --deny-warnings to exit with status 3 after reporting warnings.
 Use --sexp for a versioned report with the source revision.'

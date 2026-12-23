@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding}] [--sexp] [--deny-warnings] FILE") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] FILE") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1092,12 +1092,17 @@ if [[ $mode == lint ]]; then
     shift 2
   fi
   lint_rule=
+  lint_explain=
   while (( $# > 1 )); do
     case $1 in
       --rule)
         [[ -z $lint_rule ]] || inspection_usage 0
-        case $2 in unused-local|unit|encoding) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
+        case $2 in unused-local|unit|encoding|flow) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
         shift 2 ;;
+      --explain)
+        [[ -z $lint_explain ]] || inspection_usage 0
+        lint_explain=--explain
+        shift ;;
       --sexp|--deny-warnings)
         [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
         lint_flags+=("$1")
@@ -1106,6 +1111,7 @@ if [[ $mode == lint ]]; then
     esac
   done
   [[ $# == 1 && -n $1 && $1 != - && $1 != --* && $1 != -h ]] || inspection_usage 0
+  if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
   stream_work
   if [[ ${lint_rule:-unused-local} == unused-local ]]; then
     "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$1" > "$work/snapshot"
@@ -1123,7 +1129,10 @@ if [[ $mode == lint ]]; then
     helper=check-flow
     implementation=check-flow
     grants=(--dir "$dir::." --dir "$repo/std::std")
-    inputs=(--rule "$lint_rule" --project -- "${source[1]}" "$1")
+    inputs=(--project)
+    if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
+    if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
+    inputs+=(-- "${source[1]}" "$1")
   fi
   reader=$repo/lib/$helper.wasm
   if [[ -f $repo/tools/bootstrap.mjs ]]; then

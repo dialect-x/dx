@@ -209,12 +209,13 @@ Add `--deny-warnings` to exit with status 3 after reporting warnings in either f
 [Unit and encoding rules](pkg/README.md#running-the-flow-rules) check annotated calls with `dx lint --rule unit FILE` and `dx lint --rule encoding FILE`.
 Use `--workspace DIR` before `--rule` to follow declarations across local libraries.
 The checker validates source revisions and distinguishes incomplete inputs from warnings.
+Use `dx lint --rule flow --explain FILE` to run both on one snapshot and see why a trace stopped.
 
 ## Next small milestone
 
-Let scripts run both annotation rules against a single call and binding snapshot.
-Compare the combined human and machine reports with individual rule runs, including incomplete inputs and a warning in just one rule.
-Verify a real project through the [installed lint command](docs/spec/milestones.md#v050-release-milestone) without Node.
+Apply [unit annotations](pkg/README.md#checking-unit-annotations) to the standard library’s duration conversions.
+Check a real mismatch between two signed 64-bit counts, a correct conversion and an unlabeled calculation.
+Verify both checkout and installed library sources with the [lint command](docs/spec/milestones.md#v050-release-milestone).
 
 ## Bootstrap details
 

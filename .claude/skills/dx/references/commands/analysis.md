@@ -77,6 +77,7 @@ Pass `--deny-warnings` to exit with status 3 after printing a report with warnin
 An unread name can still have an initializer with effects.
 
 Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../pkg/README.md#running-the-flow-rules).
+Use `./dx lint --rule flow --explain FILE` to run both and explain incomplete inputs.
 For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
 Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
 

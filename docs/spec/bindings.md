@@ -14,6 +14,9 @@ The launcher checks the compiler entry name and grants the source directory and 
 For a library with `--workspace DIR`, the workspace supplies the source root.
 The reader rejects parent components and verifies each referenced revision before tracing values.
 The machine-readable output uses the [flow diagnostic format](../../pkg/analysis/README.md#reading-flow-diagnostics).
+Use `--rule flow` to run both checks in order with one shared call index.
+Add `--explain` to the text report for details about incomplete inputs.
+Only warnings trigger status 3 with `--deny-warnings`.
 
 The [unit checker](../../pkg/README.md#checking-unit-annotations) traces results through guarded and unguarded `match` and `if/let` branches.
 With `--bindings`, a checked read of an outer `:as` on either pattern leads to the subject.
