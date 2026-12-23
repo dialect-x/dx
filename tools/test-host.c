@@ -479,22 +479,54 @@ static ptrdiff_t eval_write(void *file, const unsigned char *bytes, size_t size)
   return fwrite(bytes, 1, size, file) == size ? (ptrdiff_t)size : -EIO;
 }
 
+struct display_command {
+  wasmtime_module_t *module;
+  int argc;
+  const char *argv[5];
+};
+
+// The checked type can contain spaces, so only tabs separate helper arguments.
+static bool display_args(struct display_command *command, char *line, ssize_t *size) {
+  if (*size <= 0 || line[*size-1] != '\n' || memchr(line, 0, *size)) return false;
+  char *tab = strchr(line, '\t');
+  if (!tab) return true;
+  line[*size-1] = 0;
+  *size = tab - line + 1;
+  *tab = '\n';
+  command->argv[command->argc++] = "eval";
+  char *rest = tab + 1;
+  while (rest) {
+    if ((size_t)command->argc == sizeof command->argv / sizeof *command->argv) return false;
+    const char *arg = strsep(&rest, "\t");
+    if (!*arg) return false;
+    command->argv[command->argc++] = arg;
+  }
+  return true;
+}
+
 // The expression has already been instantiated without imports.
 // Only the trusted display command receives WASI and its stdout is private to this request.
 static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_context_t *context,
-                         wasmtime_instance_t *instance, wasmtime_module_t *helper, wasm_trap_t **trap) {
+                         wasmtime_instance_t *instance, struct display_command *command, wasm_trap_t **trap) {
   char *data = NULL;
   size_t size = 0;
   FILE *file = open_memstream(&data, &size);
   if (!file) return false;
   wasmtime_linker_t *linker = wasmtime_linker_new(engine);
   wasi_config_t *wasi = wasi_config_new();
+  if (command->argc && !wasi_config_set_argv(wasi, command->argc, command->argv)) {
+    wasi_config_delete(wasi);
+    wasmtime_linker_delete(linker);
+    fclose(file);
+    free(data);
+    return false;
+  }
   wasi_config_set_stdout_custom(wasi, eval_write, file, NULL);
   wasmtime_error_t *error = wasmtime_context_set_wasi(context, wasi);
   if (!error) error = wasmtime_linker_define_wasi(linker);
   if (!error) error = wasmtime_linker_define_instance(linker, context, "expr", 4, instance);
   wasmtime_instance_t display;
-  if (!error) error = wasmtime_linker_instantiate(linker, context, helper, &display, trap);
+  if (!error) error = wasmtime_linker_instantiate(linker, context, command->module, &display, trap);
   if (!error && !*trap) error = call_start(context, &display, trap);
   wasmtime_linker_delete(linker);
   int status;
@@ -508,7 +540,7 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
 
 // Only compiled code survives a request, even when consecutive expressions are identical.
 static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size,
-                       wasmtime_module_t *helper) {
+                       struct display_command *command) {
   uint8_t *bytes = malloc(size);
   if (!bytes || fread(bytes, 1, size, w.receive) != size) {
     free(bytes);
@@ -533,8 +565,8 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *
   bool ok = false;
   if (error) goto done;
   wasmtime_val_t result;
-  if (!trap && helper) {
-    ok = eval_display(w, engine, context, &instance, helper, &trap);
+  if (!trap && command->module) {
+    ok = eval_display(w, engine, context, &instance, command, &trap);
     if (!trap) goto done;
   }
   if (!trap) {
@@ -606,22 +638,22 @@ static int eval_stream(char **args) {
     if (fwrite(line, 1, n, w.send) != (size_t)n ||
         (line[n-1] != '\n' && putc('\n', w.send) == EOF) || fflush(w.send)) goto done;
     n = getline(&line, &cap, w.receive);
-    wasmtime_module_t *helper = NULL;
+    struct display_command command = {0};
     for (size_t i = 0; i < available; i++) {
       struct eval_helper *item = &helpers[i];
       size_t prefix = strlen(item->name);
-      if (n <= (ssize_t)prefix || memcmp(line, item->name, prefix) ||
-          !frame_size(" ", line + prefix, n - prefix, &size)) continue;
+      if (n <= (ssize_t)prefix || line[prefix] != ' ' || memcmp(line, item->name, prefix)) continue;
+      if (!display_args(&command, line, &n) || !frame_size(" ", line + prefix, n - prefix, &size)) goto done;
       if (!item->module) {
         FILE *file = fopen(item->path, "rb");
         if (!file) goto done;
         item->module = read_command(engine, file);
       }
-      helper = item->module;
+      command.module = item->module;
       break;
     }
-    if (helper || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &m, size, helper)) goto done;
+    if (command.module || frame_size("scalar ", line, n, &size)) {
+      if (size < 8 || !eval_value(w, engine, &m, size, &command)) goto done;
       n = getline(&line, &cap, w.receive);
     }
     if (n < 2 || line[n-1] != '\n' || (line[0] != '{' && strncmp(line, "preview ", 8)) ||

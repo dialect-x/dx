@@ -217,12 +217,19 @@
 (fn display-scalar [(type text/T) (value i64/T)] text/T
   (text/format (scalar-value type value) " : " type))
 
-; Selects the installed helpers that return a single display line without preview metadata.
+; Checks whether a display helper renders an option or result with nested text limits.
+(fn enum-helper [(name text/T)] bool/T
+  (match name
+    ((:or "option-text" "option-text-pair" "option-i32" "option-i64" "option-f32" "option-f64"
+      "result-text-i32" "result-i32-text") true)
+    (_ false)))
+
+; Selects the installed helpers supported by the native evaluation stream.
 (fn stream-helpers [(installed text/T)] text/T
   (text/join (array/filter (text/split installed " ") (lambda [name]
     (match name
       ((:or "text" "nullable-text" "i31" "nullable-i31" "f32" "f64") true)
-      (_ false)))) " "))
+      (_ (enum-helper name))))) " "))
 
 ; Removes the checked type label from a one-line display helper result.
 (fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)

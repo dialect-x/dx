@@ -1654,15 +1654,17 @@ function scalarStream() {
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
   const reference = input => execFileSync(launcher,
-    ['eval', '--import', 'std/text', '--import', 'std/cli', '--stdio'], {...options, input})
+    ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
+      '--stdio'], {...options, input})
   const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
-    'std/text', 'std/cli']
+    'std/text', 'std/cli', 'std/option', 'std/result']
   const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
   assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
 
-  const readers = ['text', 'nullable-text', 'i31', 'nullable-i31', 'f32', 'f64']
+  const readers = ['text', 'nullable-text', 'i31', 'nullable-i31', 'f32', 'f64', 'option-i32', 'option-i64',
+    'option-f32', 'option-f64', 'option-text', 'option-text-pair', 'result-text-i32', 'result-i32-text']
   const helper = name => join(cwd, 'eval-' + name + '.wasm')
   const nativeStream = names => ['--eval-stream', ...names.flatMap(name => ['--helper', name, helper(name)]),
     'wasmtime', ...runtime, '--env', 'DX_EVAL_HELPERS', ...stream]
@@ -1688,7 +1690,33 @@ function scalarStream() {
     JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
   const native = nativeStream(readers)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
-  assert.match(execFileSync(host, native, {...options, input: '(text/split-once "a=b" "=")'}), /^preview /)
+  const boundary = [126, 127, 128, 129].flatMap(n => {
+    const part = 'x'.repeat(n)
+    return [
+      '(variant (option/T text/T) Some "' + part + '")',
+      '(variant (result/T text/T i32/T) Ok "' + part + '🌱")',
+      '(variant (result/T i32/T text/T) Err "' + part + '🌱!")',
+      '(text/split-once "' + part + '🌱=a" "=")',
+      '(text/split-once "a=' + part + '🌱" "=")',
+    ]
+  })
+  const enums = ['(variant (option/T i32/T) Some -2147483648)', '(variant (option/T i32/T) None)',
+    '(variant (option/T i64/T) Some (i64/literal "-9223372036854775808"))',
+    '(variant (option/T f32/T) Some (f32/literal "0.1"))',
+    '(variant (option/T f64/T) Some (f64/literal -0.0))',
+    '(variant (option/T text/T) Some "literal \\"…")', '(variant (option/T text/T) None)',
+    '(text/split-once "a=b" "=")', '(text/split-once "missing" "=")',
+    '(text/split-once (ref/cast text/T (u16-array/literal 55296 61 56320 34 92)) "=")',
+    '(variant (result/T text/T i32/T) Err -1)', '(variant (result/T i32/T text/T) Ok 42)',
+    '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
+    ...boundary, '42'].join('\n')
+  const expected = reference(enums)
+  const replies = expected.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable'])
+  assert.equal(replies[5].truncated, false)
+  assert.ok(replies.some(reply => reply.truncated))
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: enums}), expected)
+  assert.match(execFileSync(host, native, {...options, input: '(array/literal i32/T 42)'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
   rmSync(helper('f32'))
@@ -1706,6 +1734,12 @@ function scalarStream() {
     assert.match(bad.stdout, /^text [1-9][0-9]*\n/)
     assert.match(bad.stderr, /invalid display helper result|expected an evaluation result or trap/)
   }
+
+  const malformed = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=option-text', ...stream],
+    {...options, input: '(variant (option/T text/T) None)\ndisplay maybe (None) : (option/T text/T)\n'})
+  assert.equal(malformed.status, 3)
+  assert.match(malformed.stdout, /^option-text [1-9][0-9]*\t--stream\t16\t128\t\(option\/T text\/T\)\n/)
+  assert.match(malformed.stderr, /invalid display truncation flag/)
 
   // The exported function increments a mutable global before returning it.
   // Reusing an instance would make the second answer 2.

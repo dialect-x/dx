@@ -54,15 +54,15 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-On Linux amd64 the internal [evaluation stream](docs/spec/evaluator.md) handles scalars, floating point, text and 31-bit references including nullable references.
-It compiles each available dX display helper at first use and returns preview records for unsupported values.
+On Linux amd64 the internal [evaluation stream](docs/spec/evaluator.md) also displays options and results supported by the dX helpers.
+The compiler passes the checked type and preview limits to the helper and reports whether any nested text was truncated.
 The public `dx eval --stdio` command still uses its hosted runtime.
 
 ## Next small milestone
 
-Extend the native stream to the existing dX option and result helpers on Linux amd64.
-Pass the checked type and nested text limit to each display helper and preserve the JSON truncation flag.
-Compare mixed replies with `dx eval --stdio` for numeric payloads, text pairs, boundary lengths, traps and recovery.
+Extend the native stream to the existing dX array and vector display helpers on Linux amd64.
+Report original lengths and truncation for mutable, immutable and packed arrays while retaining the checked type spelling.
+Compare mixed replies with `dx eval --stdio` for empty arrays, nullable elements, nested text boundaries, vectors and traps beyond the preview limit.
 
 ## Bootstrap details
 

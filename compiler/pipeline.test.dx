@@ -4151,11 +4151,12 @@
       ((Ok "(-> text/T)") true)
       (_ false))))
 
-(test "evaluation helper selection keeps only installed single-value readers"
+(test "evaluation helper selection keeps supported installed readers"
   (and
     (text/= (evaluation/stream-helpers "text nullable-text i31 nullable-i31 f32 f64")
       "text nullable-text i31 nullable-i31 f32 f64")
-    (text/= (evaluation/stream-helpers "text-array f32 option-text nullable-i31-array") "f32")
+    (text/= (evaluation/stream-helpers "text-array f32 option-text nullable-i31-array") "f32 option-text")
+    (text/= (evaluation/stream-helpers "option-bad result-text-i32 option-text-pair") "result-text-i32 option-text-pair")
     (text/= (evaluation/stream-helpers "") "")))
 
 (test "evaluation helper removes only its checked trailing type label"

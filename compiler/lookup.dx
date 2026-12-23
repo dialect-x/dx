@@ -1432,7 +1432,7 @@
       ((Helper name type bytes)
         (do
           (cli/println (text/format "helper " name " " (preview/limit)
-            (if (or (text/starts-with name "option-") (text/starts-with name "result-"))
+            (if (evaluation/enum-helper name)
               (text/format " " (preview/text-limit) " " type)
               (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) ""))))
           (cli/write-bytes bytes)))
@@ -1455,13 +1455,20 @@
   (text/format "{\"ok\":true,\"type\":" (json/quote type) ",\"value\":" (json/quote value) "}"))
 
 ; The host sends one result or trap before submitting another expression.
-(fn/private stream-reply [(type text/T) (scalar bool/T) (line text/T)] (result/T text/T text/T)
+(fn/private stream-reply [(type text/T) (tag text/T) (line text/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
       (variant _ Ok (session-failure message)))
-    ((Some {first "display" second display}) :when (! scalar)
+    ((Some {first "display" second display}) :when (evaluation/enum-helper tag)
+      (match (text/split-once display " ")
+        ((Some {first (:as (:or "true" "false") flag) second line})
+          (let value (try/result (evaluation/helper-value type line))
+            (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote type)
+              ",\"truncated\":" flag ",\"value\":" (json/quote value) "}"))))
+        (_ (raise "invalid display truncation flag"))))
+    ((Some {first "display" second display}) :when (! (text/= tag "scalar"))
       (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
-    ((Some {first "value" second number}) :when scalar
+    ((Some {first "value" second number}) :when (text/= tag "scalar")
       (match (text/parse-i64 number)
         ((Some n) (variant _ Ok (stream-value type (evaluation/scalar-value type n))))
         (_ (raise "invalid scalar value"))))
@@ -1482,10 +1489,13 @@
           ((Ok (:as (:or (Scalar type bytes) (Helper _ type bytes)) execution))
             (let tag (match execution ((Helper name _ _) name) (_ "scalar"))
               (do
-                (cli/println (text/format tag " " (byte-array/length bytes)))
+                (cli/println (text/format tag " " (byte-array/length bytes)
+                  (if (evaluation/enum-helper tag)
+                    (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type)
+                    "")))
                 (cli/write-bytes bytes)
                 (match (iter/next lines)
-                  ((Some (Ok answer)) (cli/println (try/result (stream-reply type (text/= tag "scalar") answer))))
+                  ((Some (Ok answer)) (cli/println (try/result (stream-reply type tag answer))))
                   (_ (raise "missing evaluation reply"))))))
           ((Ok (Preview type shape module))
             (do

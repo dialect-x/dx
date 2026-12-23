@@ -36,6 +36,10 @@ Pass `--helper text lib/eval-text.wasm` and other named helpers to the host and 
 Check missing files, unused invalid helpers and a multiline escaped value larger than a pipe buffer.
 Measure each helper's first use separately from later requests in mixed sessions.
 Keep output private until the helper finishes so a trap can still return one complete reply.
+Carry truncation from the original text length through the helper reply because a quoted value can contain a literal ellipsis.
+Exercise each field independently at the UTF-16 boundary and compare the full JSON line including the checked type spelling.
+Keep quoting in a function called only by helpers with text fields.
+Passing a quoting closure through every renderer retains that code in numeric modules, so compare the standalone helper sizes after shared renderer changes.
 Measure repeated, alternating and distinct expressions separately so the last compiled module cannot hide compilation costs.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 The launcher group gives session edits and command checks separate copies of the installed distribution.

@@ -218,9 +218,15 @@ The host runs `value` once in a fresh instance and returns a line containing `va
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
 For an available display helper the compiler sends `NAME N` followed by N bytes of import-free Wasm.
 It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
+For the supported option and result types the compiler appends four tab-separated arguments to the header before the newline.
+These are `--stream`, the element limit, the nested text limit and the checked type spelling.
+Spaces within that spelling belong to the final argument.
 The host returns `display ` followed by the helper's output or the same trap reply as for scalars.
+The [constructor renderer](../../tools/enum-preview.dx) prefixes its stream output with `true ` if any quoted field exceeded the UTF-16 limit and `false ` otherwise.
+The compiler checks that flag and includes it as the JSON boolean `truncated`.
+Both halves of a text pair have the full nested text allowance and either can cause truncation.
 The compiler removes only the final checked type label and quotes the displayed value for the JSON reply.
-A missing reply, wrong reply kind or mismatched type label terminates the stream with status 3.
+A missing reply, wrong reply kind, invalid truncation flag or mismatched type label terminates the stream with status 3.
 
 On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
 Pass one `--helper NAME FILE` per display helper before the compiler invocation.

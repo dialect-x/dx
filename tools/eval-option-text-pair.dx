@@ -1,4 +1,3 @@
-(import array-preview)
 (import enum-preview)
 (import std/option)
 (import std/pair)
@@ -9,8 +8,8 @@
 
 ; Quotes each side of a present pair with its own UTF-16 limit.
 (fn main [] unit/T
-  (enum-preview/display (lambda [limit]
+  (enum-preview/display (lambda [preview]
     (match (value)
       ((None) "(None)")
       ((Some {first a second b})
-        (text/format "(Some (Pair " (array-preview/quote a limit) " " (array-preview/quote b limit) "))"))))))
+        (text/format "(Some (Pair " (enum-preview/quote preview a) " " (enum-preview/quote preview b) "))"))))))

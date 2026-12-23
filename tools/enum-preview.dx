@@ -1,10 +1,29 @@
+(import array-preview)
 (import std/cli)
 (import std/text)
 
-; Displays one constructor with the compiler's nested text limit and inferred type spelling.
-(fn display [(render (-> i32/T text/T))] unit/T
+; Tracks the per-field text limit and any truncation while rendering one constructor.
+(struct/opaque Preview [(limit i32/T) (mut truncated bool/T)])
+
+; Quotes one field and remembers whether it exceeded the nested text limit.
+(fn quote [(preview Preview) (value text/T)] text/T
+  (let limit (get preview limit)
+    (do
+      (if (> (text/code-unit-length value) limit) (set preview truncated true) ())
+      (array-preview/quote value limit))))
+
+(fn/private write [(render (-> Preview text/T)) (units text/T) (type text/T) (stream bool/T)] unit/T
+  (let/* [
+    (limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap))))
+    (preview (new Preview limit false))
+    (value (render preview))]
+    (cli/println (text/format
+      (if stream (if (get preview truncated) "true " "false ") "")
+      value " : " type))))
+
+; Displays one constructor and reports whether any quoted field exceeded the nested text limit.
+(fn display [(render (-> Preview text/T))] unit/T
   (match (cli/args)
-    ((:array _ units type)
-      (let limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap)))
-        (cli/println (text/format (render limit) " : " type))))
+    ((:array _ units type) (write render units type false))
+    ((:array "--stream" _ units type) (write render units type true))
     (_ (trap))))
