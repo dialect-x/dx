@@ -1469,7 +1469,10 @@ async function checkPreviewExecution() {
       writeFileSync(list, saved)
     }
     for (const [name, expression, flags] of [
+      ['option-f32', '(variant (option/T f32/T) Some (f32/from-bits 1))', option],
+      ['option-f64', '(variant (option/T f64/T) Some (f64/literal -0.0))', option],
       ['option-i32', '(variant (option/T i32/T) Some 0)', option],
+      ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
@@ -1625,8 +1628,22 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch([
         '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
         '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',
+        '(text/parse-i64 "-9223372036854775808")', '(text/parse-i64 "9223372036854775807")',
+        '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
       await compareEvaluationBatch([
+        '(f32/of-text "0.1")', '(f32/of-text "bad")', '(f64/of-text "-0")', '(f64/of-text "bad")',
+      ], ['--import', 'std/f32', '--import', 'std/f64'])
+      await compareEvaluationBatch([
+        ...['i64', 'f32', 'f64'].flatMap(type => [
+          '(variant (option/T ' + type + '/T) None)',
+          '(if true (trap) (variant (option/T ' + type + '/T) None))',
+        ]),
+        '(variant (option/T i64/T) Some (i64/literal "-9223372036854775808"))',
+        ...[0, -2147483648, 1, 2139095039, 2139095040, -8388608, -1]
+          .map(bits => '(variant (option/T f32/T) Some (f32/from-bits ' + bits + '))'),
+        ...['0 0', '-2147483648 0', '0 1', '2146435071 -1', '2146435072 0', '-1048576 0', '-1 -1']
+          .map(bits => '(variant (option/T f64/T) Some (f64/from-bits ' + bits + '))'),
         '(variant (option/T text/T) None)', '(variant (option/T text/T) Some "")',
         '(variant (option/T text/T) Some (ref/cast text/T (u16-array/literal 0 92 55296)))',
         ...[126, 127, 128].map(n => '(variant (option/T text/T) Some "' + 'x'.repeat(n) + '🌱!")'),

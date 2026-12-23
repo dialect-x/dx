@@ -4189,6 +4189,22 @@
       (match (run "(enum (T A) (None) (Some (Nullable text/T)))" none both)
         ((Ok (Preview _ (Enum 0 (:array _ {items (:array (Leaf "text/T"))})) _)) true) (_ false)))))
 
+(test "numeric option helpers require the exact advertised payload type"
+  (let/* [
+    (imports (new evaluation/Imports (array/literal _ "std/option")
+      (lambda [_] (variant _ Ok "(enum (T A) (None) (Some A))")) (evaluation/cache)))
+    (run (lambda [(expr text/T) (names text/T)]
+      (evaluation/execution expr :imports (variant _ Some imports) :helpers names)))
+    (helpers "option-i64 option-f32 option-f64")
+    (single "(variant (option/T f32/T) Some (f32/from-bits 1))")]
+    (and
+      (match (run "(variant (option/T i64/T) None)" helpers)
+        ((Ok (Helper "option-i64" "(option/T i64/T)" _)) true) (_ false))
+      (match (run single helpers) ((Ok (Helper "option-f32" "(option/T f32/T)" _)) true) (_ false))
+      (match (run "(variant (option/T f64/T) Some (f64/literal -0.0))" helpers)
+        ((Ok (Helper "option-f64" "(option/T f64/T)" _)) true) (_ false))
+      (match (run single "option-f64") ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "result helpers require both direct payloads and the original constructor order"
   (let/* [
     (normal "(enum (T A B) (Ok A) (Err B))")

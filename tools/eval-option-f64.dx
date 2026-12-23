@@ -1,0 +1,13 @@
+(import enum-preview)
+(import std/option)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T f64/T))
+
+; Formats a present value with the same precision as a standalone double.
+(fn main [] unit/T
+  (enum-preview/display (lambda [_]
+    (match (value)
+      ((None) "(None)")
+      ((Some n) (text/format "(Some " (text/of-f64 n) ")"))))))

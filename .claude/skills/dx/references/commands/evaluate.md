@@ -10,9 +10,9 @@ The evaluator widens `f32/T` values to `f64/T` for display, so `./dx eval '(f32/
 Mutable and immutable arrays of `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T` or `text/T` work without Node, as do packed byte and 16-bit arrays.
 Text and 31-bit references can be nullable as individual results or as array elements.
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
-One-shot evaluation also displays `Some` and `None` for standard options containing `text/T` or `i32/T`.
+One-shot evaluation also displays `Some` and `None` for standard options containing `text/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.
-A standard result with a `text/T` success and an `i32/T` error also works without Node.
+Standard results work without Node when one payload is `text/T` and the other is `i32/T`.
 For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.

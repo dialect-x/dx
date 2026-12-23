@@ -102,7 +102,7 @@
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
-      some :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T")})}
+      some :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T")})}
       (direct-payload some "Some" param))
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
@@ -119,6 +119,9 @@
       (match type
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
+        ((:or "(option/T i64/T)" "(std/option/T i64/T)") :when (text/= item "i64/T") "option-i64")
+        ((:or "(option/T f32/T)" "(std/option/T f32/T)") :when (text/= item "f32/T") "option-f32")
+        ((:or "(option/T f64/T)" "(std/option/T f64/T)") :when (text/= item "f64/T") "option-f64")
         (_ "")))
     ((Enum 0 (:array {name "Ok" items (:array (Leaf ok))} {name "Err" items (:array (Leaf err))}))
       :when (get module direct-payloads)
