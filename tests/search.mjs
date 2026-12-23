@@ -66,6 +66,13 @@ try {
   writeFileSync(join(cwd, 'a b.dx'), 'aaab\r\naaaaab aaaab\r🙂 aaaab\n\naaaab')
   writeFileSync(join(cwd, 'binary'), 'aaaab\x00')
   symlinkSync(cwd, join(cwd, 'cycle'))
+  // A bare help flag is the search term even without an explicit compiler argument.
+  writeFileSync(join(cwd, 'flags.txt'), 'dx --help\n', {flag: 'wx'})
+  const literal = spawnSync(dx, ['search', '--help'], {cwd, encoding: 'utf8'})
+  assert.equal(literal.status, 0, literal.stderr)
+  assert.equal(literal.stdout, 'flags.txt:1:dx --help\n')
+  assert.equal(literal.stderr, '')
+  rmSync(join(cwd, 'flags.txt'))
   check(['aaaab'], 0, 'a b.dx:2:aaaaab aaaab\na b.dx:3:🙂 aaaab\na b.dx:5:aaaab\nx.txt:1:aaaab\n.claude/skills/help.md:1:aaaab\n')
   check(['-l', 'aaaab', '.'], 0, 'a b.dx\nx.txt\n')
   check(['aaaab', 'x.txt'], 0, 'x.txt:1:aaaab\n')

@@ -32,10 +32,11 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Make direct `-h` and `--help` requests for `eval`, `fetch`, `recover` and `deps` work before compiler and cache selection.
-Preserve the current usage and guidance byte for byte and share syntax with the corresponding offline command pages.
-Extend the dX verifier to check these aliases in the checkout and installed package with Node blocked.
-Keep literal arguments such as `dx search --help` working as before.
+Reduce feedback time for the native test host on Linux amd64.
+Measure the individual checks in `tests/test-host.mjs` and their shared setup both alone and alongside full integration.
+Balance independent checks across available workers and remove redundant setup where the measurements justify it.
+Preserve cold starts, isolation, failure handling, focused selection and the single-worker path.
+Record linux.local timings and compare total integration time as well as the slowest group.
 
 ## Bootstrap details
 
@@ -96,7 +97,7 @@ Direct checks in `compiler/` keep the selected compiler running even when a save
 [Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
 Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
-The [offline help checks](verify/help.dx) cover command topics and direct test and inspection help flags without Node, a usable compiler or a valid cache path in the launcher under test.
+The [offline help checks](verify/help.dx) cover command topics and direct help flags for tests, inspections, evaluation, recovery, dependency listing and fetching without Node, a usable compiler or a valid cache path in the launcher under test.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.

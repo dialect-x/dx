@@ -11,21 +11,36 @@
     ((Ok value) value)
     (_ (do (cli/eprintln (text/format "Cannot read " file)) (cli/exit 1) (trap)))))
 
-(fn/private page [(name text/T) (error bool/T :default false)] text/T
+(fn/private page [(name text/T) (error bool/T :default false) (stderr bool/T :default false)] text/T
   (let/* [
+    (diagnostic (or error stderr))
     (status (read (text/format name ".status")))
     (out (read (text/format name ".out")))
     (err (read (text/format name ".err")))]
     (do
       (require (text/= status (if error "2" "0")) (text/format name " exit " status " " err))
-      (require (text/= (if error out err) "") (text/format name " unexpected output stream"))
-      (if error err out))))
+      (require (text/= (if diagnostic out err) "") (text/format name " unexpected output stream"))
+      (if diagnostic err out))))
 
 (fn/private forms [(source text/T) (prefix text/T)] (array/T text/T)
   (array/filter-map (text/split source "\n") (lambda [line]
     (if (text/starts-with line prefix)
       (variant _ Some (text/slice line (text/code-unit-length prefix) (text/code-unit-length line)))
       (variant _ None)))))
+
+; Direct flags share the topic's syntax and preserve every line of their shorter guidance.
+; The evaluator writes successful help to stderr.
+(fn/private direct [(command text/T) (guidance (array/T text/T))] unit/T
+  (let/* [
+    (topic (page (text/format "topic-" command)))
+    (lines (forms topic "dx "))
+    (_ (require (= (array/length lines) 1) command))
+    (usage (text/format "Usage: dx " (array/get lines 0) "\n"))
+    (expected (if (= (array/length guidance) 0) usage
+      (text/format usage (text/join guidance "\n") "\n")))]
+    (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
+      (let name (text/format command flag)
+        (require (text/= (page name :stderr (text/= command "eval")) expected) name))))))
 
 (fn/private syntax [(command text/T)] unit/T
   (let/* [
@@ -59,10 +74,23 @@
         (do
           (require (text/= (page (text/format "overview" flag)) overview) flag)
           (require (text/= (page (text/format "help" flag)) overview) flag)
-          (require (text/= (page (text/format "upgrade" flag)) upgrade) flag)
-          (let short (page (text/format "test" flag))
-            (require (and (text/starts-with short "Usage: dx test ")
-              (text/contains test (text/slice short 7 (text/code-unit-length short)))) flag)))))
+          (require (text/= (page (text/format "upgrade" flag)) upgrade) flag))))
+      (direct "eval" (array/literal text/T
+        "Repeat --import std/NAME to use standard library functions in each expression."
+        "Use --type to check the expression and print its type without running it."
+        "Use --timeout to limit each expression to MS milliseconds of execution after compilation."))
+      (direct "fetch" (array/literal text/T
+        "Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock."
+        "Use --locked to reproduce an existing lock without changing it."))
+      (direct "recover" (array/literal text/T
+        "Write dX source for the whole module or selected exports to stdout."
+        "Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH)."
+        "Use --custom-descriptors for cast branches between types in the same reference hierarchy."))
+      (direct "deps" (array/literal text/T
+        "List the libraries and dependency names resolved from DIR/dx.lib (default current directory)."
+        "Use --target NAME to report declared and retained host functions of a component."
+        "Use --resolve PLATFORM ABI to compare local providers with explicit features and grants."))
+      (direct "test" (array/literal text/T))
       (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag")
         (lambda [name] (require (text/= (page name :error true) "Unknown help topic. Try dx help.\n") name)))
       (require (and (text/starts-with usage "Usage: dx eval ")

@@ -45,6 +45,8 @@ The reader derives each signature from the typed parameters, result and call.
 Use `tests/commands.sh offline-help` for the plain command pages and help aliases.
 The [capture script](../../../../../tests/offline-help.sh) blocks Node and supplies invalid compiler and cache paths to each invocation.
 The [dX verifier](../../../../../verify/help.dx) checks the captured streams and exit statuses using the selected compiler.
+When adding a direct help alias, reuse `command_forms` and check both flags against the topic page.
+Keep the dispatch limited to commands that accept help flags so `dx search --help` remains a literal search.
 Run `node tests/help.mjs BUNDLE` after packaging to check the same pages, compile all the examples and exercise the generic array operations.
 Check selection for a caller with its own `lib/dx.wasm`.
 Run `tests/commands.sh --compiler "$(node tools/local-compiler.mjs)" local-compiler launcher` to check both source and distribution selection.

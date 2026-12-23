@@ -40,7 +40,9 @@ for flag in -h --help; do
   capture "overview$flag" "$flag"
   capture "help$flag" help "$flag"
   capture "upgrade$flag" upgrade "$flag"
-  capture "test$flag" test "$flag"
+  for command in test eval fetch recover deps; do
+    capture "$command$flag" "$command" "$flag"
+  done
 done
 capture empty help ''
 capture upper-short help -H

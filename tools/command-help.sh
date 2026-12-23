@@ -32,10 +32,30 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
-if [[ $1 == test-usage ]]; then
+if [[ $1 == direct ]]; then
   command_forms
   for form in "${syntax[@]}"; do
-    if [[ $form == 'dx test '* ]]; then printf 'Usage: %s\n' "$form"; return; fi
+    if [[ $form == "dx $2 "* ]]; then
+      printf 'Usage: %s\n' "$form"
+      case $2 in
+        eval) printf '%s\n' \
+          'Repeat --import std/NAME to use standard library functions in each expression.' \
+          'Use --type to check the expression and print its type without running it.' \
+          'Use --timeout to limit each expression to MS milliseconds of execution after compilation.' ;;
+        fetch) printf '%s\n' \
+          'Fetch pinned Git libraries declared by DIR/dx.lib and write dx.lock.' \
+          'Use --locked to reproduce an existing lock without changing it.' ;;
+        recover) printf '%s\n' \
+          'Write dX source for the whole module or selected exports to stdout.' \
+          'Use - for binary stdin or --wat - for text stdin (WAT requires wasm-tools on PATH).' \
+          'Use --custom-descriptors for cast branches between types in the same reference hierarchy.' ;;
+        deps) printf '%s\n' \
+          'List the libraries and dependency names resolved from DIR/dx.lib (default current directory).' \
+          'Use --target NAME to report declared and retained host functions of a component.' \
+          'Use --resolve PLATFORM ABI to compare local providers with explicit features and grants.' ;;
+      esac
+      return
+    fi
   done
   exit 2
 fi
