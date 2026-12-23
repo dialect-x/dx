@@ -79,7 +79,8 @@ The result is `<stdin>:1:12: insert '))'`.
 `./dx fix FILE` prints the proposed source from [formatter/try-repair](../standard-library/source.md#source-formatting).
 The installed command previews regular files and stdin with a bundled dX tool.
 A checkout uses the seed by default so a broken compiler entry can itself be repaired.
-If the preview command fails to build, the launcher passes the original input to the source reader.
+If the preview command fails to build, the launcher builds a separate dX repair command before reading any input.
+With Wasmtime, `./dx fix --compiler FILE.wasm --edits -` uses that command to list insertions on stdin without Node.
 It uses two-space indentation and inserts closing delimiters before a recognized top-level declaration or at EOF, ahead of any trailing comment.
 A `test` form at column one with a quoted name on the same line starts a new declaration.
 An unquoted argument or a qualified call such as `test/helper` does not establish a boundary.

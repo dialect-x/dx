@@ -32,7 +32,7 @@ Keep the retry on the original descriptor so the host never reformats a partial 
 For multi-file checks, compare a clean last file after a failure and a later file that changes while an earlier one is reported.
 Measure both checkout and installed launchers before adjusting the cutoffs for switching to one reader across the whole list.
 On Linux with `sha256sum`, a checkout can reuse the preview command after checking its seed and source hashes.
-Keep stdin untouched while building so the live reader can repair a broken preview tool.
+Keep stdin untouched while building so the [repair entry](../../../../../tools/repair.dx) can repair a broken preview tool.
 Check warm reuse and dependency edits in the `local-compiler` group.
 For a direct stdin path, start with its own empty cache and count Node launches on the first and second calls.
 Use distinct input on each call so replaying a cached result or consuming stdin twice fails the test.
@@ -40,7 +40,7 @@ Compare file labels, invalid UTF-8, byte order marks and early pipe closure with
 Use a compiler built from the current sources for launcher and guide checks because they exercise newer syntax.
 Run `tests/commands.sh --compiler FILE.wasm doc-test format-errors packaging` in a checkout without `lib/dx.wasm` to catch accidental use of the seed.
 These fixtures pass the selected compiler to `dx fmt` with `--compiler`.
-Use `tests/commands.sh --compiler FILE.wasm search-cache` to check formatter reuse and the shared reader cache for selection and repair.
+Use `tests/commands.sh --compiler FILE.wasm search-cache` to check formatter reuse and reader selection with an explicit seed.
 In a warm Wasmtime cache test, permit the prepared tool to execute and reject compiler launches separately.
-Pass the seed explicitly to repair tests under `DX_COMPILER` so that replacing its bytes actually exercises invalidation.
+Pass the seed explicitly to selection tests under `DX_COMPILER` so that replacing its bytes actually exercises invalidation.
 Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.

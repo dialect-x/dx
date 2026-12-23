@@ -687,7 +687,7 @@ release_stream_tool() {
 stream_tool() {
   local tool=$1 input=$2 status=0 work= run_module policy=
   shift 2
-  if [[ $mode == fmt ]]; then policy=--cached; fi
+  if [[ $tool == preview ]]; then policy=--cached; fi
   if prepare_stream_tool "$tool" "$policy"; then
     if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
     if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
@@ -712,7 +712,7 @@ if [[ $mode == fix || $mode == fmt ]]; then
   if [[ $input == - || ( $input != --* && -f $input && -r $input ) ]]; then
     label=$input
     if [[ $input == - ]]; then label='<stdin>'; fi
-    if [[ $mode == fix ]] || type -P wasmtime >/dev/null; then stream_tool preview "$input" "$preview" "$label"; fi
+    if type -P wasmtime >/dev/null; then stream_tool preview "$input" "$preview" "$label"; fi
   fi
 fi
 # Only directory queries, multiple files and staged writes need the remaining stream helpers.
@@ -721,8 +721,18 @@ load_stream_tools() {
   [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
 }
 if [[ $mode == fix ]]; then
-  if [[ $# == 2 && $2 != -* ]] && [ "$1" = --write ] && load_stream_tools; then edit_file "$2"; fi
-  exec node "$repo/tools/fix.mjs" "$@"
+  selected=
+  if [[ ${1-} == --compiler && -n ${2-} ]]; then selected=$2; shift 2; fi
+  if [[ $# == 2 && $1 == --write && $2 != --* ]]; then
+    if [[ -z $selected && $2 != -* ]] && load_stream_tools; then edit_file "$2"; fi
+    exec node "$repo/tools/fix.mjs" --compiler "${selected:-$repo/lib/dx.wasm}" "$@"
+  fi
+  preview=fix
+  if [[ ${1-} == --edits ]]; then preview=edits; shift; fi
+  [[ $# == 1 && -n $1 && $1 != --* ]] || { echo 'Usage: dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)' >&2; exit 1; }
+  type -P wasmtime >/dev/null || { echo 'dx fix requires Wasmtime.' >&2; exit 1; }
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx fix.' >&2; exit 1; }
+  repair_input "${selected:-$repo/lib/dx.wasm}" "$preview" "$1"
 fi
 # A file that changes under a running query may need the original host flags.
 if [[ $mode == search || $mode == select ]]; then request=("$@"); fi

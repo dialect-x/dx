@@ -60,6 +60,8 @@ On Linux the launcher rechecks each open destination before writing through its 
 The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
 
 [Delimiter repair](../../.claude/skills/dx/references/commands/patch.md#repairing-missing-closers) shares the dX formatter’s scanner and preserves every original character.
+The [repair command](../../tools/repair.dx) runs inside the bundled preview module and can also build independently with a selected compiler.
+This lets `dx fix` preview a repair to the preview module itself with Node blocked.
 The reader checks both the original and the proposed source.
 Validation keeps each unmatched opener’s UTF-16 offset so a missing or unexpected closer can be diagnosed in one pass.
 A keyword inside braces can depend on the enclosing form, so ambiguous shorthand still goes through the full parser.

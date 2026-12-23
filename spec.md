@@ -269,10 +269,13 @@ The installed checks exercise successful and rejected batches with Node blocked.
 The launcher stages writes outside the Linux batch limits in private files and validates them before publication.
 The JavaScript formatter has been removed.
 
+[Delimiter repair](docs/spec/formatting.md) previews and edit lists now run with Wasmtime for both automatic and explicit compiler selection.
+The independent [repair entry](tools/repair.dx) can repair a broken checkout preview command without Node.
+
 ## Next small milestone
 
-Run `dx fix` previews and `--edits` with an explicit compiler through Wasmtime, including stdin and named files.
-Keep delimiter repair available when the checkout preview source itself needs repair and exercise both paths with Node blocked.
+Retire the JavaScript writer for `dx fix --write FILE`.
+Preserve permissions, refuse linked destinations and verify the original source before renaming the staged repair.
 
 ## Bootstrap details
 

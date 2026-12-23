@@ -173,11 +173,13 @@ function checkSourcePreviews(launches) {
   assert.equal(run(['fix', '-'], input), 'two')
   if (native) assert.equal(readFileSync(launches, 'utf8'), '')
 
-  // A failed build must leave the input stream intact for the live reader.
+  // A failed preview build must leave stdin intact for the independent repair entry.
+  writeFileSync(launches, '')
   writeFileSync(tool, input)
   assert.equal(run(['fix', '-'], input), fixed)
   assert.equal(run(['fix', tool]), fixed)
   assert.equal(readFileSync(tool, 'utf8'), input)
+  assert.equal(readFileSync(launches, 'utf8'), '')
 }
 try {
   if (!workerData) linkEngineCache(home)

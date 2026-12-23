@@ -1,0 +1,26 @@
+(import revision)
+(import std/cli)
+(import std/formatter)
+(import std/reader)
+(import std/text)
+
+(fn/private fail [(mode text/T) (message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit (if (text/= mode "stage-fix") 3 1))))
+
+; Reads a source from stdin and emits a validated repair, an edit list or a staged revision.
+(fn run [(mode text/T) (label text/T)] unit/T
+  (match (cli/read-stdin-text)
+    ((Err (InvalidUtf8 _)) (fail mode "The encoded data was not valid for encoding utf-8"))
+    ((Err _) (fail mode "cannot read source"))
+    ((Ok source)
+      (match (if (text/= mode "edits")
+        (formatter/try-repair-report label source)
+        (formatter/try-repair source))
+        ((Ok result) (if (text/= mode "stage-fix") (revision/stage source result) (cli/print result)))
+        ((Err error) (fail mode (reader/diagnostic label source (get error offset) (get error message))))))))
+
+; Runs delimiter repair independently when the checkout preview command cannot build.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array (:as (:or "fix" "edits" "stage-fix") mode) label) (run mode label))
+    (_ (fail "" "Expected fix, edits or stage-fix and a source label"))))

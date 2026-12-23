@@ -143,12 +143,26 @@ query_group() {
 }
 # Build a selected formatter before consuming stdin or opening any file for writing.
 prepare_formatter() {
-  local selected=$1
+  local selected=$1 entry=${2-preview}.dx
   if [[ -z $selected ]] && prepare_stream_tool preview --cached; then return 0; fi
   [[ -n $work ]] || stream_work || return 1
   run_module=$work/format.wasm
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
-    --std-preopen --entry preview.dx build </dev/null > "$run_module"
+    --std-preopen --entry "$entry" build </dev/null > "$run_module"
+}
+# Build the repair entry independently so a broken preview command can repair itself.
+repair_input() {
+  local work= run_module
+  prepare_formatter "$1" repair || exit 1
+  if [[ $3 == - ]]; then
+    "${plain_compiler[@]}" "$run_module" "$2" '<stdin>' || exit $?
+  elif [[ -f $3 ]]; then
+    "${plain_compiler[@]}" "$run_module" "$2" "$3" < "$3" || exit $?
+  else
+    echo "Cannot open repair path: $3" >&2
+    exit 1
+  fi
+  exit 0
 }
 # Reject a directory link even when a trailing slash makes the shell follow it.
 format_directory() {

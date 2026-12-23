@@ -1,3 +1,4 @@
+(import repair)
 (import std/utf8)
 (import repository-path)
 (import revision)
@@ -10,26 +11,18 @@
 (import std/text)
 (import std/vector)
 
-(fn/private staged [(mode text/T)] bool/T
-  (or (text/= mode "stage") (text/= mode "stage-fix")))
-
 (fn/private fail [(mode text/T) (message text/T)] unit/T
-  (do (cli/eprintln message) (cli/exit (if (staged mode) 3 1))))
+  (do (cli/eprintln message) (cli/exit (if (text/= mode "stage") 3 1))))
 
-(fn/private invalid [(mode text/T) (label text/T)] text/T
-  (let message "The encoded data was not valid for encoding utf-8"
-    (match mode
-      ((:or "fix" "edits" "stage-fix") message)
-      (_ (text/format label ": " message)))))
+(fn/private invalid [(label text/T)] text/T
+  (text/format label ": The encoded data was not valid for encoding utf-8"))
 
 (fn/private preview [(mode text/T) (label text/T) (source text/T) (stage (-> text/T text/T unit/T))] text/T
   (match (match mode
-    ((:or "fix" "stage-fix") (formatter/try-repair source))
-    ("edits" (formatter/try-repair-report label source))
     ((:or "check" "stage") (formatter/try-format-file label source))
     (_ (formatter/try-format source)))
     ((Ok result) :when (text/= mode "check") (if (text/= result source) "" label))
-    ((Ok result) :when (staged mode) (do (stage source result) ""))
+    ((Ok result) :when (text/= mode "stage") (do (stage source result) ""))
     ((Ok result) (do (cli/print result) ""))
     ((Err error) (reader/diagnostic label source (get error offset) (get error message)))))
 
@@ -45,13 +38,13 @@
         (label (get file label))
         (message (match (source-batch/source file)
           ((Ok source) (preview mode label source save))
-          ((Err _) (invalid mode label))))]
+          ((Err _) (invalid label))))]
         (if (text/= message "") () (do (text/append out message) (text/append out "\n")))))))
     (errors (text/of-builder out))]
     (if (text/= errors "")
-      (if (staged mode)
+      (if (text/= mode "stage")
         (do (vector/fold edits () (lambda [_ emit] (emit))) (cli/eprintln "ready")) ())
-      (do (cli/eprint errors) (cli/exit (if (staged mode) 3 1))))))
+      (do (cli/eprint errors) (cli/exit (if (text/= mode "stage") 3 1))))))
 
 (struct/private Edit [(fd i32/T) (path text/T) (label text/T) (source text/T) (result text/T)])
 
@@ -71,7 +64,7 @@
     (match (cli/read-file-text-at fd path :follow false)
       ((Ok source) (preview mode label source (lambda [original result]
         (if (text/= result original) () (vector/push edits (new Edit fd path label original result))))))
-      ((Err (InvalidUtf8 _)) (invalid "check" label))
+      ((Err (InvalidUtf8 _)) (invalid label))
       ((Err (Io code)) (text/format label ": cannot read file (errno " code ")")))))
 
 (fn/private check-tree [(fd i32/T) (root text/T) (mode text/T) (edits (vector/T Edit))] bool/T
@@ -111,9 +104,10 @@
       (batch "stage" (source-batch/read labels :frames true)))
     ((:array "stages" :rest args) :when (>= (array/length args) 2)
       (batch "stage" (source-batch/read args)))
-    ((:array (:as (:or "fix" "edits" "fmt" "check" "stage" "stage-fix") mode) label)
+    ((:array (:as (:or "fix" "edits" "stage-fix") mode) label) (repair/run mode label))
+    ((:array (:as (:or "fmt" "check" "stage") mode) label)
       (match (cli/read-stdin-text)
-        ((Err (InvalidUtf8 _)) (fail mode (invalid mode label)))
+        ((Err (InvalidUtf8 _)) (fail mode (invalid label)))
         ((Err _) (fail mode "cannot read source"))
         ((Ok source)
           (let message (preview mode label source revision/stage)

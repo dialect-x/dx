@@ -166,31 +166,28 @@ async function checkModules(warm) {
   const selected = 'sample.dx:1:1: (fn a [] i32/T 42)\n'
   assert.equal(execFileSync(dx, select, warm), selected)
 
-  // Delimiter repair can reuse select's reader when the bundled seed is byte-identical.
+  // An explicit seed can reuse the selected reader when the bundled seed is byte-identical.
   mkdirSync(join(work, 'lib'))
   const seed = join(work, 'lib/dx.wasm')
-  const repair = ['fix', '--compiler', seed, 'sample.dx']
-  const validInput = readFileSync(entry, 'utf8')
+  const seeded = ['select', '--compiler', seed, ...select.slice(1)]
   writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
   checkToolKey()
-  assert.equal(execFileSync(dx, repair, warm), validInput)
+  assert.equal(execFileSync(dx, seeded, warm), selected)
   // A small command replays a real reader build without another full compiler startup.
   const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')
   const replay = join(work, 'replay.dx')
   writeFileSync(replay, `(import std/cli) (fn main [] unit/T (cli/print ${JSON.stringify(report.toString())}))`, {flag: 'wx'})
   writeFileSync(seed, compileStandalone(compiler, replay, 'build'))
-  assert.match(spawnSync(dx, repair, warm).stderr, /compiler invoked/)
-  assert.equal(execFileSync(dx, repair, options), validInput)
+  assert.match(spawnSync(dx, seeded, warm).stderr, /compiler invoked/)
+  assert.equal(execFileSync(dx, seeded, options), selected)
   assert.equal(execFileSync(dx, select, warm), selected)
-  assert.equal(execFileSync(dx, repair, warm), validInput)
+  assert.equal(execFileSync(dx, seeded, warm), selected)
 
-  writeFileSync(entry, '(fn a [] i32/T 42\n')
-  assert.equal(execFileSync(dx, repair, warm), '(fn a [] i32/T 42)\n')
   for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
-    for (const args of [select, repair]) {
+    for (const args of [select, seeded]) {
       const result = spawnSync(dx, args, warm)
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /compiler invoked/)

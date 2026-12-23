@@ -1181,6 +1181,22 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Check explicit repair previews with Node blocked.
+check_repair_preview() (
+  mkdir "$work/repair project"
+  cd "$work/repair project"
+  local path='sample λ.dx'
+  printf '(f "🙂"' > "$path"
+  expect '(f "🙂")' dx fix --compiler "$1" "$path"
+  expect "$path:1:7: insert ')'" dx fix --compiler "$1" --edits "$path"
+  expect '(f "🙂")' dx fix --compiler "$1" - < "$path"
+  expect "<stdin>:1:7: insert ')'" dx fix --compiler "$1" --edits - < "$path"
+  [[ $(<"$path") == '(f "🙂"' ]]
+  if printf ']' | dx fix --compiler "$1" --edits - > out 2> issue; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s out ]]
+  cmp issue - <<< "<stdin>:1:1: unexpected ']'"
+)
+
 # Check directory discovery and ordered diagnostics with Node blocked.
 check_format_trees() (
   mkdir "$work/format project"
@@ -1280,6 +1296,7 @@ OUT
 
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_repair_preview "$1"
   check_format_trees "$1"
   check_git_fetch "$1"
   check_fetch_plan "$1"
