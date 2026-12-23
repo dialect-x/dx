@@ -7,11 +7,11 @@
 (import source)
 (import variant)
 (import std/array)
+(import std/list)
 (import std/option)
 (import std/reader)
 (import std/result)
 (import std/text)
-(import std/vector)
 
 (fn/private names [(cases (array/T declaration/Case))] (array/T text/T)
   (array/map cases (lambda [item] (get item name))))
@@ -71,7 +71,9 @@
   (match (get pattern op)
     ((:or (Bind) (Wildcard)) (variant _ Any))
     ((Alias child _) (shape child))
-    ((Or choices) (variant _ Or (array/map choices (lambda [item] (shape (get item pattern))))))
+    ((Or choices)
+      (variant _ Or (array/fold-right choices ((list/empty coverage/Pattern))
+        (lambda [item rest] (list/prepend (shape (get item pattern)) rest)))))
     ((Text s) (variant _ Text s))
     ((Interval low high wide) (variant _ Interval low high wide))
     ((Bool b) (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true"))
@@ -90,17 +92,17 @@
 
 ; Replace one choice at a time in its enclosing pattern.
 ; Other fields retain their unions, so a covered combination need not hide a whole choice.
-(fn/private inspect [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))
+(fn/private inspect [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T unit/T signature/Error)
   (match (get pattern op)
     ((Or choices)
-      (let seen ((vector/create coverage/Pattern))
-        (do (array/for-each previous (lambda [p] (vector/push seen p)))
-          (array/try-for-each choices
-            (lambda [(item declaration/Alternative)] (result/T unit/T signature/Error)
-              (let row (try/result (checked-row source (get item pattern) (array/of-vector seen) rebuild))
-                (do (try/result (pattern/compatible source (array/get choices 0) item))
-                  (variant _ Ok (vector/push seen row)))))))))
+      (do
+        (try/result (array/try-fold choices previous
+          (lambda [seen item]
+            (let row (try/result (checked-row source (get item pattern) seen rebuild))
+              (do (try/result (pattern/compatible source (array/get choices 0) item))
+                (variant _ Ok (list/prepend row seen)))))))
+        (variant _ Ok ())))
     ((Alias child _) (inspect source child previous rebuild))
     ((:as (:or (Null) (Present _) (Narrow _) (Case _ _ _ _) (Record _ _) (Array _ _)) op)
       (let/* [
@@ -119,7 +121,7 @@
 
 ; Report redundant choices at their own sites, even when the whole disjunction is covered.
 ; Keep the tested row for the next choice or arm.
-(fn/private checked-row [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))
+(fn/private checked-row [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))
   (rebuild (-> coverage/Pattern coverage/Pattern))] (result/T coverage/Pattern signature/Error)
   (let row (rebuild (shape pattern))
     (do
@@ -130,31 +132,32 @@
       (if (has-choice pattern) (try/result (inspect source pattern previous rebuild)) ())
       (variant _ Ok row))))
 
-; Checks reachability and returns the coverage row for the next arm.
-(fn reachable [(source source/Source) (pattern declaration/Pattern) (previous (array/T coverage/Pattern))]
+; Checks earlier arms newest first and returns the coverage row for the next arm.
+(fn reachable [(source source/Source) (pattern declaration/Pattern) (previous (list/T coverage/Pattern))]
   (result/T coverage/Pattern signature/Error)
   (checked-row source pattern previous (lambda [p] p)))
 
-; Verifies that every subject value has a branch.
+; Verifies exhaustiveness from the newest-first list of retained rows.
 ; Reports any uncovered case at the supplied match site.
 (fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
-  (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signature/Error)
+  (token reader/Form) (previous (list/T coverage/Pattern))] (result/T unit/T signature/Error)
   ; No arm can follow an unguarded wildcard after reachability checking.
   ; It can consume an opaque value without inspecting its cases.
-  (if (match (array/maybe-get previous (- (array/length previous) 1)) ((Some (Any)) true) (_ false))
+  (if (match previous ((Link (Any) _) true) (_ false))
     (variant _ Ok ())
     (let/* [
       (label (signature/render-type type))
-      (labels (match previous
-        ((:array (Case _ (Tags labels) _ _) :rest) labels)
-        ((:array (Case _ (Constructors cases) _ _) :rest) (names cases))
+      (ordered (list/reverse previous))
+      (labels (match ordered
+        ((Link (Case _ (Tags labels) _ _) _) labels)
+        ((Link (Case _ (Constructors cases) _ _) _) (names cases))
         (_ :when (text/= (get (signature/underlying type) name) "any/T") (array/literal text/T "eq" "_"))
         (_ :when (text/= (get (signature/underlying type) name) "eq/T") (array/literal text/T "struct" "array" "i31"))
         (_ :when (reference/nullable type) (array/literal text/T "null" "non-null"))
         (_ :when (variant/opaque ctx type) (array/literal text/T "_"))
         (_ (if (variant/is-enum type) (names (try/result (variant/cases ctx type source token)))
           (if (text/= label "bool/T") (array/literal text/T "false" "true") (array/literal text/T "_"))))))]
-      (match (coverage/missing previous label labels)
+      (match (coverage/missing ordered label labels)
         ((None) (variant _ Ok ()))
         ; A missing field combination needs the presence pattern to match the original subject.
         ((Some gap) :when (and (reference/nullable type) (record/is-record (signature/ordinary-reference (reference/heap type)))

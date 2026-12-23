@@ -1,10 +1,11 @@
 (import coverage)
 (import std/array)
+(import std/list)
 
 (fn/private any [] coverage/Pattern (variant _ Any))
 
 (fn/private either [(a coverage/Pattern) (b coverage/Pattern)] coverage/Pattern
-  (variant _ Or (array/literal coverage/Pattern a b)))
+  (variant _ Or (list/of-array (array/literal coverage/Pattern a b))))
 
 (fn/private bit [(i i32/T)] coverage/Pattern
   (variant _ Case "bool/T" (variant _ Tags (array/literal text/T "false" "true")) i (array/literal coverage/Pattern)))
@@ -19,29 +20,29 @@
 
 (test "coverage reports an absent whole case before a nested gap"
   (and
-    (match (coverage/missing (array/literal coverage/Pattern) "Tree" (names))
+    (match (coverage/missing (list/empty) "Tree" (names))
       ((Some {type "Tree" name "Pair"}) true) (_ false))
-    (match (coverage/missing (array/literal coverage/Pattern (pair (bit 1) (any))) "Tree" (names))
+    (match (coverage/missing (list/of-array (array/literal coverage/Pattern (pair (bit 1) (any)))) "Tree" (names))
       ((Some {type "Tree" name "End"}) true) (_ false))))
 
 (test "coverage preserves sibling constraints when descending into a nested case"
-  (let rows (array/literal coverage/Pattern (end) (pair (bit 0) (any))
-    (pair (any) (end)) (pair (bit 1) (pair (any) (bit 1))))
+  (let rows (list/of-array (array/literal coverage/Pattern (end) (pair (bit 0) (any))
+    (pair (any) (end)) (pair (bit 1) (pair (any) (bit 1)))))
     (and (coverage/useful rows (pair (bit 1) (pair (any) (bit 0))))
       (! (coverage/useful rows (pair (any) (pair (any) (bit 1)))))
       (match (coverage/missing rows "Tree" (names))
         ((Some {type "bool/T" name "false"}) true) (_ false)))))
 
 (test "coverage rejects a wildcard after jointly exhaustive product patterns"
-  (let rows (array/literal coverage/Pattern (pair (bit 0) (any)) (pair (any) (bit 0))
-    (pair (bit 1) (bit 1)) (end))
+  (let rows (list/of-array (array/literal coverage/Pattern (pair (bit 0) (any)) (pair (any) (bit 0))
+    (pair (bit 1) (bit 1)) (end)))
     (and (! (coverage/useful rows (any)))
       (! (coverage/useful rows (pair (any) (bit 1))))
       (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
 
 (test "coverage handles a lone wildcard and no unguarded arms"
-  (let rows (array/literal coverage/Pattern (any))
-    (and (coverage/useful (array/literal coverage/Pattern) (any))
+  (let rows (list/of-array (array/literal coverage/Pattern (any)))
+    (and (coverage/useful (list/empty) (any))
       (! (coverage/useful rows (pair (bit 0) (end))))
       (! (coverage/useful rows (any)))
       (match (coverage/missing rows "Tree" (names)) ((None) true) (_ false)))))
@@ -50,20 +51,20 @@
   (let/* [
     (partial (pair (bit 1) (any)))
     (others (either (end) (end)))
-    (open (array/literal coverage/Pattern others))
-    (mixed (array/literal coverage/Pattern (either others (either (end) partial))))]
+    (open (list/of-array (array/literal coverage/Pattern others)))
+    (mixed (list/of-array (array/literal coverage/Pattern (either others (either (end) partial)))))]
     (and
       (coverage/useful open partial)
       (! (coverage/useful mixed partial))
       (coverage/useful mixed (pair (bit 0) (any)))
-      (! (coverage/useful (array/literal coverage/Pattern (either others (any))) partial)))))
+      (! (coverage/useful (list/of-array (array/literal coverage/Pattern (either others (any)))) partial)))))
 
 (test "coverage follows nested alternatives through defaults and sibling fields"
   (let/* [
     (partial (either (end) (pair (any) (bit 0))))
     (all (either partial (pair (any) (bit 1))))
-    (rows (array/literal coverage/Pattern partial))
-    (complete (array/literal coverage/Pattern all))]
+    (rows (list/of-array (array/literal coverage/Pattern partial)))
+    (complete (list/of-array (array/literal coverage/Pattern all)))]
     (and (coverage/useful rows all)
       (! (coverage/useful complete all))
       (match (coverage/missing rows "Tree" (names))
@@ -72,8 +73,8 @@
 
 (test "a repeated case with an empty choice stays unreachable"
   (let/* [
-    (partial (pair (bit 0) (variant _ Or (array/literal coverage/Pattern))))
-    (rows (array/literal coverage/Pattern (end) partial))]
+    (partial (pair (bit 0) (variant _ Or (list/empty))))
+    (rows (list/of-array (array/literal coverage/Pattern (end) partial)))]
     (and (! (coverage/useful rows partial))
       (coverage/useful rows (pair (bit 0) (bit 1)))
       (coverage/useful rows (pair (bit 1) (any))))))
@@ -83,7 +84,7 @@
     (slot (variant coverage/Pattern Array "array/T" (array/literal coverage/Pattern (bit 1)) false))
     (fixed (pair (bit 0) (any)))
     (changing (pair (bit 1) slot))
-    (rows (array/literal coverage/Pattern (either (end) (either fixed changing))))
+    (rows (list/of-array (array/literal coverage/Pattern (either (end) (either fixed changing)))))
     (after (coverage/after-guard rows (pair (any) (any))))]
     (and
       (! (coverage/useful rows changing))
@@ -92,9 +93,20 @@
       (! (coverage/useful after (end)))
       (! (coverage/useful (coverage/after-guard rows (end)) changing)))))
 
+(test "guard filtering preserves newest-first order and leaves the original alternatives intact"
+  (let/* [
+    (earlier (either (bit 0) (bit 1)))
+    (rows (list/prepend (end) (list/prepend earlier (list/empty))))
+    (after (coverage/after-guard rows (any)))]
+    (and
+      (match after
+        ((Link (Case "Tree" _ 1 _) (Link (Case "bool/T" _ 1 _) (Link (Case "bool/T" _ 0 _) (Empty)))) true)
+        (_ false))
+      (match rows ((Link _ (Link (Or _) (Empty))) true) (_ false)))))
+
 (test "a wildcard alternative covers absent cases only for its own suffix"
-  (let rows (array/literal coverage/Pattern (end)
-    (pair (either (end) (any)) (bit 0)))
+  (let rows (list/of-array (array/literal coverage/Pattern (end)
+    (pair (either (end) (any)) (bit 0))))
     (and (! (coverage/useful rows (pair (any) (bit 0))))
       (coverage/useful rows (pair (any) (bit 1)))
       (match (coverage/missing rows "Tree" (names))
@@ -121,7 +133,7 @@
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
         (let/* [
-          (rows (array/literal coverage/Pattern (get a pattern) (get b pattern) (end)))
+          (rows (list/of-array (array/literal coverage/Pattern (get a pattern) (get b pattern) (end))))
           (covered (i32/| (get a mask) (get b mask)))]
           (and
             (match (coverage/missing rows "Tree" (names)) ((None) (= covered 15)) (_ (!= covered 15)))
@@ -137,8 +149,8 @@
   (let/* [
     (left (span -2147483648 -1))
     (right (span 1 2147483647))
-    (rows (array/literal coverage/Pattern (either left right)))
-    (full (array/literal coverage/Pattern left (span 0 0) right))
+    (rows (list/of-array (array/literal coverage/Pattern (either left right))))
+    (full (list/of-array (array/literal coverage/Pattern left (span 0 0) right)))
     (labels (array/literal text/T "_"))]
     (and (! (coverage/useful rows (span -2147483648 -2147483648)))
       (! (coverage/useful rows (span 2147483647 2147483647)))
@@ -148,8 +160,8 @@
       (match (coverage/missing full "i32/T" labels) ((None) true) (_ false)))))
 
 (test "overlapping ranges cover both sibling flags only at their intersection"
-  (let rows (array/literal coverage/Pattern (end)
-    (pair (span -2147483648 2) (bit 0)) (pair (span 2 2147483647) (bit 1)))
+  (let rows (list/of-array (array/literal coverage/Pattern (end)
+    (pair (span -2147483648 2) (bit 0)) (pair (span 2 2147483647) (bit 1))))
     (and (! (coverage/useful rows (pair (span 2 2) (any))))
       (coverage/useful rows (pair (span 1 2) (any)))
       (coverage/useful rows (pair (span 2 3) (any)))
@@ -168,7 +180,7 @@
       (span 0 0) (span 0 1) (span 0 2) (span 1 1) (span 1 2) (span 2 2)))]
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
-        (let rows (array/literal coverage/Pattern a b)
+        (let rows (list/of-array (array/literal coverage/Pattern a b))
           (array/all cases (lambda [c]
             (let uncovered (array/any points (lambda [n]
               (and (contains c n) (! (contains a n)) (! (contains b n)))))
@@ -181,7 +193,7 @@
       (array/literal _ (either (span 97 98) (span 122 122))) true))
     (face (variant coverage/Pattern Array "u16-array/T"
       (array/literal _ (span 55357 55357) (span 56832 56832)) false))
-    (rows (array/literal coverage/Pattern (either empty (either prefix face))))
+    (rows (list/of-array (array/literal coverage/Pattern (either empty (either prefix face)))))
     (after (coverage/after-guard rows (any)))]
     (and
       (! (coverage/useful rows empty))
@@ -198,10 +210,10 @@
   (let/* [
     (x (variant coverage/Pattern Text "x"))
     (y (variant coverage/Pattern Text "y"))
-    (rows (array/literal coverage/Pattern (end)
-      (pair (either x y) (bit 0)) (pair x (bit 1))))
-    (complete (array/literal coverage/Pattern (end)
-      (pair x (bit 0)) (pair (any) (bit 0)) (pair (any) (bit 1))))]
+    (rows (list/of-array (array/literal coverage/Pattern (end)
+      (pair (either x y) (bit 0)) (pair x (bit 1)))))
+    (complete (list/of-array (array/literal coverage/Pattern (end)
+      (pair x (bit 0)) (pair (any) (bit 0)) (pair (any) (bit 1)))))]
     (and (! (coverage/useful rows (pair x (any))))
       (coverage/useful rows (pair y (any)))
       (! (coverage/useful rows (pair y (bit 0))))
@@ -228,7 +240,7 @@
     (array/all cases (lambda [a]
       (array/all cases (lambda [b]
         (let/* [
-          (rows (array/literal coverage/Pattern (get a pattern) (get b pattern)))
+          (rows (list/of-array (array/literal coverage/Pattern (get a pattern) (get b pattern))))
           (covered (i32/| (get a mask) (get b mask)))]
           (and
             (match (coverage/missing rows "A" (array/literal text/T "_"))
@@ -244,8 +256,8 @@
     (max (i64/literal "9223372036854775807"))
     (span (variant coverage/Pattern Interval min (i64/- max (i64/from-i32 1)) true))
     (last (variant coverage/Pattern Interval max max true))
-    (rows (array/literal coverage/Pattern span))
-    (all (array/literal coverage/Pattern span last))
+    (rows (list/of-array (array/literal coverage/Pattern span)))
+    (all (list/of-array (array/literal coverage/Pattern span last)))
     (labels (array/literal text/T "_"))]
     (and (coverage/useful rows last)
       (! (coverage/useful all last))

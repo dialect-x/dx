@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-[Pattern coverage](docs/spec/body-checks.md) searches earlier literal patterns and nested alternatives directly.
-After checking reachability, the checker only needs the last retained arm to detect a plain wildcard.
+[Pattern coverage](docs/spec/body-checks.md) shares earlier arms and alternatives through immutable lists.
+Adding an arm no longer copies every earlier row while checking reachability.
 
 ## Next small milestone
 
-Measure how many coverage rows the checker copies when adding match arms and alternatives.
-Try avoiding repeated snapshots for long literal matches while preserving guard invalidation and the first redundant pattern's location.
-Compare small matches, long matches and compiler self-builds on linux.local.
+Extend [one-shot evaluation](docs/spec/evaluator.md) on Linux amd64 to preview `(result/T i32/T text/T)` without Node.
+Reuse the existing result preview protocol and check both constructors, truncated text, traps and fallback when the helper is absent.
+Compare output and warm evaluation time on linux.local.
 
 ## Bootstrap details
 
