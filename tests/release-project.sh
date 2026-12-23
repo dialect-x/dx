@@ -4,7 +4,7 @@ tests=$(cd -- "$(dirname -- "$0")" && pwd)
 release=$(cd -- "$1" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-work=$(cd "$work" && pwd)
+work=$(cd "$work" && pwd -P)
 mkdir "$work/installed tools" "$work/project" "$work/home"
 tar -xzf "$release/dx-tools.tar.gz" -C "$work/installed tools"
 bundle="$work/installed tools/dx-tools"
