@@ -45,7 +45,10 @@ The [diagnostic tests](../../compiler/diagnostic.test.dx) check the full expecte
 The [recursion checks](../../compiler/program.test.dx) distinguish growing specializations from recursive calls that reset a type to a fixed value or an array of that value.
 
 [Pattern coverage](../../compiler/coverage.dx) checks a single integer or text literal directly against earlier arms when the pattern has no sibling fields.
-Nested patterns still use the full coverage matrix.
+The search follows alternatives in order and stops at the first matching literal, range, prefix or wildcard.
+Patterns with sibling constraints still use the full coverage matrix.
+Once reachability succeeds, a plain unguarded wildcard can only be the last retained row because it excludes every later arm.
+A guarded wildcard contributes no row of its own.
 The [coverage tests](../../compiler/coverage.test.dx) check signed limits, guarded UTF-16 prefixes and alternatives with shared suffixes.
 
 The [checker](../../compiler/program.dx) shares completed signatures between declarations and local calls within a checking pass.

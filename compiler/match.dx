@@ -139,8 +139,10 @@
 ; Reports any uncovered case at the supplied match site.
 (fn exhaustive [(ctx signature/Context) (source source/Source) (type signature/Type)
   (token reader/Form) (previous (array/T coverage/Pattern))] (result/T unit/T signature/Error)
-  ; A plain wildcard can consume an opaque value without inspecting its cases.
-  (if (array/any previous (lambda [p] (match p ((Any) true) (_ false)))) (variant _ Ok ())
+  ; No arm can follow an unguarded wildcard after reachability checking.
+  ; It can consume an opaque value without inspecting its cases.
+  (if (match (array/maybe-get previous (- (array/length previous) 1)) ((Some (Any)) true) (_ false))
+    (variant _ Ok ())
     (let/* [
       (label (signature/render-type type))
       (labels (match previous

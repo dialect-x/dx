@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-The [body checker](docs/spec/body-checks.md) indexes record fields and enum cases while checking for duplicate names.
-Repeated lookups use that index and preserve declaration order for layout and diagnostics.
+[Pattern coverage](docs/spec/body-checks.md) searches earlier literal patterns and nested alternatives directly.
+After checking reachability, the checker only needs the last retained arm to detect a plain wildcard.
 
 ## Next small milestone
 
-Measure repeated pattern searches during exhaustiveness checking on Linux amd64.
-Try reducing callback dispatch while preserving the order of uncovered examples and redundant arm diagnostics.
-Compare focused match checks, self-build time and compiler size on linux.local.
+Measure how many coverage rows the checker copies when adding match arms and alternatives.
+Try avoiding repeated snapshots for long literal matches while preserving guard invalidation and the first redundant pattern's location.
+Compare small matches, long matches and compiler self-builds on linux.local.
 
 ## Bootstrap details
 

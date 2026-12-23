@@ -618,6 +618,8 @@
   (let check (lambda [(code text/T)] (marked "" code "unreachable match pattern"))
     (and
       (check "(match 42 ((:as (:range 0 20) x) x) ((:as (:or 25 |5) y) y) (_ 0))")
+      (check "(match \"z\" ((:or \"x\" (:or \"y\" \"z\")) 0) (|\"z\" 1) (_ 2))")
+      (check "(match 3 ((:or 0 (:or 1 (:range 2 4))) 0) (|3 1) (_ 2))")
       (check "(match true ((:or false |false) :when true 1) (_ 0))")
       (check "(match false (true 0) ((:or false |true) 1))")
       (check "(match 0 (1 0) ((:or 2 |1) 1) (_ 2))")
