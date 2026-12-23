@@ -10,6 +10,7 @@
 (import std/option)
 (import std/result)
 (import std/text)
+(import std/utf8)
 
 (fn/private fail [(message text/T)] unit/T
   (do (cli/eprintln message) (cli/exit 2)))
@@ -53,7 +54,7 @@
     (_ (array/sort modules))
     (answers (array/filter-map modules (lambda [name]
       (let/* [
-        (source (required (cli/read-file-text (text/format name ".dx") :follow false)))
+        (source (utf8/decode-lossy (required (cli/read-file-bytes (text/format name ".dx") 268435456 :follow false))))
         (page (catalog/catalog source (text/format "std/" name) "" term structured false))
         (_ (operations page examples name 0))
         (output (catalog/render page))]
@@ -75,17 +76,18 @@
     ((:array format kind path symbol :rest examples)
       (let/* [
         (local (text/= kind "file"))
-        (name (if (text/= path "-") "<stdin>" path))]
-        (match (cli/read-stdin-text)
-          ((Ok source)
-            (let/* [
-              (page (catalog/catalog source name symbol "" (text/= format "sexp") local))
-              (_ (array/for-each examples (lambda [example] (catalog/operations page example))))
-              (output (catalog/render page))]
-              (if (text/= output "")
-                (fail (text/format "Unknown symbol " symbol ". Try dx help "
-                  (if local (text/format "--file " (json/quote path)) name) "."))
-                (cli/println output))))
-          ((Err (InvalidUtf8 _)) :when local (fail (text/format name ": invalid UTF-8")))
-          (_ (cli/exit 4)))))
+        (name (if (text/= path "-") "<stdin>" path))
+        (source (if local
+          (match (cli/read-stdin-text)
+            ((Ok value) value)
+            ((Err (InvalidUtf8 _)) (do (fail (text/format name ": invalid UTF-8")) (trap)))
+            (_ (do (cli/exit 4) (trap))))
+          (utf8/decode-lossy (required (cli/read-stdin-bytes 268435456)))))
+        (page (catalog/catalog source name symbol "" (text/= format "sexp") local))
+        (_ (array/for-each examples (lambda [example] (catalog/operations page example))))
+        (output (catalog/render page))]
+        (if (text/= output "")
+          (fail (text/format "Unknown symbol " symbol ". Try dx help "
+            (if local (text/format "--file " (json/quote path)) name) "."))
+          (cli/println output))))
     (_ (cli/exit 4))))

@@ -26,8 +26,8 @@ The launcher loads [command help](../../tools/command-help.sh) on demand for `dx
 The overview and command pages share summaries and use the same syntax as the launcher diagnostics.
 These paths require only Bash.
 
-Packaged offline help uses [a dX Wasm module](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
-The module imports no host functions.
+The packaged [help command](../../pkg/help.dx) uses [the dX catalog](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
+Wasmtime runs the command with the prepared examples in declaration order.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
 On Linux amd64 a [seeded checkout](launcher.md) builds the same dX help command used by the distribution.
 Before the first compiler download, declaration queries can use the [JavaScript fallback](../../tools/checkout-catalog.mjs).

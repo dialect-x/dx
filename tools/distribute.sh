@@ -26,7 +26,7 @@ done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
   artifact.mjs build-session.mjs cache-dir.mjs check-session.mjs check-source.mjs compile-evaluator.mjs component.mjs
-  documentation.mjs eval.mjs eval-runtime.mjs fetch.sh help.mjs local-compiler.mjs
+  documentation.mjs eval.mjs eval-runtime.mjs fetch.sh local-compiler.mjs
   source-map.mjs standalone-cache.mjs
   standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
   transfer.mjs
@@ -40,7 +40,6 @@ tools=(
 sources=()
 for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
 cp -- "${sources[@]}" "$out/tools/"
-cp -- "$repo/tools/installed-builtin-help.mjs" "$out/tools/builtin-help.mjs"
 
 # Pass the source directory and standard library separately, as for a loose-file build.
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)

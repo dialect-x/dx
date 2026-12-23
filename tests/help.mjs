@@ -29,15 +29,21 @@ if (process.argv[2] || existsSync(join(root, 'lib/dx.wasm'))) {
 const modules = readdirSync(join(root, 'std')).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.map(name => 'std/' + name))
-// Hold a host diagnostic in the pipe until the module returns to the event loop.
-const delayed = spawnSync(process.execPath, ['--input-type=module', '-e', `
+if (process.argv[2]) {
+  for (const file of ['help.mjs', 'builtin-help.mjs']) assert.ok(!existsSync(join(root, 'tools', file)))
+  assert.equal(run(['help', '--search', 'missing-dx-help-term'], 2),
+    'No standard library documentation matches missing-dx-help-term.\n')
+} else {
+  // Hold a host diagnostic in the pipe until the module returns to the event loop.
+  const delayed = spawnSync(process.execPath, ['--input-type=module', '-e', `
   process.stderr.cork()
   await import(process.argv[1])
   process.stderr.uncork()
-`, pathToFileURL(join(root, 'tools/help.mjs')).href, '--search', 'missing-dx-help-term'], {encoding: 'utf8'})
-assert.equal(delayed.status, 2)
-assert.equal(delayed.stdout, '')
-assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
+  `, pathToFileURL(join(root, 'tools/help.mjs')).href, '--search', 'missing-dx-help-term'], {encoding: 'utf8'})
+  assert.equal(delayed.status, 2)
+  assert.equal(delayed.stdout, '')
+  assert.equal(delayed.stderr, 'No standard library documentation matches missing-dx-help-term.\n')
+}
 
 const array = run(['help', 'std/array'])
 assert.match(array, /\(fn \(map A B\)/)
@@ -194,9 +200,9 @@ assert.equal(run(['help', '--file', '-'], 0, partial),
 
 // The release test supplies the bundle root and its compiler.
 // The checkout help checks also run before a seed is installed.
-if (process.argv[2]) checkExamples(await import(pathToFileURL(join(root, 'tools/builtin-help.mjs'))))
+if (process.argv[2]) checkExamples()
 
-function checkExamples({builtins}) {
+function checkExamples() {
   const work = mkdtempSync(join(tmpdir(), 'dx-help-'))
   try {
     const options = {env: {...process.env, DX_COMPILER: '', DX_CACHE_DIR: work}}
@@ -222,8 +228,13 @@ function checkExamples({builtins}) {
     for (const [, signature] of bounded.matchAll(/^    (\(fn .*)$/gm)) assert.match(signature, / :effects \[\]\)$/)
     assert.equal(select('(child (form member "std/f64//") (form builtin))'),
       '(builtin (f64// left right)  (-> f64/T f64/T f64/T))\n')
+    const operation = join(root, 'tools/operation')
+    const remaining = new Set(readdirSync(operation))
     for (const name of modules) {
-      const examples = builtins(name)
+      const examples = []
+      for (let i = 0; remaining.delete(name + '-' + i + '.dx'); i++) {
+        examples.push(readFileSync(join(operation, name + '-' + i + '.dx'), 'utf8'))
+      }
       if (!examples.length) continue
       // Each array module exports a concrete check of its generic functions and passive segments.
       const mutable = name === 'array'
@@ -239,6 +250,7 @@ function checkExamples({builtins}) {
         if (mutable || name === 'immutable-array') assert.equal(new WebAssembly.Instance(module).exports.check(), 1)
       }
     }
+    assert.deepEqual([...remaining], [])
   } finally {
     rmSync(work, {recursive: true, force: true})
   }

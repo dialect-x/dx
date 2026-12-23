@@ -36,7 +36,8 @@ After changing fence or example handling, run `tests/commands.sh doc-test launch
 After changing public declaration syntax, compare `dx help --sexp std` in a checkout and a bundle with compiler selection disabled.
 The launcher test compares the full output, including source signatures, documentation and built-ins.
 The installed [help command](../../../../../pkg/help.dx) uses the same catalog reader for a single module on stdin.
-The distributor expands the examples once so both installed readers can use them in declaration order.
+The distributor expands the examples once and the installed reader consumes numbered files in declaration order.
+When changing example packaging, check that the release test consumes every file and detects gaps in the sequence.
 The [checkout helper](../../../../../tools/checkout-help.sh) prepares the same examples with the seed on Linux amd64.
 When changing the documentation reader’s imports, check the combined `build-inputs` reports with [the dX unpacker](../../../../../tools/help-build.dx).
 Run `tests/commands.sh --native offline-help` to exercise concurrent starts, reuse after unrelated source edits and invalidation after a reader edit.

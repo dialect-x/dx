@@ -80,8 +80,10 @@ The [dX help command](../../pkg/help.dx) reads one source on stdin without direc
 The launcher supplies the same built-in examples as the host reader when the request names a standard module.
 For `dx help --search TERM` and `dx help --sexp std`, the command requests directory listings and file reads under `std` and the prepared examples directory.
 It sorts module names before reading the examples in numbered order and waits for every page before printing.
-Links, unusual module names and unreadable sources can therefore retry through the host without duplicating any matches.
-The host reader remains available before seed installation, when checkout preparation fails and on systems without Wasmtime.
+The dX reader replaces malformed UTF-8 in a standard module for both direct queries and full searches.
+Local files and unsaved sources report invalid UTF-8.
+Installed declaration queries require Wasmtime and report a failure if the reader cannot load the requested documentation.
+A source checkout can retry through the JavaScript reader before seed installation, when preparation fails or when Wasmtime is unavailable.
 Help never needs a compiler rebuild.
 
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.

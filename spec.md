@@ -313,11 +313,15 @@ Inspection, test discovery and build failures share the same path handling and p
 [Module help](docs/spec/launcher.md) rejects invalid requests before preparing the reader.
 The [offline checks](tests/offline-help.sh) verify the exit status and both output streams with Node blocked.
 
+Installed [declaration help](docs/spec/documentation.md) uses the dX reader and its prepared examples through Wasmtime.
+The package omits the JavaScript help reader and example loader.
+[Release checks](tests/help.mjs) compile every numbered example and reject gaps.
+
 ## Next small milestone
 
-Remove the JavaScript help reader and example loader from installed packages.
-Use the bundled dX reader for declaration queries and check the installed examples directly.
-Keep checkout help available before the first seed download.
+Extend documentation search to a local file or unsaved source with `dx help --file FILE --search TERM`.
+Match public names and documentation without loading imports.
+Keep structured source locations usable by selectors and test both files and stdin with Node blocked.
 
 ## Bootstrap details
 

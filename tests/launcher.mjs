@@ -2889,13 +2889,14 @@ function checkCatalog() {
   const missing = join(work, 'missing.wasm')
   const expected = execFileSync(join(repo, 'dx'), help, {encoding: 'utf8', env: {...env, DX_COMPILER: missing}})
   assert.equal(invoke(help, {selected: missing}), expected)
-  // A malformed final source retries through the host without repeating a matched page.
+  // Standard pages replace malformed bytes without repeating earlier matches.
   const search = ['help', '--search', 'std/array/get']
   const earlier = invoke(search, {selected: missing})
   const late = join(checkout, 'std/zzz.dx')
   const source = Buffer.concat([Buffer.from('; std/array/get '), Buffer.from([0xff]), Buffer.from('\n(fn hit [] unit/T ())')])
   writeFileSync(late, source, {flag: 'wx'})
   try {
+    assert.match(invoke(['help', 'std/zzz'], {selected: missing}), /std\/array\/get \ufffd/)
     assert.equal(invoke(search, {selected: missing}), earlier + 'std/zzz/hit  std/array/get \ufffd\n')
   } finally {
     rmSync(late)
