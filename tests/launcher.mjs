@@ -1355,7 +1355,7 @@ function checkPreviewExecution() {
   const path = env.PATH
   writeFileSync(join(monitor, 'wasmtime'), [
     '#!/bin/bash',
-    'case " $* " in *" --invoke "*) [[ " $* " != *" --dir "* ]] || exit 92 ;; esac',
+    'case " $* " in *" --invoke "*|*" --preload "*) [[ " $* " != *" --dir "* ]] || exit 92 ;; esac',
     'printf x >> "$0.calls"',
     'exec "$ENGINE" "$@"',
     '',
@@ -1363,16 +1363,24 @@ function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['"π🌱"', '(array/literal _ "a" "b")', '(if true (trap) "unused")',
-      '"' + 'x'.repeat(24000) + '"']) {
+    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (array/literal _ 1))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
     const resolved = '(path/resolve "lib" "../main.dx")'
+    const reader = join(checkout, 'lib/eval-text.wasm')
+    renameSync(reader, reader + '.saved')
+    try {
+      assert.equal(invoke([...args, resolved]), '"main.dx" : text/T\n')
+      assert.equal(readFileSync(trace, 'utf8'), 'x')
+    } finally {
+      renameSync(reader + '.saved', reader)
+    }
+    rmSync(trace)
     assert.equal(invoke([...args, resolved]), '"main.dx" : text/T\n')
-    assert.equal(readFileSync(trace, 'utf8'), 'x')
+    assert.equal(readFileSync(trace, 'utf8'), 'xx')
     rmSync(trace)
     assert.equal(invoke([...args, '(text/code-unit-length ' + resolved + ')']), '7 : i32/T\n')
     assert.equal(readFileSync(trace, 'utf8'), 'xx')
@@ -1391,6 +1399,9 @@ function checkOneShotEvaluation() {
     withScriptCache(blockNode => {
       blockNode()
       for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+        '""', '"π🌱"', '(if true (trap) "unused")', '(if (= (i32/% 1 0) 0) "x" "")',
+        '(ref/cast text/T (u16-array/literal 0 8 9 10 12 13 31 34 92 55296 97 56320 55357 56898))',
+        '(ref/cast text/T (u16-array/repeat 120 65537))',
         '()', '(if true (trap) ())', '(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")',
         '(i64/% (i64/literal "1") (i64/literal "0"))', '(i64// (i64/literal "-9223372036854775808") (i64/literal "-1"))',
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
@@ -1404,7 +1415,7 @@ function checkOneShotEvaluation() {
       assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
       assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
         /cannot verify :effects \[\]: .*cli\/println/)
-      for (const args of [['"hello"'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
+      for (const args of [['(array/literal _ 1)'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })
@@ -3250,7 +3261,7 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm', 'eval-text.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})

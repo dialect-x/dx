@@ -2,6 +2,7 @@
 /target/
 /lib/dx.wasm
 /lib/adapter.wasm
+/lib/eval-text.wasm
 /lib/build-host
 /lib/clock-host
 /lib/process-host

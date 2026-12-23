@@ -61,7 +61,7 @@ try {
       writeFileSync(join(destination, 'tools/operation', name + '-' + index + '.dx'), source, {flag: 'wx'})
     }
   }
-  buildSiblings(compiler, join(root, 'tools'), 'build', ['preview', 'select', 'search', 'trace', 'mapped'], join(destination, 'lib'))
+  buildSiblings(compiler, join(root, 'tools'), 'build', ['preview', 'select', 'search', 'trace', 'mapped', 'eval-text'], join(destination, 'lib'))
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})
   throw error

@@ -186,6 +186,9 @@ async function verify() {
   if (direct) {
     assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
     assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
+    const helper = new WebAssembly.Module(readFileSync(join(verified, 'eval-text.wasm')))
+    assert.deepEqual(WebAssembly.Module.imports(helper).filter(entry => entry.module !== 'wasi_snapshot_preview1'),
+      [{module: 'expr', name: 'value', kind: 'function'}])
   }
   const workers = Math.min(jobs, pending.length)
   const elapsed = ((performance.now() - start) / 1000).toFixed(3)

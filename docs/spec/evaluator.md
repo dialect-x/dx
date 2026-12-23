@@ -3,12 +3,21 @@
 On Linux amd64 the [launcher](../../dx) sends a single expression without a deadline to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
-The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for an integer, boolean or unit result.
-The compiler writes the module length and bytes to stdout and waits for a signed integer on a private pipe.
+The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for an integer, boolean, unit or text result.
+
+For integers, booleans and unit results the compiler uses a private pipe to format the result.
+It writes the module length and bytes to stdout and waits for a signed integer.
 The launcher invokes `value` once with Wasmtime and returns the integer to the same compiler for display.
 Unit expressions return a Wasm integer that the compiler displays as `()` only after the call succeeds.
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
+
+When `lib/eval-text.wasm` is available, the launcher sets `DX_EVAL_TEXT=1` for the compiler.
+For `text/T` the compiler then writes a `text` line and the checked module.
+Wasmtime preloads it as `expr` and the [dX helper](../../tools/eval-text.dx) calls `expr.value` once.
+It quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
+Without the helper the compiler returns the usual preview for text.
+
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
 Only requests that have yet to reach execution can fall back to the general evaluator.

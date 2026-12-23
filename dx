@@ -1525,6 +1525,15 @@ expression_once() {
   mkfifo "$work/reply" || return 0
   if "$@" <"$work/reply" 2>"$work/error" | (
     IFS= read -r size || exit 0
+    if [[ $size == text ]]; then
+      exec 3>&-
+      cat >"$work/value.wasm" || exit 1
+      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-text.wasm" </dev/null 2>"$work/trap"; then
+        scalar_trap >&2
+        exit 1
+      fi
+      exit 0
+    fi
     if [[ $size == preview ]]; then
       exec 3>&-
       : >"$work/preview"
@@ -1594,7 +1603,12 @@ expression_query() {
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then checkout_for_query; fi
   local query=eval-type
-  if [[ -z $type ]]; then query=eval-once; fi
+  if [[ -z $type ]]; then
+    query=eval-once
+    if [[ -f $repo/lib/eval-text.wasm && ! -L $repo/lib/eval-text.wasm && -r $repo/lib/eval-text.wasm ]]; then
+      grant+=(--env DX_EVAL_TEXT=1)
+    fi
+  fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
   if [[ -z $type ]]; then

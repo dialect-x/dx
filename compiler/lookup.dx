@@ -1426,8 +1426,10 @@
   (let/* [
     (cache (fresh-session entry (lambda [name] name)))
     (imports (try/result (evaluation-imports cache modules)))
-    (execution (try/result (evaluation/execution source :imports imports)))]
+    (native-text (match (cli/env "DX_EVAL_TEXT") ((Some "1") true) (_ false)))
+    (execution (try/result (evaluation/execution source :imports imports :native-text native-text)))]
     (variant _ Ok (match execution
+      ((Scalar "text/T" bytes) (do (cli/println "text") (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do
           (cli/println (byte-array/length bytes))
