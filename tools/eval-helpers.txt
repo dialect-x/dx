@@ -43,8 +43,8 @@ option-nullable-text
 option-text
 option-text-pair
 option-unit
+result-fields
 result-i32-text
-result-scalar
 result-text-i32
 text
 text-array

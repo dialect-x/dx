@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native evaluator](docs/spec/evaluator.md) displays standard results with text, integer and floating-point payloads in any combination.
-Text paired with a 32-bit integer still uses a direct helper.
+The [native evaluator](docs/spec/evaluator.md) passes mixed text and numeric result payloads to a shared helper in one structural record.
+Direct helpers still handle text paired with a 32-bit integer.
 
 ## Next small milestone
 
-Measure the second compilation pass for wrapped results in a piped `dx eval` session.
-Look for reusable work across expressions with the same result type and check that changed imports still invalidate cached work.
+Measure the cost of compiling repeated expressions in a resident evaluator.
+Investigate bounded reuse for identical requests while preserving fresh Wasm instances, changed library contents and host effect checks.
 
 ## Bootstrap details
 

@@ -1,0 +1,18 @@
+(import constructor-preview)
+(import std/text)
+
+; Matches the evaluator's structural wrapper with one active payload.
+(struct Fields [(ok i32/T) (floating i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))] :wasm/structural)
+
+; Reads the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] Fields)
+
+; Displays the selected field without rounding signed integers through floating point.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (let/* [
+      (fields (value))
+      (item (match (get fields string)
+        ((non-null s) (constructor-preview/quote preview (ref/cast text/T s)))
+        (null (if (= (get fields floating) 1) (text/of-f64 (get fields real)) (text/of-i64 (get fields integer))))))]
+      (text/format (if (= (get fields ok) 1) "(Ok " "(Err ") item ")")))))

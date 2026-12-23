@@ -4396,20 +4396,20 @@
         ((Ok (Helper "result-i32-text" "(result/T i32/T text/T)" _)) true) (_ false))
       (match (run generic "(result/wrap (ref/null text/T) 1)" helper)
         ((Ok (Preview _ _ _)) true) (_ false))
-      (match (run normal numeric "result-scalar")
-        ((Ok (Helper "result-scalar" "(result/T i32/T i64/T)" data))
+      (match (run normal numeric "result-fields")
+        ((Ok (Helper "result-fields" "(result/T i32/T i64/T)" data))
           (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
         (_ false))
-      (match (run normal "(variant (result/T i64/T text/T) Err \"missing\")" "result-scalar")
-        ((Ok (Helper "result-scalar" "(result/T i64/T text/T)" _)) true) (_ false))
-      (match (run normal "(variant (result/T (Nullable text/T) i64/T) Ok (ref/null text/T))" "result-scalar")
+      (match (run normal "(variant (result/T i64/T text/T) Err \"missing\")" "result-fields")
+        ((Ok (Helper "result-fields" "(result/T i64/T text/T)" _)) true) (_ false))
+      (match (run normal "(variant (result/T (Nullable text/T) i64/T) Ok (ref/null text/T))" "result-fields")
         ((Ok (Preview _ _ _)) true) (_ false))
-      (match (run normal ok "result-scalar result-text-i32")
+      (match (run normal ok "result-fields result-text-i32")
         ((Ok (Helper "result-text-i32" _ _)) true) (_ false))
       (match (run normal numeric reverse) ((Ok (Preview _ _ _)) true) (_ false))
-      (match (run "(enum (T A B) (Err B) (Ok A))" numeric "result-scalar")
+      (match (run "(enum (T A B) (Err B) (Ok A))" numeric "result-fields")
         ((Ok (Preview _ _ _)) true) (_ false))
-      (match (run "(enum (T A B) (Ok i32/T) (Err B))" numeric "result-scalar")
+      (match (run "(enum (T A B) (Ok i32/T) (Err B))" numeric "result-fields")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal ok helper)
         ((Ok (Helper "result-text-i32" "(result/T text/T i32/T)" data))
@@ -4434,6 +4434,29 @@
         ((Ok (Preview _ (Enum 0 (:array {items (:array (Leaf "text/T"))} _)) _)) true) (_ false))
       (match (run "(enum (T A B) (Ok A) (Err i32/T))" ok helper) ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "a result wrapper follows changed payloads and rechecks imported constructors"
+  (let/* [
+    (normal "(enum (T A B) (Ok A) (Err B))")
+    (library (array/literal _ normal))
+    (imports (variant (option/T evaluation/Imports) Some (new evaluation/Imports (array/literal _ "std/result")
+      (lambda [_] (variant _ Ok (array/get library 0))) (evaluation/cache))))
+    (run (lambda [expr] (evaluation/execution expr :imports imports :helpers "result-fields")))
+    (a "(variant (result/T text/T i64/T) Ok \"one\")")
+    (b "(variant (result/T text/T i64/T) Ok \"two\")")]
+    (match (run a)
+      ((Ok (Helper "result-fields" _ first))
+        (and
+          (match (run b)
+            ((Ok (Helper "result-fields" _ second)) (! (equal/same first second)))
+            (_ false))
+          (do
+            (array/set library 0 "(enum (T A B) (Err B) (Ok A))")
+            (match (run a) ((Ok (Preview _ _ _)) true) (_ false)))
+          (do
+            (array/set library 0 normal)
+            (match (run a) ((Ok (Helper "result-fields" _ bytes)) (equal/same first bytes)) (_ false)))))
+      (_ false))))
+
 (test "a transitive result helper preserves the inferred module name"
   (let imports (new evaluation/Imports (array/literal _ "std/example")
     (lambda [file]
@@ -4446,8 +4469,8 @@
       (match (evaluation/execution "(example/read)" :imports (variant _ Some imports) :helpers "result-i32-text")
         ((Ok (Helper "result-i32-text" "(std/result/T i32/T text/T)" _)) true)
         (_ false))
-      (match (evaluation/execution "(example/number)" :imports (variant _ Some imports) :helpers "result-scalar")
-        ((Ok (Helper "result-scalar" "(std/result/T i32/T i64/T)" _)) true)
+      (match (evaluation/execution "(example/number)" :imports (variant _ Some imports) :helpers "result-fields")
+        ((Ok (Helper "result-fields" "(std/result/T i32/T i64/T)" _)) true)
         (_ false)))))
 
 (test "only advertised native helpers can omit the general preview accessors"

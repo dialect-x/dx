@@ -1500,7 +1500,7 @@ async function checkPreviewExecution() {
       ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
-      ['result-scalar', '(variant (result/T i32/T i64/T) Ok 42)', result],
+      ['result-fields', '(variant (result/T i32/T i64/T) Ok 42)', result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
