@@ -17,7 +17,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-The launcher accepts only advertised names and passes the preview limit to the helper.
+For text arrays the compiler appends a second limit in UTF-16 code units.
+The launcher accepts only advertised names and passes the limits to the helper.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 When a matching helper is absent, the compiler returns the usual preview for that type.
 
@@ -30,6 +31,9 @@ Their helpers share an [array formatter](../../tools/array-preview.dx) that read
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
 Arrays of `i32/T` and `i64/T` display signed decimal values at full precision.
 Arrays of `bool/T` display `true` and `false`.
+The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
+A value longer than 128 UTF-16 units ends at the last complete character within the limit with an ellipsis after the closing quote.
+An isolated surrogate is escaped even at the boundary.
 Nested arrays still use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.

@@ -6,7 +6,9 @@ immutable-bool-array
 immutable-byte-array
 immutable-i32-array
 immutable-i64-array
+immutable-text-array
 immutable-u16-array
 nullable-text
 text
+text-array
 u16-array

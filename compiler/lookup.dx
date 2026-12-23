@@ -1431,7 +1431,10 @@
     (variant _ Ok (match execution
       ((Helper name bytes)
         (do
-          (cli/println (text/format "helper " name " " (preview/limit)))
+          (cli/println (text/format "helper " name " " (preview/limit)
+            (match name
+              ((:or "text-array" "immutable-text-array") (text/format " " (preview/text-limit)))
+              (_ ""))))
           (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do

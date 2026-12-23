@@ -1363,9 +1363,14 @@ function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (array/literal _ (array/literal _ true)))']) {
+    for (const expression of ['(array/literal _ (ref/null text/T))', '(if true (trap) (array/literal _ (array/literal _ true)))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
+      rmSync(trace)
+    }
+    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))']) {
+      compareEvaluation(expression, path)
+      assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
     }
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
@@ -1383,6 +1388,7 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['text-array', '(array/literal _ "a" "b")'], ['immutable-text-array', '(immutable-array/literal text/T)'],
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
@@ -1430,6 +1436,8 @@ function checkOneShotEvaluation() {
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
           ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
           ['bool/T', ['true', 'false']],
+          ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',
+            '(ref/cast text/T (u16-array/literal 0 34 92 55296 97 56320))']],
         ]) {
           const start = '(' + type + '/literal ' + element
           for (const length of [0, 16, 17]) {
@@ -1461,6 +1469,7 @@ function checkOneShotEvaluation() {
       for (const args of [[], ['std/../answer', '42']]) {
         assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)
       }
+      assert.equal(invoke(['eval', '--import', 'std/text', '(text/split "a:b" ":")']), '["a" "b"] : (array/T text/T)\n')
       assert.equal(invoke(['eval', '--import', 'std/text', '(text/= "a" "b")']), 'false : bool/T\n')
       assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
       assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
@@ -3315,9 +3324,9 @@ async function checkLauncher() {
   assert.equal(list, readFileSync(join(repo, 'tools/eval-helpers.txt'), 'utf8'))
   const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)
   assert.deepEqual(readdirSync(join(repo, 'tools')).filter(name => /^eval-[a-z0-9-]+\.dx$/.test(name)).sort(),
-    helpers.map(name => name + '.dx'))
+    helpers.map(name => name + '.dx').sort())
   assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm',
-    ...helpers.map(name => name + '.wasm'), 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
+    ...helpers.map(name => name + '.wasm').sort(), 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
     'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),

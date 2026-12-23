@@ -1,0 +1,10 @@
+(import array-preview)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T text/T))
+
+; Displays quoted text elements from a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display-text "(array/T text/T)" (array/length items)
+      (lambda [i] (array/get items i)))))

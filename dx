@@ -1520,16 +1520,17 @@ scalar_trap() {
 # A scalar module needs a reply for formatting.
 # Forward other checked previews directly to the runtime without starting another compiler.
 expression_once() {
-  local size value helper limit
+  local size value helper limit text_limit
   local -a statuses
   mkfifo "$work/reply" || return 0
   if "$@" <"$work/reply" 2>"$work/error" | (
-    IFS=' ' read -r size helper limit || exit 0
+    IFS=' ' read -r size helper limit text_limit || exit 0
     if [[ $size == helper ]]; then
       [[ -n $helper && " $helpers " == *" $helper "* && $limit =~ ^[1-9][0-9]*$ ]] || exit 1
+      [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || exit 1
       exec 3>&-
       cat >"$work/value.wasm" || exit 1
-      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" "$limit" </dev/null 2>"$work/trap"; then
+      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" "$limit" ${text_limit:+"$text_limit"} </dev/null 2>"$work/trap"; then
         scalar_trap >&2
         exit 1
       fi

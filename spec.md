@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Display mutable and immutable arrays of text in one-shot `dx eval` without Node on Linux amd64.
-Use the checked element type to select a dX helper and evaluate the expression once.
-Match the general runner’s quoting, truncation and diagnostics, including empty arrays and non-BMP text.
-Keep nested values and missing helpers on the existing preview path.
+Display arrays of nullable text in one-shot `dx eval` without Node on Linux amd64.
+Distinguish null references, empty text and the word null for mutable and immutable arrays.
+Preserve the separate array and text limits, exact helper selection and general preview fallback.
+Check the installed launcher with Node blocked and compare its output with the general runner.
 
 ## Bootstrap details
 

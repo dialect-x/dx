@@ -1,5 +1,6 @@
 (import std/array)
 (import std/cli)
+(import std/json)
 (import std/text)
 
 ; Formats an unsigned packed element with a fixed number of hexadecimal digits.
@@ -16,11 +17,26 @@
     (suffix (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))]
     (text/format "[" (text/join items " ") suffix "] : " type)))
 
+; Quotes the visible prefix and puts any truncation marker after the closing quote.
+(fn quote [(value text/T) (limit i32/T)] text/T
+  (if (<= (text/code-unit-length value) limit) (json/quote value)
+    (text/format (json/quote (text/prefix-code-units value limit)) "…")))
+
+(fn/private positive [(arg text/T)] i32/T
+  (match (text/parse-i32 arg)
+    ((Some limit) :when (> limit 0) limit)
+    (_ (trap))))
+
+; Applies the compiler's separate element and UTF-16 limits to text arrays.
+(fn display-text [(type text/T) (length i32/T) (read (-> i32/T text/T))] unit/T
+  (match (cli/args)
+    ((:array count units)
+      (let limit (positive units)
+        (cli/println (format type length (lambda [i] (quote (read i) limit)) (positive count)))))
+    (_ (trap))))
+
 ; Uses the limit supplied by the compiler when invoking an array helper.
 (fn display [(type text/T) (length i32/T) (render (-> i32/T text/T))] unit/T
   (match (cli/args)
-    ((:array arg)
-      (match (text/parse-i32 arg)
-        ((Some limit) :when (> limit 0) (cli/println (format type length render limit)))
-        (_ (trap))))
+    ((:array arg) (cli/println (format type length render (positive arg))))
     (_ (trap))))

@@ -189,7 +189,8 @@ async function verify() {
     const packaged = join(work, 'packaged helpers')
     run('node', 'tools/distribute.mjs', compiler, packaged)
     const list = readFileSync(join(cwd, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
-    const names = list.map(name => 'eval-' + name + '.wasm')
+    assert.deepEqual(list, list.toSorted())
+    const names = list.map(name => 'eval-' + name + '.wasm').sort()
     assert.deepEqual(readdirSync(verified).filter(name => name.startsWith('eval-')).sort(), names)
     for (const name of names) {
       const bytes = readFileSync(join(verified, name))

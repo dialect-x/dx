@@ -6,6 +6,13 @@
     (lambda [i] (text/of-i32 (match i (0 -2147483648) (1 2147483647) (_ (trap))))) 2)
     "[-2147483648 2147483647 … 1 more] : (array/T i32/T)"))
 
+(test "text preview quotes a bounded prefix without splitting a surrogate pair"
+  (and
+    (text/= (array-preview/quote "a🙂" 3) "\"a🙂\"")
+    (text/= (array-preview/quote "a🙂" 2) "\"a\"…")
+    (text/= (array-preview/quote "\n\"b" 2) "\"\\n\\\"\"…")
+    (text/= (array-preview/quote (ref/cast text/T (u16-array/literal 55296 97)) 1) "\"\\ud800\"…")))
+
 (test "packed preview reads only visible items and preserves unsigned width"
   (and
     (text/= (array-preview/format "byte-array/T" 0 (lambda [_] (trap)) 2) "[] : byte-array/T")

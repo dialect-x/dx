@@ -80,8 +80,13 @@
   (match shape
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
-    ((Sequence "array" 0 (Leaf (:as (:or "bool/T" "i32/T" "i64/T") name)))
-      (let suffix (match name ("bool/T" "bool-array") ("i32/T" "i32-array") (_ "i64-array"))
+    ((Sequence "array" 0 (Leaf (:as (:or "bool/T" "i32/T" "i64/T" "text/T") name)))
+      (let suffix (match name
+        ("bool/T" "bool-array")
+        ("i32/T" "i32-array")
+        ("i64/T" "i64-array")
+        ("text/T" "text-array")
+        (_ (trap)))
         (if (text/= type (text/format "(array/T " name ")")) suffix
           (if (text/= type (text/format "(immutable-array/T " name ")"))
             (text/format "immutable-" suffix) ""))))
