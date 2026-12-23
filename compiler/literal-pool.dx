@@ -52,7 +52,14 @@
       slot)))
 
 (fn/private extra [(tables (array/T Table))] i32/T
-  (array/fold tables 0 (lambda [n item] (+ n (+ 1 (vector/length (get (get item run) rows)))))))
+  (array/fold tables 0 (lambda [n item]
+    (let/* [
+      (run (get item run))
+      (strings (get run expected))
+      (size (+ n (+ 1 (vector/length (get run rows)))))]
+      (if (= (vector/length strings) 0) size
+        (let units (vector/fold strings 0 (lambda [total s] (+ total (text/code-unit-length s))))
+          (+ size (+ (+ 1 (vector/length strings)) (i32/>>> (+ units 1) 1)))))))))
 
 ; Counts the comparison words beyond the fixed slots for the host size limit.
 (fn extra-words [(state Trace)] i32/T (extra (array/of-vector (get state tables))))
@@ -99,6 +106,28 @@
       (if (and (>= at 0) (text/= (get file path) (get state path)))
         (map/put (get state sites) at value) ()))))
 
+; Each text row ends with a word index into a private directory after the fixed-width rows.
+; Keep the next table word-aligned even when the strings occupy an odd number of UTF-16 units.
+(fn/private table-data [(out byte-array/T) (at i32/T) (run check-run/T)] i32/T
+  (let/* [
+    (rows (get run rows))
+    (strings (get run expected))
+    (count (get run count))
+    (_ (byte-array/write-i32-le out at count))
+    (base (vector/fold rows (+ at 4) (lambda [pos word]
+      (do (byte-array/write-i32-le out pos word) (+ pos 4)))))
+    (_ (if (= (vector/length strings) 0) (return base) ()))
+    (stride (* 4 (i32// (vector/length rows) count)))
+    (start (+ base (* 4 (+ count 1))))
+    (end (iter/fold (iter/range 0 count) start (lambda [pos i]
+      (let offset (+ base (* 4 i))
+        (do
+          (byte-array/write-i32-le out (+ at (* stride (+ i 1))) (i32/>>> offset 2))
+          (byte-array/write-i32-le out offset pos)
+          (binary/write-text out pos (vector/get strings i)))))))]
+    (do (byte-array/write-i32-le out (+ base (* 4 count)) end)
+      (i32/& (+ end 3) -4))))
+
 ; Packs the text offsets, independent operand words and UTF-16 units in cache index order.
 (fn/private encode [(values (array/T text/T)) (words (array/T i32/T)) (tables (array/T Table)) (size i32/T)] byte-array/T
   (let/* [
@@ -107,11 +136,8 @@
     (base (array/fold words (* 4 (+ count 1)) (lambda [at word]
       (do (byte-array/write-i32-le out at word) (+ at 4)))))
     (start (array/fold tables base (lambda [at item]
-      (let run (get item run)
-        (do (byte-array/write-i32-le out (* 4 (+ (+ count 1) (get item slot))) at)
-          (byte-array/write-i32-le out at (get run count))
-          (vector/fold (get run rows) (+ at 4) (lambda [pos word]
-            (do (byte-array/write-i32-le out pos word) (+ pos 4)))))))))
+      (do (byte-array/write-i32-le out (* 4 (+ (+ count 1) (get item slot))) at)
+        (table-data out at (get item run))))))
     (end (iter/fold (iter/range 0 count) start (lambda [at i]
       (do (byte-array/write-i32-le out (* 4 i) at)
         (binary/write-text out at (array/get values i))))))]

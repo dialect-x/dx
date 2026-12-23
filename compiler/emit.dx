@@ -46,7 +46,7 @@
 (struct/private Order [(group binary/Enum) (less i32/T) (equal i32/T) (greater i32/T)])
 (enum/private Operation (Hash) (Equality) (Ordering Order))
 (struct/private Derivation [(origin specialization/T) (trait symbol/Definition) (receiver signature/Type) (output signature/Type) (operation Operation)])
-(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T (option/T StaticArgument)) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
+(enum/private Work (Unpack specialization/T signature/Type) (Entry specialization/T) (User specialization/T (option/T StaticArgument)) (Derived Derivation) (DefaultRecord specialization/T symbol/Definition signature/Type) (Values signature/Type signature/Type) (Generate specialization/T signature/Type signature/Type signature/Type trait/Generated) (Callback binary/Function text/T) (Slice) (Equal) (ExpectedText) (FromUnits) (Validate) (DecimalLength bool/T) (WriteDecimal bool/T))
 (struct/private ElementSlot [(token reader/Form) (segment binary/Passive)])
 
 ; Keep the closure and specialize only its immutable code pointer.
@@ -179,6 +179,7 @@
     ((WriteDecimal wide) (match right ((WriteDecimal other) (bool/= wide other)) (_ false)))
     ((FromUnits) (match right ((FromUnits) true) (_ false)))
     ((Slice) (match right ((Slice) true) (_ false)))
+    ((ExpectedText) (match right ((ExpectedText) true) (_ false)))
     ((Equal) (match right ((Equal) true) (_ false)))
     ; A direct call may reuse a normalized entry even if the caller already normalized its arguments.
     ; A native reference must never reuse an internal body that trusts raw host values.
@@ -3024,7 +3025,7 @@
     (_ false)))
 
 ; The cursor starts at the count and advances by one fixed-width row on success.
-(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input)])
+(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input) (text bool/T)])
 
 (fn/private row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
   (do (load out cursor) (vector/push out 40) (vector/push out 2) (binary/unsigned out offset)))
@@ -3048,7 +3049,12 @@
               (with arg {value (match (get value op)
                 ((Present inner) (with value {op (variant _ Present (bind inner))}))
                 (_ (bind value)))}))))))]
-        (expression (with state {:slots}) (with expr {op (variant _ Call callee actual)}) false)))
+        (do
+          ; Add the lexical scope after numbering the row inputs so the closure and its captures remain visible.
+          (match (get callee op)
+            ((Local _) (vector/append-range slots (array/of-vector (get state slots)) 0 (vector/length (get state slots))))
+            (_ ()))
+          (expression (with state {:slots}) (with expr {op (variant _ Call callee actual)}) false))))
     (_ (trap))))
 
 (fn/private row-inputs [(state State) (row Row) (left body/Expr)] (result/T unit/T signature/Error)
@@ -3056,8 +3062,9 @@
     (do (match (get row input)
       ((Literal) (row-load (get state out) cursor 4))
       ((Read _) (try/result (expression state left false)))
-      ((Invoke _ _ _ args) (try/result (row-call state cursor left args))))
-      (variant _ Ok (row-load (get state out) cursor (get row stride))))))
+      ((:or (Invoke _ _ _ args) (Closure _ _ args)) (try/result (row-call state cursor left args))))
+      (row-load (get state out) cursor (get row stride))
+      (variant _ Ok (if (get row text) (call state (variant _ ExpectedText) false) ())))))
 
 ; A failed check leaves the loop immediately, including the original snapshot on equality failure.
 (fn/private compare-run [(state State) (arg body/Expr) (run check-run/T)]
@@ -3069,7 +3076,8 @@
     (cursor (save state (variant _ I32)))
     (_ (row-load out cursor 0))
     (remaining (save state (variant _ I32)))
-    (row (new Row cursor (* 4 (i32// (vector/length (get run rows)) (get run count))) (get run input)))
+    (row (new Row cursor (* 4 (i32// (vector/length (get run rows)) (get run count))) (get run input)
+      (> (vector/length (get run expected)) 0)))
     (inner (nested state))]
     (do
       (vector/push out 3) (vector/push out 127)
@@ -3077,7 +3085,8 @@
         ((TestEqual expr renderer) (try/result (compare-test inner expr renderer :row row)))
         ((Primitive name (:array left _))
           (do (try/result (row-inputs inner row left))
-            (scalar-code inner (get arg form) (option/value-or (scalar-op/opcode name) -1))))
+            (if (get row text) (call inner (variant _ Equal) false)
+              (scalar-code inner (get arg form) (option/value-or (scalar-op/opcode name) -1)))))
         (_ (trap)))
       (vector/push out 4) (vector/push out 127)
       (load out cursor) (constant out (get row stride)) (vector/push out 106)
@@ -4687,6 +4696,7 @@
     ((Generate _ receiver _ _ kind) (text/format (signature/render-type receiver) "/"
       (match kind ((Display) "display") ((Encode) "encode") ((Decode) "decode"))))
     ((Equal) "text/equal")
+    ((ExpectedText) "test/expected-text")
     ((Validate) "text/validate")
     ((FromUnits) "text/from-code-units")
     ((Slice) "text/slice")
@@ -4711,6 +4721,7 @@
         ((Entry target) (try/result (lower plan (vector/length out) target true)))
         ((User target callback) (try/result (lower plan (vector/length out) target false :callback callback)))
         ((Equal) (text-op/equal (get plan heap)))
+        ((ExpectedText) (text-op/expected (get plan heap)))
         ((Validate) (text-op/validate (get plan heap)))
         ((DecimalLength wide) (text-op/decimal-length wide))
         ((WriteDecimal wide) (text-op/write-decimal (get plan heap) wide))

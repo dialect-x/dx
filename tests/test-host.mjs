@@ -1544,6 +1544,33 @@ async function sessions() {
     await check(1)
     change(entry, rows([2], 2))
     await check(0)
+    // The captured call runs once per reached row and the first failure skips a later trap.
+    const queries = (checks, count) => pooled('🙂', '=', 'true', count)
+      .replace('(keep)', `(let/* [
+        (suffix "a🙂")
+        (query (lambda [(x i32/T) (y i32/T)] text/T
+          (do (global/set count (+ (global/get count) 1))
+            (if (= y 0) (trap) (if (< x y) "" suffix)))))]
+        (and ${checks}))`)
+    const first = '(text/= (query -1 1) "")'
+    const next = '(text/= (query 3 2) "a🙂")'
+    const bad = '(text/= (query 3 2) "a🙃")'
+    const trap = '(text/= (query 1 0) "")'
+    for (const [checks, count, status] of [
+      [first, 2, 0], [first + next + next, 4, 0], [next + first, 3, 0],
+      [first + bad + trap, 4, 1], [first + next + trap, 4, 1],
+      [first + next, 3, 0], [next + 'false', 2, 1],
+      ['(if (and ' + next + first + ') true false)', 3, 0]
+    ]) {
+      change(entry, queries(checks, count))
+      await check(status)
+    }
+    // Crossing the private memory limit must remove the table loads along with the import.
+    const oversized = '(if (and (text/= (query 3 2) "' + 'x'.repeat(1000000) + '")) false true)'
+    change(entry, queries(oversized, 2))
+    await check(0)
+    change(entry, queries(first + next, 3))
+    await check(0)
     // Reordered labels and optional payloads share rows only with matching checked calls.
     const examples = (terms, count = 1) => pooled('🙂', '=', 'true', count)
       .replace('(import std/text)', '(import std/text) (import std/option)')

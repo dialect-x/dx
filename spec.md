@@ -111,11 +111,15 @@ The compiler still checks each changed expression and pools direct operands afte
 A [resident test session](docs/spec/tests.md#resident-test-execution) can retain one additional set of checked tests after a helper changes.
 Later test edits can reuse unchanged bodies while preserving validation outside the filter.
 
+Resident tests can now add or remove adjacent [text comparisons](docs/spec/tests.md#resident-test-execution) without recompiling the module when only the comparison data changes.
+Calls through a local function can share a loop over integer arguments and expected results.
+Failures still report the first mismatched values.
+
 ## Next small milestone
 
-Measure the cost of the first structural edit to a selected test in a large Linux amd64 session.
-Separate compiler checking, emission and host compilation from execution.
-Look for reusable work across edits that change the executable while preserving fresh guest instances and complete diagnostics.
+Measure how often edits to text arguments of direct calls in compiler tests force fresh emission.
+Investigate sharing comparison loops across those edits while preserving literal identity, argument evaluation order and failure reports.
+Compare against fresh execution with repeated strings, changed sharing and changed bindings.
 
 ## Bootstrap details
 

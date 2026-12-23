@@ -487,6 +487,10 @@
               (equal/same (get pool bytes) (get expected bytes))
               (equal/same (get table payload) (get control payload))))
           ((Err message) (match full ((Err direct) (text/= message direct)) (_ false)))))))
+    (closures (lambda [(checks text/T) (patch bool/T)]
+      (run "🙂" "one" "one" (text/format
+        "(let/* [(f (lambda [(x i32/T)] (if (= x 0) \"\" \"a\"))) (g (lambda [(x i32/T)] \"b\"))] "
+        "(and " checks " (= 1 1)))") patch)))
     (call "(text/= (helper) (dep/value))")]
     (and
       (run "first" "one" "one" call false)
@@ -510,6 +514,15 @@
       (run "🙂" "one" "one" "(and (< 1 2) (> 2 3) (= 3 3))" false)
       (run "🙂" "one" "one" "(and (< 1 2) (< 2 3) (= 3 3))" false)
       (run "🙂" "one" "one" "(and (< 1 2) (= 3 3))" true)
+      (run "🙂" "one" "one" "(and (text/= (helper) \"a\"))" false)
+      (run "🙂" "one" "one" "(and (text/= (helper) \"🌱\") (text/= (helper) \"\"))" true)
+      (closures "(text/= (f 1) \"a\")" false)
+      (closures "(text/= (f 0) \"\") (text/= (f 1) \"a🙂\") (text/= (f 2) \"a🙂\")" true)
+      (closures "(text/= (f -1) \"odd\")" true)
+      (closures "(text/= (g 1) \"b\")" false)
+      (closures "(text/= (g 1) \"b\") (text/= (f 0) \"\")" false)
+      (closures "(text/= (g 1) \"b\") (text/= (f 2) \"a\") (text/= (f 0) \"\")" true)
+      (closures "(text/= (g (+ 1 2)) \"b\")" false)
       (run "🙂" "one" "one" "(and (= (delta 5 4) 1))" false)
       (run "🙂" "one" "one" "(and (= (delta :y 4 :x 8) 4) (= (delta -3 8) -11))" true)
       (run "🙂" "one" "one" "(and (= (delta 8 :y 2) 6))" true)

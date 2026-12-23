@@ -215,8 +215,11 @@ The compiler verifies that the new token resolves to the primitive in the checke
 A shadowing declaration, a change to equality or a potentially trapping operation requires fresh lowering.
 Each operand still runs once in source order.
 
-Within a selected test, [adjacent i32 comparisons](../../compiler/check-run.dx) in an `and` can share a loop when they use the same operator and literal right operands.
-The left operands can be integer literals or the same local, global read or direct call.
+Within a selected test, [adjacent i32 comparisons or text equalities](../../compiler/check-run.dx) in an `and` can share a loop when they use the same operator and literal right operands.
+The left operands can be integer literals or the same local, global read, direct call or call through a local function.
+Local function calls require positional integer literals and the same lexical binding.
+Each text row carries its expected UTF-16 value separately from the ordinary literal cache.
+Calls to `std/validation` diagnostics retain their special failure reporting.
 Calls can vary their integer literals and label order when they resolve to the same function and specialization and omit the same parameters.
 The compiler places the supplied literals in parameter order and keeps ordinary call handling for defaults and optional values.
 Computed arguments keep their original evaluation order and use ordinary lowering.

@@ -226,6 +226,16 @@
     (array-op out 14 text)
     (append out (array/literal i32/T 12 0 11 11 32 3))))
 
+; Reads one expected value from a comparison table without indexing the literal cache.
+(fn expected [(heap binary/Heap)] binary/Function
+  (let/* [
+    (text (binary/text-type heap))
+    (out ((vector/create i32/T)))
+    (int (variant binary/Value I32))
+    (ref (variant binary/Value Ref text))]
+    (do (load-pool out text)
+      (binary/single-result (array/literal _ int) ref (array/literal _ int int ref) (array/of-vector out)))))
+
 ; Caches one text reference per index on first use in an instance.
 ; The native host can supply a directory of byte offsets in private memory.
 ; With a passive segment, the caller also passes the byte offset and UTF-16 length.

@@ -16,14 +16,16 @@
 (import std/text)
 (import std/vector)
 
-; Describes a row of literals, a dynamic read or a direct call in parameter order.
+; Describes literals, a dynamic read or a checked call with integer inputs.
 (enum Input (Literal) (Read reader/Form)
+  (Closure reader/Form reader/Form (array/T body/Argument))
   (Invoke reader/Form symbol/Definition (array/T signature/Type) (array/T body/Argument)))
 
 ; Holds consecutive checked comparisons that can share one loop body.
 ; A dynamic left operand still executes on every iteration.
+; For text comparisons each row ends with a placeholder for its expected string index.
 (struct T [(first reader/Form) (operator reader/Form) (input Input)
-  (rows (vector/T i32/T)) (mut count i32/T)])
+  (rows (vector/T i32/T)) (expected (vector/T text/T)) (mut count i32/T)])
 
 ; Explicit arguments must be written integer literals, including optional payloads.
 ; Omitted arguments have their own declaration forms and never consume input words.
@@ -46,6 +48,13 @@
   (match (get left op)
     ((Int _) :when (match (get lhs value) ((Number _ _) true) (_ false)) (variant _ Some (variant _ Literal)))
     ((:or (GlobalGet _) (Local _)) (variant _ Some (variant _ Read lhs)))
+    ((Call {op (Local binding)} args)
+      (match (get lhs value)
+        ((Group 40 (:array (:as {value (Symbol _)} head) :rest forms))
+          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0)
+            (array/all args (lambda [arg] (and (! (get arg omitted)) (ref/is-null (get arg label))))))
+          (variant _ Some (variant _ Closure head binding args)))
+        (_ (variant _ None))))
     ((Call {op (Function target types)} args)
       (match (get lhs value)
         ((Group 40 (:array head :rest forms))
@@ -69,6 +78,13 @@
   (match a
     ((Literal) (match b ((Literal) true) (_ false)))
     ((Read lhs) (match b ((Read rhs) (revision/same-written before lhs after rhs)) (_ false)))
+    ((Closure head binding args)
+      (match b
+        ((Closure token next params)
+          (and (= (array/length args) (array/length params))
+            (revision/same-written before head after token)
+            (if (ref/same before after) (ref/same binding next) (revision/same-written before binding after next))))
+        (_ false)))
     ((Invoke head target types args)
       (match b
         ((Invoke token next actual params)
@@ -84,7 +100,7 @@
   (match source
     ((Literal) (match (get left op) ((Int n) (vector/push rows n)) (_ (trap))))
     ((Read _) ())
-    ((Invoke _ _ _ args)
+    ((:or (Invoke _ _ _ args) (Closure _ _ args))
       (array/for-each args (lambda [arg]
         (if (get arg omitted) ()
           (match (get (get arg value) op)
@@ -97,20 +113,30 @@
   (do (array/fold args (variant (option/T T) None) (lambda [prior arg]
     (match arg
       ({form (:as {value (Group 40 (:array (:as {value (Symbol name)} op) lhs rhs))} form)
-        op (Primitive primitive (:array left {op (Int expected)}))}
+        op (Primitive primitive (:array left right))}
         :when (and (text/= name primitive)
-          (match (scalar-op/opcode name) ((Some code) (and (>= code 70) (<= code 79))) (_ false))
-          (match (get rhs value) ((Number _ _) true) (_ false)))
+          (match (get right op)
+            ((Int _) (and (match (scalar-op/opcode name) ((Some code) (and (>= code 70) (<= code 79))) (_ false))
+              (match (get rhs value) ((Number _ _) true) (_ false))))
+            ((Text _) (and (text/= name "text/=") (match (get rhs value) ((Text _) true) (_ false))
+              ; Validation reports use a distinct failure tag for an empty expected string.
+              (match (get left op)
+                ((Call {op (Function {owner "std/validation" token {value (Symbol "diagnostics")}} _)} _) false)
+                (_ true))))
+            (_ false)))
         (let/* [
           (source (try/option (input left lhs)))
           (run (match prior
             ((Some item) :when (and (revision/same-written unit (get item operator) unit op)
               (compatible unit (get item input) unit source)) item)
-            (_ (let item (new T form op source (vector/create) 0)
+            (_ (let item (new T form op source (vector/create) (vector/create) 0)
               (do (map/put out (get form start) item) item)))))
           (rows (get run rows))]
           (do (append rows source left)
-            (vector/push rows expected)
+            (match (get right op)
+              ((Int expected) (vector/push rows expected))
+              ((Text expected) (do (vector/push (get run expected) expected) (vector/push rows 0)))
+              (_ (trap)))
             (set run count (+ 1 (get run count)))
             (variant _ Some run))))
       (_ (variant _ None))))) ()))
