@@ -238,11 +238,14 @@ It checks full object IDs, file modes and paths before the host requests the sel
 The [Git batch reader](compiler/git-blob.dx) checks object IDs, payload boundaries and UTF-8 before creating snapshot files exclusively.
 [`utf8/scalar-count-range`](.claude/skills/dx/references/standard-library/encoding.md) validates a byte range without copying or decoding it into a string.
 
+[Directory creation](.claude/skills/dx/references/commands/directories.md#creating-directories) supports one new directory or a relative path with missing parents under a WASI grant.
+Git snapshot staging uses `cli/ensure-directory` for each distinct parent after validating the batch.
+
 ## Next small milestone
 
-Add directory creation under a WASI grant to [the command library](std/cli.dx).
-Cover nested paths, existing directories, file conflicts and failed grants through native scripts.
-Use the API to prepare Git snapshot subdirectories in dX and remove the corresponding host loop.
+Publish validated Git lockfiles in dX with [exclusive staging and sibling rename](std/cli.dx).
+Retain a check-only route for locked fetches, including in a read-only project with a writable cache.
+Verify nested workspaces, existing staging files and failed validation without disturbing the old lock.
 
 ## Bootstrap details
 

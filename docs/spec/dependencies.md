@@ -35,7 +35,7 @@ The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and 
 It checks each selected path, regular file mode and full object ID against the repository format.
 Only data files requested by the provider plan undergo the same checks in a second pass.
 The [batch reader](../../compiler/git-blob.dx) checks every Git response against the requested object ID, byte count, terminating newline and UTF-8 encoding before writing the batch.
-It creates each file exclusively within a temporary snapshot and preserves the original bytes.
+It [creates parent directories](../../.claude/skills/dx/references/commands/directories.md#creating-directories) inside the private snapshot and writes the original bytes with exclusive file creation.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
 The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
 Verification requires the recorded order and retains the verified source text for compilation.

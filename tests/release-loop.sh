@@ -411,6 +411,32 @@ DX
   [[ $(<empty/message) == X ]]
   expect replaced dx run --write-dir empty replace.dx
   [[ $(<empty/message) == Y && $(<second/message) == second ]]
+  cat > create.dx <<'DX'
+(import std/cli)
+
+; Creates a directory or its missing parents under the current grant.
+(fn main [] unit/T
+  (let result (match (cli/args)
+    ((:array "one" name) (cli/create-directory name))
+    ((:array "all" name) (cli/ensure-directory name))
+    (_ (trap)))
+    (cli/println (match result ((Ok _) "ok") (_ "failed")))))
+DX
+  mkdir dirs
+  touch dirs/file
+  ln -s . dirs/link
+  expect failed dx run --read-dir dirs create.dx all blocked
+  expect failed dx run --write-dir dirs create.dx one 'missing/child'
+  expect ok dx run --write-dir dirs create.dx one parent
+  expect failed dx run --write-dir dirs create.dx one parent
+  expect ok dx run --write-dir dirs create.dx all 'parent/猫/leaf'
+  expect ok dx run --write-dir dirs create.dx all 'parent//猫/./leaf/'
+  expect ok dx run --write-dir dirs create.dx all .
+  local invalid
+  for invalid in file/child link/child invalid/../child /outside; do
+    expect failed dx run --write-dir dirs create.dx all "$invalid"
+  done
+  [[ -d dirs/parent/猫/leaf && ! -e dirs/blocked && ! -e dirs/invalid && ! -e dirs/child ]]
   if dx run --read-dir missing read.dx > output 2> error; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s output && $(<error) == 'Could not preopen granted directory: missing' ]]
   printf '%s\n' '(fn main [] unit/T (trap))' > fail-read.dx
@@ -1062,12 +1088,12 @@ check_fetch_blobs() (
     "$id" "$id" "$id" "$id" > malformed
   if "${stage[@]}" < malformed 2> error; then exit 1; fi
   [[ $(<error) == *'Invalid Git UTF-8'* && ! -e dx.lib && ! -e api.dx ]]
-  printf '[{"path":"api.dx","id":"%s"}]\n%s blob 4\n\360\237\231\202\n' "$id" "$id" > batch
+  printf '[{"path":"nested/src/api.dx","id":"%s"}]\n%s blob 4\n\360\237\231\202\n' "$id" "$id" > batch
   "${stage[@]}" < batch
-  [[ $(<api.dx) == '🙂' ]]
-  echo untouched >| api.dx
+  [[ $(<nested/src/api.dx) == '🙂' ]]
+  echo untouched >| nested/src/api.dx
   if "${stage[@]}" < batch 2>| error; then exit 1; fi
-  [[ $(<error) == *'Cannot stage api.dx'* && $(<api.dx) == untouched ]]
+  [[ $(<error) == *'Cannot stage nested/src/api.dx'* && $(<nested/src/api.dx) == untouched ]]
 )
 
 # The caller supplies the compiler path for its installation layout.

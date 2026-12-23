@@ -67,12 +67,12 @@ function readGit(pin, work) {
   if (git(['cat-file', '-t', commit]).toString().trim() !== 'commit') throw new Error('Expected a Git commit ID')
   const tree = git(['ls-tree', '-rz', commit])
   const snapshot = join(work, 'snapshot')
+  mkdirSync(snapshot)
   function stage(files) {
     const input = Buffer.concat([Buffer.from(JSON.stringify({commit, files}) + '\n'), tree])
     const blobs = JSON.parse(driver('--fetch-tree', work, input))
     const ids = blobs.map(blob => blob.id)
     const data = git(['cat-file', '--batch'], ids.join('\n') + '\n')
-    for (const {path} of blobs) mkdirSync(dirname(join(snapshot, path)), {recursive: true})
     driver('--fetch-blobs', snapshot, Buffer.concat([Buffer.from(JSON.stringify(blobs) + '\n'), data]))
     return blobs.map(blob => blob.path)
   }

@@ -135,6 +135,7 @@ When changing host reachability, include a command and a [test suite](../../../.
 Both hosts require an exported memory and another call such as `cli/args` can mask its loss.
 Check command import elimination with `command=true` or inspect the built command.
 Plain modules can retain the whole set of host imports, so update their mock hosts to reject unexpected calls explicitly.
+After adding a WASI import to `std/cli`, run `tests/run-wasm.sh --runtime --compiler FILE.wasm` to instantiate the [stream fixture](../../../../../tests/runtime.mjs) with the full host interface.
 Use `tests/run-wasm.sh scoped-file` for open, short write, close, rename and cleanup failures.
 Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the supplied file name.
 Run `node tests/launcher.mjs --compiler FILE.wasm --listings` with the target Bash first on `PATH` to check a complete first line, empty input, an initial NUL and a write-only descriptor.

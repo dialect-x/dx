@@ -45,6 +45,9 @@
 ; Reads the WASI file status of a path relative to a directory descriptor.
 (import/fn path-filestat-get "wasi_snapshot_preview1" "path_filestat_get" [i32/T i32/T i32/T i32/T i32/T] i32/T)
 
+; Creates one directory relative to a WASI descriptor.
+(import/fn path-create-directory "wasi_snapshot_preview1" "path_create_directory" [i32/T i32/T i32/T] i32/T)
+
 ; Renames a directory entry between two granted paths.
 (import/fn path-rename "wasi_snapshot_preview1" "path_rename" [i32/T i32/T i32/T i32/T i32/T i32/T] i32/T)
 
@@ -208,6 +211,45 @@
     (error (path-filestat-get directory (if follow 1 0) 64 n 0))]
     (if (= error 0) (variant _ Ok (directory/kind (memory/load-byte scratch 16)))
       (variant _ Err error))))
+
+; Creates one directory under the given descriptor and reports the WASI error if it already exists.
+(fn create-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument path 16)))
+    (error (path-create-directory directory 16 n))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Creates one directory under the first grant, requiring its parent to exist.
+(fn create-directory [(path text/T)] (result/T unit/T i32/T)
+  (create-directory-at 3 path))
+
+(fn/private check-directory [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+  (match (try/result (path-kind-at directory path))
+    ((Directory) (variant _ Ok ()))
+    (_ (raise 54))))
+
+(fn/private ensure-child [(directory i32/T) (prefix text/T) (part text/T)] (result/T text/T i32/T)
+  (match part
+    ((:or "" ".") (variant _ Ok prefix))
+    (_ (let name (if (text/= prefix "") part (text/format prefix "/" part))
+      (match (create-directory-at directory name)
+        ((Ok _) (variant _ Ok name))
+        ((Err 20) (do (try/result (check-directory directory name)) (variant _ Ok name)))
+        ((Err code) (raise code)))))))
+
+; Creates missing components of a relative path under a directory descriptor.
+; Rejects parent steps before creation and checks existing components without following a final link.
+(fn ensure-directory-at [(directory i32/T) (path text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (parts (text/split path "/"))
+    (_ (if (or (text/= path "") (text/starts-with path "/") (text/contains path "\u0000")
+      (array/any parts (lambda [part] (text/= part "..")))) (raise 28) ()))
+    (last (try/result (array/try-fold parts "" (lambda [prefix part] (ensure-child directory prefix part)))))]
+    (if (text/= last "") (check-directory directory ".") (variant _ Ok ()))))
+
+; Ensures a relative directory and its parents exist under the first grant.
+(fn ensure-directory [(path text/T)] (result/T unit/T i32/T)
+  (ensure-directory-at 3 path))
 
 ; Controls the lifetime of a file reader.
 ; Opens a path under the granted directory and returns a handle for explicit closing.

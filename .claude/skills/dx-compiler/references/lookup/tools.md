@@ -83,7 +83,8 @@ For `fetch-tree` pass a JSON line containing `commit` and `files` followed by th
 An empty file list selects the root manifest and dX sources in tree order.
 A list of data paths selects those blobs in request order.
 Run `./dx test compiler/git-tree.test.dx` to check path handling, both object formats and malformed records.
-For `fetch-blobs` grant only the private staging directory and create its parent directories for the selected paths first.
+For `fetch-blobs` grant only the empty private snapshot root for the first batch and reuse it for imported data.
+The compiler creates missing parent directories after validating each batch.
 Pass the JSON array from `fetch-tree`, a newline and the raw response from `git cat-file --batch`.
 The reader validates the whole batch before creating any files.
 Discard the private snapshot after a write failure because earlier files in the batch can already exist.

@@ -4393,6 +4393,7 @@ ${types}
   const host = {
     path_open() { throw new Error("unexpected file open") },
     path_filestat_get() { throw new Error("unexpected file status lookup") },
+    path_create_directory() { throw new Error("unexpected directory creation") },
     path_rename() { throw new Error("unexpected file rename") },
     path_unlink_file() { throw new Error("unexpected file removal") },
     fd_close() { throw new Error("unexpected file close") },

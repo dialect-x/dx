@@ -4,6 +4,7 @@
 (import std/cli)
 (import std/json)
 (import std/option)
+(import std/path)
 (import std/result)
 (import std/set)
 (import std/text)
@@ -60,10 +61,18 @@
 
 ; Creates checked files exclusively under the granted snapshot directory.
 (fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
-  (let items (try/result (frames bytes))
+  (let/* [
+    (items (try/result (frames bytes)))
+    (parents ((set/create text/T)))]
     (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
-      (let data (match (byte-array/slice bytes (get item start) (get item end))
-        ((Some body) body)
-        (_ (raise "Invalid Git blob range")))
-        (result/map-error (cli/with-create-new (get item path) (lambda [writer] (cli/write-chunk writer data)))
-          (lambda [code] (text/format "Cannot stage " (get item path) " (errno " code ")"))))))))
+      (let/* [
+        (name (get item path))
+        (parent (path/parent name))
+        (_ (if (and (! (text/= parent ".")) (set/insert parents parent))
+          (try/result (cli/ensure-directory parent)
+            :map-error (lambda [code] (text/format "Cannot create " parent " (errno " code ")"))) ()))
+        (data (match (byte-array/slice bytes (get item start) (get item end))
+          ((Some body) body)
+          (_ (raise "Invalid Git blob range"))))]
+        (result/map-error (cli/with-create-new name (lambda [writer] (cli/write-chunk writer data)))
+          (lambda [code] (text/format "Cannot stage " name " (errno " code ")"))))))))

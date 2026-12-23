@@ -42,5 +42,5 @@
 - [Typed choices and subcommands](commands/choices.md)
 - [Shell completion](commands/completion.md)
 - [Arguments, streams and file access](commands/streams.md)
-- [Listing and walking directories](commands/directories.md)
+- [Creating, listing and walking directories](commands/directories.md)
 - [Loopback TCP, child processes and captured output](commands/processes.md)

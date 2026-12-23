@@ -1,6 +1,22 @@
-# Listing and walking directories
+# Creating, listing and walking directories
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
+
+## Creating directories
+
+Run a script with `dx run --write-dir DIR script.dx` to create directories inside an existing grant.
+Use `(cli/create-directory "reports")` to create one directory.
+The parent must exist and the final name must be unused.
+Use `(cli/ensure-directory "reports/2026/daily")` to create missing directories and accept existing directories.
+Both calls return `(result/T unit/T i32/T)` with a WASI error number on failure.
+The `create-directory-at` and `ensure-directory-at` variants take a directory descriptor first.
+
+`ensure-directory` ignores repeated separators and dot components.
+It rejects an empty path, absolute paths, NUL bytes and parent steps before creating anything.
+It checks each existing component without following its final symlink.
+If a later step fails, earlier directories remain in place.
+
+## Listing directories
 
 `(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.
 Use `"."` for the granted root.
