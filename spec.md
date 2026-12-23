@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of adding or removing a check in a large filtered test on Linux amd64.
-Measure how much work depends on the selected test body and how much can be shared across revisions.
-Preserve short-circuit behavior, failure snapshots, operand evaluation order and fresh state.
-Compare module inputs, diagnostic positions and execution results with fresh builds after edits and undo.
+Extend fast test edits to tables of examples that call the same function with different integer arguments.
+Measure additions, removals and replacements in a large filtered test on Linux amd64.
+Preserve argument order, effects, specialization and failure snapshots.
+Compare fresh and resident results when a call changes targets, traps or uses optional arguments.
 
 ## Bootstrap details
 
@@ -258,6 +258,7 @@ For large filtered tests on Linux amd64, a separate [literal pool](docs/spec/tes
 The [compiler](compiler/literal-pool.dx) can refresh that pool without lowering dependencies again when all loads of an edited text literal change together and preserve distinct slots.
 Direct i32 operands of scalar operations can change independently when the compiler can keep the same instructions.
 A private dispatcher handles edits between nontrapping i32 arithmetic and bitwise operations or between ordering comparisons after the checker confirms the new primitive.
+[Adjacent i32 comparisons](compiler/check-run.dx) in a selected test can share a loop over private input rows, preserving the first failure when rows are added or removed.
 The [binary writer](docs/spec/reader.md) keeps private type markers short behind independent scalar, text and byte-array interfaces, including generated test tables and failure readers.
 The [Wasm reader](docs/spec/recursive-types.md) recovers private record casts across canonical text and byte-array interfaces.
 

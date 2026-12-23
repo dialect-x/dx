@@ -1,0 +1,73 @@
+(import body)
+(import demand)
+(import function)
+(import revision)
+(import scalar-op)
+(import source)
+(import std/array)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/reader)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Holds consecutive checked comparisons that can share one loop body.
+; A dynamic left operand still executes on every iteration.
+(struct T [(first reader/Form) (operator reader/Form) (left reader/Form) (constant bool/T)
+  (rows (vector/T i32/T)) (mut count i32/T)])
+
+; Groups only direct comparisons in the same conjunction and lexical scope.
+; A different operator, call or binding always starts a new run.
+(fn/private collect [(unit source/Unit) (out (map/T i32/T T)) (args (array/T body/Expr))] unit/T
+  (do (array/fold args (variant (option/T T) None) (lambda [prior arg]
+    (match arg
+      ({form (:as {value (Group 40 (:array (:as {value (Symbol name)} op) lhs rhs))} form)
+        op (Primitive primitive (:array left {op (Int expected)}))}
+        :when (and (text/= name primitive)
+          (match (scalar-op/opcode name) ((Some code) (and (>= code 70) (<= code 79))) (_ false))
+          (match (get rhs value) ((Number _ _) true) (_ false))
+          (match (get left op)
+            ((Int _) (match (get lhs value) ((Number _ _) true) (_ false)))
+            ((:or (GlobalGet _) (Local _) (Call {op (Function _ _)} (:array))) true)
+            (_ false)))
+        (let/* [
+          (constant (match (get left op) ((Int _) true) (_ false)))
+          (run (match prior
+            ((Some item) :when (and (revision/same-written unit (get item operator) unit op)
+              (if constant (get item constant)
+                (and (! (get item constant)) (revision/same-written unit (get item left) unit lhs)))) item)
+            (_ (let item (new T form op lhs constant (vector/create) 0)
+              (do (map/put out (get form start) item) item)))))
+          (rows (get run rows))]
+          (do (match (get left op) ((Int n) (vector/push rows n)) (_ ()))
+            (vector/push rows expected)
+            (set run count (+ 1 (get run count)))
+            (variant _ Some run))))
+      (_ (variant _ None))))) ()))
+
+; Finds runs in the checked bodies of selected tests only.
+; The written comparison must be the actual child of the source conjunction.
+(fn index [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T))] (map/T i32/T T)
+  (let/* [
+    (selected (set/of-iter (iter/of-array names)))
+    (out ((map/create i32/T T)))]
+    (do
+      (array/for-each functions (lambda [item]
+        (let target (get (get item signature) definition)
+          (match (get item body)
+            ((Some expr) :when (and (function/is-test target)
+              (text/= (get (get target source) path) (get (get unit source) path))
+              (match (get (get target token) value) ((Symbol name) (set/contains selected name)) (_ false)))
+              (demand/inspect expr (lambda [child]
+                (match child
+                  ({form {value (Group 40 (:array {value (Symbol "and")} :rest forms))}
+                    op (Primitive "and" args)}
+                    :when (and (= (array/length forms) (array/length args))
+                      (iter/all (iter/range 0 (array/length args)) (lambda [i]
+                        (ref/same (array/get forms i) (get (array/get args i) form)))))
+                    (collect unit out args))
+                  (_ ())))))
+            (_ ())))))
+      out)))

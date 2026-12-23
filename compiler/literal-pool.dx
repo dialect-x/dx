@@ -1,4 +1,5 @@
 (import binary)
+(import check-run)
 (import body)
 (import demand)
 (import scalar-op)
@@ -16,17 +17,45 @@
 (import std/vector)
 
 (enum/private Kind (Integer bool/T) (Operator i32/T))
+(struct/private Table [(slot i32/T) (run check-run/T)])
 (struct/private Operand [(index i32/T) (kind Kind)])
 
 ; Records all uses of delayed literals and the direct expression sites in the entry file.
 ; The emitter shares its final index so eager globals also exclude conflicting replacements.
 (struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
   (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T))
-  (words (vector/T i32/T)) (operands (map/T i32/T Operand))])
+  (words (vector/T i32/T)) (operands (map/T i32/T Operand))
+  (runs (map/T i32/T check-run/T)) (tables (vector/T Table)) (positions (map/T i32/T i32/T))])
 
 ; Starts tracking a single lowering pass.
-(fn trace [(file source/Source) (indices (map/T text/T i32/T))] Trace
-  (new Trace (get file path) indices (map/create) (map/create) (array/literal _) (vector/create) (map/create)))
+(fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function)) (names (array/T text/T))] Trace
+  (new Trace (get (get unit source) path) indices (map/create) (map/create) (array/literal _) (vector/create) (map/create)
+    (check-run/index unit functions names) (vector/create) (map/create)))
+
+; Finds the first checked comparison of a run in its original test.
+(fn run [(state Trace) (form reader/Form)] (option/T check-run/T)
+  (match (map/get (get state runs) (get form start))
+    ((Some item) :when (ref/same (get item first) form) (variant _ Some item))
+    (_ (variant _ None))))
+
+; Reserves a fixed pointer to the variable number of comparison inputs.
+(fn reserve [(state Trace) (item check-run/T)] i32/T
+  (let/* [
+    (words (get state words))
+    (slot (vector/length words))
+    (tables (get state tables))
+    (positions (get state positions))
+    (at (get (get item first) start))]
+    (do (map/put positions at (if (map/contains positions at) -1 (vector/length tables)))
+      (vector/push tables (new Table slot item))
+      (vector/push words 0)
+      slot)))
+
+(fn/private extra [(tables (array/T Table))] i32/T
+  (array/fold tables 0 (lambda [n item] (+ n (+ 1 (vector/length (get (get item run) rows)))))))
+
+; Counts the comparison words beyond the fixed slots for the host size limit.
+(fn extra-words [(state Trace)] i32/T (extra (array/of-vector (get state tables))))
 
 ; A repeated source position can denote several specializations and requires fresh lowering.
 (fn/private word [(state Trace) (file source/Source) (form reader/Form) (value i32/T) (kind Kind)] i32/T
@@ -71,12 +100,18 @@
         (map/put (get state sites) at value) ()))))
 
 ; Packs the text offsets, independent operand words and UTF-16 units in cache index order.
-(fn/private encode [(values (array/T text/T)) (words (array/T i32/T)) (size i32/T)] byte-array/T
+(fn/private encode [(values (array/T text/T)) (words (array/T i32/T)) (tables (array/T Table)) (size i32/T)] byte-array/T
   (let/* [
     (out (byte-array/create size))
     (count (array/length values))
-    (start (array/fold words (* 4 (+ count 1)) (lambda [at word]
+    (base (array/fold words (* 4 (+ count 1)) (lambda [at word]
       (do (byte-array/write-i32-le out at word) (+ at 4)))))
+    (start (array/fold tables base (lambda [at item]
+      (let run (get item run)
+        (do (byte-array/write-i32-le out (* 4 (+ (+ count 1) (get item slot))) at)
+          (byte-array/write-i32-le out at (get run count))
+          (vector/fold (get run rows) (+ at 4) (lambda [pos word]
+            (do (byte-array/write-i32-le out pos word) (+ pos 4)))))))))
     (end (iter/fold (iter/range 0 count) start (lambda [at i]
       (do (byte-array/write-i32-le out (* 4 i) at)
         (binary/write-text out at (array/get values i))))))]
@@ -84,11 +119,11 @@
 
 ; Freezes the ordered literals after global initializers have claimed their slots.
 (fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
-  (do (set state values values) (encode values (array/of-vector (get state words)) size)))
+  (do (set state values values) (encode values (array/of-vector (get state words)) (array/of-vector (get state tables)) size)))
 
 (struct/private Change [(value text/T) (mut count i32/T)])
 (struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change)) (words (array/T i32/T))
-  (operators (map/T i32/T reader/Form))])
+  (operators (map/T i32/T reader/Form)) (tables (array/T Table)) (runs (map/T i32/T check-run/T))])
 
 ; Preserve the equivalence classes that assigned pool indices.
 ; Empty strings can change the failure tag of a validation assertion.
@@ -102,6 +137,30 @@
         ((Some item) (and (text/= (get item value) next)
           (do (set item count (+ 1 (get item count))) true)))
         (_ (do (map/put (get check changes) old (new Change next 1)) true))))))
+
+; Advance independently over the old and new rows, including insertions before an unchanged first check.
+(fn/private children [(check Check) (a (array/T reader/Form)) (b (array/T reader/Form)) (i i32/T) (j i32/T)] bool/T
+  (let/* [
+    (_ (if (or (>= i (array/length a)) (>= j (array/length b)))
+      (return (and (= i (array/length a)) (= j (array/length b)))) ()))
+    (x (array/get a i))
+    (y (array/get b j))]
+    (match (map/get (get (get check trace) positions) (get x start))
+      ((Some -1) false)
+      ((Some index)
+        (let/* [
+          (table (array/get (get check tables) index))
+          (old (get table run))]
+          (match (map/get (get check runs) (get y start))
+            ((Some next) :when (and (ref/same x (get old first)) (ref/same y (get next first)))
+              (and (if (get old constant) (get next constant)
+                (and (! (get next constant))
+                  (revision/same-written (get check left) (get old left) (get check right) (get next left))))
+                (compare check (get old operator) (get next operator))
+                (do (array/set (get check tables) index (with table {run next}))
+                  (children check a b (+ i (get old count)) (+ j (get next count))))))
+            (_ false))))
+      (_ (and (compare check x y) (children check a b (+ i 1) (+ j 1)))))))
 
 (fn/private compare [(check Check) (a reader/Form) (b reader/Form)] bool/T
   (or (revision/same-written (get check left) a (get check right) b)
@@ -132,9 +191,7 @@
       ((Group kind left)
         (match (get b value)
           ((Group other right)
-            (and (= kind other) (= (array/length left) (array/length right))
-              (iter/all (iter/range 0 (array/length left)) (lambda [i]
-                (compare check (array/get left i) (array/get right i))))))
+            (and (= kind other) (children check left right 0 0)))
           (_ false)))
       (_ false))))
 
@@ -164,7 +221,9 @@
   (let/* [
     (changes ((map/create text/T Change)))
     (words (array/of-vector (get state words)))
-    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes words (map/create)))
+    (tables (array/of-vector (get state tables)))
+    (runs (check-run/index (array/get (get after units) 0) functions (array/map tests (lambda [item] (get item name)))))
+    (check (new Check state (array/get (get before units) 0) (array/get (get after units) 0) changes words (map/create) tables runs))
     (seen ((set/create text/T)))
     (values (get state values))
     (valid (and (= (array/length prior) (array/length tests))
@@ -182,7 +241,7 @@
     (_ (if valid () (return (variant _ None))))
     (updated (array/map values (lambda [old]
       (match (map/get changes old) ((Some item) (get item value)) (_ old)))))
-    (length (array/fold updated (* 4 (+ (+ 1 (array/length values)) (array/length words))) (lambda [size value]
+    (length (array/fold updated (* 4 (+ (+ 1 (array/length values)) (+ (array/length words) (extra tables)))) (lambda [size value]
       (let units (text/code-unit-length value)
         (if (or (> size 2097152) (> units (i32/>>> (- 2097152 size) 1))) 2097153 (+ size (* 2 units)))))))]
-    (if (> length 2097152) (variant _ None) (variant _ Some (encode updated words length)))))
+    (if (> length 2097152) (variant _ None) (variant _ Some (encode updated words tables length)))))

@@ -137,7 +137,7 @@ The host keeps the preceding module for undo when both versions fall within this
 The host compares every module byte before restoring that module.
 
 For edits after a quick filtered run, the host can request the [literal pool](../../compiler/literal-pool.dx) separately.
-The [emitter](../../compiler/emit.dx) uses this path for at least 32 lazy text literals when the text, scalar operands and directory fit in 2 MiB and the suite has no retained host imports or linear memory.
+The [emitter](../../compiler/emit.dx) uses this path for at least 32 lazy text literals when all data and offsets fit in 2 MiB and the suite has no retained host imports or linear memory.
 Call sites supply a literal index so changing the length of one string can leave the rest of the code identical.
 After validating the suite, the [literal pool](../../compiler/literal-pool.dx) can rebuild the data without lowering reachable functions again.
 It compares selected tests and function bodies with the last full emission and requires unchanged dependencies and function headers.
@@ -150,6 +150,13 @@ Ordering comparisons can replace one another, as can addition, subtraction, mult
 The compiler verifies that the new token resolves to the primitive in the checked body.
 A shadowing declaration, a change to equality or a potentially trapping operation requires fresh lowering.
 Each operand still runs once in source order.
+
+Within a selected test, [adjacent i32 comparisons](../../compiler/check-run.dx) in an `and` can share a loop when they use the same operator and literal right operands.
+The left operands can be integer literals or the same local, global read or direct zero-argument call.
+Adding or removing rows within such a group changes the data while keeping the loop intact.
+A call or read runs again for each row reached.
+The first failure ends the loop and an observed equality retains the two values from that row.
+Splitting a group, merging groups or removing the entire group can require fresh lowering.
 Array indices and other literals outside these operand positions keep their ordinary lowering rules.
 The host copies the current pool into private memory before instantiating each case, including after undo.
 The loader caches the resulting text references within that instance.

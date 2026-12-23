@@ -129,7 +129,12 @@ Zero means the worker has checked the snapshot and the host should reuse the las
 For the internal `edit` request alone, the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
 The first little-endian u32 gives the first UTF-16 byte offset.
 For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
-Independent little-endian i32 operands and operator codes fill the space between the offsets and the first UTF-16 unit.
+Fixed slots for i32 operands, operator codes and comparison table pointers follow the offsets.
+The [comparison tables](../../../../../compiler/check-run.dx) precede the UTF-16 units and store a row count followed by one or two i32 words per row.
+Each pointer is an absolute byte offset to the count.
+When testing changes to a run of comparisons, resize an earlier table and check the later table against a fresh build.
+Use a stateful call that traps after the first failing row to verify short-circuiting and equality snapshots.
+If late imports or size limits disable the pool, the emitter must lower again without table loads.
 When extending [operator reuse](../../../../../compiler/literal-pool.dx), verify the replacement against the checked primitive because local bindings can shadow ordinary operators.
 Exercise shadowing with a function whose result differs from the primitive.
 Keep operations with failure snapshots, specialized zero tests or traps out of the shared dispatcher.

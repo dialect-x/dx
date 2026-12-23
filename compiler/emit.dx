@@ -26,6 +26,7 @@
 (import variant)
 (import line-map)
 (import literal-pool)
+(import check-run)
 (import std/array)
 (import std/bool)
 (import std/byte-array)
@@ -336,7 +337,8 @@
           (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))
     ; The final text offset precedes the scalar words so all loads have fixed addresses.
     (words (array/count-if slots (lambda [item] (match item ((Word _ _ _) true) (_ false)))))
-    (entries (+ size words))
+    (extra (match (get plan trace) ((Some trace) (literal-pool/extra-words trace)) (_ 0)))
+    (entries (+ (+ size words) extra))
     (directory (if (and use-cache (option/is-some pool) (<= entries 524287)
       (<= length (- 2097152 (* 4 (+ entries 1))))) (* 4 (+ entries 1)) 0))
     (bytes (byte-array/create (if (= directory 0) length 0)))
@@ -546,15 +548,24 @@
                     (vector/push out 26)
                     (return (variant _ Ok (constant out (if flag 1 0)))))))
               (_ ())) ())
-          (if (= (+ i 1) (array/length args)) (expression state arg tail)
-            (do (try/result (expression state arg false))
+          (let/* [
+            (run (match (get (get state plan) trace)
+              ((Some trace) :when both (literal-pool/run trace (get arg form)))
+              (_ (variant _ None))))
+            (next (match run
+              ((Some item)
+                (do (try/result (compare-run state arg item)) (+ i (get item count))))
+              (_ (do (if (= (+ i 1) (array/length args)) (return (expression state arg tail)) ())
+                (try/result (expression state arg false)) (+ i 1)))))]
+            (do
+              (if (= next (array/length args)) (return (variant _ Ok ())) ())
               (vector/push out 4)
               (vector/push out 127)
-              (if both (try/result (logical (nested state) args (+ i 1) both tail))
+              (if both (try/result (logical (nested state) args next both tail))
                 (do (vector/push out 65) (vector/push out 1)))
               (vector/push out 5)
               (if both (do (vector/push out 65) (vector/push out 0))
-                (try/result (logical (nested state) args (+ i 1) both tail)))
+                (try/result (logical (nested state) args next both tail)))
               (variant _ Ok (vector/push out 11)))))))))
 
 ; Share a call budget across the whole proof so a branching call graph cannot expand exponentially.
@@ -2969,8 +2980,46 @@
           (_ false))))
     (_ false)))
 
+; The cursor points to a count followed by one or two i32 inputs per comparison.
+(fn/private row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
+  (do (load out cursor) (vector/push out 40) (vector/push out 2) (binary/unsigned out offset)))
+
+(fn/private row-inputs [(state State) (cursor i32/T) (left body/Expr)] (result/T unit/T signature/Error)
+  (let out (get state out)
+    (match (get left op)
+      ((Int _) (do (row-load out cursor 4) (variant _ Ok (row-load out cursor 8))))
+      (_ (do (try/result (expression state left false)) (variant _ Ok (row-load out cursor 4)))))))
+
+; A failed check leaves the loop immediately, including the original snapshot on equality failure.
+(fn/private compare-run [(state State) (arg body/Expr) (run check-run/T)]
+  (result/T unit/T signature/Error)
+  (let/* [
+    (out (get state out))
+    (trace (match (get (get state plan) trace) ((Some item) item) (_ (trap))))
+    (_ (defer-word state (literal-pool/reserve trace run) 0 false))
+    (cursor (save state (variant _ I32)))
+    (_ (row-load out cursor 0))
+    (remaining (save state (variant _ I32)))
+    (inner (nested state))]
+    (do
+      (vector/push out 3) (vector/push out 127)
+      (match (get arg op)
+        ((TestEqual expr renderer) (try/result (compare-test inner expr renderer :cursor cursor)))
+        ((Primitive name (:array left _))
+          (do (try/result (row-inputs inner cursor left))
+            (scalar-code inner (get arg form) (option/value-or (scalar-op/opcode name) -1))))
+        (_ (trap)))
+      (vector/push out 4) (vector/push out 127)
+      (load out cursor) (constant out (if (get run constant) 8 4)) (vector/push out 106)
+      (binary/local-set out cursor)
+      (load out remaining) (constant out 1) (vector/push out 107)
+      (binary/local-set out remaining) (load out remaining)
+      (vector/push out 13) (vector/push out 1)
+      (constant out 1) (vector/push out 5) (constant out 0)
+      (vector/push out 11) (variant _ Ok (vector/push out 11)))))
+
 ; Save the two values in parameter order after evaluating arguments in source order.
-(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition))]
+(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition)) (cursor i32/T :default -1)]
   (result/T unit/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -2987,6 +3036,7 @@
     (slot (binary/snapshot (get plan heap) (get plan globals) storage
       (text/= (get (concrete state input) name) "bool/T") text-op/common-prefix))
     (_ (match (get expr op)
+      ((Primitive _ (:array left _)) :when (>= cursor 0) (try/result (row-inputs state cursor left)))
       ((Primitive _ (:array left right))
         (do (if (delayed-operand state left false) () (try/result (expression state left false)))
           (if (delayed-operand state right false) () (try/result (expression state right false)))))
@@ -4901,7 +4951,7 @@
     (literals ((map/create text/T i32/T)))
     (trace (match mode
       ((Suite true (Some _)) (variant (option/T literal-pool/Trace) Some
-        (literal-pool/trace (get (get checked-graph entry) source) literals)))
+        (literal-pool/trace (get checked-graph entry) literals (get checked-graph functions) names)))
       (_ (variant _ None))))
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) literals trace
@@ -4970,6 +5020,13 @@
       ((Suite _ (Some target)) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
       (_ ())))
     (_ (finish-text plan bodies pool))
+    ; A late memory import or an oversized pool must leave no private table loads in the module.
+    (_ (match (get plan trace)
+      ((Some trace) :when (and (> (literal-pool/extra-words trace) 0)
+        (match pool ((Some target) (= (byte-array/length (get target bytes)) 0)) (_ true)))
+        (return (lower-module entry index init-symbols checked-graph exports (variant _ Suite true (variant _ None))
+          externals mapping first dependencies)))
+      (_ ())))
     (functions (array/of-vector bodies))
     (layouts (match pool
       ((Some target) :when (> (byte-array/length (get target bytes)) 0)

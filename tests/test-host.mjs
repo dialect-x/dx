@@ -1313,6 +1313,26 @@ async function sessions() {
       change(entry, pooled('🙂', '=', shadow))
       await check(0)
     }
+    // A run must stop on the first mismatch and preserve the observed pair before a later trap.
+    const rows = (values, count) => pooled('🙂', '=', 'true', count)
+      .replace('(test "focus pool"', `(fn/private next [] i32/T
+  (if (>= (global/get count) 4) (trap)
+    (do (global/set count (+ (global/get count) 1)) (global/get count))))
+(test "focus pool"`)
+      .replace('(keep)', values.map(n => `(= (next) ${n})`).join(' '))
+    for (const [values, count] of [[[2], 2], [[2, 3, 4], 4], [[2, 3], 3]]) {
+      change(entry, rows(values, count))
+      await check(0)
+    }
+    const mismatch = rows([2, 99, 4, 5], 4)
+    change(entry, mismatch)
+    await check(1)
+    change(entry, '\n\n' + mismatch)
+    await check(1)
+    change(entry, rows([2, 3, 4, 5], 4))
+    await check(1)
+    change(entry, rows([2], 2))
+    await check(0)
     change(entry, pooled('🙂 with a longer tail'))
     await check(0)
     change(entry, pooled('🙃', '>'))
