@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native evaluation](docs/spec/evaluator.md) distinguishes `(Some ())` from `(None)` for standard unit options.
-Result helpers also recognize supported payloads inferred through generic functions such as `result/map`.
+On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard boolean and unit lists in one-shot and piped requests.
+Both use the same 16-item limit as integer and text lists.
 
 ## Next small milestone
 
-Extend native evaluation to standard boolean lists on Linux amd64.
-Compare empty, mixed and truncated lists with the general preview and verify fallback for missing helpers and changed constructors.
+Extend native list evaluation to signed 64-bit integers and floating-point numbers on Linux amd64.
+Compare signed limits, special floating-point values and truncation with the general preview and test fallback for missing helpers.
 
 ## Bootstrap details
 

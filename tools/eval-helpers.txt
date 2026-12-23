@@ -1,4 +1,5 @@
 bool-array
+bool-list
 byte-array
 f32
 f32-array
@@ -41,4 +42,5 @@ text-list
 text-pair
 u16-array
 unit-array
+unit-list
 v128

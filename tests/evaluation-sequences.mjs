@@ -4,6 +4,9 @@ export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 10737418
 /** Exercises both list and text limits through the standard generic constructors. */
 export function listExpressions() {
   return ['((list/empty i32/T))', '((list/empty text/T))', '(list/prepend -1 (list/empty))',
+    '((list/empty bool/T))', '((list/empty unit/T))', '(list/of-array (array/literal bool/T false true false))',
+    ...['false', '()'].flatMap(value => [1, 15, 16, 17, 5000].map(n =>
+      '(list/of-array (array/repeat ' + value + ' ' + n + '))')),
     '(list/of-array (array/literal i32/T -2147483648 0 2147483647))',
     '(list/of-array (array/literal text/T "" "…" (ref/cast text/T (u16-array/literal 55296 34 92))))',
     ...[15, 16, 17, 5000].map(n => '(list/of-array (array/repeat 7 ' + n + '))'),

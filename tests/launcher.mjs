@@ -1436,6 +1436,7 @@ async function checkPreviewExecution() {
     const err = '(variant (result/T i32/T text/T) Err "missing")'
     for (const [flags, before, after, expression] of [
       [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
+      [listFlags, '(Empty) (Link Item (T Item))', '(Link Item (T Item)) (Empty)', '(list/prepend false (list/empty))'],
       [listFlags, '(Empty) (Link Item (T Item))', '(Link Item (T Item)) (Empty)', '(list/prepend 42 (list/empty))'],
       [pair, '(first A) (second B)', '(second A) (first B)', somePair],
       [pair, '(first A) (second B)', '(second A) (first B)', '(pair/make "left" "right")'],
@@ -1483,6 +1484,8 @@ async function checkPreviewExecution() {
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
       ['text-pair', '(pair/make "left" "right")', pair],
+      ['bool-list', '(list/prepend false (list/empty))', listFlags],
+      ['unit-list', '((list/empty unit/T))', listFlags],
       ['i32-list', '((list/empty i32/T))', listFlags],
       ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],

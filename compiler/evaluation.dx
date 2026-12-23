@@ -165,6 +165,8 @@
   (match shape
     ((Linked 0 (Leaf item)) :when (direct-list result item)
       (match type
+        ((:or "(list/T bool/T)" "(std/list/T bool/T)") :when (text/= item "bool/T") "bool-list")
+        ((:or "(list/T unit/T)" "(std/list/T unit/T)") :when (text/= item "unit/T") "unit-list")
         ((:or "(list/T i32/T)" "(std/list/T i32/T)") :when (text/= item "i32/T") "i32-list")
         ((:or "(list/T text/T)" "(std/list/T text/T)") :when (text/= item "text/T") "text-list")
         (_ "")))
@@ -265,7 +267,7 @@
 ; Checks whether a display helper reports truncation without a sequence length.
 (fn constructor-helper [(name text/T)] bool/T
   (match name
-    ((:or "i32-list" "text-list" "text-pair" "option-text" "option-text-pair" "option-unit"
+    ((:or "bool-list" "unit-list" "i32-list" "text-list" "text-pair" "option-text" "option-text-pair" "option-unit"
       "option-bool" "option-i32" "option-i64" "option-f32" "option-f64"
       "result-text-i32" "result-i32-text") true)
     (_ false)))
