@@ -46,19 +46,24 @@ assert.equal(example({[path]: source}, true)(7), 42)
 const probe = `
 (import std/sexp)
 (import std/result)
+(import std/option)
+(fn no-locations [] (option/T (-> i32/T i32/T i32/T i32/T unit/T))
+  (variant _ None))
 (fn status [(r (result/T text/T text/T))] i32/T
   (match r ((Ok _) 0) ((Err _) 1)))
 (fn output [(r (result/T text/T text/T))] text/T
   (match r ((Ok value) value) ((Err message) message)))`
 const project = {'tools/probe.dx': probe}
-const names = ['sexp/json-view', 'status', 'output']
+const names = ['sexp/json-view', 'no-locations', 'status', 'output']
 const {bytes, error} = rebuilt.compile(project, 'tools/probe.dx', names, true)
 assert.ifError(error)
 const module = new WebAssembly.Module(bytes)
 assert.deepEqual(WebAssembly.Module.imports(module), [])
 const tool = new WebAssembly.Instance(module).exports
+// The Wasm export takes the full signature, including the defaulted callback option.
+const locations = tool['no-locations']()
 for (const {input, status, output} of cases) {
-  const result = tool['sexp/json-view'](rebuilt.pack(input))
+  const result = tool['sexp/json-view'](rebuilt.pack(input), locations)
   assert.equal(tool.status(result), status)
   assert.equal(rebuilt.unpack(tool.output(result)) + '\n', output)
 }

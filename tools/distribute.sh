@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Packages a trusted standalone compiler, its support modules and the installed source tools.
+set -euCo pipefail
+export LC_ALL=C
+if (( $# != 2 )) || [[ -z ${1-} || -z ${2-} ]]; then
+  echo "Usage: tools/distribute.sh COMPILER.wasm NEW_DIRECTORY" >&2
+  exit 2
+fi
+repo=$(cd -P -- "${BASH_SOURCE[0]%/*}/.." && pwd)
+destination=$2
+if [[ -e $destination || -L $destination ]]; then
+  echo "Output already exists: $destination" >&2
+  exit 1
+fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+out=$work/dx-tools
+mkdir -p "$out"/{compiler,lib,std,tools/operation}
+cp -- "$1" "$out/lib/dx.wasm"
+cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
+cp -- "$repo"/compiler/{span,test-output,test-record}.dx "$out/compiler/"
+standard=()
+for file in "$repo"/std/*.dx; do
+  [[ $file == *.test.dx || ! -f $file || -L $file ]] || standard+=("$file")
+done
+cp -- "${standard[@]}" "$out/std/"
+tools=(
+  artifact.mjs build-session.mjs cache-dir.mjs check-session.mjs check-source.mjs compile-evaluator.mjs component.mjs
+  documentation.mjs eval.mjs eval-runtime.mjs fetch.mjs fix.mjs help.mjs indent-dx.mjs local-compiler.mjs
+  reader.mjs search.mjs select.mjs source-map.mjs standalone-cache.mjs
+  standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
+  transfer.mjs type.mjs wasm-to-dx.mjs
+  host-import.dx locate.dx provider.dx provider-report.dx wit.dx recover.dx recovery.dx repository.dx repository-path.dx
+  revision.dx search.dx select.dx selector-cache.dx source-batch.dx source-map.dx wasm-to-dx.dx
+  scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt eval-helpers.txt
+  test-files.dx test-host.c test-host.sh compiler-worker.h compile-host.sh
+  build-host.c build-host.sh capability-host.c clock-host.h command-engine.h native-command.c process-host.h tcp-host.h
+  command-help.sh stream.sh dx-completion.bash dx-completion.fish dx-completion.zsh
+)
+sources=()
+for file in "${tools[@]}"; do sources+=("$repo/tools/$file"); done
+cp -- "${sources[@]}" "$out/tools/"
+cp -- "$repo/tools/installed-builtin-help.mjs" "$out/tools/builtin-help.mjs"
+
+# Pass the source directory and standard library separately, as for a loose-file build.
+run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=134217728)
+compile_entry() {
+  local directory=$1 entry=$2
+  shift 2
+  if [[ -f $repo/$directory/dx.lib ]]; then set -- --library "$@"; fi
+  "${run[@]}" --dir "$repo/$directory::." --dir "$repo/std::std" "$out/lib/dx.wasm" \
+    --std-preopen --entry "$entry.dx" "$@" </dev/null
+}
+compile_entry tools unpack-builds build > "$work/unpack.wasm"
+compile_entry compiler target-entry build -- --batch dependency-report.dx |
+  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" target-entry.wasm dependency-report.wasm
+compile_entry pkg catalog module > "$out/lib/catalog.wasm"
+compile_entry tools test-discovery module > "$out/lib/test-discovery.wasm"
+compile_entry pkg help build > "$out/lib/help.wasm"
+
+entries=(select.dx search.dx trace.dx mapped.dx operation-example.dx)
+outputs=(preview.wasm select.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+previous=
+while IFS= read -r name; do
+  if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then
+    echo "Invalid evaluation helper list" >&2
+    exit 1
+  fi
+  previous=$name
+  entries+=("eval-$name.dx")
+  outputs+=("eval-$name.wasm")
+done < "$out/tools/eval-helpers.txt"
+if [[ -n $name || -z $previous ]]; then
+  echo "Invalid evaluation helper list" >&2
+  exit 1
+fi
+compile_entry tools preview build -- --batch "${entries[@]}" |
+  "${run[@]}" --dir "$out/lib" "$work/unpack.wasm" "${outputs[@]}"
+"${run[@]}" --dir "$out/tools/operation" --dir "$repo/tools/builtin" "$out/lib/operation-example.wasm"
+rm -- "$out/lib/operation-example.wasm"
+
+# Claim the destination exclusively after every build has succeeded.
+mkdir -- "$destination"
+if ! cp -R -- "$out/." "$destination/"; then
+  rm -rf -- "$destination"
+  exit 1
+fi

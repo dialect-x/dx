@@ -120,6 +120,8 @@ This catches stale state that isolated compiler runs miss.
 
 Run `node tests/compiler-tools.mjs ADAPTER.wasm COMMAND.wasm` to exercise the tool checks without rebuilding the compiler.
 Pass the matching adapter and command from the same checkout.
+When changing a standard function exported by the [in-memory probe](../../../../../tests/self-host-check.mjs), pass every argument from the host, including defaulted options.
+Construct typed option values in the dX probe so JavaScript need not know their WasmGC layout.
 Use the pinned seed to rebuild first because running a newer test corpus directly on the seed can reject valid programs.
 Compare diagnostics with explicit expectations so the clean bootstrap can detect drift independently.
 When adding a test input outside the usual source extensions, include it in the clean copy in `tests/bootstrap.mjs`.

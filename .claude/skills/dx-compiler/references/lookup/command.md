@@ -26,7 +26,7 @@ Measure cold listings with a fresh cache because a previous test run can serve a
 Check the boundary with `tests/local-compiler.mjs` and include the memory cost of parallel workers.
 
 Run `node tests/launcher.mjs --compiler FILE.wasm` to exercise the distribution in a fresh directory with a restricted tool path.
-When adding a launcher dependency, include it in `tools/distribute.mjs` and exercise that command from an external project.
+When adding a launcher dependency, include it in `tools/distribute.sh` and exercise that command from an external project.
 For a new bundled compiler command, update the package inventory in `tests/launcher.mjs` and [register its compiler graph](../migration/comparisons.md).
 Run `tests/commands.sh --compiler FILE.wasm launcher source-emission` to check both.
 Keep the compiler under `lib/` so clearing build caches preserves the toolchain.

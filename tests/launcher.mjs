@@ -1,5 +1,6 @@
 import {i31Inputs, listExpressions, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
+import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
 import {evaluationSession, protocolLines} from '../tools/standalone-session.mjs'
 import {PassThrough, Readable} from 'node:stream'
@@ -3617,8 +3618,19 @@ function checkInstalledTestDiscovery() {
 
 async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
-  const distribute = join(repo, 'tools/distribute.mjs')
-  execFileSync(process.execPath, [distribute, resolve(seed), checkout])
+  const distribute = join(repo, 'tools/distribute.sh')
+  execFileSync('bash', [distribute, resolve(seed), checkout])
+  const operations = join(checkout, 'tools/operation')
+  const expected = []
+  for (const module of readdirSync(join(checkout, 'std'))) {
+    const name = basename(module, '.dx')
+    for (const [index, source] of builtins(name).entries()) {
+      const file = name + '-' + index + '.dx'
+      expected.push(file)
+      assert.equal(readFileSync(join(operations, file), 'utf8'), source, file)
+    }
+  }
+  assert.deepEqual(readdirSync(operations).sort(), expected.sort())
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
   const list = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8')
@@ -3669,9 +3681,9 @@ async function checkLauncher() {
   for (const file of ['LICENSE', 'AUTHORS.md']) {
     assert.deepEqual(readFileSync(join(checkout, file)), readFileSync(join(repo, file)))
   }
-  const duplicate = spawnSync(process.execPath, [distribute, resolve(seed), checkout], {encoding: 'utf8'})
+  const duplicate = spawnSync('bash', [distribute, resolve(seed), checkout], {encoding: 'utf8'})
   assert.notEqual(duplicate.status, 0)
-  assert.match(duplicate.stderr, /EEXIST/)
+  assert.match(duplicate.stderr, /Output already exists/)
   // The cache checks replace this file, so a symlink to the supplied compiler cannot serve as a copy.
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())

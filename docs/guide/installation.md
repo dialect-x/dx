@@ -117,12 +117,13 @@ bash dx-tools/tools/build-host.sh
 bash dx-tools/tools/test-host.sh
 ```
 
-To create the same tool directory from a checkout, use Node.js 26 and a trusted standalone compiler that matches these sources.
+To create the same tool directory from a checkout, use Bash, Wasmtime and a trusted standalone compiler that matches these sources.
+The following example uses the command produced by [bootstrapping](compiler.md) into `lib`.
 The destination must be new.
 You can move the whole directory and add it to your shell’s search path.
 
 ```sh
-node tools/distribute.mjs "$(node tools/local-compiler.mjs)" "$HOME/dx-tools"
+tools/distribute.sh lib/dx.wasm "$HOME/dx-tools"
 export PATH="$HOME/dx-tools:$PATH"
 unset DX_COMPILER
 dx run app/hello.dx "Hello from the bundle!"

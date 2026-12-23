@@ -1,0 +1,43 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private fail [(path text/T)] unit/T
+  (do (cli/eprintln (text/format "Cannot package operation example " path)) (cli/exit 1)))
+
+(fn/private template [(name text/T)] text/T
+  (let path (text/format name ".dx")
+    (match (cli/read-file-text-at 4 path :follow false)
+      ((Ok source) source)
+      (_ (do (fail path) "")))))
+
+(fn/private save [(name text/T) (index i32/T) (source text/T)] unit/T
+  (let path (text/format name "-" index ".dx")
+    (match (utf8/encode source)
+      ((Ok bytes)
+        (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+          ((Ok _) ())
+          (_ (fail path))))
+      (_ (fail path)))))
+
+(fn/private numeric [(name text/T) (integer bool/T)] unit/T
+  (let expand (lambda [(file text/T)] text/T
+    (let prefix (text/format name "/")
+      (text/replace (text/replace (template file) "i32/" prefix) "f32/" prefix)))
+    (do
+      (save name 0 (expand "arithmetic"))
+      (save name 1 (expand (if integer "signed-division" "float-division")))
+      (save name 2 (expand "comparison"))
+      (if integer (save name 3 (expand "integer")) ()))))
+
+; Expands the checkout templates in directory four into new files in directory three.
+(fn main [] unit/T
+  (let shared (template "array")
+    (do
+      (save "text" 0 (template "format"))
+      (save "array" 0 shared)
+      (save "array" 1 (template "array-write"))
+      (save "immutable-array" 0 (text/replace shared "array/" "immutable-array/"))
+      (array/for-each (array/literal _ "i32" "i64") (lambda [name] (numeric name true)))
+      (array/for-each (array/literal _ "f32" "f64") (lambda [name] (numeric name false))))))

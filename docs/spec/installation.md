@@ -53,7 +53,11 @@ Header and section directory errors report the cause and zero-based byte offset 
 Duplicate exports and unknown function indices identify the offending name or index.
 
 A distribution uses its bundled binary directly.
-The [distribution tool](../../tools/distribute.mjs) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
+The [distribution tool](../../tools/distribute.sh) copies a trusted compiler into a new directory with the launcher, standard library, editing parser and host tools.
 The resulting directory can move independently of the source checkout.
+Bash invokes the compiler through Wasmtime to build the helper commands and modules.
+The [batch decoder](../../tools/unpack-builds.dx) checks the compiled commands and the [operation example generator](../../tools/operation-example.dx) writes the examples for both help readers.
+The packager creates the destination only after these steps succeed and refuses an existing path.
+The [release script](../../tools/release.sh) adds the reproducible archive and checksums without invoking Node.
 The [clean bootstrap test](../../tests/bootstrap.mjs) rebuilds that file from a trusted seed and runs examples and tests with no compiler environment setting.
 Formatting, inspection and running prebuilt Wasm bypass compiler selection.

@@ -206,7 +206,8 @@ async function verify() {
       assert.match(bad.stderr, error)
     }
     const packaged = join(work, 'packaged helpers')
-    run('node', 'tools/distribute.mjs', compiler, packaged)
+    execFileSync('bash', ['tools/distribute.sh', compiler, packaged],
+      {cwd, env: {...env, PATH: join(work, 'without node')}})
     const list = readFileSync(join(cwd, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
     assert.deepEqual(list, list.toSorted())
     const names = list.map(name => 'eval-' + name + '.wasm').sort()

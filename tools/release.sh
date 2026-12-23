@@ -8,7 +8,7 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cp -- "$1" "$work/dx.wasm"
-node "$repo/tools/distribute.mjs" "$work/dx.wasm" "$work/dx-tools"
+bash "$repo/tools/distribute.sh" "$work/dx.wasm" "$work/dx-tools"
 # Normalize timestamps, ownership and permissions across clean builds.
 tar -C "$work" --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
   --mode='u+rwX,go+rX,go-w' -cf - dx-tools | gzip -n > "$work/dx-tools.tar.gz"

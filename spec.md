@@ -89,11 +89,13 @@ Prepared inputs keep original ranges in a flat vector of UTF-16 offsets.
 
 Indexed `any` queries with two or three alternatives compare bucket numbers directly and visit each bucket once.
 
+The [distribution tool](tools/distribute.sh) builds a complete release directory without Node.
+The [dX generator](tools/operation-example.dx) expands operation examples once for both installed help readers.
+
 ## Next small milestone
 
-Move the expansion of built-in operation examples for the release archive into dX.
-Compare all generated files with the installed help examples and preserve their order.
-Use this step to prepare a release packaging path without Node on Linux amd64.
+Measure the installed and checkout paths for `dx help` on Linux amd64.
+Use the native documentation command for checkout queries with shared operation examples and verify parity with the installed pages.
 
 ## Bootstrap details
 
