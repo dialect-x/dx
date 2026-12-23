@@ -32,3 +32,11 @@
     (and
       (text/= (constructor-preview/format graph 16 128 "G" true 65) "true 65 (digraph … 65 more) : G")
       (text/= (constructor-preview/format trie 16 128 "T" true 0) "false 0 (radix-trie) : T"))))
+
+(test "a partially visible range counts as shown even when its last fields are clipped"
+  (let/* [
+    (start (new constructor-preview/Member 0 (i64/from-i32 10) (f64/literal 0.0) (ref/null eq/T)))
+    (row (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref start)) (ref/null eq/T) (ref/null eq/T)))
+    (items (array/literal eq/T (eq/of-ref row)))
+    (render (lambda [(p constructor-preview/Preview)] (constructor-preview/entries p 1 items :label "range-map")))]
+    (text/= (constructor-preview/format render 1 128 "T" true 1) "true 1 (range-map (range 10 … …)) : T")))

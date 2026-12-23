@@ -25,6 +25,8 @@ Graph previews list distinct node keys without following edges.
 Line indexes, ordered bags and sorted arrays of scalar items display the first sixteen positions without Node.
 Each bag occurrence uses a position.
 Sorted arrays show the stored items without computing keys or comparing them again.
+Ordered trees, range sets and range maps with scalar fields also display without Node.
+The sixteen shared slots fit eight key-value pairs, eight intervals or five complete map intervals and the start of a sixth.
 Nested collections of these kinds use the general preview renderer.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.

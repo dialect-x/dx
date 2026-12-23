@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
     indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
     members: {input: memberExpressions.join('\n'), extra: memberImports},
     sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
@@ -2582,6 +2583,16 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const ordered = repliesFor('ordered')
+  assert.ok(ordered.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(ordered.slice(0, -1).map(reply => [reply.length, reply.truncated]),
+    [[0, false], [1, false], [2147483647, true], [1, false], [10, true], [1, true], [5, false], [6, true], [100, true]])
+  assert.equal(ordered[1].value, '(rb-tree [2 null])')
+  assert.equal(ordered[2].value, '(rb-tree' + ' [1 "x"]'.repeat(8) + ' … 2147483639 more)')
+  assert.equal(ordered[3].value, '(range-set (range 1 5))')
+  assert.ok(ordered[7].value.endsWith('(range 10 … …))'))
+  assert.ok(ordered[8].value.endsWith('(range 10 … …) … 94 more)'))
+  assert.equal(ordered.at(-1).diagnostic, 'unreachable')
   const indexed = repliesFor('indexed')
   assert.ok(indexed.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(indexed.slice(0, -1).map(reply => [reply.length, reply.truncated]),

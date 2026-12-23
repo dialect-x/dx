@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Native previews now show line indexes, ordered bags and sorted arrays of scalar items alongside bitsets, radix tries, scalar maps, sets and graphs.
-They display up to sixteen positions and report the full length without rerunning user callbacks.
+Native previews support top-level ordered trees, range sets and range maps with scalar fields.
+The evaluator reads at most sixteen fields and skips hidden endpoints and values even when part of a range is visible.
 General previews still use Node.
 
 ## Next small milestone
 
-Display ordered trees, range sets and range maps with scalar fields through the native evaluator.
-Use the shared budget of sixteen fields and read only the visible part of the last range.
-Compare one-shot and streamed output with the general renderer, including a partially visible range and a large omitted suffix.
+Display arbitrarily nested mutable and immutable arrays of scalar values without Node.
+Use a single bounded snapshot and a recursive dX renderer with a shared sixteen-slot budget.
+Preserve per-string limits, null elements, empty rows and the outer length in both evaluation modes.
 
 ## Bootstrap details
 

@@ -205,3 +205,19 @@ export const indexedExpressions = [
     '(lambda [_ _] (variant order/T Equal)))',
   '(if true (trap) (line-index/create ""))',
 ]
+
+/** Supplies the ordered collection modules for both evaluation modes. */
+export const orderedImports = ['std/rb-tree', 'std/range-set', 'std/range-map', 'std/array', 'std/iter']
+
+/** Exercises nullable fields, maximum occurrence counts and partially visible ranges. */
+export const orderedExpressions = [
+  '((rb-tree/empty i32/T text/T))',
+  '(rb-tree/put ((rb-tree/empty i32/T (Nullable text/T))) 2 (ref/null text/T))',
+  '(match (rb-tree/maybe-put-count ((rb-tree/empty i32/T text/T)) 1 "x" 2147483647) ((Some t) t) ((None) (trap)))',
+  '(range-set/union (range-set/single 3 5) (range-set/single 1 3))',
+  '(range-set/of-array (array/init 10 (lambda [i] (new range-set/Range (* 2 i) (+ 1 (* 2 i))))))',
+  '(range-map/put ((range-map/empty i32/T text/T)) 1 4 "' + 'a'.repeat(129) + '")',
+  ...[5, 6, 100].map(n => '(iter/fold (iter/range 0 ' + n + ') ((range-map/empty i32/T i32/T)) ' +
+    '(lambda [m i] (range-map/put m (* 2 i) (+ 1 (* 2 i)) i)))'),
+  '(if true (trap) ((range-set/empty i32/T)))',
+]

@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1837,6 +1837,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
+      await compareEvaluationBatch(orderedExpressions, orderedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(memberExpressions, memberImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(setExpressions, ['--import', 'std/set', '--import', 'std/iter'])

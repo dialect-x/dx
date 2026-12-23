@@ -209,6 +209,13 @@ The [planner tests](../../compiler/pipeline.test.dx) exercise recursive aliases 
 The preview uses `rb-tree/size` and `rb-tree/maybe-at` so repeated keys contribute to the total without expanding the tree.
 Keys and values each consume one of the 16 shared slots before their nested contents.
 
+The native evaluator handles top-level ordered trees, range sets and range maps with scalar fields.
+The generated wrapper reads each visible entry once with `maybe-at`.
+It checks the remaining field budget before reading the end and value of the sixth map interval.
+A missing field slot displays as `…` and marks the result as truncated.
+A visible field containing a null reference occupies a slot and displays as `null`.
+Only entries beyond the visible prefix contribute to the omitted count.
+
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) previews public record fields in declaration order and enum payloads in constructor order.
 Recursive values reuse the enclosing type’s accessors, including nested JSON values and reader forms.
 Generated accessors share the 16-slot budget with nested containers.

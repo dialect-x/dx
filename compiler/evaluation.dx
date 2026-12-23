@@ -245,26 +245,48 @@
   (text/format "(struct " field
     " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"))
 
+; A null slot represents a clipped field, even when a visible field can itself hold null.
+(fn/private ordered-entry [(fields text/T) (names (array/T text/T)) (key text/T) (value text/T)] text/T
+  (let/* [
+    (width (array/length names))
+    (remainder (i32/% (preview/limit) width))
+    (columns (array/init width (lambda [column]
+      (let/* [
+        (name (array/get names column))
+        (type (match name ((:or "second" "value") value) (_ key)))
+        (payload (field-payload type (text/format "(get item " name ")")))
+        (visible (text/format "(ref/nullable (eq/of-ref (new " fields " " payload ")))"))]
+        (if (or (= remainder 0) (< column remainder)) visible
+          (text/format "(if (< i " (i32// (preview/limit) width) ") " visible " (ref/null eq/T))"))))))]
+    (text/format "(eq/of-ref (array/literal (Nullable eq/T) " (text/join columns " ") "))")))
+
 ; Capture the collection once and widen only the entries in its bounded snapshot.
 (fn/private snapshot-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (args (get (signature/underlying result) args))
     (module (match (get plan shape) ((Indexed kind 0 _) kind) ((Sequence kind 0 _) kind) (_ (trap))))
-    (ranked (match (get plan shape) ((Sequence _ _ _) true) (_ false)))
+    (names (match module
+      ("rb-tree" (array/literal _ "first" "second"))
+      ("range-set" (array/literal _ "start" "end"))
+      ("range-map" (array/literal _ "start" "end" "value"))
+      (_ (array/literal text/T))))
+    (width (array/length names))
+    (ranked (or (> width 0) (match (get plan shape) ((Sequence _ _ _) true) (_ false))))
     (key (match module
       ((:or "bitset" "line-index") "i32/T")
       ("radix-trie" "text/T")
       (_ (preview/scalar-field (array/get args 0)))))
     (size (if (text/= module "bitset") "count" "size"))
     (pairs (text/= module "map"))
-    (limit (if pairs (i32// (preview/limit) 2) (preview/limit)))
-    (payload (if pairs
-      (text/format (field-payload key "(get item first)") " "
-        (field-payload (preview/scalar-field (array/get args 1)) "(get item second)"))
-      (field-payload key "item")))
+    (limit (if (> width 0) (i32// (+ (preview/limit) (- width 1)) width)
+      (if pairs (i32// (preview/limit) 2) (preview/limit))))
+    (value (if (= (array/length args) 2) (preview/scalar-field (array/get args 1)) ""))
     (fields (text/format prefix "fields"))
     (snapshot (text/format prefix "snapshot"))
-    (widen (text/format "(eq/of-ref (new " fields " " payload "))"))
+    (widen (if (> width 0) (ordered-entry fields names key value)
+      (text/format "(eq/of-ref (new " fields " "
+        (if pairs (text/format (field-payload key "(get item first)") " " (field-payload value "(get item second)"))
+          (field-payload key "item")) "))")))
     (items (if ranked
       (text/format "(" prefix "array/init (if (< n " limit ") n " limit ") (lambda [i] "
         "(match (" prefix "table/maybe-at table i) ((Some item) " widen ") ((None) (trap)))))")
@@ -408,6 +430,12 @@
       "members")
     ((Indexed (:or "bitset" "radix-trie") 0 _) :when (match (signature/underlying result)
       ({head (Named {owner (:or "std/bitset" "std/radix-trie") token {value (Symbol "T")}}) args (:array)} true)
+      (_ false))
+      "members")
+    ((Indexed (:or "rb-tree" "range-set" "range-map") 0 _) :when (match (signature/underlying result)
+      ({head (Named {owner "std/range-set"}) args (:array key)} (direct-field key))
+      ({head (Named {owner (:or "std/rb-tree" "std/range-map")}) args (:array key value)}
+        (and (direct-field key) (direct-field value)))
       (_ false))
       "members")
     ((Indexed "map" 0 _) :when (match (signature/underlying result)

@@ -168,6 +168,8 @@ Each `(range start end)` includes its start and excludes its end.
 A map adds the associated value after the end.
 Each endpoint and each value uses one slot, so a partially displayed interval can have multiple `…` placeholders.
 The JSON `length` counts intervals.
+With six scalar intervals a range map shows five complete ranges followed by `(range start … …)`.
+The reply sets `truncated` to true and counts only later intervals as omitted.
 
 ```console
 $ ./dx eval --import std/range-set '(range-set/single 2 5)'
