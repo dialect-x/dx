@@ -1216,6 +1216,10 @@ DX
     printf '%s\n' '(library "example" (target app (command "main.dx")))' > dx.lib
     local listing='{"status":0,"stdout":"answer.test.dx:3:16 answer\n","stderr":""}'
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+      expect '42 : i32/T' dx eval '(+ 20 22)'
+      expect 'false : bool/T' dx eval '(= 20 22)'
+    fi
     # Drive both sessions from dX while the child inherits the Node blocker.
     local launcher
     launcher=$(command -v dx)

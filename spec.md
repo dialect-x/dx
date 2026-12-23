@@ -32,11 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run one-shot `dx eval` for import-free i32 and boolean expressions on Linux amd64 without Node.
-Keep type checking and result formatting in dX, evaluate each expression at most once and preserve the existing host access restrictions.
-Compare stdout, stderr and exit status with the general evaluator for successful expressions, invalid input and traps.
-Preserve the existing routes for timeouts, other result types, interactive use and resident sessions.
-Measure startup with the checkout and installed launchers.
+Avoid compiling other one-shot value previews twice when the Linux amd64 evaluator selects the general runtime.
+Reuse the checked module and preview description without widening host access or executing a request twice.
+Keep interactive sessions, deadlines and older compiler selection working.
+Measure scalar and text startup with both launchers.
 
 ## Bootstrap details
 
@@ -45,6 +44,8 @@ The launcher can reuse the previous verified compiler after undo and reduces Was
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
+[One-shot evaluation](docs/spec/evaluator.md) runs import-free `i32/T` and `bool/T` expressions without Node on Linux amd64.
+The dX compiler checks the generated module for host imports and formats the value returned by Wasmtime.
 Loose scripts and library entry files that use only WASI Preview 1 and the monotonic clock can run without Node using `--allow-clock`.
 The native installation includes a clock-only runner that needs no C compiler or SDK at run time.
 The launcher verifies separate records for ordinary and mapped clock commands and checks the grant on each run.

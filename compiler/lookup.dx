@@ -40,7 +40,7 @@
 (import std/utf8)
 (import std/vector)
 
-(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
+(enum/private Query (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationScalar) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename) (Type) (Trait) (Global))
 
 (fn/private spelling [(query Query)] text/T
   (match query
@@ -50,6 +50,7 @@
     ((Check) "check")
     ((Inspection) "inspect")
     ((EvaluationType) "eval-type")
+    ((EvaluationScalar) "eval-scalar")
     ((CheckSource) "check-source")
     ((CheckInputs) "check-inputs")
     ((Bindings) "bindings")
@@ -82,7 +83,7 @@
 
 (fn/private kind [(query Query)] symbol/Kind
   (match query
-    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
+    ((:or (Function) (Signature) (Body) (Inspection) (EvaluationType) (EvaluationScalar) (Check) (CheckSource) (CheckInputs) (Bindings) (Calls) (CallsWithBindings) (Effects) (Session) (Emit) (EmitInputs) (Build) (BuildInputs) (Mapped) (Plain) (ModuleInputs) (ComponentInputs) (Tests) (TestList) (Deps) (DepsJson) (Target) (FetchPlan) (CheckLock) (TypeAt) (DefinitionAt) (References) (Rename)) (variant _ Function))
     ((Type) (variant _ Type))
     ((Trait) (variant _ Trait))
     ((Global) (variant _ Global))))
@@ -1612,6 +1613,23 @@
               (batch input owner query (array/literal text/T) :proof (new InputProof path root repo (array/get names 3))))))
         (_ (trap))))
     ((Inspection) (inspection entry names))
+    ((EvaluationScalar)
+      (match names
+        ((:array expression)
+          (match (evaluation/scalar expression)
+            ((Ok (Some scalar))
+              (do
+                (cli/println (byte-array/length (get scalar bytes)))
+                (cli/write-bytes (get scalar bytes))
+                (match (cli/read-stdin-text)
+                  ((Ok answer)
+                    (match (text/parse-i32 answer)
+                      ((Some value) (cli/println (evaluation/display-scalar (get scalar type) value)))
+                      (_ (cli/exit 1))))
+                  (_ (cli/exit 1)))))
+            ((Ok (None)) (cli/exit 4))
+            ((Err message) (do (cli/eprintln message) (cli/exit 3)))))
+        (_ (cli/exit 2))))
     ((EvaluationType)
       (match names
         ((:array expression :rest modules)
@@ -1685,6 +1703,6 @@
         (lambda [input enabled] (with input {library enabled})))
       (command/option "from" "f" "PATH" "Resolve from this module or inline namespace.")
       (command/required-choice "kind" (array/literal Query
-        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
+        (variant _ Function) (variant _ Signature) (variant _ Body) (variant _ Inspection) (variant _ EvaluationType) (variant _ EvaluationScalar) (variant _ Check) (variant _ CheckSource) (variant _ CheckInputs) (variant _ Bindings) (variant _ Calls) (variant _ CallsWithBindings) (variant _ Effects) (variant _ Session) (variant _ Emit) (variant _ EmitInputs) (variant _ Build) (variant _ BuildInputs) (variant _ Mapped) (variant _ Plain) (variant _ ModuleInputs) (variant _ ComponentInputs) (variant _ Tests) (variant _ TestList) (variant _ Deps) (variant _ DepsJson) (variant _ Target) (variant _ FetchPlan) (variant _ CheckLock) (variant _ TypeAt) (variant _ DefinitionAt) (variant _ References) (variant _ Rename) (variant _ Type) (variant _ Trait) (variant _ Global)) spelling)
       (command/rest "name" "Local or qualified names. Omit for check, check-source, check-inputs, bindings, calls, calls-with-bindings, build, build-inputs, module, tests, test-list or deps. Give function names or --select QUERY for effects or public functions for emit. Pass check [ROOT STANDARD] to session for checker requests, inspect ROOT STANDARD for resolved diagnostics or publish ROOT STANDARD for binary builds.")
       run)))

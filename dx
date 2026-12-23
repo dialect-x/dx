@@ -1493,8 +1493,60 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
   inspection_forms "$mode"
   exec node "$repo/tools/type.mjs" "${forms[variant]}" "$selected" "$workspace" "$1" "${query[@]}" "${@:2}"
 fi
-# Type-only requests need no execution host.
-expression_type() {
+# Wasmtime reports the same trap for division and remainder.
+# Inspect the faulting opcode only when that distinction matters.
+scalar_trap() {
+  local diagnostic offset opcode
+  diagnostic=$(<"$work/trap")
+  case $diagnostic in
+    *'wasm trap: integer divide by zero'*)
+      if [[ $diagnostic =~ 0:[[:space:]]+(0x[[:xdigit:]]+)[[:space:]]+- ]]; then
+        offset=${BASH_REMATCH[1]}
+        opcode=$(od -An -tx1 -j "$offset" -N1 "$work/value.wasm")
+        case $opcode in *6f|*70|*81|*82) echo 'remainder by zero'; return ;; esac
+      fi
+      echo 'divide by zero' ;;
+    *'wasm trap: integer overflow'*) echo 'divide result unrepresentable' ;;
+    *'wasm trap: wasm `unreachable` instruction executed'*) echo 'unreachable' ;;
+    *'wasm trap: out of bounds array access'*) echo 'array element access out of bounds' ;;
+    *'wasm trap: out of bounds memory access'*) echo 'memory access out of bounds' ;;
+    *'wasm trap: invalid conversion to integer'*) echo 'float unrepresentable in integer range' ;;
+    *'wasm trap: call stack exhausted'*) echo 'Maximum call stack size exceeded' ;;
+    *'wasm trap: null reference'*) echo 'dereferencing a null pointer' ;;
+    *'wasm trap: cast failure'*) echo 'illegal cast' ;;
+    *) cat "$work/trap" ;;
+  esac
+}
+# The compiler sends one length-prefixed module then waits for a signed integer on stdin.
+# Keep it alive for formatting and never retry once the module reaches the runtime.
+expression_scalar() {
+  local size value
+  local -a statuses
+  mkfifo "$work/reply" || return 0
+  if "${wasm_runner[@]}" -O gc-heap-initial-size=33554432 "$compiler" eval-scalar -- "$1" \
+    <"$work/reply" 2>"$work/error" | (
+    IFS= read -r size && [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || exit 0
+    head -c "$size" >"$work/value.wasm" || exit 1
+    if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
+      scalar_trap >&2
+      exit 1
+    fi
+    printf %s "$value" >&3
+    exec 3>&-
+    cat
+  ) 3>"$work/reply"; then
+    statuses=("${PIPESTATUS[@]}")
+  else
+    statuses=("${PIPESTATUS[@]}")
+  fi
+  if [[ ${statuses[1]} != 0 ]]; then exit 1; fi
+  if [[ -e $work/value.wasm || ${statuses[0]} == 3 ]]; then
+    cat "$work/error" >&2
+    if [[ ${statuses[0]} == 0 ]]; then exit 0; fi
+    exit 1
+  fi
+}
+expression_query() {
   local compiler type= status=0 work LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
@@ -1514,7 +1566,11 @@ expression_type() {
     esac
     shift
   done
-  [[ -n $type && $# == 1 && $1 != -h ]] || return 0
+  [[ $# == 1 && $1 != -h ]] || return 0
+  if [[ -z $type ]]; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ${#imports[@]} == 0 && $1 != --* ]] &&
+      type -P mkfifo head od >/dev/null || return 0
+  fi
   # Only the matching compiler can consume stdin without a version probe.
   [[ $1 != --* || ( $1 == --stdio && $compiler_choice == default && ! -d /dev/stdin ) ]] || return 0
   if (( ${#imports[@]} )); then
@@ -1529,6 +1585,12 @@ expression_type() {
   work=$(mktemp -d 2>/dev/null) || return 0
   trap 'rm -rf -- "$work"' EXIT
   if [[ -n $local_seed ]]; then checkout_for_query; fi
+  if [[ -z $type ]]; then
+    expression_scalar "$1"
+    rm -rf -- "$work"
+    trap - EXIT
+    return 0
+  fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} eval-type -- "$1" ${imports[@]+"${imports[@]}"})
   if [[ $1 == --stdio ]]; then
@@ -1544,7 +1606,7 @@ expression_type() {
   trap - EXIT
 }
 if [[ $mode == eval ]]; then
-  expression_type "$@"
+  expression_query "$@"
   exec node "$repo/tools/eval.mjs" "$@"
 fi
 # Verify the private compiler copy and identify the published command for output checks.

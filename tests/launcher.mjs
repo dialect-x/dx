@@ -1333,6 +1333,31 @@ function checkExpressionTypes() {
   ])
 }
 
+function checkScalarEvaluation() {
+  if (process.platform !== 'linux' || process.arch !== 'x64') return
+  const tools = ['head', 'od', 'mkfifo']
+  tools.forEach(tool => linkTool(tool))
+  try {
+    withScriptCache(blockNode => {
+      blockNode()
+      for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+        '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
+        '(array/get (array/literal i32/T) 1)']) {
+        const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, expression],
+          {cwd: app, env, encoding: 'utf8', timeout: 15000})
+        assert.ok([0, 1].includes(reference.status), reference.stderr)
+        assert.equal(invoke(['eval', expression], {status: reference.status, timeout: 15000}),
+          reference.status ? reference.stderr : reference.stdout, expression)
+      }
+      for (const args of [['()'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '42']]) {
+        assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
+      }
+    })
+  } finally {
+    for (const tool of tools) rmSync(join(bin, tool))
+  }
+}
+
 function checkEvaluation() {
   assert.equal(invoke(['eval', '(+ 20 22)'], {selected: ''}), '42 : i32/T\n')
   assert.equal(invoke(['eval', '--compiler', compiler], {input: 'true\n()\n'}), 'true : bool/T\n() : unit/T\n')
@@ -3405,6 +3430,7 @@ async function checkSessions() {
   await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
+  checkScalarEvaluation()
   checkEvaluation()
   checkEvaluationImports()
   if (!workerData?.split) await checkPreviews()

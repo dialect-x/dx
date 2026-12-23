@@ -13,6 +13,7 @@
 (import std/result)
 (import std/text)
 (import std/vector)
+(import std/wasm)
 
 ; Holds a compiled expression and records whether it can display text.
 (struct ExpressionModule [(bytes byte-array/T) (strings bool/T)])
@@ -70,6 +71,25 @@
     ((Empty) (raise "expected one expression"))
     ((Incomplete message) (raise message))
     ((Compiled _ _ _) (trap))))
+
+; Carries the checked scalar type and an executable module with no host dependencies.
+(struct Scalar [(type text/T) (bytes byte-array/T)])
+
+; Compiles a complete expression and leaves other result shapes to the general evaluator.
+(fn scalar [(expression text/T)] (result/T (option/T Scalar) text/T)
+  (match (try/result (evaluate expression))
+    ((Compiled type (Leaf name) module) :when (and (text/= type name)
+      (or (text/= type "i32/T") (text/= type "bool/T")))
+      (match (wasm/imports (get module bytes))
+        ((Ok (Empty)) (variant _ Ok (variant _ Some (new Scalar type (get module bytes)))))
+        (_ (raise "expression requires host access"))))
+    ((Empty) (raise "expected one expression"))
+    ((Incomplete message) (raise message))
+    (_ (variant _ Ok (variant _ None)))))
+
+; Formats a signed Wasm i32 result using the original dX type.
+(fn display-scalar [(type text/T) (value i32/T)] text/T
+  (text/format (if (text/= type "bool/T") (if (= value 0) "false" "true") (text/of-i32 value)) " : " type))
 
 (fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]
