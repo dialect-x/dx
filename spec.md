@@ -118,11 +118,14 @@ Failures still report the first mismatched values.
 Direct calls in a comparison loop can now share text arguments and read the same locals on each iteration.
 The loop uses the module’s ordinary literal references so `ref/same` still observes sharing with globals and other calls.
 
+A [saved test session](docs/spec/tests.md#resident-test-execution) now recovers its comparison tables from the checked source.
+The first compatible edit after restore can reuse the executable and the ordinary text literals.
+
 ## Next small milestone
 
-Measure the first edit after restoring a saved filtered test session on Linux amd64.
-Separate restoring the checked suite from regenerating the information needed to reuse its executable.
-Compare first edits, subsequent edits and invalidated dependencies with fresh runs.
+Measure first edits to ordinary integer operands and operators after restoring filtered compiler tests.
+Investigate preserving their source positions alongside the comparison layout.
+Verify changes through zero, shadowed operators and invalidated dependencies against fresh runs.
 
 ## Bootstrap details
 

@@ -178,7 +178,11 @@ A large filtered suite can use the same [literal pool](../../compiler/literal-po
 The saved module includes the final `dx.test-pool` section under the same checksum as the code.
 The host verifies the complete image before restoring it and compares the executable prefix separately when an edit supplies new data.
 A fresh build keeps the literal positions in memory for later edits.
-After a restore the compiler must lower the first changed selection to recover those positions.
+A saved comparison layout records text lengths, fixed operand words and the source positions of the comparison tables.
+The compiler reconstructs those tables from the newly checked tests.
+When only table rows change, the worker sends the new prefix and the host keeps the original text suffix.
+This lets the first such edit after a restore reuse the compiled module.
+An absent layout or an edit outside the recorded tables falls back to ordinary lowering when a new selection must be emitted.
 
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 

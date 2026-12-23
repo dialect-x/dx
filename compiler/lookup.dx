@@ -1064,6 +1064,10 @@
         (do
           (set state tests (variant _ Some tests))
           (if (or reuse (text/= report "")) () (cli/println (text/format "DXSAVE1 " report "\t" (get table hints) "\t" listing)))
+          (if (and pooled (= (byte-array/length code) 0))
+            (do (cli/println (text/format "DXROWS1 " (byte-array/length (get pool bytes))))
+              (cli/write-bytes (get pool bytes))
+              (return (variant _ Ok tests))) ())
           (if (and pooled (! save))
             (do (cli/println (text/format "DXPOOL1 " (byte-array/length (get pool bytes))))
               (cli/write-bytes (get pool bytes))) ())

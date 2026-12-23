@@ -1,6 +1,7 @@
 // Executes an import-free dX test table and streams JSON results to the dX reporter.
 #define _GNU_SOURCE
 #include "compiler-worker.h"
+#include <endian.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <pthread.h>
@@ -761,6 +762,32 @@ done:
 
 static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool, char **listing);
 
+// A restored worker can resize the comparison tables before the unchanged UTF-16 suffix.
+static bool replace_rows(struct session *s, FILE *input, size_t size) {
+  struct pool *pool = &s->pool;
+  if (!s->active.module || !s->active.pooled || s->active.stored <= s->active.size ||
+      !valid_pool_size(size) || size < 4 || pool->size < 4) return false;
+  uint32_t offset;
+  memcpy(&offset, pool->bytes, sizeof offset);
+  size_t prefix = le32toh(offset);
+  if (prefix < 4 || prefix > pool->size || !valid_pool_size(size + pool->size - prefix)) return false;
+  size_t tail = pool->size - prefix;
+  uint8_t *bytes = malloc(size + tail);
+  if (!bytes || fread(bytes, 1, size, input) != size) {
+    free(bytes);
+    return false;
+  }
+  memcpy(&offset, bytes, sizeof offset);
+  if (le32toh(offset) != size) {
+    free(bytes);
+    return false;
+  }
+  memcpy(bytes + size, pool->bytes + prefix, tail);
+  free(pool->bytes);
+  *pool = (struct pool){bytes, size + tail};
+  return true;
+}
+
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
   char next[32];
@@ -850,8 +877,11 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     n = response(w, s->tools, &line);
   }
   if (n <= 0 || !current(s)) goto done;
-  if (!strcmp(request, "test") && (!strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
-    if (!install(s, w.receive, line, n) || !current(s)) goto done;
+  size_t size;
+  bool rows = edit && frame_size("DXROWS1 ", line, n, &size);
+  if (!strcmp(request, "test") && (rows || !strncmp(line, "DXTEST1 ", 8) || (edit && !strncmp(line, "DXPOOL1 ", 8)))) {
+    bool loaded = rows ? replace_rows(s, w.receive, size) : install(s, w.receive, line, n);
+    if (!loaded || !current(s)) goto done;
     if (metadata) {
       save(s, metadata + 8);
       if (!current(s)) goto done;

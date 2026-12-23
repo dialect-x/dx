@@ -163,11 +163,11 @@
     (pipeline/with-build snapshot true (lambda [_ _ _ _ _] (report tests))
       :source-limit (source-limit) :listing true :tests (variant _ Some (array/clone tests)))))
 
-; Record names only so restored bodies must still pass through the current symbol index.
-(fn/private remember [(cache program/Dependencies)] text/T
+; Save function names and an optional comparison layout under the same input proof.
+(fn/private remember [(cache program/Dependencies) (layout text/T)] text/T
   (let rows (array/map (program/dependency-names cache) (lambda [key]
     (text/format "[" (json/quote (get key first)) "," (json/quote (get key second)) "]")))
-    (text/format "[" (text/join rows ",") "]")))
+    (text/format "[" layout (if (and (! (text/= layout "")) (> (array/length rows) 0)) "," "") (text/join rows ",") "]")))
 
 ; Hints prefill the same baseline as emission and never supply checked code.
 (fn/private preload [(index symbol/T) (cache program/Dependencies) (row json/T)] unit/T
@@ -225,20 +225,29 @@
   (let/* [
     (tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
     (_ (try/result (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
-      (do
-        (match dependencies
-          ((Some cache)
-            (match (json/read hints)
-              ((Ok (Array rows)) (array/for-each rows (lambda [row] (preload index cache row))))
-              (_ ())))
-          (_ ()))
-        (match host ((Some state) (set state lowered (variant _ None))) (_ ()))
-        (remember-tests host input (matching tests filter) index items dependencies)
-        (variant _ Ok (byte-array/literal))))
+      (let/* [
+        (selected (matching tests filter))
+        (rows (match (json/read hints) ((Ok (Array data)) data) (_ (array/literal _))))
+        (_ (match dependencies
+          ((Some cache) (array/for-each rows (lambda [row] (preload index cache row))))
+          (_ ())))]
+        (do
+          (match host
+            ((Some state)
+              (set state lowered (match rows
+                ((:array hint :rest) :when (reusable index items dependencies)
+                  (option/map (literal-pool/restored (array/get (get input units) 0) (get items functions)
+                    (array/map selected (lambda [item] (get item name))) hint)
+                    (lambda [trace] (new Lowered input selected trace (byte-array/literal)))))
+                (_ (variant _ None)))))
+            (_ ()))
+          (remember-tests host input selected index items dependencies)
+          (variant _ Ok (byte-array/literal)))))
       :source-limit (source-limit) :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
 
-; A zero frame retains both code and data, while a literal edit needs a new pool.
+; A restored layout has no local executable bytes and supplies only the new pool prefix.
+; An unchanged selection needs neither code nor data.
 (fn/private repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
   (pool (option/T emit/Pool)) (items program/Checked)] (option/T byte-array/T)
   (if (same-tests state input tests) (variant _ Some (byte-array/literal))
@@ -309,7 +318,11 @@
         (_ (match defer
           ((Some out) :when save
             (match dependencies
-              ((Some cache) :when (result/is-ok result) (set out hints (remember cache)))
+              ((Some cache) :when (result/is-ok result)
+                (let layout (match target
+                  ((Some {trace (Some trace)}) :when (reusable index items dependencies) (literal-pool/layout trace))
+                  (_ ""))
+                  (set out hints (remember cache layout))))
               (_ ())))
           (_ ())))
         (_ (symbol/set-evaluator index (variant _ None)))]

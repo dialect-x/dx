@@ -1713,7 +1713,26 @@ ${helpers}
   const inode = statSync(record).ino
   const literal = data(image.subarray(image.indexOf(10, 64) + 1))
   assert.ok(literal.includes(Buffer.from('🙂', 'utf16le')))
-  await session(exercise)
+  const hints = JSON.parse(image.subarray(64, image.indexOf(10, 64)).toString().split('\t')[1])
+  assert.equal(hints[0][0], 'rows')
+  const source = readFileSync(path, 'utf8')
+  await session(async check => {
+    await check(0)
+    // Resizing the first table moves every cached string in the private memory.
+    const resize = values => change(path, source.replace('(= (global/get count) 1)',
+      values.map(value => `(= (global/get count) ${value})`).join(' ')))
+    resize([1, 1, 1])
+    await check(0)
+    resize([1, 2])
+    await check(1)
+    resize([1])
+    await check(0)
+    // Changing an ordinary literal needs a complete module and a fresh lowering trace.
+    edit('🙃')
+    await check(1)
+    edit('🙂')
+    await check(0)
+  })
   assert.equal(statSync(record).ino, inode)
   const corrupt = Buffer.from(image)
   corrupt[corrupt.length - 1] ^= 1
