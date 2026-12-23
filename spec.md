@@ -169,11 +169,14 @@ The compiler checks both payload types before choosing the helper.
 On Linux amd64, the [native record helper](docs/spec/evaluator.md) displays flat public records of scalar fields without Node.
 One-shot and piped requests preserve field order, inferred types and the shared preview limits.
 
+The [native enum helper](docs/spec/evaluator.md) displays public enums with scalar payloads on Linux amd64.
+It checks every constructor before matching the expression once and reading only the active payloads.
+
 ## Next small milestone
 
-Display public enums with scalar payloads in native evaluation on Linux amd64.
-Check all constructors before selecting the helper and read only the active constructor's payloads.
-Compare nullary constructors, nullable fields, truncation and traps with the general evaluator.
+Reduce repeated compiler work for native record and enum previews.
+Measure resident edits with imported public types on linux.local and avoid generating general accessors that the selected native wrapper discards.
+Preserve diagnostics, fallback behavior and the preview limits.
 
 ## Bootstrap details
 

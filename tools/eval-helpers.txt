@@ -1,6 +1,7 @@
 bool-array
 bool-list
 byte-array
+enum
 f32
 f32-array
 f32-list

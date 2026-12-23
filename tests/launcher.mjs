@@ -1449,6 +1449,16 @@ async function checkPreviewExecution() {
       rmSync(trace)
     }
     const listFlags = ['--import', 'std/list']
+    const jsonFlags = ['--import', 'std/json']
+    const invalidNumber = '(variant json/WriteError InvalidNumber 7)'
+    for (const [expression, calls] of [
+      [invalidNumber, 'xx'], ['(if true (trap) ' + invalidNumber + ')', 'xx'],
+      ['(variant json/T Null)', 'x'], ['(ref/null json/WriteError)', 'x'],
+    ]) {
+      await compareEvaluation(expression, path, jsonFlags)
+      assert.equal(readFileSync(trace, 'utf8'), calls)
+      rmSync(trace)
+    }
     // An inactive array payload still needs the general evaluator.
     for (const expression of ['(variant (result/T i32/T (Nullable (array/T i32/T))) Ok 42)',
       '(variant (result/T (Nullable (array/T text/T)) bool/T) Err false)']) {
@@ -1527,6 +1537,7 @@ async function checkPreviewExecution() {
       ['i32-list', '((list/empty i32/T))', listFlags],
       ['text-list', '((list/empty text/T))', listFlags],
       ['record', '(new line-index/Position 3 7)', ['--import', 'std/line-index']],
+      ['enum', invalidNumber, jsonFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
       ['result-values', '(variant (result/T i32/T i64/T) Ok 42)', result],
@@ -1591,15 +1602,17 @@ async function compareEvaluationBatch(expressions, flags = []) {
   const lines = reference.stdout.split('\n')
   assert.equal(lines.pop(), '')
   assert.equal(lines.length, expressions.length)
+  const replies = lines.map(line => JSON.parse(line))
   const jobs = Math.min(8, bootstrapJobs())
   await runPool(Array.from(expressions.entries()), jobs, async ([index, expression]) => {
-    const reply = JSON.parse(lines[index])
+    const reply = replies[index]
     assert.equal(typeof reply.ok, 'boolean', expression)
     const expected = reply.ok ? reply.value + ' : ' + reply.type : reply.diagnostic
     const args = ['eval', ...flags, expression]
     const actual = await evaluationOutput(dx, args, env)
     checkEvaluationOutput(args, actual, reply.ok ? 0 : 1, expected + '\n')
   })
+  return replies
 }
 
 // Compare the packaged compiler with the hosted protocol, including both output streams.
@@ -1762,6 +1775,36 @@ async function checkOneShotEvaluation() {
         assert.match(invoke(['eval', ...flags, '(preview-record/counted)']), /^\{:name "π" :n -9223372036854775808 /)
       } finally {
         rmSync(recordSource)
+      }
+      const enumSource = join(checkout, 'std/preview-enum.dx')
+      const slots = Array(16).fill('i32/T').join(' ')
+      writeFileSync(enumSource, `
+(enum (Event A) (Empty) (Data A (Nullable i31/T) bool/T unit/T) (Full ${slots}) (Extra ${slots} text/T))
+(global (mut calls) i32/T 0)
+(fn counted [] (Event (Nullable text/T))
+  (do (global/set calls (+ (global/get calls) 1))
+    (if (= (global/get calls) 1)
+      (variant _ Data (ref/nullable "null") (ref/null i31/T) false ())
+      (trap))))
+`, {flag: 'wx'})
+      try {
+        const type = '(preview-enum/Event (Nullable text/T))'
+        const numbers = Array.from({length: 16}, (_, i) => i).join(' ')
+        const replies = await compareEvaluationBatch([
+          `(variant ${type} Empty)`, `(if true (trap) (variant ${type} Empty))`,
+          `(variant ${type} Data (ref/null text/T) (ref/nullable (i31/from-i32 -1073741824)) true ())`,
+          '(preview-enum/counted)', `(variant ${type} Full ${numbers})`, `(variant ${type} Extra ${numbers} "hidden")`,
+          ...[128, 129].map(n => `(variant ${type} Data (ref/nullable "${'x'.repeat(n)}") (ref/null i31/T) true ())`),
+        ], ['--import', 'std/preview-enum'])
+        assert.deepEqual(replies.filter(r => !r.ok).map(r => r.diagnostic), ['unreachable'])
+        assert.ok(replies.filter(r => r.ok).every(r => r.type === type))
+        assert.deepEqual(replies.slice(0, 6).map(r => r.value), [
+          '(Empty)', undefined, '(Data null -1073741824 true ())', '(Data "null" null false ())',
+          `(Full ${numbers})`, `(Extra ${numbers} …)`,
+        ])
+        assert.deepEqual(replies.slice(4).map(r => r.truncated), [false, true, false, true])
+      } finally {
+        rmSync(enumSource)
       }
       const pairSource = join(checkout, 'std/pair.dx')
       const originalPair = readFileSync(pairSource, 'utf8')

@@ -141,6 +141,10 @@ For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when 
 Validate every field and guard against growing layouts because preview planning precedes the final program check.
 Keep the standard containers ahead of general record handling.
 Use the public enum planner for `std/option/T` and `std/result/T` so declarations supply the constructor order and payload types.
+Keep those two types on their specialized paths even if a helper is missing or a declaration changes.
+For other public enums, check every constructor's scalar storage before selecting the [enum helper](../../../../../tools/eval-enum.dx).
+Pass the constructor name in the first array entry and count only subsequent entries against the slot limit.
+Compare both successful values and expected diagnostics with the hosted evaluator so a shared failure cannot pass as a valid preview.
 For public enums, `tagN` returns the checked constructor index and `payloadN-C-I` reads slot `I` of constructor `C`.
 Read only payloads of the active constructor and omit accessors that cannot be reached.
 Keep the tag at the budget boundary so the host can distinguish `(None)` from `(Some …)`.

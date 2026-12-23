@@ -1,0 +1,22 @@
+(import constructor-preview)
+
+; Matches a widened scalar payload in the checked constructor wrapper.
+(struct Field [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
+
+; Reads the constructor name followed by its visible fields and an optional truncation marker.
+(import/fn value "expr" "value" [] eq/T)
+
+; Displays the active constructor with a separate text limit for each field.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (let/* [
+      (items (ref/cast (array/T (Nullable eq/T)) (value)))
+      (name (match (array/get items 0)
+        ((non-null raw) (ref/cast text/T raw))
+        (null (trap))))]
+      (constructor-preview/aggregate preview (- (array/length items) 1) (lambda [i]
+        (match (array/get items (+ i 1))
+          ((non-null raw) (let item (ref/cast Field raw)
+            (constructor-preview/field preview (get item kind) (get item integer) (get item real) (get item reference))))
+          (null (trap))))
+        :constructor name)))))

@@ -11,7 +11,7 @@
 (fn main [] unit/T
   (constructor-preview/display (lambda [preview]
     (let items (ref/cast (array/T (Nullable eq/T)) (value))
-      (constructor-preview/record preview (array/length items) (lambda [i]
+      (constructor-preview/aggregate preview (array/length items) (lambda [i]
         (match (array/get items i)
           ((non-null raw) (let item (ref/cast Field raw)
             (text/format ":" (ref/cast text/T (get item label)) " "

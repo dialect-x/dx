@@ -22,8 +22,8 @@
   (Pair i32/T Shape Shape) (Indexed text/T i32/T (array/T Shape))
   (Record i32/T (array/T Member)) (Enum i32/T (array/T Constructor)) (Ancestor i32/T) (Cut))
 
-; Associates a public constructor with its positional payload shapes.
-(struct Constructor [(name text/T) (items (array/T Shape))])
+; Keeps the checked scalar storage for each positional payload alongside its display shape.
+(struct Constructor [(name text/T) (items (array/T Shape)) (scalars (array/T text/T))])
 
 ; Keeps the checked scalar storage alongside the more general public display shape.
 (struct Member [(name text/T) (shape Shape) (scalar text/T)])
@@ -400,7 +400,7 @@
                 (add state (text/format "payload" id "-" (get ctor index) "-" i)
                   (text/format arg (payload item read)))
                 (variant _ Ok child))))))))
-        (variant _ Ok (new Constructor (get ctor name) items)))))))]
+        (variant _ Ok (new Constructor (get ctor name) items (array/map (get ctor payload) scalar-field))))))))]
     (variant _ Ok (variant _ Enum id choices))))
 
 ; Only generated helpers see the private aliases for transitive dependencies.

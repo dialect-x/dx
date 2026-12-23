@@ -302,6 +302,34 @@
         (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
     (_ (trap))))
 
+; Bind only the visible payloads and leave one null marker for an omitted suffix.
+(fn/private enum-arm [(ctor preview/Constructor) (field text/T)] text/T
+  (let/* [
+    (name (get ctor name))
+    (types (get ctor scalars))
+    (count (array/length types))
+    (limit (preview/limit))
+    (args (array/init count (lambda [i] (if (< i limit) (text/format " v" i) " _"))))
+    (items (array/init (if (> count limit) (+ limit 1) count) (lambda [i]
+      (if (= i limit) "(ref/null eq/T)"
+        (text/format "(ref/nullable (eq/of-ref (new " field " "
+          (field-payload (array/get types i) (text/format "v" i)) ")))")))))]
+    (text/format "((" name (text/join args "") ") (eq/of-ref (array/literal (Nullable eq/T) "
+      "(ref/nullable (eq/of-ref " (json/quote name) ")) " (text/join items " ") ")))")))
+
+; Match the expression once so only the selected constructor builds a display array.
+(fn/private enum-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+  (match (get plan shape)
+    ((Enum 0 choices)
+      (let/* [
+        (field (text/format prefix "field"))
+        (arms (array/map choices (lambda [ctor] (enum-arm ctor field))))
+        (source (text/format "(struct " field
+          " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
+          "(fn " prefix "preview [] eq/T (match (" prefix "value) " (text/join arms " ") "))"))]
+        (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+    (_ (trap))))
+
 ; The vector helper casts the opaque record only when its backing fields match.
 (fn/private direct-vector [(result signature/Type)] bool/T
   (match (signature/underlying result)
@@ -375,6 +403,14 @@
             ("i32/T" :when (text/= err "text/T") "result-i32-text")
             (_ "result-values"))
           "")))
+    ((Enum 0 choices)
+      :when (and (match (get (signature/underlying result) head)
+        ((Named {owner (:or "std/option" "std/result") token {value (Symbol "T")}}) false)
+        ((Named _) true)
+        (_ false))
+        (array/all choices (lambda [ctor]
+          (array/all (get ctor scalars) (lambda [item] (! (text/= item "")))))))
+      "enum")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
@@ -469,7 +505,7 @@
       "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "record" "result-text-i32" "result-i32-text" "result-values") true)
+      "enum" "record" "result-text-i32" "result-i32-text" "result-values") true)
     (_ false)))
 
 ; Checks whether a selected helper reports the original sequence length.
@@ -598,6 +634,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
+    (_ (if (and (text/= selected "enum") (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (enum-plan plan prefix)))) ()))
     ; Give the shared sequence helpers one exact import signature across element types.
     (_ (if (and (or (text/= selected "vector") (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
       (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")

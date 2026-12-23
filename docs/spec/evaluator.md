@@ -199,6 +199,14 @@ Each visible text field has its own 128-code-unit limit.
 Clipping either a field or the record sets `truncated`.
 Nested records and nullable outer records use the general evaluator.
 
+The [native enum helper](../../tools/eval-enum.dx) displays non-null public enums when every constructor has only scalar payloads or no payloads.
+The standard option and result types keep their specialized helpers and fallback rules.
+The compiler checks inactive constructors and fields outside the preview budget using their concrete types.
+A single match on the expression returns the constructor name followed by at most 16 widened payloads and a null marker for an omitted suffix.
+The name consumes no slots, so a nullary constructor such as `(Cycle)` is complete.
+The helper shares the record formatter's slot accounting, text limits and truncation flag.
+Nested payloads, nullable outer enums and missing helpers use the general evaluator.
+
 The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans, unit values, text and nullable text.
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
 Each visible string gets up to 128 UTF-16 code units and clipping any string sets `truncated` even when every element fits.

@@ -4182,6 +4182,31 @@
         ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
+(test "native enum previews validate inactive and omitted payloads before selecting the helper"
+  (let/* [
+    (library (text/format
+      "(enum (Event A) (None) (Some A)) (enum Single (Only)) "
+      "(enum Wide (Empty) (Full " (text/join (array/repeat "i32/T" 16) " ") " (array/T i32/T)))"))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") (lambda [_] (variant _ Ok library)) (evaluation/cache))))
+    (run (lambda [expr] (evaluation/execution expr :imports imports :helpers "enum option-text")))
+    (empty "(variant (demo/Event (Nullable text/T)) None)")]
+    (and
+      (match (run empty)
+        ((Ok (Helper "enum" "(demo/Event (Nullable text/T))" bytes))
+          (match (wasm/exports bytes) ((Ok (Link {name "value"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (run "(variant demo/Single Only)")
+        ((Ok (Helper "enum" "demo/Single" _)) true) (_ false))
+      (match (evaluation/execution empty :imports imports :helpers "option-text")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (demo/Event (array/T i32/T)) None)")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant demo/Wide Empty)")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(ref/null demo/Single)")
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "native record previews require a public non-null record with scalar storage and an installed helper"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

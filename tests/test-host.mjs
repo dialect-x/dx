@@ -2347,8 +2347,20 @@ async function scalarStream() {
       '(new shrink/Report (ref/nullable (i31/from-i32 -1073741824)) (ref/null i31/T) false 0)',
       ...[128, 129].map(n => `(new shrink/Report "${'a'.repeat(n)}" "π" false 1)`),
     ].join('\n')},
+    publicEnums: {extra: ['std/json', 'std/reader'], input: [
+      '(variant json/WriteError Cycle)', '(variant json/WriteError InvalidNumber 7)',
+      '(if true (trap) (variant json/WriteError Cycle))', '(variant reader/Error UnexpectedClose 12 34)',
+      '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
+    ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  const publicEnums = repliesFor('publicEnums')
+  assert.deepEqual(publicEnums.map(r => r.value), [
+    '(Cycle)', '(InvalidNumber 7)', undefined, '(UnexpectedClose 12 34)', '(Object)', '(Cycle)',
+  ])
+  assert.equal(publicEnums[2].diagnostic, 'unreachable')
+  assert.deepEqual(publicEnums.filter(r => r.ok).map(r => r.type),
+    ['json/WriteError', 'json/WriteError', 'reader/Error', 'json/Kind', 'json/WriteError'])
   const records = repliesFor('records')
   assert.equal(records[0].type, 'line-index/Position')
   assert.equal(records[0].value, '{:line 3 :column 7}')

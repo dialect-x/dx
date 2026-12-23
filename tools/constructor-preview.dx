@@ -29,15 +29,18 @@
       ((:or 4 5) "null")
       (_ (trap))))))
 
-; Formats a record prefix and marks omitted fields without reading past the slot budget.
-(fn record [(preview Preview) (length i32/T) (render (-> i32/T text/T))] text/T
+; Renders a bounded record or constructor and marks omitted fields without reading them.
+(fn aggregate [(preview Preview) (length i32/T) (render (-> i32/T text/T))
+  (constructor text/T :default "")] text/T
   (let/* [
     (clipped (> length (get preview slots)))
     (count (if clipped (get preview slots) length))
     (fields (array/init count render))]
     (do
       (if clipped (set preview truncated true) ())
-      (text/format "{" (text/join fields " ") (if clipped " …}" "}")))))
+      (let body (text/format (text/join fields " ") (if clipped " …" ""))
+        (if (text/= constructor "") (text/format "{" body "}")
+          (text/format "(" constructor (if (= length 0) "" " ") body ")"))))))
 
 ; Matches the two widened fields returned by the checked pair wrapper.
 (struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))
