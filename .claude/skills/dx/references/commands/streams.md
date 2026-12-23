@@ -92,6 +92,7 @@ For hashes and packaged assets, test a file larger than 4,096 bytes and compare 
 Use `(cli/file-equals-at directory path bytes)` for a single exact comparison.
 For repeated comparisons, save `(cli/file-content bytes)` once and pass the result to `(cli/file-matches-at directory path saved)`.
 The saved contents are independent of later mutations to the byte array.
+Saved file comparisons use Wasm SIMD for complete 16-byte blocks and check partial blocks byte by byte.
 Both comparisons return `(result/T bool/T i32/T)` and accept `:follow false` to reject a final symlink.
 
 Use `(cli/read-file-snapshot-at directory path)` to read UTF-8 text and save the original bytes from the same descriptor.

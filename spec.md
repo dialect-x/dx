@@ -39,12 +39,15 @@ Plain input supports multiline expressions and cancellation while `--stdio` retu
 The evaluator reuses successful [effect proofs](docs/spec/evaluator.md) for direct monomorphic standard calls without caller-specific facts.
 Each request still validates the imported source bytes, checks the new expression and verifies its callbacks.
 
+[Resident sessions](docs/spec/sessions.md) compare saved file contents with 16-byte SIMD blocks.
+They check all bytes across short reads and partial blocks, including edits with unchanged file size and timestamps.
+
 ## Next small milestone
 
-Profile repeated type queries that import large standard modules but call only a small function.
-Measure file validation separately from symbol collection and body checking on Linux amd64.
-Reduce the dominant repeat cost while checking exact source contents each time.
-Compare live edits, failures and recovery against a fresh compiler.
+Display top-level `(std/option/T text/T)` and `(std/option/T i32/T)` results in one-shot `dx eval` without Node on Linux amd64.
+Confirm the checked type and preview shape before selecting a helper.
+Compare absent values, long strings, signed limits and traps with the general evaluator.
+Verify that a changed library representation cannot cause the expression to run twice.
 
 ## Bootstrap details
 

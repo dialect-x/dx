@@ -251,8 +251,9 @@ export function checkScopedFile(compile) {
     compare(n, [n], 0, 0)
     compare(n, [n], 0, n - 1)
   }
-  for (let i = 1; i < 95; i++) compare(96, [96], 0, i)
-  for (let i = 1; i < 8; i++) {
+  // Exercise each byte of the eight-block comparison and the following tail.
+  for (let i = 0; i < 145; i++) compare(145, [145], 0, i)
+  for (let i = 1; i < 16; i++) {
     compare(257, [i, 257 - i, 0], 1)
     compare(257, [i, 257 - i], 0, 128 + i)
   }
@@ -293,7 +294,17 @@ export function checkScopedFile(compile) {
     assert.equal(api.units(data), n)
     assert.equal(readAsset(bytes, [...bytes].map(() => 1).concat(0), () => api.matches(data)), 1)
   }
-  // Split a word, a four-byte scalar at the end of a decoder read and another at the end of a saved page.
+  // Split the first block at each byte and compare across a different split.
+  for (let split = 1; split < 16; split++) {
+    const bytes = Uint8Array.from({length: 273}, (_, i) => i % 128)
+    const saved = readAsset(bytes, [split, bytes.length - split, 0], api.capture)
+    assert.equal(readAsset(bytes, [16 - split, bytes.length - 16 + split, 0], () => api.matches(saved)), 1)
+    // The same changed bit in two blocks must survive the combined comparison.
+    bytes[split] ^= 32
+    bytes[split + 112] ^= 32
+    assert.equal(readAsset(bytes, [bytes.length], () => api.matches(saved)), 0)
+  }
+  // Split a block, a four-byte scalar at the end of a decoder read and another at the end of a saved page.
   const sample = 'a'.repeat(4095) + '🙂' + 'é' + 'b'.repeat(12282) + '🙂' + 'z'.repeat(4097)
   const bytes = new TextEncoder().encode(sample)
   const saved = readAsset(bytes, [3, 4093, 1, 4096, 4096, 4096, 4096, 3, 0], api.capture)

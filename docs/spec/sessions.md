@@ -9,10 +9,11 @@ The compiler treats declaration arrays as immutable and rebuilds the lists when 
 Files that may contain compile-time evaluation still use the full standard library declaration scan.
 The [launcher tests](../../tests/launcher.mjs) edit a dependency without changing its length or timestamp and corrupt a UTF-8 character across a read boundary.
 
-The [file watcher](../../compiler/lookup.dx) compares each file with an [immutable copy](../../std/cli.dx) of its bytes, reading eight 64-bit words at a time where possible.
+The [file watcher](../../compiler/lookup.dx) compares each file with an [immutable copy](../../std/cli.dx) of its bytes, comparing eight 16-byte SIMD blocks at a time where possible.
+The comparison combines differing bits with bitwise OR and checks individual bytes at partial block boundaries.
 Each comparison requests up to 65,520 bytes starting with the first read, so an unchanged file can cross several 16 KiB snapshot pages in one call.
 A mismatch near the start can read more bytes before it is detected.
-The [file tests](../../tests/scoped-file.mjs) cover short reads across word boundaries, length changes and mutations of the original byte array.
+The [file tests](../../tests/scoped-file.mjs) cover short reads across block boundaries, length changes and mutations of the original byte array.
 
 [Build sessions](../../tools/build-session.mjs) reuse the initial Wasmtime heap setting of ordinary project builds when at least 1 GiB is available.
 The [launcher tests](../../tests/local-compiler.mjs) exercise the memory threshold and check that batch workers keep their smaller heap.
