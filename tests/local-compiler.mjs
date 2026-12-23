@@ -1061,12 +1061,12 @@ async function checkCheckout(shim, jobs) {
     writeFileSync(entry, piped)
     const scratch = mkdtempSync(join(work, 'stdin cache '))
     let serial = 0
-    const read = (expected, count, mode = 'check', cache = scratch) => {
+    const read = (expected, count, mode = 'check', cache = scratch, flags = {}) => {
       const input = mode === 'target' ? '' : expected ? 'live λ ' + ++serial : 'ok'
       const args = mode === 'target' ? ['check', '--target', 'app'] : mode === 'deps' ? [mode] : [mode, '-']
       writeFileSync(launches, '')
       const child = spawnSync(dx, args, {
-        cwd: app, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8', input,
+        cwd: app, env: {...env, DX_CACHE_DIR: cache, ...flags}, encoding: 'utf8', input,
       })
       assert.equal(child.status, expected ? 1 : 0, child.stderr)
       assert.equal(child.stdout, '')
@@ -1115,6 +1115,24 @@ async function checkCheckout(shim, jobs) {
     read('other', 0, 'deps', graph)
     read('other', coldLaunches)
     read('other', 0)
+    if (coldLaunches === 0) {
+      // A newer timestamp cannot force a rebuild of either verified compiler.
+      const replay = value => {
+        writeFileSync(standard, `(fn read [] text/T "${value}")`)
+        read(value, 0, 'check', scratch, {NO_REBUILD: '1'})
+      }
+      replay('other')
+      replay('first')
+      replay('other')
+      // An incomplete previous publication must never execute with a mismatched proof.
+      const previous = saved.replace(/\.wasm$/, '.previous.wasm')
+      assert.ok(lstatSync(previous).isFile())
+      writeFileSync(previous, readFileSync(saved))
+      writeFileSync(standard, '(fn read [] text/T "first")')
+      utimesSync(standard, originalTime, originalTime)
+      read('first', 0)
+      replay('other')
+    }
     // An empty custom section changes only the seed bytes.
     const seedBytes = readFileSync(local)
     writeFileSync(local, Buffer.concat([seedBytes, Buffer.from([0, 1, 0])]))

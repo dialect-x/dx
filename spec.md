@@ -32,14 +32,15 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure the Linux amd64 checkout loop from an edit in the compiler itself to a focused test result.
-Separate the cost of rebuilding the command, loading it and compiling the selected test.
-Reduce the dominant cost while preserving bootstrap reproducibility, current diagnostics and recovery after invalid edits.
-Verify the ordinary checkout launcher with a clean cache, repeated edits and undo.
+Measure the cost of running a large filtered compiler test on Linux amd64 after its Wasm module is ready.
+Separate engine startup, test execution and reporting for unchanged runs and edits that change the module.
+Reduce the dominant cost while preserving test isolation, failure locations and ordinary runner output.
+Check both small and large suites with the seed and an edited checkout compiler.
 
 ## Bootstrap details
 
 On Linux amd64 with wasm-tools, the [checkout launcher](docs/spec/launcher.md) can build the checkout compiler from an empty cache without Node.
+The launcher can reuse the previous verified compiler after undo and reduces Wasmtime startup time for filtered tests of a changed checkout compiler.
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.

@@ -295,6 +295,28 @@ function checkoutPages() {
   const edited = run(blocked, '--list', '--filter', 'absent')
   assert.equal(edited.status, 1, edited.stderr)
   assert.equal(edited.stderr, 'No page tests match "absent"\n')
+  // Only filtered compiler suites using the edited command pay for a fresh engine image.
+  const engines = mkdtempSync(join(cwd, 'engine '))
+  const trace = join(engines, 'calls')
+  writeFileSync(join(engines, 'wasmtime'), `#!/bin/sh
+case " $* " in *" --test-block tests "*) printf '%s\\n' "$*" >>"$TRACE" ;; esac
+PATH="$ENGINE_PATH" exec wasmtime "$@"
+`, {flag: 'wx', mode: 0o755})
+  const observed = {...blocked, PATH: engines + ':' + blocked.PATH, ENGINE_PATH: blocked.PATH, TRACE: trace}
+  const focused = (path, ...args) => {
+    writeFileSync(trace, '')
+    const child = spawnSync(launcher, ['test', ...args, '--filter', 'focus', path],
+      {cwd, env: observed, encoding: 'utf8'})
+    assert.equal(child.status, 0, child.stderr)
+    const calls = readFileSync(trace, 'utf8')
+    assert.match(calls, /--test-block tests /)
+    return calls.includes('-O opt-level=0 ')
+  }
+  for (const path of ['compiler/focused.test.dx', 'focused.test.dx']) {
+    writeFileSync(join(cwd, path), '(test "focus" true)', {flag: 'wx'})
+    assert.equal(focused(path), path.startsWith('compiler/'))
+    assert.equal(focused(path, '--compiler', compiler), false)
+  }
   writeFileSync(lookup, source)
   compareAt(cwd, 1, '--list', '--filter', 'absent', page)
 

@@ -458,7 +458,12 @@ large_inspection() {
 # Copy a verified checkout compiler before consuming any source on stdin.
 cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
-  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null && cached_entry --check-times "${2-}"
+  [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null || return 1
+  # A save or undo can make every timestamp newer without changing any input bytes.
+  if cached_entry "" "${2-}"; then return 0; fi
+  local key
+  key=$(printf '%s' "$entry" | sha256sum) || return 1
+  cached_inputs --key "${key%% *}.previous" "" "${2-}"
 }
 # Bash command substitution would discard NULs in a source diagnostic.
 # The assembler uses one final newline and a fallback for an empty message.
@@ -497,6 +502,14 @@ bootstrap_session() {
   published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
   base=$(printf '%s' "$entry" | sha256sum) || return 2
   base=dx-run-v1/${base%% *}
+  # Keep one prior command for undo.
+  # A racing or incomplete pair must pass the same proof on read.
+  if [[ -f $cache/$base.wasm && ! -L $cache/$base.wasm && -f $cache/$base.inputs && ! -L $cache/$base.inputs ]]; then
+    { cp -- "$cache/$base.wasm" "$work/previous.wasm" &&
+      cp -- "$cache/$base.inputs" "$work/previous.inputs" &&
+      mv -fT -- "$work/previous.wasm" "$cache/$base.previous.wasm" &&
+      mv -fT -- "$work/previous.inputs" "$cache/$base.previous.inputs"; } 2>/dev/null || :
+  fi
   mv -fT -- "$work/$base.wasm" "$cache/$base.wasm" &&
     mv -fT -- "$work/$base.inputs" "$cache/$base.inputs" &&
     mv -fT -- "$work/command.wasm" "$published" || return 2
@@ -2069,8 +2082,14 @@ run_focused_test() (
       image=$test_compiler snapshot=$page_stamp
     elif [[ -n $local_seed ]]; then
       prepare_checkout "$work/dx.wasm" --capture || exit $?
+      local command_hash=${snapshot%% *}
       snapshot=${snapshot#*$'\n'}
       (( ${#snapshot} <= 65536 )) || exit 2
+      # A changed checkout command needs its own Wasmtime compilation before the first test.
+      # Keep the bootstrap engine cache when a source edit reproduces the seed.
+      if [[ -n $filter && -z $target && -z $page_block && ${entry%/*} -ef $repo/compiler && $command_hash != "${snapshot%% *}" ]]; then
+        plain_compiler+=(-O opt-level=0)
+      fi
     else
       local compiler=$standalone
       if [[ -n $target ]]; then compiler=$session_image; fi

@@ -386,10 +386,17 @@ echo "; Edited during ${tool}." >> "$EDIT_SOURCE"
     assert.deepEqual(readFileSync(output), bytes)
   }
   success(invoke())
-  assert.notDeepEqual(readFileSync(proof), before)
+  const changed = readFileSync(proof)
+  assert.notDeepEqual(changed, before)
+  // Undo reads the earlier command without evicting the latest one.
+  const previous = proof.replace(/\.inputs$/, '.previous.inputs')
+  const checkPair = () => {
+    assert.deepEqual(readFileSync(previous), before)
+    assert.deepEqual(readFileSync(proof), changed)
+  }
   writeFileSync(source, initial)
   success(invoke())
-  assert.deepEqual(readFileSync(proof), before)
+  checkPair()
   // Both the compiler inputs and the published image are checked by content.
   for (const file of [source, compiler, published]) {
     const original = readFileSync(file)
@@ -401,7 +408,7 @@ echo "; Edited during ${tool}." >> "$EDIT_SOURCE"
     if (file === source) {
       assert.equal(stale.status, 1, stale.stderr)
       assert.match(stale.stderr, /^Could not rebuild the dX compiler with lib\/dx\.wasm\.\ncompile-host\.dx:1:/)
-      assert.deepEqual(readFileSync(proof), before)
+      checkPair()
     } else if (file === compiler) assert.equal(stale.status, 45, stale.stderr)
     else success(stale)
     assert.deepEqual(readdirSync(scratch), [])

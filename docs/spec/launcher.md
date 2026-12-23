@@ -82,6 +82,12 @@ If it cannot verify the command, the [source reader](../../compiler/span.dx) can
 
 On Linux amd64 with wasm-tools and sha256sum, the first loose check, run or core build can bootstrap the checkout compiler with an empty cache.
 The launcher stages the compiler privately and verifies its input hashes before using it.
+It keeps the previous bootstrap alongside the current one so undo and redo can reuse either command.
+A newer timestamp alone does not invalidate a checkout compiler.
+Both candidates must pass the same checks on the private binary, seed and source contents.
+For a filtered test file directly in the checkout’s `compiler/` directory, Wasmtime uses `-O opt-level=0` to run a rebuilt compiler whose bytes differ from the seed.
+This shortens the first compilation after a compiler edit but can slow subsequent test edits with that compiler.
+The setting leaves explicit compilers, bootstrap builds and test execution unchanged.
 If the rebuilt command matches the private seed byte for byte, the launcher reuses the seed digest and Wasmtime validation.
 Any difference or unavailable comparison requires separate validation and hashing.
 A later command that needs the general runner can reuse those bytes after checking the seed, compiler and source hashes.
