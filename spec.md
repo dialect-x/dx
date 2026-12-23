@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend Node-free one-shot evaluation on Linux amd64 to mutable and immutable arrays of `i32/T`.
-Share the bounded preview logic with packed arrays and preserve signed decimal formatting.
-Check empty arrays, integer limits, truncation, traps and fallback when the matching helper is absent.
+Extend Node-free one-shot evaluation on Linux amd64 to mutable and immutable arrays of `bool/T` and `i64/T`.
+Preserve boolean spellings and full signed precision.
+Check empty arrays, truncation, traps and fallback for missing helpers and nested arrays.
 
 ## Bootstrap details
 
@@ -44,7 +44,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
-The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text and packed byte and 16-bit arrays.
+The launcher, bootstrap and packaged installation share a [list of dX helpers](tools/eval-helpers.txt) for text, nullable text, packed arrays and arrays of `i32/T`.
 The compiler checks the generated module for host imports before execution.
 Explicit standard imports grant only the compiler access to the bundled standard directory.
 Other one-shot previews without deadlines pass the checked module and its display description directly to the general runtime.

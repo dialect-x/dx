@@ -25,9 +25,10 @@ The [text helper](../../tools/eval-text.dx) quotes the result with `json/quote`,
 The [nullable text helper](../../tools/eval-nullable-text.dx) imports a function returning `(Nullable text/T)`.
 A null reference displays as `null`, an empty string as `""` and the word null as `"null"`.
 
-Mutable and immutable byte and 16-bit arrays have distinct Wasm signatures.
-Their helpers share a [packed array formatter](../../tools/packed-preview.dx) that reads at most the visible elements.
-It displays unsigned values with two or four lowercase hexadecimal digits and appends the count of omitted elements.
+Mutable and immutable arrays have distinct Wasm signatures.
+Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
+Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
+Arrays of `i32/T` display signed decimal values.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.

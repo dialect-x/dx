@@ -1,0 +1,15 @@
+(import array-preview)
+(import std/text)
+
+(test "array preview preserves signed decimal limits and skips omitted indices"
+  (text/= (array-preview/format "(array/T i32/T)" 3
+    (lambda [i] (text/of-i32 (match i (0 -2147483648) (1 2147483647) (_ (trap))))) 2)
+    "[-2147483648 2147483647 … 1 more] : (array/T i32/T)"))
+
+(test "packed preview reads only visible items and preserves unsigned width"
+  (and
+    (text/= (array-preview/format "byte-array/T" 0 (lambda [_] (trap)) 2) "[] : byte-array/T")
+    (text/= (array-preview/format "byte-array/T" 4
+      (lambda [i] (array-preview/hexadecimal (match i (0 10) (1 255) (_ (trap))) 2)) 2) "[0x0a 0xff … 2 more] : byte-array/T")
+    (text/= (array-preview/format "u16-array/T" 2 (lambda [i] (array-preview/hexadecimal (if (= i 0) 0 65535) 4)) 2)
+      "[0x0000 0xffff] : u16-array/T")))

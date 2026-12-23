@@ -2,24 +2,25 @@
 (import std/cli)
 (import std/text)
 
-(fn/private hexadecimal [(value i32/T) (width i32/T)] text/T
+; Formats an unsigned packed element with a fixed number of hexadecimal digits.
+(fn hexadecimal [(value i32/T) (width i32/T)] text/T
   (let digits (array/init width (lambda [i]
     (text/code-unit-at "0123456789abcdef" (i32/& 15 (i32/>>> value (* 4 (- (- width 1) i)))))))
     (text/format "0x" (text/from-code-units digits 0 width))))
 
-; Reads at most the compiler's preview limit and displays unsigned packed elements.
-(fn format [(type text/T) (width i32/T) (length i32/T) (read (-> i32/T i32/T)) (limit i32/T)] text/T
+; Renders only visible array indices and reports the number of omitted elements.
+(fn format [(type text/T) (length i32/T) (render (-> i32/T text/T)) (limit i32/T)] text/T
   (let/* [
     (count (if (< length limit) length limit))
-    (items (array/init count (lambda [i] (hexadecimal (apply read i) width))))
+    (items (array/init count render))
     (suffix (if (= count length) "" (text/format (if (= count 0) "" " ") "… " (- length count) " more")))]
     (text/format "[" (text/join items " ") suffix "] : " type)))
 
-; Uses the limit supplied by the compiler when invoking a packed array helper.
-(fn display [(type text/T) (width i32/T) (length i32/T) (read (-> i32/T i32/T))] unit/T
+; Uses the limit supplied by the compiler when invoking an array helper.
+(fn display [(type text/T) (length i32/T) (render (-> i32/T text/T))] unit/T
   (match (cli/args)
     ((:array arg)
       (match (text/parse-i32 arg)
-        ((Some limit) :when (> limit 0) (cli/println (format type width length read limit)))
+        ((Some limit) :when (> limit 0) (cli/println (format type length render limit)))
         (_ (trap))))
     (_ (trap))))

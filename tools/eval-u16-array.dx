@@ -1,4 +1,4 @@
-(import packed-preview)
+(import array-preview)
 
 ; Evaluates the checked expression supplied by the launcher.
 (import/fn value "expr" "value" [] u16-array/T)
@@ -6,5 +6,5 @@
 ; Displays the packed result of a single expression call.
 (fn main [] unit/T
   (let items (value)
-    (packed-preview/display "u16-array/T" 4 (u16-array/length items)
-      (lambda [i] (u16-array/get items i)))))
+    (array-preview/display "u16-array/T" (u16-array/length items)
+      (lambda [i] (array-preview/hexadecimal (u16-array/get items i) 4)))))

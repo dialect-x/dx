@@ -20,7 +20,7 @@ These commands exercise directory traversal, argument parsing and typed JSON dec
 With a compatible local Wasm seed you can rebuild the compiler and run its dX tests.
 Run these commands from the repository root with Bash, Node.js and Wasmtime available.
 On Linux amd64, run `tools/bootstrap.sh` from a fresh checkout with Bash, GNU coreutils, curl and Wasmtime 48.
-It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm` and the helpers for [text](../../tools/eval-text.dx), [nullable text](../../tools/eval-nullable-text.dx) and [packed array](../../tools/packed-preview.dx) evaluation.
+It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm` and the helpers for [text](../../tools/eval-text.dx), [nullable text](../../tools/eval-nullable-text.dx) and [array](../../tools/array-preview.dx) evaluation.
 The command rebuilds itself and the [dX driver](../../tools/bootstrap.dx) passes the same source snapshot to the in-memory compiler.
 Both outputs must match byte for byte before the directory appears.
 This bootstrap runs without Node.

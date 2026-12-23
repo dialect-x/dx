@@ -4137,6 +4137,16 @@
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
+(test "integer array helpers require matching mutability and element types"
+  (let helpers "i32-array immutable-i32-array"
+    (and
+      (match (evaluation/execution "(array/literal i32/T)" :helpers helpers)
+        ((Ok (Helper "i32-array" _)) true) (_ false))
+      (match (evaluation/execution "(immutable-array/literal _ -1)" :helpers helpers)
+        ((Ok (Helper "immutable-i32-array" _)) true) (_ false))
+      (match (evaluation/execution "(array/literal _ true)" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "packed previews require the exact helper and an import-free module"
   (and
     (match (evaluation/execution "(byte-array/literal 255)" :helpers "immutable-byte-array")

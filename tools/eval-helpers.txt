@@ -1,5 +1,7 @@
 byte-array
+i32-array
 immutable-byte-array
+immutable-i32-array
 immutable-u16-array
 nullable-text
 text

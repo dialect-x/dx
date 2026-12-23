@@ -80,6 +80,11 @@
   (match shape
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
+    ((Sequence "array" 0 (Leaf "i32/T"))
+      (match type
+        ("(array/T i32/T)" "i32-array")
+        ("(immutable-array/T i32/T)" "immutable-i32-array")
+        (_ "")))
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")

@@ -32,7 +32,7 @@ while IFS= read -r name; do
   helpers+=("$repo/tools/eval-$name.dx")
 done < "$repo/tools/eval-helpers.txt"
 (( ${#helpers[@]} ))
-cp -- "$repo/tools/bootstrap.dx" "$repo/tools/packed-preview.dx" "${helpers[@]}" "$work/source/tools/"
+cp -- "$repo/tools/bootstrap.dx" "$repo/tools/array-preview.dx" "${helpers[@]}" "$work/source/tools/"
 cd "$work/source"
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=536870912 --dir .)
 command_build() {
