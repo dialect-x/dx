@@ -42,6 +42,20 @@ The program being checked never runs.
 example.dx:22..23 warning [unused-local] No read of 'y' in this snapshot.
 ```
 
+## Checking several files
+
+Run `./dx lint --sexp app/hello.dx app/time.dx` to check two entries in order.
+Each successful check writes a single line of the form `(source "PATH" REPORT)`, including clean checks.
+The outer path keeps the exact spelling from the command line.
+The inner report uses the same format as a single-file check.
+Repeated paths produce repeated reports.
+Failed checks write diagnostics to standard error and processing continues.
+Any failed check makes the command exit with status 1, including when other files have warnings and `--deny-warnings` is set.
+
+Pass each line to [`batch/try-parse`](batch.dx) to get its display path and nested report text.
+The batch reader validates only the outer form and report kind.
+Validate each nested report against sources you selected independently of the reported path.
+
 ## Reading lint reports
 
 Use [`lint/try-parse`](lint.dx) with source text and the output of `dx lint --sexp FILE`.

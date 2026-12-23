@@ -1,0 +1,22 @@
+(import batch)
+(import std/text)
+
+(test "batch records retain quoted paths and the original nested report"
+  (let/* [
+    (path "x 🌱/\"line\n.dx")
+    (report "(lint 1  (file \"x.dx\" \"revision\"))")]
+    (match (batch/try-parse (batch/write path report))
+      ((Ok item) (and (text/= path (get item path)) (text/= report (get item report))))
+      (_ false))))
+
+(test "compiler paths remain relative inside a flow report"
+  (match (batch/try-parse "(source \"dir/x.dx\" (diagnostics 1 (files (file 0 \"x.dx\" \"revision\"))))")
+    ((Ok {path "dir/x.dx" report "(diagnostics 1 (files (file 0 \"x.dx\" \"revision\")))"}) true)
+    (_ false)))
+
+(fn/private rejects [(line text/T)] bool/T
+  (match (batch/try-parse line) ((Err _) true) (_ false)))
+
+(test "batch readers reject other reports, missing labels and extra forms"
+  (and (rejects "(source x (lint 1))") (rejects "(source \"x\" (calls 1))")
+    (rejects "(source \"x\" (lint 1)) ()") (rejects "(source \"x\")")))

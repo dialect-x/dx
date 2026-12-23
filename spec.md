@@ -213,12 +213,15 @@ Use `dx lint --rule flow --explain FILE` to run both on one snapshot and see why
 The [duration accessors](.claude/skills/dx/references/standard-library/time.md#durations-and-monotonic-time) identify raw counts so the unit rule can catch passing milliseconds to `duration/of-nanoseconds`.
 The [unread name example](pkg/unread.dx) reads a [checked lint report](pkg/analysis/README.md#reading-lint-reports) against a caller-selected source file.
 
+[Multi-file lint](pkg/analysis/README.md#checking-several-files) keeps argument order and continues after a failed check.
+With `--sexp`, each successful entry produces one `(source "PATH" REPORT)` record.
+A failed check takes precedence over denied warnings.
+
 ## Next small milestone
 
-Support a list of source files in the [lint command](docs/spec/bindings.md).
-Keep input order and show the original path for each file.
-Define how the command combines warnings and failed checks before adding directory discovery.
-Exercise the installed tool on a mixed set of clean, invalid and warning-producing files.
+Extend the [unread name script](pkg/unread.dx) to process several lint reports from stdin.
+Accept only entries requested by the caller and check order, completeness and source revisions before displaying names.
+Exercise missing, extra and reordered reports as well as paths with spaces.
 
 ## Bootstrap details
 

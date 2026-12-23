@@ -114,6 +114,29 @@ DX
   units=$(dx lint --rule unit --sexp encoding.dx)
   codecs=$(dx lint --rule encoding --sexp encoding.dx)
   expect "${units%?} (encoding ${codecs#* (encoding }" dx lint --rule flow --sexp encoding.dx
+  mkdir left right
+  echo '(fn first [(x i32/T)] i32/T 1)' > left/item.dx
+  echo '(fn first [(x i32/T)] i32/T x)' > right/item.dx
+  echo '(fn first [] i32/T true)' > invalid.dx
+  local warned clean
+  warned=$(dx lint --sexp left/item.dx)
+  clean=$(dx lint --sexp right/item.dx)
+  if dx lint --sexp --deny-warnings left/item.dx invalid.dx right/item.dx left/item.dx > reports 2> errors; then exit 1
+  else [[ $? == 1 ]]; fi
+  grep -Fq 'invalid.dx:' errors
+  printf '(source "left/item.dx" %s)\n(source "right/item.dx" %s)\n(source "left/item.dx" %s)\n' \
+    "$warned" "$clean" "$warned" | cmp - reports
+  if dx lint --deny-warnings right/item.dx left/item.dx > mixed; then exit 1
+  else [[ $? == 3 ]]; fi
+  dx lint left/item.dx | cmp - mixed
+  if dx lint left/item.dx --sexp > misplaced 2> usage; then exit 1
+  else [[ $? == 2 && ! -s misplaced ]]; fi
+  if dx lint --rule encoding --sexp encoding.dx invalid.dx ./encoding.dx > flows 2> flow-errors; then exit 1
+  else [[ $? == 1 ]]; fi
+  printf '(source "encoding.dx" %s)\n(source "./encoding.dx" %s)\n' "$codecs" "$codecs" | cmp - flows
+  dx lint --rule unit left/item.dx right/item.dx > summaries
+  printf '%s: unit checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0\n' \
+    left/item.dx right/item.dx | cmp - summaries
 )
 
 # Check a generated program without writing source to the project.

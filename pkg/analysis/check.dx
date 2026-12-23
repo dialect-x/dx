@@ -1,6 +1,7 @@
 ; @module
 ; Reads a checked snapshot from stdin and compares it with a supplied source file.
 
+(import batch)
 (import binding)
 (import lint)
 (import std/argument)
@@ -9,13 +10,14 @@
 (import std/result)
 (import std/text)
 
-(fn/private run [(file text/T) (label text/T) (sexp bool/T)] (result/T bool/T text/T)
+(fn/private run [(file text/T) (label text/T) (sexp bool/T) (multiple bool/T)] (result/T bool/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
     (report (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
     (facts (try/result (binding/try-parse source report)))
     (findings (lint/unused facts))
-    (_ (if sexp (cli/println (lint/write (get facts revision) label findings))
+    (_ (if sexp (let line (lint/write (get facts revision) label findings)
+      (cli/println (if multiple (batch/write label line) line)))
       (array/for-each findings (lambda [item]
         (let span (get item span)
           (cli/println (text/format label ":" (get span start) ".." (get span end) " "
@@ -26,10 +28,11 @@
 (fn main [] unit/T
   (let args (cli/parse "check" "Check a dx bindings snapshot from stdin."
     (array/literal _ (argument/flag "sexp" :help "Write a versioned lint report.")
+      (argument/flag "batch" :help "Wrap the report with its command-line path.")
       (argument/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
       (argument/required "file" "Source path under the granted directory.")
       (argument/optional "label" "Original path to display for a staged source.")))
     (let file (argument/expect-value args "file")
-      (match (run file (match (argument/value args "label") ((Some name) name) (_ file)) (argument/has args "sexp"))
+      (match (run file (match (argument/value args "label") ((Some name) name) (_ file)) (argument/has args "sexp") (argument/has args "batch"))
         ((Ok warned) (if (and warned (argument/has args "deny-warnings")) (cli/exit 3) ()))
         ((Err why) (do (cli/eprintln why) (cli/exit 1)))))))

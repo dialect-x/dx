@@ -1,0 +1,23 @@
+; @module
+; Associates one successful lint report with its command-line path.
+
+(import std/json)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Retains the supplied path separately from compiler-relative names in the report.
+(struct Item [(path text/T) (report text/T)])
+
+; Wraps a single-file report for a multi-file command.
+(fn write [(path text/T) (report text/T)] text/T
+  (text/format "(source " (json/quote path) " " report ")"))
+
+; Reads one output record without opening the path or trusting the inner report.
+; Pass the nested text to lint/try-parse or diagnostic/try-parse for revision checks.
+(fn try-parse [(line text/T)] (result/T Item text/T)
+  (match (try/result (reader/read-one line) :map-error (lambda [_] "invalid lint record syntax"))
+    ((Some {value (Group 40 (:array {value (Symbol "source")} {value (Text path)}
+      {start lo end hi value (Group 40 (:array {value (:or (Symbol "lint") (Symbol "diagnostics"))} :rest))}))})
+      (variant _ Ok (new Item path (text/slice-code-units line lo hi))))
+    (_ (raise "expected a source path and lint report"))))

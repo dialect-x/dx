@@ -10,6 +10,13 @@ With `--deny-warnings`, a report containing warnings gives exit status 3 in eith
 Scripts can [parse the unread-name report](../../pkg/analysis/README.md#reading-lint-reports) against caller-supplied source text.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
+`dx lint FILE...` checks every listed entry in order, including repeated paths.
+Put options before the first path.
+Invalid command syntax gives status 2 before checking any file.
+A failed source check writes a diagnostic to standard error and leaves subsequent entries eligible for checking.
+Status 1 for a failed check takes precedence over status 3 for denied warnings.
+With several files, text summaries include the supplied path and [machine reports](../../pkg/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
+
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../pkg/README.md#running-the-flow-rules) for annotated calls.
 The launcher checks the compiler entry name and grants the source directory and standard library separately.
 For a library with `--workspace DIR`, the workspace supplies the source root.

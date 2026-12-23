@@ -1,6 +1,7 @@
 ; @module
 ; Checks unit and encoding annotations against a call snapshot supplied on standard input.
 
+(import analysis/batch)
 (import analysis/binding)
 (import analysis/call)
 (import analysis/diagnostic)
@@ -53,7 +54,7 @@
       (_ (trap))))]
     (text/format reason " for slot " (get item slot))))
 
-(fn/private display [(path text/T) (group diagnostic/Group) (explain bool/T)] unit/T
+(fn/private display [(path text/T) (group diagnostic/Group) (explain bool/T) (multiple bool/T)] unit/T
   (let rule (get group rule)
     (do
       (array/for-each (get group findings) (lambda [item]
@@ -73,10 +74,10 @@
                 (_ (describe-note item (diagnostic/name rule) steps))))]
               (cli/println (text/format path ":" (if note use (location (get item primary))) " " level
                 " [" (diagnostic/id rule kind) "] " message ".")))))))
-      (cli/println (text/format (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
+      (cli/println (text/format (if multiple (text/format path ": ") "") (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
         ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
-(struct/private Output [(explain bool/T) (sexp bool/T) (project bool/T) (deny bool/T)])
+(struct/private Output [(explain bool/T) (sexp bool/T) (project bool/T) (deny bool/T) (multiple bool/T)])
 
 (fn/private project-source [(_ i32/T) (path text/T)] (result/T text/T text/T)
   (let/* [
@@ -107,9 +108,10 @@
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))
     (report (diagnostic/collect state budget rule))
     (_ (if (get output sexp)
-      (cli/println (diagnostic/write report))
+      (let line (diagnostic/write report)
+        (cli/println (if (get output multiple) (batch/write label line) line)))
       (array/for-each (get report groups) (lambda [item]
-        (display label item (get output explain))))))]
+        (display label item (get output explain) (get output multiple))))))]
     (do
       (if (and (get output deny) (array/any (get report groups) (lambda [group]
         (array/any (get group findings) (lambda [item]
@@ -123,12 +125,15 @@
     (command/combine4
       (command/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
       (command/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
-      (command/combine4
-        (command/flag "explain" :help "Show why each incomplete check stopped.")
-        (command/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
-        (command/flag "project" :help "Read a trusted snapshot under the project and standard library grants.")
-        (command/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
-        (lambda [explain sexp project deny] (new Output explain sexp project deny)))
+      (command/combine
+        (command/combine4
+          (command/flag "explain" :help "Show why each incomplete check stopped.")
+          (command/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
+          (command/flag "project" :help "Read a trusted snapshot under the project and standard library grants.")
+          (command/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
+          (lambda [explain sexp project deny] (new Output explain sexp project deny false)))
+        (command/flag "batch" :help "Label each report with the supplied path.")
+        (lambda [out multiple] (with out {:multiple})))
       (command/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
         :help "Run one rule after validating all annotations.")
       run))

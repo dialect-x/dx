@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] FILE") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] FILE...") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1107,40 +1107,59 @@ if [[ $mode == lint ]]; then
         [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
         lint_flags+=("$1")
         shift ;;
-      *) inspection_usage 0 ;;
+      *) break ;;
     esac
   done
-  [[ $# == 1 && -n $1 && $1 != - && $1 != --* && $1 != -h ]] || inspection_usage 0
+  (( $# )) || inspection_usage 0
+  for file in "$@"; do
+    [[ -n $file && $file != - && $file != --* && $file != -h ]] || inspection_usage 0
+  done
   if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
+  if (( $# > 1 )); then lint_flags+=(--batch); fi
   stream_work
   if [[ ${lint_rule:-unused-local} == unused-local ]]; then
-    "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$1" > "$work/snapshot"
-    # The reader checks this copy against the snapshot digest before reporting ranges.
-    cat < "$1" > "$work/source"
     helper=lint
     implementation=analysis/check
-    grants=(--dir "$work::.")
-    inputs=(-- source "$1")
   else
-    label=$1
-    compiler=${lint_compiler[1]-}
-    inspection_file "${lint_workspace[1]-}" --defer-heap || { echo "Cannot resolve lint source: $1" >&2; exit 1; }
-    "$repo/dx" calls ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} --bindings "$1" > "$work/snapshot"
     helper=check-flow
     implementation=check-flow
-    grants=(--dir "$dir::." --dir "$repo/std::std")
-    inputs=(--project)
-    if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
-    if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
-    inputs+=(-- "${source[1]}" "$1")
   fi
   reader=$repo/lib/$helper.wasm
   if [[ -f $repo/tools/bootstrap.mjs ]]; then
     reader=$work/$helper.wasm
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/$implementation.dx" -o "$reader"
   fi
-  "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
-  exit
+  lint_file() {
+    local label=$1 compiler=${lint_compiler[1]-} entry dir
+    local -a source=() grants=() inputs=()
+    if [[ $helper == lint ]]; then
+      "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$label" >| "$work/snapshot" || return 1
+      # The reader checks this copy against the snapshot digest before reporting ranges.
+      cat < "$label" >| "$work/source" || return 1
+      grants=(--dir "$work::.")
+      inputs=(-- source "$label")
+    else
+      inspection_file "${lint_workspace[1]-}" --defer-heap || { echo "Cannot resolve lint source: $label" >&2; return 1; }
+      "$repo/dx" calls ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} --bindings "$label" >| "$work/snapshot" || return 1
+      grants=(--dir "$dir::." --dir "$repo/std::std")
+      inputs=(--project)
+      if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
+      if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
+      inputs+=(-- "${source[1]}" "$label")
+    fi
+    "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
+  }
+  status=0
+  for file in "$@"; do
+    if lint_file "$file"; then continue
+    elif [[ $? == 3 ]]; then
+      if [[ $status == 0 ]]; then status=3; fi
+    else
+      if (( $# > 1 )); then echo "$file: lint failed" >&2; fi
+      status=1
+    fi
+  done
+  exit "$status"
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then
   # Locate the source once for both routes and leave the query to the dX request validator.
