@@ -15,6 +15,10 @@ It handles literals, references, conditionals, sequential bindings, a subset of 
 The [inference module](../../compiler/inference.dx) specializes generic calls independently, using positional arguments first and an expected result for remaining variables.
 Explicit calls such as `((vector/create Form))` resolve written types in the caller’s scope.
 Each `_` introduces a separate inference slot, including inside a larger type.
+The checker counts each slot when it first receives a type.
+A partial shape can guide later inference while its slot remains open.
+A speculative match commits the count and bindings together only after the observable parts of the type agree.
+Once every slot has a type, later arguments still undergo compatibility checks against the specialized signature.
 Each function reference in the typed tree stores its definition and ordered type arguments.
 A plain unannotated binding of a generic function retains its declaration through alias chains and shadowing.
 Each [call or callback use](../../tests/generic-apply.test.dx) specializes the declaration independently and checks the resulting trait requirements.

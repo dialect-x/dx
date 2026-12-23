@@ -54,12 +54,15 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
+[Generic inference](docs/spec/inference-pass.md) tracks how many type arguments a call has resolved.
+Once every slot is bound, the checker skips further searches for evidence and still checks the specialized arguments.
+
 ## Next small milestone
 
-Profile the first `dx test` invocation with an empty checkout cache on Linux amd64.
-Separate the time spent rebuilding the compiler, validating inputs and running the suite.
-Reduce repeated work while preserving the current source build, compiler edit detection and atomic publication.
-Compare first and repeat requests with an installed package on linux.local.
+Reduce callback dispatch in frequent compiler lookups.
+Measure enum case and record field searches during a self-build and try sharing identical predicates or using direct searches.
+Preserve declaration order, visibility, suggestions and diagnostic locations.
+Compare compiler bytes, run times and emitted call sites on linux.local.
 
 ## Bootstrap details
 

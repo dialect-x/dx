@@ -266,6 +266,28 @@
       (array/literal signature/Type input output))
       (nest-input next output (- depth 1)))))
 
+(test "inference counts only committed bindings and preserves the first evidence"
+  (match (check "(fn (f A B) [(a A) (b B) (n i32/T) (flag bool/T)] unit/T ())")
+    ((Ok {variables binders parameters (:array {type a} {type b} {type n} {type flag})})
+      (let/* [
+        (state (inference/of-binders binders))
+        (pair (nest-input a b 1))
+        (actual (nest-input n flag 1))
+        (trial (inference/with-result state a (variant _ Some flag) (variant _ None)))]
+        (and
+          (= (inference/bound-count trial) 1)
+          (= (inference/bound-count state) 0)
+          (! (inference/collect-item state (nest-input a a 1) actual))
+          (= (inference/bound-count state) 0)
+          (inference/collect-item state pair actual)
+          (= (inference/bound-count state) 2)
+          (result/is-ok (inference/require-complete state))
+          (do
+            (inference/collect state a flag)
+            (and (= (inference/bound-count state) 2)
+              (match (inference/hint state pair) ((Some type) (signature/same type actual)) (_ false)))))))
+    (_ false)))
+
 (test "inference visits deep inputs before their pending results and keeps the written evidence"
   (match (check "(type/alias Count i32/T) (fn (f A B) [(a A) (b B) (x Count) (flag bool/T)] unit/T ())")
     ((Ok {variables binders parameters (:array {type a} {type b} {type x} {type flag})})

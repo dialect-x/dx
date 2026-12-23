@@ -16,7 +16,7 @@
 ; Infers type arguments for one call.
 ; Tracks one optional type per declaration binder.
 (struct/opaque T [(binders (array/T reader/Form)) (values (array/T (option/T signature/Type)))
-  (guides (array/T (option/T signature/Constructor))) (mut revisions i32/T)])
+  (guides (array/T (option/T signature/Constructor))) (mut revisions i32/T) (mut bound i32/T)])
 
 ; Begins inference from a function.
 ; Allocates empty slots for its type variables.
@@ -27,7 +27,7 @@
 ; Creates independent slots for the supplied binder tokens.
 (fn of-binders [(binders (array/T reader/Form))] T
   (new T binders (array/repeat (variant (option/T signature/Type) None) (array/length binders))
-    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0 0))
 
 ; A checked call supplies all type arguments in binder order.
 
@@ -35,7 +35,16 @@
 ; Associates known arguments with their binders in declaration order.
 (fn of-arguments [(binders (array/T reader/Form)) (args (array/T signature/Type))] T
   (new T binders (array/map args (lambda [arg] (variant option/T Some arg)))
-    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0))
+    (array/repeat (variant (option/T signature/Constructor) None) (array/length binders)) 0 (array/length args)))
+
+; A slot only changes from missing to bound.
+(fn/private bind [(state T) (i i32/T) (value signature/Type)] unit/T
+  (do
+    (array/set (get state values) i (variant _ Some value))
+    (set state bound (+ (get state bound) 1))))
+
+(fn/private complete [(state T)] bool/T
+  (= (get state bound) (array/length (get state binders))))
 
 (fn/private slot [(state T) (token reader/Form) (i i32/T)] i32/T
   (if (= i (array/length (get state binders))) -1
@@ -72,7 +81,7 @@
         (type (get prior type))
         (_ (collect inner type actual (variant _ Some outer)))]
         (match (hint inner type)
-          ((Some value) (array/set (get state values) i (variant _ Some value)))
+          ((Some value) (bind state i value))
           (_ (if (> (progress inner) 0)
             (do (array/set (get state guides) i (partial inner type))
               (set state revisions (+ (get state revisions) 1)))
@@ -87,7 +96,7 @@
         ((Some _) ())
         (_ (match open
           ((Some outer) :when (! (known outer actual)) (guide-slot state i outer actual))
-          (_ (array/set (get state values) i (variant _ Some actual)))))))))
+          (_ (bind state i actual))))))))
 
 (fn/private collect-type [(state T) (pattern signature/Type) (actual signature/Type)
   (open (option/T T)) (rest (Nullable Siblings))] unit/T
@@ -105,21 +114,18 @@
     (if descend
       (collect-args state (get p args) (get a args) 0 open rest)
       (match rest
-        ((non-null frame) (collect-args state (get frame patterns) (get frame actuals) (get frame next) open (get frame rest)))
+        ((non-null frame) :when (! (complete state))
+          (collect-args state (get frame patterns) (get frame actuals) (get frame next) open (get frame rest)))
         (_ ())))))
 
 ; Learns type arguments from an operand.
 ; Matches its type against the declared shape and keeps the first evidence for each variable.
 (fn collect [(state T) (pattern signature/Type) (actual signature/Type) (open (option/T T) :default (variant _ None))] unit/T
-  (collect-type state pattern actual open (ref/null Siblings)))
+  (if (complete state) () (collect-type state pattern actual open (ref/null Siblings))))
 
-; Slots are filled once.
-; The count changes only when an operand adds evidence.
-
-; Detects progress during delayed inference.
-; Counts the slots that already contain a type.
+; Counts the slots that already contain a type during delayed inference.
 (fn bound-count [(state T)] i32/T
-  (array/count-if (get state values) option/is-some))
+  (get state bound))
 
 ; Measures progress across both concrete bindings and partial shapes.
 (fn progress [(state T)] i32/T (+ (bound-count state) (get state revisions)))
@@ -145,9 +151,10 @@
 
 ; Checks completeness without allocating a result array or losing the identity of a written hole.
 (fn require-complete [(state T)] (result/T unit/T reader/Form)
-  (match (array/find-index (get state values) (lambda [value] (match value ((None) true) (_ false))))
-    ((Some i) (raise (array/get (get state binders) i)))
-    (_ (variant _ Ok ()))))
+  (if (complete state) (variant _ Ok ())
+    (match (array/find-index (get state values) (lambda [value] (match value ((None) true) (_ false))))
+      ((Some i) (raise (array/get (get state binders) i)))
+      (_ (trap)))))
 
 ; An alias stores both its written arguments and their occurrences in the expansion.
 ; Only written arguments can reuse a substitution.
@@ -297,16 +304,14 @@
         (rebuilt type args)))))
 
 (fn/private known [(state T) (pattern signature/Type)] bool/T
-  (! (signature/any-part pattern (lambda [type]
+  (or (complete state) (! (signature/any-part pattern (lambda [type]
     (match (get type head)
       ((Variable token _)
         (let i (slot state token 0)
           (and (>= i 0) (match (array/get (get state values) i) ((None) true) (_ false)))))
-      (_ false))))))
+      (_ false)))))))
 
-; Earlier arguments can fix the type of a later callback or empty collection.
-
-; Guides an operand with an expected type.
+; Guides an operand with an expected type from earlier arguments.
 ; @returns its specialization only when the needed bindings are known.
 (fn hint [(state T) (pattern signature/Type)] (option/T signature/Type)
   (if (known state pattern) (variant _ Some (substitute state pattern)) (variant _ None)))
@@ -333,7 +338,10 @@
     (let trial (with state {values (array/clone (get state values))})
       (do (collect trial pattern actual)
         (if (matches-item trial pattern actual)
-          (do (array/copy (get state values) 0 (get trial values) 0 (array/length (get state values))) true)
+          (do
+            (array/copy (get state values) 0 (get trial values) 0 (array/length (get state values)))
+            (set state bound (get trial bound))
+            true)
           false)))))
 
 (fn/private uses [(type signature/Type) (binder reader/Form)] bool/T
@@ -344,24 +352,25 @@
 
 ; Lists unsolved binders in written order even when the entire pattern is a single hole.
 (fn open-slots [(state T) (pattern signature/Type)] (array/T reader/Form)
-  (array/filter (get state binders) (lambda [binder]
-    (and (uses pattern binder)
-      (match (array/get (get state values) (slot state binder 0)) ((None) true) (_ false))))))
+  (if (complete state) (array/literal reader/Form)
+    (array/filter-indexed (get state binders) (lambda [i binder]
+      (and (match (array/get (get state values) i) ((None) true) (_ false))
+        (uses pattern binder))))))
 
 ; Replace a guided slot and transfer its remaining binders to the surrounding shape.
 ; This view is only used for inference and cannot complete a call on its own.
 (fn/private compose [(state T) (pattern signature/Type) (open (array/T reader/Form))] signature/Constructor
   (let/* [
     (remaining ((vector/create reader/Form)))
-    (values (array/clone (get state values)))]
+    (copy (with state {values (array/clone (get state values))}))]
     (do (array/for-each open (lambda [binder]
       (let i (slot state binder 0)
         (match (array/get (get state guides) i)
           ((None) (vector/push remaining binder))
           ((Some guide)
-            (do (array/set values i (variant _ Some (get guide type)))
+            (do (bind copy i (get guide type))
               (array/for-each (get guide variables) (lambda [token] (vector/push remaining token)))))))))
-      (new signature/Constructor (substitute (with state {:values}) pattern) (array/of-vector remaining)))))
+      (new signature/Constructor (substitute copy pattern) (array/of-vector remaining)))))
 
 ; A nominal type, array or callback can guide an argument before all its slots have a type.
 ; Only the still-open binders in this result may be solved.
@@ -399,8 +408,8 @@
 ; Collects result evidence in a copy so argument types retain priority.
 (fn with-result [(state T) (result signature/Type) (expected (option/T signature/Type))
   (guide (option/T signature/Constructor))] T
-  (if (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false))) state
-    (let copy (new T (get state binders) (array/clone (get state values)) (array/clone (get state guides)) (get state revisions))
+  (if (or (complete state) (and (match expected ((None) true) (_ false)) (match guide ((None) true) (_ false)))) state
+    (let copy (with state {values (array/clone (get state values)) guides (array/clone (get state guides))})
       (do (collect-result copy result expected guide) copy))))
 
 ; Substitute the written arguments once before ordinary call inference.
