@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-On Linux hosts with at least 32 GiB available and unlimited visible cgroups, [filtered test sessions](bench/heap.md#compiler-heap-sizing) for regular `.test.dx` files of at least 64 KiB can share the bootstrap heap.
-The larger heap reduces first-edit latency on compiler suites and can retain more memory during long sessions.
+The [v0.4.0 Linux amd64 rehearsal](docs/spec/milestones.md#v040-release-milestone) at `90ffcd47` passed the upgrade from v0.3.0 and all 5,647 installed tests without Node on the new command path.
+First replies improved by 27% to 36% across the five resident workloads.
 
 ## Next small milestone
 
-Rehearse the v0.4.0 Linux amd64 release with the latest installed package and the pinned v0.3.0 command.
-Check upgrades, resident replies, emitted modules and the current discovery inventory against the release criteria.
+Extend [native value previews](docs/spec/evaluator.md) to standard pairs of text and numeric scalars.
+Share the field formatting logic and compare mixed pairs with the general runner, including truncation and signed 64-bit values.
 
 ## Bootstrap details
 

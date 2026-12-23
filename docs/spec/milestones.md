@@ -19,13 +19,13 @@ Use dX for the portable command logic and keep the engine integration small.
 
 Verify Apple Silicon coverage separately on a native macOS host.
 
-The Linux amd64 candidate at [d5743c4a](https://github.com/dialect-x/dx/commit/d5743c4aef5d814d31cea1ea3fbeff4d8c663a494ba2dce27859ec1e975cdd36) passed the installed development loop and upgrade from v0.3.0.
+The Linux amd64 candidate at [90ffcd47](https://github.com/dialect-x/dx/commit/90ffcd47193a8f09074a275ea2b2015d5016586549a7b05f5f3c640dd47d3f24) passed the installed development loop and upgrade from v0.3.0.
 A clean bootstrap from the pinned release reproduced the command and adapter byte for byte.
-With Node blocked, the package discovered and ran all 5,645 tests in an external project in the same order.
-On linux.local with 32 logical CPUs and a warm Wasmtime cache, discovery took 1.38 seconds with an empty dX cache and execution took another 5.76 seconds.
-Listing the same tests again took 142 ms and reproduced the original output byte for byte.
+With Node blocked, the package discovered and ran all 5,647 tests in an external project in the same order.
+On linux.local with 32 logical CPUs and a warm Wasmtime cache, discovery took 1.38 seconds with an empty dX cache and execution took another 5.79 seconds.
+Listing the same tests again took 87 ms and reproduced the original output byte for byte.
 The upgraded installation exercised workspace tests and directory grants while a resident v0.3.0 builder kept its compiler and observed a dependency edit.
-Across nine measured rounds on eight logical CPUs on linux.local, median first replies improved by 33% for checks, 26% for command builds, 32% for modules, 33% for large modules and 37% for tests.
+Across nine measured rounds on eight logical CPUs on linux.local, median first replies improved by 33% for checks, 27% for command builds, 32% for modules, 33% for large modules and 36% for tests.
 Warm and edit medians improved for all five workloads.
 The v0.3.0 package, current general runner and current native package agreed on replies and emitted bytes through a failed edit and recovery.
 See the [release notes](../../releases/v0.4.0.md) for the upgrade path and the commands that still use Node.
