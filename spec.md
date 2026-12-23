@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Recursive native previews support packed byte arrays, 16-bit arrays and SIMD vectors.
-They preserve hexadecimal width and lane order while sharing sixteen slots across the whole result.
+Native evaluation displays standard formatted values such as text builders, durations and UUIDs.
+It preserves their inferred types and applies the nested text limit inside recursive previews.
 General previews still use Node.
 
 ## Next small milestone
 
-Display standard formatted values through native helpers, including text builders, dates, durations and identifiers.
-Keep the inferred type and use the existing bounded conversions for nested text.
-Verify nullable formatted values, long builders and surrogate boundaries against the general evaluator.
+Extend native recursive previews to growable vectors of compound values and vectors nested inside other containers.
+Read only visible elements and report the logical length independently of spare capacity.
+Compare empty, nullable and truncated vectors with the general evaluator.
 
 ## Bootstrap details
 

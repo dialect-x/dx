@@ -1,0 +1,14 @@
+(import std/cli)
+(import std/json)
+(import std/text)
+
+; Reads the complete display text of a checked standard value.
+(import/fn value "expr" "value" [] (Nullable text/T))
+
+; Quotes present values and keeps the original type of the expression.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array _ _ type)
+      (let shown (match (value) (null "null") ((non-null s) (json/quote s)))
+        (cli/println (text/format shown " : " type))))
+    (_ (trap))))

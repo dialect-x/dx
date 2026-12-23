@@ -1477,7 +1477,7 @@
 
 (fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
   (text/format separator (preview/limit)
-    (if (or (evaluation/constructor-helper name) (evaluation/snapshot-helper name) (text/= name "vector") (text/= name "tree-array") (text/= name "nested-array") (text/= name "nested-text-array"))
+    (if (or (text/= name "formatted") (evaluation/constructor-helper name) (evaluation/snapshot-helper name) (text/= name "vector") (text/= name "tree-array") (text/= name "nested-array") (text/= name "nested-text-array"))
       (text/format separator (preview/text-limit) separator type)
       (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
 
@@ -1582,10 +1582,11 @@
     ((:or (Scalar type bytes) (Helper _ type bytes))
       (let/* [
         (tag (match execution ((Helper name _ _) name) (_ "scalar")))
-        (args (if (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
-          (if plain (helper-arguments tag type "\t")
-            (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
-          ""))]
+        (args (if (text/= tag "formatted") (helper-arguments tag type "\t")
+          (if (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
+            (if plain (helper-arguments tag type "\t")
+              (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type))
+            "")))]
         (do
           (cli/println (text/format tag " " (byte-array/length bytes) args))
           (cli/write-bytes bytes)

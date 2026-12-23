@@ -8,6 +8,7 @@ f32-list
 f64
 f64-array
 f64-list
+formatted
 i31
 i31-array
 i31-list

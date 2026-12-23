@@ -21,13 +21,19 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, nested arrays, growable vectors, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For nested arrays, growable vectors, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For formatted values, text arrays, nested arrays, growable vectors, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For formatted values, nested arrays, growable vectors, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
 A direct helper needs only the `value` export, so the compiler skips the second pass that compiles accessors.
 A mixed pair still needs a conversion wrapper as `value`.
+
+The [formatted helper](../../tools/eval-formatted.dx) receives nullable text for a [standard formatted value](../../.claude/skills/dx/references/commands/previews.md#text-and-formatted-values).
+The wrapper converts a present value once and preserves null separately from the string `"null"`.
+The helper quotes the full text and appends the inferred type.
+Inside recursive previews each visible formatted leaf uses a typed accessor with an empty effect bound.
+Nested builders and zone names request two extra UTF-16 units to detect clipping across a surrogate pair.
 When a matching helper is absent, the compiler builds the complete set of accessors for the general runtime.
 Both paths check the expression's effects before emission.
 
@@ -390,6 +396,8 @@ The host runs `value` once in a fresh instance and returns a line containing `va
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
 For an available display helper the compiler sends `NAME N` followed by N bytes of Wasm.
 It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
+For `formatted` it appends both limits and the inferred type as tab-separated arguments.
+A formatted root has no length or truncation flag.
 For supported lists, pairs, options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
 These are `--stream`, the element limit, the nested text limit and the checked type spelling.
 Spaces within that spelling belong to the final argument.

@@ -71,7 +71,7 @@
     (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))
 
 ; Only known standard types with bounded nested display work can supply a text leaf.
-(fn/private formatted [(layer signature/Type)] bool/T
+(fn formatted [(layer signature/Type)] bool/T
   (match layer
     ({head (Builtin) name "Nullable" args (:array inner)} (formatted (signature/underlying inner)))
     ({head (Named {owner path token {value (Symbol name)} private false
@@ -96,7 +96,7 @@
     (_ (text/format "(std/text/of " read ")"))))
 
 ; Convert only the requested leaf inside Wasm and preserve null across the text boundary.
-(fn/private payload [(type signature/Type) (read text/T) (outer bool/T :default false)] text/T
+(fn payload [(type signature/Type) (read text/T) (outer bool/T :default false) (optional bool/T :default false)] text/T
   (let layer (signature/underlying type)
     (if (formatted layer)
       (match layer
@@ -104,7 +104,9 @@
           (text/format "(Nullable text/T) :effects [] (match " read
             " (null (ref/null text/T)) ((non-null v) (ref/nullable "
             (display (signature/underlying inner) "v" outer) ")))"))
-        (_ (text/format "text/T :effects [] " (display layer read outer))))
+        (_ (let value (display layer read outer)
+          (if optional (text/format "(Nullable text/T) :effects [] (ref/nullable " value ")")
+            (text/format "text/T :effects [] " value)))))
       (let name (signature/render-type type)
         (if (text/= name "v128/T")
           (text/format "byte-array/T " (vector-bytes read))
@@ -439,7 +441,7 @@
       (formatted (signature/underlying type))))
     (_ (if wrapped
       (vector/push (get state functions) (text/format "(fn " prefix "preview [] "
-        (payload type (text/format "(" prefix "value)") :outer true) ")")) ()))
+        (payload type (text/format "(" prefix "value)") :outer true :optional (direct name shape)) ")")) ()))
     (source (text/join (array/of-vector (get state functions)) "\n"))]
     (variant _ Ok (new Plan name shape (get state strings) wrapped (array/of-vector (get state names))
       (if (text/= source "") ""

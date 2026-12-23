@@ -190,6 +190,8 @@ Use `preview/vector-bytes` for both native snapshots and general accessors so ea
 When a native helper gains support for an expression used to test fallback, run the expression with the helper installed and again with that helper omitted from a private installation.
 Compare traps as well as values and keep the compiler invocation counts distinct.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
+Use `preview/payload` for native formatted fields and general accessors so both verify the empty effect bound on the conversion.
+Keep the original inferred type in the helper arguments even though the `formatted` helper imports nullable text.
 For `std/text/Builder`, snapshot the complete result with `std/text/of-builder` and nested values with `std/text/builder-prefix`.
 Request two extra UTF-16 units for a nested builder so a pair just beyond the visible text still indicates truncation.
 For standard calendar, duration, UUID, semantic version, JSON Pointer and random state values, call `std/text/of` in the root wrapper or the leaf accessor with an empty effect bound.

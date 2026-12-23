@@ -1646,6 +1646,8 @@ async function checkPreviewExecution() {
       ['map', mapExpressions[1], ['--import', 'std/map']],
       ['members', setExpressions[1], ['--import', 'std/set']],
       ['tree', recursiveExpressions[0], ['--import', 'std/json']],
+      ['formatted', '(text/builder)', ['--import', 'std/text']],
+      ['formatted', '(ref/null duration/T)', ['--import', 'std/duration']],
       ['tree-array', treeExpressions[0]],
       ['tree-array', '(array/literal _ (i32x4/splat 0))'],
       ['tree-array', '(if true (trap) (array/literal v128/T))'],
@@ -1840,6 +1842,9 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
+      await compareEvaluationBatch(['(text/builder)', '(ref/null text/Builder)', '(array/literal _ (text/builder))',
+        '(if true (trap) (text/builder))', '(ref/nullable (duration/of-milliseconds 1500))'],
+        ['--import', 'std/text', '--import', 'std/duration'])
       await compareEvaluationBatch(treeExpressions)
       await compareEvaluationBatch(packedRows, ['--import', 'std/list', '--import', 'std/pair'])
       await compareEvaluationBatch(nullableRoots, ['std/list', 'std/pair', 'std/option', 'std/line-index', 'std/json']

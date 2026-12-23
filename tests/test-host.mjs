@@ -2259,13 +2259,6 @@ async function scalarStream() {
     ...evaluate.slice(1)], {...options, input})
   const scalarOutput = reference(input)
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), scalarOutput)
-  const general = '(array/literal _ (text/builder))'
-  const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
-  assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
-  const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
-  assert.equal(failed.status, 1)
-  assert.equal(failed.stdout, reference('42'))
-  assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
   assert.equal(execFileSync(launcher, ['eval', '--timeout', '100', ...evaluate.slice(1)], {...options, env: blocked}), scalarOutput)
   // The same compiler bytes and engine need just the worker even at a different compiler path.
   const log = join(cwd, 'compiler.calls')
@@ -2330,6 +2323,15 @@ async function scalarStream() {
   deadline('42', 2, '--timeout expects an integer from 1 to 2147483647 milliseconds', '2147483648')
   cpSync(compiler, join(timed, 'lib/dx.wasm'), {force: false, errorOnExist: true})
   // The private installation deliberately omits the recursive array helper.
+  symlinkSync(join(checkout, 'std'), join(timed, 'std'))
+  const partialLauncher = join(timed, 'dx')
+  const general = '(array/literal _ (text/builder))'
+  const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
+  assert.equal(execFileSync(partialLauncher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
+  const failed = spawnSync(partialLauncher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
+  assert.equal(failed.status, 1)
+  assert.equal(failed.stdout, reference('42'))
+  assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
   await checkDeadlines(timed, options, '(array/literal _ (i32x4/splat 0))')
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
@@ -2506,6 +2508,13 @@ async function scalarStream() {
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
     aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
+    formatted: {extra: ['std/duration', 'std/uuid'], input: [
+      '(text/builder)', '(ref/null duration/T)', '(ref/nullable (duration/of-milliseconds 1500))',
+      '(array/literal _ (ref/null text/Builder) (ref/nullable (let b (text/builder) (do (text/append b "' +
+        'x'.repeat(127) + '🙂") b))))',
+      '(uuid/try-parse "123E4567-E89B-12D3-A456-426614174000")',
+      '(if true (trap) (text/builder))', '(duration/of-milliseconds 1500)',
+    ].join('\n')},
     packedRows: {input: packedRows.join('\n')},
     nullableRoots: {input: nullableRoots.join('\n'), extra: ['std/json', 'std/line-index']},
     nullableTrees: {input: nullableTrees.join('\n'), extra: ['std/json', 'std/line-index', 'std/shrink']},
@@ -2603,6 +2612,12 @@ async function scalarStream() {
   assert.equal(aggregates[4].value, '[(Some null) (None)]')
   assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
   assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
+  const formatted = repliesFor('formatted')
+  assert.deepEqual(formatted.map(reply => reply.value), [
+    '""', 'null', '"1.5 s"', '[null "' + 'x'.repeat(127) + '"…]',
+    '(Ok "123e4567-e89b-12d3-a456-426614174000")', undefined, '"1.5 s"',
+  ])
+  assert.equal(formatted[5].diagnostic, 'unreachable')
   const packedRowsOut = repliesFor('packedRows')
   assert.ok(packedRowsOut.slice(0, -1).every(reply => reply.ok))
   assert.equal(packedRowsOut[0].value, '[[0x00 0xff] [0x01]]')

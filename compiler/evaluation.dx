@@ -263,7 +263,7 @@
       ({head (Builtin) name "Nullable" args (:array inner)} (return (tree-ready inner shape)))
       (_ ()))
     (match shape
-      ((Leaf _) (direct-field type))
+      ((Leaf _) (or (direct-field type) (preview/formatted (signature/underlying type))))
       ((Cut) true)
       ((Linked _ child)
         (and (list-layout type) (tree-ready (array/get (get (signature/underlying type) args) 0) child)))
@@ -317,6 +317,18 @@
             (vector/push (get state functions) (text/format "(fn " name " [(input " signature
               ") (budget (array/T i32/T))] " prefix "node " body ")"))
             (text/format "(" name " " read " budget)"))))
+      ((Leaf "text/T") :when (preview/formatted (signature/underlying type))
+        (let/* [
+          (functions (get state functions))
+          (name (text/format prefix "format" (vector/length functions)))
+          (owner (match (get (signature/underlying type) head) ((Named {owner path}) path) (_ (trap))))]
+          (do
+            (vector/push (get state modules) "text")
+            (vector/push (get state modules) (text/slice owner 4 (text/code-unit-length owner)))
+            (vector/push functions (text/format "(fn " name " [(input " (signature/render-type type) ")] "
+              (preview/payload type "input") ")"))
+            (text/format "(new " prefix "field "
+              (field-payload "text/T" (text/format "(" name " " read ")")) ")"))))
       (_ (if (direct-field type)
         (text/format "(new " prefix "field " (field-payload (preview/scalar-field type) read) ")")
         (array-row state type shape depth read))))))
@@ -727,6 +739,7 @@
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
       (match type ("i31/T" "i31") ("(Nullable i31/T)" "nullable-i31") (_ "")))
+    ((Leaf "text/T") :when (preview/formatted (signature/underlying result)) "formatted")
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
     ((Sequence "vector" 0 (Leaf (:as (:or "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T") item)))

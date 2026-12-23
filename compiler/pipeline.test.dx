@@ -3862,6 +3862,12 @@
       (new evaluation/Imports (array/literal _ "std/demo" "std/lookalike") load (evaluation/cache))))
     (query (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
+      (match (evaluation/execution "(demo/read)" :imports imports :helpers "formatted")
+        ((Ok (Helper "formatted" "std/duration/T" _)) true)
+        (_ false))
+      (match (evaluation/execution "(array/literal _ (ref/nullable (demo/path)))" :imports imports :helpers "tree-array")
+        ((Ok (Helper "tree-array" _ _)) true)
+        (_ false))
       (match (query "(demo/read)")
         ((Ok (Compiled "std/duration/T" (Leaf "text/T") {strings true})) true)
         (_ false))
@@ -3877,6 +3883,9 @@
         (match (evaluation/evaluate "(demo/read)" :imports imports :type-only true)
           ((Ok (Typed "std/duration/T")) true)
           (_ false)))
+      (match (evaluation/execution "(array/literal _ (demo/read))" :imports imports :helpers "tree-array")
+        ((Err reason) (text/contains reason "cannot verify :effects []"))
+        (_ false))
       (match (query "(demo/path)")
         ((Err reason) (text/contains reason "cannot verify :effects []"))
         (_ false))
