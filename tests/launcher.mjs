@@ -1487,6 +1487,7 @@ async function checkPreviewExecution() {
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
+      ['option-pair-scalars', '(variant (option/T (pair/T i32/T bool/T)) Some (pair/make 1 true))', pair],
       ['pair-scalars', '(pair/make 42 "hi")', pair],
       ['text-pair', '(pair/make "left" "right")', pair],
       ['bool-list', '(list/prepend false (list/empty))', listFlags],
@@ -1713,6 +1714,10 @@ async function checkOneShotEvaluation() {
         '(text/parse-i64 "-9223372036854775808")', '(text/parse-i64 "9223372036854775807")',
         '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
+      await compareEvaluationBatch([
+        '(rb-tree/maybe-at (rb-tree/put (rb-tree/empty) 3 "three") 0)',
+        '(rb-tree/maybe-at (rb-tree/put (rb-tree/empty) 3 "three") 1)',
+      ], ['--import', 'std/rb-tree'])
       await compareEvaluationBatch([
         '(pair/make false ())', '(pair/make () (i31/from-i32 1073741824))',
         '(pair/make (i64/literal "-9223372036854775808") "hi")',

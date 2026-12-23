@@ -98,13 +98,14 @@ The examples and reader share one verified cache entry.
 The [v0.4.0 Linux amd64 rehearsal](docs/spec/milestones.md#v040-release-milestone) at `90ffcd47` passed the upgrade from v0.3.0 and all 5,647 installed tests without Node on the new command path.
 First replies improved by 27% to 36% across the five resident workloads.
 
-[Native value previews](docs/spec/evaluator.md) now display all 64 combinations of scalar fields in standard pairs and results without Node.
-These include booleans, unit values and signed 31-bit references.
+[Native value previews](docs/spec/evaluator.md) now display all 64 combinations of scalar fields in standard pairs, optional pairs and results without Node.
+Present pairs share one formatter and absent pairs skip field conversion.
 
 ## Next small milestone
 
-Extend native option previews to standard pairs of scalar fields.
-Reuse the pair formatter and compare absent values, present values and text truncation with the general runner.
+Measure repeated native evaluation of distinct expressions with standard imports.
+Check how much time the compiler spends preparing unused general preview accessors and reduce that work where it improves latency.
+Preserve fallback previews, effect checks and diagnostics.
 
 ## Bootstrap details
 

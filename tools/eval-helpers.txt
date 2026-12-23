@@ -40,6 +40,7 @@ option-i32
 option-i64
 option-nullable-i31
 option-nullable-text
+option-pair-scalars
 option-text
 option-text-pair
 option-unit

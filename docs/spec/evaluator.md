@@ -44,6 +44,9 @@ The [mixed pair helper](../../tools/eval-pair-scalars.dx) covers the other combi
 The compiler evaluates the pair once and widens both fields into a single structural record.
 Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
+The [optional scalar pair helper](../../tools/eval-option-pair-scalars.dx) handles all other combinations supported by direct pairs.
+The wrapper evaluates the option once and returns a null record for `None`.
+For `Some` it widens both fields and uses the same [pair formatter](../../tools/constructor-preview.dx) as a direct pair.
 The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.
 Each field must store its corresponding type parameter directly because the helper reads the pair by position.
 Reordered fields use the general evaluator even when both values are text.
@@ -179,6 +182,7 @@ The compiler requires the standard declaration with `Empty` first and `Link` car
 The [shared renderer](../../tools/constructor-preview.dx) marks a list as truncated if either an item is omitted or an individual string exceeds its UTF-16 limit.
 
 The evaluator displays `std/pair/T` as `(Pair first second)`.
+For example, `dx eval --import std/rb-tree '(rb-tree/maybe-at (rb-tree/put (rb-tree/empty) 3 "three") 0)'` displays `(Some (Pair 3 "three"))`.
 Try `dx eval --import std/text '(text/split-once "a=b" "=")'` to see `(Some (Pair "a" "b"))`.
 Each field costs one slot and the preview finishes the first field before reading the second.
 

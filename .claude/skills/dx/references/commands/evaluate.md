@@ -16,7 +16,7 @@ Options of `(Nullable i31/T)` or `(Nullable text/T)` distinguish `(None)` from `
 A present string containing the word null displays as `(Some "null")`.
 Standard pairs display without Node when each field is `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 For example, `./dx eval --import std/pair '(pair/make 42 "hi")'` prints `(Pair 42 "hi") : (pair/T i32/T text/T)`.
-Optional text pairs from `text/split-once` also display without Node.
+Options of the same pairs also display without Node, including values from `text/split-once` and `rb-tree/maybe-at`.
 Each text fragment has its own preview limit.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.

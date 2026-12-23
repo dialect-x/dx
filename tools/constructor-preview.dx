@@ -26,6 +26,16 @@
       (3 "()")
       (_ (trap))))))
 
+; Matches the two widened fields returned by the checked pair wrapper.
+(struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))
+  (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)
+
+; Formats both fields of a direct or optional pair with independent text limits.
+(fn pair [(preview Preview) (item PairFields)] text/T
+  (text/format "(Pair "
+    (field preview (get item kind) (get item integer) (get item real) (get item string)) " "
+    (field preview (get item kind2) (get item integer2) (get item real2) (get item string2)) ")"))
+
 ; Quotes both sides of a pair with the same per-field limit.
 (fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T
   (text/format "(Pair " (quote preview first) " " (quote preview second) ")"))

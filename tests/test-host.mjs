@@ -2039,6 +2039,8 @@ async function scalarStream() {
       '(variant (result/T i64/T text/T) Err "' + part + '🌱!")',
       '(pair/make "' + part + '🌱" "end")',
       '(pair/make "start" "' + part + '🌱")',
+      '(variant (option/T (pair/T text/T unit/T)) Some (pair/make "' + part + '🌱" ()))',
+      '(variant (option/T (pair/T bool/T text/T)) Some (pair/make true "' + part + '🌱"))',
       '(pair/make "' + part + '🌱" (i64/literal "-9223372036854775808"))',
       '(pair/make (f32/from-bits -1) "' + part + '🌱")',
       '(text/split-once "' + part + '🌱=a" "=")',
@@ -2057,6 +2059,13 @@ async function scalarStream() {
     ['i32/T', '-2147483648'], ['i64/T', '(i64/literal "9223372036854775807")'],
     ['f32/T', '(f32/from-bits 1)'], ['f64/T', '(f64/literal -0.0)'],
   ]
+  const optionalPairs = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
+    `(variant (option/T (pair/T ${a} ${b})) None)`,
+    `(variant (option/T (pair/T ${a} ${b})) Some (pair/make ${x} ${y}))`,
+  ])).join('\n')
+  const optionalOutput = reference(optionalPairs)
+  assert.ok(optionalOutput.trimEnd().split('\n').every(line => JSON.parse(line).ok))
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: optionalPairs}), optionalOutput)
   const scalarConstructors = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
     `(pair/make ${x} ${y})`,
     `(variant (result/T ${a} ${b}) Ok ${x})`, `(variant (result/T ${a} ${b}) Err ${y})`,

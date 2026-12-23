@@ -1,0 +1,12 @@
+(import constructor-preview)
+(import std/text)
+
+; Reads the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (Nullable constructor-preview/PairFields))
+
+; Displays a present pair or the absent constructor without reading any fields.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (match (value)
+      (null "(None)")
+      ((non-null item) (text/format "(Some " (constructor-preview/pair preview item) ")"))))))
