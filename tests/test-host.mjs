@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2504,6 +2504,7 @@ async function scalarStream() {
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
     aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
+    linked: {input: linkedExpressions.join('\n'), extra: ['std/json']},
     recursive: {input: recursiveExpressions.join('\n'), extra: ['std/json', 'std/reader']},
     trees: {input: treeExpressions.join('\n')},
     ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
@@ -2597,6 +2598,21 @@ async function scalarStream() {
   assert.equal(aggregates[4].value, '[(Some null) (None)]')
   assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
   assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
+  const linked = repliesFor('linked')
+  assert.ok(linked.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(linked.slice(0, -1).map(reply => reply.truncated),
+    [false, false, true, true, true, true, false, true, true, true, true, false])
+  assert.equal(linked[0].value, '(list)')
+  assert.equal(linked[1].value, '(list (Pair "one" 1))')
+  assert.ok(linked[2].value.endsWith(' (Pair … …))'))
+  assert.equal(linked[3].length, 6)
+  assert.ok(linked[4].value.endsWith(' (Pair "a" …))'))
+  assert.ok(linked[5].value.endsWith(' (Pair … …))'))
+  assert.ok(linked[6].value.endsWith(' (list))'))
+  assert.ok(linked[7].value.endsWith(' (list …))'))
+  assert.equal(linked[10].value, '(list' + ' (Null)'.repeat(16) + ' …)')
+  assert.equal(linked[11].value, '(Some (Pair (list 4) "b"))')
+  assert.equal(linked.at(-1).diagnostic, 'unreachable')
   const recursive = repliesFor('recursive')
   assert.ok(recursive.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(recursive.slice(0, -1).map(reply => reply.truncated),

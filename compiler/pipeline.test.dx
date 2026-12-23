@@ -4952,6 +4952,9 @@
     (standard "(Empty) (Link A (T A))")
     (helpers "bool-list unit-list i31-list nullable-i31-list nullable-text-list i32-list i64-list f32-list f64-list text-list")]
     (and
+      (match (run standard "(array/T i32/T)" "tree") ((Ok (Helper "tree" _ _)) true) (_ false))
+      (match (run "(Link A (T A)) (Empty)" "(array/T i32/T)" "tree")
+        ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard "i31/T" helpers)
         ((Ok (Helper "i31-list" "(list/T i31/T)" _)) true)
         (_ false))
@@ -5034,6 +5037,10 @@
       (match (run standard mixed "(variant (option/T (pair/T i32/T (Nullable (array/T i32/T)))) None)")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard helper absent) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run standard "tree" "(new (pair/T (array/T i32/T) (array/T i32/T)) (array/literal _ 1) (array/literal _ 2))")
+        ((Ok (Helper "tree" _ _)) true) (_ false))
+      (match (run "(second B) (first A)" "tree" "(new (pair/T (array/T i32/T) (array/T i32/T)) (array/literal _ 1) (array/literal _ 2))")
+        ((Ok (Preview _ _ _)) true) (_ false))
       (match (run "(mut first A) (second B)" mixed absent) ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard helper pair) ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard helper none)

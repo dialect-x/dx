@@ -252,7 +252,7 @@ The name consumes no slots, so a nullary constructor such as `(Cycle)` is comple
 The helper shares the record formatter's slot accounting, text limits and truncation flag.
 Nullable outer enums and missing helpers use the general evaluator.
 
-The [recursive display helper](../../tools/eval-tree.dx) handles nested public records, enums and arrays with supported scalar leaves.
+The [recursive display helper](../../tools/eval-tree.dx) handles nested public records, enums, arrays, standard pairs and linked lists with supported scalar leaves.
 This includes `json/T`, the result of `json/read` and syntax trees from `reader/read-one`.
 The planner retains the concrete type of each field and payload alongside its display shape.
 Each generated visitor takes a checked value and the remaining slot count shared with its caller.
@@ -260,6 +260,11 @@ A reference back to an enclosing specialization calls its visitor again without 
 Every recursive step spends a slot before descending, so a cycle produces a bounded preview.
 The wrapper selects the active constructor once and skips omitted fields.
 The renderer distinguishes missing slots from visible nullable leaves.
+
+At the slot boundary a list visitor reads only the tag to distinguish an empty list from an omitted suffix.
+It never walks the suffix to count missing items.
+A pair visitor budgets the two fields independently, so a visible pair with no visible fields prints `(Pair … …)`.
+An explicit flag distinguishes standard pairs from ordinary enum constructors named `Pair`, which use one ellipsis for the entire omitted suffix.
 
 The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans, unit values, text and nullable text.
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.

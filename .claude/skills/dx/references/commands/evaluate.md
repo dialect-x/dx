@@ -12,7 +12,7 @@ Text and 31-bit references can be nullable as individual results or as array ele
 Nested arrays of these scalar types work without Node at any depth when the rows are non-null.
 Mutable and immutable arrays can mix.
 Each row, including an empty row, and each leaf consumes one of the sixteen shared slots.
-Non-null public records, enums and arrays can nest inside one another when their leaves are supported scalars.
+Non-null public records, enums, arrays, standard pairs and linked lists can nest inside one another when their leaves are supported scalars.
 This includes recursive JSON values and parse results.
 For example, `./dx eval --import std/json '(json/read "[1,true,null]")'` prints `(Ok (Array [(Number "1") (Bool true) (Null)])) : (std/result/T json/T i32/T)`.
 Even a cycle stops after sixteen visible slots.
@@ -39,6 +39,8 @@ The sixteen shared slots fit eight key-value pairs, eight intervals or five comp
 Nested collections of these kinds use the general preview renderer.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.
+A nested list displays `(list …)` when it has items but no slots remain.
+A pair uses a separate placeholder for each hidden field, so it can display as `(Pair … …)`.
 For example, `./dx eval --import std/list '(list/prepend 42 (list/empty))'` prints `(list 42) : (list/T i32/T)`.
 Standard results work without Node when each payload is `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 The two payload types can differ.

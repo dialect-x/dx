@@ -222,6 +222,22 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Exercises list boundaries and pair fields under a shared recursive display budget. */
+export const linkedExpressions = [
+  '((list/empty (pair/T text/T i32/T)))',
+  '(list/prepend (pair/make "one" 1) (list/empty))',
+  '(list/of-array (array/repeat (pair/make "one" 1) 6))',
+  '(array/repeat (pair/make "one" 1) 6)',
+  ...[13, 14].map(n => '(pair/make (list/of-array (array/repeat 3 ' + n + ')) (pair/make "a" 2))'),
+  '(pair/make (array/repeat 2 14) ((list/empty i32/T)))',
+  '(pair/make (array/repeat 2 14) (list/prepend 1 (list/empty)))',
+  '(list/of-array (array/repeat (list/of-array (array/repeat 7 14)) 2))',
+  '(list/prepend (pair/make (ref/null text/T) "' + 'a'.repeat(127) + '🌱") (list/empty))',
+  '(list/of-array (array/repeat (variant json/T Null) 10000))',
+  '(variant (option/T (pair/T (list/T i32/T) text/T)) Some (pair/make (list/prepend 4 (list/empty)) "b"))',
+  '(if true (trap) ((list/empty (pair/T text/T i32/T))))',
+]
+
 /** Exercises recursive values with both finite and cyclic input graphs. */
 export const recursiveExpressions = [
   '(json/read "{\\"nums\\":[1,true,null]}")',

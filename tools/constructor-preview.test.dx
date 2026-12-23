@@ -54,8 +54,17 @@
   (let/* [
     (value (new constructor-preview/Member 4 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)))
     (fields (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref value)) (ref/null eq/T)))
-    (node (new constructor-preview/Node (eq/of-ref "Both") 2 (eq/of-ref fields)))
+    (node (new constructor-preview/Node (eq/of-ref "Both") 2 (eq/of-ref fields) 0))
     (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref node))))
     (row (new constructor-preview/Row 1 1 (eq/of-ref items)))]
     (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 2 128 "T" true 1)
       "true 1 [(Both null …)] : T")))
+
+(test "only a standard pair reserves two placeholders after the budget runs out"
+  (let/* [
+    (items (eq/of-ref (array/literal (Nullable eq/T) (ref/null eq/T) (ref/null eq/T))))
+    (render (lambda [(pair i32/T)] (constructor-preview/format (lambda [p]
+      (constructor-preview/node p (new constructor-preview/Node (eq/of-ref "Pair") 2 items pair))) 1 128 "T" true)))]
+    (and
+      (text/= (render 1) "true (Pair … …) : T")
+      (text/= (render 0) "true (Pair …) : T"))))

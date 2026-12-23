@@ -141,7 +141,7 @@
 (struct Named [(label eq/T) (item eq/T)] :wasm/structural)
 
 ; Preserves the constructor name or an empty name for a record.
-(struct Node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)
+(struct Node [(name eq/T) (length i32/T) (items eq/T) (pair i32/T)] :wasm/structural)
 
 (fn/private visible [(items (array/T (Nullable eq/T))) (i i32/T)] i32/T
   (if (= i (array/length items)) i
@@ -158,7 +158,8 @@
         ((non-null item) (tree-item preview item))
         (null (trap))))))
     (clipped (< count (get value length)))
-    (body (text/format (text/join parts " ") (if clipped (if (= count 0) "…" " …") "")))]
+    (suffix (if clipped (if (= count 0) (if (= (get value pair) 1) "… …" "…") " …") ""))
+    (body (text/format (text/join parts " ") suffix))]
     (do
       (if clipped (set preview truncated true) ())
       (if (text/= name "") (text/format "{" body "}")

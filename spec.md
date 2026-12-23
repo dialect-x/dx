@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Native evaluation displays nested public records, enums and arrays with scalar leaves, including JSON parse results and reader forms.
-A recursive reference reuses its enclosing visitor and every child spends a slot, so cycles stop within the sixteen-slot budget.
+Native evaluation displays recursively nested public records, enums, arrays, standard pairs and linked lists with scalar leaves.
+Pairs preserve both placeholders and list previews stop after checking whether a suffix exists.
 General previews still use Node.
 
 ## Next small milestone
 
-Support standard pairs and linked lists in recursive native previews.
-Preserve both pair placeholders when slots run out and stop reading list tails at the preview boundary.
-Compare one-shot and streamed output against the general renderer for mixed collections, empty lists and clipped text.
+Support nullable rows and nullable aggregate fields inside recursive native previews.
+Charge a visible null one slot and keep it distinct from an omitted field.
+Compare mixed present and absent references, cycles and exact budget boundaries in both evaluation modes.
 
 ## Bootstrap details
 

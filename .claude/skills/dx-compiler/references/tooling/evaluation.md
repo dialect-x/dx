@@ -78,6 +78,8 @@ Pass the checked type to select a concrete cast before calling a generic row rea
 Alternate boolean and integer arrays with identical stored bits to check that module reuse preserves display semantics.
 Check one-shot evaluation, plain pipelines and `node tests/test-host.mjs scalarStream` because the first two use the short helper argument list.
 For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
+When testing fallback after reordering fields, use operands of the same type and assert that compilation returns a general preview.
+Otherwise a type error can prevent the test from reaching helper selection.
 Measure each helper's first use separately from later requests in mixed sessions.
 Time a stream of distinct literal edits as well as repeated inputs.
 If only distinct edits slow down, inspect `DXPOOL1` frames and compare executable bytes before tuning the host cache.

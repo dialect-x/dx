@@ -142,20 +142,22 @@
     (_ false)))
 
 ; Pair previews read fields by name but the typed helper relies on their physical order.
-(fn/private direct-pair [(item signature/Type)] bool/T
+(fn/private pair-layout [(item signature/Type)] bool/T
   (match item
     ({head (Named {owner "std/pair" form {value (Group 40 (:as (:array
       {value (Symbol "struct")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol a)} {value (Symbol b)}))}
       {value (Group _ (:array {value (Symbol "list")} first second))} :rest) forms))}})
-      args (:array left right)}
-      (and (direct-field left) (direct-field right)
-        (direct-payload first "first" a) (direct-payload second "second" b)
+      args (:array _ _)}
+      (and (direct-payload first "first" a) (direct-payload second "second" b)
         (match forms
           ((:array _ _ _) true)
           ((:array _ _ _ {value (Keyword "derive")} _) true)
           (_ false))))
     (_ false)))
+
+(fn/private direct-pair [(item signature/Type)] bool/T
+  (and (pair-layout item) (array/all (get item args) direct-field)))
 
 (fn/private direct-field [(item signature/Type)] bool/T
   (! (text/= (preview/scalar-field item) "")))
@@ -188,7 +190,7 @@
     (text/= type (text/format "(std/list/T " item ")"))))
 
 ; The linked helper matches tags and reads a recursive tail by position.
-(fn/private direct-list [(result signature/Type) (element text/T) (nullable bool/T)] bool/T
+(fn/private list-layout [(result signature/Type)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/list" form {value (Group 40 (:array
       {value (Symbol "enum")}
@@ -196,16 +198,19 @@
       {value (Group 40 (:array {value (Symbol "Empty")}))}
       {value (Group 40 (:array {value (Symbol "Link")} {value (Symbol head)}
         {value (Group 40 (:array {value (Symbol "T")} {value (Symbol tail)}))}))}))}})
-      args (:array item)}
-      (and (text/= param head) (text/= param tail)
-        (match (signature/underlying item)
-          ({head (Builtin) name "Nullable" args (:array inner)}
-            (and nullable (match (signature/underlying inner)
-              ({head (Builtin) :name} (text/= name element))
-              (_ false))))
-          ({head (Builtin) :name} (and (! nullable) (text/= name element)))
-          (_ false))))
+      args (:array _)}
+      (and (text/= param head) (text/= param tail)))
     (_ false)))
+
+(fn/private direct-list [(result signature/Type) (element text/T) (nullable bool/T)] bool/T
+  (and (list-layout result)
+    (match (signature/underlying (array/get (get (signature/underlying result) args) 0))
+      ({head (Builtin) name "Nullable" args (:array inner)}
+        (and nullable (match (signature/underlying inner)
+          ({head (Builtin) :name} (text/= name element))
+          (_ false))))
+      ({head (Builtin) :name} (and (! nullable) (text/= name element)))
+      (_ false))))
 
 ; Widen each selected value into the shared formatter's structural fields.
 (fn/private field-payload [(type text/T) (value text/T :default "n")] text/T
@@ -255,7 +260,14 @@
 (fn/private tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
   (match shape
     ((Leaf _) (direct-field type))
-    ((Cut) (scalar-arrays type))
+    ((Cut) true)
+    ((Linked _ child)
+      (and (list-layout type) (tree-ready (array/get (get (signature/underlying type) args) 0) child)))
+    ((Pair _ first second)
+      (let pair (signature/underlying type)
+        (and (pair-layout pair)
+          (tree-ready (array/get (get pair args) 0) first)
+          (tree-ready (array/get (get pair args) 1) second))))
     ((Sequence "array" _ child)
       (match (signature/underlying type)
         ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (tree-ready item child))
@@ -280,11 +292,15 @@
   (let prefix (get state prefix)
     (match shape
       ((Ancestor id) (text/format "(" prefix "visit" id " " read " budget)"))
-      ((:or (Record id _) (Enum id _))
+      ((:or (Record id _) (Enum id _) (Pair id _ _) (Linked id _))
         (let/* [
           (name (text/format prefix "visit" id))
-          (body (tree-aggregate state shape "input" depth))
-          (signature (signature/render-type type))]
+          (signature (signature/render-type type))
+          (args (get (signature/underlying type) args))
+          (body (match shape
+            ((Linked _ child) (tree-list state name signature (array/get args 0) child depth))
+            ((Pair _ first second) (tree-pair state args first second depth))
+            (_ (tree-aggregate state shape "input" depth))))]
           (do
             (signature/any-part type (lambda [part]
               (do
@@ -313,7 +329,34 @@
 
 (fn/private tree-node [(prefix text/T) (name text/T) (count i32/T) (items (array/T text/T))] text/T
   (text/format "(new " prefix "node (eq/of-ref " (json/quote name) ") " count
-    " (eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") ")))"))
+    " (eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") ")) 0)"))
+
+; A pair has two independent placeholders even if neither field fits.
+(fn/private tree-pair [(state Tree) (args (array/T signature/Type)) (first preview/Shape) (second preview/Shape)
+  (depth i32/T)] text/T
+  (let/* [
+    (left (if (< depth (preview/limit))
+      (tree-field state (array/get args 0) first (+ depth 1) "(get input first)") "(ref/null eq/T)"))
+    (right (if (< (+ depth 1) (preview/limit))
+      (tree-field state (array/get args 1) second (+ depth 2) "(get input second)") "(ref/null eq/T)"))]
+    (text/format "(new " (get state prefix) "node (eq/of-ref \"Pair\") 2 "
+      "(eq/of-ref (array/literal (Nullable eq/T) " left " " right ")) 1)")))
+
+; Read only the tag at the boundary and count one missing item for a nonempty suffix.
+(fn/private tree-list [(state Tree) (name text/T) (signature text/T) (item signature/Type)
+  (shape preview/Shape) (depth i32/T)] text/T
+  (let/* [
+    (fill (text/format name "fill"))
+    (step (if (= depth (preview/limit)) "((Link _ _) (+ i 1))"
+      (text/format "((Link _ _) :when (= (array/get budget 0) 0) (+ i 1)) "
+        "((Link head tail) (do (array/set items i "
+        (tree-field state item shape (+ depth 1) "head") ") ("
+        fill " tail budget items (+ i 1))))")))]
+    (do
+      (vector/push (get state functions) (text/format "(fn " fill " [(xs " signature ") (budget (array/T i32/T)) "
+        "(items (array/T (Nullable eq/T))) (i i32/T)] i32/T (match xs ((Empty) i) " step "))"))
+      (text/format "(let items (array/new-default (Nullable eq/T) (array/get budget 0)) "
+        "(new " (get state prefix) "node (eq/of-ref \"list\") (" fill " input budget items 0) (eq/of-ref items) 0))"))))
 
 (fn/private tree-aggregate [(state Tree) (shape preview/Shape) (read text/T) (depth i32/T)] text/T
   (let/* [
@@ -371,7 +414,7 @@
     (output (match shape ((Sequence _ _ _) "row") (_ "node")))
     (source (text/format (field-declaration (text/format prefix "field"))
       "(struct " prefix "named [(label eq/T) (item eq/T)] :wasm/structural)\n"
-      "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)\n"
+      "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T) (pair i32/T)] :wasm/structural)\n"
       "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
       (text/join (array/of-vector (get state functions)) "\n") "\n"
       "(fn " prefix "preview [] " prefix output " (let budget (array/literal i32/T " (preview/limit) ") " body "))"))
@@ -650,7 +693,7 @@
       "enum")
     ; Scalar option and result layouts rejected above must keep the general runtime.
     ((Enum 0 choices) :when (array/all choices (lambda [ctor] (array/all (get ctor types) direct-field))) "")
-    ((:or (Record 0 _) (Enum 0 _)) :when (tree-ready result shape) "tree")
+    ((:or (Record 0 _) (Enum 0 _) (Pair 0 _ _) (Linked 0 _)) :when (tree-ready result shape) "tree")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
