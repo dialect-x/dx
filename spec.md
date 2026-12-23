@@ -95,12 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native evaluator](docs/spec/evaluator.md) displays standard results with any combination of 32-bit and 64-bit integer and floating-point payloads through one shared helper.
+The [native evaluator](docs/spec/evaluator.md) displays standard results with text, integer and floating-point payloads in any combination.
+Text paired with a 32-bit integer still uses a direct helper.
 
 ## Next small milestone
 
-Extend the shared numeric result display to accept text on either side.
-Keep direct evaluation fast for the common text and 32-bit integer combinations and check nested text truncation against the general evaluator.
+Measure the second compilation pass for wrapped results in a piped `dx eval` session.
+Look for reusable work across expressions with the same result type and check that changed imports still invalidate cached work.
 
 ## Bootstrap details
 

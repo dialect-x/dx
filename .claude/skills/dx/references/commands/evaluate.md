@@ -19,8 +19,8 @@ Each text fragment has its own preview limit.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.
 For example, `./dx eval --import std/list '(list/prepend 42 (list/empty))'` prints `(list 42) : (list/T i32/T)`.
-Standard results work without Node when one payload is `text/T` and the other is `i32/T`.
-They also work when each payload is independently `i32/T`, `i64/T`, `f32/T` or `f64/T`.
+Standard results work without Node when each payload is `text/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
+The two payload types can differ.
 For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.

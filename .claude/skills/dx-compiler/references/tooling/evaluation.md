@@ -63,7 +63,8 @@ For one-shot evaluation select the advertised helper before compiling accessors.
 Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
 Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
-Keep the conversion wrappers for `v128/T` and numeric results and run the expression's effect and host import checks even when accessors are omitted.
+Keep the conversion wrappers for `v128/T` and `result-scalar` and run the expression's effect and host import checks even when accessors are omitted.
+When a helper changes its Wasm import signature, give it a new manifest name so an older binary cannot be selected.
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
 Use the original library location for imported code and anchor generated helper errors at the start of the expression.
 Test a short expression against a longer broken import and send a valid request in the same session afterward.

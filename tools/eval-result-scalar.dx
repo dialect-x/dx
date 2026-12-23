@@ -1,0 +1,22 @@
+(import constructor-preview)
+(import std/result)
+(import std/text)
+
+; Carries raw text, a signed integer or a floating-point value.
+(type/alias Payload (result/T text/T (result/T i64/T f64/T)))
+
+; Reads the original constructor with its selected payload.
+(import/fn value "expr" "value" [] (result/T Payload Payload))
+
+(fn/private display [(preview constructor-preview/Preview) (n Payload)] text/T
+  (match n
+    ((Ok s) (constructor-preview/quote preview s))
+    ((Err (Ok integer)) (text/of-i64 integer))
+    ((Err (Err real)) (text/of-f64 real))))
+
+; Displays the selected payload without converting integers through floating point.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (match (value)
+      ((Ok n) (text/format "(Ok " (display preview n) ")"))
+      ((Err n) (text/format "(Err " (display preview n) ")"))))))

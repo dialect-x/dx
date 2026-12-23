@@ -45,10 +45,10 @@ The compiler requires the standard pair declaration with exactly two immutable f
 Each field must store its corresponding type parameter directly because the helper reads the pair by position.
 Reordered fields use the general evaluator even when both values are text.
 
-The standard result helpers accept [text successes with integer errors](../../tools/eval-result-text-i32.dx) and [integer successes with text errors](../../tools/eval-result-i32-text.dx).
-A [shared numeric helper](../../tools/eval-result-number.dx) accepts any two payloads drawn from `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+Direct result helpers accept [text successes with 32-bit integer errors](../../tools/eval-result-text-i32.dx) and [32-bit integer successes with text errors](../../tools/eval-result-i32-text.dx).
+A [shared helper](../../tools/eval-result-scalar.dx) handles the remaining combinations of `text/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Its generated wrapper evaluates the expression once and preserves the outer constructor.
-An inner result carries either a signed 64-bit integer or a double, so even large integers remain exact.
+It passes text unchanged to the constructor formatter and keeps signed 64-bit integers separate from doubles so large integers remain exact.
 All result helpers require the standard constructor order of `Ok` followed by `Err`.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.
 The [constructor formatter](../../tools/constructor-preview.dx) preserves the inferred spelling, such as `result/T` for a direct import and `std/result/T` for a transitive one.

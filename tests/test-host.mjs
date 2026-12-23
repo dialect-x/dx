@@ -1885,6 +1885,8 @@ async function scalarStream() {
       '(variant (option/T text/T) Some "' + part + '")',
       '(variant (result/T text/T i32/T) Ok "' + part + '🌱")',
       '(variant (result/T i32/T text/T) Err "' + part + '🌱!")',
+      '(variant (result/T text/T f64/T) Ok "' + part + '🌱")',
+      '(variant (result/T i64/T text/T) Err "' + part + '🌱!")',
       '(pair/make "' + part + '🌱" "end")',
       '(pair/make "start" "' + part + '🌱")',
       '(text/split-once "' + part + '🌱=a" "=")',
@@ -1897,11 +1899,12 @@ async function scalarStream() {
   assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
   assert.ok(listReplies.every(reply => !('length' in reply)))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: lists}), listOutput)
-  const numbers = [
+  const scalars = [
+    ['text/T', '(ref/cast text/T (u16-array/literal 0 34 92 55296))'],
     ['i32/T', '-2147483648'], ['i64/T', '(i64/literal "9223372036854775807")'],
     ['f32/T', '(f32/from-bits 1)'], ['f64/T', '(f64/literal -0.0)'],
   ]
-  const numericResults = numbers.flatMap(([a, x]) => numbers.flatMap(([b, y]) => [
+  const scalarResults = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
     `(variant (result/T ${a} ${b}) Ok ${x})`, `(variant (result/T ${a} ${b}) Err ${y})`,
   ]))
   const enums = ['(variant (option/T i32/T) Some -2147483648)', '(variant (option/T i32/T) None)',
@@ -1918,7 +1921,7 @@ async function scalarStream() {
     '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
     '(result/of-option (variant (option/T i32/T) None) "missing")',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
-    ...numericResults,
+    ...scalarResults,
     '(variant (result/T i64/T f32/T) Err (f32/from-bits -1))',
     '(variant (result/T f32/T i32/T) Ok (f32/from-bits 2139095040))',
     '(result/map (variant (result/T i32/T f32/T) Ok 42) (lambda [(n i32/T)] (i64/from-i32 n)))',
