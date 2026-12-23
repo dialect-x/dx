@@ -48,6 +48,14 @@ After verification the launcher counts the remaining suites that need individual
 It raises the default compiler limit from 12 to 24 for this phase when more than 16 remain.
 In that case, if multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
 A single changed suite keeps its usual heap even in a large selection.
+
+With the larger heap, an unfiltered run outside a workspace can prepare up to four consecutive loose suites smaller than 64 KiB under one directory grant.
+The [compiler](../../compiler/lookup.dx) reuses parsed sources across siblings and builds a fresh graph for each entry.
+It writes a module, an input proof and finally a source snapshot to a private directory under the slot number.
+The launcher compares the snapshot with the focused input before using the module and checks its digest before publication.
+Examples, compile-time host requests and missing or changed snapshots take the individual path.
+If a bulk cache read fails, each suite gets its own cache check before recompilation.
+
 Without a workspace, each [reader](../../compiler/test-record.dx) verifies loose files and local libraries together and shares import digests within each physical directory grant.
 When the source directory contains `dx.lib`, the reader checks the library record for that directory and reads the entry through the same grant as its imports.
 From 32 selected suites the launcher can start one reader per 16 suites up to the compiler worker limit.

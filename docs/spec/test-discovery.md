@@ -25,6 +25,8 @@ Pass a file explicitly to run tests in any dX source or Markdown document.
 After discovery, the [Linux amd64 launcher](../../tools/test-command.sh) can use up to 24 workers under that budget when more than 16 selected modules need individual preparation.
 Loose suites share the private compiler image and digest captured for discovery.
 Each worker still checks that the compiler on disk matches the image before staging its suite.
+The [preparation protocol](tests.md#native-test-discovery) also shares a compiler process across small loose siblings on broad unfiltered misses.
+The [native host tests](../../tests/test-host.mjs) edit one sibling after compilation and compare all cached modules and input proofs with a serial run.
 Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
 Each group contains at most four entries.
 Documentation blocks can share a batch with other blocks, including different examples from the same file.

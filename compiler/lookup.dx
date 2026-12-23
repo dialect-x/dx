@@ -1769,12 +1769,45 @@
           ((Ok (Bytes bytes)) (cli/write-bytes bytes))
           (_ (cli/exit 2)))))))
 
+; A private staging directory receives only complete siblings under numeric names.
+; Leave misses to the focused compiler, including examples and compile-time host calls.
+(fn/private prepare-table [(entry Input) (documents source/Cache) (root text/T) (repo text/T)
+  (compiler text/T) (label text/T) (slot i32/T)] (option/T unit/T)
+  (let/* [
+    (name (try/option (path/file-name label)))
+    (code (try/option (option/of-result (cli/read-file-text-at 3 name :follow false))))
+    (_ (if (text/contains code "@example") (return (variant _ None)) ()))
+    (request (with entry {entry (variant _ Some name) test-label (variant _ Some label)}))
+    (reply (try/option (option/of-result (batch request (variant _ None) (variant _ Tests) (array/literal text/T)
+      :reuse documents :example (variant _ Some code) :proof (new InputProof name root repo compiler)))))
+    (save (lambda [(suffix text/T) (data byte-array/T)]
+      (option/of-result (cli/replace-file-at 5 (text/format slot suffix) data))))]
+    (match reply
+      ((WithProof module record) :when (! (text/= record ""))
+        (do
+          (try/option (save ".wasm" module))
+          (try/option (save ".inputs" (encoded record)))
+          (save ".source" (encoded code))))
+      (_ (variant _ None)))))
+
+(fn/private prepare-tables [(entry Input) (root text/T) (repo text/T) (compiler text/T) (labels (array/T text/T))] unit/T
+  (let documents (source/cache)
+    (do
+      (array/fold labels 0 (lambda [i label]
+        (do (prepare-table entry documents root repo compiler label i) (+ i 1))))
+      ())))
+
 (fn/private dispatch [(entry Input) (owner (option/T text/T)) (query Query) (names (array/T text/T))] unit/T
   (match query
     ((Build) :when (and (get entry separate) (get entry library) (! (get entry block))
       (option/is-some (get entry entry)) (option/is-none owner)
       (match names ((:array "--command" _ _) true) (_ false)))
       (target-command entry (array/get names 1) (array/get names 2)))
+    ((Tests) :when (and (get entry table) (get entry separate) (! (get entry block)) (! (get entry library))
+      (option/is-none owner) (match names ((:array "--siblings" _ _ _ _ _ :rest) true) (_ false)))
+      (match names
+        ((:array _ root repo compiler :rest labels) (prepare-tables entry root repo compiler labels))
+        (_ (trap))))
     ((Tests) :when (and (get entry table) (get entry separate)
       (if (get entry block) (option/is-some (get entry entry))
         (and (option/is-none (get entry entry)) (! (get entry library))))

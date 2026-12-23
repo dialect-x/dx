@@ -197,12 +197,16 @@ On Linux amd64, uncached loose suites share the compiler image and digest captur
 When more than 16 selected suites need preparation, the default compiler limit rises from 12 to 24 within the CPU and memory budget.
 Explicit `--jobs` settings still apply across all phases.
 
+On Linux amd64, broad unfiltered test runs can prepare up to four small loose siblings in one [compiler process](docs/spec/tests.md#native-test-discovery).
+Each module keeps its own input proof and source snapshot.
+If an entry changes during preparation, only that entry needs a focused retry.
+
 ## Next small milestone
 
-Reduce repeated compiler startup during test preparation on Linux amd64.
-Measure how many compiler invocations rebuild uncached loose sibling suites with identical grants.
-Reuse a worker across eligible inputs while keeping source snapshots, cache proofs, diagnostics and fallback independent for each suite.
-Compare execution after discovery with fresh dX caches and both cold and warm Wasmtime caches.
+Reuse checks of unchanged imports while preparing sibling test modules.
+Start from the [discovery checks](docs/spec/test-discovery.md) and measure how often their conditions hold during execution.
+Compare the complete emitted modules, cache proofs and diagnostics against fresh builds after transitive edits and failures.
+Keep the optimization only if it reduces preparation time on representative projects.
 
 ## Bootstrap details
 

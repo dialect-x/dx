@@ -35,6 +35,8 @@ For alternating warm runs with two compilers, give each its own absolute `DX_CAC
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
 Alternate edited listings and execution with the previous suite records in place.
 When comparing cache readers, check the ordered plan and every staged source and Wasm module before timing the complete run.
+Count both `--table --siblings` and individual `--test-block tests` calls when tracing preparation.
+In a Wasmtime wrapper, use an absolute engine path because the compile-time evaluator can clear environment variables.
 For [saved test sessions](../../../../../docs/spec/tests.md), compare each edited reply and the complete cached module with a fresh run.
 Keep an independent dependency unchanged when checking invalidation because the [revision planner](../../../../../compiler/revision.dx) starts over if an edit affects every unit.
 Include a type error in a standard function reachable only from an excluded test.

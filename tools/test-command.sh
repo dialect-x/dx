@@ -312,7 +312,10 @@ run_focused_test() (
       cp -- "$compiler" "$work/dx.wasm" && sum=$(sha256sum < "$work/dx.wasm") || exit 2
       snapshot="${sum%% *}  $standalone"
     fi
-    if [[ -n $page_block ]]; then
+    local prepared=${7-} log=$work/log
+    if [[ -n $prepared && -z $page_block && -f $prepared.source ]] && cmp -s -- "$work/source" "$prepared.source"; then
+      run_module=$prepared.wasm log=$prepared.inputs
+    elif [[ -n $page_block ]]; then
       [[ $page_block == /* && $page_block != *::* ]] || exit 2
       grant=(--dir "${page_block%/*}::stream")
       source+=(--test-block)
@@ -334,7 +337,7 @@ run_focused_test() (
     elif [[ $status != 0 ]]; then exit 2
     fi
     core_binary < "$run_module" || exit 2
-    record=$(<"$work/log")
+    record=$(<"$log")
     sum=$(sha256sum < "$run_module") || exit 2
     [[ ${record%%$'\n'*} == "dx-test-v1 ${sum%% *}" ]] || exit 2
     printf '%s%s%s\n' "${filter_hint:+$filter_hint }" "${page_digest:+$page_digest }" "${record#*$'\n'}" >"$work/inputs"
@@ -348,9 +351,8 @@ run_focused_test() (
   if [[ -n $target ]]; then
     cmp -s -- "$standalone" "$session_image" || exit 2
     # Only Markdown fences already have a source snapshot in the page directory.
-    if [[ -n $fence ]]; then cp -- "$run_module" "$target/" || exit 2
-    else cp -- "$work/source" "$run_module" "$target/" || exit 2
-    fi
+    if [[ -z $fence ]]; then cp -- "$work/source" "$target/" || exit 2; fi
+    cp -- "$run_module" "$target/suite.wasm" || exit 2
     exit 0
   fi
   local -a report=("$label" "$filter" "$first_seed" "$cases")
@@ -995,6 +997,40 @@ test_batch_memory() {
   local value
   available_memory 2>/dev/null && (( value / 1048576 >= limit ))
 }
+# Grant one physical source directory and a private output directory for small siblings.
+prepare_siblings() {
+  local label=${items[$1]:1} dir entry compiler=$session_image heap
+  local -a source=() labels=()
+  inspection_file "" --defer-heap && (( ${#source[@]} == 2 )) && [[ ${source[1]} != std/* ]] || return 1
+  local k
+  for k in "$@"; do labels+=("${items[k]:1}"); done
+  mkdir -- "$shared" || return 1
+  "${wasm_runner[@]}" -O gc-heap-initial-size="$minimum_heap" --dir "$dir::." --dir "$repo/std::std" \
+    --dir "$shared::stage" "$session_image" --std-preopen "${source[@]}" tests -- --table \
+    --siblings "$dir" "$repo" "$digest  $test_compiler" "${labels[@]}" </dev/null
+}
+# Each worker publishes its slots independently and leaves errors in plan order.
+prepare_group() (
+  local k offset=0 shared= prepared= status=0 label
+  if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
+  if (( $# > 1 )); then
+    shared=$stage/siblings-$1
+    prepare_siblings "$@" >/dev/null 2>&1 || shared=
+  fi
+  for k in "$@"; do
+    label=${items[k]:1}
+    if [[ -n $shared ]]; then prepared=$shared/$offset; fi
+    if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace" "$minimum_heap" "$prepared" \
+        >"$stage/$k.compile" 2>&1; then :
+    elif [[ $? == 1 && -s $stage/$k.compile ]]; then
+      mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
+      status=3
+    else exit 2
+    fi
+    (( ++offset ))
+  done
+  exit "$status"
+)
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
   local stage=$work item k message failed=0 minimum_heap=0 limit=$limit
@@ -1032,17 +1068,27 @@ run_plan() {
   fi
   # Match discovery on broad misses without changing the heap for a single edited suite.
   if (( ${#missing[@]} > 16 && limit > 1 )) && test_batch_memory; then minimum_heap=536870912; fi
-  for k in "${missing[@]}"; do
-    (
-      label=${items[k]:1}
-      if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
-      if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace" "$minimum_heap"; then exit 0
-      elif [[ $? == 1 && -s $stage/$k.compile ]]; then
-        mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
-        exit 3
-      else exit 2
-      fi
-    ) >"$stage/$k.compile" 2>&1 &
+  local i=0 first label dir
+  local -a sizes=() paths=()
+  # A failed bulk reader can still leave individually reusable modules.
+  if (( minimum_heap )) && [[ -z $filter && -z $discovery_workspace && -n $digest && $stage != *::* ]] &&
+      { (( restored )) || [[ ! -d ${DX_CACHE_DIR:-$repo/_build}/dx-test-v1 ]]; }; then
+    for k in "${missing[@]}"; do paths+=("${items[k]:1}"); done
+    mapfile -t sizes < <(stat -c %s -- "${paths[@]}" 2>/dev/null)
+    if (( ${#sizes[@]} != ${#missing[@]} )); then sizes=(); fi
+  fi
+  while (( i < ${#missing[@]} )); do
+    first=$i
+    (( ++i ))
+    if (( ${sizes[first]:-65536} < 65536 )); then
+      label=${paths[first]}
+      dir=${label%/*}
+      while (( i < ${#missing[@]} && i-first < 4 && sizes[i] < 65536 )); do
+        [[ ${paths[i]%/*} == "$dir" || ( $label != */* && ${paths[i]} != */* ) ]] || break
+        (( ++i ))
+      done
+    fi
+    prepare_group "${missing[@]:first:i-first}" &
     pids+=("$!")
     if (( ${#pids[@]} == limit )); then collect_listing_slot || return 2; fi
   done

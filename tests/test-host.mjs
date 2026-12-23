@@ -604,6 +604,14 @@ function batchCompilation(project, files, trace, env, initial) {
   mkdirSync(library)
   writeFileSync(join(library, 'dx.lib'), '(library "batch")', {flag: 'wx'})
   writeFileSync(join(library, 'sample.test.dx'), '(test "library" true)', {flag: 'wx'})
+  const sibling = join(project, 'sibling.dx')
+  const consumers = files.slice(4, 8)
+  writeFileSync(sibling, '(fn answer [] i32/T 42)', {flag: 'wx'})
+  for (const name of consumers) {
+    const file = join(project, name)
+    assert.equal(readFileSync(file, 'utf8'), '(test "range" true)')
+    writeFileSync(file, '(import sibling) (test "range" (> (sibling/answer) 0))')
+  }
   const edited = join(project, files[1])
   utimesSync(edited, 1, 1)
   const builds = (jobs = '3') => {
@@ -621,19 +629,48 @@ function batchCompilation(project, files, trace, env, initial) {
     return readFileSync(trace + '.build', 'utf8').trim().split('\n').filter(Boolean)
   }
   const compiled = builds()
-  assert.equal(compiled.length, files.length + 1)
+  const groups = compiled.filter(line => line.includes(' --table --siblings '))
+  const loose = compiled.filter(line => !line.includes(' --library '))
+  // Only the slot changed after compilation needs an individual retry.
+  for (const file of files) {
+    const expected = groups.length && file === files[2] ? 2 : 1
+    assert.equal(loose.filter(line => line.includes(file)).length, expected, file)
+  }
+  assert.equal(compiled.length, loose.length + 1)
+  if (groups.length) {
+    assert.equal(groups.length, 8)
+    assert.equal(loose.length, 12)
+    assert.ok(groups.every(line => !line.includes(files[17])))
+  }
   // Every loose compiler must read discovery's private image, including paths containing spaces.
   const images = readFileSync(trace + '.images', 'utf8').trimEnd().split('\n')
-  assert.equal(images.length, files.length)
+  assert.equal(images.length, loose.length)
   assert.equal(new Set(images).size, 1)
   assert.notEqual(images[0], compiler)
   assert.equal(existsSync(images[0]), false)
   const heap = line => line.match(/-O gc-heap-initial-size=(\d+)/)[1]
   const small = compiled.find(line => line.includes(files[1]))
+  if (heap(small) === '536870912') assert.ok(groups.length)
+  // Compare the complete stored proofs and modules with independent single-file builds.
+  const serial = join(project, '_build-serial')
+  const solo = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', '1', ...files],
+    {cwd: project, env: {...env, DX_CACHE_DIR: serial}, encoding: 'utf8'})
+  assert.equal(solo.status, 0, solo.stdout + solo.stderr)
+  const savedDir = join(serial, 'dx-test-v1')
+  const records = readdirSync(savedDir).filter(name => /\.(inputs|wasm)$/.test(name))
+  assert.equal(records.length, files.length * 2)
+  for (const name of records) {
+    assert.deepEqual(readFileSync(join(env.DX_CACHE_DIR, 'dx-test-v1', name)), readFileSync(join(savedDir, name)), name)
+  }
   if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
     assert.equal(heap(small), heap(compiled.find(line => line.includes('--library'))))
     assert.equal(heap(small), heap(initial.calls.split('\n').find(line => line.includes(files[1]))))
   }
+  writeFileSync(sibling, '(fn answer [] i32/T 43)')
+  utimesSync(sibling, 1, 1)
+  const changed = builds()
+  assert.equal(changed.length, consumers.length)
+  for (const name of consumers) assert.ok(changed.some(line => line.includes(name)), name)
   writeFileSync(edited, '(test "edits" true)')
   utimesSync(edited, 1, 1)
   const rebuilds = builds()
@@ -668,7 +705,7 @@ function cachedDiscovery() {
   writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
-  *" --test-block tests "*)
+  *" --test-block tests "*|*" --table --siblings "*)
     echo "$*" >> "$TRACE.build"
     case " $* " in
       *" --library "*) ;;
@@ -676,6 +713,12 @@ case " $* " in
            if test "$arg" = --std-preopen; then echo "$previous" >> "$TRACE.images"; break; fi
            previous=$arg
          done ;;
+    esac
+    case " $* " in
+      *" --table --siblings "*"range 02.test.dx "*)
+        PATH="$ENGINE_PATH" wasmtime "$@" || exit 1
+        printf '%s\\n' '(test "updated" true)' >"range 02.test.dx"
+        exit 0 ;;
     esac ;;
   *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
   *" --load-library "*) echo single >> "$TRACE.single" ;;
