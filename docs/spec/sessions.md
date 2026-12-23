@@ -35,14 +35,18 @@ The public selector, evaluator and builder use the same framing on pipes.
 With a standalone compiler, `./dx check --stdio FILE` keeps a Wasmtime process open for checks, position queries, effects and analysis snapshots.
 Send `bindings`, `calls` or `calls --bindings` to retrieve the same S-expression as the corresponding standalone command.
 Use `./dx build --stdio FILE` for repeated command builds or `./dx build --module --stdio FILE` for libraries and plugins.
-Checks, queries and builds share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
+Checks, queries and builds for the same revision share one prepared graph and up to 16 successful replies while every recorded source, manifest and lockfile remains byte-identical.
 The prepared graph stores the result of whole-program validation, including a deterministic diagnostic if validation failed.
 Display path overrides can reuse validation and selector spans for the same graph and symbol index.
 Replacing either input requires a fresh check and source positions.
 Cursor queries can still resolve symbols independently.
 The session also checks whether a previously absent lockfile appeared.
-An edit or read failure invalidates the current replies.
-The session keeps one independently prepared snapshot as a baseline and resolves all inputs before considering reuse.
+A changed or unreadable input invalidates the replies for that revision.
+The first unsaved edit shares the saved syntax and checked baseline but keeps later replacements separate.
+Successive unsaved edits update that same working copy.
+Returning to disk drops the working copy and revalidates every saved input in its original read order, including imports absent from the last edit.
+This also preserves the baseline for the next edit after undo.
+Each revision keeps one independently prepared snapshot as a baseline and resolves all inputs before considering reuse.
 On the next load the checker can reuse syntax for identical paths and text from the last complete source graph.
 It resolves imports and checks declarations again.
 Resident builds use the same source validation and syntax reuse as checks.

@@ -2264,6 +2264,23 @@
       (_ (variant _ Err path)))) :standard true)
     (match input ((Ok value) value) (_ (trap)))))
 
+(test "forked editor history preserves the saved graph across import changes"
+  (let/* [
+    (saved (pipeline/history))
+    (prepare (lambda [(history pipeline/History) (graph source/Program)]
+      (match (pipeline/prepare-edit history graph "function" "")
+        ((Ok item) item)
+        (_ (trap)))))
+    (disk (source-graph "(import dep) (fn f [] i32/T (dep/value))" "(fn value [] i32/T 42)"))
+    (before (prepare saved disk))
+    (fork (pipeline/fork-history saved))
+    (edit (source-graph "(fn f [] i32/T true)"))]
+    (and
+      (result/is-ok (pipeline/check before))
+      (ref/same before (prepare fork disk))
+      (! (result/is-ok (pipeline/check (prepare fork edit))))
+      (ref/same before (prepare saved disk)))))
+
 (fn/private client [(code text/T) (dependency text/T)] pipeline/Prepared
   (match (pipeline/prepare (source-graph code dependency) "function" "" :editor true)
     ((Ok prepared) prepared)

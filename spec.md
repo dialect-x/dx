@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Measure recovery time in `dx check --stdio compiler/emit.dx` after invalid unsaved edits on Linux amd64.
-Distinguish edits that preserve imports from those that change the dependency graph.
-Reduce repeated work when returning to saved source while ensuring edits to dependencies invalidate stale answers.
-Compare diagnostics and queries with a fresh checker and measure the memory cost of retaining state.
+Measure undo between unsaved revisions in `dx check --stdio compiler/emit.dx` on Linux amd64 without an intervening disk request.
+Check whether dropping and restoring imports forces a full rebuild even when the original graph is still available.
+Reuse validated work for repeated overlays where measurements justify it.
+Bound retained state and compare queries and diagnostics with a fresh checker after edits to dependencies.
 
 ## Bootstrap details
 
@@ -93,6 +93,7 @@ The launcher validates the resulting Wasm before publication.
 The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose files and local libraries without Node on Linux amd64.
 Direct checks of regular files in the installation’s own `std/` directory preserve their standard module identity across saved and unsaved edits.
 Direct checks in `compiler/` keep the selected compiler running even when a saved edit breaks the next bootstrap.
+[Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.

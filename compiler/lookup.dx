@@ -622,10 +622,12 @@
   (files (array/T InputFile)) (mut answers (map/T text/T byte-array/T)) (mut tests (option/T (array/T json/T)))])
 
 (struct/private CachedFile [(content text/T) (watch Watched) (position i32/T)])
-(struct/private SessionCache [(input Input) (same-request bool/T) (mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+(struct/private Revision [(mut current (option/T Snapshot)) (documents source/Cache) (history pipeline/History)
+  (mut sources (map/T text/T CachedFile))])
+(struct/private SessionCache [(input Input) (same-request bool/T) (saved Revision) (mut active Revision)
   (evaluation evaluation/Cache) (mut text-reader text/T) (mut standard (map/T text/T cli/FileSnapshot))
-  (mut sources (map/T text/T CachedFile)) (locate (-> text/T text/T)) (examples bool/T)])
-(struct/private Edit [(session SessionCache) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
+  (locate (-> text/T text/T)) (examples bool/T)])
+(struct/private Edit [(revision Revision) (changed i32/T) (sources (map/T text/T CachedFile)) (inputs (vector/T Watched))])
 
 ; Recheck every read including the absence of an optional lockfile.
 ; Library paths under std/ carry a ./ prefix to distinguish the two preopens.
@@ -650,7 +652,7 @@
 (fn/private read-source [(edit Edit) (entry Input) (path text/T)] (result/T text/T text/T)
   (let/* [
     (position (vector/length (get edit inputs)))
-    (file (match (map/get (get (get edit session) sources) path)
+    (file (match (map/get (get (get edit revision) sources) path)
       ((Some old) :when (reusable old (get edit changed)) (with old {position position}))
       (_ (let/* [
         (target (watch entry path (variant _ None)))
@@ -663,7 +665,7 @@
       (variant _ Ok (get file content)))))
 
 ; An unsaved revision replaces only the entry for one request.
-; Switching between disk and memory invalidates answers even if the imports are unchanged.
+; Only identical revisions can share replies.
 (fn/private same-entry [(previous (option/T text/T)) (overlay (option/T text/T))] bool/T
   (match previous
     ((Some old) (match overlay ((Some current) (text/= old current)) (_ false)))
@@ -674,7 +676,16 @@
   (result/T Snapshot text/T)
   (let/* [
     (entry (get cache input))
-    (changed (match (get cache current)
+    ; Fork once per run of overlays so a changed import cannot evict the disk baseline.
+    ; Returning to disk drops the fork and validates the saved inputs in their original order.
+    (saved (get cache saved))
+    (active (if (option/is-none overlay) saved
+      (if (ref/same (get cache active) saved)
+        (new Revision (variant _ None) (source/fork-cache (get saved documents))
+          (pipeline/fork-history (get saved history)) (get saved sources))
+        (get cache active))))
+    (_ (set cache active active))
+    (changed (match (get active current)
       ((None) -1)
       ((Some previous) :when (! (same-entry (get previous overlay) overlay)) -1)
       ((Some previous) :when (get cache same-request) (return (variant _ Ok previous)))
@@ -682,9 +693,9 @@
         (match (array/find-index (get previous inputs) (lambda [file] (! (unchanged file))))
           ((Some i) i)
           (_ (return (variant _ Ok previous)))))))
-    (_ (set cache current (variant _ None)))
+    (_ (set active current (variant _ None)))
     (files ((vector/create InputFile)))
-    (edit (new Edit cache changed (map/create) (vector/create)))
+    (edit (new Edit active changed (map/create) (vector/create)))
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.
     (content (match (get entry entry)
       ((Some path) :when (get cache examples)
@@ -695,22 +706,22 @@
       ((Some code) :when (and (get cache examples) (text/contains code "@example")) (comment/maybe-example-source code))
       (_ (variant _ None))))
     (original (try/result (program entry (variant _ Some files) (variant _ Some edit)
-      :reuse (variant _ Some (get cache documents)) :overlay content :example block)))
-    (_ (set cache sources (get edit sources)))
-    (base (try/result (pipeline/prepare-edit (get cache history) original (label kind) name)))
+      :reuse (variant _ Some (get active documents)) :overlay content :example block)))
+    (_ (set active sources (get edit sources)))
+    (base (try/result (pipeline/prepare-edit (get active history) original (label kind) name)))
     (prepared (with base {locate (get cache locate)}))
     (_ (array/for-each (array/of-vector files) (lambda [file]
       (vector/push (get edit inputs) (watch entry (get file path)
         (option/map (get file content) (lambda [source] (cli/file-content (encoded (get source text))))))))))
     (next (new Snapshot overlay (array/of-vector (get edit inputs)) prepared (source-files original files) (map/create) (variant _ None)))]
-    (do (set cache current (variant _ Some next)) (variant _ Ok next))))
+    (do (set active current (variant _ Some next)) (variant _ Ok next))))
 
 (struct/private PreviewReads [(mut covered bool/T)])
 
 ; Only the current snapshot's sources have already passed byte validation.
 (fn/private preview-loader [(cache SessionCache) (reads PreviewReads)] source/Loader
   (lambda [(path text/T)] (result/T text/T text/T)
-    (match (map/get (get cache sources) path)
+    (match (map/get (get (get cache active) sources) path)
       ((Some file) (variant _ Ok (get file content)))
       (_ (do (set reads covered false) (read (get (get cache input) separate) path))))))
 
@@ -878,7 +889,7 @@
               (let code (try/result (pipeline/preview-patch prepared
                 (text/slice line 6 (text/code-unit-length line))
                 (option/value-or (get (get cache input) entry) "") (preview-loader cache reads)
-                (get (get cache input) standard) (get cache documents)))
+                (get (get cache input) standard) (get (get cache active) documents)))
                 (variant _ Ok (text/format "{\"ok\":true,\"source\":" (json/quote code) "}"))))
             :reads reads)))
       ((:as (:array "rename" :rest) parts)
@@ -987,8 +998,8 @@
 
 ; Keeps validated replies and checked bodies local to one session.
 (fn/private fresh-session [(input Input) (locate (-> text/T text/T)) (examples bool/T :default false)] SessionCache
-  (new SessionCache input false (variant _ None) (source/cache) (pipeline/history) (evaluation/cache) ""
-    (map/create) (map/create) locate examples))
+  (let saved (new Revision (variant _ None) (source/cache) (pipeline/history) (map/create))
+    (new SessionCache input false saved saved (evaluation/cache) "" (map/create) locate examples)))
 
 ; A session has one filter and the host retains the last module until its snapshot changes.
 (fn/private send-tests [(cache SessionCache) (state Snapshot) (filter text/T) (line text/T) (host suite/Retained)] (result/T (array/T json/T) text/T)

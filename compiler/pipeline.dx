@@ -413,6 +413,10 @@
 ; Starts an editor session without any reusable bodies.
 (fn history [] History (new History (variant _ None) (new HeaderCache (variant _ None))))
 
+; Shares the checked baseline while keeping later baseline and header replacements independent.
+(fn fork-history [(original History)] History
+  (new History (get original baseline) (new HeaderCache (get (get original headers) current))))
+
 (fn/private incremental [(history History) (expanded source/Program) (plain bool/T)] (option/T Prepared)
   (let/* [
     (old (try/option (get history baseline)))

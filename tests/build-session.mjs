@@ -80,9 +80,15 @@ async function toolchainChecks(launcher, root, blocked, regular) {
     const query = 'definition --offset ' + offset
     const original = (await compare(query, true)).definition
     assert.ok(original.startsWith(dependency + ':'))
+    const detached = 'check-source "(fn f [] i32/T true)"'
+    await compare(detached, false)
+    assert.equal((await compare(query, true)).definition, original)
+    // This dependency is absent from the overlay and must still invalidate the saved definition.
+    await compare(detached, false)
     edit(dependency, '\n' + initial)
     const moved = (await compare(query, true)).definition
     assert.equal(moved, original.replace(/:(\d+):/, (_, line) => ':' + (Number(line) + 1) + ':'))
+    await compare('check-source "(fn f [] i32/T 42)"', true)
     edit(dependency, '(')
     assert.ok((await compare('check', false)).diagnostic.startsWith(dependency + ':'))
     edit(dependency, initial)
@@ -231,6 +237,7 @@ async function libraryChecks(launcher, app, blocked, regular, explicit) {
     await compare(false, overlay)
     edit(manifest, dependency('left'))
     await compare(true)
+    await compare(true, 'check-source "(fn f [] i32/T 42)"')
     writeFileSync(lock, 'stale', {flag: 'wx'})
     assert.match((await compare(false)).diagnostic, /dx\.lock/)
     unlinkSync(lock)
