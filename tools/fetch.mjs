@@ -31,7 +31,7 @@ const lock = join(project, 'dx.lock')
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
-// Pass the repository origin, staged file list or candidate lock as data, outside the CLI option grammar.
+// Pass repository origins, trees, file lists and candidate locks as data, outside the CLI option grammar.
 function driver(mode, directory, input) {
   const {root, file} = sourceLayout(join(directory, 'dx.lib'), directory === project ? workspace : null)
   if (root.includes('::')) throw new Error('Unsupported WASI directory name containing ::')
@@ -66,31 +66,15 @@ function readGit(pin, work) {
   git(['init', '--quiet', '--bare', '--template=', '--object-format=' + (commit.length === 40 ? 'sha1' : 'sha256')])
   git(['-c', 'http.followRedirects=false', 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', '--depth=1', '--', source, commit])
   if (git(['cat-file', '-t', commit]).toString().trim() !== 'commit') throw new Error('Expected a Git commit ID')
-  const blobs = new Map()
-  const sources = []
-  for (const row of decoder.decode(git(['ls-tree', '-rz', commit])).split('\0')) {
-    if (!row) continue
-    const tab = row.indexOf('\t')
-    const name = row.slice(tab + 1)
-    if (name === 'dx.lib' || name.endsWith('.dx')) sources.push(name)
-    else if (!name.endsWith('.json') && !name.endsWith('.csv')) continue
-    blobs.set(name, row.slice(0, tab).split(' '))
-  }
-  if (!blobs.has('dx.lib')) throw new Error('Pinned repository has no root dx.lib')
+  const tree = git(['ls-tree', '-rz', commit])
   const snapshot = join(work, 'snapshot')
-  function stage(names) {
-    const ids = names.map(name => {
-      if (!blobs.has(name)) throw new Error('Missing Git source entry ' + JSON.stringify(name))
-      const [mode, type, id] = blobs.get(name)
-      if (!['100644', '100755'].includes(mode) || type !== 'blob' ||
-          /[:\\\r\n]/.test(name) || name.split('/').some(part => ['', '.', '..', '.git'].includes(part.toLowerCase()))) {
-        throw new Error('Unsupported Git source entry ' + JSON.stringify(name))
-      }
-      return id
-    })
+  function stage(files) {
+    const input = Buffer.concat([Buffer.from(JSON.stringify({commit, files}) + '\n'), tree])
+    const blobs = JSON.parse(driver('--fetch-tree', work, input))
+    const ids = blobs.map(blob => blob.id)
     const data = git(['cat-file', '--batch'], ids.join('\n') + '\n')
     let pos = 0
-    for (const [i, file] of names.entries()) {
+    for (const [i, {path: file}] of blobs.entries()) {
       const end = data.indexOf(10, pos)
       const [id, type, size] = data.toString('ascii', pos, end).split(' ')
       const next = end + 1 + Number(size)
@@ -102,8 +86,9 @@ function readGit(pin, work) {
       writeFileSync(path, bytes, {flag: 'wx'})
       pos = next + 1
     }
+    return blobs.map(blob => blob.path)
   }
-  stage(sources)
+  const sources = stage([])
   const plan = fetchPlan(snapshot, pin.repository)
   if (plan.paths.length || plan.allowed.length) throw new Error('Pinned libraries cannot declare editable paths or grant repository access')
   if (plan.dataFiles.length) stage(plan.dataFiles)

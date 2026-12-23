@@ -1,0 +1,40 @@
+(import git-tree)
+(import std/array)
+(import std/result)
+(import std/text)
+
+(fn/private row [(path text/T) (mode text/T :default "100644") (id text/T :default "0123456789abcdef0123456789abcdef01234567")] text/T
+  (text/format mode " blob " id "\t" path "\u0000"))
+
+(fn/private sources [(tree text/T)] (result/T (array/T git-tree/Blob) text/T)
+  (git-tree/blobs-for tree 40 (array/literal text/T)))
+
+(test "tree selection preserves tabs and Unicode in paths and ignores unused data links"
+  (let tree (text/format (row "a\t🌱.dx" "100755") (row "dx.lib") (row "unused.csv" "120000") (row "notes"))
+    (and
+      (match (sources tree)
+        ((Ok (:array {path "a\t🌱.dx"} {path "dx.lib"})) true)
+        (_ false))
+      (match (git-tree/blobs-for tree 40 (array/literal text/T "unused.csv"))
+        ((Err why) (text/contains why "Unsupported Git source entry"))
+        (_ false)))))
+
+(test "tree data requests preserve import order with full SHA-256 object IDs"
+  (let/* [
+    (id "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    (tree (text/format (row "a.csv" :id id) (row "dx.lib" :id id) (row "🌱.json" :id id)))]
+    (and (result/is-err (sources tree))
+      (match (git-tree/blobs-for tree 64 (array/literal text/T "🌱.json" "a.csv"))
+        ((Ok (:array {path "🌱.json" id value} {path "a.csv"})) (text/= value id))
+        (_ false)))))
+
+(test "tree records require a complete frame and an unambiguous root manifest"
+  (and (result/is-err (sources (row "src/dx.lib")))
+    (result/is-err (sources (text/format (row "dx.lib") (row "dx.lib"))))
+    (result/is-err (sources (text/format (row "dx.lib") "truncated")))
+    (result/is-err (sources (text/format (row "dx.lib") "no tab\u0000")))
+    (result/is-err (sources (row "dx.lib" :id "0123456789abcdef0123456789abcdef0123456z")))))
+
+(test "selected tree entries cannot escape the snapshot or write Git metadata"
+  (array/all (array/literal text/T "../x.dx" "/x.dx" "a/.GiT/x.dx" "a\\b.dx" "a:b.dx" "a\nb.dx" "a//b.dx")
+    (lambda [path] (result/is-err (sources (text/format (row "dx.lib") (row path)))))))

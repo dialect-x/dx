@@ -79,6 +79,10 @@ The integration fixture in `tests/deps.mjs` checks shared opaque types, position
 
 Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
 Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
+For `fetch-tree` pass a JSON line containing `commit` and `files` followed by the raw output of `git ls-tree -rz`.
+An empty file list selects the root manifest and dX sources in tree order.
+A list of data paths selects those blobs in request order.
+Run `./dx test compiler/git-tree.test.dx` to check path handling, both object formats and malformed records.
 The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` on stdin.
 Compare the returned file order and digest against a version 2 fixture before changing the inventory algorithm.
 The compiler sorts new inventories but must reject disordered lists in existing locks.

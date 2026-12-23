@@ -232,11 +232,14 @@ The installed launcher reads the root manifest with Node and Git blocked, even w
 The compiler now computes [Git snapshot inventories](docs/spec/dependencies.md) in dX for both fetching and offline verification.
 A locked fetch validates the complete graph without staging a replacement lockfile.
 
+The [Git tree reader](compiler/git-tree.dx) selects source and data blobs in dX from NUL-delimited tree output.
+It checks full object IDs, file modes and paths before the host requests the selected contents.
+
 ## Next small milestone
 
-Move Git tree selection from the [fetch host](tools/fetch.mjs) into dX.
-Read NUL-delimited tree entries, retain source and data candidates and validate selected files before asking Git for their contents.
-Exercise both object formats, non-ASCII paths, unsupported modes and unselected data files through the existing Git library checks.
+Move Git batch blob decoding into dX.
+Check object IDs, byte lengths, UTF-8 and frame boundaries before writing the selected files with exclusive creation.
+Keep the Git host responsible for process execution and directory setup and test malformed batches independently of Git.
 
 ## Bootstrap details
 

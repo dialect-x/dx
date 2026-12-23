@@ -1,0 +1,67 @@
+(import manifest)
+(import module)
+(import std/array)
+(import std/ascii)
+(import std/json)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+; Pairs a checked relative path with the full object ID to request from Git.
+(struct Blob [(path text/T) (id text/T)] :derive [json/Encode])
+
+(struct/private Request [(commit text/T) (files (array/T text/T))] :derive [json/Decode])
+
+(fn/private safe [(path text/T)] bool/T
+  (and (module/valid-path path) (! (text/contains path "\r")) (! (text/contains path "\n"))
+    (! (array/any (text/split path "/") (lambda [part] (ascii/equal-ignore-case part ".git"))))))
+
+; Selects all dX sources and the root manifest or a nonempty list of requested data files.
+(fn blobs-for [(tree text/T) (width i32/T) (files (array/T text/T))] (result/T (array/T Blob) text/T)
+  (let/* [
+    (_ (if (text/= tree "") (raise "Pinned repository has no root dx.lib") ()))
+    (sources-only (= (array/length files) 0))
+    (_ (if (and (or (= width 40) (= width 64)) (text/ends-with tree "\u0000")) ()
+      (raise "Invalid Git tree stream")))
+    (entries ((map/create text/T text/T)))
+    (sources ((vector/create text/T)))
+    (rows (text/split (text/slice tree 0 (- (text/code-unit-length tree) 1)) "\u0000"))
+    (_ (try/result (array/try-for-each rows (lambda [(row text/T)] (result/T unit/T text/T)
+      (let/* [
+        (parts (match (text/split-once row "\t")
+          ((Some fields) fields)
+          (_ (raise "Invalid Git tree entry"))))
+        (path (get parts second))
+        (source (or (text/= path "dx.lib") (text/ends-with path ".dx")))]
+        (do
+          (if (or (text/= path "dx.lib")
+            (if sources-only source (or (text/ends-with path ".json") (text/ends-with path ".csv"))))
+            (do
+              (if (map/contains entries path) (raise (text/format "Duplicate Git entry " (json/quote path))) ())
+              (map/put entries path (get parts first))
+              (if source (vector/push sources path) ()))
+            ())
+          (variant _ Ok ())))))))
+    (_ (if (map/contains entries "dx.lib") () (raise "Pinned repository has no root dx.lib")))
+    (names (if sources-only (array/of-vector sources) files))]
+    (array/try-map names (lambda [(path text/T)] (result/T Blob text/T)
+      (match (map/get entries path)
+        ((None) (raise (text/format "Missing Git source entry " (json/quote path))))
+        ((Some header)
+          (match (text/split header " ")
+            ((:array (:or "100644" "100755") "blob" id) :when (and (manifest/valid-hex id width) (safe path))
+              (variant _ Ok (new Blob path id)))
+            (_ (raise (text/format "Unsupported Git source entry " (json/quote path)))))))))))
+
+; Reads a JSON request line followed by the unquoted output of git ls-tree -rz.
+(fn report [(input text/T)] (result/T text/T text/T)
+  (let/* [
+    (parts (match (text/split-once input "\n")
+      ((Some pair) pair)
+      (_ (raise "Missing Git tree stream"))))
+    (request (try/result ((json/read-as Request) (get parts first)) :map-error (lambda [_] "Invalid Git tree request")))
+    (blobs (try/result (blobs-for (get parts second) (text/code-unit-length (get request commit)) (get request files))))]
+    (result/map-error (json/write blobs) (lambda [_] "Invalid Git tree report"))))

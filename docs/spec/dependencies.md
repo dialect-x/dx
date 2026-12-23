@@ -31,6 +31,9 @@ Only the root authorizes repositories.
 Shared providers have one nominal identity, and `dx fetch --locked` checks the complete version 2 lock without rewriting it.
 The root `dx.lock` and local snapshots let ordinary commands run offline.
 Each snapshot contains the provider's `dx.lib`, its dX sources and the private data files imported from exposed namespaces or their local dependencies.
+The compiler reads the [NUL-delimited Git tree](../../compiler/git-tree.dx) and selects the manifest and dX sources before requesting their blobs.
+It checks each selected path, regular file mode and full object ID against the repository format.
+Only data files requested by the provider plan undergo the same checks in a second pass.
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
 The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
 Verification requires the recorded order and retains the verified source text for compilation.
