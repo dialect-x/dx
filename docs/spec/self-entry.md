@@ -2,6 +2,9 @@
 
 [Specification](../../spec.md) · [Bootstrap and distribution](index.md#bootstrap-and-distribution) · [Glossary](../glossary.md)
 
+The [launcher](../../dx) loads the [test functions](../../tools/test-command.sh) only for `dx test` and the [evaluation functions](../../tools/eval-command.sh) only for `dx eval`.
+Other commands skip parsing both files on startup.
+
 The `build` query selects a public, nongeneric `(fn main [] unit/T ...)` and exports a nullary `_start` wrapper that drops the unit result.
 The wrapper is separate from the initializer that sets up shared literal data.
 The `emit` query preserves the requested function names and signatures.

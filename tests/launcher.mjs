@@ -4477,9 +4477,16 @@ function checkInstalledCommands() {
   assert.match(invoke(['check', 'main.dx'], {...auto, status: 1}), /wasmtime|wasm|module/i)
   writeFileSync(local, readFileSync(compiler))
   invoke(['check', 'main.dx'], auto)
-  const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
-  assert.deepEqual(JSON.parse(built), {ok: true})
-  assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
+  // Resident builds should never load the test or evaluation launcher.
+  const deferred = ['test-command.sh', 'eval-command.sh'].map(name => join(checkout, 'tools', name))
+  for (const path of deferred) renameSync(path, path + '.saved')
+  try {
+    const built = invoke(['build', '--stdio', 'main.dx', '-o', 'session.wasm'], {input: 'build\n'})
+    assert.deepEqual(JSON.parse(built), {ok: true})
+    assert.deepEqual(readFileSync(join(app, 'session.wasm')), readFileSync(join(app, 'main.wasm')))
+  } finally {
+    for (const path of deferred) renameSync(path + '.saved', path)
+  }
   assert.match(invoke(['build', 'main.dx', '--format', 'wat'], {status: 1}), /requires wasm-tools/)
   const body = '    (do flag "🙂" (trap)))'
   write('fail.dx', ['(fn make [(flag bool/T)] (-> unit/T)', '  (lambda []', body + ')'].join('\r\n'))

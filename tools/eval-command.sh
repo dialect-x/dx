@@ -1,0 +1,231 @@
+# The launcher loads these functions only for dx eval.
+# Wasmtime reports the same trap for division and remainder.
+# Inspect the faulting opcode only when that distinction matters.
+scalar_trap() {
+  local diagnostic offset opcode
+  diagnostic=$(<"$work/trap")
+  case $diagnostic in
+    *'wasm trap: integer divide by zero'*)
+      if [[ $diagnostic =~ 0:[[:space:]]+(0x[[:xdigit:]]+)[[:space:]]+- ]]; then
+        offset=${BASH_REMATCH[1]}
+        opcode=$(od -An -tx1 -j "$offset" -N1 "$work/value.wasm")
+        case $opcode in *6f|*70|*81|*82) echo 'remainder by zero'; return ;; esac
+      fi
+      echo 'divide by zero' ;;
+    *'wasm trap: integer overflow'*) echo 'divide result unrepresentable' ;;
+    *'wasm trap: wasm `unreachable` instruction executed'*) echo 'unreachable' ;;
+    *'wasm trap: out of bounds array access'*) echo 'array element access out of bounds' ;;
+    *'wasm trap: out of bounds memory access'*) echo 'memory access out of bounds' ;;
+    *'wasm trap: invalid conversion to integer'*) echo 'float unrepresentable in integer range' ;;
+    *'wasm trap: call stack exhausted'*) echo 'Maximum call stack size exceeded' ;;
+    *'wasm trap: null reference'*) echo 'dereferencing a null pointer' ;;
+    *'wasm trap: cast failure'*) echo 'illegal cast' ;;
+    *) cat "$work/trap" ;;
+  esac
+}
+# Wait until the launcher has saved both pipe descriptors even for an immediate diagnostic.
+expression_compiler() {
+  IFS= read -r _ || return 1
+  exec "$@"
+}
+# Read the checked module from stdin and use descriptor 3 only for scalar replies.
+expression_reply() {
+  local size value helper limit text_limit label
+  IFS=' ' read -r size helper limit text_limit label || return 0
+  if [[ $size == helper ]]; then
+    [[ -n $helper && " $helpers " == *" $helper "* && $limit =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || return 1
+    exec 3>&-
+    cat >"$work/value.wasm" || return 1
+    if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" \
+        "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
+      scalar_trap >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [[ $size == preview ]]; then
+    exec 3>&-
+    : >"$work/preview"
+    node "$repo/tools/eval-runtime.mjs"
+    return $?
+  fi
+  [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || return 0
+  head -c "$size" >"$work/value.wasm" || return 1
+  if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
+    scalar_trap >&2
+    return 1
+  fi
+  printf %s "$value" >&3
+  exec 3>&-
+  cat
+}
+expression_once() {
+  local pid input output status=0 reply=0
+  local -a statuses
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    coproc expression_compiler "$@" 2>"$work/error"
+    pid=$COPROC_PID
+    input=${COPROC[1]}
+    output=${COPROC[0]}
+    # Own both ends before Bash can reclaim the coprocess descriptors on exit.
+    exec 3>&"$input" 4<&"$output"
+    exec {input}>&- {output}<&-
+    printf '\n' >&3
+    expression_reply <&4 4<&- || reply=$?
+    # Release both pipes before waiting even when the header is unsupported.
+    exec 3>&- 4<&-
+    wait "$pid" || status=$?
+  else
+    mkfifo "$work/reply" || return 0
+    if "$@" <"$work/reply" 2>"$work/error" | expression_reply 3>"$work/reply"; then
+      statuses=("${PIPESTATUS[@]}")
+    else
+      statuses=("${PIPESTATUS[@]}")
+    fi
+    status=${statuses[0]}
+    reply=${statuses[1]}
+  fi
+  if (( reply )); then exit "$reply"; fi
+  if [[ -e $work/value.wasm || -e $work/preview || $status == 3 ]]; then
+    if [[ -s $work/error ]]; then cat "$work/error" >&2; fi
+    if [[ $status == 0 ]]; then exit 0; fi
+    exit 1
+  fi
+}
+expression_query() {
+  local compiler type= status=0 work LC_ALL=C
+  local -a imports=() grant=() standard=()
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} && /$2 != */../* && -f $2 ]] || return 0
+    case $2 in /*) compiler=$2 ;; *) compiler=$PWD/${2#./} ;; esac
+    shift 2
+  elif [[ -z $local_seed || $OSTYPE != linux* ]]; then return 0
+  fi
+  while (( $# )); do
+    case $1 in
+      --type) [[ -z $type ]] || return 0; type=1 ;;
+      --import)
+        if [[ ! ${2-} =~ ^std/[a-z][a-z0-9-]*$ ]]; then
+          echo '--import expects a standard library namespace such as std/path' >&2
+          exit 2
+        fi
+        imports+=("$2")
+        shift ;;
+      *) break ;;
+    esac
+    shift
+  done
+  # Keep terminal editing on the hosted protocol.
+  local lines=
+  if [[ $# == 0 && $OSTYPE == linux* &&
+        $HOSTTYPE == x86_64 && ! -d /dev/stdin && ! ( -t 0 && -t 1 ) ]]; then
+    lines=1
+    set -- --lines
+  fi
+  [[ $# == 1 && $1 != -h ]] || return 0
+  [[ -n $lines || $1 != --* || ( $1 == --stdio && ! -d /dev/stdin ) ]] || return 0
+  local -a runtime=()
+  if [[ -z $type ]]; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+    if [[ -n $lines || $1 == --stdio ]]; then
+      [[ -x $repo/lib/test-host && -f $repo/lib/test-host && ! -L $repo/lib/test-host &&
+         -f $repo/tools/eval-runtime.mjs && ! -L $repo/tools/eval-runtime.mjs &&
+         ! -L $repo/lib/dx.wasm ]] || return 0
+      [[ ! -f $repo/tools/bootstrap.mjs || -f $repo/lib/test-host.inputs ]] || return 0
+      runtime=("$repo/lib/test-host" --eval-stream ${lines:+--lines} --preview "$repo/tools/eval-runtime.mjs")
+    else
+      type -P head od >/dev/null || return 0
+      if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
+    fi
+  fi
+  if (( ${#imports[@]} )); then
+    # Linked entry points can resolve the bundled library from another installation.
+    [[ $repo != *::* && ! -L $repo/tools/eval.mjs && ! -L $repo/tools/standalone-session.mjs &&
+       ! -L $repo/tools/standalone.mjs ]] &&
+      (cd -P -- "$repo/tools" && [[ $PWD == "$repo/tools" ]]) 2>/dev/null || return 0
+    grant=(--dir "$repo/std::std")
+    standard=(--std)
+  fi
+  type -P wasmtime >/dev/null || return 0
+  local -a verify=(--check-eval)
+  if [[ $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
+    [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
+    # A checkout seed may predate the protocol, while the packaged command matches the launcher.
+    local bundled=$repo/lib/dx.wasm
+    if [[ -f $repo/tools/bootstrap.mjs ]] && (( ${#runtime[@]} )); then
+      verify+=("$compiler")
+    elif [[ -f $repo/tools/bootstrap.mjs || ! -f $bundled || -L $bundled ]] ||
+       { [[ ! $compiler -ef $bundled ]] && ! cmp -s -- "$compiler" "$bundled" 2>/dev/null; }; then
+      # Probe with a private blank line so an older compiler leaves the caller's input untouched.
+      local reply
+      reply=$("${wasm_runner[@]}" "$compiler" eval-once -- --lines <<<'' 2>/dev/null) || return 0
+      [[ $reply == skip ]] || return 0
+    fi
+  fi
+  if [[ -f $repo/tools/bootstrap.mjs ]] || (( ! ${#runtime[@]} )); then
+    [[ ${TMPDIR:-/tmp} == /* ]] && type -P mktemp rm cat >/dev/null || return 0
+    work=$(mktemp -d 2>/dev/null) || return 0
+    local verifier=
+    trap 'if [[ -n $verifier ]]; then wait "$verifier" || :; fi; rm -rf -- "$work"' EXIT
+    if (( ${#runtime[@]} )); then
+      # The native host and the checkout compiler have independent inputs.
+      "$repo/tools/test-host.sh" "${verify[@]}" </dev/null 2>/dev/null &
+      verifier=$!
+    fi
+    if [[ -n $local_seed ]]; then checkout_for_query </dev/null; fi
+    if [[ -n $verifier ]]; then
+      if ! wait "$verifier"; then
+        rm -rf -- "$work"
+        trap - EXIT
+        return 0
+      fi
+      verifier=
+    fi
+  fi
+  local query=eval-type
+  if [[ -z $type ]]; then
+    query=eval-once
+    local name path helpers= list=$repo/tools/eval-helpers.txt
+    if [[ -f $list && ! -L $list && -r $list ]]; then
+      while IFS= read -r name; do
+        [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue
+        path=$repo/lib/eval-$name.wasm
+        if [[ -f $path && ! -L $path && -r $path ]]; then
+          if (( ${#runtime[@]} )); then runtime+=(--helper "$name" "$path")
+          else helpers+=${helpers:+" "}$name
+          fi
+        fi
+      done <"$list"
+    fi
+    if (( ${#runtime[@]} )); then
+      grant+=(--env DX_EVAL_HELPERS)
+      if [[ -z $lines ]]; then set -- --stream; fi
+    elif [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers")
+    fi
+  fi
+  local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
+    ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})
+  if (( ${#runtime[@]} )); then
+    # Never retry an input stream once the native host can have consumed a request.
+    "${runtime[@]}" "${run[@]}" || status=$?
+    exit "$status"
+  fi
+  if [[ -z $type ]]; then
+    expression_once "${run[@]}"
+    rm -rf -- "$work"
+    trap - EXIT
+    return 0
+  fi
+  if [[ -n $lines || $1 == --stdio ]]; then
+    "${run[@]}" || status=$?
+    if [[ $status == 3 ]]; then status=1; fi
+    exit "$status"
+  fi
+  "${run[@]}" </dev/null 2>"$work/error" || status=$?
+  if [[ $status == 0 ]]; then exit 0; fi
+  if [[ $status == 3 ]]; then cat "$work/error" >&2; exit 1; fi
+  # An older selected compiler may only support the session protocol.
+  rm -rf -- "$work"
+  trap - EXIT
+}

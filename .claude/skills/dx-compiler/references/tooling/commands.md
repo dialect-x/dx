@@ -2,6 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler tooling](../tooling.md) · [Glossary](../../../../../docs/glossary.md)
 
+Keep command-specific shell functions in the corresponding [test](../../../../../tools/test-command.sh) or [evaluation](../../../../../tools/eval-command.sh) script.
+When splitting the launcher, update [distribution](../../../../../tools/distribute.sh) and check an unrelated command with the deferred files absent.
+Time the first reply while the worker is still running so process shutdown stays outside the measurement.
+
 On Linux the [bootstrap](../../../../../tests/bootstrap.mjs) gives command checks a private `XDG_CACHE_HOME` by default.
 For repeated runs, add `--engine-cache DIR` to share Wasmtime’s compiled code across clean checkouts.
 Pass a dedicated directory under your control to both `--native-wasm` and `--commands-only` to reuse the same engine cache.

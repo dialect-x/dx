@@ -144,11 +144,13 @@ Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scala
 
 The [Linux v0.4.0 candidate](docs/spec/milestones.md#v040-release-milestone) at `ebdc66fa` reduced median first replies by 26–35% across five resident workloads on linux.local.
 
+The [launcher](docs/spec/self-entry.md) loads test and evaluation functions only for their respective commands.
+
 ## Next small milestone
 
-Measure where the Linux amd64 resident command builder spends its first 53 ms on linux.local.
-Separate startup from standard library loading, code generation and output publication.
-Use the slowest measured step to guide an improvement and verify emitted bytes and failed edit recovery against the [release baseline](docs/spec/milestones.md#v040-release-milestone).
+Reduce the cost of starting the compiler on Linux amd64.
+Measure the engine’s share of time before the compiler enters `main` and compare smaller compiler builds with the packaged command.
+Keep one source of truth for compilation, preserve diagnostics and verify the installed development loop against the [release baseline](docs/spec/milestones.md#v040-release-milestone).
 
 ## Bootstrap details
 
