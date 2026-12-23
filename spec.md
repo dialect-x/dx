@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the local compiler checks on Linux amd64.
-Measure cold rebuilds, cache reuse and recovery separately and identify which steps delay the full command suite.
-Preserve backdated edit detection, bootstrap verification, concurrent publication and fallback diagnostics.
-Compare focused and full native runs with separate clean caches and the same compiler.
+Display mutable and immutable arrays of text in one-shot `dx eval` without Node on Linux amd64.
+Use the checked element type to select a dX helper and evaluate the expression once.
+Match the general runner’s quoting, truncation and diagnostics, including empty arrays and non-BMP text.
+Keep nested values and missing helpers on the existing preview path.
 
 ## Bootstrap details
 

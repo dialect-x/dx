@@ -80,6 +80,10 @@ With ten slots it gives sessions and one-shot evaluation their own copies.
 When moving checks between workers, run the full launcher suite at each concurrency level and compare the completed checks.
 On Linux, restrict CPU affinity with `taskset` to exercise the smaller configurations.
 For Linux check or script startup changes, also run `tests/commands.sh local-compiler` to exercise the checkout path.
+Use `node tests/local-compiler.mjs --compiler FILE.wasm --cold` on Linux with sha256sum and wasm-tools to isolate first requests with empty caches.
+Use `--explicit` in place of `--cold` for explicit compiler selection.
+With at least six CPU and memory slots the full group runs cold requests in a private checkout alongside compiler edits and explicit selection.
+Keep the requests sequential within that checkout so only one cold rebuild uses its launch log at a time.
 Verify a fast hit with Node blocked and verify fallback with a backdated edit of the same size.
 When reusing compiled binaries, start with an empty launcher cache and let the command create its own proof.
 Check which binary actually ran by recording its digest at launch.

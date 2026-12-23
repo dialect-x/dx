@@ -13,8 +13,8 @@ import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} fr
 import {copyForEdits} from './editable-copy.mjs'
 
 const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || ![undefined, '--explicit'].includes(focus) || process.argv.length > 5) {
-  throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm [--explicit]')
+if (flag !== '--compiler' || !seed || ![undefined, '--explicit', '--cold'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/local-compiler.mjs --compiler FILE.wasm [--explicit | --cold]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 // A matching basename in a user project must not change its compiler heap.
@@ -110,6 +110,8 @@ const local = join(root, 'lib/dx.wasm')
 const dx = join(root, 'dx')
 const env = {HOME: home, PATH: bin + ':' + process.env.PATH, ...engineCache(),
   ENGINE: workerData?.engine ?? execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()}
+const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
+const canBootstrap = proofsAvailable && spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
 function check(status, pattern, extra = {}, flags = [], file = 'app.dx') {
   const result = spawnSync(dx, ['check', ...flags, file], {cwd: app, encoding: 'utf8', env: {...env, ...extra}})
   assert.equal(result.status, status, result.stderr)
@@ -179,7 +181,9 @@ function checkSourcePreviews(launches) {
 }
 try {
   if (!workerData) linkEngineCache(home)
-  for (const dir of [root, bin, app, join(root, 'compiler'), join(root, 'lib')]) mkdirSync(dir)
+  const cold = workerData?.cold || focus === '--cold'
+  for (const dir of [root, bin, app, join(root, 'lib')]) mkdirSync(dir)
+  if (!cold) mkdirSync(join(root, 'compiler'))
   // The same project check and build share Wasmtime's code cache on either side of the size threshold.
   const saved = join(work, 'project.dx')
   writeFileSync(saved, ' '.repeat(large.inputBytes - 1), {flag: 'wx'})
@@ -238,7 +242,13 @@ if [[ -n $EXPECTED_HEAP && " $* " != *" -O gc-heap-initial-size=$EXPECTED_HEAP "
   exit 1
 fi
 exec "$ENGINE" "$@"`)
-  if (workerData || focus === '--explicit') {
+  if (cold) {
+    if (!canBootstrap) throw new Error('Cold checkout checks require Linux, sha256sum and wasm-tools')
+    writeFileSync(local, readFileSync(seed), {flag: 'wx'})
+    copyForEdits(join(repo, 'compiler'), join(root, 'compiler'))
+    checkCold(trackLaunches(shim))
+    if (!workerData) console.log('Cold checkout checks passed')
+  } else if (workerData || focus === '--explicit') {
     checkExplicit()
     if (!workerData) console.log('Explicit compiler selection checks passed')
   } else {
@@ -248,8 +258,11 @@ exec "$ENGINE" "$@"`)
       await checkCheckout(shim, 1)
     } else {
       // Explicit checks need an unseeded copy while the checkout edits its compiler and library.
-      const separate = mkdtempSync(join(work, 'explicit '))
-      await runWorkerCheck(import.meta.url, {home, work: separate, engine: env.ENGINE}, () => checkCheckout(shim, jobs - 1))
+      const copy = name => ({home, work: mkdtempSync(join(work, name + ' ')), engine: env.ENGINE})
+      // Keep cold rebuilds sequential in a private checkout while the other checks edit their sources.
+      await runWorkerCheck(import.meta.url, copy('explicit'), () => canBootstrap && jobs >= 6
+        ? runWorkerCheck(import.meta.url, {...copy('cold'), cold: true}, () => checkCheckout(shim, jobs - 2, true))
+        : checkCheckout(shim, jobs - 1))
     }
     console.log('Local compiler selection and rebuild checks passed')
   }
@@ -940,7 +953,169 @@ function checkExplicit() {
   }
 }
 
-async function checkCheckout(shim, jobs) {
+function trackLaunches(shim) {
+  // Count every Node startup, including a fallback that ultimately succeeds.
+  const launches = join(work, 'launches')
+  env.NODE = process.execPath
+  env.LAUNCHES = launches
+  shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
+  return launches
+}
+
+// Every first request gets its own empty cache while the compiler sources stay fixed.
+function checkCold(launches) {
+  const ordinary = {cwd: app, env, encoding: 'utf8'}
+  if (process.arch === 'x64') {
+    // A real manifest diagnostic must survive an empty cache without invoking the host.
+    const project = mkdtempSync(join(work, 'cold target '))
+    writeFileSync(join(project, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
+    writeFileSync(join(project, 'main.dx'), '(import helper) (fn main [] unit/T (helper/value))', {flag: 'wx'})
+    const helper = join(project, 'helper.dx')
+    writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
+    const cache = join(project, 'cache')
+    const sessionLog = join(project, 'target.log')
+    const checkTarget = () => spawnSync(dx, ['check', '--target', 'app'], {
+      cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
+    })
+    writeFileSync(launches, '')
+    for (let i = 0; i < 2; i++) {
+      const result = checkTarget()
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stdout + result.stderr, '')
+    }
+    const target = (...args) => spawnSync(dx, args, {
+      cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
+    })
+    const output = join(project, 'target.wasm')
+    const build = () => target('build', '--target', 'app', '-o', output)
+    const runApp = () => target('run', '--target', 'app')
+    const success = result => {
+      assert.equal(result.status, 0, result.stderr)
+      assert.equal(result.stderr, '')
+      return result.stdout
+    }
+    assert.equal(success(build()), '')
+    const previous = readFileSync(output)
+    writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
+    utimesSync(helper, 1, 1)
+    writeFileSync(sessionLog, '')
+    assert.equal(success(runApp()), 'edited\n')
+    assert.equal(success(build()), '')
+    const plans = readFileSync(sessionLog, 'utf8')
+    assert.equal(plans.split('/target-entry.wasm ').length - 1, 2, plans)
+    assert.doesNotMatch(plans, / target -- --manifest-root /)
+    writeFileSync(sessionLog, '')
+    const report = success(target('deps', '--json'))
+    assert.equal(success(target('deps', '--json')), report)
+    const reports = readFileSync(sessionLog, 'utf8')
+    assert.equal(reports.split('/dependency-report.wasm ').length - 1, 2, reports)
+    assert.equal(success(target('deps', '--compiler', local, '--json')), report)
+    const edited = readFileSync(output)
+    assert.notDeepEqual(edited, previous)
+    assert.equal(readFileSync(launches, 'utf8'), '')
+    success(target('build', '--compiler', local, 'main.dx', '-o', 'direct.wasm'))
+    assert.deepEqual(edited, readFileSync(join(project, 'direct.wasm')))
+    // A retained clock import must still pass through the host grant checks.
+    writeFileSync(helper, '(import std/clock) (fn value [] unit/T (let _ (clock/now) ()))')
+    writeFileSync(launches, '')
+    const denied = runApp()
+    assert.equal(denied.status, 1, denied.stderr)
+    assert.match(denied.stderr, /requires --allow-clock/)
+    assert.match(readFileSync(launches, 'utf8'), /standalone\.mjs/)
+    writeFileSync(launches, '')
+    // The warm request must resolve the manifest and check its command in one compiler.
+    writeFileSync(sessionLog, '')
+    writeFileSync(helper, '(fn value [] unit/T missing)')
+    utimesSync(helper, 1, 1)
+    const failed = checkTarget()
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.equal(failed.stdout, '')
+    assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
+    assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+ target -- --check-command [^\n]+ app\n$/)
+    for (const invalid of [build(), runApp()]) {
+      assert.equal(invalid.status, 1, invalid.stderr)
+      assert.equal(invalid.stdout, '')
+      assert.equal(invalid.stderr, failed.stderr)
+    }
+    assert.deepEqual(readFileSync(output), edited)
+    const alias = target('build', '--target', 'app', '-o', 'main.dx')
+    assert.equal(alias.status, 2, alias.stderr)
+    assert.match(alias.stderr, /Invalid output path/)
+    // A direct target check has no grant for sibling dependencies.
+    const manifest = join(project, 'dx.lib')
+    const originalManifest = readFileSync(manifest, 'utf8')
+    writeFileSync(manifest, originalManifest.replace('(target', '(depend lib (path "../shared")) (target'))
+    const outside = checkTarget()
+    assert.equal(outside.status, 1, outside.stderr)
+    assert.equal(outside.stderr, '../shared/dx.lib: outside the granted directory\n')
+    writeFileSync(manifest, originalManifest)
+    const main = join(project, 'main.dx')
+    renameSync(main, main + '.saved')
+    symlinkSync('main.dx.saved', main)
+    const linked = checkTarget()
+    assert.equal(linked.status, 1, linked.stderr)
+    assert.equal(linked.stderr, 'dx.lib: expected a regular command entry beside the manifest: main.dx\n')
+    for (const mode of ['check', 'build', 'run']) {
+      const result = spawnSync(dx, [mode, '--target', 'missing'], {
+        cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
+      })
+      assert.equal(result.status, 1, result.stderr)
+      assert.equal(result.stdout, '')
+      assert.equal(result.stderr, "dx.lib:1:1: unknown target 'missing'\n")
+    }
+    assert.equal(readFileSync(launches, 'utf8'), '')
+  }
+  // Compare independent first inspections against the explicit command, including diagnostics.
+  const lookupInput = '(import std/cli) (fn show [] unit/T (cli/println "hello"))'
+  for (const [args, input, status] of [
+    [['type', 'app.dx', '1', '5'], '', 0],
+    [['type', '-', '1', '22'], lookupInput, 0],
+    [['definition', '-', '1', '40'], lookupInput, 0],
+    [['type', '-', '1', '5'], '(fn bad [] i32/T missing)', 1],
+  ]) {
+    const reference = spawnSync(dx, [args[0], '--compiler', local, ...args.slice(1)], {...ordinary, input})
+    assert.equal(reference.status, status, reference.stderr)
+    const cache = mkdtempSync(join(work, 'cold inspection '))
+    writeFileSync(launches, '')
+    const result = spawnSync(dx, args, {...ordinary, input, env: {...env, DX_CACHE_DIR: cache}})
+    assert.equal(result.status, status, result.stderr)
+    assert.equal(result.stdout, reference.stdout)
+    assert.equal(result.stderr, reference.stderr)
+    assert.equal(readFileSync(launches, 'utf8'), '')
+    const lookup = join(root, 'compiler/lookup.dx')
+    assert.equal(readFileSync(join(cache, 'dx-run-v1/lookup.dx.key'), 'utf8'), hash(lookup) + ' ' + lookup + '\n')
+  }
+  for (const mode of ['run', 'check', 'build']) {
+    const fresh = mkdtempSync(join(work, 'cold ' + mode + ' '))
+    writeFileSync(launches, '')
+    const args = [mode, 'app.dx']
+    if (mode === 'build') args.push('-o', join(fresh, 'app.wasm'))
+    const coldEnv = {...env, DX_CACHE_DIR: fresh}
+    // A check emits no application binary, so only a changed compiler needs validation.
+    const validations = join(fresh, 'validations')
+    if (mode === 'check') {
+      writeFileSync(join(fresh, 'wasm-tools'), `#!/bin/sh
+if [ "$1" = validate ]; then echo validate >> "$DX_VALIDATIONS"; fi
+PATH="$DX_ORIGINAL_PATH" exec wasm-tools "$@"
+`, {flag: 'wx', mode: 0o755})
+      writeFileSync(validations, '', {flag: 'wx'})
+      Object.assign(coldEnv, {DX_VALIDATIONS: validations, DX_ORIGINAL_PATH: env.PATH, PATH: fresh + ':' + env.PATH})
+    }
+    const result = spawnSync(dx, args, {...ordinary, env: coldEnv})
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(readFileSync(launches, 'utf8'), '', mode)
+    const commands = join(fresh, 'dx-compiler-v1')
+    const files = readdirSync(commands)
+    assert.equal(files.length, 1)
+    if (mode === 'check') {
+      const same = readFileSync(join(commands, files[0])).equals(readFileSync(local))
+      const cmp = spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0
+      assert.equal(readFileSync(validations, 'utf8'), same && cmp ? '' : 'validate\n')
+    }
+  }
+}
+
+async function checkCheckout(shim, jobs, separateCold = false) {
   const ordinary = {cwd: app, env, encoding: 'utf8'}
   // Drain each read-only group before editing a source or changing a launcher proof.
   async function requests(items) {
@@ -981,11 +1156,7 @@ async function checkCheckout(shim, jobs) {
   writeFileSync(standard, '(fn read [] text/T "first")', {flag: 'wx'})
   const originalTime = Math.floor(Date.now() / 1000) - 60
   utimesSync(standard, originalTime, originalTime)
-  // Count every Node startup, including a fallback that ultimately succeeds.
-  const launches = join(work, 'launches')
-  env.NODE = process.execPath
-  env.LAUNCHES = launches
-  shim('node', 'echo "$1" >> "$LAUNCHES"\nexec "$NODE" "$@"')
+  const launches = trackLaunches(shim)
   // Successful loose inspections and ordinary source diagnostics start no Node process.
   writeFileSync(launches, '', {flag: 'wx'})
   const inspect = (args, mode = 'type') => spawnSync(realpathSync(dx), [mode, '--compiler', local, ...args],
@@ -1047,7 +1218,6 @@ async function checkCheckout(shim, jobs) {
   check(0, /^$/, {DX_COMPILER: local})
   check(0, /^$/, {DX_COMPILER: 'missing'}, ['--compiler', local])
   check(2, /DX_COMPILER/, {DX_COMPILER: 'missing'})
-  const proofsAvailable = process.platform === 'linux' && spawnSync('bash', ['-c', 'type -P sha256sum'], {env}).status === 0
   if (proofsAvailable) {
     // Make a stale compiler and lost stdin visible in the same diagnostic.
     const piped = `(import std/cli) (import std/text) (import message)
@@ -1303,157 +1473,7 @@ async function checkCheckout(shim, jobs) {
     rmSync(join(root, 'compiler'), {recursive: true})
     copyForEdits(join(repo, 'compiler'), join(root, 'compiler'), ['body.dx'])
     const run = ['run', 'app.dx']
-    const canBootstrap = spawnSync('bash', ['-c', 'type -P wasm-tools'], {env}).status === 0
-    if (canBootstrap) {
-      if (process.arch === 'x64') {
-        // A real manifest diagnostic must survive an empty cache without invoking the host.
-        const project = mkdtempSync(join(work, 'cold target '))
-        writeFileSync(join(project, 'dx.lib'), '(library "example" (target app (command "main.dx")))', {flag: 'wx'})
-        writeFileSync(join(project, 'main.dx'), '(import helper) (fn main [] unit/T (helper/value))', {flag: 'wx'})
-        const helper = join(project, 'helper.dx')
-        writeFileSync(helper, '(fn value [] unit/T ())', {flag: 'wx'})
-        const cache = join(project, 'cache')
-        const sessionLog = join(project, 'target.log')
-        const checkTarget = () => spawnSync(dx, ['check', '--target', 'app'], {
-          cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
-        })
-        writeFileSync(launches, '')
-        for (let i = 0; i < 2; i++) {
-          const result = checkTarget()
-          assert.equal(result.status, 0, result.stderr)
-          assert.equal(result.stdout + result.stderr, '')
-        }
-        const target = (...args) => spawnSync(dx, args, {
-          cwd: project, env: {...env, DX_CACHE_DIR: cache, SESSION_LOG: sessionLog}, encoding: 'utf8',
-        })
-        const output = join(project, 'target.wasm')
-        const build = () => target('build', '--target', 'app', '-o', output)
-        const runApp = () => target('run', '--target', 'app')
-        const success = result => {
-          assert.equal(result.status, 0, result.stderr)
-          assert.equal(result.stderr, '')
-          return result.stdout
-        }
-        assert.equal(success(build()), '')
-        const previous = readFileSync(output)
-        writeFileSync(helper, '(import std/cli) (fn value [] unit/T (cli/println "edited"))')
-        utimesSync(helper, 1, 1)
-        writeFileSync(sessionLog, '')
-        assert.equal(success(runApp()), 'edited\n')
-        assert.equal(success(build()), '')
-        const plans = readFileSync(sessionLog, 'utf8')
-        assert.equal(plans.split('/target-entry.wasm ').length - 1, 2, plans)
-        assert.doesNotMatch(plans, / target -- --manifest-root /)
-        writeFileSync(sessionLog, '')
-        const report = success(target('deps', '--json'))
-        assert.equal(success(target('deps', '--json')), report)
-        const reports = readFileSync(sessionLog, 'utf8')
-        assert.equal(reports.split('/dependency-report.wasm ').length - 1, 2, reports)
-        assert.equal(success(target('deps', '--compiler', local, '--json')), report)
-        const edited = readFileSync(output)
-        assert.notDeepEqual(edited, previous)
-        assert.equal(readFileSync(launches, 'utf8'), '')
-        success(target('build', '--compiler', local, 'main.dx', '-o', 'direct.wasm'))
-        assert.deepEqual(edited, readFileSync(join(project, 'direct.wasm')))
-        // A retained clock import must still pass through the host grant checks.
-        writeFileSync(helper, '(import std/clock) (fn value [] unit/T (let _ (clock/now) ()))')
-        writeFileSync(launches, '')
-        const denied = runApp()
-        assert.equal(denied.status, 1, denied.stderr)
-        assert.match(denied.stderr, /requires --allow-clock/)
-        assert.match(readFileSync(launches, 'utf8'), /standalone\.mjs/)
-        writeFileSync(launches, '')
-        // The warm request must resolve the manifest and check its command in one compiler.
-        writeFileSync(sessionLog, '')
-        writeFileSync(helper, '(fn value [] unit/T missing)')
-        utimesSync(helper, 1, 1)
-        const failed = checkTarget()
-        assert.equal(failed.status, 1, failed.stderr)
-        assert.equal(failed.stdout, '')
-        assert.equal(failed.stderr, helper + ":1:21: unbound name 'missing'\n")
-        assert.match(readFileSync(sessionLog, 'utf8'), /^[^\n]+ target -- --check-command [^\n]+ app\n$/)
-        for (const invalid of [build(), runApp()]) {
-          assert.equal(invalid.status, 1, invalid.stderr)
-          assert.equal(invalid.stdout, '')
-          assert.equal(invalid.stderr, failed.stderr)
-        }
-        assert.deepEqual(readFileSync(output), edited)
-        const alias = target('build', '--target', 'app', '-o', 'main.dx')
-        assert.equal(alias.status, 2, alias.stderr)
-        assert.match(alias.stderr, /Invalid output path/)
-        // A direct target check has no grant for sibling dependencies.
-        const manifest = join(project, 'dx.lib')
-        const originalManifest = readFileSync(manifest, 'utf8')
-        writeFileSync(manifest, originalManifest.replace('(target', '(depend lib (path "../shared")) (target'))
-        const outside = checkTarget()
-        assert.equal(outside.status, 1, outside.stderr)
-        assert.equal(outside.stderr, '../shared/dx.lib: outside the granted directory\n')
-        writeFileSync(manifest, originalManifest)
-        const main = join(project, 'main.dx')
-        renameSync(main, main + '.saved')
-        symlinkSync('main.dx.saved', main)
-        const linked = checkTarget()
-        assert.equal(linked.status, 1, linked.stderr)
-        assert.equal(linked.stderr, 'dx.lib: expected a regular command entry beside the manifest: main.dx\n')
-        for (const mode of ['check', 'build', 'run']) {
-          const result = spawnSync(dx, [mode, '--target', 'missing'], {
-            cwd: project, env: {...env, DX_CACHE_DIR: cache}, encoding: 'utf8',
-          })
-          assert.equal(result.status, 1, result.stderr)
-          assert.equal(result.stdout, '')
-          assert.equal(result.stderr, "dx.lib:1:1: unknown target 'missing'\n")
-        }
-        assert.equal(readFileSync(launches, 'utf8'), '')
-      }
-      // Compare independent first inspections against the explicit command, including diagnostics.
-      const lookupInput = '(import std/cli) (fn show [] unit/T (cli/println "hello"))'
-      for (const [args, input, status] of [
-        [['type', 'app.dx', '1', '5'], '', 0],
-        [['type', '-', '1', '22'], lookupInput, 0],
-        [['definition', '-', '1', '40'], lookupInput, 0],
-        [['type', '-', '1', '5'], '(fn bad [] i32/T missing)', 1],
-      ]) {
-        const reference = spawnSync(dx, [args[0], '--compiler', local, ...args.slice(1)], {...ordinary, input})
-        assert.equal(reference.status, status, reference.stderr)
-        const cache = mkdtempSync(join(work, 'cold inspection '))
-        writeFileSync(launches, '')
-        const result = spawnSync(dx, args, {...ordinary, input, env: {...env, DX_CACHE_DIR: cache}})
-        assert.equal(result.status, status, result.stderr)
-        assert.equal(result.stdout, reference.stdout)
-        assert.equal(result.stderr, reference.stderr)
-        assert.equal(readFileSync(launches, 'utf8'), '')
-        const lookup = join(root, 'compiler/lookup.dx')
-        assert.equal(readFileSync(join(cache, 'dx-run-v1/lookup.dx.key'), 'utf8'), hash(lookup) + ' ' + lookup + '\n')
-      }
-      for (const mode of ['run', 'check', 'build']) {
-        const fresh = mkdtempSync(join(work, 'cold ' + mode + ' '))
-        writeFileSync(launches, '')
-        const args = [mode, 'app.dx']
-        if (mode === 'build') args.push('-o', join(fresh, 'app.wasm'))
-        const coldEnv = {...env, DX_CACHE_DIR: fresh}
-        // A check emits no application binary, so only a changed compiler needs validation.
-        const validations = join(fresh, 'validations')
-        if (mode === 'check') {
-          writeFileSync(join(fresh, 'wasm-tools'), `#!/bin/sh
-if [ "$1" = validate ]; then echo validate >> "$DX_VALIDATIONS"; fi
-PATH="$DX_ORIGINAL_PATH" exec wasm-tools "$@"
-`, {flag: 'wx', mode: 0o755})
-          writeFileSync(validations, '', {flag: 'wx'})
-          Object.assign(coldEnv, {DX_VALIDATIONS: validations, DX_ORIGINAL_PATH: env.PATH, PATH: fresh + ':' + env.PATH})
-        }
-        const result = spawnSync(dx, args, {...ordinary, env: coldEnv})
-        assert.equal(result.status, 0, result.stderr)
-        assert.equal(readFileSync(launches, 'utf8'), '', mode)
-        const commands = join(fresh, 'dx-compiler-v1')
-        const files = readdirSync(commands)
-        assert.equal(files.length, 1)
-        if (mode === 'check') {
-          const same = readFileSync(join(commands, files[0])).equals(readFileSync(local))
-          const cmp = spawnSync('bash', ['-c', 'type -P cmp'], {env}).status === 0
-          assert.equal(readFileSync(validations, 'utf8'), same && cmp ? '' : 'validate\n')
-        }
-      }
-    }
+    if (canBootstrap && !separateCold) checkCold(launches)
     writeFileSync(launches, '')
     const cold = spawnSync(dx, run, ordinary)
     assert.equal(cold.status, 0, cold.stderr)
