@@ -42,16 +42,15 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64 with the native hosts, [evaluation](docs/spec/evaluator.md) runs single expressions, pipelines and interactive sessions without Node.
-The native installer removes the portable JavaScript evaluators before checking the staged toolchain.
-Missing display helpers and execution timeouts leave the next request independent.
+On Linux amd64 the [component launcher](docs/spec/components.md) checks, builds and reports local WIT targets with dX and wasm-tools.
+The native build host handles compile-time expressions.
+An unchanged core can be reused while WIT validation and provider resolution run against the current interfaces.
 
 ## Next small milestone
 
-Build a local component target on Linux amd64 with Node blocked.
-Use dX and wasm-tools to validate the selected WIT world and encode the component from the compiler's core module.
-Check the installed command, reject symlinked WIT inputs and preserve an existing output on failure.
-Keep provider resolution and dependency reports consistent with the encoded component.
+Run a loopback TCP command on Linux amd64 with Node blocked and the installed native host.
+Keep listen and connect grants independent and check them on every invocation, including cache hits.
+Verify denied ports, bounded exchanges and successful retries through the installed launcher.
 
 ## Bootstrap details
 

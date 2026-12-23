@@ -32,7 +32,11 @@ Use single builds for sources that require `compile`.
 The `build-inputs` query returns JSON with Base64 `wasm` and an `inputs` array of path and SHA-256 pairs.
 Use `emit-inputs` with an ordered list of function names or `module-inputs` without names for the same report on a tool module.
 For manual component assembly use `component-inputs` without names and pass the decoded `wasm` to `wasm-tools component embed`.
-It adapts marked signatures for the canonical ABI while `module-inputs` preserves dX callback identity on ordinary exports.
+For `compile` in a component target, the native build host uses `component-inputs -- --stream ROOT REPO` with `DX_SCALAR_HOST=binary`.
+Keep the input report and host declarations from that same compilation.
+Test a warm build with a changed WIT file and then a changed dX file containing a compile-time trap.
+Check that both failures preserve the old artifact.
+The `component-inputs` query adapts marked signatures for the canonical ABI while `module-inputs` preserves dX callback identity on ordinary exports.
 Hash the snapshots read during compilation, including files verified by library resolution.
 Reading the files again after compilation can associate new source with stale code.
 Keep the report outside the binary and compare its decoded bytes with the raw `build` query.

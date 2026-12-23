@@ -82,6 +82,8 @@ Test named and direct invocations together with `tests/commands.sh --compiler "$
 A [component target](../../../../../app/motion/dx.lib) combines a sibling source file with a versioned WIT world.
 Run the [motion example](../../../../../wit/README.md#motion) with the self-hosted compiler and wasm-tools.
 Select the workspace containing the application and its interface.
+On Linux amd64, checks, builds and component dependency reports use dX and wasm-tools without Node.
+For components with `compile`, install the [native build host](../../../../../docs/guide/installation.md#native-sessions-on-linux-amd64).
 The WIT path is relative to the manifest and may refer to a sibling directory within that workspace.
 
 ```lisp

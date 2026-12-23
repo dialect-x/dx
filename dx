@@ -1389,6 +1389,14 @@ resolve_target() {
     exit 1
   fi
 }
+component_target() {
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    source "$repo/tools/component-command.sh"
+    component_command "$@"
+  else
+    exec node "$repo/tools/component.mjs" "$@"
+  fi
+}
 dependencies() {
   # A failing command can unwind the function before the EXIT trap cleans up.
   work=
@@ -1462,7 +1470,7 @@ dependencies() {
   if [[ -n $name ]]; then
     cd -P -- "$dir"
     resolve_target "$compiler" "$name"
-    node "$repo/tools/component.mjs" "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"
+    component_target "$compiler" "$root" "$entry" "" "$query" "$name" "${selection[@]}" "${component[@]}"
     exit
   fi
   entry=.
@@ -1841,7 +1849,8 @@ query_stream() {
 }
 if [[ $mode == check ]]; then
   if (( ${#component[@]} )); then
-    exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
+    component_target "$standalone" "$workspace" "$entry" "" component "$target_name" -- "${component[@]}"
+    exit
   fi
   if (( stdio )); then
     native_session
@@ -1927,7 +1936,8 @@ esac
 if (( ${#component[@]} )); then
   artifact=component
   if (( ${#module_flags[@]} )); then artifact=core; fi
-  exec node "$repo/tools/component.mjs" "$standalone" "$workspace" "$entry" "$output" "$artifact" "$target_name" -- "${component[@]}"
+  component_target "$standalone" "$workspace" "$entry" "$output" "$artifact" "$target_name" -- "${component[@]}"
+  exit
 fi
 if [[ $entry != - && $entry != *.dx && ( ( $entry != *.json && $entry != *.csv ) || ${#module_flags[@]} == 0 ) ]] &&
   { [[ ${entry##*/} == *.* ]] || ! has_shebang "$entry"; }; then

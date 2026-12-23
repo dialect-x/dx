@@ -1,0 +1,40 @@
+(import component-input)
+(import std/result)
+(import std/text)
+
+(fn/private reply [(inputs text/T) (hosts text/T :default "[]") (wasm text/T :default "AGFzbQEAAAA=")] text/T
+  (text/format "{\"inputs\":[" inputs "],\"hosts\":" hosts ",\"wasm\":\"" wasm "\"}"))
+
+(test "component input keeps JSON and paths separate from binary Wasm"
+  (let/* [
+    (hash "6300ee1694ad592e0d66b8bc0f8eec7eb008fd7e9cfe4335e109d18fee359349")
+    (inputs (text/format "[\"dx.lock\",null],[\"dir/a\\nb.dx\",\"" hash "\"]"))
+    (hosts "[{\"name\":\"read\",\"retained\":false}]")]
+    (match (component-input/decode (reply inputs hosts))
+      ((Ok {metadata fields core (:bytes 0 97 115 109 1 0 0 0)})
+        (text/= fields (text/format hosts "\u0000dx.lock\u0000-\u0000dir/a\nb.dx\u0000" hash "\u0000\u0000")))
+      (_ false))))
+
+(test "component input rejects ambiguous paths and malformed input digests"
+  (and
+    (result/is-err (component-input/decode (reply "[\"\",null]")))
+    (result/is-err (component-input/decode (reply "[\"a\\u0000b\",null]")))
+    (result/is-err (component-input/decode (reply "[\"x\",null,0]")))
+    (result/is-err (component-input/decode (reply "[\"x\",\"0123\"]")))
+    (result/is-err (component-input/decode (reply "[\"x\",\"-\"]")))))
+
+(test "component input rejects malformed imports and binary data"
+  (and
+    (result/is-err (component-input/decode "{\"inputs\":[]}"))
+    (result/is-err (component-input/decode (reply "" "[false]")))
+    (result/is-err (component-input/decode (reply "" "[]" "AGFzbQEAAAA!")))
+    (result/is-err (component-input/decode (reply "" "[]" "AGFzbQ0AAQA=")))))
+
+(test "component world must match the first WIT package and version"
+  (let check (lambda [(source text/T)] (component-input/check-world "dx:type/run@1.2.3" "/root wit" source))
+    (and
+      (result/is-ok (check "package dx:%type@1.2.3;\nworld run {}"))
+      (result/is-err (check "package dx:type@1.2.4;"))
+      (match (check "package dx:other@1.2.3;\npackage dx:type@1.2.3;")
+        ((Err "Expected WIT package dx:type@1.2.3 in /root wit") true)
+        (_ false)))))

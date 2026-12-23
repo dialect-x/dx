@@ -1,0 +1,48 @@
+(import component-report)
+(import std/array)
+(import std/base64)
+(import std/text)
+(import std/utf8)
+
+(fn/private host [(retained bool/T)] text/T
+  (text/format "[{\"module\":\"dx:view/size@1.0.0\",\"name\":\"width\",\"path\":\"a.dx\","
+    "\"line\":1,\"column\":12,\"retained\":" retained "}]\n"))
+
+(fn/private graph [] text/T
+  (text/format "{\"worlds\":[{\"imports\":{\"interface-0\":{\"interface\":{\"id\":0}}}}],\n"
+    "\"interfaces\":[{\"name\":\"size\",\"package\":0,\"functions\":{\"width\":"
+    "{\"kind\":\"freestanding\",\"name\":\"width\",\"params\":[],\"result\":\"s32\"}}}],\n"
+    "\"packages\":[{\"name\":\"dx:view@1.0.0\"}],\"types\":[]}"))
+
+(test "component reports quote the entry and omit unrequested resolution"
+  (match (component-report/process (array/literal _ "deps-json" "view" "draw" "a\"b.dx") "[]\n{}")
+    ((Ok {ready true output "{\"target\":\"view\",\"world\":\"draw\",\"entry\":\"a\\\"b.dx\",\"imports\":[]}"}) true)
+    (_ false)))
+
+(test "only retained versioned declarations must occur in the encoded component"
+  (let/* [
+    (args (array/literal _ "core" "view" "draw" "a.dx"))
+    (changed (text/replace (graph) "1.0.0" "1.0.1"))]
+    (and
+      (match (component-report/process args (text/format (host true) changed))
+        ((Err message) (text/contains message "a.dx:1:12: no exact WIT interface"))
+        (_ false))
+      (match (component-report/process args (text/format (host false) changed))
+        ((Ok {ready true output ""}) true)
+        (_ false)))))
+
+(test "a provider line accepts one UTF-8 byte order mark and preserves the authorization decision"
+  (let/* [
+    (args (array/literal _ "deps" "view" "draw" "a.dx" "browser" "core" "--provider" "host.json"))
+    (source (text/format "\ufeff{\"id\":\"local\",\"platform\":\"browser\",\"abi\":\"core\","
+      "\"features\":[],\"module\":\"dx:view/size@1.0.0\","
+      "\"functions\":[{\"name\":\"width\",\"signature\":\"() -> s32\",\"grant\":\"read\"}]}"))
+    (encoded (match (utf8/encode source) ((Ok bytes) (base64/encode bytes)) (_ (trap))))
+    (request (lambda [(line text/T)] (component-report/process args (text/format (host true) line "\n" (graph)))))]
+    (and
+      (match (request encoded)
+        ((Ok {ready false :output}) (text/contains output "(provider \"local\" (ungranted \"read\"))"))
+        (_ false))
+      (match (request "/w==")
+        ((Err message) (text/contains message "utf-8"))
+        (_ false)))))

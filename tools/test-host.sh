@@ -75,6 +75,6 @@ if [[ -n $before ]]; then
   mv -T -- "$work/eval" "$protocol"
   mv -T -- "$work/inputs" "$stamp"
 elif [[ ${1-} == --install ]]; then
-  # Only a staged native installation can discard its portable evaluator.
-  rm -f -- "$root/tools/eval.mjs" "$root/tools/eval-runtime.mjs"
+  # Only a staged native installation can discard the portable command hosts.
+  rm -f -- "$root/tools/component.mjs" "$root/tools/eval.mjs" "$root/tools/eval-runtime.mjs"
 fi

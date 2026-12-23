@@ -1,0 +1,203 @@
+# Stage only declared packages and remember their files for output alias checks.
+component_package() {
+  local dir=$1 dest=$2 parent file count=0
+  if [[ $dir != "$root" && $dir != "${root%/}/"* ]]; then
+    echo 'WIT directory outside the granted workspace' >&2
+    return 1
+  fi
+  parent=$dir
+  while [[ $parent != "$root" ]]; do
+    if [[ -L $parent || ! -d $parent ]]; then
+      echo 'Expected a local WIT directory without symlinks' >&2
+      return 1
+    fi
+    parent=${parent%/*}
+    parent=${parent:-/}
+  done
+  if [[ -e $dir/deps || -L $dir/deps ]]; then
+    echo "Declare WIT dependencies in dx.lib instead of using $dir/deps" >&2
+    return 1
+  fi
+  mkdir -- "$dest"
+  for file in "$dir"/*.wit; do
+    if [[ -L $file || ! -f $file ]]; then
+      echo "Expected a regular WIT file: $file" >&2
+      return 1
+    fi
+    cp -- "$file" "$dest/"
+    sources+=("$file")
+    (( ++count ))
+  done
+  if (( !count )); then echo "No .wit files in $dir" >&2; return 1; fi
+}
+
+# Replace staged paths in diagnostics, matching longer dependency indices first.
+component_tool() {
+  local message i
+  if wasm-tools "$@" 2>|"$work/tool-error"; then return 0; fi
+  message=$(<"$work/tool-error")
+  message=${message//"failed to parse dependency directory: $work/wit/deps: "/}
+  for (( i=${#packages[@]}-1; i>0; --i )); do
+    message=${message//"$work/wit/deps/$((i-1))"/"${packages[i]}"}
+  done
+  printf '%s\n' "${message//"$work/wit"/"${packages[0]}"}" >&2
+  return 1
+}
+
+# The decoder writes one compact import array, input pairs and the binary core.
+component_frame() {
+  local path digest file sum manifest= lock= main=
+  local -a files=()
+  IFS= read -r -d '' hosts || return 1
+  while :; do
+    IFS= read -r -d '' path || return 1
+    [[ -n $path ]] || break
+    IFS= read -r -d '' digest || return 1
+    [[ $path != /* && /$path/ != */../* ]] || return 1
+    if [[ $path == std/* ]]; then file=$repo/$path
+    else file=${root%/}/$path
+    fi
+    if [[ $digest == - ]]; then
+      [[ ! -e $file && ! -L $file ]] || return 1
+    else
+      [[ -f $file && ! -L $file && $(realpath -e -- "$file") == "$file" ]] || return 1
+      sum=$(sha256sum <"$file") || return 1
+      [[ ${sum%% *} == "$digest" ]] || return 1
+      files+=("$file")
+      if [[ $file == "$PWD/dx.lib" ]]; then manifest=1; fi
+      if [[ $path == "$entry" ]]; then main=1; fi
+    fi
+    if [[ $file == "$PWD/dx.lock" ]]; then lock=1; fi
+  done
+  [[ -n $manifest && -n $lock && -n $main ]] || return 1
+  cat >"$work/core" || return 1
+  sources+=("${files[@]}")
+}
+
+# A single record binds the core, host declarations and source digests to the compiler.
+component_snapshot() {
+  local cache=${DX_CACHE_DIR:-$repo/_build}/dx-component-v1 key record digest expected
+  key=$({ printf '%s\0' "$root" "$entry" "$repo"; sha256sum <"$compiler"; sha256sum <"$decoder"; } | sha256sum)
+  key=${key%% *}
+  record=$cache/$key
+  if [[ -f $record && ! -L $record ]] && {
+    IFS= read -r expected && cat >"$work/cached"
+  } <"$record" && digest=$(sha256sum <"$work/cached") && [[ $expected == "$key $digest" ]] &&
+      component_frame <"$work/cached"; then
+    return 0
+  fi
+  local host=$repo/lib/build-host status=0
+  local -a args=(--dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen --entry "$entry" --library component-inputs)
+  "${plain_compiler[@]}" --env DX_SCALAR_HOST=defer "${args[@]}" </dev/null >"$work/reply" 2>"$work/error" || status=$?
+  if [[ $status == 4 && $(<"$work/error") == DXSCALAR1 ]]; then
+    if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
+      status=0
+      "$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary "${args[@]}" \
+        -- --stream "$root" "$repo" </dev/null >|"$work/reply" 2>|"$work/error" || status=$?
+      if [[ $status == 1 ]]; then cat "$work/error" >&2; exit 1; fi
+    fi
+    if (( status )); then
+      if [[ -f $repo/tools/component.mjs ]]; then node "$repo/tools/component.mjs" "${original[@]}"; exit; fi
+      echo 'Component compile expressions require the native build host and a current compiler.' >&2
+      exit 1
+    fi
+  elif (( status )); then
+    source_error "$root" "$entry" 'Component compilation failed.' <"$work/error"
+    return 1
+  fi
+  "${wasm_runner[@]}" "$decoder" <"$work/reply" >"$work/frame"
+  if ! component_frame <"$work/frame"; then
+    echo 'Component inputs changed or could not be verified.' >&2
+    return 1
+  fi
+  # Cache publication is optional even for an installation on a read-only volume.
+  (
+    mkdir -p -- "$cache" && stage=$(mktemp -d "$cache/.stage-XXXXXXXX") || exit 1
+    trap 'rm -rf -- "$stage"' EXIT
+    digest=$(sha256sum <"$work/frame") &&
+      { printf '%s %s\n' "$key" "$digest" && cat "$work/frame"; } >"$stage/record" &&
+      mv -fT -- "$stage/record" "$record"
+  ) 2>/dev/null || :
+}
+
+# The dX report command receives explicit provider contents and the final public interface.
+component_report() {
+  local i file
+  printf '%s\n' "$hosts"
+  for (( i=2; i<${#selection[@]}; i+=2 )); do
+    if [[ ${selection[i]} == --provider ]]; then
+      file=${selection[i+1]}
+      if [[ -L $file || ! -f $file ]]; then
+        echo "Expected a regular provider file: $file" >&2
+        return 1
+      fi
+      base64 -w 0 <"$file"
+      printf '\n'
+    fi
+  done
+  component_tool component wit --json <"$work/component"
+}
+
+component_command() (
+  set -eo pipefail
+  unset GLOBIGNORE
+  shopt -s nullglob dotglob
+  local compiler=$1 root entry=${3##*/} output=$4 artifact=$5 target=$6 world resolved dest path
+  local work stage= run_module decoder hosts
+  local -a original=("$@") selection=() packages=() sources=()
+  if ! type -P wasm-tools >/dev/null; then echo 'Component targets require wasm-tools on PATH.' >&2; exit 1; fi
+  cd -P -- .
+  root=$(cd -P -- "${2:-.}" && pwd -P)
+  if [[ $root == *::* || $repo == *::* || ( $root != "$PWD" && $PWD != "${root%/}/"* ) ]]; then
+    echo 'Expected an entry inside the granted workspace' >&2
+    exit 1
+  fi
+  if [[ $root != "$PWD" ]]; then entry=${PWD#"${root%/}/"}/$entry; fi
+  shift 6
+  while [[ $1 != -- ]]; do selection+=("$1"); shift; done
+  world=$2
+  shift 2
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
+  for path in "$@"; do
+    lexical_source "$path"
+    if (( ${#packages[@]} )); then
+      dest=$work/wit/deps/$(( ${#packages[@]} - 1 ))
+      mkdir -p -- "$work/wit/deps"
+    else
+      dest=$work/wit
+    fi
+    component_package "$resolved" "$dest"
+    packages+=("$resolved")
+  done
+  prepare_stream_tool component-input || { echo 'Cannot prepare component input decoder.' >&2; exit 1; }
+  decoder=$run_module
+  if (( ${#packages[@]} > 1 )); then
+    component_tool component wit --no-docs --color never "$work/wit" >"$work/header"
+    "${wasm_runner[@]}" "$decoder" --world "$world" "${packages[0]}" <"$work/header"
+  fi
+  component_snapshot
+  component_tool component embed --world "$world" "$work/wit" - <"$work/core" >"$work/embedded"
+  component_tool component new --merge-imports-based-on-semver=false - <"$work/embedded" >"$work/component"
+  component_tool validate - <"$work/component"
+  if [[ $artifact == deps* || $hosts != '[]' ]]; then
+    prepare_stream_tool component-report || { echo 'Cannot prepare component report.' >&2; exit 1; }
+    component_report >"$work/request"
+    if ! "${wasm_runner[@]}" "$run_module" "$artifact" "$target" "$world" "$entry" "${selection[@]}" \
+        <"$work/request" 2>"$work/diagnostic"; then
+      if [[ -s $work/diagnostic ]]; then source_error "$root" "$entry" 'Component report failed.' <"$work/diagnostic"; fi
+      exit 1
+    fi
+  fi
+  if [[ -n $output ]]; then
+    for path in "${sources[@]}"; do
+      if [[ -L $output || ( -e $output && ! -f $output ) || $path -ef $output ]]; then
+        echo "Invalid output path: $output" >&2
+        exit 1
+      fi
+    done
+    stage=$(mktemp -d -- "$(dirname -- "$output")/.dx-component-XXXXXXXX")
+    cat "$work/$artifact" >"$stage/result"
+    mv -fT -- "$stage/result" "$output"
+  fi
+)

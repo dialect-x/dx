@@ -85,7 +85,9 @@ Use `--source-map` to show dX locations when the script traps.
 Keep the SDK and C compiler for network grants and native builds.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
 With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
-Keep Node.js 26 available for components and other custom host requirements such as TCP.
+With wasm-tools, [component targets](../spec/components.md) support checks, builds and provider reports without Node.
+Install the native build host to use compile-time expressions in components.
+Keep Node.js 26 available for custom host requirements such as TCP.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill

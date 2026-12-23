@@ -1231,6 +1231,53 @@ check_git_fetch() (
   for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
 )
 
+# Re-encode the installed core and compare provider selection with the public component interface.
+check_component_target() (
+  local source=${BASH_SOURCE[0]%/*}/.. world=dx:viewport/widget@0.1.0 wit=../../wit/viewport/0.1.0
+  mkdir -p "$work/component workspace"/{app/viewport,wit/viewport/0.1.0}
+  cd "$work/component workspace/app/viewport"
+  cp "$source/app/viewport"/{dx.lib,widget.dx} .
+  cp "$source/wit/viewport/0.1.0/widget.wit" "$wit/"
+  cp "$source/host/viewport-native.json" provider.json
+  dx check --workspace ../.. --target widget
+  dx build --workspace ../.. --target widget
+  dx build --compiler "$1" --workspace ../.. --module --target widget
+  wasm-tools component embed --world "$world" "$wit" widget.core.wasm |
+    wasm-tools component new --merge-imports-based-on-semver=false - > expected.wasm
+  cmp widget.component.wasm expected.wasm
+  wasm-tools component wit --no-docs widget.component.wasm > public.wit
+  grep -Fq 'import dx:viewport/metrics@0.1.0;' public.wit
+  dx deps --workspace ../.. --json --target widget --resolve linux-x86-64 component \
+    --feature wasmtime-48 --feature component-model --provider provider.json --grant width > report
+  grep -Fq '"module":"dx:viewport/metrics@0.1.0","name":"width"' report
+  grep -Fq '"status":"ready","selected":"viewport-wasmtime"' report
+
+  # Compile a scalar inside the component and check the same canonical adapter.
+  grep -Fq '(i32// (- available size) 2)' widget.dx
+  sed 's|(- available size) 2|(- available size) (compile (+ 1 1))|' widget.dx > computed.dx
+  mv computed.dx widget.dx
+  dx build --workspace ../.. --module --target widget -o computed.wasm
+  cmp widget.core.wasm computed.wasm
+
+  # A cached core cannot mask a new compile-time trap.
+  ln widget.component.wasm previous.wasm
+  mv widget.dx valid.dx
+  sed 's|(compile (+ 1 1))|(compile (i32// 1 0))|' valid.dx > widget.dx
+  if dx build --workspace ../.. --target widget > trap-out 2> trap-err; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s trap-out && widget.component.wasm -ef previous.wasm ]]
+  grep -Fq 'compile-time expression trapped' trap-err
+  mv valid.dx widget.dx
+
+  # Even a symlink to identical WIT inside the workspace must fail before publication.
+  mv "$wit/widget.wit" ../../original.wit
+  ln -s ../../../original.wit "$wit/widget.wit"
+  if dx build --workspace ../.. --target widget > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s stdout ]]
+  grep -Fq 'Expected a regular WIT file:' stderr
+  [[ widget.component.wasm -ef previous.wasm ]]
+  cmp widget.component.wasm expected.wasm
+)
+
 # Keep stdin available across compilation and scans of named files.
 check_search_inputs() (
   mkdir "$work/search inputs"
@@ -1396,6 +1443,7 @@ check_release_loop() {
   check_repair_preview "$1"
   check_format_trees "$1"
   check_git_fetch "$1"
+  check_component_target "$1"
   check_fetch_plan "$1"
   check_fetch_blobs "$1"
   check_fetch_lock "$1"

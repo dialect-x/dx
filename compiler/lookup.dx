@@ -1865,12 +1865,15 @@
                 (array/get names 6) (array/get names 7) filter data))))
           (_ reply)))]
         (binary-reply entry locate framed :tag "DXTEST1 ")))
-    ((:or (Build) (Plain)) :when (and (get entry separate) (! (get entry block))
-      (option/is-none (get entry entry)) (option/is-none owner)
+    ((:or (Build) (Plain) (ComponentInputs)) :when (and (get entry separate) (! (get entry block))
+      (match query
+        ((ComponentInputs) (and (get entry library) (option/is-some (get entry entry))))
+        (_ (option/is-none (get entry entry))))
+      (option/is-none owner)
       (match names ((:array "--stream" _ _) true) (_ false))
       (match (cli/env "DX_SCALAR_HOST") ((Some "binary") true) (_ false)))
       (let/* [
-        (locate (locations (array/get names 1) (array/get names 2) true))
+        (locate (locations (array/get names 1) (array/get names 2) (option/is-none (get entry entry))))
         (input (with entry {host (compile-host/open true)}))]
         (binary-reply entry locate (batch input owner query (array/literal text/T)))))
     ((Mapped) :when (and (get entry separate) (! (get entry block))

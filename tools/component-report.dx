@@ -1,0 +1,67 @@
+(import provider)
+(import provider-report)
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/iter)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(fn/private line [(input (iter/T text/T))] (result/T text/T text/T)
+  (match (iter/next input)
+    ((Some value) (variant _ Ok value))
+    (_ (raise "Incomplete component report input"))))
+
+; Matches the UTF-8 decoder of the portable host, including one optional leading byte order mark.
+(fn/private manifest [(path text/T) (input (iter/T text/T))] (result/T provider/File text/T)
+  (let/* [
+    (bytes (try/result (base64/decode (try/result (line input))) :map-error (lambda [_] "Invalid Base64 provider input")))
+    (value (try/result (utf8/decode bytes) :map-error (lambda [_] "The encoded data was not valid for encoding utf-8")))
+    (source (if (text/starts-with value "\ufeff") (text/slice-code-units value 1 (text/code-unit-length value)) value))]
+    (variant _ Ok (new provider/File path source))))
+
+(fn/private selection [(args (array/T text/T)) (input (iter/T text/T)) (files (vector/T provider/File))]
+  (result/T (option/T provider/Target) text/T)
+  (match args
+    ((:array) (variant _ Ok (variant _ None)))
+    ((:array platform abi :rest flags)
+      (let/* [
+        (features ((vector/create text/T)))
+        (grants ((vector/create text/T)))
+        (_ (try/result (iter/try-for-each (iter/chunks (iter/of-array flags) 2)
+          (lambda [pair] (result/T unit/T text/T)
+            (variant _ Ok (match pair
+              ((:array "--feature" name) (vector/push features name))
+              ((:array "--grant" name) (vector/push grants name))
+              ((:array "--provider" path) (vector/push files (try/result (manifest path input))))
+              (_ (raise "Invalid provider option"))))))))]
+        (variant _ Ok (variant _ Some (new provider/Target platform abi (array/of-vector features) (array/of-vector grants))))))
+    (_ (raise "Invalid provider target"))))
+
+; Reads one imports array and one Base64 line per selected manifest before the component WIT graph.
+(fn process [(args (array/T text/T)) (source text/T)] (result/T provider-report/Reply text/T)
+  (match args
+    ((:array artifact target world entry :rest flags)
+      (let/* [
+        (input (iter/of-array (text/split source "\n")))
+        (hosts (try/result (line input)))
+        (files ((vector/create provider/File)))
+        (selected (try/result (selection flags input files)))]
+        (provider-report/report artifact target world entry hosts selected (array/of-vector files)
+          (text/join (array/of-iter input) "\n"))))
+    (_ (raise "Invalid component report arguments"))))
+
+; Prints the requested dependency report and fails if a provider is missing or incompatible.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Ok input)
+      (match (process (cli/args) input)
+        ((Ok {:ready :output})
+          (do
+            (if (text/= output "") () (cli/println output))
+            (if ready () (cli/exit 1))))
+        ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
+    (_ (do (cli/eprintln "Cannot read component report input") (cli/exit 1)))))

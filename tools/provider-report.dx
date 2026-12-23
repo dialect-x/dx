@@ -42,9 +42,8 @@
             ": no exact WIT interface for retained core import " name "#" (get item name)
             " (component imports " (if (= (array/length names) 0) "none" (text/join names ", ")) ")"))))))))
 
-(fn/private plan [(request text/T)] (result/T (option/T provider/Plan) text/T)
+(fn/private plan [(data Request)] (result/T (option/T provider/Plan) text/T)
   (let/* [
-    (data (try/result ((json/read-as Request) request) :map-error text/of))
     (_ (try/result (check-versions (get data imports) (get data graph))))
     (target (match (get data target)
       ((Some value) value)
@@ -83,9 +82,45 @@
 
 ; Returns the plan or a diagnostic without opening files, linking imports or executing a guest.
 (fn resolve [(input transfer/TextInput) (structured bool/T)] text/T
-  (match (plan (transfer/seal-text input))
+  (match (result/and-then (result/map-error ((json/read-as Request) (transfer/seal-text input)) text/of) plan)
     ((Err message) (text/format "{\"error\":" (json/quote message) "}"))
     ((Ok (None)) "null")
     ((Ok (Some value)) (match (if structured (json/write value) (json/write (new Display (get value ready) (details value))))
       ((Ok data) data)
       (_ (trap))))))
+
+; Carries a command's optional dependency report and whether all requirements were met.
+(struct Reply [(ready bool/T) (output text/T)])
+
+(fn/private declaration [(item Declaration)] text/T
+  (text/format "\n  (import " (json/quote (get item module)) " " (json/quote (get item name))
+    " (source " (json/quote (get item path)) " " (get item line) " " (get item column)
+    ") (retained " (get item retained) "))"))
+
+; Checks the encoded component and formats dependency requests in the selected representation.
+(fn report [(artifact text/T) (target text/T) (world text/T) (entry text/T) (hosts text/T)
+  (selection (option/T provider/Target)) (files (array/T provider/File)) (graph text/T)]
+  (result/T Reply text/T)
+  (let/* [
+    (items (try/result ((json/read-as (array/T Declaration)) hosts) :map-error text/of))
+    (check (or (option/is-some selection)
+      (array/any items (lambda [item] (and (get item retained) (text/contains (get item module) "@"))))))
+    (resolution (if check
+      (let wit-graph (try/result (json/read graph) :map-error (lambda [_] "Invalid component WIT graph"))
+        (try/result (plan (new Request selection files items wit-graph))))
+      (variant (option/T provider/Plan) None)))
+    (ready (match resolution ((Some value) (get value ready)) (_ true)))
+    (output (match artifact
+      ("deps-json"
+        (text/format "{\"target\":" (json/quote target) ",\"world\":" (json/quote world)
+          ",\"entry\":" (json/quote entry) ",\"imports\":" hosts
+          (match resolution
+            ((Some value) (text/format ",\"resolution\":" (try/result (json/write value) :map-error (lambda [_] "Invalid provider report"))))
+            (_ "")) "}"))
+      ("deps"
+        (text/format "(component " (json/quote target) " (world " (json/quote world) ") (entry " (json/quote entry) ")"
+          (text/join (array/map items declaration) "")
+          (match resolution ((Some value) (details value)) (_ "")) ")"))
+      ((:or "component" "core") "")
+      (_ (raise "Unknown component artifact"))))]
+    (variant _ Ok (new Reply ready output))))

@@ -30,6 +30,22 @@ The standalone component test checks scalar results against the core module and 
 List additional package directories explicitly on the world, including transitive dependencies.
 The self-hosted compiler resolves a typed target and reports the entry, world and package directories through `dx deps`.
 The launcher snapshots regular WIT files inside the workspace, builds the current core module and validates the component with wasm-tools.
+
+On Linux amd64 the [component launcher](../../tools/component-command.sh) passes the compiler reply to a [dX decoder](../../tools/component-input.dx).
+The decoder separates the host declarations and file digests from the adapted core bytes.
+When a world has dependencies, it also checks the canonical root package so a qualified world name cannot select a dependency.
+The launcher caches the decoded record under `dx-component-v1` using the compiler and decoder contents, workspace, entry and installation path.
+It rechecks the record digest, the source digests and any files that were absent during compilation before reuse.
+A WIT edit needs no new core compilation but always goes through component encoding and validation.
+The [report command](../../tools/component-report.dx) reads the declarations, explicit provider manifests and the public WIT graph of the encoded component.
+It shares [provider checks](../../tools/provider-report.dx) with the portable launcher.
+The native installer removes the JavaScript component launcher from the staged toolchain.
+
+For a component containing a compile-time expression, the native build host handles the compiler's scalar requests before returning the complete input report.
+The launcher checks output aliases against both dX and WIT inputs and publishes by rename from the destination directory.
+A failed check or compile-time trap leaves the previous artifact intact.
+The [installed checks](../../tests/release-loop.sh) exercise both failures with Node blocked.
+
 The `component-inputs` query emits standalone core signatures for Boolean imports and forwards marked exports through an adapter shared by aliases.
 Typed dX references and ordinary core modules retain their original function identities.
 Checks discard the bytes and builds publish only after validation.

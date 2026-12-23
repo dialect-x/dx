@@ -1,0 +1,80 @@
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/hex)
+(import std/json)
+(import std/result)
+(import std/text)
+(import std/wasm)
+
+(struct/private Reply [(wasm text/T) (inputs (array/T json/T)) (hosts (array/T json/T))] :derive [json/Decode])
+
+; Separates the launcher's NUL-delimited metadata from the binary core module.
+(struct Frame [(metadata text/T) (core byte-array/T)])
+
+(fn/private valid-digest [(value text/T)] bool/T
+  (and (= (text/code-unit-length value) 64)
+    (match (hex/decode value)
+      ((Ok bytes) (text/= value (hex/encode bytes)))
+      (_ false))))
+
+(fn/private append-input [(out text/Builder) (item json/T)] (result/T unit/T text/T)
+  (match item
+    ((Array (:array (String path) digest)) :when (and (! (text/= path "")) (! (text/contains path "\u0000")))
+      (let mark (match digest
+        ((Null) "-")
+        ((String value) :when (valid-digest value) value)
+        (_ (raise "Invalid component input digest")))
+        (variant _ Ok (text/append out (text/format path "\u0000" mark "\u0000")))))
+    (_ (raise "Invalid component input path"))))
+
+; Checks the complete compiler reply before exposing the first byte to the launcher.
+(fn decode [(source text/T)] (result/T Frame text/T)
+  (let/* [
+    (reply (try/result ((json/read-as Reply) source) :map-error text/of))
+    (hosts (get reply hosts))
+    (_ (if (array/all hosts (lambda [item] (match item ((Object _) true) (_ false)))) ()
+      (raise "Invalid component import")))
+    (imports (try/result (json/write hosts) :map-error (lambda [_] "Invalid component imports")))
+    (out (text/builder))
+    (_ (text/append out imports))
+    (_ (text/append out "\u0000"))
+    (_ (try/result (array/try-for-each (get reply inputs) (lambda [item] (append-input out item)))))
+    (_ (text/append out "\u0000"))
+    (bytes (try/result (base64/decode (get reply wasm)) :map-error (lambda [_] "Invalid component base64")))
+    (_ (try/result (wasm/sections bytes) :map-error (lambda [_] "Invalid component core module")))]
+    (variant _ Ok (new Frame (text/of-builder out) bytes))))
+
+; Requires the selected world to belong to the root package even when a dependency exports its name.
+(fn check-world [(world text/T) (directory text/T) (source text/T)] (result/T unit/T text/T)
+  (match (text/split-once world "/")
+    ((Some {first package second name})
+      (match (text/split-once name "@")
+        ((Some {second version})
+          (let/* [
+            (expected (text/format package "@" version))
+            (header (match (text/split-once source "\n") ((Some {first line}) line) (_ source)))]
+            (if (text/= (text/replace header "%" "") (text/format "package " expected ";"))
+              (variant _ Ok ())
+              (raise (text/format "Expected WIT package " expected " in " directory)))))
+        (_ (raise "Invalid WIT world"))))
+    (_ (raise "Invalid WIT world"))))
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Decodes component inputs or verifies the package header printed by wasm-tools.
+(fn main [] unit/T
+  (match (cli/read-stdin-text)
+    ((Err _) (fail "Cannot read component input"))
+    ((Ok source)
+      (match (cli/args)
+        ((:array)
+          (match (decode source)
+            ((Ok frame) (do (cli/print (get frame metadata)) (cli/write-bytes (get frame core))))
+            ((Err message) (fail message))))
+        ((:array "--world" world directory)
+          (match (check-world world directory source)
+            ((Ok _) ())
+            ((Err message) (fail message))))
+        (_ (fail "Usage: component-input [--world WORLD DIRECTORY]"))))))
