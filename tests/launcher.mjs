@@ -4071,6 +4071,7 @@ async function checkSessions() {
 }
 
 function checkCompilerReplies() {
+  if (!existsSync(join(bin, 'mkfifo'))) linkTool('mkfifo')
   const root = mkdtempSync(join(work, 'compiler replies '))
   const file = join(root, 'quiet.dx')
   const wasm = join(root, 'out.wasm')
@@ -4688,6 +4689,7 @@ function checkInstalledCommands() {
 }
 
 function checkDependencies() {
+  for (const tool of ['env', 'mkfifo', 'mkdir']) if (!existsSync(join(bin, tool))) linkTool(tool)
   const cache = join(checkout, '_build')
   const cached = readdirSync(cache).sort()
   const provider = join(work, 'provider')

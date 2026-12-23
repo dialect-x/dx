@@ -80,7 +80,8 @@ Add `--allow-clock` to time child processes as in [the timing example](../../app
 Use `--source-map` to show dX locations when the script traps.
 Keep the SDK and C compiler for network grants and native builds.
 Use `dx fetch --plan [DIR]` to inspect direct Git pins and editable paths without Node or Git.
-Keep Node.js 26 available for dependency downloads, components and other custom host requirements such as TCP.
+With Git and `mkfifo` available, both `dx fetch` and `dx fetch --locked` install pinned libraries without Node.
+Keep Node.js 26 available for components and other custom host requirements such as TCP.
 A source checkout also uses Node for packaging and parts of the integration suite.
 
 ## Install the dX skill

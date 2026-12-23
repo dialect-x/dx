@@ -17,11 +17,12 @@
 (import std/vector)
 
 ; Records the exact revision, dependency bindings and file inventory of a pinned provider.
-(struct Entry [(repository text/T) (commit text/T) (dependencies (map/T text/T text/T))
-  (digest text/T) (files (array/T text/T))] :derive [json/Decode])
+(struct Entry [(repository text/T) (commit text/T) (digest text/T) (files (array/T text/T))
+  (dependencies (map/T text/T text/T))] :derive [json/Decode json/Encode])
 
-(struct/private Document [(version i32/T) (roots (map/T text/T text/T))
-  (libraries (map/T text/T Entry))] :derive [json/Decode])
+; Maps root aliases and all reachable provider names in a versioned lockfile.
+(struct Document [(version i32/T) (roots (map/T text/T text/T))
+  (libraries (map/T text/T Entry))] :derive [json/Decode json/Encode])
 
 ; Retains the verified sources and manifest for a single compilation.
 (struct Snapshot [(entry Entry) (manifest manifest/T) (sources (map/T text/T text/T))])
@@ -147,6 +148,14 @@
         (do (map/put (get state snapshots) dir (with snapshot {manifest (get bound data)}))
           (visit state (get bound pending)))))))
 
+; Collects repositories authorized by direct pins or explicit grants on the root manifest.
+(fn permissions [(root manifest/T)] (set/T text/T)
+  (let allowed ((set/create text/T))
+    (do
+      (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ())))
+      (array/for-each (get root git) (lambda [pin] (do (set/insert allowed (get pin repository)) ())))
+      allowed)))
+
 ; Checks every reachable Git edge against the root grants and the version 2 lockfile.
 ; @returns verified snapshots keyed by their workspace directories.
 (fn resolve [(dir text/T) (root manifest/T) (input (option/T text/T)) (load source/Loader)
@@ -163,9 +172,7 @@
       ((Some text) text)))
     (doc (try/result ((json/read-as Document) raw) :map-error (lambda [_] (text/format file ": invalid lockfile"))))
     (_ (if (= (get doc version) 2) () (raise (text/format file ": unsupported dx.lock version"))))
-    (allowed ((set/create text/T)))
-    (_ (array/for-each (get root allowed) (lambda [repo] (do (set/insert allowed repo) ()))))
-    (_ (array/for-each pins (lambda [pin] (do (set/insert allowed (get pin repository)) ()))))
+    (allowed (permissions root))
     (state (new State file (path/resolve dir "_build/dx-deps") load workspace
       (get doc libraries) allowed (set/create) (set/create) snapshots))
     (bound (try/result (bind state (path/join dir "dx.lib") root (get doc roots) true (list/empty))))

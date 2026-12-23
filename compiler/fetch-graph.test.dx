@@ -1,0 +1,86 @@
+(import fetch-graph)
+(import lock)
+(import manifest)
+(import std/array)
+(import std/map)
+(import std/option)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private pin [(name text/T) (repo text/T) (commit text/T :default "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")] manifest/Pin
+  (new manifest/Pin name repo commit))
+
+(fn/private library [(name text/T) (git (array/T manifest/Pin))] manifest/T
+  (new manifest/T name "." (array/literal text/T) (array/literal manifest/Dependency) git
+    (array/literal text/T) (array/literal manifest/Target)))
+
+(fn/private root [] manifest/T
+  (with (library "app" (array/literal manifest/Pin (pin "z" "right") (pin "a" "left")))
+    {allowed (array/literal text/T "leaf")}))
+
+(fn/private run [(app manifest/T) (requests (vector/T text/T)) (right (option/T manifest/Pin) :optional)
+  (locked bool/T :default false) (old (option/T text/T) :default (variant _ None))]
+  (result/T fetch-graph/Candidate text/T)
+  (fetch-graph/resolve app old locked
+    (lambda [request]
+      (let/* [
+        (repo (get request repository))
+        (_ (vector/push requests repo))
+        (pins (match repo
+          ("left" (array/literal manifest/Pin (pin "model" "leaf")))
+          ("right" (array/literal manifest/Pin (option/value-or right (pin "data" "leaf"))))
+          (_ (array/literal manifest/Pin))))]
+        (variant _ Ok (new fetch-graph/Provider (library repo pins)
+          (new lock/Inventory (array/literal text/T "dx.lib") "digest")))))
+    (lambda [_] (variant _ Ok ()))))
+
+(test "fetch requests each shared provider once in breadth-first nickname order"
+  (let requests ((vector/create text/T))
+    (match (run (root) requests)
+      ((Ok candidate)
+        (and
+          (match (array/of-vector requests) ((:array "left" "right" "leaf") true) (_ false))
+          (= (map/size (get (get candidate document) libraries)) 3)
+          (result/is-ok (run (root) (vector/create) :locked true :old (variant _ Some (get candidate bytes))))))
+      (_ false))))
+
+(test "root grants stop unauthorized requests before Git runs"
+  (let requests ((vector/create text/T))
+    (match (run (with (root) {allowed (array/literal text/T)}) requests)
+      ((Err why) (and (text/contains why "not allowed by root: leaf") (= (vector/length requests) 2)))
+      (_ false))))
+
+(test "missing and stale locks fail before requesting the affected pin"
+  (let/* [
+    (requests ((vector/create text/T)))
+    (candidate (match (run (root) (vector/create)) ((Ok item) item) (_ (trap))))
+    (changed (with (root) {git (array/literal manifest/Pin (pin "a" "right"))}))]
+    (and (result/is-err (run (root) requests :locked true))
+      (match (run changed requests :locked true :old (variant _ Some (get candidate bytes)))
+        ((Err why) (text/contains why "Stale dx.lock for app -> a"))
+        (_ false))
+      (= (vector/length requests) 0))))
+
+(test "conflicting revisions include both dependency chains without refetching"
+  (let requests ((vector/create text/T))
+    (match (run (root) requests :right (pin "data" "leaf" :commit "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"))
+      ((Err why)
+        (and (text/contains why "app -> left -> leaf") (text/contains why "app -> right -> data")
+          (= (vector/length requests) 3)))
+      (_ false))))
+
+(test "a back edge stops at the first cycle without fetching its target again"
+  (let requests ((vector/create text/T))
+    (match (run (root) requests :right (pin "again" "right"))
+      ((Err why) (and (text/contains why "cycle: app -> right -> right") (= (vector/length requests) 3)))
+      (_ false))))
+
+(test "locked fetches reject extra fields before requesting any repositories"
+  (let/* [
+    (requests ((vector/create text/T)))
+    (candidate (match (run (root) (vector/create)) ((Ok item) item) (_ (trap))))
+    (bytes (get candidate bytes))
+    (old (text/format "{\"extra\":true," (text/slice bytes 1 (text/code-unit-length bytes))))]
+    (and (result/is-err (run (root) requests :locked true :old (variant _ Some old)))
+      (= (vector/length requests) 0))))

@@ -77,24 +77,24 @@ The integration fixture in `tests/deps.mjs` checks shared opaque types, position
 
 ## Checking pinned libraries
 
-Run `./dx test tests/sha256.test.dx compiler/manifest.test.dx compiler/lock.test.dx` for pure checks.
-Use `node tests/git-libraries.mjs --compiler dx.wasm` and `node tests/git-graph.mjs --compiler dx.wasm` to exercise the standalone fetch adapter, offline builds and transitive grants.
-For `fetch-tree` pass a JSON line containing `commit` and `files` followed by the raw output of `git ls-tree -rz`.
-An empty file list selects the root manifest and dX sources in tree order.
-A list of data paths selects those blobs in request order.
-Run `./dx test compiler/git-tree.test.dx` to check path handling, both object formats and malformed records.
-For `fetch-blobs` grant only the empty private snapshot root for the first batch and reuse it for imported data.
-The compiler creates missing parent directories after validating each batch.
-Pass the JSON array from `fetch-tree`, a newline and the raw response from `git cat-file --batch`.
-The reader validates the whole batch before creating any files.
-Discard the private snapshot after a write failure because earlier files in the batch can already exist.
-Run `./dx test compiler/git-blob.test.dx` to check malformed batches independently of Git.
-The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` or `publish-lock` on stdin.
-Both lock queries resolve the complete graph first.
-Only `publish-lock` creates a staging file beside the selected library’s lock and renames it after close.
+Run `./dx test compiler/fetch-graph.test.dx compiler/git-tree.test.dx compiler/git-blob.test.dx compiler/manifest.test.dx compiler/lock.test.dx tests/sha256.test.dx` for pure checks.
+Use `tests/commands.sh git-libraries git-graph` to exercise real repositories, offline builds and transitive grants.
+The [installed checks](../../../../../tests/release-loop.sh) exercise normal and locked fetches with Node blocked.
+
+The [fetch driver](../../../../../compiler/fetch.dx) runs once per graph.
+It sends `fetch`, the pinned commit and the authorized repository on separate lines to the [Git adapter](../../../../../tools/fetch.sh).
+The adapter returns a private staging directory name through the reply pipe.
+The compiler reads the NUL-delimited tree there and writes the selected object IDs to `ids`.
+Each `blobs` request fills `batch` from `git cat-file --batch`.
+Validate the entire batch before creating its files.
+The driver sends `install` and the inventory digest after checking any existing pin.
+Only after `done` does the adapter forward the remaining output to the caller.
+
+Use `fetch-blobs` with a private staging grant to test a JSON selection line followed by raw batch bytes.
+Use `check-lock` and `publish-lock` with candidate lockfile text on stdin to check validation and sibling staging independently.
 Compare the returned file order and digest against a version 2 fixture before changing the inventory algorithm.
 The compiler sorts new inventories but must reject disordered lists in existing locks.
-An empty origin selects the local root.
+
 For a Git provider the compiler walks its exposed namespaces and their local imports to find [JSON settings](../../../../../docs/spec/data-imports.md) and [CSV columns](../../../../../docs/spec/csv-imports.md).
 The `dataFiles` field of the fetch plan lists their paths relative to the library.
 Keep per-entry inline names separate when sharing parsed files and stop at external library aliases.

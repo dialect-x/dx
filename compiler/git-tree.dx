@@ -11,9 +11,7 @@
 (import std/vector)
 
 ; Pairs a checked relative path with the full object ID to request from Git.
-(struct Blob [(path text/T) (id text/T)] :derive [json/Encode json/Decode])
-
-(struct/private Request [(commit text/T) (files (array/T text/T))] :derive [json/Decode])
+(struct Blob [(path text/T) (id text/T)] :derive [json/Decode])
 
 ; Checks a snapshot path and the expected Git object format before staging a file.
 (fn valid-blob [(path text/T) (id text/T) (width i32/T)] bool/T
@@ -58,13 +56,3 @@
             ((:array (:or "100644" "100755") "blob" id) :when (valid-blob path id width)
               (variant _ Ok (new Blob path id)))
             (_ (raise (text/format "Unsupported Git source entry " (json/quote path)))))))))))
-
-; Reads a JSON request line followed by the unquoted output of git ls-tree -rz.
-(fn report [(input text/T)] (result/T text/T text/T)
-  (let/* [
-    (parts (match (text/split-once input "\n")
-      ((Some pair) pair)
-      (_ (raise "Missing Git tree stream"))))
-    (request (try/result ((json/read-as Request) (get parts first)) :map-error (lambda [_] "Invalid Git tree request")))
-    (blobs (try/result (blobs-for (get parts second) (text/code-unit-length (get request commit)) (get request files))))]
-    (result/map-error (json/write blobs) (lambda [_] "Invalid Git tree report"))))

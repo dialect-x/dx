@@ -1364,7 +1364,6 @@ dependencies() {
     source "$repo/tools/command-help.sh" direct "$mode"
     exit 0
   fi
-  local -a original=("$@")
   if [[ -z $local_seed ]]; then
     [[ -n ${2-} ]] || { usage; exit 2; }
     case $2 in /*) compiler=$2 ;; *) compiler=$PWD/$2 ;; esac
@@ -1378,17 +1377,15 @@ dependencies() {
   fi
   query=deps
   if [[ $mode == fetch ]]; then
-    if [[ ${1-} != --plan ]]; then
-      if [[ ${1-} == --locked ]]; then shift; fi
-      if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
-        source "$repo/tools/command-help.sh" direct fetch
-        exit 0
-      fi
-      [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-      exec node "$repo/tools/fetch.mjs" "${original[@]}"
+    query=fetch
+    case ${1-} in
+      --locked) query=fetch-locked; shift ;;
+      --plan) query=fetch-plan; shift ;;
+    esac
+    if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+      source "$repo/tools/command-help.sh" direct fetch
+      exit 0
     fi
-    query=fetch-plan
-    shift
     [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
   elif [[ ${1-} == --json ]]; then
     query=deps-json
@@ -1438,6 +1435,10 @@ dependencies() {
   fi
   entry=.
   if [[ $dir != "$root" ]]; then entry=${dir#"${root%/}/"}; fi
+  if [[ $query == fetch || $query == fetch-locked ]]; then
+    source "$repo/tools/fetch.sh"
+    exit
+  fi
   if [[ $query == fetch-plan ]]; then
     # Stdin supplies the provider context for transitive plans only.
     "${plain_compiler[@]}" --dir "$root::." "$compiler" --entry "$entry" fetch-plan </dev/null

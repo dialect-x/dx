@@ -1,0 +1,146 @@
+(import lock)
+(import manifest)
+(import std/array)
+(import std/json)
+(import std/list)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/vector)
+
+; Describes one staged repository before its dependency edges are bound.
+(struct Provider [(data manifest/T) (inventory lock/Inventory)])
+
+(struct/private Node [(data manifest/T) (chain (list/T text/T)) (edges (map/T text/T text/T))
+  (expected (map/T text/T text/T))])
+
+(struct/private Seen [(node Node) (commit text/T)])
+
+(struct/private State [(locked bool/T) (allowed (set/T text/T)) (previous lock/Document)
+  (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (names (map/T text/T Node))
+  (queue (vector/T Node)) (output lock/Document)
+  (fetch (-> manifest/Pin (result/T Provider text/T))) (install (-> text/T (result/T unit/T text/T)))])
+
+(fn/private chain [(node Node)] text/T
+  (text/join (array/of-list (list/reverse (get node chain))) " -> "))
+
+(fn/private obtain [(state State) (owner Node) (pin manifest/Pin)] (result/T Node text/T)
+  (let/* [
+    (repo (get pin repository))
+    (key (get pin nickname))
+    (commit (get pin commit))
+    (_ (if (set/contains (get state allowed) repo) ()
+      (raise (text/format (chain owner) ": Git repository not allowed by root: " repo))))
+    (prior (map/get-or (get state prior) repo ""))
+    (previous (map/get (get (get state previous) libraries) prior))
+    (_ (if (get state locked)
+      (match previous
+        ((Some entry) :when (and (text/= (get entry commit) commit)
+          (text/= (map/get-or (get owner expected) key "") prior)) ())
+        (_ (raise (text/format "Stale dx.lock for " (chain owner) " -> " key))))
+      ()))
+    (libraries (get (get state output) libraries))
+    (_ (match (map/get (get state repositories) repo)
+      ((Some seen)
+        (let/* [
+          (known (get seen node))
+          (name (get (get known data) name))]
+          (if (! (text/= (get seen commit) commit))
+            (raise (text/format "Conflicting revisions for " repo ": "
+              (chain known) " at " (get seen commit) " and " (chain owner) " -> " key " at " commit))
+            (if (list/any (get owner chain) (lambda [part] (text/= part name)))
+              (raise (text/format "library dependency cycle: " (chain owner) " -> " name))
+              (return (variant _ Ok known))))))
+      (_ ())))
+    (provider (try/result (apply (get state fetch) pin)))
+    (data (get provider data))
+    (name (get data name))
+    (inventory (get provider inventory))
+    (digest (get inventory digest))
+    (expected (match previous
+      ((Some entry)
+        (if (and (text/= (get entry commit) commit)
+          (or (! (text/= prior name)) (! (text/= digest (get entry digest)))))
+          (raise (text/format "Pinned Git content differs from dx.lock for " name))
+          (get entry dependencies)))
+      (_ ((map/create text/T text/T)))))
+    (node (new Node data (list/prepend name (get owner chain)) (map/create) expected))
+    (_ (match (map/get (get state names) name)
+      ((Some other) (raise (text/format "Conflicting library " name ": " (chain other) " and " (chain node))))
+      (_ ())))
+    (_ (try/result (apply (get state install) digest)))]
+    (do
+      (map/put libraries name (new lock/Entry repo commit digest (get inventory files) (get node edges)))
+      (map/put (get state repositories) repo (new Seen node commit))
+      (map/put (get state names) name node)
+      (vector/push (get state queue) node)
+      (variant _ Ok node))))
+
+(fn/private visit [(state State) (index i32/T)] (result/T unit/T text/T)
+  (match (vector/maybe-get (get state queue) index)
+    ((None) (variant _ Ok ()))
+    ((Some owner)
+      (let pins (array/sorted-by (get (get owner data) git) (lambda [pin] (get pin nickname)))
+        (do
+          (try/result (array/try-for-each pins (lambda [(pin manifest/Pin)] (result/T unit/T text/T)
+            (let node (try/result (obtain state owner pin))
+              (do (map/put (get owner edges) (get pin nickname) (get (get node data) name))
+                (variant _ Ok ()))))))
+          (visit state (+ index 1)))))))
+
+(fn/private serialize [(doc lock/Document)] (result/T text/T text/T)
+  (result/map-error (json/write doc) (lambda [_] "Cannot encode dx.lock")))
+
+; Derived decoders accept extra fields but locked fetches compare the entire document.
+(fn/private exact-fields [(value json/T)] bool/T
+  (and
+    (match value
+      ((Object fields) (array/all fields (lambda [item]
+        (match (get item key) ((:or "version" "roots" "libraries") true) (_ false)))))
+      (_ false))
+    (match (json/field value "libraries")
+      ((Some (Object entries))
+        (array/all entries (lambda [entry]
+          (match (get entry value)
+            ((Object fields) (array/all fields (lambda [item]
+              (match (get item key) ((:or "repository" "commit" "digest" "files" "dependencies") true) (_ false)))))
+            (_ false)))))
+      (_ false))))
+
+; Carries a fully traversed graph and its deterministic lockfile text.
+(struct Candidate [(document lock/Document) (bytes text/T)])
+
+; Visits each authorized repository once and returns the candidate lock for full library resolution.
+(fn resolve [(root manifest/T) (old (option/T text/T)) (locked bool/T)
+  (fetch (-> manifest/Pin (result/T Provider text/T))) (install (-> text/T (result/T unit/T text/T)))]
+  (result/T Candidate text/T)
+  (let/* [
+    (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in dx.lib") ()))
+    (previous (match old
+      ((None) (if locked (raise "--locked requires dx.lock") (new lock/Document 2 (map/create) (map/create))))
+      ((Some raw)
+        (let value (try/result (json/read raw) :map-error (lambda [_] "Invalid dx.lock"))
+          (match ((json/decode lock/Document) value)
+            ((Ok doc) :when (= (get doc version) 2)
+              (if (and locked (! (exact-fields value))) (raise "Resolved graph differs from dx.lock") doc))
+            (_ (raise "Unsupported dx.lock")))))))
+    (prior ((map/create text/T text/T)))
+    (_ (try/result (array/try-for-each (map/entries-unsorted (get previous libraries))
+      (lambda [[name entry]]
+        (let repo (get entry repository)
+          (if (map/contains prior repo) (variant result/T Err (text/format "Duplicate repository in dx.lock: " repo))
+            (do (map/put prior repo name) (variant _ Ok ()))))))))
+    (output (new lock/Document 2 (map/create) (map/create)))
+    (state (new State locked (lock/permissions root) previous prior (map/create) (map/create)
+      (vector/create) output fetch install))
+    (_ (vector/push (get state queue)
+      (new Node root (list/prepend (get root name) (list/empty)) (get output roots) (get previous roots))))
+    (_ (try/result (visit state 0)))
+    (bytes (try/result (serialize output)))
+    (_ (if (and locked (! (text/= bytes (try/result (serialize previous)))))
+      (raise "Resolved graph differs from dx.lock") ()))
+    (pretty (try/result (json/try-format bytes) :map-error (lambda [_] "Cannot format dx.lock")))]
+    (variant _ Ok (new Candidate output (text/format pretty "\n")))))

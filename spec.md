@@ -244,11 +244,15 @@ Git snapshot staging uses `cli/ensure-directory` for each distinct parent after 
 The [compiler](compiler/lookup.dx) validates a proposed dependency graph before replacing the selected library’s lockfile by sibling rename.
 A locked fetch checks the graph without staging a replacement, even when the project root is read-only.
 
+[Git dependency installation](docs/spec/dependencies.md) runs in one dX process with Git and a small Bash adapter.
+The [traversal](compiler/fetch-graph.dx) checks grants and locked edges before requesting providers, shares previously fetched revisions and reports both paths to conflicts.
+The [installed checks](tests/release-loop.sh) fetch and replay a lock with Node blocked.
+
 ## Next small milestone
 
-Move the dependency graph traversal in [the Git host](tools/fetch.mjs) into dX.
-Make the root grants, previously locked edges and already seen repositories determine which pin may be requested next.
-Exercise shared providers, cycles, conflicting revisions and unauthorized transitive repositories before handing the next request to Git.
+Add a same-grant rename operation to [the command library](std/cli.dx) and use it to publish Git snapshot directories.
+Keep a concurrent fetch from nesting one snapshot inside another when both choose the same digest.
+Verify directory and file renames, read-only grants and repeated simultaneous installs before moving the next developer tool off Node.
 
 ## Bootstrap details
 

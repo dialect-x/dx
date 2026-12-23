@@ -1381,7 +1381,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+    if (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64') assert.equal(readFileSync(launches, 'utf8'), '')
+    else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   }
   if (proofsAvailable) {
     // A checkout without sha256sum should resolve and diagnose a query in one Node process.

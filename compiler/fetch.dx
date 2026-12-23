@@ -1,0 +1,106 @@
+(import fetch-graph)
+(import git-blob)
+(import git-tree)
+(import library)
+(import library-input)
+(import lock)
+(import manifest)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/map)
+(import std/option)
+(import std/pair)
+(import std/path)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Host [(cache text/T) (replies (iter/T (result/T text/T cli/TextReadError)))])
+
+(fn/private ask [(host Host) (command text/T)] (result/T text/T text/T)
+  (do
+    (cli/println command)
+    (match (iter/next (get host replies))
+      ((Some (Ok reply)) (variant _ Ok reply))
+      (_ (raise "Git host stopped before completing the fetch")))))
+
+(fn/private confirm [(host Host) (command text/T)] (result/T unit/T text/T)
+  (match (try/result (ask host command))
+    ("ok" (variant _ Ok ()))
+    (_ (raise "Unexpected Git host response"))))
+
+(fn/private read [(file text/T)] (result/T text/T text/T)
+  (result/map-error (cli/read-file-text file)
+    (lambda [why] (text/format file ": " (library-input/read-error why)))))
+
+(fn/private encode [(input text/T)] (result/T byte-array/T text/T)
+  (result/map-error (utf8/encode input) (lambda [_] "Invalid UTF-8 in fetch request")))
+
+(fn/private stage [(host Host) (work text/T) (dir text/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
+  (let/* [
+    (ids (text/join (array/map blobs (lambda [blob] (get blob id))) "\n"))
+    (input (try/result (encode (text/format ids "\n"))))
+    (_ (try/result (cli/write-file (path/join work "ids") input)
+      :map-error (lambda [code] (text/format "Cannot write Git object list (errno " code ")"))))
+    (_ (try/result (confirm host "blobs")))
+    (data (try/result (cli/read-file-bytes (path/join work "batch") 134217728)
+      :map-error (lambda [_] "Cannot read Git blob batch")))]
+    (git-blob/stage-at dir data blobs)))
+
+(fn/private obtain [(host Host) (pin manifest/Pin)] (result/T fetch-graph/Provider text/T)
+  (let/* [
+    (repo (get pin repository))
+    (commit (get pin commit))
+    (width (text/code-unit-length commit))
+    (job (try/result (ask host (text/format "fetch\n" commit "\n" repo))))
+    (_ (if (and (text/starts-with job ".fetch-") (! (text/contains job "/"))) ()
+      (raise "Invalid Git staging directory")))
+    (work (path/join (get host cache) job))
+    (dir (path/join work "snapshot"))
+    (tree (try/result (read (path/join work "tree"))))
+    (sources (try/result (git-tree/blobs-for tree width (array/literal text/T))))
+    (_ (try/result (stage host work dir sources)))
+    (file (path/join dir "dx.lib"))
+    (data (try/result (manifest/read (try/result (read file)) repo :directory dir)
+      :map-error (lambda [why] (manifest/diagnostic file why))))
+    (_ (if (or (> (array/length (get data dependencies)) 0) (> (array/length (get data allowed)) 0))
+      (raise "Pinned libraries cannot declare editable paths or grant repository access") ()))
+    (extra (library/data-files data (lambda [name] (read (path/join dir name)))))
+    (_ (if (> (array/length extra) 0)
+      (try/result (stage host work dir (try/result (git-tree/blobs-for tree width extra)))) ()))
+    (names (array/map sources (lambda [blob] (get blob path))))
+    (files (match (array/concat (array/literal (array/T text/T) names extra))
+      ((Some items) items)
+      (_ (raise "Git inventory is too large"))))
+    (inventory (try/result (lock/inventory dir files read)))]
+    (variant _ Ok (new fetch-graph/Provider data inventory))))
+
+; Checks every cached snapshot and path dependency before optionally replacing the lockfile.
+(fn validate [(dir text/T) (input text/T) (publish bool/T)] (result/T unit/T text/T)
+  (do
+    (try/result (library/resolve dir read (variant _ Some input)))
+    (if publish
+      (let file (path/resolve dir "dx.lock")
+        (result/map-error (cli/replace-file file (try/result (encode input)))
+          (lambda [why] (text/format file ": " why))))
+      (variant _ Ok ()))))
+
+; Drives one Git fetch through the host and reports installed provider revisions in name order.
+(fn run [(dir text/T) (locked bool/T)] (result/T (array/T text/T) text/T)
+  (let/* [
+    (file (path/resolve dir "dx.lib"))
+    (root (try/result (manifest/read (try/result (read file)) :directory dir)
+      :map-error (lambda [why] (manifest/diagnostic file why))))
+    (old (match (cli/read-file-text (path/resolve dir "dx.lock"))
+      ((Ok input) (variant option/T Some input))
+      ((Err (Io 44)) (variant _ None))
+      (_ (raise "Cannot read dx.lock"))))
+    (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines)))
+    (candidate (try/result (fetch-graph/resolve root old locked
+      (lambda [pin] (obtain host pin))
+      (lambda [digest] (confirm host (text/format "install\n" digest))))))
+    (_ (try/result (validate dir (get candidate bytes) (! locked))))
+    (entries (map/entries (get (get candidate document) libraries)))]
+    (variant _ Ok (array/prepend "done"
+      (array/map entries (lambda [[name entry]] (text/format name " " (get entry commit))))))))

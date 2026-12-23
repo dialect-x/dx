@@ -1123,8 +1123,39 @@ JSON
   [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]]
 )
 
+# Fetch a provider with imported data under the installed launcher's Node blocker.
+check_git_fetch() (
+  mkdir "$work/git workspace"
+  cd "$work/git workspace"
+  mkdir app child 'pin λ'
+  git init --quiet --template= 'pin λ'
+  echo '(library "pin" (expose api))' > 'pin λ/dx.lib'
+  echo '(import "labels.json" :as cfg) (fn value [] i32/T (cfg/count))' > 'pin λ/api.dx'
+  echo '{"count":42}' > 'pin λ/labels.json'
+  git -C 'pin λ' add .
+  git -C 'pin λ' -c user.name=Tests -c user.email=tests@example.invalid -c commit.gpgsign=false \
+    -c core.hooksPath=/dev/null commit -qm provider
+  local commit
+  commit=$(git -C 'pin λ' rev-parse HEAD)
+  echo '(library "child")' > child/dx.lib
+  printf '(library "app" (depend local (path "../child")) (depend p (git "../pin λ" "%s")))\n' "$commit" > app/dx.lib
+  expect "pin $commit" dx fetch --workspace . app
+  cp app/dx.lock original
+  mv app/_build first-cache
+  expect "pin $commit" dx fetch --compiler "$1" --workspace . --locked app
+  cmp original app/dx.lock
+  cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
+  mv 'pin λ' offline
+  if dx fetch --workspace . app > stdout 2> stderr; then exit 1; else [[ $? == 1 ]]; fi
+  cmp original app/dx.lock
+  [[ ! -e dx.lock && ! -s stdout ]]
+  local job
+  for job in app/_build/dx-deps/.fetch-*; do [[ ! -e $job ]]; done
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_git_fetch "$1"
   check_fetch_plan "$1"
   check_fetch_blobs "$1"
   check_fetch_lock "$1"

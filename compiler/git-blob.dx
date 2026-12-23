@@ -45,11 +45,16 @@
     (line (try/result (newline bytes 0)))
     (header (try/result (decode bytes 0 line)))
     (blobs (try/result ((json/read-as (array/T git-tree/Blob)) header) :map-error (lambda [_] "Invalid Git blob selection")))
+  ]
+    (check bytes (+ line 1) blobs)))
+
+(fn/private check [(bytes byte-array/T) (start i32/T) (blobs (array/T git-tree/Blob))] (result/T (array/T Frame) text/T)
+  (let/* [
     (width (if (= (array/length blobs) 0) (raise "Empty Git blob selection")
       (text/code-unit-length (get (array/get blobs 0) id))))
     (seen ((set/create text/T)))
     (out ((vector/create Frame)))
-    (end (try/result (array/try-fold blobs (+ line 1) (lambda [(at i32/T) (blob git-tree/Blob)] (result/T i32/T text/T)
+    (end (try/result (array/try-fold blobs start (lambda [(at i32/T) (blob git-tree/Blob)] (result/T i32/T text/T)
       (let/* [
         (path (get blob path))
         (_ (if (and (git-tree/valid-blob path (get blob id) width) (set/insert seen path)) ()
@@ -61,12 +66,18 @@
 
 ; Creates checked files exclusively under the granted snapshot directory.
 (fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
+  (save "." bytes (try/result (frames bytes))))
+
+; Verifies a raw batch against the selected blobs before creating any files in the staging directory.
+(fn stage-at [(dir text/T) (bytes byte-array/T) (blobs (array/T git-tree/Blob))] (result/T unit/T text/T)
+  (save dir bytes (try/result (check bytes 0 blobs))))
+
+(fn/private save [(dir text/T) (bytes byte-array/T) (items (array/T Frame))] (result/T unit/T text/T)
   (let/* [
-    (items (try/result (frames bytes)))
     (parents ((set/create text/T)))]
     (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
       (let/* [
-        (name (get item path))
+        (name (path/resolve dir (get item path)))
         (parent (path/parent name))
         (_ (if (and (! (text/= parent ".")) (set/insert parents parent))
           (try/result (cli/ensure-directory parent)

@@ -115,7 +115,7 @@ The directory defaults to the current directory.
 Git is required for this command.
 Use `./dx fetch --compiler dx.wasm [--workspace DIR] [--locked] [DIR]` to fetch.
 Use a current compiler to read the manifests, calculate snapshot inventories and validate the proposed lockfile.
-The Node.js host retrieves Git objects and installs snapshots.
+The installed launcher uses Git and a private reply pipe created with `mkfifo` to install snapshots without Node.
 If the project also includes editable siblings, pass their shared parent as the compiler workspace.
 For the [calculator example](../language/namespaces.md#local-libraries), commit the provider's `dx.lib` and `src/math.dx` in the numbers repository.
 Replace the path dependency in the calculator manifest with a Git dependency, substituting the output of `git -C numbers rev-parse HEAD` for the example commit.

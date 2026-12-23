@@ -50,7 +50,7 @@
       (_ false))))
 
 (fn/private invalid [(files (array/T text/T)) (why text/T)] bool/T
-  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" (map/create) "78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638" files)
+  (let entry (new lock/Entry "repo" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638" files (map/create))
     (match (lock/verify "provider" entry (lambda [file] (variant _ Ok "malformed (")))
       ((Err error) (text/contains error why))
       (_ false))))
@@ -63,7 +63,7 @@
 
 ; Each digest covers a single dx.lib with no trailing newline.
 (fn/private rejects-grant [(input text/T) (digest text/T)] bool/T
-  (let entry (new lock/Entry "../provider" "" (map/create) digest (array/literal text/T "dx.lib"))
+  (let entry (new lock/Entry "../provider" "" digest (array/literal text/T "dx.lib") (map/create))
     (match (lock/verify "cache" entry (lambda [file] (variant _ Ok input)))
       ((Err why) (text/contains why "pinned libraries cannot declare editable paths or grant repository access"))
       (_ false))))
@@ -78,7 +78,7 @@
 (test "an escaping inventory path is rejected before opening it"
   (let/* [
     (reads ((vector/create text/T)))
-    (entry (new lock/Entry "repo" "" (map/create) "" (array/literal text/T "../api.dx")))]
+    (entry (new lock/Entry "repo" "" "" (array/literal text/T "../api.dx") (map/create)))]
     (match (lock/verify "cache" entry (lambda [file]
       (do (vector/push reads file) (variant _ Ok ""))))
       ((Err why) (and (= (vector/length reads) 0) (text/contains why "invalid dx.lock file inventory")))

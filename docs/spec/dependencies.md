@@ -19,7 +19,11 @@ A trailing slash on a directory preserves its identity.
 On Linux the [launcher](../../dx) can reuse a checkout compiler verified against its seed and all source inputs for `dx deps`.
 Each invocation still reads the requested graph.
 Manifest queries for `deps`, `fetch` and `--target` use the same Wasmtime configuration as ordinary project checks so they can reuse its compiled code.
-The [Git host](../../tools/fetch.mjs) selects the checkout compiler once for the whole fetch.
+One [dX process](../../compiler/fetch.dx) drives the whole fetch through a [Bash adapter](../../tools/fetch.sh) that runs Git and manages temporary directories.
+The [graph traversal](../../compiler/fetch-graph.dx) visits dependencies breadth first in nickname order.
+It checks each repository against the root grants and each locked edge against its previous binding before requesting any new objects.
+A shared repository is fetched once and a conflicting revision reports both dependency paths.
+Only the final validated graph can replace the lockfile.
 
 `dx fetch --plan [DIR]` reads only the selected `dx.lib` and prints the compiler's direct dependency plan as JSON.
 The `git` object maps nicknames to repositories and commits, `allowed` lists additional repositories and each entry in `paths` pairs a nickname with its normalized relative directory.
