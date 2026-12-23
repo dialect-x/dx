@@ -561,17 +561,41 @@ done:
   return ok && !fflush(w.send);
 }
 
+struct eval_helper {
+  const char *name, *path;
+  wasmtime_module_t *module;
+};
+
+// Only the caller supplies paths and the dX compiler selects among available names.
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
-  const char *path = NULL;
-  if (!strcmp(args[0], "--text")) {
-    if (!args[1] || !args[2]) return 2;
-    path = args[1];
-    args += 2;
+  char **runner = args;
+  while (!strcmp(*runner, "--helper")) {
+    if (!runner[1] || !runner[2] || !runner[3]) return 2;
+    const char *name = runner[1];
+    if (!*name || name[strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789-")] ||
+        !strcmp(name, "scalar") || !strcmp(name, "preview")) return 2;
+    for (char **p = args; p < runner; p += 3) if (!strcmp(name, p[1])) return 2;
+    runner += 3;
   }
-  struct worker w = start(args, false);
+  struct eval_helper *helpers = calloc((runner - args) / 3, sizeof *helpers);
+  if (runner != args && !helpers) return 1;
+  char *names = NULL;
+  size_t length = 0;
+  FILE *list = open_memstream(&names, &length);
+  if (!list) return 1;
+  size_t available = 0;
+  for (; args < runner; args += 3) {
+    const char *name = args[1], *path = args[2];
+    struct stat info;
+    if (stat(path, &info) || !S_ISREG(info.st_mode) || access(path, R_OK)) continue;
+    if (fprintf(list, "%s%s", available ? " " : "", name) < 0) return 1;
+    helpers[available++] = (struct eval_helper){.name = name, .path = path};
+  }
+  if (fclose(list) || setenv("DX_EVAL_HELPERS", names, 1)) return 1;
+  free(names);
+  struct worker w = start(runner, false);
   wasm_engine_t *engine = test_engine(true);
-  wasmtime_module_t *helper = NULL;
   struct compiled m = {0};
   char *line = NULL;
   size_t cap = 0, size;
@@ -582,14 +606,22 @@ static int eval_stream(char **args) {
     if (fwrite(line, 1, n, w.send) != (size_t)n ||
         (line[n-1] != '\n' && putc('\n', w.send) == EOF) || fflush(w.send)) goto done;
     n = getline(&line, &cap, w.receive);
-    bool text = frame_size("text ", line, n, &size);
-    if (text && !helper) {
-      FILE *file = path ? fopen(path, "rb") : NULL;
-      if (!file) goto done;
-      helper = read_command(engine, file);
+    wasmtime_module_t *helper = NULL;
+    for (size_t i = 0; i < available; i++) {
+      struct eval_helper *item = &helpers[i];
+      size_t prefix = strlen(item->name);
+      if (n <= (ssize_t)prefix || memcmp(line, item->name, prefix) ||
+          !frame_size(" ", line + prefix, n - prefix, &size)) continue;
+      if (!item->module) {
+        FILE *file = fopen(item->path, "rb");
+        if (!file) goto done;
+        item->module = read_command(engine, file);
+      }
+      helper = item->module;
+      break;
     }
-    if (text || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &m, size, text ? helper : NULL)) goto done;
+    if (helper || frame_size("scalar ", line, n, &size)) {
+      if (size < 8 || !eval_value(w, engine, &m, size, helper)) goto done;
       n = getline(&line, &cap, w.receive);
     }
     if (n < 2 || line[n-1] != '\n' || (line[0] != '{' && strncmp(line, "preview ", 8)) ||
@@ -599,7 +631,9 @@ static int eval_stream(char **args) {
 done:
   free(line);
   release_module(&m);
-  if (helper) wasmtime_module_delete(helper);
+  for (size_t i = 0; i < available; i++)
+    if (helpers[i].module) wasmtime_module_delete(helpers[i].module);
+  free(helpers);
   if (engine) wasm_engine_delete(engine);
   fclose(w.send);
   fclose(w.receive);

@@ -1662,19 +1662,42 @@ function scalarStream() {
   assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
 
-  const helper = join(cwd, 'eval-text.wasm')
+  const readers = ['text', 'nullable-text', 'i31', 'nullable-i31', 'f32', 'f64']
+  const helper = name => join(cwd, 'eval-' + name + '.wasm')
+  const nativeStream = names => ['--eval-stream', ...names.flatMap(name => ['--helper', name, helper(name)]),
+    'wasmtime', ...runtime, '--env', 'DX_EVAL_HELPERS', ...stream]
   const build = [...runtime, '--dir', join(checkout, 'tools') + '::.', '--dir', join(checkout, 'std') + '::std',
-    compiler, '--std-preopen', '--entry', 'eval-text.dx', 'build']
-  writeFileSync(helper, execFileSync('wasmtime', build, {cwd, env: blocked, input: ''}), {flag: 'wx'})
+    compiler, '--std-preopen', '--entry']
+  const run = args => execFileSync('wasmtime', [...build, ...args], {cwd, env: blocked, input: ''})
+  const [first, ...entries] = readers.map(name => 'eval-' + name + '.dx')
+  const batch = run([first, 'build', '--', '--batch', ...entries])
+  writeFileSync(join(cwd, 'unpack.wasm'), run(['unpack-builds.dx', 'build']), {flag: 'wx'})
+  execFileSync('wasmtime', [...runtime, '--dir', '.', 'unpack.wasm', ...readers.map(name => 'eval-' + name + '.wasm')],
+    {cwd, env: blocked, input: batch})
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
     '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',
     '"recovered"', '"recovered"', '(cli/println "blocked")',
+    '(ref/null text/T)', '(ref/nullable "null")', '(ref/nullable "🌱")', '(if true (trap) (ref/null text/T))',
+    '(i31/from-i32 1073741824)', '(i31/from-i32 -1073741825)', '(ref/null i31/T)',
+    '(ref/nullable (i31/from-i32 2147483647))', '(if true (trap) (ref/null i31/T))',
+    '(f32/literal "0.1")', '(f32/from-bits -2147483648)', '(f32/from-bits 1)', '(f32/from-bits -1)',
+    '(f32/from-bits 2139095040)', '(f32/from-bits -8388608)', '(if true (trap) (f32/from-bits 0))',
+    '(f64/literal -0.0)', '(f64/from-bits 0 1)', '(f64/from-bits 2146435071 -1)', '(f64/from-bits -1 -1)',
+    '(f64/from-bits 2146435072 0)', '(f64/from-bits -1048576 0)', '(if true (trap) (f64/literal 0.0))',
     JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
-  const native = ['--eval-stream', '--text', helper, 'wasmtime', ...runtime,
-    '--env', 'DX_EVAL_HELPERS=text', ...stream]
+  const native = nativeStream(readers)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
   assert.match(execFileSync(host, native, {...options, input: '(text/split-once "a=b" "=")'}), /^preview /)
+
+  // A missing helper must preserve previews and an unused helper must never be compiled.
+  rmSync(helper('f32'))
+  writeFileSync(helper('f64'), 'unused')
+  const partial = execFileSync(host, native, {...options, input: '(f32/from-bits 1)\n"ok"\n42'})
+  const [preview, ...rest] = partial.split('\n')
+  assert.match(preview, /^preview /)
+  assert.equal(rest.join('\n'), reference('"ok"\n42'))
+  assert.equal(spawnSync(host, nativeStream(['text', 'text']), options).status, 2)
 
   for (const reply of ['display "wrong" : i32/T', 'value 42']) {
     const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=text', ...stream],

@@ -1455,13 +1455,13 @@
   (text/format "{\"ok\":true,\"type\":" (json/quote type) ",\"value\":" (json/quote value) "}"))
 
 ; The host sends one result or trap before submitting another expression.
-(fn/private stream-reply [(type text/T) (line text/T)] (result/T text/T text/T)
+(fn/private stream-reply [(type text/T) (scalar bool/T) (line text/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
       (variant _ Ok (session-failure message)))
-    ((Some {first "display" second display}) :when (text/= type "text/T")
+    ((Some {first "display" second display}) :when (! scalar)
       (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
-    ((Some {first "value" second number}) :when (! (text/= type "text/T"))
+    ((Some {first "value" second number}) :when scalar
       (match (text/parse-i64 number)
         ((Some n) (variant _ Ok (stream-value type (evaluation/scalar-value type n))))
         (_ (raise "invalid scalar value"))))
@@ -1471,7 +1471,7 @@
 (fn/private expression-stream [(entry Input) (modules (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (cache (fresh-session entry (lambda [name] name)))
-    (helpers (match (cli/env "DX_EVAL_HELPERS") ((Some "text") "text") (_ "")))
+    (helpers (evaluation/stream-helpers (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))]
     (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
       (let/* [
@@ -1479,13 +1479,14 @@
         (imports (try/result (evaluation-imports cache modules)))]
         (variant _ Ok (match (evaluation/execution source :imports imports :helpers helpers)
           ((Err message) (cli/println (session-failure message)))
-          ((Ok (:or (Scalar type bytes) (Helper _ type bytes)))
-            (do
-              (cli/println (text/format (if (text/= type "text/T") "text " "scalar ") (byte-array/length bytes)))
-              (cli/write-bytes bytes)
-              (match (iter/next lines)
-                ((Some (Ok answer)) (cli/println (try/result (stream-reply type answer))))
-                (_ (raise "missing evaluation reply")))))
+          ((Ok (:as (:or (Scalar type bytes) (Helper _ type bytes)) execution))
+            (let tag (match execution ((Helper name _ _) name) (_ "scalar"))
+              (do
+                (cli/println (text/format tag " " (byte-array/length bytes)))
+                (cli/write-bytes bytes)
+                (match (iter/next lines)
+                  ((Some (Ok answer)) (cli/println (try/result (stream-reply type (text/= tag "scalar") answer))))
+                  (_ (raise "missing evaluation reply"))))))
           ((Ok (Preview type shape module))
             (do
               (cli/print "preview ")

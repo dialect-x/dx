@@ -216,14 +216,17 @@ A failed check returns one JSON diagnostic and a general value returns `preview 
 For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of import-free Wasm.
 The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
-With `DX_EVAL_HELPERS=text` the compiler sends `text N` and N bytes for a checked top-level `text/T` expression.
-The host returns `display ` followed by the [text helper](../../tools/eval-text.dx) output or the same trap reply as for scalars.
+For an available display helper the compiler sends `NAME N` followed by N bytes of import-free Wasm.
+It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
+The host returns `display ` followed by the helper's output or the same trap reply as for scalars.
 The compiler removes only the final checked type label and quotes the displayed value for the JSON reply.
 A missing reply, wrong reply kind or mismatched type label terminates the stream with status 3.
 
 On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
-Pass `--text FILE` before the compiler invocation when advertising the text helper to the compiler.
-The host loads that helper on the first text request and collects its complete output before replying.
+Pass one `--helper NAME FILE` per display helper before the compiler invocation.
+The host advertises readable regular files by name through `DX_EVAL_HELPERS`, which the Wasmtime compiler invocation receives with `--env DX_EVAL_HELPERS`.
+The compiler uses the ordinary preview record for missing or unsupported helpers.
+The host compiles each helper at first use and collects its complete output before replying.
 It forwards diagnostics and preview records unchanged and instantiates each expression without a linker or imports.
 Only the display helper receives WASI with a private output stream and no directory grants.
 It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.

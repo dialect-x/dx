@@ -217,6 +217,13 @@
 (fn display-scalar [(type text/T) (value i64/T)] text/T
   (text/format (scalar-value type value) " : " type))
 
+; Selects the installed helpers that return a single display line without preview metadata.
+(fn stream-helpers [(installed text/T)] text/T
+  (text/join (array/filter (text/split installed " ") (lambda [name]
+    (match name
+      ((:or "text" "nullable-text" "i31" "nullable-i31" "f32" "f64") true)
+      (_ false)))) " "))
+
 ; Removes the checked type label from a one-line display helper result.
 (fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
   (let/* [
