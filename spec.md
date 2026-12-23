@@ -223,12 +223,15 @@ A missing report, an unexpected path or a changed source revision stops the scri
 On Linux amd64, [library runs](docs/spec/launcher.md) resolve internal parent steps in a `.dx` path before selecting the native host.
 The [installed checks](tests/release-loop.sh) read a lint report with Node blocked and distinguish a lexical parent from the parent of a link target.
 
+[Directory lint](docs/spec/bindings.md) discovers visible regular dX files in repository order.
+It keeps spaces and newlines intact and emits one machine record per successful source with `--sexp`.
+
 ## Next small milestone
 
-Let `dx lint` discover source files under a supplied directory.
-Reuse the [repository walker](tools/repository-path.dx) for deterministic traversal and exclusions.
-Keep the original argument order when mixing files and directories and handle spaces and newlines without splitting names.
-Check the installed command with Node blocked.
+Expose the compiler's direct [dependency fetch plan](docs/spec/dependencies.md) through `dx fetch --plan [DIR]`.
+Report declared Git pins and local paths without contacting repositories, creating a dependency cache or changing the lockfile.
+Verify the installed command with Node and Git blocked, including a workspace library and an invalid manifest.
+Keep the compiler responsible for interpreting the manifest as the fetch host moves to dX.
 
 ## Bootstrap details
 

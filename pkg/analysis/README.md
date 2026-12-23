@@ -45,6 +45,8 @@ example.dx:22..23 warning [unused-local] No read of 'y' in this snapshot.
 ## Checking several files
 
 Run `./dx lint --sexp app/hello.dx app/time.dx` to check two entries in order.
+Run `./dx lint --sexp pkg/analysis` to check a [directory tree](../../docs/spec/bindings.md).
+The same batch format applies even when a directory contains only one source file.
 Each successful check writes a single line of the form `(source "PATH" REPORT)`, including clean checks.
 The outer path keeps the exact spelling from the command line.
 The inner report uses the same format as a single-file check.

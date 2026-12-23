@@ -150,7 +150,7 @@ if [[ $1 == inspection ]]; then
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
   if [[ $2 == lint ]]; then
     printf '%s\n' 'Check unread names or annotated data flow without running the file.' 'Use --rule flow for both unit and encoding checks and --explain for incomplete inputs.' 'Use --sexp for a versioned report with source revisions.' \
-      'Check files in order and continue after errors.' \
+      'Check paths in order and discover .dx files recursively in directories.' \
       'Use --deny-warnings to exit with status 3 for warnings unless a file failed to check.'
     return
   fi
@@ -290,10 +290,11 @@ describe lint 'Check unread names or annotated data flow without running the fil
 Use --rule unit or --rule encoding to check annotated calls, or --rule flow to run both.
 Add --explain to show incomplete inputs in the text report.
 Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
-Check files in order and continue after errors.
+Check paths in order and continue after errors.
+Directories include visible .dx files recursively and skip links, _build and node_modules.
 A failed check exits with status 1 even when --deny-warnings would otherwise return 3.
 Use --sexp for a versioned report with the source revision.
-With several files each successful report is wrapped as (source "PATH" REPORT).'
+With several paths or a directory each successful report is wrapped as (source "PATH" REPORT).'
 describe bindings 'List bindings in a source file.' "$source_note"
 describe calls 'Inspect calls in a source file.' "$source_note"
 describe effects 'Explain host access for one or more functions.' "$source_note"

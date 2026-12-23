@@ -137,6 +137,27 @@ DX
   dx lint --rule unit left/item.dx right/item.dx > summaries
   printf '%s: unit checked 0, unknown inputs 0, exhausted inputs 0, indirect calls 0\n' \
     left/item.dx right/item.dx | cmp - summaries
+  mkdir -p tree/{.hidden,_build,node_modules,child} empty-tree
+  cp right/item.dx 'tree/child/first file.dx'
+  cp left/item.dx $'tree/child/line\nbreak.dx'
+  cp right/item.dx tree/z.dx
+  for path in .hidden/bad.dx .bad.dx _build/bad.dx node_modules/bad.dx ignored.txt; do
+    cp invalid.dx "tree/$path"
+  done
+  ln -s ../invalid.dx tree/link.dx
+  ln -s child tree/alias
+  expect '' dx lint --sexp empty-tree
+  dx lint --sexp left/item.dx 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx right/item.dx > explicit
+  if dx lint --sexp --deny-warnings left/item.dx tree/ right/item.dx > discovered; then exit 1
+  else [[ $? == 3 ]]; fi
+  cmp explicit discovered
+  dx lint --rule unit --sexp 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx > explicit-flow
+  dx lint --rule unit --sexp tree | cmp - explicit-flow
+  cp invalid.dx tree/bad.dx
+  if dx lint --sexp tree > remaining 2> discovery-errors; then exit 1
+  else [[ $? == 1 ]]; fi
+  grep -Fq 'tree/bad.dx' discovery-errors
+  dx lint --sexp 'tree/child/first file.dx' $'tree/child/line\nbreak.dx' tree/z.dx | cmp - remaining
 )
 
 # Check a generated program without writing source to the project.

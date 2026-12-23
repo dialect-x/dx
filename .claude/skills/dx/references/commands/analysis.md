@@ -72,6 +72,7 @@ Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form 
 
 Run `./dx lint FILE` for [unread names](../../../../../pkg/analysis/README.md#finding-unread-names) without running the program.
 For [multiple files](../../../../../pkg/analysis/README.md#checking-several-files), put flags first and read one `(source "PATH" REPORT)` per successful file with `--sexp`.
+Pass a directory to check visible `.dx` files recursively, for example `./dx lint --workspace . --rule flow pkg/analysis`.
 Check the exit status because a failed file does not stop later checks.
 Use `./dx lint --sexp FILE` to read the rule ID, severity, source revision and ranges in one versioned report.
 Warnings show half-open UTF-16 ranges on standard output and leave the exit status at zero by default.

@@ -60,8 +60,8 @@ compile_entry pkg check-flow build > "$out/lib/check-flow.wasm"
 compile_entry pkg/analysis check build > "$out/lib/lint.wasm"
 compile_entry pkg help build > "$out/lib/help.wasm"
 
-entries=(select.dx search.dx trace.dx mapped.dx operation-example.dx)
-outputs=(preview.wasm select.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
+entries=(select.dx lint-files.dx search.dx trace.dx mapped.dx operation-example.dx)
+outputs=(preview.wasm select.wasm lint-files.wasm search.wasm trace.wasm mapped.wasm operation-example.wasm)
 previous=
 while IFS= read -r name; do
   if [[ ! $name =~ ^[a-z][a-z0-9-]*$ || ! $previous < $name ]]; then

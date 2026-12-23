@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] FILE...") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding|flow}] [--explain] [--sexp] [--deny-warnings] PATH...") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1115,7 +1115,11 @@ if [[ $mode == lint ]]; then
     [[ -n $file && $file != - && $file != --* && $file != -h ]] || inspection_usage 0
   done
   if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
-  if (( $# > 1 )); then lint_flags+=(--batch); fi
+  lint_batch=
+  if (( $# > 1 )) || [[ -d $1 ]]; then
+    lint_batch=1
+    lint_flags+=(--batch)
+  fi
   stream_work
   if [[ ${lint_rule:-unused-local} == unused-local ]]; then
     helper=lint
@@ -1149,15 +1153,35 @@ if [[ $mode == lint ]]; then
     fi
     "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
   }
-  status=0
-  for file in "$@"; do
-    if lint_file "$file"; then continue
+  lint_entry() {
+    if lint_file "$1"; then return 0
     elif [[ $? == 3 ]]; then
       if [[ $status == 0 ]]; then status=3; fi
     else
-      if (( $# > 1 )); then echo "$file: lint failed" >&2; fi
+      if [[ -n $lint_batch ]]; then echo "$1: lint failed" >&2; fi
       status=1
     fi
+  }
+  status=0
+  walker=
+  for file in "$@"; do
+    if [[ ! -d $file ]]; then lint_entry "$file"; continue; fi
+    if [[ -z $walker ]]; then
+      walker=$repo/lib/lint-files.wasm
+      if [[ -f $repo/tools/bootstrap.mjs ]]; then
+        walker=$work/lint-files.wasm
+        "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/tools/lint-files.dx" -o "$walker"
+      fi
+    fi
+    # Finish discovery before checking entries so a failed traversal cannot look complete.
+    if [[ $file == *::* ]] || ! "${plain_compiler[@]}" --dir "$file::." "$walker" >| "$work/files"; then
+      echo "$file: lint discovery failed" >&2
+      status=1
+      continue
+    fi
+    while IFS= read -r -d '' child; do
+      lint_entry "${file%/}/$child" </dev/null
+    done < "$work/files"
   done
   exit "$status"
 fi

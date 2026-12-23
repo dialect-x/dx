@@ -10,12 +10,17 @@ With `--deny-warnings`, a report containing warnings gives exit status 3 in eith
 Scripts can [parse the unread-name report](../../pkg/analysis/README.md#reading-lint-reports) against caller-supplied source text.
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
-`dx lint FILE...` checks every listed entry in order, including repeated paths.
+`dx lint PATH...` checks every listed entry in order, including repeated paths.
+At each directory argument, the [dX discovery command](../../tools/lint-files.dx) walks visible regular `.dx` files in depth-first order with siblings sorted by name.
+It skips hidden entries, symbolic links, `_build` and `node_modules` within the tree.
+The launcher reads NUL-terminated paths so whitespace and newlines cannot split an entry.
+An empty directory contributes no reports.
+If traversal fails, the launcher discards the partial listing for that directory and continues with subsequent arguments.
 Put options before the first path.
 Invalid command syntax gives status 2 before checking any file.
 A failed source check writes a diagnostic to standard error and leaves subsequent entries eligible for checking.
 Status 1 for a failed check takes precedence over status 3 for denied warnings.
-With several files, text summaries include the supplied path and [machine reports](../../pkg/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
+With several paths or a directory, text summaries include the supplied path and [machine reports](../../pkg/analysis/README.md#checking-several-files) carry the path separately from compiler-relative names.
 The [unread name script](../../pkg/unread.dx) checks report order and source revisions against its arguments before printing results.
 
 Use [`dx lint --rule unit FILE` or `dx lint --rule encoding FILE`](../../pkg/README.md#running-the-flow-rules) for annotated calls.

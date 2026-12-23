@@ -1,0 +1,17 @@
+; @module
+; Lists regular dX sources in one granted repository tree.
+
+(import repository-path)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Emits NUL-terminated relative paths in repository order and fails on a traversal error.
+(fn main [] unit/T
+  (let files (repository-path/files "." cli/read-directory :suffixes (array/literal text/T ".dx"))
+    (iter/for-each files (lambda [step]
+      (match step
+        ((Ok item) (cli/print (text/format (get item path) "\u0000")))
+        ((Err problem)
+          (do (cli/eprintln (text/format "Cannot list directory: " (get problem path))) (cli/exit 1))))))))
