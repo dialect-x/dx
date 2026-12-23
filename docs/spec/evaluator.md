@@ -92,7 +92,10 @@ Packed byte and 16-bit arrays display unsigned values with two or four lowercase
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
 The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, nullable 31-bit references, booleans, floating-point values and unit values with either mutability at each level.
 Each unit element displays as `()` and each absent 31-bit reference displays as `null`, distinct from the signed value `0`.
-The compiler checks the complete type before wrapping the result with `eq/of-ref`.
+For growable vectors and nested arrays the compiler verifies the complete type and effect bound before widening the result.
+It applies `eq/of-ref` to the checked expression and exports the same function as `value` returning non-null `eq/T`.
+This avoids generating and checking a second function, including for arrays evaluated without imports.
+The compiler keeps the inferred type for display and leaves library functions unchanged.
 The helper reads the result once and uses the checked type to distinguish booleans from 32-bit integers with the same Wasm representation.
 Both floating-point widths use the scalar display rules for signed zero, infinities and NaN.
 Each visible row costs one of the 16 slots even when empty and each visible element costs another.
@@ -255,7 +258,7 @@ The [revision tests](../../compiler/revision.test.dx) check that a new expressio
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
 
-The planner validates all fields of an outer record, pair or enum before deciding whether to generate general accessors.
+The planner validates the complete shape of an outer sequence, record, pair or enum before deciding whether to generate general accessors.
 An available native helper can read the value directly or through a typed wrapper.
 Each library snapshot remembers at most one native constructor wrapper for expressions up to 4,096 UTF-16 code units.
 This covers scalar records and enums, mixed pairs, optional mixed pairs and results that use the shared field formatter.

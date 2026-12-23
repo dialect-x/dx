@@ -178,11 +178,14 @@ It skips general accessors for native outer records and enums and checks every e
 The [resident evaluator](docs/spec/evaluator.md) reuses native wrappers for mixed pairs, optional pairs and results across literal edits.
 It recognizes a pair inferred through a generic callback such as `option/map` and checks both field types against the current standard library.
 
+The [native evaluator](docs/spec/evaluator.md) emits the checked result of a growable vector or nested array directly as `eq/T`.
+One-shot and resident requests avoid a second compiler pass and keep the inferred type for display.
+
 ## Next small milestone
 
-Reduce repeated compiler work for native vector and nested array previews on Linux amd64.
-Compare edits against fresh compilations across element types, mutability, null references, traps and unsupported shapes.
-Measure resident edits on linux.local and preserve length reporting, truncation and general fallback.
+Remove the extra compiler pass for native `v128/T` previews on Linux amd64.
+Keep the SIMD value inside Wasm and let the display helper extract the 16 bytes.
+Verify lane order, traps, fallback and mixed compiler and helper versions, then measure resident edits on linux.local.
 
 ## Bootstrap details
 

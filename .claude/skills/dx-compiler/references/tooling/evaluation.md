@@ -61,7 +61,9 @@ Send a CR and wait for its reply before sending the LF to catch blocking reads a
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
 For a shared [nested array helper](../../../../../tools/eval-nested-array.dx), check the complete source type before erasing it because booleans and 32-bit integers share storage.
-Export a wrapper returning `eq/T` via `eq/of-ref` so the one-shot Wasmtime preload sees the exact import signature.
+For vector and nested array helpers, widen only the synthetic value function after type and effect checking.
+Its generated name excludes dX callers, so changing its emitted result to non-null `eq/T` leaves every internal call intact.
+Use `wasm/function-interface` and `wasm/code-bodies` on a nested literal to check the exact import signature and the single function body.
 Pass the checked type to select a concrete cast before calling a generic row reader as in the [nested array helper](../../../../../tools/eval-nested-array.dx).
 Alternate boolean and integer arrays with identical stored bits to check that module reuse preserves display semantics.
 Check one-shot evaluation, plain pipelines and `node tests/test-host.mjs scalarStream` because the first two use the short helper argument list.

@@ -3,6 +3,7 @@
 (import effect)
 (import pipeline)
 (import preview)
+(import reference)
 (import program :as graph)
 (import signature)
 (import source)
@@ -601,6 +602,21 @@
     (if (and (text/= prefix (get saved prefix)) (advertised available (get saved helper)))
       (variant _ Some saved) (variant _ None))))
 
+; The synthetic value function has no dX callers and the helper imports a non-null eq/T.
+; Widen its checked result for emission without parsing another source module.
+(fn/private sequence-export [(checked graph/Checked) (target symbol/Definition)] graph/Checked
+  (let functions (array/map (get checked functions) (lambda [item]
+    (let sig (get item signature)
+      (if (! (ref/same (get sig definition) target)) item
+        (match (get item body)
+          ((Some expr) :when (and (reference/equality (get sig result)) (! (reference/nullable (get sig result))))
+            (let/* [
+              (type (signature/make (get target source) (get expr form) "eq/T" (variant _ Builtin) (array/literal signature/Type)))
+              (value (new body/Expr (get expr form) type (variant _ Primitive "eq/of-ref" (array/literal _ expr))))]
+              (with item {signature (with sig {result type}) body (variant _ Some value)})))
+          (_ (trap)))))))
+    (with checked {functions functions})))
+
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
 (fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
   (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false) (retry bool/T :default false)] (result/T T text/T)
@@ -670,11 +686,6 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "enum") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (enum-plan plan prefix)))) ()))
-    ; Give the shared sequence helpers one exact import signature across element types.
-    (_ (if (and (or (text/= selected "vector") (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
-      (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")
-        (return (compile-expression expression imports declarations available pooled
-          (variant _ Some (with plan {wrapped true source wrapper names (array/literal text/T)}))))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
     (_ (if (and (or general (get plan wrapped)) (option/is-none predicted)
@@ -701,7 +712,10 @@
         (reuse (option/map dependencies graph/evaluation-emission))
         (mode (if (and pooled (or (! general) (native-scalar type (get plan shape))))
           (variant emit/Mode Evaluation (emit/pool)) (variant _ Selected)))
-        (bytes (try/result (emit/module owner index checked (array/of-vector exports) :mode mode :dependencies reuse) :map-error report))
+        (output (match selected
+          ((:or "vector" "nested-array" "nested-text-array") (sequence-export checked target))
+          (_ checked)))
+        (bytes (try/result (emit/module owner index output (array/of-vector exports) :mode mode :dependencies reuse) :map-error report))
         (data (match mode
           ((Evaluation target) :when (> (byte-array/length (get target bytes)) 0) (variant (option/T byte-array/T) Some (get target bytes)))
           (_ (variant _ None))))]

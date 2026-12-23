@@ -129,7 +129,7 @@
       ((Some type) (try/result (visit state type (+ depth 1))))
       ((None) (variant Shape Leaf name))))
     (shape (variant Shape Sequence kind id (if (< depth (limit)) child (variant _ Cut))))
-    (_ (if (> depth (limit)) (return (variant _ Ok shape)) ()))
+    (_ (if (! (accessors state depth shape)) (return (variant _ Ok shape)) ()))
     (type (match item ((Some _) (signature/render-type layer)) ((None) name)))
     (prefix (if (text/= name "immutable-array/T") "array/"
       (text/slice name 0 (- (text/code-unit-length name) 1))))
@@ -427,7 +427,7 @@
       source)))
 
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
-; The direct callback can omit accessors for a fully checked outer record, pair or enum.
+; The direct callback can omit accessors for a fully checked outer record, pair, sequence or enum.
 (fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)
   (direct (-> text/T Shape bool/T))] (result/T Plan text/T)
   (let/* [

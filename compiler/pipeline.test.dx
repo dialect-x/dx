@@ -4492,6 +4492,60 @@
       ((Ok checked) (match (evaluation/execution-of checked) ((Ok (Helper "text" "text/T" _)) true) (_ false)))
       (_ false))))
 
+(test "nested array exports widen the checked entry without adding a wrapper function"
+  (let run (lambda [expr] (evaluation/execution expr :helpers "nested-array nested-text-array"))
+    (array/all (array/literal _
+      "(array/literal _ (array/literal i32/T 42))"
+      "(immutable-array/literal _ (array/literal _ (ref/null text/T)))"
+      "(if true (return (array/literal _ (array/literal _ 4))) (array/literal (array/T i32/T)))"
+      "(if true (trap) (array/literal (immutable-array/T i31/T)))")
+      (lambda [expr]
+        (match (run expr)
+          ((Ok (Helper _ _ bytes))
+            (and
+              (match (wasm/code-bodies bytes) ((Ok (:array _)) true) (_ false))
+              (match (wasm/function-interface bytes)
+                ((Ok api) (match (wasm/exported-function api "value")
+                  ((Ok {parameters (Empty) results (Link (Reference {nullable false heap (Eq)}) (Empty))}) true)
+                  (_ false)))
+                (_ false))))
+          (_ false))))))
+
+(test "sequence edits match fresh Wasm and pools across storage, mutability and helper changes"
+  (let/* [
+    (library (text/format "(import std/option) (struct/opaque (T A) [(mut items (array/T A)) (mut size i32/T)]) "
+      "(fn (single A) [(item A)] (T A) (new T (array/literal A item) 1)) "
+      "(fn (length A) [(v (T A))] i32/T (get v size)) "
+      "(fn (maybe-get A) [(v (T A)) (i i32/T)] (option/T A) (variant _ Some (array/get (get v items) i)))"))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok (if (text/= file "std/option.dx") "(enum (T A) (None) (Some A))" library))))
+    (session (evaluation/cache))
+    (run (lambda [cache expr helpers]
+      (evaluation/evaluate expr :imports (variant _ Some (new evaluation/Imports (array/literal _ "std/vector") load cache))
+        :helpers helpers :pooled true)))
+    (all "vector nested-array nested-text-array")
+    (same (lambda [expr helpers expected]
+      (same-evaluation (run session expr helpers) (run (evaluation/cache) expr helpers) expected)))
+    (nested "(array/literal _ (array/literal _ 1))")
+    (single "(vector/single 1)")]
+    (and
+      (same single all "vector")
+      (same "(vector/single 2345)" all "vector")
+      (same "(vector/single (ref/null text/T))" all "vector")
+      (same "(vector/single (ref/nullable \"null\"))" all "vector")
+      (same "(if true (trap) (vector/single 9))" all "vector")
+      (same single "nested-array" "")
+      (same nested all "nested-array")
+      (same "(array/literal _ (array/literal _ 2345))" all "nested-array")
+      (same "(immutable-array/literal _ (array/literal _ (ref/null i31/T)))" all "nested-array")
+      (same "(array/literal _ (immutable-array/literal _ (ref/nullable \"π\")))" all "nested-text-array")
+      (same "(array/literal _ (immutable-array/literal _ (ref/nullable \"λ\")))" all "nested-text-array")
+      (same "(array/literal _ (array/literal _ (ref/null text/T)))" all "nested-text-array")
+      (same "(array/literal _ (array/literal _ 1 true))" all "error")
+      (same nested "vector" "")
+      (same "(array/literal (Nullable (array/T i32/T)))" all "")
+      (same "(array/literal (array/T (array/T bool/T)))" all ""))))
+
 (test "nested scalar arrays select the native helper only for supported checked layouts"
   (let native (lambda [(expr text/T) (helpers text/T)] bool/T
     (match (evaluation/execution expr :helpers helpers)
