@@ -111,6 +111,7 @@ if (!Number.isSafeInteger(jobs) || jobs < 1) {
 if (values.native && values.jobs !== undefined) {
   groups.get('test-host').push('--jobs', String(jobs))
   groups.get('check-session')?.push(String(jobs))
+  groups.get('build-session').push(String(jobs))
 }
 delete process.env.DX_COMPILER
 const compiler = values.compiler ? resolve(values.compiler) : (await import('../tools/local-compiler.mjs')).localCompiler()
@@ -131,9 +132,11 @@ const elapsed = since => ((performance.now() - since) / 1000).toFixed(2)
 // Timed runs report groups on completion and ordinary runs preserve request order.
 const queue = names.map((_, i) => i)
 if (jobs > 1 && values.native) {
-  const heavy = new Set(['effect-model', 'launcher', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines',
-    'local-compiler', 'build-session', 'test-host'])
-  queue.sort((a, b) => Number(heavy.has(names[b])) - Number(heavy.has(names[a])))
+  const longest = new Set(['local-compiler', 'test-host', 'launcher', 'build-session'])
+  const heavy = new Set(['effect-model', 'type-query', 'command-exports', 'files', 'proposals', 'process-host', 'lines',
+    'dx-test', 'listener', 'check-session', 'formats', 'component'])
+  const priority = name => longest.has(name) ? 2 : Number(heavy.has(name))
+  queue.sort((a, b) => priority(names[b]) - priority(names[a]))
 }
 const results = []
 let next = 0

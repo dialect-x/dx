@@ -194,7 +194,9 @@ function checkInput() {
   assert.equal(statSync(cache(path), {throwIfNoEntry: false}), undefined)
   const saved = '(test "saved" true)'
   write(path, saved)
-  assert.match(run(0, '--workspace', '.input', path).stdout, /· saved/)
+  const savedRun = general(0, '--workspace', '.input', path)
+  assert.match(savedRun.stdout, /· saved/)
+  assert.equal(run(0, '--workspace', '.input', path).stdout, savedRun.stdout)
   utimesSync(cache(path), 100, 100)
   assert.equal(runInput(0, probe, ...args, '--list').stdout, path + ':3:13 sum\n')
   assert.match(runInput(1, probe.replace(' 5)', ' 6)'), ...args).stderr, /:3:13: FAIL sum .*expected: 6\n    actual: 5/s)
@@ -212,7 +214,7 @@ async function checkSession() {
     assert.match(run(2, '--stdio', ...args).stderr, /Usage: dx test/)
   }
   const env = {...process.env, DX_CACHE_DIR: join(cwd, '.session')}
-  const child = spawn(launcher, ['test', ...flags, '--stdio', file], {cwd, env, timeout: 30000})
+  const child = spawn(process.execPath, generalArgs(...flags, '--stdio', file), {cwd, env, timeout: 30000})
   const replies = protocolLines(child.stdout)
   const closed = once(child, 'close')
   let errors = ''
@@ -227,7 +229,7 @@ async function checkSession() {
   async function check(status, command = 'test') {
     child.stdin.write(command + '\n')
     const actual = await next()
-    const {stdout, stderr} = run(status, ...flags, ...(command === 'list' ? ['--list'] : []), file)
+    const {stdout, stderr} = general(status, ...flags, ...(command === 'list' ? ['--list'] : []), file)
     assert.deepEqual(actual, {status, stdout, stderr})
   }
   try {
@@ -347,11 +349,13 @@ async function checkSession() {
   })
 }
 // Exercise the general runner's module cache independently of installed native helpers.
-function general(status, ...args) {
+function generalArgs(...args) {
   const runner = fileURLToPath(new URL('../tools/test.mjs', import.meta.url))
   const selection = process.env.DX_COMPILER ? ['--compiler', resolve(process.env.DX_COMPILER)] : []
-  const result = spawnSync(process.execPath, [runner, ...selection, ...args],
-    {cwd, encoding: 'utf8'})
+  return [runner, ...selection, ...args]
+}
+function general(status, ...args) {
+  const result = spawnSync(process.execPath, generalArgs(...args), {cwd, encoding: 'utf8'})
   assert.equal(result.status, status, result.stdout + result.stderr)
   return result
 }
@@ -570,7 +574,8 @@ function checkSuites() {
 (test "change state" (do (global/set n 1) (! (fresh))))
 (test "fresh state" (and (fresh) (helper/ok)))`)
   write('nested/b.test.dx', '(test "broken 🙂"\r\n  (= 1 2) ; ignored )\r\n)\r\n(test "trap" (trap))\r\n(test "after" true)')
-  const list = run(0, '--list', '.', 'a.test.dx')
+  const list = general(0, '--list', '.', 'a.test.dx')
+  assert.equal(run(0, '--list', '.', 'a.test.dx').stdout, list.stdout)
   assert.equal(list.stdout.split('\n').filter(Boolean).length, 5)
   assert.match(list.stdout, /nested\/b\.test\.dx:2:3 broken 🙂/)
   assert.doesNotMatch(list.stdout, /dependency/)
@@ -627,7 +632,7 @@ function checkSuites() {
   corrupted[corrupted.length - 1] ^= 1
   writeFileSync(record, corrupted)
   assert.equal(readArtifact(record), undefined)
-  assert.match(run(0, '--list', 'a.test.dx').stdout, /fresh state/)
+  assert.match(general(0, '--list', 'a.test.dx').stdout, /fresh state/)
   assert.equal(readArtifact(record).bytes.length, 0)
   assert.equal(run(0, '--jobs', '1', 'a.test.dx').stdout, pass.stdout)
   const stamp = statSync(join(cwd, 'helper.dx')).mtime

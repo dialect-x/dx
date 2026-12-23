@@ -94,7 +94,7 @@ try {
     assert.equal(split.status, 0, split.stderr)
     assert.deepEqual(split.stdout.trim().split('\n'), [
       JSON.stringify(['--compiler', compiler, '--native-check', '1']),
-      JSON.stringify(['--compiler', compiler, '--native']), 'dX command checks passed',
+      JSON.stringify(['--compiler', compiler, '--native', '1']), 'dX command checks passed',
     ])
   }
   copyFileSync(join(cwd, 'tests/focused.mjs'), join(cwd, 'tests/test-host.mjs'), constants.COPYFILE_EXCL)

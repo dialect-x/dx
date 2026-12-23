@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the native build-session checks on Linux amd64.
-Profile the checks in isolation and alongside the other command groups before changing scheduling or setup.
-Keep publication, failed edits, cache invalidation and process lifetime assertions intact.
-Compare focused and full command runs with separate clean caches and the same compiler.
+Shorten the local compiler checks on Linux amd64.
+Measure cold rebuilds, cache reuse and recovery separately and identify which steps delay the full command suite.
+Preserve backdated edit detection, bootstrap verification, concurrent publication and fallback diagnostics.
+Compare focused and full native runs with separate clean caches and the same compiler.
 
 ## Bootstrap details
 

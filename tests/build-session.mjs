@@ -1,4 +1,4 @@
-import {bootstrapJobs, runPool} from './bootstrap-worker.mjs'
+import {bootstrapJobs, runPool, runWorker, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 import {compilerSession, standaloneSession} from '../tools/standalone-session.mjs'
 import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../tools/standalone.mjs'
@@ -10,6 +10,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {fileURLToPath, pathToFileURL} from 'node:url'
+import {workerData} from 'node:worker_threads'
 
 const [, , flag, seed] = process.argv
 if (flag !== '--compiler' || !seed) throw new Error('Expected --compiler FILE.wasm')
@@ -452,7 +453,7 @@ function libraryRuns(launcher, app, blocked, regular) {
 }
 
 // Require a cold rebuild, verified reuse and cache repair with Node unavailable.
-async function checkoutSessions(checker) {
+async function checkoutSessions(checker, jobs = 1) {
   const root = join(cwd, 'checkout')
   const app = join(cwd, 'app')
   const bin = join(cwd, 'blocked')
@@ -485,16 +486,19 @@ async function checkoutSessions(checker) {
       {cwd: app, env: blocked, input: 'check\n', encoding: 'utf8'}))
     await checkoutChecks(launcher, app, blocked, regular)
     await toolchainChecks(launcher, root, blocked, regular)
-    await runPool([false, true], bootstrapJobs(process.argv[5]),
+    await runPool([false, true], jobs,
       explicit => libraryChecks(launcher, app, blocked, regular, explicit))
     return
   }
   success(invoke())
   execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
   libraryRuns(launcher, app, blocked, regular)
-  for (const explicit of [false, true]) {
-    for (const module of [true, false]) await libraryBuilds(launcher, app, blocked, module, explicit)
-  }
+  // Each project has private inputs and outputs but uses the same verified compiler.
+  // Drain every build before modifying that compiler or inspecting the scratch directory.
+  const cases = [false, true].flatMap(explicit => [true, false].map(module => ({module, explicit})))
+  await runPool(cases, jobs, ({module, explicit}) => jobs === 1
+    ? libraryBuilds(launcher, app, blocked, module, explicit)
+    : runWorker(import.meta.url, {launcher, app, blocked, module, explicit}))
   const bytes = readFileSync(output)
   assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.value(), 42)
   const directory = join(cache, 'dx-compiler-v1')
@@ -1024,7 +1028,6 @@ async function buildSessions() {
   const library = execFileSync(dx, [...resident, '--format', 'wat'], {cwd, input: 'build\n'})
   assert.deepEqual(JSON.parse(library), {ok: true})
   assert.deepEqual(readFileSync(wat), fresh('wat', '--module'))
-  if (process.argv[4] === '--native' && process.platform === 'linux' && process.arch === 'x64') await checkoutSessions(false)
   await replacedDirectory()
   if (installed) invalidFrames()
   await mixedBuilds()
@@ -1033,8 +1036,21 @@ async function buildSessions() {
 
 try {
   writeFileSync(standalone, readFileSync(seed), {flag: 'wx'})
-  if (process.argv[4] === '--native-check') await checkoutSessions(true)
-  else await buildSessions()
+  if (workerData?.launcher) {
+    const {launcher, app, blocked, module, explicit} = workerData
+    await libraryBuilds(launcher, app, blocked, module, explicit)
+  } else if (workerData?.libraryJobs) await checkoutSessions(false, workerData.libraryJobs)
+  else if (process.argv[4] === '--native-check') await checkoutSessions(true, bootstrapJobs(process.argv[5]))
+  else if (process.argv[4] === '--native' && process.platform === 'linux' && process.arch === 'x64') {
+    // Leave room for the compiler and reference processes in each library check.
+    const slots = Math.min(bootstrapJobs(), bootstrapJobs(process.argv[5]))
+    const jobs = Math.floor(slots / 3)
+    if (jobs >= 2) await runWorkerCheck(import.meta.url, {libraryJobs: jobs}, buildSessions)
+    else {
+      await buildSessions()
+      await checkoutSessions(false)
+    }
+  } else await buildSessions()
 } finally {
   rmSync(cwd, {recursive: true, force: true})
 }

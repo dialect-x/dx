@@ -61,6 +61,9 @@ Each reference comparison starts a fresh dX checker while the native session sta
 The two library cases run in separate directories and can run concurrently.
 Use `--jobs 1` to serialize them.
 Run `tests/commands.sh --native build-session` for checkout compiler selection with Node blocked from the first build.
+With at least six CPU and memory slots it runs checkout checks alongside standalone builds.
+Each group of three slots allows one library build at a time across the four combinations of workspace selection and output kind.
+Use `tests/commands.sh --native --jobs 1 build-session` to serialize the checks.
 The test changes a compiler input during Wasm validation and checks that the previous proof survives.
 It checks stale inputs with restored timestamps, compiler aliases introduced during the session and a directory grant change after replacing the cached command.
 Pass `--list` with either mode to see the available groups.
@@ -158,6 +161,7 @@ Keep `pages` last in its checkout because it invalidates helper stamps.
 After changing the batches, compare the same selection with one worker and the default budget and check the total command suite time.
 Use `tests/commands.sh --native test-host dx-test` after changing the [focused test host](../../../../../docs/spec/tests.md#native-focused-tests).
 Run both groups with the optional host built locally to check that tests of the general cache still exercise its own records.
+Use `general` or `generalArgs` in `tests/dx-test.mjs` before inspecting `dx-tests-v4` records because the native workspace runner can use `dx-resident-v1`.
 The [test runner checks](../../../../../tests/dx-test.mjs) warm the engine on input tests before starting suite discovery alongside session and batch tests.
 Keep batch files outside the discovery workspace.
 When a worker fails, wait for its exit and the other check to finish before removing either copy.
