@@ -1,122 +1,126 @@
 # The launcher loads these functions only for dx test.
-# Keep probable saved hits on the runner's verified cache path.
-# A newer timestamp can justify checking for an edit, never accepting a cache hit.
-test_listing() {
-  workspace= filter= label='<stdin>' test_compiler=$repo/lib/dx.wasm
-  if [[ -z $local_seed ]]; then
-    [[ ${1-} == --compiler && ${2-} == /* && -f $2 ]] || return 1
+test_usage() {
+  source "$repo/tools/command-help.sh" synopsis test >&2
+  exit 2
+}
+# Read decimal operands before using Bash arithmetic so leading zeroes never select octal.
+test_number() {
+  local min=1
+  if [[ $1 == --seed ]]; then min=-2147483648; fi
+  if [[ $2 =~ ^(-?)0*([0-9]{1,10})$ ]]; then
+    number=${BASH_REMATCH[1]}$((10#${BASH_REMATCH[2]}))
+    if (( number >= min && number <= 2147483647 )); then return 0; fi
+  fi
+  printf '%s expects an integer in %s..2147483647\n' "$1" "$min" >&2
+  exit 2
+}
+# Parse once so focused tests, listings and discovery accept the same options.
+test_request() {
+  local list=0 has_page=0 number path root
+  test_compiler=$repo/lib/dx.wasm
+  if [[ ${1-} == --compiler && -n ${2-} ]]; then
     test_compiler=$2
+    if [[ $test_compiler != /* ]]; then test_compiler=$PWD/${test_compiler#./}; fi
     shift 2
   fi
+  workspace= filter= label= first_seed=0 cases=100 test_jobs=0 resident=0 unsaved=
   if [[ ${1-} == --workspace && -n ${2-} ]]; then workspace=$2; shift 2; fi
-  if [[ $# -ge 4 && $1 == --filter && $3 == --list ]]; then filter=$2; shift 3
-  elif [[ $# -ge 4 && $1 == --list && $2 == --filter ]]; then filter=$3; shift 3
-  elif [[ ${1-} == --list ]]; then shift
-  else return 1
-  fi
-  if [[ $# == 1 && -n $workspace && $1 == *.dx && $1 != -* && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-    listing=workspace; label=$1
-  elif [[ $compiler_choice != default ]]; then return 1
-  elif [[ $# == 2 && $1 == --stdin-file && $2 == *.dx ]]; then listing=block; label=$2
-  elif [[ $# == 1 && $1 == - ]]; then listing=stdin
-  elif [[ $# == 1 && -z $workspace && $1 == *.dx && $1 != -* && ! -f $repo/lib/test-files.wasm &&
-          $1 -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then listing=saved; label=$1
-  else return 1
-  fi
-}
-# Give the dX walker one preopen per directory and explicit files as labels only.
-test_discovery() {
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm &&
-     ! -L $repo/lib/test-files.wasm && ! -L $repo/std && ! -L $repo/tools ]] || return 1
-  local list=0 path args=1 has_page=0
-  test_compiler=$repo/lib/dx.wasm
-  if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  filter= test_jobs=0 first_seed=0 cases=100 action=--discover discovery_workspace=
-  if [[ ${1-} == --workspace && -n ${2-} ]]; then discovery_workspace=$2; shift 2; fi
+  test_workspace=$workspace discovery_workspace=$workspace
   test_roots=() test_grants=()
   while (( $# )); do
-    if (( args )); then
-      case $1 in
-        --list) list=1; shift; continue ;;
-        --filter) (( $# >= 2 )) || return 1; filter=$2; shift 2; continue ;;
-        --seed|--cases|--jobs)
-          if [[ $1 == --seed ]]; then
-            [[ ${2-} =~ ^-?(0|[1-9][0-9]{0,9})$ && $2 -ge -2147483648 && $2 -le 2147483647 ]] || return 1
-            first_seed=$2; shift 2; continue
-          fi
-          [[ ${2-} =~ ^[1-9][0-9]{0,9}$ && $2 -le 2147483647 ]] || return 1
-          if [[ $1 == --jobs ]]; then test_jobs=$2; else cases=$2; fi
-          shift 2; continue ;;
-        --) args=0; shift; continue ;;
-        -*) return 1 ;;
-      esac
-    fi
-    if [[ $1 == *.[mM][dD] && ! -d $1 ]]; then has_page=1; fi
-    test_roots+=("$1")
+    case $1 in
+      --list) list=1 ;;
+      --stdio) (( ! resident )) || test_usage; resident=1 ;;
+      --filter) (( $# >= 2 )) || test_usage; filter=$2; shift ;;
+      --seed|--cases|--jobs)
+        test_number "$1" "${2-}"
+        case $1 in
+          --seed) first_seed=$number ;;
+          --cases) cases=$number ;;
+          --jobs) test_jobs=$number ;;
+        esac
+        shift ;;
+      -) [[ -z $unsaved ]] || test_usage; label='<stdin>'; unsaved=stdin ;;
+      --stdin-file)
+        [[ -z $unsaved && ${2-} == *.dx ]] || test_usage
+        label=$2; unsaved=block; shift ;;
+      --help|-h) source "$repo/tools/command-help.sh" synopsis test; exit 0 ;;
+      --) shift; test_roots+=("$@"); break ;;
+      -*) test_usage ;;
+      *) test_roots+=("$1") ;;
+    esac
     shift
   done
-  if [[ -n $discovery_workspace ]]; then
-    (( ! has_page )) && stream_arguments "$discovery_workspace" || return 1
-    action=--discover-workspace
+  if [[ -n $unsaved ]]; then
+    (( ! resident && ! ${#test_roots[@]} )) || test_usage
+  elif (( resident )); then
+    [[ $list == 0 && ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx ]] || test_usage
+  fi
+  [[ -f $test_compiler ]] && stream_arguments "$filter" "$test_compiler" "$repo" "$workspace" || return 1
+  if [[ -n $unsaved ]]; then
+    if (( list )); then listing=$unsaved; fi
+    stream_arguments "$label" || return 1
+  elif [[ ${#test_roots[@]} == 1 && ${test_roots[0]} == *.dx && ! -d ${test_roots[0]} ]]; then
+    label=${test_roots[0]}
+    stream_arguments "$label" || return 1
+    if (( list )); then
+      if [[ -n $workspace && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+        listing=workspace; return 0
+      elif [[ $compiler_choice == default && ! -f $repo/lib/test-files.wasm &&
+              $label -nt ${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 ]]; then
+        listing=saved; return 0
+      fi
+    fi
   fi
   if (( ! list )); then
     [[ -x $repo/lib/test-host && ! -L $repo/lib/test-host &&
        -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
-    action=--selected
+    if [[ -n $unsaved || $resident == 1 || ( -n $label && $test_jobs == 0 ) ]]; then return 0; fi
+  elif [[ -n $unsaved ]]; then return 0
   fi
-  [[ -f $test_compiler ]] && stream_arguments "$filter" "$PWD" "${test_roots[@]}" || return 1
+  # Give the dX walker one preopen per directory and explicit files as labels only.
+  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $repo/lib/test-files.wasm &&
+     ! -L $repo/lib/test-files.wasm && ! -L $repo/std && ! -L $repo/tools ]] || return 1
+  stream_arguments "$PWD" "${test_roots[@]}" || return 1
   (( ${#test_roots[@]} )) || test_roots=(.)
-  local root
+  action=--discover
+  if [[ -n $workspace ]]; then action=--discover-workspace; fi
+  if (( ! list )); then action=--selected; fi
   for path in "${!test_roots[@]}"; do
     root=${test_roots[path]}
     if [[ -d $root && $root != *::* ]]; then
       test_grants+=(--dir "$root::root$path")
       test_roots[path]+=/
-    elif (( has_page )); then
-      [[ ( $root == *.[mM][dD] || $root == *.dx ) &&
-         $root != -* && -f $root && ! -L $root ]] || return 1
+    elif [[ $root == *.[mM][dD] && -f $root && ! -L $root ]]; then
+      has_page=1
     else
       [[ $root == *.dx && -f $root ]] || return 1
     fi
   done
   if (( has_page )); then
-    label=${test_roots[0]} unsaved=page test_workspace=
+    label=${test_roots[0]} unsaved=page
     if (( list )); then listing=page; fi
     return 0
   fi
   discover=1 label=.
 }
-# Handle single dX sources and unsaved input before parsing discovery options.
-focused_test() {
-  [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/test-host &&
-     -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-host && ! -L $repo/lib/test-output.wasm ]] || return 1
-  test_compiler=$repo/lib/dx.wasm
-  if [[ ${1-} == --compiler && ${2-} == /* ]]; then test_compiler=$2; shift 2; fi
-  label= filter= first_seed=0 cases=100 resident=0 unsaved= test_workspace=
-  if [[ ${1-} == --workspace && -n ${2-} ]]; then test_workspace=$2; shift 2; fi
-  while (( $# )); do
-    case $1 in
-      --stdio) (( ! resident )) || return 1; resident=1 ;;
-      -) [[ -z $label ]] || return 1; label='<stdin>'; unsaved=stdin ;;
-      --stdin-file)
-        [[ -z $label && ${2-} == *.dx ]] || return 1
-        label=$2; unsaved=block; shift ;;
-      --filter|--cases|--seed)
-        (( $# >= 2 )) || return 1
-        case $1 in
-          --filter) filter=$2 ;;
-          --cases) [[ $2 =~ ^[1-9][0-9]{0,9}$ && $2 -le 2147483647 ]] || return 1; cases=$2 ;;
-          --seed) [[ $2 =~ ^-?(0|[1-9][0-9]{0,9})$ && $2 -ge -2147483648 && $2 -le 2147483647 ]] || return 1; first_seed=$2 ;;
-        esac
-        shift ;;
-      -*) return 1 ;;
-      *.dx) [[ -z $label ]] || return 1; label=$1 ;;
-      *) return 1 ;;
-    esac
-    shift
-  done
-  [[ -z $unsaved ]] || (( ! resident )) || return 1
-  [[ -n $label && -f $test_compiler ]] && stream_arguments "$label" "$filter" "$test_compiler" "$repo" "$test_workspace"
+# Only portable bundles and source checkouts carry a second test runner.
+test_fallback() {
+  if [[ -f $repo/tools/test.mjs ]]; then exec node "$repo/tools/test.mjs" "${test_args[@]}"; fi
+  if [[ ! -f $test_compiler ]]; then
+    printf 'Missing test compiler: %s\n' "$test_compiler" >&2
+  elif [[ -n $test_workspace && ! -d $test_workspace ]]; then
+    printf 'Missing test workspace: %s\n' "$test_workspace" >&2
+  elif [[ ! -x $repo/lib/test-host || ! -f $repo/lib/test-output.wasm ]]; then
+    echo 'Missing native test host or reporter. Reinstall the dX toolchain.' >&2
+  else
+    local path
+    for path in "${test_roots[@]}"; do
+      if [[ ! -e $path ]]; then printf 'Missing test input: %s\n' "$path" >&2; exit 1; fi
+    done
+    echo 'Cannot prepare native tests. Check the source paths, compiler and test imports.' >&2
+  fi
+  exit 1
 }
 # Markdown errors name the source relative to the page, then identify its caller.
 page_root=
@@ -172,7 +176,10 @@ run_input_test() (
     fi
   fi
   # Older compilers and suites with host imports still need the original bytes.
-  node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
+  if [[ -f $repo/tools/test.mjs ]]; then
+    node "$repo/tools/test.mjs" "${test_args[@]}" <"$work/source" || exit 1
+  else exit 2
+  fi
 )
 # Keep the physical module for edit detection and compile its examples as one private block.
 expand_module_examples() {
@@ -191,7 +198,7 @@ expand_module_examples() {
 prepare_library_suite() {
   local compiler_sum=$1 reader=$repo/lib/test-record.wasm page_root=.
   local -a identity=("$dir" "${source[1]}" "$repo/std" "$compiler_sum" "$filter")
-  if [[ -z $page_block ]]; then
+  if [[ -z $page_block || $page_block != "$work/stream/input" ]]; then
     mkdir -p -- "$work/stream" && cp -- "$work/source" "$work/stream/input" || return 2
   fi
   if [[ -z $compiler_sum || ! -f $reader || -L $reader ]]; then reader=
@@ -261,7 +268,7 @@ run_focused_test() (
   local page_block=$fence page_snapshot=${3-} page_digest=
   local -a source=() grant=()
   [[ $cache != */../* && ! -L $repo/std && ! -L $repo/tools ]] &&
-    inspection_file "${5-}" --defer-heap && [[ ${#source[@]} == 2 || ( -n $target && -z $page_block ) ]] &&
+    inspection_file "${5-$discovery_workspace}" --defer-heap && [[ ${#source[@]} == 2 || -n $target ]] &&
     type -P sha256sum mktemp cp cmp grep rm mv wasmtime >/dev/null || exit 2
   umask 077
   [[ -d $cache ]] || mkdir -p -- "$cache" 2>/dev/null || exit 2
@@ -369,8 +376,10 @@ session_test() {
   fi
   if (( resident )); then
     host+=(--stdio)
-    helper=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
-      --seed "$first_seed" --cases "$cases" "$label")
+    if [[ -f $repo/tools/test.mjs ]]; then
+      helper=(node "$repo/tools/test.mjs" --compiler "$session_image" ${test_workspace:+--workspace "$test_workspace"} --stdio --filter "$filter"
+        --seed "$first_seed" --cases "$cases" "$label")
+    fi
   else
     host+=(--report "" 2 "$repo/lib/test-output.wasm" --reply --once)
     if [[ -f $repo/lib/test-record.wasm && ! -L $repo/lib/test-record.wasm ]]; then
@@ -390,13 +399,10 @@ session_test() {
   if (( resident )); then exec "${host[@]}"; fi
   "${host[@]}" </dev/null
 }
-if ! test_listing "$@"; then
-  discover=0 listing=run page_stamp=
-  test_args=("$@")
-  # Single-file requests need no listing, page or batch functions.
-  if focused_test "$@"; then return 0; fi
-  if ! test_discovery "$@"; then exec node "$repo/tools/test.mjs" "$@"; fi
-fi
+discover=0 listing=run page_stamp=
+test_args=("$@")
+test_request "$@" || test_fallback
+if [[ $listing == run && $discover == 0 && $unsaved != page ]]; then return 0; fi
 # The source and compiler snapshots identify the exact request that produced this listing.
 list_saved() (
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 key record snapshot sum encoded status=0 heap=
@@ -475,7 +481,7 @@ list_workspace() (
 )
 # Unsaved listings never create or reuse a saved test artifact.
 list_input() {
-  local work root probe compiler=$repo/lib/dx.wasm status=0 dir entry
+  local work root probe compiler=$test_compiler status=0 dir entry
   local -a source=()
   if [[ $listing == block ]]; then
     stream_arguments "$workspace" && inspection_file "$workspace" --test-block 2>/dev/null || return 0
@@ -583,7 +589,7 @@ list_suites() {
 }
 # Each worker sees only its own source directory and the standard library.
 list_test_file() (
-  local label=$1 entry dir heap
+  local label=$1 entry dir heap compiler=$test_compiler
   if [[ $label == *.dx ]]; then
     local session_image=$test_compiler digest= shared_heap=0
     local -a listing_grant=()
@@ -591,7 +597,7 @@ list_test_file() (
     exit $?
   fi
   local -a source=()
-  inspection_file "" --test-block 2>/dev/null || exit 2
+  inspection_file "$discovery_workspace" --test-block 2>/dev/null || exit 2
   "${wasm_runner[@]}" "$repo/lib/test-files.wasm" --examples <"$label" >"$work/$2.blocks" 2>/dev/null || exit 2
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$test_compiler" --std-preopen \
     "${source[@]}" --test-block test-list -- "$3" "$label" "$filter" <"$work/$2.blocks"
@@ -789,8 +795,9 @@ cached_listings() {
 }
 # Reuse loose-page records only under the original directory and standard grants.
 page_cache_ready() {
+  local compiler=$test_compiler
   [[ $cache == /* && $cache != *::* && -d $cache && -f $repo/lib/test-record.wasm &&
-     ! -L $repo/lib/test-record.wasm ]] && inspection_file "" --saved-test &&
+     ! -L $repo/lib/test-record.wasm ]] && inspection_file "$discovery_workspace" --saved-test &&
     [[ ${#source[@]} == 2 && ! -e $dir/dx.lib && ! -L $dir/dx.lib ]] && proof_directory "$dir"
 }
 # Verify all cached modules against one snapshot and one set of import hashes.

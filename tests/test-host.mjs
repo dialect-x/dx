@@ -579,7 +579,7 @@ async function filteredDiscovery() {
   const warm = await run(0, '--seed', '5', '--cases', '2', 'explicit.dx', '.', './a.test.dx', 'z lib')
   assert.match(warm.stdout, /pick explicit\nok \.\/a\.test\.dx[\s\S]*3 passed, 0 failed, 0 file errors/)
   assert.equal((await compareAt(project, 1, '--filter', 'absent')).stderr, 'No tests match "absent"\n')
-  // A later guest requiring WASI must redirect before the first suite runs.
+  // A later guest requiring WASI must print its output exactly once.
   add('z lib/z.test.dx', '(import std/cli) (test "pick guest" (do (cli/println "one marker") true))')
   const redirected = spawnSync(launcher, ['test', '--filter', 'pick', '--seed', '5', '--cases', '2'],
     {cwd: project, env, encoding: 'utf8'})
@@ -1197,7 +1197,7 @@ async function librarySessions() {
     await check(1)
   }, suite)
   change(source, code)
-  // A host import added after a successful run must redirect before the next execution.
+  // A guest exit after an edit must leave the next request usable.
   await resident([], env, async check => {
     await check(0)
     change(source, '(import std/cli) (test "exit" (do (cli/exit 7) true))')
@@ -1344,7 +1344,7 @@ async function workspaceSessions() {
   cachedSuite(failed, ...options, ...replay, suite)
   change(source, code + '\n(import std/cli)\n(test "guest" (do (cli/println "once") true))')
   await run(0, '--filter', 'value')
-  // A selected host import must redirect before executing the guest.
+  // A selected guest must print its output once.
   const guest = spawnSync(launcher, ['test', ...options, suite], {cwd, env, encoding: 'utf8'})
   assert.equal(guest.status, 0, guest.stdout + guest.stderr)
   assert.equal(guest.stdout.split('once').length, 2, guest.stdout)
@@ -1701,7 +1701,7 @@ async function poolEdits() {
     change(entry, code)
     await check(0)
   })
-  // An import added by an edit changes hosts before a test can consume protocol input.
+  // Guest exits must leave the resident protocol available after an edit.
   await resident([], env, async check => {
     await check(1)
     change(entry, '(import std/cli) (test "exit" (do (cli/exit 7) true))')

@@ -76,5 +76,6 @@ if [[ -n $before ]]; then
   mv -T -- "$work/inputs" "$stamp"
 elif [[ ${1-} == --install ]]; then
   # Only a staged native installation can discard the portable command hosts.
-  rm -f -- "$root/tools/component.mjs" "$root/tools/eval.mjs" "$root/tools/eval-runtime.mjs"
+  rm -f -- "$root/tools/"{component,eval,eval-runtime}.mjs
+  rm -f -- "$root/tools/"{test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs "$lib/test-discovery.wasm"
 fi

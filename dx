@@ -1093,7 +1093,7 @@ if [[ $mode == test && $listing != run ]]; then
     fi
   else list_input
   fi
-  exec node "$repo/tools/test.mjs" "$@"
+  test_fallback
 fi
 if [[ $mode == select ]]; then
   load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }
@@ -1337,7 +1337,7 @@ if [[ $mode == test ]]; then
   elif run_focused_test; then exit 0
   elif [[ $? != 2 ]]; then exit 1
   fi
-  exec node "$repo/tools/test.mjs" "${test_args[@]}"
+  test_fallback
 fi
 # Verify the helper against the selected checkout compiler or use the bundled command.
 prepare_manifest_tool() {

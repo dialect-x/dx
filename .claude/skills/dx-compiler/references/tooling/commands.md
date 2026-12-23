@@ -6,6 +6,8 @@ Keep command-specific shell functions in the corresponding [test](../../../../..
 When splitting the launcher, update [distribution](../../../../../tools/distribute.sh) and check an unrelated command with the deferred files absent.
 Keep helpers used by focused tests above the early return in the test script.
 After moving a handler, check both a single file and discovery with the installed launcher and Node blocked.
+For changes to the [test reporter](../../../../../compiler/test-output.dx), run `./dx test compiler/test-output.test.dx` and check that stderr stays empty in portable discovery.
+Keep decoding in the session formatter independent of CLI error reporting so a pure suite does not acquire WASI imports.
 Time the first reply while the worker is still running so process shutdown stays outside the measurement.
 
 On Linux the [bootstrap](../../../../../tests/bootstrap.mjs) gives command checks a private `XDG_CACHE_HOME` by default.

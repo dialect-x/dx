@@ -1,4 +1,4 @@
-// Executes an import-free dX test table and streams JSON results to the dX reporter.
+// Executes a dX test table and streams JSON results to the dX reporter.
 #define _GNU_SOURCE
 #include "compiler-worker.h"
 #include <endian.h>
@@ -128,15 +128,70 @@ static wasmtime_error_t *instantiate(wasmtime_context_t *ctx, wasmtime_module_t 
   return wasmtime_instance_new(ctx, module, &memory, pool.size ? 1 : 0, instance, trap);
 }
 
+struct batch {
+  wasm_engine_t *engine;
+  wasmtime_module_t *module;
+  int32_t seed, cases;
+  uint64_t count;
+  atomic_uint_fast64_t next;
+  char **rows;
+  int status, open_error;
+  char *listing;
+  struct pool pool;
+  wasmtime_instance_pre_t *wasi;
+};
+
+static ptrdiff_t stream_write(void *file, const unsigned char *bytes, size_t size) {
+  return fwrite(bytes, 1, size, file) == size ? (ptrdiff_t)size : -EIO;
+}
+
+// A property retains its output across seeds while each case receives fresh WASI state.
+struct capture {
+  FILE *stream;
+  char *bytes;
+  size_t size;
+};
+
+static void append_capture(FILE *out, struct capture *capture) {
+  static const char digits[] = "0123456789abcdef";
+  fputs(",\"", out);
+  for (size_t i = 0; i < capture->size; i++) {
+    unsigned char byte = capture->bytes[i];
+    fputc(digits[byte >> 4], out);
+    fputc(digits[byte & 15], out);
+  }
+  fputc('"', out);
+}
+
+static void start_test(wasmtime_context_t *ctx, struct batch *b, struct capture streams[2],
+                       wasmtime_instance_t *instance) {
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error;
+  if (b->wasi) {
+    wasi_config_t *wasi = wasi_config_new();
+    const char *args[] = {"dx-test"};
+    require(wasi_config_set_argv(wasi, 1, args));
+    // The guest has empty stdin and no preopens, inherited environment or protocol descriptors.
+    wasi_config_set_stdout_custom(wasi, stream_write, streams[0].stream, NULL);
+    wasi_config_set_stderr_custom(wasi, stream_write, streams[1].stream, NULL);
+    check(wasmtime_context_set_wasi(ctx, wasi), NULL);
+    error = wasmtime_instance_pre_instantiate(b->wasi, ctx, instance, &trap);
+    // An exit in a start function is an invalid suite, never a request to retry.
+    int status;
+    if (error && wasmtime_error_exit_status(error, &status)) require(false);
+  } else {
+    error = instantiate(ctx, b->module, b->pool, instance, &trap);
+  }
+  check(error, trap);
+}
+
 // A new store for every case also resets globals, tables and linear memory.
-static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
-                uint64_t *count, int32_t seed, int32_t step, int32_t cases, struct pool pool) {
-  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+static bool run(FILE *out, struct batch *b, uint64_t index, uint64_t *count, int32_t step,
+                struct capture streams[2]) {
+  wasmtime_store_t *store = wasmtime_store_new(b->engine, NULL, NULL);
   wasmtime_context_t *ctx = wasmtime_store_context(store);
   wasmtime_instance_t instance;
-  wasm_trap_t *trap = NULL;
-  wasmtime_error_t *error = instantiate(ctx, module, pool, &instance, &trap);
-  check(error, trap);
+  start_test(ctx, b, streams, &instance);
   wasmtime_extern_t item;
   char *name;
   size_t length;
@@ -159,25 +214,56 @@ static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uin
   size_t arity = wasm_functype_params(type)->size;
   wasm_functype_delete(type);
   require(arity <= 1);
-  wasmtime_val_t argument = {.kind = WASMTIME_I32, .of.i32 = (int32_t)((uint32_t)seed + (uint32_t)step)};
+  wasmtime_val_t argument = {.kind = WASMTIME_I32, .of.i32 = (int32_t)((uint32_t)b->seed + (uint32_t)step)};
   wasmtime_val_t result;
-  error = wasmtime_func_call(ctx, &fn.of.funcref, &argument, arity, &result, 1, &trap);
-  check(error, NULL);
-  require(trap || result.kind == WASMTIME_I32);
-  bool passed = !trap && result.of.i32 == 1;
-  bool more = passed && arity && step + 1 < cases;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = wasmtime_func_call(ctx, &fn.of.funcref, &argument, arity, &result, 1, &trap);
+  char message[32];
+  const char *failure = trap ? reason(trap) : NULL;
+  if (error) {
+    int status;
+    if (wasmtime_error_exit_status(error, &status)) {
+      snprintf(message, sizeof message, "exit %d", status);
+      failure = message;
+    } else failure = "WebAssembly error";
+    wasmtime_error_delete(error);
+  }
+  require(failure || result.kind == WASMTIME_I32);
+  bool passed = !failure && result.of.i32 == 1;
+  bool more = passed && arity && step + 1 < b->cases;
   if (!more) {
     fprintf(out, "%s[%s,%" PRId32 ",\"%s\",", index ? "," : "", arity ? "true" : "false",
-           passed ? 0 : step, trap ? reason(trap) : passed ? "" : "returned false");
-    if (passed || trap || !comparison(out, ctx, &instance)) fputs("\"\",\"\",\"\"", out);
-    fputc(']', out);
+           passed ? 0 : step, failure ? failure : passed ? "" : "returned false");
+    if (passed || failure || !comparison(out, ctx, &instance)) fputs("\"\",\"\",\"\"", out);
   }
   if (trap) wasm_trap_delete(trap);
   wasmtime_store_delete(store);
   return more;
 }
 
-static bool supported_imports(wasmtime_module_t *module, bool pooled) {
+// Only complete test rows reach the reporter, including a guest's output before a trap.
+static void run_test(FILE *out, struct batch *b, uint64_t index, uint64_t *count) {
+  struct capture streams[2] = {0};
+  if (b->wasi) {
+    for (int i = 0; i < 2; i++) {
+      streams[i].stream = open_memstream(&streams[i].bytes, &streams[i].size);
+      require(streams[i].stream != NULL);
+    }
+  }
+  for (int32_t step = 0; run(out, b, index, count, step, streams); step++) {}
+  if (b->wasi) {
+    for (int i = 0; i < 2; i++) require(!fclose(streams[i].stream));
+    if (*count && (streams[0].size || streams[1].size)) {
+      append_capture(out, streams);
+      append_capture(out, streams + 1);
+    }
+    for (int i = 0; i < 2; i++) free(streams[i].bytes);
+  }
+  if (*count) fputc(']', out);
+}
+
+static bool supported_imports(wasmtime_module_t *module, bool pooled, wasm_engine_t *engine,
+                              wasmtime_instance_pre_t **wasi) {
   wasm_importtype_vec_t imports;
   wasmtime_module_imports(module, &imports);
   bool supported = !pooled && !imports.size;
@@ -187,6 +273,23 @@ static bool supported_imports(wasmtime_module_t *module, bool pooled) {
     supported = owner->size == 2 && !memcmp(owner->data, "dx", 2) &&
         name->size == 4 && !memcmp(name->data, "text", 4) &&
         wasm_externtype_as_memorytype_const(wasm_importtype_type(item));
+  }
+  // Check names and signatures before starting any guest in a batch.
+  if (!pooled && imports.size && wasi) {
+    static const char preview[] = "wasi_snapshot_preview1";
+    for (size_t i = 0; i < imports.size; i++) {
+      const wasm_name_t *owner = wasm_importtype_module(imports.data[i]);
+      if (owner->size != sizeof preview - 1 || memcmp(owner->data, preview, sizeof preview - 1)) {
+        wasm_importtype_vec_delete(&imports);
+        return false;
+      }
+    }
+    wasmtime_linker_t *linker = wasmtime_linker_new(engine);
+    wasmtime_error_t *error = wasmtime_linker_define_wasi(linker);
+    if (!error) error = wasmtime_linker_instantiate_pre(linker, module, wasi);
+    wasmtime_linker_delete(linker);
+    if (error) wasmtime_error_delete(error);
+    else supported = true;
   }
   wasm_importtype_vec_delete(&imports);
   return supported;
@@ -211,18 +314,6 @@ static uint32_t slots(wasmtime_module_t *module) {
   return count;
 }
 
-struct batch {
-  wasm_engine_t *engine;
-  wasmtime_module_t *module;
-  int32_t seed, cases;
-  uint64_t count;
-  atomic_uint_fast64_t next;
-  char **rows;
-  int status, open_error;
-  char *listing;
-  struct pool pool;
-};
-
 // A worker owns every seed of one test up to its first failure.
 static void *checks(void *data) {
   struct batch *b = data;
@@ -233,7 +324,7 @@ static void *checks(void *data) {
     FILE *out = open_memstream(&b->rows[i], &length);
     if (!out) continue;
     uint64_t count;
-    for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases, b->pool); step++) {}
+    run_test(out, b, i, &count);
     require(count == b->count && !ferror(out) && !fclose(out));
   }
 }
@@ -295,18 +386,16 @@ static bool report(FILE *out, struct batch *b) {
   for (uint64_t i = 0; i < count; ++i) {
     // Missing buffers identify tests that never started, so no test is replayed.
     if (b->rows && b->rows[i]) fputs(b->rows[i], out);
-    else {
-      for (int32_t step = 0; run(out, b->engine, b->module, i, &count, b->seed, step, b->cases, b->pool); step++) {}
-    }
+    else run_test(out, b, i, &count);
   }
   return fputs("]\n", out) >= 0 && !fflush(out);
 }
 
-static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
-                    int32_t seed, int32_t cases, struct pool pool) {
+static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, int32_t seed,
+                    int32_t cases, struct pool pool, wasmtime_instance_pre_t *wasi) {
   // Even a small module can contain several expensive tests.
-  struct batch batch = {engine, module, seed, cases, slots(module), 0, NULL};
-  batch.pool = pool;
+  struct batch batch = {.engine = engine, .module = module, .seed = seed, .cases = cases,
+                        .count = slots(module), .pool = pool, .wasi = wasi};
   schedule(&batch, 1, 12);
   bool ok = report(out, &batch);
   release_rows(&batch);
@@ -315,6 +404,7 @@ static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
 
 struct compiled {
   wasm_engine_t *engine;
+  wasmtime_instance_pre_t *wasi;
   wasmtime_module_t *module;
   uint8_t *bytes;
   // The saved image can include a literal pool after the executable prefix.
@@ -345,6 +435,7 @@ static bool current(struct session *s) {
 }
 
 static void release_module(struct compiled *m) {
+  if (m->wasi) wasmtime_instance_pre_delete(m->wasi);
   if (m->module) wasmtime_module_delete(m->module);
   free(m->bytes);
   *m = (struct compiled){0};
@@ -627,11 +718,6 @@ static wasm_trap_t *timed_value(void *data, wasmtime_caller_t *caller, const was
   return trap;
 }
 
-// Collect the whole display line before sending a result so traps cannot leave a partial reply.
-static ptrdiff_t eval_write(void *file, const unsigned char *bytes, size_t size) {
-  return fwrite(bytes, 1, size, file) == size ? (ptrdiff_t)size : -EIO;
-}
-
 struct display_command {
   struct timed_call *deadline;
   wasmtime_module_t *module;
@@ -675,7 +761,7 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
     free(data);
     return false;
   }
-  wasi_config_set_stdout_custom(wasi, eval_write, file, NULL);
+  wasi_config_set_stdout_custom(wasi, stream_write, file, NULL);
   wasmtime_error_t *error = wasmtime_context_set_wasi(context, wasi);
   if (!error) error = wasmtime_linker_define_wasi(linker);
   if (!error && command->deadline) {
@@ -800,7 +886,7 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache
       wasmtime_error_delete(error);
       return false;
     }
-    if (!supported_imports(m->module, m->pooled)) return false;
+    if (!supported_imports(m->module, m->pooled, NULL, NULL)) return false;
   }
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
@@ -1171,7 +1257,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     wasmtime_error_delete(error);
     return false;
   }
-  return supported_imports(s->active.module, pooled);
+  return supported_imports(s->active.module, pooled, engine, &s->active.wasi);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -1208,7 +1294,8 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     result = FAILED;
     struct timespec start, end;
     bool timed = s->focused && edit_size(s->active.size + s->pool.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
-    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->pool)) goto done;
+    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->pool,
+                 s->active.wasi)) goto done;
     s->quick = timed && !clock_gettime(CLOCK_MONOTONIC, &end) &&
         (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec < 10000000L;
     free(line);
@@ -1232,7 +1319,7 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   if (argc <= HELPER) return 2;
   char *end;
   long count = strtol(argv[COUNT], &end, 10);
-  if (*end || count < 0 || (!once && !count) || count >= argc - HELPER) return 2;
+  if (end == argv[COUNT] || *end || count < 0 || count >= argc - HELPER) return 2;
   char **runner = argv + HELPER + count;
   char **helper = argv + COUNT;
   memmove(helper, argv + HELPER, count * sizeof *helper);
@@ -1242,8 +1329,9 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
   // An explicitly selected compiler may be replaced while the worker is resident.
   struct session_input input = session_input(runner);
   s->compiler = input.compiler;
-  bool redirected = !capture(&s->grants, s->dirs, input, argv[WORKSPACE]) ||
-                    (s->compiler && stat(s->compiler, &s->image)) || !current(s);
+  bool captured = capture(&s->grants, s->dirs, input, argv[WORKSPACE]) &&
+                  (!s->compiler || !stat(s->compiler, &s->image));
+  bool redirected = !captured || !current(s);
   if (once && redirected) return 2;
   signal(SIGPIPE, SIG_IGN);
   if (once) {
@@ -1266,7 +1354,8 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
     return result == DONE ? 0 : result == REDIRECT ? 2 : 1;
   }
   s->focused = *argv[argc - 3] != '\0';
-  struct worker w = start(redirected ? helper : runner, !redirected);
+  struct worker w = {0};
+  if (!redirected || count) w = start(redirected ? helper : runner, !redirected);
   if (!redirected && input.entry) selection(s, input.entry, argv[argc - 3]);
   char line[5];
   int used;
@@ -1276,19 +1365,30 @@ static int serve(struct session *s, int argc, char **argv, FILE *out, bool once)
                           !memcmp(line, "list", 4) ? "list" : NULL;
     if (!request) puts("{\"status\":2,\"stdout\":\"\",\"stderr\":\"expected test or list\\n\"}");
     else {
+      // Without a helper, restart only for a new request under the original grants.
+      if (redirected && !count && captured && current(s)) {
+        w = start(runner, true);
+        redirected = false;
+      }
       enum reply result = redirected ? REDIRECT : test(s, w, request, out);
       if (result != DONE && !redirected) {
         stop(w);
         clear(s);
-        w = start(helper, false);
+        s->quick = false;
+        w = count ? start(helper, false) : (struct worker){0};
         redirected = true;
       }
-      if (result == FAILED || (result == REDIRECT && !forward(w, request)))
+      if (result == REDIRECT && !count) {
+        if (!captured || !current(s))
+          puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test session inputs changed. Restart dx test --stdio.\\n\"}");
+        else
+          puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Cannot run this request with the native test host.\\n\"}");
+      } else if (result == FAILED || (result == REDIRECT && !forward(w, request)))
         puts("{\"status\":1,\"stdout\":\"\",\"stderr\":\"Test worker failed\\n\"}");
     }
     if (fflush(stdout)) break;
   }
-  stop(w);
+  if (w.pid) stop(w);
   free(s->path);
   return 0;
 }
@@ -1383,7 +1483,8 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   atomic_init(&suite->next, 0);
   // A name filter can leave some Markdown blocks with no test table.
   if (!error) suite->count = slots(suite->module);
-  if (error || !supported_imports(suite->module, suite->pool.size != 0) || (!page && !suite->count)) {
+  if (error || (!page && !suite->count) ||
+      !supported_imports(suite->module, suite->pool.size != 0, s->engine, reporting ? &suite->wasi : NULL)) {
     if (error) wasmtime_error_delete(error);
     return 2;
   }
@@ -1440,6 +1541,7 @@ done:
     release_rows(&suites[i]);
     free(suites[i].listing);
     free(suites[i].pool.bytes);
+    if (suites[i].wasi) wasmtime_instance_pre_delete(suites[i].wasi);
     if (suites[i].module) wasmtime_module_delete(suites[i].module);
   }
   free(suites);
@@ -1517,9 +1619,9 @@ int main(int argc, char **argv) {
     char *listing = NULL;
     if (compile_suite(s.engine, input, &s.active.module, &s.pool, reporter ? &listing : NULL, &error)) return 1;
     check(error, NULL);
-    if (supported_imports(s.active.module, s.pool.size != 0)) {
+    if (supported_imports(s.active.module, s.pool.size != 0, s.engine, reporter ? &s.active.wasi : NULL)) {
       if (reporter && !write_listing(out, listing)) status = 1;
-      else status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool) ? 0 : 1;
+      else status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool, s.active.wasi) ? 0 : 1;
     }
     free(listing);
   }

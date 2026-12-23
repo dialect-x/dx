@@ -49,7 +49,8 @@ The installer runs `cc` unless you set `CC` to another compiler executable.
 If you already installed a bundle with those sources, set the same variables and run `dx upgrade` to add the hosts.
 
 The installer builds and checks the hosts before switching the launcher.
-For a native installation it removes the portable JavaScript evaluators from the staged toolchain and checks a piped text expression.
+For a native installation it removes the portable JavaScript evaluation, component and test runners from the staged toolchain.
+It checks a piped text expression and a test suite before activation.
 Keep the SDK configured for future release upgrades.
 If setup fails, the old launcher stays active.
 An unchanged release with the hosts already installed skips compilation.

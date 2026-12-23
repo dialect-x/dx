@@ -42,15 +42,15 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-On Linux amd64 the installed launcher [builds standalone executables](docs/guide/scripts.md#native-build-tools) from files, library commands and stdin without Node.
-Each build applies the current grants to the retained imports, including when the compiler reuses a command.
-Failed builds preserve the previous executable.
+Native Linux amd64 installations now omit the portable JavaScript test runner and its private dependencies.
+The [native test host](docs/spec/tests.md#native-focused-tests) runs WASI Preview 1 tests with fresh guest state for each case.
+The dX reporter keeps each test's output in declaration order, including in resident JSON replies.
 
 ## Next small milestone
 
-Remove the portable JavaScript test runner and its exclusive dependencies from native Linux amd64 installations.
-Run discovery, filtered tests, stdin, examples and resident test requests with Node blocked.
-Verify the installed file list and check diagnostics when a native test cannot start.
+Remove the JavaScript checker and builder session drivers from native Linux amd64 installations.
+Keep resident check and build requests working across source edits and ordinary diagnostics.
+Verify responses after a compiler or directory change and protect prior outputs when a request cannot be completed.
 
 ## Bootstrap details
 

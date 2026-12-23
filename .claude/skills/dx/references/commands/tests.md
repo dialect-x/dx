@@ -48,7 +48,7 @@ The test runner reports the operands of failed primitive numeric and text equali
 
 On Linux amd64, run `tools/test-host.sh` with the Wasmtime 48.0.11 C API SDK in `WASMTIME_C_API` to build the optional native test host.
 Rebuild the host after updating the compiler tools.
-It runs a single loose file or library suite without Node when the selected tests have no host imports.
+It runs loose files and library suites without Node, including tests that use WASI Preview 1.
 Use `dx test --workspace . app/value.test.dx` when the suite imports sibling libraries.
 Use `dx test --workspace . --list --filter value app/value.test.dx` to inspect matching names and positions without running the tests.
 With the native walker installed, `dx test --workspace . --list app/ provider/value.test.dx` combines a directory and a saved suite.
@@ -62,12 +62,12 @@ A single run can skip compiler startup after verifying the cached module and all
 It still runs the selected tests with the requested seed and case count.
 Use [native discovery](../../../../../docs/spec/tests.md#native-test-discovery) with `./dx test --list` or pass files and directories in the order to visit them.
 Repeated listings check the selected compiler and all source inputs before reusing names, even when an edit preserves file timestamps.
-Run `./dx test` with optional directories and filters to execute import-free suites without Node.
+Run `./dx test` with optional directories and filters to execute suites without Node.
 Discovered loose files and library suites support compile-time expressions, including calls to imported functions.
 Use `dx test --workspace . app/ provider/value.test.dx` to run a directory and an explicit suite that import sibling libraries.
 Repeated directory runs can reuse verified modules while running every selected test again with the requested seed and case count.
 Discovery still reports errors in files with no matching tests.
-When a selected suite requires host imports, the whole batch switches to the general runner before execution.
+The native host checks imports for the entire batch before executing a test.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to 12 CPUs for compilation and budgets one GiB of available memory per worker with a minimum of one worker.
@@ -174,14 +174,14 @@ A false result or a trap prints the original expression and its location.
 Remaining tests continue.
 Exit status is 0 on success, 1 on test or file errors or no matches and 2 for invalid options.
 
-The runner compiles each suite with dX and executes it with Node's WasmGC engine.
+The runner compiles each suite with dX and executes it with Wasmtime on native Linux amd64 installations or Node in the portable runner.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.
 For WASI Preview 1 the host provides no directory or environment grants and no user arguments.
 An explicit exit fails that test.
 Run trusted code only.
-Use separate host fixtures for custom imports and Wasm proposals beyond Node's support.
+Use separate host fixtures for custom imports and unsupported Wasm proposals.
 
 The general runner stores compiled modules and test locations under `_build/dx-tests-v4`.
 The runner reads a failed expression from the same source text it checked against the cache.
@@ -227,10 +227,11 @@ The first `test` request can reuse a saved module after checking the compiler, f
 Cases run again with the current seed and case count.
 Restart it to select a new checkout compiler after changing compiler sources.
 The compiler watches the local library manifest and lockfile for changes, including creation or removal of the lockfile.
-Adding or removing the manifest or introducing a host import in a selected test can switch the session to the general runner.
+Restart a native session after adding or removing the manifest or replacing a granted directory.
 Under memory pressure the runner can use a separate compiler process for each cache miss.
-If only excluded tests need WASI, the selected tests can run in the session.
-A selection that still imports WASI runs in a separate process with closed stdin so its output stays inside the reply.
+The native host gives WASI tests empty stdin so a guest cannot consume the next session request.
+It captures output separately for each test and includes both streams in the JSON reply.
+The portable runner uses a child process for selections that retain WASI imports.
 
 ## Testing source examples
 
@@ -273,7 +274,7 @@ Mix pages, loose modules and directories with `dx test guide.md sample.dx tests/
 Directories contribute only `*.test.dx` files, even when they contain Markdown pages.
 Pass an absolute path with `dx test --compiler "$PWD/lib/dx.wasm" guide.md tests/` or set `DX_COMPILER` to use a prebuilt compiler.
 The native host checks every selected module and fence before running any test.
-If a test requires an unsupported host import, the general runner handles the whole request.
+A native installation rejects unsupported imports before running the batch.
 Each fence has its own namespace and cache entry.
 Loose pages in one directory share import verification for the duration of the request.
 Reports follow fence order and count a page with several compilation errors as one file error.

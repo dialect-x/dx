@@ -83,7 +83,7 @@ The launcher publishes the digest and module together by rename under `dx-test-v
 On a later directory run, the [dX verifier](../../compiler/test-record.dx) checks the embedded input hashes, including the manifest and lockfile state, and compares the expanded source with the captured entry.
 A miss recompiles the suite before execution.
 If evaluation fails, the launcher replaces that suite's execution slot with its diagnostic before starting the other tests.
-The host checks every module before running any test so a later host import can redirect the whole request safely.
+The host checks every module before running any test so an unsupported import cannot produce a partial run.
 A single pool of workers claims individual tests across the prepared suites within the job limit.
 Each worker tries the seeds of one property in order until the first failure or the case limit.
 A worker can move to the next suite while earlier tests finish.
@@ -142,7 +142,13 @@ Markdown fences and expanded examples retain a single filtered build.
 If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
 An evaluation error returns the same source diagnostic as the general runner.
 
-The [Wasmtime host](../../tools/test-host.c) checks imports before instantiation and leaves suites requiring host functions to the general runner.
+The [Wasmtime host](../../tools/test-host.c) resolves WASI Preview 1 function imports and verifies their signatures before instantiation.
+Every case gets a fresh store with empty stdin, no environment variables and no preopened directories.
+A guest exit, including exit zero, fails that case.
+The host collects writes across property seeds in order.
+When either output stream is nonempty, the result row adds two hexadecimal byte strings for stdout and stderr.
+The [dX reporter](../../compiler/test-output.dx) decodes each as UTF-8 with replacement and emits the guest output before the corresponding result.
+This keeps partial lines inside the same response and preserves declaration order across concurrent tests.
 For saved test modules it leaves trailing `dx.test-list` and `dx.inputs` sections out of the bytes passed to Wasmtime.
 Moving a test or editing an unrelated case can then reuse native code when the executable bytes stay identical.
 The launcher still verifies the whole file.
@@ -165,7 +171,7 @@ The [comparison checks](../../tests/test-host.mjs) run with Node blocked and com
 
 On Linux amd64, the native test host retains the active module for `dx test --stdio FILE.dx`.
 With `--workspace DIR`, the native host grants the workspace to libraries and the entry directory to loose files.
-The host checks the manifest beside the entry and forwards the original workspace to the general runner if the layout changes.
+The host checks the manifest beside the entry on every request and keeps the original directory grants for the whole session.
 The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on each request and retains the test table's source ranges.
 A resident test session watches the physical entry and uses [the comment parser](../../std/comment.dx) to expose its marked `@example` fences.
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
@@ -263,8 +269,10 @@ The worker and the general runner share the selected checkout compiler for the s
 A local library session grants the worker the directory containing `dx.lib` and the standard library separately.
 The compiler compares the manifest, the lockfile or its absence and the loaded sources before reusing a saved module.
 Editing the manifest in place keeps the same directory grant.
-A changed directory grant, adding or removing the manifest or a selected test with host imports can redirect the session to the general runner.
-The native host makes that decision before starting a case so a fallback cannot run it twice.
+Native Linux amd64 installations omit the portable test runner and pass zero helper arguments for resident tests.
+A changed directory grant or manifest layout produces a framed request to restart the session.
+An unsupported import fails that request and leaves subsequent listings and edits available.
+A checkout with the portable helper can redirect a request before execution.
 
 Both native modes schedule independent tests concurrently, including tests in small modules.
 The host uses the selected table size to limit work and reports in declaration order.
@@ -329,7 +337,7 @@ After a listing, the first successful build of the same revision can retain addi
 Failed builds and later edits leave the baseline intact.
 Execution emits a complete suite so later unfiltered runs and listings can reuse the same artifact.
 
-For a partial selection from a suite importing WASI, the [test compiler](../../tools/test-compiler.mjs) requests a second table with only the selected roots.
+For a partial selection from a suite importing WASI, the portable [test compiler](../../tools/test-compiler.mjs) requests a second table with only the selected roots.
 The [compiler session](../../compiler/lookup.dx) accepts the filter as a JSON string after `tests --filter` so spaces and line breaks stay inside one request.
 Both requests finish their [build-time evaluations](compile.md) before the session reads the next command.
 If the selected table drops WASI, the tests run in the session.

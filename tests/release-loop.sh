@@ -1571,8 +1571,58 @@ OUT
   dx fmt --check src empty last
 )
 
+# Exercise tests with no portable runner or guest access to the session protocol.
+check_native_tests() (
+  local compiler=$1 tools=${1%/*}/../tools file
+  for file in {test,test-compiler,test-discovery,test-runtime,check-source,documentation}.mjs; do
+    [[ ! -e $tools/$file ]]
+  done
+  [[ ! -e ${1%/*}/test-discovery.wasm ]]
+  mkdir "$work/test runner"
+  cd "$work/test runner"
+  export DX_CACHE_DIR=$PWD/cache
+  cat > guest.test.dx <<'DX'
+(import std/cli)
+(test "guest"
+  (do
+    (cli/print "hello 🙂")
+    (cli/eprint "warning")
+    (match (cli/env "HOME") ((None) true) (_ false))))
+DX
+  local output=$'hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors'
+  local reply='{"status":0,"stdout":"hello 🙂ok guest.test.dx · guest\n1 passed, 0 failed, 0 file errors\n","stderr":"warning"}'
+  expect "$output" dx test --jobs 02 --filter guest . 2> warning
+  [[ $(<warning) == warning ]]
+  expect "$output" dx test guest.test.dx 2> again
+  [[ $(<again) == warning ]]
+  printf 'test\ntest\n' | expect "$reply"$'\n'"$reply" dx test --stdio guest.test.dx 2> session
+  [[ ! -s session ]]
+  expect '<stdin>:1:13 one' dx test --compiler "$compiler" --list --seed -2147483648 - <<< '(test "one" true)'
+  expect $'ok <stdin> · one\n1 passed, 0 failed, 0 file errors' dx test --jobs 1 - <<< '(test "one" true)'
+  if dx test --cases 0 2> range; then exit 1; else [[ $? == 2 ]]; fi
+  [[ $(<range) == '--cases expects an integer in 1..2147483647' ]]
+  if dx test --stdio --list guest.test.dx 2> usage; then exit 1; else [[ $? == 2 ]]; fi
+  [[ $(<usage) == "$(dx test --help)" ]]
+  if dx test absent.dx 2> absent; then exit 1; else [[ $? == 1 ]]; fi
+  grep -Fq 'absent.dx' absent
+  printf '%s\n' '(import std/cli)' '(test "exit" (do (cli/exit 7) true))' > exit.dx
+  if dx test exit.dx > failed 2> error; then exit 1; else [[ $? == 1 ]]; fi
+  grep -Fq 'FAIL exit (exit 7)' error
+  [[ $(<failed) == '0 passed, 1 failed, 0 file errors' ]]
+  printf '%s\n' '(import/fn read "extra" "read" [] bool/T) (test "f" (read))' > foreign.dx
+  local denied='{"status":1,"stdout":"","stderr":"Cannot run this request with the native test host.\n"}'
+  local listed='{"status":0,"stdout":"foreign.dx:1:53 f\n","stderr":""}'
+  printf 'test\nlist\ntest\n' | expect "$denied"$'\n'"$listed"$'\n'"$denied" dx test --stdio foreign.dx
+  printf '%s\n' '~~~dx' '(test "md" true)' '~~~' > guide.md
+  printf '%s\n' '(test "saved" true)' > main.dx
+  printf '%s\n' '(library "app")' > dx.lib
+  expect $'guide.md:2:12 md\nmain.dx:1:15 saved' dx test --workspace . --list guide.md main.dx
+  expect $'ok guide.md · md\nok main.dx · saved\n2 passed, 0 failed, 0 file errors' dx test --workspace . guide.md main.dx
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
+  check_native_tests "$1"
   check_search_inputs "$1"
   check_repair_preview "$1"
   check_format_trees "$1"

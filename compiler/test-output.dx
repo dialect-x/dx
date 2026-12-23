@@ -6,6 +6,7 @@
 (import std/json)
 (import std/result)
 (import std/text)
+(import std/utf8)
 
 (fn/private integer [(s text/T)] i32/T
   (match (text/parse-i32 s) ((Some n) n) (_ (trap))))
@@ -77,18 +78,34 @@
 (struct/private Suite [(label text/T) (source text/T) (seed i32/T) (cases i32/T)
   (out (-> text/T unit/T)) (err (-> text/T unit/T))])
 
+(fn/private guest-text [(encoded text/T)] text/T
+  (match (hex/decode encoded)
+    ((Ok bytes) (utf8/decode-lossy bytes))
+    (_ (trap))))
+
+; Guest writes can end mid-line and must stay inside the current session reply.
+(fn/private guest [(suite Suite) (result json/T)] unit/T
+  (match result
+    ((Array (:array _ _ _ _ _ _ (String out) (String err)))
+      (do
+        (apply (get suite out) (guest-text out))
+        (apply (get suite err) (guest-text err))))
+    ((Array (:array _ _ _ _ _ _)) ())
+    (_ (trap))))
+
 (fn/private report [(suite Suite) (location json/T) (result json/T)] i32/T
   (match location
     ((Array (:array (String name) (Number start) (Number end) (Number line) (Number column)))
       (let/* [
         (label (text/slice name 8 (text/code-unit-length name)))
         (file (get suite label))
-        (cases (get suite cases))]
+        (cases (get suite cases))
+        (_ (guest suite result))]
         (match result
-          ((Array (:array (Bool property) (Number index) (String reason) (String kind) (String actual) (String expected)))
+          ((Array (:array (Bool property) (Number index) (String reason) (String kind) (String actual) (String expected) :rest))
             (if (text/= reason "")
               (let suffix (if property (text/format " (" cases (if (= cases 1) " case)" " cases)")) "")
-                (do (apply (get suite out) (text/format "ok " file " · " label suffix)) 0))
+                (do (apply (get suite out) (text/format "ok " file " · " label suffix "\n")) 0))
               (let/* [
                 (i (integer index))
                 (replay (if property (text/format "\n  case " (+ i 1) " of " cases
@@ -96,7 +113,7 @@
                 (body (text/slice (get suite source) (integer start) (integer end)))]
                 (do
                   (apply (get suite err) (text/format file ":" line ":" column ": FAIL " label " (" reason ")\n  "
-                    body (comparison kind actual expected) replay))
+                    body (comparison kind actual expected) replay "\n"))
                   1))))
           (_ (trap)))))
     (_ (trap))))
@@ -109,7 +126,7 @@
     (errors (get counts errors))]
     (do
       (out (text/format (- (get counts selected) failed) " passed, " failed " failed, "
-        errors (if (= errors 1) " file error" " file errors")))
+        errors (if (= errors 1) " file error" " file errors") "\n"))
       (if (or (> failed 0) (> errors 0)) 1 0))))
 
 (fn/private emit [(suite Suite) (tests (array/T json/T)) (results (array/T json/T)) (i i32/T) (failed i32/T)] i32/T
@@ -117,7 +134,7 @@
     (emit suite tests results (+ i 1) (+ failed (report suite (array/get tests i) (array/get results i))))))
 
 (fn/private capture [(buffer text/Builder)] (-> text/T unit/T)
-  (lambda [line] (do (text/append buffer line) (text/append buffer "\n"))))
+  (lambda [chunk] (text/append buffer chunk)))
 
 ; Serializes one test request with separate output streams and the equivalent command status.
 (fn session [(file text/T) (source text/T) (seed i32/T) (cases i32/T) (tests (array/T json/T)) (results text/T)] text/T
@@ -149,7 +166,7 @@
     (failed (array/any results (lambda [item]
       (match item ((Array (:array _ _ (String "") :rest)) false) (_ true)))))
     (source (if failed (require (cli/read-file-text (if (text/= block "") (text/format prefix "source") block))) ""))
-    (suite (new Suite file source (get run seed) (get run cases) cli/println cli/eprintln))]
+    (suite (new Suite file source (get run seed) (get run cases) (lambda [s] (cli/print s)) (lambda [s] (cli/eprint s))))]
     (if (!= (array/length tests) (array/length results))
       (do (cli/eprintln "Test result count mismatch") (cli/exit 1) counts)
       (new Counts (+ (get counts selected) (array/length tests))
@@ -224,5 +241,5 @@
         (selection (saved "" file (new Run (integer seed) (integer cases) lines) empty) filter))
       (_ (do (cli/exit 1) empty))))]
     (match (iter/next lines)
-      ((None) (if (or (= (get counts selected) 0) (!= (summary cli/println counts) 0)) (cli/exit 1) ()))
+      ((None) (if (or (= (get counts selected) 0) (!= (summary (lambda [s] (cli/print s)) counts) 0)) (cli/exit 1) ()))
       (_ (do (cli/eprintln "Unexpected test results") (cli/exit 1))))))
