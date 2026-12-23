@@ -7,4 +7,4 @@
 (fn main [] unit/T
   (let items (value)
     (array-preview/display-text "(array/T text/T)" (array/length items)
-      (lambda [i] (array/get items i)))))
+      (lambda [i] (ref/nullable (array/get items i))))))

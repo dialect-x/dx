@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Display arrays of nullable text in one-shot `dx eval` without Node on Linux amd64.
-Distinguish null references, empty text and the word null for mutable and immutable arrays.
-Preserve the separate array and text limits, exact helper selection and general preview fallback.
-Check the installed launcher with Node blocked and compare its output with the general runner.
+Display single and double precision floating-point results in one-shot `dx eval` without Node on Linux amd64.
+Match the general runner's rendering of signed zero, non-finite values and finite values near decimal exponent boundaries.
+Preserve the exact value of single precision results when widening for display.
+Check traps, missing helpers and the installed launcher with Node blocked.
 
 ## Bootstrap details
 

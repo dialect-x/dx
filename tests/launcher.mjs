@@ -1363,12 +1363,14 @@ function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ (ref/null text/T))', '(if true (trap) (array/literal _ (array/literal _ true)))']) {
+    for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
+      '(if true (trap) (array/literal _ (array/literal _ true)))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))']) {
+    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
+      '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
@@ -1388,6 +1390,8 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['nullable-text-array', '(array/literal _ (ref/null text/T))'],
+      ['immutable-nullable-text-array', '(immutable-array/literal _ (ref/nullable "null"))'],
       ['text-array', '(array/literal _ "a" "b")'], ['immutable-text-array', '(immutable-array/literal text/T)'],
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
@@ -1436,6 +1440,8 @@ function checkOneShotEvaluation() {
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
           ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
           ['bool/T', ['true', 'false']],
+          ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
+            '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
           ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',
             '(ref/cast text/T (u16-array/literal 0 34 92 55296 97 56320))']],
         ]) {

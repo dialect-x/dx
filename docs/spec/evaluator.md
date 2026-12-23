@@ -34,6 +34,8 @@ Arrays of `bool/T` display `true` and `false`.
 The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
 A value longer than 128 UTF-16 units ends at the last complete character within the limit with an ellipsis after the closing quote.
 An isolated surrogate is escaped even at the boundary.
+Arrays of `(Nullable text/T)` use separate [mutable](../../tools/eval-nullable-text-array.dx) and [immutable](../../tools/eval-immutable-nullable-text-array.dx) helpers because their Wasm element types admit null references.
+Each null occupies one array slot and displays as `null`, while present elements use the same quoting and length limit as other text elements.
 Nested arrays still use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.

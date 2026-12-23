@@ -28,11 +28,15 @@
     (_ (trap))))
 
 ; Applies the compiler's separate element and UTF-16 limits to text arrays.
-(fn display-text [(type text/T) (length i32/T) (read (-> i32/T text/T))] unit/T
+(fn display-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))] unit/T
   (match (cli/args)
     ((:array count units)
       (let limit (positive units)
-        (cli/println (format type length (lambda [i] (quote (read i) limit)) (positive count)))))
+        (cli/println (format type length
+          (lambda [i]
+            (let value (read i)
+              (if (ref/is-null value) "null" (quote (ref/require-non-null value) limit))))
+          (positive count)))))
     (_ (trap))))
 
 ; Uses the limit supplied by the compiler when invoking an array helper.

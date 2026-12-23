@@ -4151,6 +4151,20 @@
       (match (evaluation/execution "(array/literal (array/T text/T))" :helpers helpers)
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "nullable text array helpers require matching array and element types"
+  (let helpers "nullable-text-array immutable-nullable-text-array"
+    (and
+      (match (evaluation/execution "(array/literal _ (ref/null text/T))" :helpers helpers)
+        ((Ok (Helper "nullable-text-array" _)) true) (_ false))
+      (match (evaluation/execution "(immutable-array/literal (Nullable text/T))" :helpers helpers)
+        ((Ok (Helper "immutable-nullable-text-array" _)) true) (_ false))
+      (match (evaluation/execution "(array/literal (Nullable text/T))" :helpers "immutable-nullable-text-array")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (evaluation/execution "(array/literal text/T)" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (evaluation/execution "(array/literal (array/T (Nullable text/T)))" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "boolean and wide array helpers leave nested previews to the general runtime"
   (let helpers "bool-array immutable-i64-array"
     (and

@@ -1432,9 +1432,7 @@
       ((Helper name bytes)
         (do
           (cli/println (text/format "helper " name " " (preview/limit)
-            (match name
-              ((:or "text-array" "immutable-text-array") (text/format " " (preview/text-limit)))
-              (_ ""))))
+            (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) "")))
           (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do
