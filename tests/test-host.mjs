@@ -1647,9 +1647,45 @@ async function core() {
   await sessions()
 }
 
+function scalarStream() {
+  const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
+    '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
+    '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
+    '(cli/println "blocked")', '42'].join('\n')
+  const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
+  const expected = execFileSync(launcher, ['eval', '--import', 'std/text', '--import', 'std/cli', '--stdio'], options)
+  const args = ['--eval-stream', 'wasmtime', 'run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
+    '--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream', 'std/text', 'std/cli']
+  assert.equal(execFileSync(host, args, {...options, env: blocked}), expected)
+  assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
+
+  // The exported function increments a mutable global before returning it.
+  // Reusing an instance would make the second answer 2.
+  const counter = '0061736d010000000105016000017f030201000606017f0141000b0709010576616c75650000' +
+    '0a0d010b00230041016a240023000b'
+  const imported = '0061736d010000000105016000017f0207010161016200000709010576616c75650000'
+  const worker = `
+    const bytes = Buffer.from(process.argv[1], 'hex')
+    require('node:readline').createInterface({input: process.stdin}).on('line', line => {
+      if (line === 'run') {
+        console.log('scalar ' + bytes.length)
+        process.stdout.write(bytes)
+      } else console.log(JSON.stringify({line}))
+    })
+  `
+  const probe = hex => spawnSync(host, ['--eval-stream', process.execPath, '-e', worker, hex],
+    {...options, input: 'run\nrun\n'})
+  assert.ok(WebAssembly.validate(Buffer.from(counter, 'hex')))
+  assert.ok(WebAssembly.validate(Buffer.from(imported, 'hex')))
+  const fresh = probe(counter)
+  assert.equal(fresh.status, 0, fresh.stderr)
+  assert.equal(fresh.stdout, '{"line":"value 1"}\n'.repeat(2))
+  assert.equal(probe(imported).status, 1)
+}
+
 // Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.
 const batches = [
-  {core},
+  {core, scalarStream},
   {workspace: workspaceSessions},
   {mixed: mixedInputs},
   {examples: sourceExamples, unsaved},

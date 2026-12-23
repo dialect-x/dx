@@ -217,6 +217,11 @@ For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes
 The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
 A malformed or missing scalar reply terminates the stream with status 3.
+
+On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
+It forwards diagnostics and preview records unchanged and executes scalar modules without a linker or imports.
+It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
+The trap handler checks the faulting opcode to distinguish division from remainder by zero.
 The public `dx eval --stdio` command continues to use the hosted session.
 
 In a hosted session the launcher sends `eval` or `eval --type`, an optional `--import` with comma-separated standard names and a JSON string containing the accumulated input.

@@ -448,6 +448,115 @@ static bool matches_module(struct compiled *m, const uint8_t *bytes, size_t size
   return m->module && m->pooled == pooled && size == m->size && !memcmp(bytes, m->bytes, size);
 }
 
+// Wasmtime uses the same code for division and remainder by zero.
+static const char *eval_trap(wasm_trap_t *trap, struct compiled *m) {
+  wasmtime_trap_code_t code;
+  if (!wasmtime_trap_code(trap, &code)) return "WebAssembly trap";
+  switch (code) {
+    case WASMTIME_TRAP_CODE_INTEGER_DIVISION_BY_ZERO: {
+      wasm_frame_vec_t frames;
+      wasm_trap_trace(trap, &frames);
+      size_t offset = frames.size ? wasm_frame_module_offset(frames.data[0]) : m->size;
+      wasm_frame_vec_delete(&frames);
+      uint8_t op = offset < m->size ? m->bytes[offset] : 0;
+      if (op == 0x6f || op == 0x70 || op == 0x81 || op == 0x82) return "remainder by zero";
+      return "divide by zero";
+    }
+    case WASMTIME_TRAP_CODE_INTEGER_OVERFLOW: return "divide result unrepresentable";
+    case WASMTIME_TRAP_CODE_UNREACHABLE_CODE_REACHED: return "unreachable";
+    case WASMTIME_TRAP_CODE_ARRAY_OUT_OF_BOUNDS: return "array element access out of bounds";
+    case WASMTIME_TRAP_CODE_MEMORY_OUT_OF_BOUNDS: return "memory access out of bounds";
+    case WASMTIME_TRAP_CODE_BAD_CONVERSION_TO_INTEGER: return "float unrepresentable in integer range";
+    case WASMTIME_TRAP_CODE_STACK_OVERFLOW: return "Maximum call stack size exceeded";
+    case WASMTIME_TRAP_CODE_NULL_REFERENCE: return "dereferencing a null pointer";
+    case WASMTIME_TRAP_CODE_CAST_FAILURE: return "illegal cast";
+    default: return "WebAssembly trap";
+  }
+}
+
+// Only compiled code survives a request, even when consecutive expressions are identical.
+static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size) {
+  uint8_t *bytes = malloc(size);
+  if (!bytes || fread(bytes, 1, size, w.receive) != size) {
+    free(bytes);
+    return false;
+  }
+  if (matches_module(m, bytes, size, false)) {
+    free(bytes);
+  } else {
+    release_module(m);
+    *m = (struct compiled){.engine = engine, .bytes = bytes, .size = size};
+    wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &m->module);
+    if (error) {
+      wasmtime_error_delete(error);
+      return false;
+    }
+  }
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  wasmtime_context_t *context = wasmtime_store_context(store);
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = wasmtime_instance_new(context, m->module, NULL, 0, &instance, &trap);
+  bool ok = false;
+  if (error) goto done;
+  wasmtime_val_t result;
+  if (!trap) {
+    wasmtime_extern_t value;
+    if (!wasmtime_instance_export_get(context, &instance, "value", 5, &value)) goto done;
+    if (value.kind != WASMTIME_EXTERN_FUNC) {
+      wasmtime_extern_delete(&value);
+      goto done;
+    }
+    error = wasmtime_func_call(context, &value.of.func, NULL, 0, &result, 1, &trap);
+    wasmtime_extern_delete(&value);
+    if (error) goto done;
+  }
+  if (trap) {
+    ok = fprintf(w.send, "trap %s\n", eval_trap(trap, m)) > 0;
+    wasm_trap_delete(trap);
+  } else if (result.kind == WASMTIME_I32 || result.kind == WASMTIME_I64) {
+    int64_t n = result.kind == WASMTIME_I32 ? result.of.i32 : result.of.i64;
+    ok = fprintf(w.send, "value %" PRId64 "\n", n) > 0;
+  }
+done:
+  if (error) wasmtime_error_delete(error);
+  wasmtime_store_delete(store);
+  return ok && !fflush(w.send);
+}
+
+static int eval_stream(char **args) {
+  signal(SIGPIPE, SIG_IGN);
+  struct worker w = start(args, false);
+  wasm_engine_t *engine = test_engine(true);
+  struct compiled m = {0};
+  char *line = NULL;
+  size_t cap = 0, size;
+  ssize_t n;
+  int status = 1;
+  if (!engine) goto done;
+  while ((n = getline(&line, &cap, stdin)) > 0) {
+    if (fwrite(line, 1, n, w.send) != (size_t)n ||
+        (line[n-1] != '\n' && putc('\n', w.send) == EOF) || fflush(w.send)) goto done;
+    n = getline(&line, &cap, w.receive);
+    if (frame_size("scalar ", line, n, &size)) {
+      if (size < 8 || !eval_value(w, engine, &m, size)) goto done;
+      n = getline(&line, &cap, w.receive);
+    }
+    if (n < 2 || line[n-1] != '\n' || (line[0] != '{' && strncmp(line, "preview ", 8)) ||
+        fwrite(line, 1, n, stdout) != (size_t)n || fflush(stdout)) goto done;
+  }
+  if (feof(stdin)) status = 0;
+done:
+  free(line);
+  release_module(&m);
+  if (engine) wasm_engine_delete(engine);
+  fclose(w.send);
+  fclose(w.receive);
+  int child;
+  while (waitpid(w.pid, &child, 0) < 0) if (errno != EINTR) return 1;
+  return status || !WIFEXITED(child) || WEXITSTATUS(child);
+}
+
 static bool valid_pool_size(size_t size) {
   return size && size <= 2 * 1024 * 1024 && !(size % 2);
 }
@@ -806,6 +915,7 @@ static void output(wasm_engine_t *engine, const char *stage, int argc, char **ar
 
 /** Runs compiled suites or retains a module between test requests. */
 int main(int argc, char **argv) {
+  if (argc >= 3 && !strcmp(argv[1], "--eval-stream")) return eval_stream(argv + 2);
   if (argc < 4) return 2;
   if (!strcmp(argv[1], "--prepare")) return prepare("DXTEST1 ", argv[2], argv + 3);
   // A length separates arbitrary reporter labels from the native execution arguments.
