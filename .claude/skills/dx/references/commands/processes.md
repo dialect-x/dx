@@ -120,10 +120,11 @@ The argument byte count plus the input length must fit a signed i32.
 The 1 MiB argument limit applies only to the argument vector.
 
 The [session driver](../../../../../verify/stdio.dx) sends one batch to a resident command.
-For example, run these commands from a checkout with the native hosts installed.
+Run this example from a checkout with the native hosts installed.
+The checkout launcher still uses Node for resident checks of its own standard library and compiler sources.
 
 ```sh
-./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check std/process.dx check check
+./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check app/capture.dx check check
 ```
 
 The inclusive byte limit ranges from 0 through 2147483643.
