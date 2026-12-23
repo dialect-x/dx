@@ -137,11 +137,14 @@ The single-run verifier checks the current inputs and uses the saved listing to 
 The host stages the record and module together and replaces the cache file by rename.
 On a filtered save the `DXTEST1` frame can contain a trailing `dx.test-pool` section.
 Keep the complete image length for storage and checksum verification and the executable length for compilation and edit comparisons.
-The first hint can be `["slots",lengths,words,sites]` for a reusable literal pool layout.
+The first hint can be `["slots",lengths,words,sites,texts,hashes]` for a reusable literal pool layout.
 It records UTF-16 lengths in cache order, fixed words before inserting table pointers and one source offset and tag per word.
 A tag of −2 identifies a comparison table and −1 marks an uneditable slot.
 Integer tags 0 and 1 allow any value and only nonzero values respectively.
 Operator tags 2 and 3 require a checked comparison and arithmetic or bitwise primitive respectively.
+The text triples give the source position, pool slot and total use count.
+The sorted hashes of all original literals can veto reuse but never establish equality.
+If these two arrays exceed the remaining budget, both stay empty and scalar edits can still reuse the layout.
 The [pool encoder](../../../../../compiler/literal-pool.dx) omits this hint above 8,192 integers and rebuilds the actual tables from checked source.
 Measure startup and the first edit together and separately after both save and restore.
 Compare the pool prefix and unchanged text suffix with a fresh emission after resizing an earlier table.
@@ -154,9 +157,12 @@ For execution it writes `DXTEST1 N` and a newline followed by exactly N raw byte
 Zero means the worker has checked the snapshot and the host should reuse the last module and its literal bytes.
 For the internal `edit` request alone, the compiler can precede a nonempty module with `DXPOOL1 N`, a newline and N bytes.
 After restoring a pooled module it can instead send `DXROWS1 N`, a newline and N bytes without a module frame.
-The first offset must equal N and the host replaces the previous prefix up to its first offset.
-The combined pool still has a two MiB limit.
-Only the comparison tables can change this way because the restored trace has no replacement sites for ordinary literals or operators.
+The first offset gives the prefix size including the directory, scalar words and comparison tables.
+If it equals N the host appends the original saved text suffix.
+Otherwise a little-endian 32-bit string count follows the prefix, then ordered 32-bit slot numbers each followed by the new UTF-16 bytes.
+Adjacent directory offsets give the length of each replacement.
+The host checks the bounds and the sizes of all unchanged gaps against the immutable saved image.
+The frame and the combined pool each have a two MiB limit.
 The first little-endian u32 gives the first UTF-16 byte offset.
 For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
 Fixed slots for i32 operands, operator codes and comparison table pointers follow the offsets.

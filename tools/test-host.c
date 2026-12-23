@@ -317,7 +317,7 @@ struct compiled {
   wasmtime_module_t *module;
   uint8_t *bytes;
   // The saved image can include a literal pool after the executable prefix.
-  size_t size, stored;
+  size_t size, stored, saved_pool;
   bool pooled;
 };
 
@@ -762,30 +762,64 @@ done:
 
 static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool, char **listing);
 
-// A restored worker can resize the comparison tables before the unchanged UTF-16 suffix.
+static size_t pool_offset(const uint8_t *bytes) {
+  uint32_t value;
+  memcpy(&value, bytes, sizeof value);
+  return le32toh(value);
+}
+
+// Each edit is relative to the saved image, including undo after a length change.
 static bool replace_rows(struct session *s, FILE *input, size_t size) {
-  struct pool *pool = &s->pool;
-  if (!s->active.module || !s->active.pooled || s->active.stored <= s->active.size ||
-      !valid_pool_size(size) || size < 4 || pool->size < 4) return false;
-  uint32_t offset;
-  memcpy(&offset, pool->bytes, sizeof offset);
-  size_t prefix = le32toh(offset);
-  if (prefix < 4 || prefix > pool->size || !valid_pool_size(size + pool->size - prefix)) return false;
-  size_t tail = pool->size - prefix;
-  uint8_t *bytes = malloc(size + tail);
-  if (!bytes || fread(bytes, 1, size, input) != size) {
-    free(bytes);
-    return false;
+  struct compiled *m = &s->active;
+  if (!m->module || !m->pooled || m->stored <= m->size || m->saved_pool < 4 ||
+      m->saved_pool > m->stored - m->size || size < 4 || !valid_pool_size(size)) return false;
+  const uint8_t *base = m->bytes + m->stored - m->saved_pool;
+  size_t original = pool_offset(base);
+  if (original < 4 || original > m->saved_pool) return false;
+  struct pool frame = {0};
+  uint8_t *bytes = NULL;
+  if (!read_pool(input, size, &frame)) goto fail;
+  size_t prefix = pool_offset(frame.bytes);
+  if (prefix < 4 || prefix > size || prefix % 4) goto fail;
+  size_t total = prefix + m->saved_pool - original;
+  size_t count = 0;
+  if (prefix < size) {
+    if (size - prefix < 4) goto fail;
+    count = pool_offset(frame.bytes + prefix);
+    if (!count || count >= prefix / 4 || count >= original / 4) goto fail;
+    total = pool_offset(frame.bytes + count * 4);
+    if (total < prefix || pool_offset(base + count * 4) != m->saved_pool) goto fail;
   }
-  memcpy(&offset, bytes, sizeof offset);
-  if (le32toh(offset) != size) {
-    free(bytes);
-    return false;
+  if (!valid_pool_size(total) || !(bytes = malloc(total))) goto fail;
+  memcpy(bytes, frame.bytes, prefix);
+  size_t src = original, dst = prefix;
+  // The frame ends with ordered slot numbers and their new UTF-16 bytes.
+  for (size_t at = prefix + 4; at < size;) {
+    if (size - at < 4) goto fail;
+    size_t slot = pool_offset(frame.bytes + at);
+    at += 4;
+    if (slot >= count) goto fail;
+    size_t old = pool_offset(base + slot * 4), next = pool_offset(base + (slot + 1) * 4);
+    size_t start = pool_offset(bytes + slot * 4), end = pool_offset(bytes + (slot + 1) * 4);
+    if (old < src || old >= next || next > m->saved_pool || start < dst || start >= end ||
+        end > total || start - dst != old - src || end - start > size - at ||
+        (old | next | start | end) % 2) goto fail;
+    memcpy(bytes + dst, base + src, old - src);
+    memcpy(bytes + start, frame.bytes + at, end - start);
+    at += end - start;
+    src = next;
+    dst = end;
   }
-  memcpy(bytes + size, pool->bytes + prefix, tail);
-  free(pool->bytes);
-  *pool = (struct pool){bytes, size + tail};
+  if (total - dst != m->saved_pool - src) goto fail;
+  memcpy(bytes + dst, base + src, total - dst);
+  free(frame.bytes);
+  free(s->pool.bytes);
+  s->pool = (struct pool){bytes, total};
   return true;
+fail:
+  free(bytes);
+  free(frame.bytes);
+  return false;
 }
 
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
@@ -847,7 +881,8 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     s->previous = s->active;
   else
     release_module(&s->active);
-  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .stored = stored, .pooled = pooled};
+  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .stored = stored,
+    .saved_pool = stored > size && pooled ? s->pool.size : 0, .pooled = pooled};
   wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &s->active.module);
   if (error) {
     wasmtime_error_delete(error);

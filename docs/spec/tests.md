@@ -185,6 +185,13 @@ The compiler checks that a replacement operator resolves to a primitive in the s
 This lets the first such edit after a restore reuse the compiled module.
 An absent layout or an edit outside the recorded sites falls back to ordinary lowering when a new selection must be emitted.
 
+For ordinary text edits the worker records each eligible position, its pool slot and the total number of uses.
+Every use of a shared literal must change to the same nonempty value.
+Different slots must stay distinct.
+A hash match with any existing literal, including an eager global, forces fresh lowering even if the strings differ.
+The worker sends the new offsets and the changed strings in slot order.
+The host fills the gaps from the original verified pool on every edit, including undo.
+
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 
 When only comments or separators between top-level forms change, the worker can skip body checking and lowering for a previously validated suite.

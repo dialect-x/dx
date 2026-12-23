@@ -118,15 +118,15 @@ Failures still report the first mismatched values.
 Direct calls in a comparison loop can now share text arguments and read the same locals on each iteration.
 The loop uses the module’s ordinary literal references so `ref/same` still observes sharing with globals and other calls.
 
-A [saved test session](docs/spec/tests.md#resident-test-execution) now recovers integer operand and operator positions alongside comparison tables.
-The first compatible scalar edit after restore reuses the executable and the ordinary text literals.
-Changing a comparison into a zero test or calling a shadowed operator still requires fresh lowering.
+A [saved test session](docs/spec/tests.md#resident-test-execution) can reuse the executable after changing ordinary text literals, integer operands, operators and comparison tables.
+The worker sends only changed strings alongside the updated directory and comparison data.
+The host copies untouched strings from the original saved image so undo works across changes in UTF-16 length.
 
 ## Next small milestone
 
-Measure the first ordinary text literal edit after restoring a filtered test.
-Investigate reusing the saved text suffix for replacements that preserve literal sharing.
-Check repeated literals, eager globals and changes in UTF-16 length against fresh runs.
+Measure startup of restored filtered compiler tests separately from subsequent edits.
+Identify the largest repeated costs in source loading, checking and native execution.
+Reduce the dominant cost while keeping dependency checks and fresh diagnostics intact.
 
 ## Bootstrap details
 

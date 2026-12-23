@@ -246,7 +246,7 @@
       :source-limit (source-limit) :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
 
-; A restored layout has no local executable bytes and supplies only the new pool prefix.
+; A restored layout has no local executable bytes and supplies the new prefix and changed strings.
 ; An unchanged selection needs neither code nor data.
 (fn/private repeat [(state Retained) (input source/Program) (tests (array/T test-case/T))
   (pool (option/T emit/Pool)) (items program/Checked)] (option/T byte-array/T)

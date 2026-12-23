@@ -1715,6 +1715,7 @@ ${helpers}
   assert.ok(literal.includes(Buffer.from('🙂', 'utf16le')))
   const hints = JSON.parse(image.subarray(64, image.indexOf(10, 64)).toString().split('\t')[1])
   assert.equal(hints[0][0], 'slots')
+  assert.ok(hints[0][4].length >= 6)
   const source = readFileSync(path, 'utf8')
   await session(async check => {
     await check(0)
@@ -1727,7 +1728,14 @@ ${helpers}
     await check(1)
     resize([1])
     await check(0)
-    // Changing an ordinary literal needs a complete module and a fresh lowering trace.
+    // Both replacements use the original saved suffix across growth, failure and undo.
+    const replace = (first, last) => change(path, source.replace('"unit0"', `"${first}"`).replace('"unit31"', `"${last}"`))
+    replace('u', 'u🙂🇵🇱')
+    await check(0)
+    replace('u', 'x🙂🇵🇱')
+    await check(1)
+    replace('unit0', 'unit31')
+    await check(0)
     edit('🙃')
     await check(1)
     edit('🙂')

@@ -578,7 +578,7 @@
     (terms (text/join (array/init 32 (lambda [i]
       (text/format "(= (text/code-unit-at \"unit" i "\" 0) 117)"))) " "))
     (load (lambda [(documents source/Cache) (history pipeline/History) (checks text/T)]
-      (let source (text/format "(import dep)\n" helpers "\n(test \"focus\" (and " checks " (= 7 7) " terms "))")
+      (let source (text/format "(import dep)\n" helpers "\n(global key text/T \"eager\")\n(test \"focus\" (and " checks " (= 7 7) " terms "))")
         (match (source/load-entry "suite.dx" (lambda [path]
           (match path
             ("suite.dx" (variant _ Ok source))
@@ -586,7 +586,8 @@
             (_ (variant _ Err path)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
           ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok ready) ready) (_ (trap))))
           (_ (trap))))))
-    (scalar "(or (< 4 5) false) (if (= 6 6) true false) (let > (lambda [(a i32/T) (b i32/T)] true) (< 1 2)) ")
+    (scalar (text/format "(ref/same \"shared\" \"shared\") (! (ref/same \"Aa\" (global/get key))) "
+      "(or (< 4 5) false) (if (= 6 6) true false) (let > (lambda [(a i32/T) (b i32/T)] true) (< 1 2)) "))
     (first (text/format scalar "(text/= (dep/echo 1) \"abc\")"))
     (next (text/format scalar "(text/= (dep/echo 0) \"\") (text/= (dep/echo 2) \"odd🙂\")"))
     (pool (emit/pool))
@@ -608,14 +609,24 @@
         (fresh (suite/prepared (load (source/cache) (pipeline/history) changed) (variant _ None) "focus"
           :defer (suite/metadata) :pool (variant _ Some direct)))
         (bytes (get actual bytes))
-        (expected (get direct bytes))]
+        (expected (get direct bytes))
+        (prefix (if reuse (byte-array/get-i32-le expected 0) 0))]
         (and (result/is-ok restored)
           (if reuse
             (and (equal/same edit (variant _ Ok (byte-array/literal)))
               (equal/same fresh (variant _ Ok code))
-              (equal/same (byte-array/slice expected 0 (byte-array/get-i32-le expected 0)) (variant _ Some bytes))
-              (equal/same (byte-array/slice data (byte-array/get-i32-le data 0) (byte-array/length data))
-                (byte-array/slice expected (byte-array/get-i32-le expected 0) (byte-array/length expected))))
+              (equal/same (byte-array/slice expected 0 prefix) (byte-array/slice bytes 0 prefix))
+              (if (= (byte-array/length bytes) prefix)
+                (equal/same (byte-array/slice data (byte-array/get-i32-le data 0) (byte-array/length data))
+                  (byte-array/slice expected prefix (byte-array/length expected)))
+                (let/* [
+                  (count (byte-array/get-i32-le bytes prefix))
+                  (slot (byte-array/get-i32-le bytes (+ prefix 4)))
+                  (start (byte-array/get-i32-le expected (* 4 slot)))
+                  (end (byte-array/get-i32-le expected (* 4 (+ slot 1))))]
+                  (and (>= slot 0) (< slot count) (= (byte-array/get-i32-le expected (* 4 count)) (byte-array/length expected))
+                    (equal/same (byte-array/slice bytes (+ prefix 8) (byte-array/length bytes))
+                      (byte-array/slice expected start end))))))
             (and (result/is-ok edit) (equal/same edit fresh) (equal/same bytes expected)))))))]
     (and
       (text/contains (get meta hints) "\"slots\"")
@@ -623,10 +634,18 @@
       (run (get meta hints) (text/replace first "(= 6 6)" "(= 6 0)") false)
       (run (get meta hints) (text/replace first "(< 1 2)" "(> 1 2)") false)
       (run (get meta hints) next true)
+      (run (get meta hints) (text/replace next "shared" "🦉") true)
+      (run (get meta hints) (text/replace first "shared" "longer than before") true)
+      (run (get meta hints) (text/replace first "shared" "eager") false)
+      (run (get meta hints) (text/replace first "\"shared\" \"shared\"" "\"one\" \"shared\"") false)
+      (run (get meta hints) (text/replace first "shared" "unit3") false)
+      ; Aa and BB share a hash, so a possible collision must force fresh lowering.
+      (run (get meta hints) (text/replace first "shared" "BB") false)
       (run (get meta hints) "(text/= (dep/echo (+ 0 1)) \"abc\")" false)
       (run "[]" next false)
-      (run "[[\"slots\",[1],[0],[0]]]" next false)
-      (run "[[\"slots\",[1],[0],[2,2]]]" next false))))
+      (run "[[\"slots\",[1],[],[],[0,1,1],[0]]]" next false)
+      (run "[[\"slots\",[1],[0],[0],[],[]]]" next false)
+      (run "[[\"slots\",[1],[0],[2,2],[],[]]]" next false))))
 
 (test "resident selection reuse tolerates displaced helpers but checks their current definitions"
   (let/* [

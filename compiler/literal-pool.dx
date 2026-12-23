@@ -8,6 +8,7 @@
 (import test-case)
 (import std/array)
 (import std/byte-array)
+(import std/hash)
 (import std/iter)
 (import std/json)
 (import std/map)
@@ -19,18 +20,21 @@
 
 (enum/private Kind (Integer bool/T) (Operator i32/T))
 (struct/private Table [(slot i32/T) (run check-run/T)])
+(struct/private Site [(slot i32/T) (uses i32/T)])
 (struct/private Operand [(index i32/T) (kind Kind)])
 
 ; Records all uses of delayed literals and the direct expression sites in the entry file.
 ; The emitter shares its final index so eager globals also exclude conflicting replacements.
 (struct/opaque Trace [(path text/T) (indices (map/T text/T i32/T))
   (counts (map/T text/T i32/T)) (sites (map/T i32/T text/T)) (mut values (array/T text/T)) (lengths (array/T i32/T))
+  (saved (map/T i32/T Site)) (occupied (set/T i32/T))
   (words (vector/T i32/T)) (operands (map/T i32/T Operand))
   (runs (map/T i32/T check-run/T)) (tables (vector/T Table)) (positions (map/T i32/T i32/T))])
 
 ; Starts tracking a single lowering pass.
 (fn trace [(unit source/Unit) (indices (map/T text/T i32/T)) (functions (array/T body/Function)) (names (array/T text/T))] Trace
-  (new Trace (get (get unit source) path) indices (map/create) (map/create) (array/literal _) (array/literal _) (vector/create) (map/create)
+  (new Trace (get (get unit source) path) indices (map/create) (map/create) (array/literal _) (array/literal _)
+    (map/create) (set/create) (vector/create) (map/create)
     (check-run/index unit functions names) (vector/create) (map/create)))
 
 ; Finds the first checked comparison of a run in its original test.
@@ -83,15 +87,35 @@
                   ((Operator group) (+ 1 group))))))))))
       sites)))
 
+; Keep the original strings in the host.
+; A hash match can only reject an edit, including a collision with an eager global.
+(fn/private text-sites [(state Trace) (budget i32/T)] text/T
+  (let/* [
+    (sites (get state sites))
+    (indices (get state indices))
+    (_ (if (or (= (map/size sites) 0) (> (+ (map/size indices) (* 3 (map/size sites))) budget))
+      (return "[],[]") ()))
+    (slots ((map/create text/T i32/T)))
+    (values (get state values))
+    (_ (iter/for-each (iter/range 0 (array/length values)) (lambda [i]
+      (map/put slots (array/get values i) i))))
+    (entries (array/filter-map (map/entries sites) (lambda [entry] (option/T text/T)
+      (let value (get entry second)
+        (option/map (map/get slots value) (lambda [slot]
+          (text/format (get entry first) "," slot "," (map/get-or (get state counts) value 0))))))))
+    (hashes (array/map (map/keys-unsorted indices) (lambda [value] (hash/of value))))]
+    (text/format "[" (text/join entries ",") "]," (numbers (array/sorted hashes)))))
+
 ; Saves only the editable layout alongside the host's complete module and literal pool.
 (fn layout [(state Trace)] text/T
   (let/* [
     (values (get state values))
     (words (get state words))
     (size (+ (array/length values) (* 3 (vector/length words))))]
-    (if (or (= (vector/length words) 0) (> size (layout-limit))) ""
+    (if (> size (layout-limit)) ""
       (text/format "[\"slots\"," (numbers (array/map values (lambda [s] (text/code-unit-length s)))) ","
-        (numbers (array/of-vector words)) "," (numbers (locations state)) "]"))))
+        (numbers (array/of-vector words)) "," (numbers (locations state)) ","
+        (text-sites state (- (layout-limit) size)) "]"))))
 
 (fn/private restore-site [(state Trace) (slot i32/T) (value i32/T) (pos i32/T) (tag i32/T)] bool/T
   (if (= tag -1) (= pos -1)
@@ -109,14 +133,34 @@
               (if (< tag 2) (variant _ Integer (= tag 1)) (variant _ Operator (- tag 1)))))
               true)))))))
 
-; Rebuilds comparison tables from checked source and restores scalar edit constraints.
+; Reject incomplete site records before inspecting any changed literals.
+(fn/private restore-text [(state Trace) (units (array/T i32/T)) (text-sites (array/T json/T)) (hashes (array/T json/T))]
+  (option/T bool/T)
+  (let/* [
+    (triples (try/option (option/of-result (array/try-map text-sites json/decode-i32))))
+    (keys (try/option (option/of-result (array/try-map hashes json/decode-i32))))
+    (sites (get state saved))
+    (_ (array/for-each keys (lambda [key] (do (set/insert (get state occupied) key) ()))))]
+    (variant _ Some (and (= (i32/% (array/length triples) 3) 0)
+      (or (= (array/length triples) 0) (>= (array/length keys) (array/length units)))
+      (iter/all (iter/range 0 (i32// (array/length triples) 3)) (lambda [i]
+        (let/* [
+          (at (* 3 i))
+          (pos (array/get triples at))
+          (slot (array/get triples (+ at 1)))
+          (uses (array/get triples (+ at 2)))]
+          (and (>= pos 0) (! (map/contains sites pos)) (>= slot 0) (< slot (array/length units)) (> uses 0)
+            (do (map/put sites pos (new Site slot uses)) true)))))))))
+
+; Rebuilds comparison tables from checked source and restores scalar and literal edit constraints.
 (fn restored [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T)) (hint json/T)]
   (option/T Trace)
   (match hint
-    ((Array (:array (String "slots") (Array lengths) (Array slots) (Array sites)))
+    ((Array (:array (String "slots") (Array lengths) (Array slots) (Array sites) (Array texts) (Array hashes)))
       (let/* [
-        (size (+ (array/length lengths) (+ (array/length slots) (array/length sites))))
-        (_ (if (or (= (array/length slots) 0) (= (array/length lengths) 0)
+        (size (+ (+ (array/length texts) (array/length hashes))
+          (+ (array/length lengths) (+ (array/length slots) (array/length sites)))))
+        (_ (if (or (= (array/length lengths) 0)
           (!= (array/length sites) (* 2 (array/length slots))) (> size (layout-limit)))
           (return (variant _ None)) ()))
         (units (try/option (option/of-result (array/try-map lengths json/decode-i32))))
@@ -125,7 +169,7 @@
         (state (trace unit (map/create) functions names))
         (valid (iter/all (iter/range 0 (array/length words)) (lambda [i]
           (restore-site state i (array/get words i) (array/get pairs (* 2 i)) (array/get pairs (+ (* 2 i) 1))))))]
-        (if valid
+        (if (and valid (try/option (restore-text state units texts hashes)))
           (do (vector/append-range (get state words) words 0 (array/length words))
             (variant _ Some (with state {lengths units})))
           (variant _ None))))
@@ -226,20 +270,42 @@
         (binary/write-text out at (array/get values i))))))]
     (do (if (= end size) (byte-array/write-i32-le out (* 4 count) end) (trap)) out)))
 
-; The native host still holds the immutable text suffix of the verified module.
-(fn/private prefix [(lengths (array/T i32/T)) (words (array/T i32/T)) (tables (array/T Table))] (option/T byte-array/T)
+; Append changed slots in order so the host can copy the intervening original strings.
+; The new directory gives the byte length of each replacement.
+(fn/private prefix [(original (array/T i32/T)) (words (array/T i32/T)) (tables (array/T Table))
+  (changes (map/T text/T Change))] (option/T byte-array/T)
   (let/* [
-    (count (array/length lengths))
+    (count (array/length original))
+    (lengths (if (= (map/size changes) 0) original (array/clone original)))
+    (replacements ((map/create i32/T text/T)))
     (size (* 4 (+ (+ count 1) (+ (array/length words) (extra tables)))))
-    (_ (if (> size 2097152) (return (variant _ None)) ()))
-    (out (byte-array/create size))
+    (total (array/fold (map/entries-unsorted changes) size (lambda [n entry]
+      (let/* [
+        (item (get entry second))
+        (slot (get (get item site) slot))
+        (value (get item value))
+        (units (text/code-unit-length value))]
+        (if (or (> n 2097148) (> units (i32/>>> (- 2097148 n) 1)) (map/contains replacements slot)) 2097153
+          (do (array/set lengths slot units)
+            (map/put replacements slot value)
+            (+ n (+ 4 (* 2 units)))))))))
+    (limit (if (= size total) size (+ 4 total)))
+    (_ (if (> limit 2097152) (return (variant _ None)) ()))
+    (out (byte-array/create limit))
     (start (header out count words tables))
     (end (iter/fold (iter/range 0 count) start (lambda [at i]
       (let units (array/get lengths i)
         (if (or (< units 0) (> at 2097152) (> units (i32/>>> (- 2097152 at) 1))) 2097153
           (do (byte-array/write-i32-le out (* 4 i) at) (+ at (* 2 units))))))))]
     (if (> end 2097152) (variant _ None)
-      (do (byte-array/write-i32-le out (* 4 count) end) (variant _ Some out)))))
+      (do (byte-array/write-i32-le out (* 4 count) end)
+        (if (= size total) ()
+          (do (byte-array/write-i32-le out size count)
+            (array/fold (map/entries replacements) (+ 4 size) (lambda [at entry]
+              (do (byte-array/write-i32-le out at (get entry first))
+                (binary/write-text out (+ at 4) (get entry second)))))
+            ()))
+        (variant _ Some out)))))
 
 ; Packs text and the words of integer operands for one native evaluation request.
 (fn evaluation-data [(values (array/T text/T)) (words (array/T i32/T)) (size i32/T)] byte-array/T
@@ -249,22 +315,28 @@
 (fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
   (do (set state values values) (encode values (array/of-vector (get state words)) (array/of-vector (get state tables)) size)))
 
-(struct/private Change [(value text/T) (mut count i32/T)])
+(struct/private Change [(value text/T) (site Site) (mut count i32/T)])
 (struct/private Check [(trace Trace) (left source/Unit) (right source/Unit) (changes (map/T text/T Change)) (words (array/T i32/T))
   (operators (map/T i32/T reader/Form)) (tables (array/T Table)) (runs (map/T i32/T check-run/T))])
 
 ; Preserve the equivalence classes that assigned pool indices.
 ; Empty strings can change the failure tag of a validation assertion.
 (fn/private replace [(check Check) (at i32/T) (old text/T) (next text/T)] bool/T
-  (let state (get check trace)
+  (let/* [
+    (state (get check trace))
+    (site (if (= (array/length (get state lengths)) 0)
+      (if (and (text/= old (map/get-or (get state sites) at ""))
+        (< (map/get-or (get state indices) old 0) 0) (! (map/contains (get state indices) next)))
+        (new Site -1 (map/get-or (get state counts) old 0)) (return false))
+      (match (map/get (get state saved) at)
+        ((Some item) :when (and (= (text/code-unit-length old) (array/get (get state lengths) (get item slot)))
+          (! (set/contains (get state occupied) (hash/of next)))) item)
+        (_ (return false)))))]
     (and (! (text/= old "")) (! (text/= next ""))
-      (text/= old (map/get-or (get state sites) at ""))
-      (< (map/get-or (get state indices) old 0) 0)
-      (! (map/contains (get state indices) next))
       (match (map/get (get check changes) old)
-        ((Some item) (and (text/= (get item value) next)
+        ((Some item) (and (= (get site slot) (get (get item site) slot)) (text/= (get item value) next)
           (do (set item count (+ 1 (get item count))) true)))
-        (_ (do (map/put (get check changes) old (new Change next 1)) true))))))
+        (_ (do (map/put (get check changes) old (new Change next site 1)) true))))))
 
 ; Advance independently over the old and new rows, including insertions before an unchanged first check.
 (fn/private children [(check Check) (a (array/T reader/Form)) (b (array/T reader/Form)) (i i32/T) (j i32/T)] bool/T
@@ -344,7 +416,7 @@
       (= (map/size sites) 0))))
 
 ; Rebuilds the pool when all selected roots retain their code and literal sharing.
-; A restored layout returns only the prefix up to the first cached text.
+; A restored layout returns the new prefix and any changed text slots.
 ; The caller must first validate the complete revision and exclude computations and predictions.
 (fn refresh [(state Trace) (before source/Program) (prior (array/T test-case/T))
   (after source/Program) (tests (array/T test-case/T)) (functions (array/T body/Function))] (option/T byte-array/T)
@@ -366,10 +438,10 @@
       (resolved check functions)
       (array/all (map/entries-unsorted changes) (lambda [entry]
         (let item (get entry second)
-          (and (= (get item count) (map/get-or (get state counts) (get entry first) 0))
+          (and (= (get item count) (get (get item site) uses))
             (set/insert seen (get item value))))))))
     (_ (if valid () (return (variant _ None))))
-    (_ (if (> (array/length (get state lengths)) 0) (return (prefix (get state lengths) words tables)) ()))
+    (_ (if (> (array/length (get state lengths)) 0) (return (prefix (get state lengths) words tables changes)) ()))
     (updated (array/map values (lambda [old]
       (match (map/get changes old) ((Some item) (get item value)) (_ old)))))
     (length (array/fold updated (* 4 (+ (+ 1 (array/length values)) (+ (array/length words) (extra tables)))) (lambda [size value]
