@@ -138,7 +138,11 @@ A value longer than 128 UTF-16 units ends at the last complete character within 
 An isolated surrogate is escaped even at the boundary.
 Arrays of `(Nullable text/T)` use separate [mutable](../../tools/eval-nullable-text-array.dx) and [immutable](../../tools/eval-immutable-nullable-text-array.dx) helpers because their Wasm element types admit null references.
 Each null occupies one array slot and displays as `null`, while present elements use the same quoting and length limit as other text elements.
-Arrays of SIMD vectors still use the general preview runtime.
+The recursive helper displays nested packed byte arrays, 16-bit arrays and SIMD vectors.
+The wrapper reads only the visible packed elements through unsigned accessors.
+It records the original hexadecimal width alongside each value.
+A nested SIMD vector is packed once in lane order, then displayed under the same budget as a byte array.
+For example, a vector at the start of an array spends one slot for the vector and can display only its first fifteen bytes.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.

@@ -64,8 +64,8 @@
     (vector/push (get state names) name)
     (vector/push (get state functions) (text/format "(fn " (get state prefix) name " " body ")"))))
 
-; Pack SIMD values for the general evaluator and nested previews before crossing into JavaScript.
-(fn/private vector-bytes [(source text/T)] text/T
+; Packs the lanes of one SIMD value in byte order for preview readers.
+(fn vector-bytes [(source text/T)] text/T
   (let lanes (array/init 16 (lambda [i]
     (text/format "(i8x16/extract-lane v " i ")")))
     (text/format "(let v " source " (byte-array/literal " (text/join lanes " ") "))")))

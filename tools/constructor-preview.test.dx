@@ -68,3 +68,12 @@
     (and
       (text/= (render 1) "true (Pair … …) : T")
       (text/= (render 0) "true (Pair …) : T"))))
+
+(test "packed members display equal values with their original widths"
+  (let/* [
+    (slot (lambda [(kind i32/T)]
+      (ref/nullable (eq/of-ref (new constructor-preview/Member kind (i64/from-i32 255) (f64/literal 0.0) (ref/null eq/T))))))
+    (items (array/literal _ (slot 8) (slot 9)))
+    (row (new constructor-preview/Row 2 2 (eq/of-ref items)))]
+    (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 16 128 "T" true 2)
+      "false 2 [0xff 0x00ff] : T")))

@@ -222,6 +222,23 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Checks nested unsigned widths, SIMD byte order and the last visible lane. */
+export const packedRows = [
+  '(array/literal _ (byte-array/literal 0 255) (byte-array/literal 1))',
+  '(immutable-array/literal _ (immutable-byte-array/literal 0 255))',
+  '(array/literal _ (u16-array/literal 1 65535))',
+  '(array/literal _ (immutable-u16-array/literal 256 32768))',
+  '(array/literal _ (ref/null byte-array/T) (ref/nullable (byte-array/literal 42)))',
+  '(ref/null immutable-u16-array/T)',
+  '(ref/nullable (immutable-u16-array/literal 256 65535))',
+  ...[15, 16].map(n => '(array/literal _ (byte-array/repeat 255 ' + n + '))'),
+  '(array/literal _ (i32x4/splat 67305985))',
+  '(array/repeat (i32x4/splat -1) 2)',
+  '(pair/make (i32x4/splat 0) (array/literal _ 1 2))',
+  '(list/prepend (u16-array/literal 1 2) (list/empty))',
+  '(if true (trap) (array/literal v128/T))',
+]
+
 /** Alternates absent and present roots without confusing null with an empty collection. */
 export const nullableRoots = [
   '(ref/null (array/T i32/T))',

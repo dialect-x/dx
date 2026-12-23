@@ -186,7 +186,9 @@ For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.
 Pass a top-level `v128/T` directly between Wasm modules when the launcher advertises the [SIMD helper](../../../../../tools/eval-simd.dx).
-Keep the packed wrapper for general evaluation and pack nested SIMD values in the innermost accessor so JavaScript never receives a raw vector.
+Use `preview/vector-bytes` for both native snapshots and general accessors so each nested vector is evaluated once in lane order.
+When a native helper gains support for an expression used to test fallback, run the expression with the helper installed and again with that helper omitted from a private installation.
+Compare traps as well as values and keep the compiler invocation counts distinct.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 For `std/text/Builder`, snapshot the complete result with `std/text/of-builder` and nested values with `std/text/builder-prefix`.
 Request two extra UTF-16 units for a nested builder so a pair just beyond the visible text still indicates truncation.

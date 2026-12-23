@@ -115,7 +115,10 @@
 ; Displays one widened scalar from an array or collection.
 (fn/private member [(preview Preview) (item eq/T)] text/T
   (let m (ref/cast Member item)
-    (field preview (get m kind) (get m integer) (get m real) (get m reference))))
+    (match (get m kind)
+      (8 (array-preview/hexadecimal (i64/low-bits (get m integer)) 2))
+      (9 (array-preview/hexadecimal (i64/low-bits (get m integer)) 4))
+      (_ (field preview (get m kind) (get m integer) (get m real) (get m reference))))))
 
 (fn/private ordered [(preview Preview) (item eq/T) (tree bool/T)] text/T
   (let/* [

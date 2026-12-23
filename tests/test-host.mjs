@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2259,7 +2259,7 @@ async function scalarStream() {
     ...evaluate.slice(1)], {...options, input})
   const scalarOutput = reference(input)
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), scalarOutput)
-  const general = '(array/literal _ (i32x4/splat 0))'
+  const general = '(array/literal _ (text/builder))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
   const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
@@ -2329,7 +2329,8 @@ async function scalarStream() {
   deadline('(+ 40 2)', 0, '42 : i32/T')
   deadline('42', 2, '--timeout expects an integer from 1 to 2147483647 milliseconds', '2147483648')
   cpSync(compiler, join(timed, 'lib/dx.wasm'), {force: false, errorOnExist: true})
-  await checkDeadlines(timed, options, general)
+  // The private installation deliberately omits the recursive array helper.
+  await checkDeadlines(timed, options, '(array/literal _ (i32x4/splat 0))')
   const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
     '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
     '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',
@@ -2505,6 +2506,7 @@ async function scalarStream() {
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
     aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
+    packedRows: {input: packedRows.join('\n')},
     nullableRoots: {input: nullableRoots.join('\n'), extra: ['std/json', 'std/line-index']},
     nullableTrees: {input: nullableTrees.join('\n'), extra: ['std/json', 'std/line-index', 'std/shrink']},
     linked: {input: linkedExpressions.join('\n'), extra: ['std/json']},
@@ -2601,6 +2603,19 @@ async function scalarStream() {
   assert.equal(aggregates[4].value, '[(Some null) (None)]')
   assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
   assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
+  const packedRowsOut = repliesFor('packedRows')
+  assert.ok(packedRowsOut.slice(0, -1).every(reply => reply.ok))
+  assert.equal(packedRowsOut[0].value, '[[0x00 0xff] [0x01]]')
+  assert.equal(packedRowsOut[2].value, '[[0x0001 0xffff]]')
+  assert.equal(packedRowsOut[3].value, '[[0x0100 0x8000]]')
+  assert.equal(packedRowsOut[4].value, '[null [0x2a]]')
+  assert.equal(packedRowsOut[5].value, 'null')
+  assert.equal(packedRowsOut[6].value, '[0x0100 0xffff]')
+  assert.equal(packedRowsOut[7].truncated, false)
+  assert.equal(packedRowsOut[8].truncated, true)
+  assert.equal(packedRowsOut[9].value, '[[' + '0x01 0x02 0x03 0x04 '.repeat(3) + '0x01 0x02 0x03 … 1 more]]')
+  assert.ok(packedRowsOut[10].value.endsWith(' … 1 more] … 1 more]'))
+  assert.equal(packedRowsOut.at(-1).diagnostic, 'unreachable')
   const roots = repliesFor('nullableRoots')
   for (const i of [0, 3, 4, 6, 8, 10, 12, 16]) {
     assert.deepEqual(roots[i], {ok: true, type: roots[i].type, value: 'null'})
@@ -2706,7 +2721,8 @@ async function scalarStream() {
   assert.equal(results.at(-4).truncated, false)
   assert.equal(results.at(-3).truncated, false)
   assert.equal(results.at(-2).truncated, true)
-  assert.match(execFileSync(host, native, {...options, input: '(array/literal _ (i32x4/splat 0))'}), /^preview /)
+  const withoutTree = nativeStream(readers.filter(name => name !== 'tree-array'))
+  assert.match(execFileSync(host, withoutTree, {...options, input: '(array/literal _ (i32x4/splat 0))'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
   rmSync(helper('f32'))
@@ -2746,7 +2762,7 @@ async function scalarStream() {
   assert.equal(boundedFrames.match(/"ok":false/g).length, 6)
 
   await repeatedExpression(runtime)
-  await mixedStream(args, native, options, reference)
+  await mixedStream(args, withoutTree, options, reference)
 
   for (const reply of ['display "wrong" : i32/T', 'value 42']) {
     const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=text', ...stream],
