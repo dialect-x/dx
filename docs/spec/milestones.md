@@ -18,9 +18,10 @@ Keep [analysis rules](../../pkg/analysis/README.md) in dX and use the compiler f
 
 Track edit latency and full suite throughput against v0.4.0 on linux.local as [regression checks](../../bench/README.md).
 
-## Removing JavaScript
+## Removing Node and non-browser JavaScript
 
-The long-term goal is zero JavaScript in the checkout and release archive.
+Keep JavaScript only for browser host integration such as the [frame host](../../host/gpu/web/frame.mjs) and [viewport adapter](../../host/viewport.mjs).
+The exception excludes Node-based tests of browser hosts, development tools and the installed CLI.
 Track these separately from whether a particular command can run with Node blocked.
 At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, and the toolchain ships 30 `.mjs` files.
 
@@ -29,7 +30,7 @@ At the v0.4.0 tag the repository tracks 227 `.mjs` files and one `.js` grammar, 
 - Replace JavaScript fixtures, test drivers and benchmarks with dX equivalents while preserving independent comparisons, diagnostics and failure cases.
   Cover bootstrap, packaging, editor grammar generation and release verification in the migration.
 - Verify a clean checkout and installed package with Node and npm unavailable.
-  Inspect both tracked sources and archive contents for JavaScript, including embedded scripts.
+  Inspect both tracked sources and archive contents for JavaScript, including embedded scripts, and verify that every exception runs in a browser host.
 
 ## v0.4.0 release milestone
 
