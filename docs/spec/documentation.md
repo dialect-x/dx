@@ -29,7 +29,8 @@ These paths require only Bash.
 Packaged offline help uses [a dX Wasm module](../../pkg/catalog.dx) to select declarations and render plain text and S-expressions.
 The module imports no host functions.
 It matches exact symbols and searches qualified names and Markdown with Unicode lowercase mappings before formatting matching signatures.
-Offline help in a fresh checkout loads a [JavaScript fallback](../../tools/checkout-catalog.mjs) only for declaration queries so help works before the first compiler download.
+On Linux amd64 a [seeded checkout](launcher.md) builds the same dX help command used by the distribution.
+Before the first compiler download, declaration queries can use the [JavaScript fallback](../../tools/checkout-catalog.mjs).
 The distribution omits this fallback.
 Both help paths work without a compiler or a configured cache.
 The [launcher checks](../../tests/launcher.mjs) compare both complete S-expression catalogs with a missing compiler path.

@@ -92,10 +92,13 @@ Indexed `any` queries with two or three alternatives compare bucket numbers dire
 The [distribution tool](tools/distribute.sh) builds a complete release directory without Node.
 The [dX generator](tools/operation-example.dx) expands operation examples once for both installed help readers.
 
+[Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
+The examples and reader share one verified cache entry.
+
 ## Next small milestone
 
-Measure the installed and checkout paths for `dx help` on Linux amd64.
-Use the native documentation command for checkout queries with shared operation examples and verify parity with the installed pages.
+Avoid rebuilding checkout help when an unrelated standard module changes.
+Use the compiler’s input report to identify the reader’s dependencies and still show live edits to the requested module.
 
 ## Bootstrap details
 

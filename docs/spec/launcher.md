@@ -57,15 +57,21 @@ Large project checks, inspections and builds share a [compiler heap setting](../
 The [launcher](../../dx) uses the same setting for direct inspections on Linux when memory is available and every visible cgroup is unrestricted.
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
-Installed `dx help std` can list the current standard modules without Node or directory grants.
+The [checkout helper](../../tools/checkout-help.sh) uses `lib/dx.wasm` on Linux amd64 to build the [dX help command](../../pkg/help.dx) and the [operation example generator](../../tools/operation-example.dx) in parallel.
+It hashes the seed, standard sources, documentation sources, manifests and example templates before and after a cold build.
+The reader and generated examples are published together under `dx-help-v1` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
+Each hit verifies the reader and example bytes before use.
+Preparation leaves stdin untouched and ignores `DX_COMPILER`.
+
+With the reader ready, `dx help std` can list the current standard modules without Node or directory grants.
 The launcher passes names without their `.dx` suffix so a shorter name sorts before its extensions.
-Installed `dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
+`dx help std/MODULE` and `dx help --file FILE` can show a module or a single symbol without Node.
 The [dX help command](../../pkg/help.dx) reads one source on stdin without directory grants.
 The launcher supplies the same built-in examples as the host reader when the request names a standard module.
-For `dx help --search TERM` and `dx help --sexp std`, the installed command requests directory listings and file reads under `std` and `tools/operation`.
+For `dx help --search TERM` and `dx help --sexp std`, the command requests directory listings and file reads under `std` and the prepared examples directory.
 It sorts module names before reading the examples in numbered order and waits for every page before printing.
 Links, unusual module names and unreadable sources can therefore retry through the host without duplicating any matches.
-Source checkouts and installations without Wasmtime keep using the host.
+The host reader remains available before seed installation, when checkout preparation fails and on systems without Wasmtime.
 Help never needs a compiler rebuild.
 
 Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.

@@ -12,6 +12,8 @@ Use `./dx help std/text/format` for a variadic example and its required import.
 Compare `./dx help std/immutable-array/get` with `./dx help std/immutable-array/maybe-get` for trapping and checked lookups.
 Quote shell metacharacters when looking up a symbol, as in `./dx help 'std/i64/*'`.
 Use `./dx help --search TERM` to search public names and documentation without building the compiler.
+On Linux amd64 a checkout with `lib/dx.wasm` prepares the reader and built-in examples on the first documentation request.
+Later requests reuse them while the inputs match.
 
 Use `./dx help --file FILE [SYMBOL]` to inspect public top-level declarations without checking the source, loading imports or running the module.
 Pass `-` for stdin, including unsaved edits.

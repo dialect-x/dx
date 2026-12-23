@@ -56,6 +56,53 @@ for command in type definition references rename effects calls bindings; do
 done
 wait "$topics"
 shopt -u nocasematch
+# A seeded checkout uses the same reader as a package without rebuilding the compiler.
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -f $root/tools/bootstrap.mjs && -f $root/lib/dx.wasm ]]; then
+  (
+    tree=$work/'checkout with spaces'
+    mkdir -p "$tree/lib"
+    cp -R "$root"/{dx,pkg,std,tools} "$tree/"
+    cp "$root/lib/dx.wasm" "$tree/lib/"
+    export DX_CACHE_DIR="$work/checkout cache" DX_COMPILER="$work/missing.wasm"
+    export PATH="$work/bin:$PATH"
+    cd "$tree"
+    ./dx help std/i64/+ > "$work/integer" &
+    first=$!
+    printf '%s\n' '; A local value.' '(fn local [] i32/T 1)' | ./dx help --file - local > "$work/local"
+    wait "$first"
+    grep -Fq 'Adds two values.' "$work/integer"
+    grep -Fq 'A local value.' "$work/local"
+    # After the concurrent cold requests only the reader should run.
+    export HELP_ENGINE=$(type -P wasmtime)
+    cat > "$work/bin/wasmtime" <<'ENGINE'
+#!/bin/bash
+for arg in "$@"; do
+  if [[ $arg == */lib/dx.wasm ]]; then exit 48; fi
+done
+exec "$HELP_ENGINE" "$@"
+ENGINE
+    chmod +x "$work/bin/wasmtime"
+    ./dx help --sexp std > "$work/catalog"
+    rm "$work/bin/wasmtime"
+    grep -Fq '(builtin (immutable-array/get ' "$work/catalog"
+    ./dx help --search 'Adds two values.' > "$work/before"
+    grep -Fq 'std/i64/+' "$work/before"
+    file=tools/builtin/arithmetic.dx
+    sed 's/Adds two values/Sums two values/' "$file" > "$work/changed"
+    touch -r "$file" "$work/changed"
+    mv "$work/changed" "$file"
+    ./dx help std/i64/+ > "$work/updated"
+    grep -Fq 'Sums two values.' "$work/updated"
+    ./dx help --search 'Sums two values.' > "$work/after"
+    grep -Fq 'std/i64/+' "$work/after"
+    printf '%s\n' '; Newly added.' '(fn item [] i32/T 1)' > std/sample-doc.dx
+    ./dx help std/sample-doc/item > "$work/new"
+    grep -Fq 'Newly added.' "$work/new"
+    printf '%s\n' '; Now updated.' '(fn item [] i32/T 1)' >| std/sample-doc.dx
+    ./dx help std/sample-doc/item > "$work/changed"
+    grep -Fq 'Now updated.' "$work/changed"
+  )
+fi
 [[ ! -e $work/bin/calls ]] || { echo 'Offline help started Node' >&2; exit 1; }
 
 # The verifier gets its own working compiler after the offline invocations have finished.

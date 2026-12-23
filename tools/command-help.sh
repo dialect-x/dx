@@ -68,19 +68,27 @@ if [[ $1 == usage ]]; then
   return
 fi
 
-# Only installed library queries that need every module receive directory grants.
+# Only library queries that need every module receive directory grants.
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
   local -a examples=()
+  local help_command=$repo/lib/help.wasm operations=$repo/tools/operation bundle
+  if [[ ! -f $help_command ]]; then
+    [[ -f $repo/tools/checkout-help.sh ]] || return 0
+    source "$repo/tools/checkout-help.sh"
+    bundle=$(checkout_help </dev/null 2>/dev/null) || return 0
+    help_command=$bundle/help.wasm
+    operations=$bundle/operation
+  fi
   shopt -u nocasematch
   if [[ $1 == --sexp ]]; then format=sexp; shift; fi
   if [[ ( $# == 2 && $1 == --search && -n $2 ) || ( $# == 1 && $1 == std && $format == sexp ) ]]; then
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
-    for path in "$repo/std" "$repo/tools/operation"; do
+    for path in "$repo/std" "$operations"; do
       [[ -d $path && ! -L $path && -r $path && -x $path ]] || return 0
     done
-    "${plain_compiler[@]}" --dir "$repo/std::std" --dir "$repo/tools/operation::operation" \
-      "$repo/lib/help.wasm" library "$format" "${2-}" </dev/null || status=$?
+    "${plain_compiler[@]}" --dir "$repo/std::std" --dir "$operations::operation" \
+      "$help_command" library "$format" "${2-}" </dev/null || status=$?
     if [[ $status != 4 ]]; then exit "$status"; fi
     return 0
   fi
@@ -93,7 +101,7 @@ module_help() {
     files=("${files[@]##*/}")
     stream_arguments "${files[@]}" || return 0
     # Sort after dropping the suffix so byte precedes byte-array.
-    exec "${plain_compiler[@]}" "$repo/lib/help.wasm" names "${files[@]%.dx}" </dev/null
+    exec "${plain_compiler[@]}" "$help_command" names "${files[@]%.dx}" </dev/null
   fi
   case ${1-} in
     --file)
@@ -101,7 +109,7 @@ module_help() {
       kind=file name=$2 path=$2 symbol=${3-}
       if [[ $path == - ]]; then
         [[ ! -d /dev/stdin ]] || return 0
-        exec "${plain_compiler[@]}" "$repo/lib/help.wasm" "$format" file - "$symbol"
+        exec "${plain_compiler[@]}" "$help_command" "$format" file - "$symbol"
       fi ;;
     std|std/*)
       if [[ $1 == std ]]; then
@@ -113,7 +121,7 @@ module_help() {
       else return 0; fi
       [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || return 0
       # Keep separate example modules in the order prepared by the distributor.
-      path=$repo/tools/operation/$name
+      path=$operations/$name
       while [[ -f $path-$i.dx ]]; do
         examples[i]=$(<"$path-$i.dx") || return 0
         i=$((i + 1))
@@ -123,7 +131,7 @@ module_help() {
     *) return 0 ;;
   esac
   [[ -f $path && -r $path ]] && { exec 3<"$path"; } 2>/dev/null || return 0
-  "${plain_compiler[@]}" "$repo/lib/help.wasm" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
+  "${plain_compiler[@]}" "$help_command" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
   exec 3<&-
   if [[ $status != 4 ]]; then exit "$status"; fi
 }
