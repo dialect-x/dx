@@ -4137,6 +4137,16 @@
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
+(test "boolean and wide array helpers leave nested previews to the general runtime"
+  (let helpers "bool-array immutable-i64-array"
+    (and
+      (match (evaluation/execution "(array/literal _ true)" :helpers helpers)
+        ((Ok (Helper "bool-array" _)) true) (_ false))
+      (match (evaluation/execution "(immutable-array/literal i64/T)" :helpers helpers)
+        ((Ok (Helper "immutable-i64-array" _)) true) (_ false))
+      (match (evaluation/execution "(array/literal _ (array/literal _ true))" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "integer array helpers require matching mutability and element types"
   (let helpers "i32-array immutable-i32-array"
     (and

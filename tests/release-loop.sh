@@ -1221,6 +1221,8 @@ DX
       expect 'false : bool/T' dx eval '(= 20 22)'
       expect '() : unit/T' dx eval '()'
       expect '[-2147483648 2147483647] : (array/T i32/T)' dx eval '(array/literal _ -2147483648 2147483647)'
+      expect '[true false] : (array/T bool/T)' dx eval '(array/literal _ true false)'
+      expect '[9223372036854775807] : (immutable-array/T i64/T)' dx eval '(immutable-array/literal _ (i64/literal "9223372036854775807"))'
       expect '[] : (immutable-array/T i32/T)' dx eval '(immutable-array/literal i32/T)'
       expect '[0x00 0x0a 0xff] : byte-array/T' dx eval '(byte-array/literal 0 10 255)'
       expect '[0xffff] : immutable-u16-array/T' dx eval '(immutable-u16-array/literal 65535)'

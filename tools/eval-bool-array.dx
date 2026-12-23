@@ -1,0 +1,10 @@
+(import array-preview)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T bool/T))
+
+; Displays boolean elements from a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display "(array/T bool/T)" (array/length items)
+      (lambda [i] (if (array/get items i) "true" "false")))))

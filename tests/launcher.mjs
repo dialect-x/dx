@@ -1363,7 +1363,7 @@ function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (array/literal _ true))']) {
+    for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (array/literal _ (array/literal _ true)))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
@@ -1383,6 +1383,8 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
+      ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
     ]) {
       const helper = join(checkout, 'lib/eval-' + name + '.wasm')
@@ -1424,11 +1426,18 @@ function checkOneShotEvaluation() {
     withScriptCache(blockNode => {
       blockNode()
       for (const type of ['array', 'immutable-array']) {
-        for (const length of [0, 16, 17]) {
-          const values = Array.from({length}, (_, i) => [-2147483648, -1, 0, 2147483647][i % 4])
-          compareEvaluation('(' + type + '/literal i32/T ' + values.join(' ') + ')')
+        for (const [element, inputs] of [
+          ['i32/T', [-2147483648, -1, 0, 2147483647]],
+          ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
+          ['bool/T', ['true', 'false']],
+        ]) {
+          const start = '(' + type + '/literal ' + element
+          for (const length of [0, 16, 17]) {
+            const values = Array.from({length}, (_, i) => inputs[i % inputs.length])
+            compareEvaluation(start + ' ' + values.join(' ') + ')')
+          }
+          compareEvaluation('(if true (trap) ' + start + '))')
         }
-        compareEvaluation('(if true (trap) (' + type + '/literal i32/T))')
       }
       for (const type of ['byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
         for (const length of [0, 16, 17, 40]) {
@@ -1456,7 +1465,7 @@ function checkOneShotEvaluation() {
       assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
       assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
         /cannot verify :effects \[\]: .*cli\/println/)
-      for (const args of [['(array/literal _ true)'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
+      for (const args of [['(array/literal _ (array/literal _ true))'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })

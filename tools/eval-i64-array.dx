@@ -1,0 +1,11 @@
+(import array-preview)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T i64/T))
+
+; Displays signed decimal elements from a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display "(array/T i64/T)" (array/length items)
+      (lambda [i] (text/of-i64 (array/get items i))))))

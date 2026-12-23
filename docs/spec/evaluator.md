@@ -28,7 +28,9 @@ A null reference displays as `null`, an empty string as `""` and the word null a
 Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
-Arrays of `i32/T` display signed decimal values.
+Arrays of `i32/T` and `i64/T` display signed decimal values at full precision.
+Arrays of `bool/T` display `true` and `false`.
+Nested arrays still use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
