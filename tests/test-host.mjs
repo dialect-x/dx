@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
     trees: {input: treeExpressions.join('\n')},
     ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
     indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
@@ -2584,6 +2585,17 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const aggregates = repliesFor('aggregates')
+  assert.ok(aggregates.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(aggregates.slice(0, -1).map(reply => reply.truncated),
+    [true, true, false, false, false, true, true, true, false])
+  assert.equal(aggregates[0].length, 6)
+  assert.ok(aggregates[0].value.endsWith(' {…}]'))
+  assert.equal(aggregates[2].value, '[(InvalidNumber 7) (Cycle)]')
+  assert.equal(aggregates[3].value, '[{:original null :value "null" :passed true :attempts 2}]')
+  assert.equal(aggregates[4].value, '[(Some null) (None)]')
+  assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
+  assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
   const trees = repliesFor('trees')
   assert.ok(trees.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(trees.slice(0, -1).map(reply => reply.truncated),

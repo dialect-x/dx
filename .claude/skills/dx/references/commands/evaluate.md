@@ -12,6 +12,9 @@ Text and 31-bit references can be nullable as individual results or as array ele
 Nested arrays of these scalar types work without Node at any depth when the rows are non-null.
 Mutable and immutable arrays can mix.
 Each row, including an empty row, and each leaf consumes one of the sixteen shared slots.
+Arrays of non-null public records and enums with scalar fields also display without Node.
+Each element spends a slot before its fields, so the last element can show just a constructor name and an ellipsis.
+For example, `./dx eval --import std/line-index '(array/literal _ (new line-index/Position 2 3))'` displays `[{:line 2 :column 3}] : (array/T line-index/Position)`.
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
 One-shot evaluation also displays `Some` and `None` for standard options containing `unit/T`, `bool/T`, `text/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.

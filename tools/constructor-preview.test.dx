@@ -49,3 +49,13 @@
     (row (new constructor-preview/Row 2 1 (eq/of-ref items)))]
     (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 1 128 "T" true 2)
       "true 2 [[… 3 more] … 1 more] : T")))
+
+(test "aggregate snapshots distinguish absent values from clipped payloads"
+  (let/* [
+    (value (new constructor-preview/Member 4 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)))
+    (fields (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref value)) (ref/null eq/T)))
+    (node (new constructor-preview/Node (eq/of-ref "Both") 2 (eq/of-ref fields)))
+    (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref node))))
+    (row (new constructor-preview/Row 1 1 (eq/of-ref items)))]
+    (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 2 128 "T" true 1)
+      "true 1 [(Both null …)] : T")))

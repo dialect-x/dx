@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Native previews support scalar arrays of any depth with non-null rows and either mutability at each level.
-A shared sixteen-slot budget bounds the snapshot while preserving the original lengths and per-string limits.
+The native array renderer displays public records and enums with scalar fields, including nullable text and 31-bit references.
+Visible rows, elements and fields share sixteen slots and a clipped field remains distinct from a null value.
 General previews still use Node.
 
 ## Next small milestone
 
-Extend the recursive native renderer to arrays of public records and enum values with scalar fields.
-Preserve field labels, constructor names, nullable payloads and the shared preview budget.
-Use the checked declaration shapes so the same representation can support recursive JSON previews later.
+Extend native display to nested public records, enums and arrays, including recursive JSON values and parse results.
+Reuse the checked type and shape of each declaration and bound recursive visits with the shared slot budget.
+Check native and general results for cyclic values, omitted branches, text limits and traps.
 
 ## Bootstrap details
 

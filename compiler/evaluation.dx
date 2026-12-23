@@ -251,11 +251,62 @@
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
     (_ (direct-field type))))
 
+; Check the actual element type because the shape alone elides nullable wrappers.
+(fn/private aggregate-arrays [(type signature/Type) (shape preview/Shape)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)}
+      (match shape
+        ((Sequence "array" _ child) (aggregate-arrays item child))
+        (_ false)))
+    ({head (Named _)}
+      (match shape
+        ((Record _ fields) (array/all fields (lambda [slot] (! (text/= (get slot scalar) "")))))
+        ((Enum _ choices) (array/all choices (lambda [ctor]
+          (array/all (get ctor scalars) (lambda [scalar] (! (text/= scalar "")))))))
+        (_ false)))
+    (_ false)))
+
+; A null entry marks a clipped field, distinct from a widened nullable value.
+(fn/private tree-field [(prefix text/T) (scalar text/T) (read text/T) (label text/T :default "")] text/T
+  (let/* [
+    (field (text/format "(eq/of-ref (new " prefix "field " (field-payload scalar read) "))"))
+    (item (if (text/= label "") field
+      (text/format "(eq/of-ref (new " prefix "named (eq/of-ref " (json/quote label) ") " field "))")))]
+    (text/format "(if (> (array/get budget 0) 0) (do (array/set budget 0 (- (array/get budget 0) 1)) "
+      "(ref/nullable " item ")) (ref/null eq/T))")))
+
+(fn/private tree-node [(prefix text/T) (name text/T) (count i32/T) (items (array/T text/T))] text/T
+  (text/format "(new " prefix "node (eq/of-ref " (json/quote name) ") " count
+    " (eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") ")))"))
+
+(fn/private tree-aggregate [(prefix text/T) (shape preview/Shape) (read text/T) (limit i32/T)] text/T
+  (match shape
+    ((Record _ fields)
+      (let/* [
+        (count (array/length fields))
+        (items (array/init (if (< count limit) count limit) (lambda [i]
+          (let slot (array/get fields i)
+            (tree-field prefix (get slot scalar) (text/format "(get item " (get slot name) ")") :label (get slot name))))))]
+        (text/format "(let item " read " " (tree-node prefix "" count items) ")")))
+    ((Enum _ choices)
+      (let arms (array/map choices (lambda [ctor]
+        (let/* [
+          (name (get ctor name))
+          (types (get ctor scalars))
+          (count (array/length types))
+          (args (array/init count (lambda [i] (if (< i limit) (text/format " v" i) " _"))))
+          (items (array/init (if (< count limit) count limit) (lambda [i]
+            (tree-field prefix (array/get types i) (text/format "v" i)))))]
+          (text/format "((" name (text/join args "") ") " (tree-node prefix name count items) ")"))))
+        (text/format "(match " read " " (text/join arms " ") ")")))
+    (_ (trap))))
+
 ; Every visible element spends a slot before a child row can read its own elements.
-(fn/private array-row [(type signature/Type) (prefix text/T) (depth i32/T) (read text/T)] text/T
+(fn/private array-row [(type signature/Type) (shape preview/Shape) (prefix text/T) (depth i32/T) (read text/T)] text/T
   (let/* [
     (item (array/get (get (signature/underlying type) args) 0))
     (scalar (preview/scalar-field item))
+    (child-shape (match shape ((Sequence _ _ inner) inner) (_ (variant preview/Shape Cut))))
     (a (text/format "a" depth))
     (out (text/format "out" depth))
     (cursor (text/format "cursor" depth))
@@ -263,8 +314,10 @@
     (element (text/format "(array/get " a " " at ")"))
     (remaining "(array/get budget 0)")
     (loop (if (= depth (preview/limit)) ""
-      (let child (if (text/= scalar "") (array-row item prefix (+ depth 1) element)
-        (text/format "(new " prefix "field " (field-payload scalar element) ")"))
+      (let child (match child-shape
+        ((:or (Record _ _) (Enum _ _)) (tree-aggregate prefix child-shape element (- (preview/limit) (+ depth 1))))
+        (_ (if (text/= scalar "") (array-row item child-shape prefix (+ depth 1) element)
+          (text/format "(new " prefix "field " (field-payload scalar element) ")"))))
         (text/format "(while (and (< " at " (array/length " a ")) (> " remaining " 0)) (do "
           "(array/set budget 0 (- " remaining " 1)) "
           "(array/set " out " " at " (ref/nullable (eq/of-ref " child "))) "
@@ -276,9 +329,11 @@
 
 (fn/private array-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let source (text/format (field-declaration (text/format prefix "field"))
+    "(struct " prefix "named [(label eq/T) (item eq/T)] :wasm/structural)\n"
+    "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)\n"
     "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
     "(fn " prefix "preview [] " prefix "row (let budget (array/literal i32/T " (preview/limit) ") "
-    (array-row result prefix 0 (text/format "(" prefix "value)")) "))")
+    (array-row result (get plan shape) prefix 0 (text/format "(" prefix "value)")) "))")
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; A null slot represents a clipped field, even when a visible field can itself hold null.
@@ -573,6 +628,7 @@
           ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
           ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
           (_ (if (accepts item) "nested-array" "")))))
+    ((Sequence "array" 0 _) :when (aggregate-arrays result shape) "tree-array")
     ((Sequence "array" 0 (Sequence "array" 1 (Sequence "array" 2 _))) :when (scalar-arrays result)
       "tree-array")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)

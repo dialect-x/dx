@@ -137,14 +137,47 @@
 ; Holds a bounded prefix of the original row and its full length.
 (struct Row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)
 
+; Attaches a public record label to a visible field.
+(struct Named [(label eq/T) (item eq/T)] :wasm/structural)
+
+; Preserves the constructor name or an empty name for a record.
+(struct Node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)
+
+(fn/private visible [(items (array/T (Nullable eq/T))) (i i32/T)] i32/T
+  (if (= i (array/length items)) i
+    (match (array/get items i) (null i) (_ (visible items (+ i 1))))))
+
+(fn/private node [(preview Preview) (value Node)] text/T
+  (let/* [
+    (name (ref/cast text/T (get value name)))
+    (items (ref/cast (array/T (Nullable eq/T)) (get value items)))
+    (count (visible items 0))
+    (parts (array/init count (lambda [i]
+      (match (array/get items i)
+        ((non-null item) (tree-item preview item))
+        (null (trap))))))
+    (clipped (< count (get value length)))
+    (body (text/format (text/join parts " ") (if clipped (if (= count 0) "…" " …") "")))]
+    (do
+      (if clipped (set preview truncated true) ())
+      (if (text/= name "") (text/format "{" body "}")
+        (text/format "(" name (if (= (get value length) 0) "" " ") body ")")))))
+
+(fn/private tree-item [(preview Preview) (item eq/T)] text/T
+  (if (ref/test Row item) (tree preview (ref/cast Row item))
+    (if (ref/test Node item) (node preview (ref/cast Node item))
+      (if (ref/test Named item)
+        (let named (ref/cast Named item)
+          (text/format ":" (ref/cast text/T (get named label)) " " (tree-item preview (get named item))))
+        (member preview item)))))
+
 ; Displays nested rows and marks every omitted suffix.
 (fn tree [(preview Preview) (row Row)] text/T
   (let/* [
     (items (ref/cast (array/T (Nullable eq/T)) (get row items)))
     (parts (array/init (get row count) (lambda [i]
       (match (array/get items i)
-        ((non-null item) (if (ref/test Row item) (tree preview (ref/cast Row item))
-          (member preview item)))
+        ((non-null item) (tree-item preview item))
         (null (trap))))))
     (missing (- (get row length) (get row count)))]
     (do

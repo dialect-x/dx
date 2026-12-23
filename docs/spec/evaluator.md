@@ -115,6 +115,13 @@ At depth sixteen it records the row length without reading any children.
 The renderer visits only filled slots and counts omitted siblings separately at each level.
 Text leaves keep independent limits of 128 UTF-16 code units.
 Nullable text and 31-bit leaves display absent values as `null`.
+
+The recursive helper also accepts arrays of non-null public records and enums with scalar fields.
+The compiler checks the concrete storage of every field in every constructor before selecting this helper.
+The snapshot stores the constructor name or the public field labels in declaration order.
+Each element spends a slot before its fields and each visible field spends another.
+A missing slot marks a clipped suffix and a present slot can hold a nullable scalar.
+When no field fits, the helper prints `{…}` or `(Name …)` and leaves a nullary constructor complete.
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.

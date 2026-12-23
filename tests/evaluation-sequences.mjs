@@ -222,6 +222,23 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Provides public record and enum declarations for the array renderer. */
+export const aggregateImports = ['std/line-index', 'std/json', 'std/shrink', 'std/option']
+
+/** Checks field order, constructor names, absent references and partial aggregates. */
+export const aggregateExpressions = [
+  '(array/repeat (new line-index/Position 2 3) 6)',
+  '(array/repeat (array/repeat (new line-index/Position 2 3) 5) 2)',
+  '(immutable-array/literal _ (variant json/WriteError InvalidNumber 7) (variant json/WriteError Cycle))',
+  '(array/literal _ (new (shrink/Report (Nullable text/T)) (ref/null text/T) (ref/nullable "null") true 2))',
+  '(array/literal _ (variant (option/T (Nullable text/T)) Some (ref/null text/T)) (variant _ None))',
+  '(array/repeat (new shrink/Report 1 2 true 3) 4)',
+  '(array/literal _ (variant (option/T text/T) Some "' + 'a'.repeat(127) + '🌱"))',
+  '(array/literal _ ' + '(variant json/WriteError Cycle) '.repeat(15) + '(variant json/WriteError InvalidNumber 9))',
+  '(array/literal line-index/Position)',
+  '(if true (trap) (array/literal json/WriteError))',
+]
+
 /** Spends one shared budget across empty rows, scalar leaves and deeper siblings. */
 export const treeExpressions = [
   '(array/literal _ (array/literal _ (array/literal _ true)))',

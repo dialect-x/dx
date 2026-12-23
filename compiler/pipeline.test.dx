@@ -4334,6 +4334,24 @@
       (match (run "(new demo/Box (array/literal _ 1))")
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "array snapshots accept scalar aggregates and preserve fallback for nullable records"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok "(struct (Box A) [(mut value A)]) (enum (Choice A) (Empty) (One A))")))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
+    (native (lambda [expr]
+      (match (evaluation/execution expr :imports imports :helpers "tree-array")
+        ((Ok (Helper "tree-array" _ _)) true)
+        ((Ok (Preview _ _ _)) false)
+        (_ (trap)))))]
+    (and
+      (native "(array/literal _ (new demo/Box (ref/null text/T)))")
+      (native "(immutable-array/literal (array/T (demo/Choice (Nullable i31/T))))")
+      (! (native "(array/literal (Nullable (demo/Box text/T)))"))
+      (! (native "(array/literal (Nullable (demo/Choice i32/T)))"))
+      (! (native "(array/literal (demo/Choice (array/T text/T)))")))))
+
 (test "record previews resolve transitive and recursive fields and reject opaque records"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
