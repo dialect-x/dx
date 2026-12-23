@@ -16,8 +16,8 @@ import {workerData} from 'node:worker_threads'
 import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--builds | --cache | --previews | --listings]')
+if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--evaluation', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--builds | --cache | --evaluation | --previews | --listings]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const home = workerData?.home ?? mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
@@ -1431,6 +1431,24 @@ function checkPreviewExecution() {
   }
 }
 
+// Share only the reference compiler while every installed command still starts with Node blocked.
+function compareEvaluationBatch(expressions) {
+  for (const expression of expressions) assert.doesNotMatch(expression, /[\r\n]/)
+  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, '--stdio'],
+    {cwd: app, env, input: expressions.join('\n') + '\n', encoding: 'utf8', timeout: 15000})
+  assert.equal(reference.status, 0, reference.stderr)
+  assert.equal(reference.stderr, '')
+  const lines = reference.stdout.split('\n')
+  assert.equal(lines.pop(), '')
+  assert.equal(lines.length, expressions.length)
+  for (const [index, expression] of expressions.entries()) {
+    const reply = JSON.parse(lines[index])
+    assert.equal(typeof reply.ok, 'boolean', expression)
+    const expected = reply.ok ? reply.value + ' : ' + reply.type : reply.diagnostic
+    assert.equal(invoke(['eval', expression], {status: reply.ok ? 0 : 1, timeout: 15000}), expected + '\n', expression)
+  }
+}
+
 function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const tools = ['head', 'od', 'mkfifo']
@@ -1439,6 +1457,7 @@ function checkOneShotEvaluation() {
     checkPreviewExecution()
     withScriptCache(blockNode => {
       blockNode()
+      const expressions = []
       for (const type of ['array', 'immutable-array']) {
         for (const [element, inputs] of [
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
@@ -1454,19 +1473,19 @@ function checkOneShotEvaluation() {
           const start = '(' + type + '/literal ' + element
           for (const length of [0, 16, 17]) {
             const values = Array.from({length}, (_, i) => inputs[i % inputs.length])
-            compareEvaluation(start + ' ' + values.join(' ') + ')')
+            expressions.push(start + ' ' + values.join(' ') + ')')
           }
-          compareEvaluation('(if true (trap) ' + start + '))')
+          expressions.push('(if true (trap) ' + start + '))')
         }
       }
       for (const type of ['byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
         for (const length of [0, 16, 17, 40]) {
           const values = Array.from({length}, (_, i) => [0, 10, 128, 255, 511, 65535][i % 6])
-          compareEvaluation('(' + type + '/literal ' + values.join(' ') + ')')
+          expressions.push('(' + type + '/literal ' + values.join(' ') + ')')
         }
-        compareEvaluation('(if true (trap) (' + type + '/literal))')
+        expressions.push('(if true (trap) (' + type + '/literal))')
       }
-      for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+      expressions.push('(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
         '(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits 2139095039)', '(f32/from-bits -2147483648)',
         '(f32/from-bits -1)', '(f32/from-bits 2139095040)', '(f32/from-bits -8388608)', '(if true (trap) (f32/from-bits 0))',
         '(f64/literal -0.0)', '(f64/from-bits 0 1)', '(f64/from-bits 2146435071 -1)', '(f64/from-bits -1 -1)',
@@ -1480,9 +1499,8 @@ function checkOneShotEvaluation() {
         '()', '(if true (trap) ())', '(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")',
         '(i64/% (i64/literal "1") (i64/literal "0"))', '(i64// (i64/literal "-9223372036854775808") (i64/literal "-1"))',
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
-        '(array/get (array/literal i32/T) 1)']) {
-        compareEvaluation(expression)
-      }
+        '(array/get (array/literal i32/T) 1)')
+      compareEvaluationBatch(expressions)
       for (const args of [[], ['std/../answer', '42']]) {
         assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)
       }
@@ -3392,6 +3410,15 @@ async function checkLauncher() {
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
   for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
+  if (focus === '--evaluation') {
+    assert.ok(process.platform === 'linux' && process.arch === 'x64', 'One-shot evaluation checks require Linux amd64')
+    execFileSync('bash', ['-c', 'type -P sha256sum'])
+    symlinkSync(process.execPath, join(bin, 'node'))
+    prepareApplication()
+    checkOneShotEvaluation()
+    console.log('Standalone one-shot evaluation checks passed')
+    return
+  }
   if (focus) return checkDirect()
 
   // Session edits change the installed library while cache checks replace the compiler and engine.

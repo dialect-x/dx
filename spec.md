@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Reduce the cost of checking one-shot evaluation on Linux amd64.
-Measure the installed launcher with the full set of scalar and array helpers and identify repeated work in the reference comparisons.
-Preserve independent output and diagnostic checks, Node blocking, missing helper fallback and execution counts.
-Check focused and full native suite times with the same compiler and fresh caches.
+Display signed 31-bit references and nullable 31-bit references in one-shot `dx eval` without Node on Linux amd64.
+Cover scalar results and mutable and immutable arrays.
+Check sign extension at the wrap boundaries and distinguish null from zero.
+Compare installed output and traps with the general evaluator and preserve fallback for unavailable helpers.
 
 ## Bootstrap details
 

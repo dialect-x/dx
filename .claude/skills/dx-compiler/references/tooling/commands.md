@@ -74,6 +74,10 @@ The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --builds` for direct publication, stdin builds and Linux amd64 source maps with wasm-tools.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
+Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` on Linux amd64 with sha256sum for one-shot evaluation.
+Use the shared reference session for single-line expressions when the installation stays unchanged.
+Keep helper removal and process tracing checks separate so each reference uses the intended files and executable path.
+When changing the comparisons, check the arguments, exit status and both output streams for every installed invocation.
 The full launcher suite separates direct commands and cache checks into private copies.
 With at least six CPU and memory slots it also separates program checks.
 With ten slots it gives sessions and one-shot evaluation their own copies.
