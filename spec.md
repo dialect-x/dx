@@ -187,11 +187,14 @@ General and nested previews still pack the bytes before crossing into JavaScript
 On Linux amd64, the [native evaluator](docs/spec/evaluator.md) displays packed byte arrays on either side of a standard result.
 Calls to `utf8/encode` and `utf16/encode-bytes` show up to 15 bytes or the error offset without Node.
 
+Standard options of mutable and immutable byte arrays use the same 15-byte limit.
+The native stream distinguishes `(None)` from `(Some [])` and reports truncation on the option.
+
 ## Next small milestone
 
-Display standard options of mutable and immutable packed byte arrays without Node on Linux amd64.
-Share the result formatter's slot accounting and test absent, empty, exact-limit and clipped values.
-Compare one-shot and piped replies with the general evaluator and check fallback with an older helper set.
+Verify the Linux amd64 v0.4.0 candidate against the published v0.3.0 package.
+Compare independent package builds and exercise installed commands and evaluator fallback with the current helper inventory.
+Measure the current edit loop against v0.3.0 and record any remaining release blockers.
 
 ## Bootstrap details
 

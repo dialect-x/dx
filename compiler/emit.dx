@@ -1966,6 +1966,9 @@
       (try/result (array-index state (get (array/get args 2) type))) index))
     (_ (if (and (text/= name "packed-array/literal") (> (array/length args) 1)
       (= (array-type/packed-limit (get (signature/ordinary-reference type) name)) 255)
+      ; Keep short edited literals eligible for pooled operands while large arrays retain compact data segments.
+      (! (and (<= (array/length args) 16) (option/is-some (get (get state plan) evaluation-words))
+        (evaluation-entry state)))
       (constant-bytes state index args))
       (return (variant _ Ok ())) ()))]
     (if (and (or (text/= name "array/literal") (text/= name "packed-array/literal")) (> (array/length args) 10000))
@@ -3004,11 +3007,14 @@
 
 ; Keep expression constants in emission order after folding and instruction selection.
 ; Library code and global initializers keep their immediate operands.
+(fn/private evaluation-entry [(state State)] bool/T
+  (and (! (get state initializer))
+    (text/= (get (get (get state origin) target) owner) (symbol/entry (get (get state plan) symbols)))))
+
 (fn/private evaluation-operand [(state State) (expr body/Expr) (op body/Op)] bool/T
   (let plan (get state plan)
     (match (get plan evaluation-words)
-      ((Some words) :when (and (! (get state initializer))
-        (text/= (get (get (get state origin) target) owner) (symbol/entry (get plan symbols))))
+      ((Some words) :when (evaluation-entry state)
         (match op
           ((Int value) :when (match (get (get expr form) value) ((Number _ _) true) (_ false))
             (do (defer-slot state (variant _ Word (vector/length words) value false))

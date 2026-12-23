@@ -1,4 +1,4 @@
-import {byteResults, packedVariants, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2348,6 +2348,8 @@ async function scalarStream() {
   ].flatMap(expr => [2, 0, -3].map(i => expr.replaceAll('$', String(i)))).join('\n')
   // Start the longest comparisons first.
   const repliesFor = await compareStreams(native, evaluate, options, {
+    byteOptions: {input: byteOptions.join('\n')},
+    inferredByteOptions: {input: inferredByteOptions.join('\n'), extra: ['std/array']},
     bytes: {input: byteResults.join('\n'), extra: ['std/utf8', 'std/utf16']},
     packed: {input: packedVariants.join('\n')},
     simd: {input: [
@@ -2371,6 +2373,19 @@ async function scalarStream() {
     ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  const optionalBytes = repliesFor('byteOptions')
+  for (const offset of [0, 6]) {
+    const [none, empty, exact, clipped, long, trap] = optionalBytes.slice(offset, offset + 6)
+    assert.equal(none.value, '(None)')
+    assert.equal(empty.value, '(Some [])')
+    assert.equal(exact.truncated, false)
+    assert.equal(clipped.truncated, true)
+    assert.match(clipped.value, / … 1 more\]\)$/)
+    assert.match(long.value, / … 25 more\]\)$/)
+    assert.equal(trap.ok, false)
+  }
+  assert.deepEqual(repliesFor('inferredByteOptions').map(reply => reply.value),
+    ['(Some [0xff])', '(None)', '(Some [0xff])', '(None)'])
   const bytes = repliesFor('bytes')
   assert.deepEqual(bytes.map(reply => reply.ok ? reply.truncated : null),
     [false, false, false, true, false, false, true, false, null, false])

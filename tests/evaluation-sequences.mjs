@@ -107,6 +107,20 @@ export function sequenceExpressions() {
   return expressions
 }
 
+/** Exercises present and absent byte arrays around the shared item limit. */
+export const byteOptions = ['byte-array', 'immutable-byte-array'].flatMap(type => [
+  `(variant (option/T ${type}/T) None)`,
+  ...[0, 15, 16, 40].map(n => {
+    const data = Array.from({length: n}, (_, i) => [0, 128, 255, 511][i % 4])
+    return `(variant (option/T ${type}/T) Some (${type}/literal ${data.join(' ')}))`
+  }),
+  `(if true (trap) (variant (option/T ${type}/T) None))`,
+])
+
+/** Infers optional packed array types through a standard generic function. */
+export const inferredByteOptions = ['byte-array', 'immutable-byte-array'].flatMap(type =>
+  [0, 1].map(i => `(array/maybe-get (array/literal _ (${type}/literal 255)) ${i})`))
+
 /** Exercises packed encoding results around the shared constructor limit. */
 export const byteResults = [
   '(utf8/encode "")', '(utf8/encode "π🌱")', '(utf8/encode "123456789012345")',

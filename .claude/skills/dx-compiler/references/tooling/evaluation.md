@@ -69,6 +69,8 @@ Alternate boolean and integer arrays with identical stored bits to check that mo
 Check one-shot evaluation, plain pipelines and `node tests/test-host.mjs scalarStream` because the first two use the short helper argument list.
 For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
 Measure each helper's first use separately from later requests in mixed sessions.
+Time a stream of distinct literal edits as well as repeated inputs.
+If only distinct edits slow down, inspect `DXPOOL1` frames and compare executable bytes before tuning the host cache.
 Compare empty, warm and disabled helper caches with the compiler cache held constant.
 Give the compiler worker a separate cache directory when counting helper artifacts and confirm scalar-only requests leave the helper cache untouched.
 Only pass the direct in-process result of `wasmtime_module_serialize` to `wasmtime_module_deserialize`.
@@ -93,10 +95,11 @@ For one-shot evaluation select the advertised helper before compiling accessors.
 Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
 Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
-When extending a helper with field kinds an older reader would misinterpret, choose a new name absent from the history of `tools/eval-helpers.txt` so mixed installations use the general evaluator.
+Reserve the `-array` helper suffix for top-level sequences because the stream reader expects a length.
+Check both `sequence-helper` and `constructor-helper` in the pipeline tests for a new constructor that contains arrays.
 Compare native and hosted streams with identical imports because importing `std/result` directly changes the displayed type name.
 Keep the conversion wrappers for `pair-values`, `option-pair-values` and `result-payloads` and run the expression's effect and host import checks even when accessors are omitted.
-When a helper changes its Wasm import signature or the meaning of its fields, give it a new manifest name so an older binary cannot be selected.
+When a helper changes its Wasm import signature or the meaning of its fields, choose a name absent from the history of `tools/eval-helpers.txt` so an older binary cannot be selected.
 Build each package from its own checkout and verify the advertised helper names before testing both compiler and launcher combinations.
 Passing an old compiler to the current distribution script still packages the current helpers.
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.

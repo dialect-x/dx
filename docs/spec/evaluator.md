@@ -37,6 +37,9 @@ The compiler follows generic substitutions when checking option and result paylo
 The [nullable text](../../tools/eval-option-nullable-text.dx) and [nullable 31-bit](../../tools/eval-option-nullable-i31.dx) helpers match the option constructor before inspecting its payload.
 A missing option displays as `(None)` and a present null reference displays as `(Some null)`.
 A unit option displays `(Some ())` or `(None)` according to its tag.
+The [mutable](../../tools/eval-option-bytes.dx) and [immutable](../../tools/eval-option-immutable-bytes.dx) byte helpers distinguish `(None)` from `(Some [])`.
+A present array shares the result formatter's 16 slots, so the first 15 bytes fit before the omitted count.
+The stream reports truncation on the option without a top-level length.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
 The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
@@ -369,6 +372,9 @@ It retains the masked source only with the last eligible module, so predicting a
 The compiler still checks and emits every changed expression.
 Only eligible numeric operands that survive folding and instruction selection in the entry module can move into the pool.
 Global initializers and library functions keep their immediate constants.
+In a pooled entry expression, packed byte literals with up to 16 elements keep their numeric operands eligible for reuse.
+This lets an edit change repeated bytes into distinct bytes without changing the executable.
+Longer literals keep the ordinary compact encoding to avoid a separate load for every element.
 The emitter writes the raw words of each floating-point operand and uses `f32.load` or `f64.load` to preserve signed zero and NaN payloads.
 The host compares the complete executable bytes before reusing code, even when two expressions differ only in literals.
 

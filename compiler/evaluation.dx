@@ -160,7 +160,7 @@
 (fn/private direct-field [(item signature/Type)] bool/T
   (! (text/= (preview/scalar-field item) "")))
 
-(fn/private result-field [(item signature/Type)] text/T
+(fn/private constructor-field [(item signature/Type)] text/T
   (match (signature/underlying item)
     ({head (Builtin) name (:as (:or "byte-array/T" "immutable-byte-array/T") name)} name)
     (_ (preview/scalar-field item))))
@@ -172,13 +172,15 @@
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
       some :rest))}}) args (:array payload)}
-      (and (direct-payload some "Some" param) (or (direct-field payload) (direct-pair (signature/underlying payload)))))
+      (and (direct-payload some "Some" param) (or
+        (! (text/= (constructor-field payload) ""))
+        (direct-pair (signature/underlying payload)))))
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
       ok err :rest))}}) args (:array success failure)}
       (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)
-        (! (text/= (result-field success) "")) (! (text/= (result-field failure) ""))))
+        (! (text/= (constructor-field success) "")) (! (text/= (constructor-field failure) ""))))
     (_ false)))
 
 (fn/private list-type [(type text/T) (item text/T)] bool/T
@@ -285,8 +287,8 @@
     (source (text/format "(struct " fields
       " [(ok i32/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
       "(fn " prefix "preview [] " fields " (match (" prefix "value) "
-      "((Ok n) (new " fields " 1 " (field-payload (result-field (array/get (get type args) 0))) ")) "
-      "((Err n) (new " fields " 0 " (field-payload (result-field (array/get (get type args) 1))) "))))"))]
+      "((Ok n) (new " fields " 1 " (field-payload (constructor-field (array/get (get type args) 0))) ")) "
+      "((Err n) (new " fields " 0 " (field-payload (constructor-field (array/get (get type args) 1))) "))))"))]
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Capture the value once and leave any fields outside the display budget unread.
@@ -379,6 +381,13 @@
         (_ "")))
     ((Pair 0 (Leaf left) (Leaf right)) :when (direct-pair (signature/underlying result))
       (pair-helper type result left right false))
+    ((Enum 0 (:array {name "None" items (:array)}
+      {name "Some" items (:array (Sequence "array" 1 (Leaf item)))}))
+      :when (and (direct-payloads result) (option-type type item))
+      (match item
+        ("byte-array/T" "option-bytes")
+        ("immutable-byte-array/T" "option-immutable-bytes")
+        (_ "")))
     ((Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf item))}))
       :when (direct-payloads result)
       (match type
@@ -403,8 +412,8 @@
       :when (direct-payloads result)
       (let/* [
         (container (signature/underlying result))
-        (ok (result-field (array/get (get container args) 0)))
-        (err (result-field (array/get (get container args) 1)))]
+        (ok (constructor-field (array/get (get container args) 0)))
+        (err (constructor-field (array/get (get container args) 1)))]
         (if (or (text/= type (text/format "(result/T " ok " " err ")"))
           (text/= type (text/format "(std/result/T " ok " " err ")")))
           (match ok
@@ -514,7 +523,7 @@
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
       "i31-list" "nullable-i31-list" "nullable-text-list"
       "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
-      "option-nullable-text" "option-nullable-i31"
+      "option-bytes" "option-immutable-bytes" "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
       "enum" "record" "result-text-i32" "result-i32-text" "result-payloads") true)
     (_ false)))

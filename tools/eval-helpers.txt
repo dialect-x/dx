@@ -36,11 +36,13 @@ nullable-text
 nullable-text-array
 nullable-text-list
 option-bool
+option-bytes
 option-f32
 option-f64
 option-i31
 option-i32
 option-i64
+option-immutable-bytes
 option-nullable-i31
 option-nullable-text
 option-pair-values

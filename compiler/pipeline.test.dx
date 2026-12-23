@@ -4625,6 +4625,10 @@
     (! (evaluation/sequence-helper "i32-list"))
     (evaluation/constructor-helper "text-list")
     (evaluation/constructor-helper "option-text-pair")
+    (evaluation/constructor-helper "option-bytes")
+    (evaluation/constructor-helper "option-immutable-bytes")
+    (! (evaluation/sequence-helper "option-bytes"))
+    (! (evaluation/sequence-helper "option-immutable-bytes"))
     (evaluation/constructor-helper "result-text-i32")
     (! (evaluation/constructor-helper "option-bad"))))
 
@@ -4733,6 +4737,22 @@
         (_ false))))]
     (and (same "(demo/read)") (same "(demo/wide)"))))
 
+(test "short packed literals reuse native code across repeated and distinct byte values"
+  (let/* [
+    (run (lambda [(source text/T)]
+      (result/and-then (evaluation/evaluate source :helpers "byte-array immutable-byte-array" :pooled true)
+        evaluation/execution-of)))
+    (same (lambda [(type text/T)]
+      (match (run (text/format "(" type "/literal 0 0 0)"))
+        ((Ok (Pooled first (Helper _ _ code)))
+          (match (run (text/format "(" type "/literal 0 255 511)"))
+            ((Ok (Pooled second (Helper _ _ next)))
+              (and (equal/same code next) (! (equal/same first second))
+                (equal/same second (byte-array/literal 16 0 0 0 0 0 0 0 255 0 0 0 255 1 0 0))))
+            (_ false)))
+        (_ false))))]
+    (and (same "byte-array") (same "immutable-byte-array"))))
+
 (test "native integer pools leave existing memory loads and imports unchanged"
   (let/* [
     (run (lambda [(library text/T) (pooled bool/T)]
@@ -4780,8 +4800,21 @@
         (evaluation/execution expr :imports (variant _ Some imports) :helpers helpers))))
     (some "(variant (option/T i32/T) Some 0)")
     (none "(variant (option/T text/T) None)")
+    (bytes "(variant (option/T byte-array/T) Some (byte-array/literal 0 255))")
+    (packed "option-bytes option-immutable-bytes")
     (both "option-i32 option-text")]
     (and
+      (match (run normal bytes packed)
+        ((Ok (Helper "option-bytes" "(option/T byte-array/T)" data))
+          (match (wasm/exports data) ((Ok (Link {name "value"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (run normal "(variant (option/T immutable-byte-array/T) None)" packed)
+        ((Ok (Helper "option-immutable-bytes" "(option/T immutable-byte-array/T)" _)) true) (_ false))
+      (match (run normal bytes "option-immutable-bytes") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal "(variant (option/T v128/T) None)" packed) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal "(variant (option/T (Nullable byte-array/T)) None)" packed)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A) (Some A) (None))" bytes packed) ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal some both)
         ((Ok (Helper "option-i32" "(option/T i32/T)" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
         (_ false))
