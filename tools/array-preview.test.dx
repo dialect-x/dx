@@ -21,6 +21,21 @@
       (text/= (array-preview/format-nested "T" 4 read 4 true) "true 4 [[] [-1 2 … 1 more] … 2 more] : T")
       (text/= (array-preview/format-nested "T" 2 read 3 false) "[[] [-1 … 2 more]] : T"))))
 
+(test "nested text arrays truncate each visible string independently and skip omitted rows"
+  (let/* [
+    (row (new array-preview/TextRow 3 (lambda [j]
+      (match j
+        (0 (ref/null text/T))
+        (1 (ref/nullable "a🌱"))
+        (2 (ref/nullable "ππ"))
+        (_ (trap))))))
+    (items (new array-preview/TextRows 1 (lambda [_] row)))
+    (extra (new array-preview/TextRows 2 (lambda [i] (if (= i 0) row (trap)))))]
+    (and
+      (text/= (array-preview/format-nested-text "T" items 4 3 true) "false 1 [[null \"a🌱\" \"ππ\"]] : T")
+      (text/= (array-preview/format-nested-text "T" items 4 2 true) "true 1 [[null \"a\"… \"ππ\"]] : T")
+      (text/= (array-preview/format-nested-text "T" extra 3 3 true) "true 2 [[null \"a🌱\" … 1 more] … 1 more] : T"))))
+
 (test "text preview quotes a bounded prefix without splitting a surrogate pair"
   (and
     (text/= (array-preview/quote "a🙂" 3) "\"a🙂\"")

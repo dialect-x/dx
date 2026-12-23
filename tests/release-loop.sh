@@ -1310,6 +1310,8 @@ DX
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
       expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'
+      expect '[[null "π"]] : (array/T (immutable-array/T (Nullable text/T)))' dx eval \
+        '(array/literal _ (immutable-array/literal _ (ref/null text/T) (ref/nullable "π")))'
       expect '[[] [-1]] : (array/T (immutable-array/T i64/T))' dx eval \
         '(array/literal _ (immutable-array/literal i64/T) (immutable-array/literal _ (i64/literal "-1")))'
       printf '%s\n' '(array/repeat (array/repeat 7 8) 3)' | \

@@ -1,0 +1,70 @@
+(import array-preview)
+
+; Reads the checked nested array through the common reference type.
+(import/fn value "expr" "value" [] eq/T)
+
+; Uses the checked type to distinguish layouts that share a runtime representation.
+(fn/private load [(items eq/T) (type text/T)] array-preview/TextRows
+  (match type
+    ("(array/T (array/T text/T))"
+      (let rows (ref/cast (array/T (array/T text/T)) items)
+        (new array-preview/TextRows (array/length rows)
+          (lambda [i]
+            (let row (array/get rows i)
+              (new array-preview/TextRow (array/length row)
+                (lambda [j] (ref/nullable (array/get row j)))))))))
+    ("(array/T (array/T (Nullable text/T)))"
+      (let rows (ref/cast (array/T (array/T (Nullable text/T))) items)
+        (new array-preview/TextRows (array/length rows)
+          (lambda [i]
+            (let row (array/get rows i)
+              (new array-preview/TextRow (array/length row)
+                (lambda [j] (array/get row j))))))))
+    ("(array/T (immutable-array/T text/T))"
+      (let rows (ref/cast (array/T (immutable-array/T text/T)) items)
+        (new array-preview/TextRows (array/length rows)
+          (lambda [i]
+            (let row (array/get rows i)
+              (new array-preview/TextRow (immutable-array/length row)
+                (lambda [j] (ref/nullable (immutable-array/get row j)))))))))
+    ("(array/T (immutable-array/T (Nullable text/T)))"
+      (let rows (ref/cast (array/T (immutable-array/T (Nullable text/T))) items)
+        (new array-preview/TextRows (array/length rows)
+          (lambda [i]
+            (let row (array/get rows i)
+              (new array-preview/TextRow (immutable-array/length row)
+                (lambda [j] (immutable-array/get row j))))))))
+    ("(immutable-array/T (array/T text/T))"
+      (let rows (ref/cast (immutable-array/T (array/T text/T)) items)
+        (new array-preview/TextRows (immutable-array/length rows)
+          (lambda [i]
+            (let row (immutable-array/get rows i)
+              (new array-preview/TextRow (array/length row)
+                (lambda [j] (ref/nullable (array/get row j)))))))))
+    ("(immutable-array/T (array/T (Nullable text/T)))"
+      (let rows (ref/cast (immutable-array/T (array/T (Nullable text/T))) items)
+        (new array-preview/TextRows (immutable-array/length rows)
+          (lambda [i]
+            (let row (immutable-array/get rows i)
+              (new array-preview/TextRow (array/length row)
+                (lambda [j] (array/get row j))))))))
+    ("(immutable-array/T (immutable-array/T text/T))"
+      (let rows (ref/cast (immutable-array/T (immutable-array/T text/T)) items)
+        (new array-preview/TextRows (immutable-array/length rows)
+          (lambda [i]
+            (let row (immutable-array/get rows i)
+              (new array-preview/TextRow (immutable-array/length row)
+                (lambda [j] (ref/nullable (immutable-array/get row j)))))))))
+    ("(immutable-array/T (immutable-array/T (Nullable text/T)))"
+      (let rows (ref/cast (immutable-array/T (immutable-array/T (Nullable text/T))) items)
+        (new array-preview/TextRows (immutable-array/length rows)
+          (lambda [i]
+            (let row (immutable-array/get rows i)
+              (new array-preview/TextRow (immutable-array/length row)
+                (lambda [j] (immutable-array/get row j))))))))
+    (_ (trap))))
+
+; Evaluates the expression once and visits only visible rows and strings.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display-nested-text (lambda [type] (load items type)))))

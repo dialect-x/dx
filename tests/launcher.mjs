@@ -1410,14 +1410,16 @@ async function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
+    for (const expression of ['(array/literal _ (array/literal _ (ref/null i31/T)))',
       '(array/literal _ (i32x4/splat 0))', '(immutable-array/literal _ (array/literal _ ()))',
       '(if true (trap) (array/literal _ (array/literal _ true)))']) {
       await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(array/repeat (array/repeat 7 8) 3)', '(if true (trap) (array/literal (array/T i32/T)))',
+    for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
+      '(array/literal _ (immutable-array/literal _ (ref/null text/T) (ref/nullable "π")))',
+      '(array/repeat (array/repeat 7 8) 3)', '(if true (trap) (array/literal (array/T i32/T)))',
       '(immutable-array/literal _ (array/literal _ (i31/from-i32 -1)))',
       '(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
       '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))',
@@ -1521,6 +1523,7 @@ async function checkPreviewExecution() {
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
       ['nested-array', '(array/literal (array/T i32/T))'],
+      ['nested-text-array', '(array/literal (array/T text/T))'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
     ]) {
       const helper = join(checkout, 'lib/eval-' + name + '.wasm')

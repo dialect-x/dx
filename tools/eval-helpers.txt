@@ -27,6 +27,7 @@ immutable-text-array
 immutable-u16-array
 immutable-unit-array
 nested-array
+nested-text-array
 nullable-i31
 nullable-i31-array
 nullable-i31-list

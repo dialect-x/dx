@@ -22,7 +22,7 @@ The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS`
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
 For text arrays, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For nested text arrays, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -90,6 +90,12 @@ Arrays of `f32/T` and `f64/T` use the same precision and special values as scala
 Arrays of `bool/T` display `true` and `false`.
 The [mutable](../../tools/eval-unit-array.dx) and [immutable](../../tools/eval-immutable-unit-array.dx) unit array helpers use the result length to display `()` for each visible slot.
 The expression still evaluates every element, including any trap beyond the display limit.
+The [nested text helper](../../tools/eval-nested-text-array.dx) accepts arrays of arrays of `text/T` or `(Nullable text/T)` with either mutability at both levels.
+It uses the checked type to cast the single result and keeps packed 16-bit arrays on their own display path.
+Rows and elements share the same 16 slots as nested integer arrays.
+Each visible string gets its own 128 UTF-16 code units and shortening any one string marks the whole preview truncated.
+A null element uses one slot and displays as `null`.
+
 The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
 A value longer than 128 UTF-16 units ends at the last complete character within the limit with an ellipsis after the closing quote.
 An isolated surrogate is escaped even at the boundary.

@@ -4357,6 +4357,20 @@
       (! (native "(array/literal (array/T bool/T))" "nested-array"))
       (! (native "(array/literal (array/T (array/T i32/T)))" "nested-array")))))
 
+(test "nested text arrays require the full checked type and the text helper"
+  (let native (lambda [(expr text/T) (helpers text/T)] bool/T
+    (match (evaluation/execution expr :helpers helpers)
+      ((Ok (Helper "nested-text-array" _ _)) true)
+      ((Ok (Preview _ _ _)) false)
+      (_ (trap))))
+    (and
+      (native "(array/literal (immutable-array/T text/T))" "nested-text-array")
+      (native "(immutable-array/literal (array/T (Nullable text/T)))" "nested-text-array")
+      (! (native "(array/literal (array/T text/T))" "nested-array"))
+      (! (native "(array/literal (array/T u16-array/T))" "nested-text-array"))
+      (! (native "(array/literal (array/T immutable-u16-array/T))" "nested-text-array"))
+      (! (native "(array/literal (array/T (array/T text/T)))" "nested-text-array")))))
+
 (test "evaluation helpers distinguish sequence lengths from constructor metadata"
   (and
     (evaluation/sequence-helper "v128")

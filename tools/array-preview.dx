@@ -54,11 +54,14 @@
 
 ; Formats nested arrays with one shared slot budget and the original outer length.
 (fn format-nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T)] text/T
+  (nested type length read limit stream (new Preview false)))
+
+(fn/private nested [(type text/T) (length i32/T) (read (-> i32/T Row)) (limit i32/T) (stream bool/T) (preview Preview)] text/T
   (let/* [
     (out ((vector/create text/T)))
     (truncated (rows length read limit out))
     (value (format type length (lambda [i] (vector/get out i)) (vector/length out)))]
-    (if stream (reply length truncated value) value)))
+    (if stream (reply length (or truncated (get preview truncated)) value) value)))
 
 ; Uses the compiler's slot limit for a checked nested array.
 (fn display-nested [(type text/T) (length i32/T) (read (-> i32/T Row))] unit/T
@@ -68,18 +71,47 @@
       (cli/println (format-nested type length read (positive count) true)))
     (_ (trap))))
 
+(fn/private field [(preview Preview) (item (Nullable text/T)) (units i32/T)] text/T
+  (match item
+    (null "null")
+    ((non-null s)
+      (do
+        (if (> (text/code-unit-length s) units) (set preview truncated true) ())
+        (quote s units)))))
+
+; Supplies one row of possibly absent strings without copying the underlying array.
+(struct TextRow [(length i32/T) (read (-> i32/T (Nullable text/T)))])
+
+; Supplies the outer length and lazy access to each text row.
+(struct TextRows [(length i32/T) (read (-> i32/T TextRow))])
+
+; Shares the slot limit across rows and gives every visible string the full UTF-16 limit.
+(fn format-nested-text [(type text/T) (items TextRows) (limit i32/T) (units i32/T) (stream bool/T)] text/T
+  (let/* [
+    (preview (new Preview false))
+    (row-at (get items read))
+    (read (lambda [(i i32/T)]
+      (let/* [
+        (row (row-at i))
+        (item-at (get row read))]
+        (new Row (get row length) (lambda [j] (field preview (item-at j) units))))))]
+    (nested type (get items length) read limit stream preview)))
+
+; Selects the checked layout before displaying a nested text array.
+(fn display-nested-text [(load (-> text/T TextRows))] unit/T
+  (match (cli/args)
+    ((:array count units type)
+      (cli/println (format-nested-text type (load type) (positive count) (positive units) false)))
+    ((:array "--stream" count units type)
+      (cli/println (format-nested-text type (load type) (positive count) (positive units) true)))
+    (_ (trap))))
+
 ; Renders visible text once and reports either omitted elements or shortened fields in stream mode.
 (fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))
   (count i32/T) (units i32/T) (stream bool/T)] text/T
   (let/* [
     (preview (new Preview (> length count)))
-    (value (format type length (lambda [i]
-      (match (read i)
-        (null "null")
-        ((non-null s)
-          (do
-            (if (> (text/code-unit-length s) units) (set preview truncated true) ())
-            (quote s units))))) count))]
+    (value (format type length (lambda [i] (field preview (read i) units)) count))]
     (if stream (reply length (get preview truncated) value) value)))
 
 ; Applies the compiler's separate element and UTF-16 limits to text arrays.

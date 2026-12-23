@@ -1958,6 +1958,7 @@ async function mixedStream(args, native, options, reference) {
   const nested = '(array/literal _ (array/literal i32/T 42))'
   const requests = ['42', '"native"', '(+ 1 true)', '(f32/from-bits 1)', 'false', nested,
     '(if true (trap) ' + nested + ')', '(array/literal _ (array/literal text/T "π🌱"))',
+    '(array/literal _ (array/literal bool/T false))',
     '(cli/println "blocked")', '(i32// 1 0)', nested, '43']
   const answers = reference(requests.join('\n')).trimEnd().split('\n')
   const child = spawn(host, session, {cwd, env: traced, timeout: 15000})
@@ -1984,7 +1985,7 @@ async function mixedStream(args, native, options, reference) {
   // Exercise large preview records and results on both sides of a native request.
   const large = [JSON.stringify('π🌱'.repeat(16000)), '42', '"again"'].join('\n')
   assert.equal(execFileSync(host, [...preview, ...args.slice(1)], {...options, input: large}), reference(large))
-  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal (array/T text/T))\n43\n'})
+  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal (array/T bool/T))\n43\n'})
   assert.equal(stopped.status, 1)
   assert.equal(stopped.stdout, answers[0] + '\n')
   assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
@@ -2071,7 +2072,7 @@ async function scalarStream() {
   const reference = input => execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
     ...evaluate.slice(1)], {...options, input})
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
-  const general = '(array/literal _ (array/literal text/T "π🌱"))'
+  const general = '(array/literal _ (array/literal bool/T true))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
   const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
@@ -2232,6 +2233,17 @@ async function scalarStream() {
       }
     }
   }
+  for (const outer of ['array', 'immutable-array']) {
+    for (const inner of ['array', 'immutable-array']) {
+      for (const n of [126, 127]) {
+        const value = JSON.stringify('a'.repeat(n) + '🌱')
+        nested.push(`(${outer}/literal _ (${inner}/literal text/T) (${inner}/literal _ ${value}))`,
+          `(${outer}/literal _ (${inner}/literal _ (ref/null text/T) (ref/nullable ${value})))`)
+      }
+    }
+  }
+  nested.push('(array/repeat (array/repeat "π" 8) 3)', '(if true (trap) (array/literal (array/T text/T)))',
+    '(array/literal (array/T text/T))')
   const arrays = nested.join('\n')
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: arrays}), reference(arrays))
   assert.match(execFileSync(host, native, {...options, input: '(array/literal (array/T bool/T))'}), /^preview /)

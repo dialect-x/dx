@@ -325,10 +325,15 @@
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
     ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "v128")
-    ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "i31/T" "i32/T" "i64/T") item))))
-      (let matches (lambda [(inner text/T)]
-        (! (text/= (array-helper type (text/format "(" inner " " item ")") "nested-array") "")))
-        (if (or (matches "array/T") (matches "immutable-array/T")) "nested-array" "")))
+    ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "i31/T" "i32/T" "i64/T" "text/T") item))))
+      (let/* [
+        (matches (lambda [(inner text/T) (element text/T)]
+          (! (text/= (array-helper type (text/format "(" inner " " element ")") "nested-array") ""))))
+        (accepts (lambda [(element text/T)]
+          (or (matches "array/T" element) (matches "immutable-array/T" element))))]
+        (if (text/= item "text/T")
+          (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" "")
+          (if (accepts item) "nested-array" ""))))
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")
@@ -529,7 +534,7 @@
     (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix)))) ()))
     ; Give the shared nested array helper one exact import signature across element types.
-    (_ (if (and (text/= selected "nested-array") (! (get plan wrapped)))
+    (_ (if (and (or (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
       (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")
         (return (compile-expression expression imports declarations available pooled
           (variant _ Some (with plan {wrapped true source wrapper names (array/literal text/T)}))))) ()))
