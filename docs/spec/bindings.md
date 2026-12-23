@@ -11,6 +11,9 @@ Scripts can [parse the unread-name report](../../pkg/analysis/README.md#reading-
 The [installed checks](../../tests/release-loop.sh) cover shadowing, ignored names, a failed check and recovery.
 
 `dx lint PATH...` checks every listed entry in order, including repeated paths.
+The launcher collapses `.` and `..` in source paths before following directory links and preserves the supplied spelling in reports.
+For `--workspace` the filesystem follows each link before resolving the next component.
+The resolved source directory must be inside that workspace.
 At each directory argument, the [dX discovery command](../../tools/lint-files.dx) walks visible regular `.dx` files in depth-first order with siblings sorted by name.
 It skips hidden entries, symbolic links, `_build` and `node_modules` within the tree.
 The launcher reads NUL-terminated paths so whitespace and newlines cannot split an entry.

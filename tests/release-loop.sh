@@ -84,6 +84,25 @@ DX
   if dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units; then exit 1
   else [[ $? == 3 ]]; fi
   grep -Fq '(file 1 "clock/time.dx" ' units
+  # Source parents collapse before following links while a workspace follows the link first.
+  mkdir -p sibling/inner sibling/client
+  ln -s sibling/inner alias
+  echo '(fn clean [] i32/T 42)' > sibling/client/units.dx
+  for label in client/./units.dx clock/../client/units.dx alias/../client/units.dx; do
+    if dx lint --workspace . --rule unit --deny-warnings "$label" >| warning; then exit 1
+    else [[ $? == 3 ]]; fi
+    grep -Fq 'warning [unit-mismatch]' warning
+    if dx lint --workspace . --deny-warnings "$label" >| unused; then exit 1
+    else [[ $? == 3 ]]; fi
+    grep -Fq "$label:" unused
+  done
+  expect '' dx lint --workspace alias/.. sibling/client/units.dx
+  if dx lint --workspace alias/.. alias/../client/units.dx > outside 2> refused; then exit 1
+  else [[ $? == 1 && ! -s outside ]]; fi
+  grep -Fq 'inside the granted workspace' refused
+  if dx lint --workspace . --deny-warnings alias/../client > walked; then exit 1
+  else [[ $? == 3 ]]; fi
+  grep -Fq 'alias/../client/units.dx:' walked
   grep -Fq '(warning unit-mismatch (at 122 132) (input 133 160 1) (via (read 146 153 2)) "ms" "s")' units
   printf '%s\n' '; @returns-unit s' '(fn now [] i32/T 1000)' >| clock/time.dx
   expect 'unit checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0' \

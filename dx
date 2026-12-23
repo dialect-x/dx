@@ -819,6 +819,11 @@ workspace_root() {
   local requested=$1
   # A parent component after a link can require lexical resolution first.
   [[ /$requested/ != */../* || $requested =~ ^(\.\./)*\.\.$ ]] || return 1
+  physical_directory "$requested"
+}
+# Preserve trailing newlines in a directory name and treat a literal dash as a path.
+physical_directory() {
+  local requested=$1
   case $requested in /*) ;; *) requested=./$requested ;; esac
   root=$(cd -P -- "$requested" 2>/dev/null && printf '%s/' "$PWD") || return 1
   root=${root%/}
@@ -837,6 +842,24 @@ stdin_workspace() {
     return 1
   fi
   trap 'rm -rf -- "$work"' EXIT
+}
+# Collapse source path components before following directory links.
+# Keep workspace grants separate because the filesystem resolves those paths.
+lexical_source() {
+  local path=$1 part
+  if [[ $path != /* ]]; then path=$PWD/$path; fi
+  path=$path/
+  resolved=
+  while [[ -n $path ]]; do
+    part=${path%%/*}
+    path=${path#*/}
+    case $part in
+      ''|.) ;;
+      ..) resolved=${resolved%/*} ;;
+      *) resolved=$resolved/$part ;;
+    esac
+  done
+  resolved=${resolved:-/}
 }
 # Only leading parent components can be removed before following directory links.
 # Start at a physical working directory so the compiler and host agree on the caller.
@@ -1045,7 +1068,13 @@ if [[ $mode == lint ]]; then
   done
   if [[ ${lint_rule:-unused-local} == unused-local && -n $lint_explain ]]; then inspection_usage 0; fi
   lint_batch=
-  if (( $# > 1 )) || [[ -d $1 ]]; then
+  if [[ -n ${lint_workspace[1]-} ]]; then
+    physical_directory "${lint_workspace[1]}" || { echo "Cannot resolve lint workspace: ${lint_workspace[1]}" >&2; exit 1; }
+    lint_workspace[1]=$root
+  fi
+  cd -P -- .
+  lexical_source "$1"
+  if (( $# > 1 )) || [[ -d $resolved ]]; then
     lint_batch=1
     lint_flags+=(--batch)
   fi
@@ -1063,14 +1092,22 @@ if [[ $mode == lint ]]; then
     "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/$implementation.dx" -o "$reader"
   fi
   lint_file() {
-    local label=$1 compiler=${lint_compiler[1]-} entry dir
+    local label=$2 compiler=${lint_compiler[1]-} entry dir
     local -a source=() grants=() inputs=()
+    # Keep the written label in reports while checking the same physical file as the compiler.
+    local root
+    physical_directory "${label%/*}/" || { echo "Cannot resolve lint source: $1" >&2; return 1; }
+    label=${root%/}/${label##*/}
+    if [[ -n ${lint_workspace[1]-} && $label != "${lint_workspace[1]%/}/"* ]]; then
+      echo 'Expected an entry inside the granted workspace' >&2
+      return 1
+    fi
     if [[ $helper == lint ]]; then
       "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$label" >| "$work/snapshot" || return 1
       # The reader checks this copy against the snapshot digest before reporting ranges.
       cat < "$label" >| "$work/source" || return 1
       grants=(--dir "$work::.")
-      inputs=(-- source "$label")
+      inputs=(-- source "$1")
     else
       inspection_file "${lint_workspace[1]-}" --defer-heap || { echo "Cannot resolve lint source: $label" >&2; return 1; }
       "$repo/dx" calls ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} --bindings "$label" >| "$work/snapshot" || return 1
@@ -1078,12 +1115,12 @@ if [[ $mode == lint ]]; then
       inputs=(--project)
       if [[ $lint_rule != flow ]]; then inputs+=(--rule "$lint_rule"); fi
       if [[ -n $lint_explain ]]; then inputs+=(--explain); fi
-      inputs+=(-- "${source[1]}" "$label")
+      inputs+=(-- "${source[1]}" "$1")
     fi
     "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
   }
   lint_entry() {
-    if lint_file "$1"; then return 0
+    if lint_file "$1" "$2"; then return 0
     elif [[ $? == 3 ]]; then
       if [[ $status == 0 ]]; then status=3; fi
     else
@@ -1094,7 +1131,8 @@ if [[ $mode == lint ]]; then
   status=0
   walker=
   for file in "$@"; do
-    if [[ ! -d $file ]]; then lint_entry "$file"; continue; fi
+    lexical_source "$file"
+    if [[ ! -d $resolved ]]; then lint_entry "$file" "$resolved"; continue; fi
     if [[ -z $walker ]]; then
       walker=$repo/lib/lint-files.wasm
       if [[ -f $repo/tools/bootstrap.mjs ]]; then
@@ -1103,13 +1141,13 @@ if [[ $mode == lint ]]; then
       fi
     fi
     # Finish discovery before checking entries so a failed traversal cannot look complete.
-    if [[ $file == *::* ]] || ! "${plain_compiler[@]}" --dir "$file::." "$walker" >| "$work/files"; then
+    if [[ $resolved == *::* ]] || ! "${plain_compiler[@]}" --dir "$resolved::." "$walker" >| "$work/files"; then
       echo "$file: lint discovery failed" >&2
       status=1
       continue
     fi
     while IFS= read -r -d '' child; do
-      lint_entry "${file%/}/$child" </dev/null
+      lint_entry "${file%/}/$child" "${resolved%/}/$child" </dev/null
     done < "$work/files"
   done
   exit "$status"
@@ -1552,18 +1590,8 @@ else
   # Resolve parent steps before following links, as sourceLayout does for library entries.
   # Keep the runtime directory grants and workspace arguments independent of the source path.
   if [[ $mode == run && $entry == */../*.dx && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
-    run_path=${entry#/}
-    run_dir=
-    while [[ $run_path == */* ]]; do
-      part=${run_path%%/*}
-      run_path=${run_path#*/}
-      case $part in
-        ''|.) ;;
-        ..) run_dir=${run_dir%/*} ;;
-        *) run_dir=$run_dir/$part ;;
-      esac
-    done
-    if [[ -f $run_dir/dx.lib ]]; then entry=$run_dir/$run_path; fi
+    lexical_source "$entry"
+    if [[ -f ${resolved%/*}/dx.lib ]]; then entry=$resolved; fi
   fi
 fi
 runner=("$repo/tools/standalone.mjs" "$standalone")

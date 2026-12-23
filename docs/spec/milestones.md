@@ -18,6 +18,23 @@ Keep [analysis rules](../../pkg/analysis/README.md) in dX and use the compiler f
 
 Track edit latency and full suite throughput against v0.4.0 on linux.local as [regression checks](../../bench/README.md).
 
+### Linux amd64 rehearsal
+
+The [v0.4.0 tag workflow](https://github.com/dialect-x/dx/actions/runs/51392455694) failed before publication.
+The rehearsal therefore used both the published v0.3.0 archive and the tagged v0.4.0 candidate.
+The v0.3.0 session used Node before the switch.
+The new installer and subsequent commands ran with Node blocked.
+For v0.4.0 the existing launcher performed the upgrade.
+
+Both builders stayed active while the new installation checked [lint rules](../../tests/release-loop.sh) in an external workspace.
+Changing a dependency from milliseconds to seconds cleared the warning and removing the annotation produced an incomplete result.
+Each original builder observed an edit after the switch and emitted the same Wasm as a new session.
+
+At `02e1fa7b` on linux.local, ten paired rounds of resident checks, builds and tests agreed with v0.4.0 on all replies and emitted bytes.
+Median first replies took 0.3–0.8 ms longer and median edit times changed by less than 0.03 ms.
+Both installations listed and passed the same 5,680 tests from the v0.4.0 tag.
+Across three warm runs the median suite time was 2.164 s compared with 2.161 s for the tagged candidate.
+
 ## Removing Node and non-browser JavaScript
 
 Keep JavaScript only for browser host integration such as the [frame host](../../host/gpu/web/frame.mjs) and [viewport adapter](../../host/viewport.mjs).

@@ -295,12 +295,15 @@ The installed package omits the JavaScript selector and reader.
 Help, usage errors, cold builds and cache invalidation work without Node on Linux amd64.
 The JavaScript recovery command has been removed.
 
+The [v0.5.0 lint rehearsal](docs/spec/milestones.md#v050-release-milestone) on Linux amd64 passed live upgrades from published v0.3.0 and tagged v0.4.0.
+Existing builders observed dependency edits across the upgrade and new lint invocations followed changes to imported annotations.
+[Lint source paths](docs/spec/bindings.md) now resolve parent steps consistently while reports retain the supplied spelling.
+
 ## Next small milestone
 
-Rehearse the [v0.5.0 lint milestone](docs/spec/milestones.md#v050-release-milestone) on Linux amd64.
-Check live upgrades from the published v0.3.0 release and the tagged v0.4.0 candidate.
-Verify lint diagnostics after an imported declaration changes and check that an existing build session retains its compiler.
-Measure edit latency and suite throughput against the tagged candidate on linux.local.
+Prepare v0.5.0 release notes with a runnable lint example and verify the documented output in a fresh installation.
+Cover the default rule, opt-in flow analysis, incomplete results and automation exit codes.
+Check the tagged workflow prerequisites and keep the published seed pinned until release verification succeeds.
 
 ## Bootstrap details
 
