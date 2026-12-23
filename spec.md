@@ -122,11 +122,14 @@ A [saved test session](docs/spec/tests.md#resident-test-execution) can reuse the
 The worker sends only changed strings alongside the updated directory and comparison data.
 The host copies untouched strings from the original saved image so undo works across changes in UTF-16 length.
 
+The [trait checker](docs/spec/trait-pass.md) now reuses successful implementation checks for simple concrete receivers within a single pass.
+An associated type constraint still requires a separate check at its call site.
+
 ## Next small milestone
 
-Measure startup of restored filtered compiler tests separately from subsequent edits.
-Identify the largest repeated costs in source loading, checking and native execution.
-Reduce the dominant cost while keeping dependency checks and fresh diagnostics intact.
+Measure pattern coverage during declaration checking on large compiler modules.
+Reduce repeated work when testing nested patterns against earlier arms.
+Compare unreachable arms and missing-case diagnostics on guarded, overlapping and exhaustive matches.
 
 ## Bootstrap details
 

@@ -2506,6 +2506,14 @@
     (and (rejects "E E" "18") (rejects "Self" "16") (rejects "_" "16")
       (rejects "i32/T" "16") (rejects "dep/T" "16") (rejects "Nullable" "16") (rejects "structref" "16"))))
 
+(test "trait evidence from repeated calls cannot satisfy a conflicting associated type"
+  (view-error (text/format "(trait Read (type Item))\n"
+    "(impl Read i32/T (type Item bool/T))\n"
+    "(fn (known (T Read)) [(x T)] unit/T ())\n"
+    "(fn (accept (T (Read (Item i32/T)))) [(x T)] unit/T ())\n"
+    "(fn run [] unit/T (do (known 0) (known 1) (accept 2)))")
+    "app.dx:5:44: expected 'Item' of 'Read' to be i32/T, got bool/T"))
+
 (test "a view requires exactly one binding per distinct associated type"
   (let rejects (lambda [(members text/T) (extra text/T) (error text/T)] bool/T
     (view-error (text/format "(trait Base (type Item) (base [Self] Item))\n"

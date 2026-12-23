@@ -6,6 +6,14 @@ The [trait checker](../../compiler/trait.dx) checks explicit and inferred functi
 Each bound retains the type parameter and trait declaration identities.
 The checker follows `:extends` in the declaring namespace and accepts evidence from the caller’s bounds or matching implementations.
 
+Within one checking pass, repeated calls with the same trait and concrete receiver can reuse a successful implementation check.
+The [symbol index](../../compiler/symbol.dx) compares the trait declaration and the complete receiver type after looking up a possible match by hash.
+Only named and builtin types with at most one level of concrete arguments qualify.
+Type variables, projections, native callback identities and callback permissions require fresh checks.
+Calls with associated type constraints always check them against their own arguments.
+The checker bypasses reuse during projection resolution, reference recording and cursor queries.
+Each new pass starts with an empty cache.
+
 A generic bound such as `(C (Cursor (Item A)))` can constrain a direct or inherited associated type.
 The checker attaches the equality to the trait that declares the item.
 A known receiver supplies evidence for earlier type variables and holes in written arguments.

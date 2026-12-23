@@ -1,3 +1,4 @@
+(import signature)
 (import symbol)
 (import source)
 (import std/array)
@@ -397,6 +398,32 @@
       (text/= (symbol/alias-hint table "" (variant _ Global) "item/value") ". Did you mean 'b/value'?")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "item/value") "")
       (text/= (symbol/alias-hint table "client" (variant _ Global) "right/item/value") ". Did you mean 'other/value'?"))))
+
+(test "trait evidence requires a closed receiver and the same declarations and checking pass"
+  (let/* [
+    (code "(trait Read) (struct Box []) (impl Read Box)")
+    (first (index code))
+    (other (index code))
+    (trait (lambda [(table symbol/T)]
+      (match (symbol/lookup table "" (variant _ Trait) "Read") ((Ok item) item) (_ (trap)))))
+    (box (lambda [(table symbol/T)]
+      (match (symbol/lookup table "" (variant _ Type) "Box")
+        ((Ok item) (signature/make (get item source) (get item token) "Box" (variant _ Named item) (array/literal _)))
+        (_ (trap)))))
+    (item (trait first))
+    (receiver (box first))
+    (variable (with receiver {head (variant _ Variable (get item token) (array/literal _))}))
+    (open (with receiver {args (array/literal _ variable)}))
+    (projected (match (symbol/enter-projection first (get item token)) ((Some pass) pass) (_ (trap))))]
+    (do (symbol/remember-evidence first item receiver)
+      (symbol/remember-evidence first item open)
+      (and (symbol/has-evidence first item (box first))
+        (! (symbol/has-evidence first item open))
+        (! (symbol/has-evidence first (trait other) receiver))
+        (! (symbol/has-evidence first item (box other)))
+        (! (symbol/has-evidence (symbol/for-pass first) item receiver))
+        (! (symbol/has-evidence (symbol/recording first (get item source)) item receiver))
+        (! (symbol/has-evidence projected item receiver))))))
 
 (test "same-offset traits keep separate receivers and refresh a shared implementation scope"
   (let/* [

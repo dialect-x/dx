@@ -7,6 +7,10 @@ When a diagnostic intentionally gains detail, assert the exact dX message and lo
 Give method and implementation parameters different names and import the required trait through an alias.
 Rename just the declaration binder in a resident session and check that the diagnostic changes before restoring the bound.
 
+When changing [trait evidence reuse](../../../../../docs/spec/trait-pass.md), run `./dx test --filter 'trait evidence'`.
+Exercise an unconstrained call before a constrained call on the same receiver and compare an imported implementation edit against a fresh check.
+The first success must leave the later constraint and its source location intact.
+
 For [associated types](../../../dx/references/types/traits.md#associated-types), check a method with its own type parameter and one whose signature depends only on the receiver.
 Query both labels in an imported implementation.
 In an unused generic function, try passing an item between two independently bounded receivers and require a type error.

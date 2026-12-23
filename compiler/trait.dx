@@ -723,13 +723,19 @@
     (let/* [
       (type (signature/underlying (array/get instances (get bound slot))))
       (trait (get bound trait))
-      (item (get caller definition))]
-      (let gap (try/result (derive/check index (get item owner) trait type
-        (lambda [required receiver check] (satisfies index (get caller bounds) required receiver check))))
-        (match gap
-          ((None) (check-items index caller site bound type (inference/of-arguments variables instances)))
-          ((Some why) (raise (signature/problem (get item source) site
-            (text/format "'" name "' requires " why))))))))))
+      (item (get caller definition))
+      ; A constraint on an associated type belongs to this call, even for a known receiver.
+      (plain (= (array/length (get bound items)) 0))
+      (_ (if (and plain (symbol/has-evidence index trait type)) (return (variant _ Ok ())) ()))
+      (gap (try/result (derive/check index (get item owner) trait type
+        (lambda [required receiver check] (satisfies index (get caller bounds) required receiver check)))))]
+      (match gap
+        ((None)
+          (do (try/result (check-items index caller site bound type (inference/of-arguments variables instances)))
+            (if plain (symbol/remember-evidence index trait type) ())
+            (variant _ Ok ())))
+        ((Some why) (raise (signature/problem (get item source) site
+          (text/format "'" name "' requires " why)))))))))
 
 (fn/private member [(form reader/Form) (name text/T)] (option/T reader/Form)
   (match (get form value)

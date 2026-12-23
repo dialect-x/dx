@@ -2560,8 +2560,9 @@ async function checkItems() {
   {
     writeFileSync(file, [
       '(import dep :as d)',
+      '(fn (known (T d/Read)) [(x T)] unit/T ())',
       '(fn (accept (T (d/Read (Item i32/T)))) [(x T)] unit/T ())',
-      '(fn run [] unit/T (accept 0))',
+      '(fn run [] unit/T (do (known 1) (known 2) (accept 0)))',
     ].join('\n'))
     for (const item of ['i32/T', 'bool/T', 'i32/T']) {
       writeFileSync(dep, `(trait Read (type Item))\n(impl Read i32/T (type Item ${item}))`)
