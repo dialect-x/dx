@@ -92,6 +92,13 @@
       (if stream (if (get preview truncated) "true " "false ") "")
       (if (and stream (>= length 0)) (text/format length " ") "") value " : " type)))
 
+; Prints an absent root without length or truncation metadata.
+(fn display-null [] unit/T
+  (cli/println (match (cli/args)
+    ((:array _ _ type) (text/format "null : " type))
+    ((:array "--stream" _ _ type) (text/format "null : " type))
+    (_ (trap)))))
+
 ; Displays one value and reports whether the item or text limit clipped it.
 (fn display [(render (-> Preview text/T)) (length i32/T :default -1)] unit/T
   (cli/println (match (cli/args)

@@ -242,7 +242,7 @@ The compiler checks the storage type of every field, including fields beyond the
 The wrapper evaluates the expression once, reads at most 16 fields in declaration order and appends a null marker for any omitted suffix.
 Each visible text field has its own 128-code-unit limit.
 Clipping either a field or the record sets `truncated`.
-Nullable outer records use the general evaluator.
+Nullable outer records use the recursive helper when all fields are supported.
 
 The [native enum helper](../../tools/eval-enum.dx) displays non-null public enums when every constructor has only scalar payloads or no payloads.
 The standard option and result types keep their specialized helpers and fallback rules.
@@ -250,7 +250,7 @@ The compiler checks inactive constructors and fields outside the preview budget 
 A single match on the expression returns the constructor name followed by at most 16 widened payloads and a null marker for an omitted suffix.
 The name consumes no slots, so a nullary constructor such as `(Cycle)` is complete.
 The helper shares the record formatter's slot accounting, text limits and truncation flag.
-Nullable outer enums and missing helpers use the general evaluator.
+Nullable outer enums use the recursive helper when every constructor is supported.
 
 The [recursive display helper](../../tools/eval-tree.dx) handles nested public records, enums, arrays, standard pairs and linked lists with supported scalar leaves.
 This includes `json/T`, the result of `json/read` and syntax trees from `reader/read-one`.
@@ -262,7 +262,11 @@ The wrapper selects the active constructor once and skips omitted fields.
 The wrapper matches a nullable child only after reserving its slot.
 A visible null is stored as a scalar member and a present reference is visited with the same remaining budget.
 The renderer reserves an absent slot for a clipped field.
-Nullable outer aggregates use the general renderer because a null root has no preview metadata.
+Both recursive helpers accept a nullable root.
+The wrapper matches the result once and builds a snapshot only for a present reference.
+When the root is absent the helper writes `null : TYPE` in every mode.
+The stream reader checks the full type suffix and returns the value `null` without length or truncation metadata.
+A present empty array still reports length zero and a false truncation flag.
 
 At the slot boundary a list visitor reads only the tag to distinguish an empty list from an omitted suffix.
 It never walks the suffix to count missing items.

@@ -157,6 +157,8 @@ Compare native and general previews in both one-shot and streamed tests, includi
 Check the original length and truncation flag separately from the rendered text.
 When adding a collection to the native member renderer, check the outer declaration before selecting the helper.
 A nullable result has the same preview shape as its inner collection and requires a separate null check.
+For recursive helpers alternate a null root, an empty array and a clipped array of the same nullable type.
+Check that only the null reply omits both metadata fields.
 For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
 Generate a separate `entryN-I` accessor for each reachable field at position `I` in collection `N` because an earlier field can exhaust the budget.
 Keep the provider's field names in display order and validate even the fields beyond the slot limit.

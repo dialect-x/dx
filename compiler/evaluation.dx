@@ -256,12 +256,6 @@
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
     (_ (direct-field type))))
 
-; The outer helper requires a concrete root but a child can represent null in its own slot.
-(fn/private tree-root [(type signature/Type) (shape preview/Shape)] bool/T
-  (match (signature/underlying type)
-    ({head (Builtin) name "Nullable"} false)
-    (_ (tree-ready type shape))))
-
 ; Nullable wrappers disappear from the display shape, so also check every declared type.
 (fn/private tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
   (do
@@ -429,14 +423,19 @@
   (let/* [
     (state (new Tree prefix (vector/create) (vector/create)))
     (shape (get plan shape))
-    (body (tree-value state result shape 0 (text/format "(" prefix "value)")))
-    (output (match shape ((Sequence _ _ _) "row") (_ "node")))
+    (output (text/format prefix (match shape ((Sequence _ _ _) "row") (_ "node"))))
+    (read (text/format "(" prefix "value)"))
+    (body (match (signature/underlying result)
+      ({head (Builtin) name "Nullable" args (:array inner)}
+        (text/format "(match " read " (null (ref/null " output ")) ((non-null root) (ref/nullable "
+          (tree-value state inner shape 0 "root") ")))"))
+      (_ (text/format "(ref/nullable " (tree-value state result shape 0 read) ")"))))
     (source (text/format (field-declaration (text/format prefix "field"))
       "(struct " prefix "named [(label eq/T) (item eq/T)] :wasm/structural)\n"
       "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T) (pair i32/T)] :wasm/structural)\n"
       "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
       (text/join (array/of-vector (get state functions)) "\n") "\n"
-      "(fn " prefix "preview [] " prefix output " (let budget (array/literal i32/T " (preview/limit) ") " body "))"))
+      "(fn " prefix "preview [] (Nullable " output ") (let budget (array/literal i32/T " (preview/limit) ") " body "))"))
     (qualified (vector/fold (get state modules) source (lambda [code module] (preview/qualify code prefix module))))]
     (new preview/Plan (get plan type) shape false true (array/literal text/T) qualified)))
 
@@ -710,9 +709,10 @@
         (array/all choices (lambda [ctor]
           (array/all (get ctor types) direct-field))))
       "enum")
+    ((Enum 0 _) :when (and (text/= (get (signature/underlying result) name) "Nullable") (tree-ready result shape)) "tree")
     ; Scalar option and result layouts rejected above must keep the general runtime.
     ((Enum 0 choices) :when (array/all choices (lambda [ctor] (array/all (get ctor types) direct-field))) "")
-    ((:or (Record 0 _) (Enum 0 _) (Pair 0 _ _) (Linked 0 _)) :when (tree-root result shape) "tree")
+    ((:or (Record 0 _) (Enum 0 _) (Pair 0 _ _) (Linked 0 _)) :when (tree-ready result shape) "tree")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
@@ -736,7 +736,7 @@
           ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
           ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
           (_ (if (accepts item) "nested-array" "")))))
-    ((Sequence "array" 0 _) :when (and (! (scalar-arrays result)) (tree-root result shape)) "tree-array")
+    ((Sequence "array" 0 _) :when (and (! (scalar-arrays result)) (tree-ready result shape)) "tree-array")
     ((Sequence "array" 0 (Sequence "array" 1 (Sequence "array" 2 _))) :when (scalar-arrays result)
       "tree-array")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)

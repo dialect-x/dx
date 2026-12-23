@@ -1539,6 +1539,10 @@
       (do
         (try/result (evaluation/helper-value type display))
         (variant _ Ok (text/format "print " display))))
+    ((Some {first "display" second display})
+      :when (and (text/starts-with display "null ") (or (text/= tag "tree") (text/= tag "tree-array"))
+        (text/= display (text/format "null : " type)))
+      (variant _ Ok (stream-value type "null")))
     ((Some {first "display" second display}) :when (or (evaluation/constructor-helper tag) (evaluation/sequence-helper tag))
       (match (text/split-once display " ")
         ((Some {first (:as (:or "true" "false") flag) second line})

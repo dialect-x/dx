@@ -222,6 +222,27 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Alternates absent and present roots without confusing null with an empty collection. */
+export const nullableRoots = [
+  '(ref/null (array/T i32/T))',
+  '(ref/nullable (array/literal i32/T))',
+  '(ref/nullable (array/repeat 3 17))',
+  '(ref/null (array/T i32/T))',
+  '(ref/null (list/T i32/T))',
+  '(ref/nullable (list/prepend 1 (list/empty)))',
+  '(ref/null (pair/T i32/T text/T))',
+  '(ref/nullable (pair/make 42 "null"))',
+  '(ref/null (option/T (Nullable text/T)))',
+  '(ref/nullable (variant (option/T (Nullable text/T)) Some (ref/null text/T)))',
+  '(ref/null json/T)',
+  '(ref/nullable (variant json/T Null))',
+  '(ref/null line-index/Position)',
+  '(ref/nullable (new line-index/Position 42 1))',
+  '(ref/nullable (immutable-array/literal _ (ref/null (array/T i32/T))))',
+  '(if true (trap) (ref/null json/T))',
+  '(ref/null json/T)',
+]
+
 /** Keeps visible null references separate from omitted entries at every level. */
 export const nullableTrees = [
   '(array/literal _ (ref/null (array/T i32/T)) (ref/nullable (array/literal _ 1 2)))',

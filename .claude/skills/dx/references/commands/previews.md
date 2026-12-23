@@ -236,7 +236,9 @@ Each text element shows up to 128 UTF-16 code units without splitting a surrogat
 An isolated surrogate within that budget appears as a JSON escape.
 A clipped string has an ellipsis outside its closing quote.
 A Wasm SIMD value inside an array or growable vector costs one slot for the value and one per displayed byte.
-An absent outer array has value `null` in display text and omits length and truncation metadata.
+An absent outer reference has value `null` in display text and omits length and truncation metadata.
+For example, `(ref/null (array/T i32/T))` and `(ref/nullable (array/literal i32/T))` have the same type.
+Only the second reports a length of zero and `truncated: false`.
 Present arrays, vectors, line indexes, sorted arrays, bags, bitsets, hash sets, hash maps, directed graphs, radix tries, ordered trees, range sets and range maps report the outermost `length` and a `truncated` flag for omitted elements or clipped text anywhere in the preview.
 For bags and ordered trees, `length` counts occurrences including duplicates.
 

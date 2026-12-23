@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1536,7 +1536,7 @@ async function checkPreviewExecution() {
     const invalidNumber = '(variant json/WriteError InvalidNumber 7)'
     for (const [expression, calls] of [
       [invalidNumber, 'xx'], ['(if true (trap) ' + invalidNumber + ')', 'xx'],
-      ['(variant json/T Null)', 'xx'], ['(ref/null json/WriteError)', 'x'],
+      ['(variant json/T Null)', 'xx'], ['(ref/null json/WriteError)', 'xx'],
     ]) {
       await compareEvaluation(expression, path, jsonFlags)
       assert.equal(readFileSync(trace, 'utf8'), calls)
@@ -1843,6 +1843,8 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
       await compareEvaluationBatch(treeExpressions)
+      await compareEvaluationBatch(nullableRoots, ['std/list', 'std/pair', 'std/option', 'std/line-index', 'std/json']
+        .flatMap(path => ['--import', path]))
       await compareEvaluationBatch(nullableTrees, ['std/list', 'std/pair', 'std/result', 'std/line-index', 'std/json', 'std/shrink']
         .flatMap(path => ['--import', path]))
       await compareEvaluationBatch(linkedExpressions, ['std/list', 'std/pair', 'std/json', 'std/option'].flatMap(path => ['--import', path]))

@@ -27,7 +27,8 @@ The native host uses them for single expressions and piped input with or without
   The host also displays top-level vectors, hash tables, graphs, ordered bags, sorted arrays, ordered trees and ranges with scalar fields.
 - [Lists, records and variants](previews.md#lists-records-and-variants) can nest with standard pairs and ordinary arrays when their leaves are supported scalars.
   This includes options, results and recursive JSON values.
-  Rows and fields may hold null references, while a nullable outer aggregate uses the general renderer.
+  Ordinary arrays, public records, enums, pairs and lists can hold null references or be nullable themselves.
+  A null result has no length or truncation flag.
 
 [Sixteen shared slots](previews.md#json-and-preview-limits) bound the preview even for cyclic data.
 Each visible null consumes one slot and each text fragment has its own limit.

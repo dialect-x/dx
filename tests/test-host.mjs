@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2073,6 +2073,7 @@ function pipedEvaluation(evaluate, native, options) {
     [scalar + '\n(+ 1\n  (*', 1, launcher, args, blocked],
     ['(\n\u0085:cancel\n', 1, launcher, args, blocked],
     [helpers, 0, host, plain, blocked],
+    [nullableRoots.slice(0, 10).join('\n'), 0, host, plain, blocked],
     [helpers + '\n' + nested + '\n(if true (trap) ' + nested + ')\n42', 0, launcher, args, env],
     [Buffer.from([34, 0x80, 34, 13, 10, 52, 50]), 0, launcher, args, env],
   ]) {
@@ -2504,6 +2505,7 @@ async function scalarStream() {
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
     aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
+    nullableRoots: {input: nullableRoots.join('\n'), extra: ['std/json', 'std/line-index']},
     nullableTrees: {input: nullableTrees.join('\n'), extra: ['std/json', 'std/line-index', 'std/shrink']},
     linked: {input: linkedExpressions.join('\n'), extra: ['std/json']},
     recursive: {input: recursiveExpressions.join('\n'), extra: ['std/json', 'std/reader']},
@@ -2599,6 +2601,19 @@ async function scalarStream() {
   assert.equal(aggregates[4].value, '[(Some null) (None)]')
   assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
   assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
+  const roots = repliesFor('nullableRoots')
+  for (const i of [0, 3, 4, 6, 8, 10, 12, 16]) {
+    assert.deepEqual(roots[i], {ok: true, type: roots[i].type, value: 'null'})
+  }
+  assert.equal(roots[0].type, '(Nullable (array/T i32/T))')
+  assert.deepEqual(roots[1], {ok: true, type: roots[0].type, truncated: false, length: 0, value: '[]'})
+  assert.equal(roots[2].length, 17)
+  assert.equal(roots[2].truncated, true)
+  assert.equal(roots[9].value, '(Some null)')
+  assert.equal(roots[11].value, '(Null)')
+  assert.equal(roots[13].value, '{:line 42 :column 1}')
+  assert.equal(roots[14].value, '[null]')
+  assert.equal(roots[15].diagnostic, 'unreachable')
   const references = repliesFor('nullableTrees')
   assert.ok(references.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(references.slice(0, -1).map(reply => reply.truncated),
