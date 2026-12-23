@@ -1323,14 +1323,18 @@ async function workspaceSessions() {
   }, suite)
 }
 
-async function sessions() {
-  const code = `(import leaf)
+function sessionSource() {
+  change(dependency, '(fn value [] i32/T 42)')
+  return `(import leaf)
 (global (mut n) i32/T 0)
 (test "focus 🙂" [seed] (let old (global/get n) (do (global/set n seed) (= old 0))))
 (test "focus value" (= 42 (leaf/value)))
 (test "ignore" false)`
+}
+
+async function sessions() {
+  const code = sessionSource()
   change(entry, code)
-  change(dependency, '(fn value [] i32/T 42)')
   repeatedFrame()
   // Change inputs after startup and retain their old timestamps.
   const selection = ['--filter', 'focus']
@@ -1467,7 +1471,11 @@ async function sessions() {
     change(entry, code)
     await check(0)
   })
-  // Change UTF-16 units, offsets and code while a large selected test retains the same name.
+}
+
+// Change UTF-16 units, offsets and code while a large selected test retains the same name.
+async function poolEdits() {
+  const code = sessionSource()
   const terms = Array.from({length: 32}, (_, i) => `(= (text/code-unit-at "unit${i}" 0) 117)`).join('\n    ')
   const pooled = (value, op = '=', keep = '(if (= 1 1) true false)', count = 1) => `(import std/text)
 (fn/private keep [] bool/T ${keep})
@@ -1481,7 +1489,7 @@ async function sessions() {
       (${op} (text/code-unit-at "${value}" 1) 56898))))`
   change(entry, pooled('🙂'))
   repeatedFrame(true)
-  await resident([...selection, '--cases', '2'], blocked, async check => {
+  await resident(['--filter', 'focus', '--cases', '2'], blocked, async check => {
     await check(0)
     change(entry, pooled('🙃'))
     await check(1)
@@ -1774,7 +1782,7 @@ ${helpers}
     [[true, 0, ''], [true, 0, 'returned false']])
 }
 
-async function core() {
+async function focused() {
   writeFileSync(dependency, '(fn value [] i32/T 42)', {flag: 'wx'})
   const source = `(import leaf)
 (import std/text)
@@ -1941,7 +1949,6 @@ async function core() {
     await compare(1, '--filter', 'λ value')
   }
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
-  await sessions()
 }
 
 async function mixedStream(args, native, options, reference) {
@@ -2481,7 +2488,9 @@ async function scalarStream() {
 
 // Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.
 const batches = [
-  {core},
+  {focused},
+  {sessions},
+  {poolEdits},
   {scalarStream},
   {workspace: workspaceSessions},
   {mixed: mixedInputs},
@@ -2514,7 +2523,7 @@ function prepare() {
 }
 
 try {
-  const selected = new Set(positionals)
+  const selected = new Set(positionals.flatMap(name => name === 'core' ? ['focused', 'sessions', 'poolEdits'] : [name]))
   for (const name of selected) assert.ok(Object.hasOwn(checks, name), 'Unknown native test group ' + name)
   const groups = batches.map(batch => Object.keys(batch).filter(name => !selected.size || selected.has(name)))
     .filter(group => group.length)

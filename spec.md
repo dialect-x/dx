@@ -49,6 +49,7 @@ The [launcher checks](.claude/skills/dx-compiler/references/tooling/commands.md)
 Each traced invocation finishes alongside its hosted reference before the next change to the installation.
 
 The [native test checks](.claude/skills/dx-compiler/references/tooling/commands.md) compare each edit against a fresh general runner.
+The `core` selection runs one-shot tests, resident edits and pooled data edits in three independent batches.
 The reference can run alongside the installed command while the default and explicit compiler checks still exercise the same cache in order.
 
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
@@ -160,9 +161,9 @@ The compiler resolves bare type parameters directly when checking record fields 
 
 ## Next small milestone
 
-Profile the native `core` tests in `tests/test-host.mjs` on Linux amd64.
-Identify repeated work in fresh comparisons and reduce the cost of checking a single edited suite.
-Keep cache corruption, filter changes, reporter failures and automatic and explicit compiler selection covered.
+Measure installed one-shot `dx test FILE` latency on Linux amd64 for repeated runs, filter switches and edits.
+Reduce repeated work in the launcher or the dX cache reader where measurements justify it.
+Preserve source and compiler validation, failure locations, cache recovery and operation with Node blocked.
 
 ## Bootstrap details
 

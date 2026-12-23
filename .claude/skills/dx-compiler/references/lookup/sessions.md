@@ -200,7 +200,8 @@ Before skipping body checks for a shift, require [the full comparison](../../../
 Test an invalid change in a filtered-out body, a filter swap with equal counts and a moved failure after a supplementary scalar and CRLF.
 Keep the retained selection tied to the module the host actually loaded, including on restore, failed checks and listing requests.
 For [large filtered edits](../../../../../docs/spec/tests.md#resident-test-execution), keep each compiled module with its own engine and restore only on a complete byte match.
-Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs core` to compare edits, undo and refreshed diagnostics with the general runner.
+Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs sessions` to compare edits, undo and refreshed diagnostics with the general runner.
+Use `poolEdits` for pooled literals and `core` to include all single-file groups.
 The host returns a JSON line of outcomes in table order before the compiler sends the public reply.
 A `DXFALLBACK` line hands the current request to the general runner.
 The [host tests](../../../../../tests/test-host.mjs) supply different outcomes for identical inputs to check that a repeated request still reads the new results.

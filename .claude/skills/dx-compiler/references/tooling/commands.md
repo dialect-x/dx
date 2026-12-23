@@ -170,15 +170,18 @@ Use `--jobs 1` to isolate groups and `--jobs 4` for a four-group run.
 The launcher, local compiler and `dx-test` groups can still run independent checks in separate workspaces.
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
 The same command accepts `core`, `scalarStream`, `unsaved`, `checks`, `mixed`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules`, `loose`, `pool` and `pages` in any combination.
+Use `core` for all three single-file groups or choose `focused` for one-shot tests, `sessions` for resident edits and undo or `poolEdits` for pooled data and host changes.
+Each group keeps the edits in order and checks them against fresh general runner processes.
 Use `scalarStream` after changing evaluation helpers to compare the native session with the hosted evaluator, including traps and missing helpers.
 The nine independent streams use up to eight processes in total for native and hosted evaluation.
 Wait for all readers to finish before modifying the shared helpers.
 When checking the parallel run against a serial trace, compare inputs and replies per stream because completion order varies.
-The native host checks use up to eight batches with independent scratch directories and cold dX caches.
+The native host checks use up to ten batches with independent scratch directories and cold dX caches.
 Parallel batches share one read-only installation except for `pages`, which modifies its own copy.
 Within each comparison the general runner can overlap the installed commands because it uses a separate suite cache.
 Keep automatic compiler selection before explicit selection and await the entire comparison before editing any inputs.
 When changing these checks, compare the sequence of arguments, input, status and both output streams within each group, including calls through local aliases.
+Compare concurrent references by request because their completion order can vary.
 Add `--timings` to see the setup and individual check durations in either runner.
 Use `--jobs 1` on `tests/test-host.mjs` or `tests/commands.sh --native test-host` to run all selected host checks serially in one checkout.
 Keep `pages` last in its checkout because it invalidates helper stamps.
