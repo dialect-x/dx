@@ -172,11 +172,14 @@ One-shot and piped requests preserve field order, inferred types and the shared 
 The [native enum helper](docs/spec/evaluator.md) displays public enums with scalar payloads on Linux amd64.
 It checks every constructor before matching the expression once and reading only the active payloads.
 
+The [resident evaluator](docs/spec/evaluator.md) reuses a checked record or enum wrapper across literal edits when the library and inferred type still match.
+It skips general accessors for native outer records and enums and checks every edited expression against its host effect bound.
+
 ## Next small milestone
 
-Reduce repeated compiler work for native record and enum previews.
-Measure resident edits with imported public types on linux.local and avoid generating general accessors that the selected native wrapper discards.
-Preserve diagnostics, fallback behavior and the preview limits.
+Extend native wrapper reuse to mixed pairs, optional pairs and results on Linux amd64.
+Compare resident edits with fresh compilations across nullable payloads, constructor changes, traps and altered library declarations.
+Measure the effect on representative standard library calls on linux.local.
 
 ## Bootstrap details
 

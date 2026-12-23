@@ -13,6 +13,23 @@
   (result/T symbol/T symbol/Error)
   (symbol/collect program (lambda [_ _ _ _ _ _] (trap)) previous))
 
+(test "in-memory edits share unchanged roots and retain the last complete revision after a read error"
+  (let/* [
+    (cache (source/cache))
+    (parse (lambda [code] (source/single (source/create "eval.dx" code) :reuse (variant _ Some cache))))
+    (before "(import std/demo) (fn value [] i32/T 1) (fn read [] i32/T (value))")
+    (after "(import std/demo) (fn value [] i32/T 2) (fn read [] i32/T (value))")]
+    (match (parse before)
+      ((Ok {document {roots (:array _ a b)}})
+        (and
+          (result/is-err (parse "("))
+          (match (parse after)
+            ((Ok {document {roots (:array _ c d)}}) (and (! (ref/same a c)) (ref/same b d)))
+            (_ false))
+          (result/is-ok (parse after))
+          (= (source/parse-count cache) 0)))
+      (_ false))))
+
 (test "a source stream resolves local and standard imports without reading an entry file"
   (let/* [
     (entry (source/create "<stdin>" "(import dep) (import std/text)"))

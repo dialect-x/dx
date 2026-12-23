@@ -212,16 +212,30 @@
       (array/for-each (get file namespaces) (lambda [item] (add state item)))
       (variant _ Ok file))))
 
+(fn/private begin-revision [(reuse (option/T Cache))] (option/T Revision)
+  (option/map reuse (lambda [cache]
+    (do (set cache reads 0) (new Revision cache (map/create))))))
+
+(fn/private publish [(revision (option/T Revision))] unit/T
+  (match revision
+    ((Some current) (do (set (get current cache) documents (get current next))
+      (set (get current cache) anchor (variant _ None))))
+    (_ ())))
+
 ; Parses an in-memory source and collects its inline namespaces.
 ; A supplied loader resolves imports from the workspace root and standard library.
-(fn single [(source Source) (owner text/T :default "") (read (option/T Loader) :optional)] (result/T Program Error)
+; @param reuse Shares unchanged syntax across successful revisions of the in-memory source.
+(fn single [(source Source) (owner text/T :default "") (read (option/T Loader) :optional)
+  (reuse (option/T Cache) :default (variant _ None))] (result/T Program Error)
   (let/* [
-    (state (new-state (match read ((Some _) true) (_ false)) (variant _ None) (variant _ None)))
+    (revision (begin-revision reuse))
+    (state (new-state (match read ((Some _) true) (_ false)) (variant _ None) revision))
     (entry (try/result (register state source owner)))
     (_ (match read
       ((Some load) (try/result (dependencies state "" load owner entry)))
       (_ ())))]
-    (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document) (variant _ None)))))
+    (do (publish revision)
+      (variant _ Ok (new Program owner (array/of-vector (get state units)) (get entry document) (variant _ None))))))
 
 (struct/private Frame [(unit Unit) (next i32/T)])
 
@@ -304,8 +318,7 @@
   (resolver (option/T Resolver)) (reuse (option/T Cache) :default (variant _ None))
   (overlay (option/T text/T) :default (variant _ None))]
   (result/T Program Error)
-  (do
-    (match reuse ((Some cache) (set cache reads 0)) (_ ()))
+  (let revision (begin-revision reuse)
     (if (! (module/valid-path entry))
       (raise (variant Error InvalidEntry entry))
       (let/* [
@@ -325,7 +338,6 @@
         (file (match resolver ((Some _) (local-path entry)) (_ entry)))
         (parent (path/parent entry))
         (root (if (text/= parent ".") "" parent))
-        (revision (option/map reuse (lambda [cache] (new Revision cache (map/create)))))
         (state (new-state standard resolver revision))
         (content (match block
           ((None) (match overlay
@@ -336,8 +348,5 @@
         (first (try/result (register state (create file content) owner)))]
         (do
           (try/result (dependencies state root read owner first))
-          (match revision
-            ((Some current) (do (set (get current cache) documents (get current next))
-              (set (get current cache) anchor (variant _ None))))
-            (_ ()))
+          (publish revision)
           (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document) resolver)))))))

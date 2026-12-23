@@ -4182,6 +4182,56 @@
         ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
+(test "native wrapper predictions preserve fresh results through edits and changed dependencies"
+  (let/* [
+    (library (array/literal _ "(enum (Event A) (Empty) (Data A)) (struct Point [(x i32/T)])"))
+    (reads (array/literal _ 0))
+    (original (array/get library 0))
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (do
+        (array/set reads 0 (+ 1 (array/get reads 0)))
+        (variant _ Ok (array/get library 0)))))
+    (cache (evaluation/cache))
+    (run (lambda [session expr helpers]
+      (let imports (new evaluation/Imports (array/literal _ "std/demo") load session)
+        (evaluation/evaluate expr :imports (variant _ Some imports) :helpers helpers :pooled true))))
+    (same (lambda [expr helpers expected]
+      (let/* [
+        (before (array/get reads 0))
+        (actual (run cache expr helpers))
+        ; A changed dependency can be read again during a full reload.
+        (verified (or (! (text/= original (array/get library 0))) (= (array/get reads 0) (+ before 1))))
+        (fresh (run (evaluation/cache) expr helpers))]
+        (and verified (match actual
+          ((Ok (Compiled type _ {bytes bytes helper helper pool pool}))
+            (match fresh
+              ((Ok (Compiled other _ {bytes code helper selected pool data}))
+                (and (text/= expected helper) (text/= helper selected) (text/= type other)
+                  (equal/same bytes code) (equal/same pool data)))
+              (_ false)))
+          ((Err reason) (match fresh
+            ((Err message) (and (text/= expected "error") (text/= reason message)))
+            (_ false)))
+          (_ false))))))
+    (native "enum record")
+    (event "(variant (demo/Event i32/T) Data 1)")
+    (point "(new demo/Point 3)")]
+    (and
+      (same event native "enum")
+      (same "(variant (demo/Event i32/T) Data 12345)" native "enum")
+      (same "(variant (demo/Event i32/T) Data true)" native "error")
+      (same "(variant (demo/Event bool/T) Data true)" native "enum")
+      (same point native "record")
+      (same "(let dx-eval-value 9 (new demo/Point dx-eval-value))" native "record")
+      (same point native "record")
+      (same point "enum" "")
+      (same event native "enum")
+      (same "(variant (demo/Event (array/T i32/T)) Empty)" native "")
+      (same event native "enum")
+      (do
+        (array/set library 0 "(enum (Event A) (Data A) (Other (array/T A)))")
+        (same event native "")))))
+
 (test "native enum previews validate inactive and omitted payloads before selecting the helper"
   (let/* [
     (library (text/format

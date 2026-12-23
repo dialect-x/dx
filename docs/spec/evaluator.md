@@ -254,6 +254,15 @@ The [revision tests](../../compiler/revision.test.dx) check that a new expressio
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
 
+The planner validates all fields of an outer record or enum before deciding whether to generate general accessors.
+An available native helper can read the value directly or through a typed wrapper.
+For native scalar records and enums, each library snapshot remembers at most one wrapper plan for expressions up to 4,096 UTF-16 code units.
+A short literal edit can enter the same compiler pass as the predicted wrapper when the generated name prefix, available helper and complete library snapshot still match.
+The reader compares the input with the previous wrapper source before sharing syntax.
+The compiler rebuilds the expression scope, infers the new result and requires both the same underlying type and the same displayed spelling.
+A mismatch restarts inference without the predicted wrapper using the library already verified for that request.
+Each edit still passes the type and effect checks before emission.
+
 A piped value stream can resend the last checked module for identical source in the same session.
 The stream fixes the compiler, import names and available helpers.
 Before reusing a module with imports, the compiler verifies the complete library snapshot again.

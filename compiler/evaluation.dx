@@ -31,7 +31,11 @@
 ; Keeps one prepared standard library graph per evaluator session.
 (struct/opaque Cache [(documents source/Cache) (mut previous (option/T Snapshot))])
 
-(struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)])
+(struct/private Snapshot [(imports text/T) (prepared pipeline/Prepared) (dependencies graph/Dependencies) (closed effect/Closed)
+  (wrappers source/Cache) (mut aggregate (option/T Aggregate))])
+
+; Each snapshot retains at most one checked scalar record or enum wrapper.
+(struct/private Aggregate [(prefix text/T) (result signature/Type) (plan preview/Plan)])
 
 ; Creates an empty cache for a new evaluator session.
 (fn cache [] Cache (new Cache (source/cache) (variant _ None)))
@@ -453,9 +457,9 @@
         (_ "")))
     (_ "")))
 
-(fn/private select-helper [(available text/T) (plan preview/Plan) (result signature/Type)] text/T
+(fn/private select-helper [(available text/T) (type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (if (text/= available "") ""
-    (let name (helper (get plan type) (get plan shape) result)
+    (let name (helper type shape result)
       (if (and (! (text/= name "")) (text/contains (text/format " " available " ") (text/format " " name " ")))
         name ""))))
 
@@ -548,11 +552,12 @@
 
 ; Generated imports, functions and structural records cannot change library trait views.
 ; Rebuild its declarations and all inference tables while retaining the expanded library units.
-(fn/private replace-expression [(prior pipeline/Prepared) (wrapper text/T) (name text/T)] (result/T pipeline/Prepared text/T)
+(fn/private replace-expression [(prior pipeline/Prepared) (wrapper text/T) (name text/T)
+  (reuse (option/T source/Cache))] (result/T pipeline/Prepared text/T)
   (let/* [
     (graph (get prior graph))
     (units (get graph units))
-    (root (try/result (source/single (source/create "eval.dx" wrapper) :owner (get graph entry))
+    (root (try/result (source/single (source/create "eval.dx" wrapper) :owner (get graph entry) :reuse reuse)
       :map-error source/format-error))
     (updated (with root {units (array/init (array/length units) (lambda [i]
       (if (= i 0) (array/get (get root units) 0) (array/get units i))))}))
@@ -562,7 +567,7 @@
 
 ; Accessors belong to the same request and must see exactly the sources used to infer the type.
 (fn/private evaluation-input [(sources Imports) (declarations text/T) (wrapper text/T)
-  (name text/T) (same-request bool/T)] (result/T pipeline/Prepared text/T)
+  (name text/T) (same-request bool/T) (hint (option/T Aggregate))] (result/T pipeline/Prepared text/T)
   (let/* [
     (cache (get sources cache))
     (load (lambda [(file text/T)] (result/T text/T text/T)
@@ -572,22 +577,39 @@
     (_ (match (get cache previous)
       ((Some snapshot) :when (and (text/= declarations (get snapshot imports))
         (or same-request (unchanged-library (get (get snapshot prepared) graph) load)))
-        (return (replace-expression (get snapshot prepared) wrapper name)))
+        (let input (match hint
+          ((Some saved) (text/format wrapper (get (get saved plan) source)))
+          (_ wrapper))
+          (return (replace-expression (get snapshot prepared) input name
+            (if (or same-request (option/is-some hint)) (variant _ Some (get snapshot wrappers)) (variant _ None))))))
       (_ ())))
     (input (try/result (source/load-entry "eval.dx" load true (variant _ None) (variant _ None)
       :reuse (variant _ Some (get cache documents))) :map-error source/format-error))
     (prepared (try/result (pipeline/prepare input "function" name)))]
     (do
-      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed))))
+      (set cache previous (variant _ Some (new Snapshot declarations prepared (graph/dependency-cache) (effect/closed) (source/cache) (variant _ None))))
       (variant _ Ok prepared))))
+
+; A previous wrapper is a syntax hint until the library and the new result type have both been checked.
+(fn/private predict [(imports (option/T Imports)) (prefix text/T) (available text/T)] (option/T Aggregate)
+  (let/* [
+    (sources (try/option imports))
+    (snapshot (try/option (get (get sources cache) previous)))
+    (saved (try/option (get snapshot aggregate)))
+    (plan (get saved plan))]
+    (if (and (text/= prefix (get saved prefix))
+      (! (text/= (select-helper available (get plan type) (get plan shape) (get saved result)) "")))
+      (variant _ Some saved) (variant _ None))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
 (fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
-  (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false)] (result/T T text/T)
+  (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false) (retry bool/T :default false)] (result/T T text/T)
   (let/* [
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
     (name (text/format prefix "value"))
     (header (text/format declarations "(fn/private " name " [] _ :effects []\n"))
+    (hint (if (or retry type-only (option/is-some planned) (! pooled) (! (short-expression expression))) (variant _ None)
+      (predict imports prefix available)))
     (helpers (match planned ((Some plan) (get plan source)) (_ "")))
     (wrapper (text/format header expression "\n)\n" helpers))
     ; Library tokens belong to their own files and generated helper tokens lie outside the expression.
@@ -600,7 +622,7 @@
     (prepared (try/result (match imports
       ((None) (pipeline/prepare (try/result (source/single (source/create "<eval>" wrapper))
         :map-error source/format-error) "function" name))
-      ((Some sources) (evaluation-input sources declarations wrapper name (! (text/= helpers "")))))))
+      ((Some sources) (evaluation-input sources declarations wrapper name (or retry (! (text/= helpers ""))) hint)))))
     (owner (get (get prepared graph) entry))
     (index (get prepared index))
     (target (try/result (symbol/lookup index owner (variant _ Function) name)
@@ -624,10 +646,22 @@
       (do
         (try/result (check) :map-error report)
         (return (variant _ Ok (variant _ Typed (signature/render-type (get sig result)))))) ()))
+    ; A dependency edit replaces the snapshot and drops its wrapper before parsing the new input.
+    (predicted (match snapshot
+      ((Some {aggregate (Some saved)}) :when (option/is-some hint) (variant _ Some saved))
+      (_ (variant (option/T Aggregate) None))))
     (plan (match planned
       ((Some ready) ready)
-      (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
-    (selected (select-helper available plan (get sig result)))
+      (_ (match predicted
+        ((Some saved)
+          (if (and (signature/same (get sig result) (get saved result))
+            (text/= (get (get saved plan) type) (signature/render-type (get sig result))))
+            (get saved plan)
+            ; Resolve again without the stale declarations using this request's verified library.
+            (return (compile-expression expression imports declarations available pooled :retry true))))
+        (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix
+          (lambda [type shape] (! (text/= (select-helper available type shape (get sig result)) ""))))))))))
+    (selected (select-helper available (get plan type) (get plan shape) (get sig result)))
     (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-values") (text/= selected "option-pair-values")))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-values") (! (get plan wrapped)))
@@ -643,10 +677,17 @@
           (variant _ Some (with plan {wrapped true source wrapper names (array/literal text/T)}))))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
-    (_ (if (and (or general (get plan wrapped)) (text/= helpers "") (! (text/= (get plan source) "")))
+    (_ (if (and (or general (get plan wrapped)) (option/is-none predicted)
+      (text/= helpers "") (! (text/= (get plan source) "")))
       (return (compile-expression expression imports declarations available pooled (variant _ Some plan))) ()))
     (type (get plan type))
     (checked (try/result (check) :map-error report))
+    (_ (match snapshot
+      ((Some saved)
+        (set saved aggregate (if (and (or (text/= selected "enum") (text/= selected "record"))
+          (short-expression expression))
+          (variant _ Some (new Aggregate prefix (get sig result) plan)) (variant _ None))))
+      (_ ())))
     (exports ((vector/create graph/Export)))]
     (do
       (vector/push exports (new graph/Export "value"

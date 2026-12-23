@@ -22,6 +22,10 @@ Validate transitive names before loading them and reuse the session document cac
 Keep byte comparisons and reads on the same descriptor with symlink following disabled.
 The evaluator reuses one prepared graph only when the import list and every dependency still match.
 Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
+Use a separate reader cache for the generated wrapper so the inference pass cannot evict its syntax.
+Keep the imports ahead of the edited value function because the reader needs an unchanged root before it can share the suffix.
+Validate a prediction against the current result type and spelling before checking or emitting the wrapper.
+Compare cached and fresh diagnostics, helper names, Wasm bytes and literal pools through a type change, a failed edit and a dependency change.
 Run the proof for each expression because callback arguments can change the permitted calls.
 Give emission a read-only view of the checked standard bodies.
 Cache local reads only for the exact body already retained under its definition and match the folding mode on lookup.

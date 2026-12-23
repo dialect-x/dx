@@ -57,7 +57,7 @@
 (struct/private State [(mut next i32/T) (mut strings bool/T) (names (vector/T text/T))
   (functions (vector/T text/T)) (prefix text/T) (ctx signature/Context)
   (mut active (list/T Active)) (modules (vector/T text/T)) (types signature/TypeStack)
-  (mut hidden (option/T (list/T Hidden)))])
+  (mut hidden (option/T (list/T Hidden))) (direct (-> text/T Shape bool/T)) (name text/T)])
 
 (fn/private add [(state State) (name text/T) (body text/T)] unit/T
   (do
@@ -356,21 +356,25 @@
     (unsupported "cannot display evaluation result")
     (slots (try/result (record/fields ctx (signature/entry ctx) type (signature/source ctx) (get type token))
       :map-error (lambda [_] unsupported)))
-    (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type type) ")] ") ""))
     (fields (try/result (array/try-map slots (lambda [(slot declaration/Field)] (result/T Member text/T)
       (let/* [
-        (index (get slot index))
-        (name (get slot name))
         (item (get slot type))
-        ; Each preceding field spends at least one slot before this one can be read.
-        (at (+ depth index))
+        (at (+ depth (get slot index)))
         (child (try/result (visit state item (+ at 1))))]
-        (do
-          (if (< at (limit))
-            (add state (text/format "field" id "-" index)
-              (text/format arg (payload item (text/format "(get a " name ")")))) ())
-          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut)) (scalar-field item)))))))))]
-    (variant _ Ok (variant _ Record id fields))))
+        (variant _ Ok (new Member (get slot name) (if (< at (limit)) child (variant _ Cut)) (scalar-field item))))))))
+    (shape (variant Shape Record id fields))]
+    (do
+      (if (accessors state depth shape)
+        (let arg (text/format "[(a " (signature/render-type type) ")] ")
+          (array/for-each slots (lambda [slot]
+            (if (< (+ depth (get slot index)) (limit))
+              (add state (text/format "field" id "-" (get slot index))
+                (text/format arg (payload (get slot type) (text/format "(get a " (get slot name) ")")))) ())))) ())
+      (variant _ Ok shape))))
+
+; Only the complete outer shape can replace the general accessors.
+(fn/private accessors [(state State) (depth i32/T) (shape Shape)] bool/T
+  (and (<= depth (limit)) (or (> depth 0) (! (apply (get state direct) (get state name) shape)))))
 
 ; A negative position discards every payload for the tag query.
 (fn/private pattern [(ctor declaration/Case) (position i32/T)] text/T
@@ -382,26 +386,34 @@
     (ctx (get state ctx))
     (cases (try/result (variant/cases ctx type (signature/source ctx) (get type token))
       :map-error (lambda [_] "cannot display evaluation result")))
-    (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type type) ")] ") ""))
-    (_ (if (<= depth (limit))
-      (let arms (array/map cases (lambda [ctor]
-        (text/format "(" (pattern ctor -1) " " (get ctor index) ")")))
-        (add state (text/format "tag" id) (text/format arg "i32/T (match a " (text/join arms " ") ")"))) ()))
-    (fallback (if (= (array/length cases) 1) "" " (_ (trap))"))
     (choices (try/result (array/try-map cases (lambda [(ctor declaration/Case)] (result/T Constructor text/T)
-      (let items (try/result (array/try-init (array/length (get ctor payload)) (lambda [(i i32/T)] (result/T Shape text/T)
+      (let items (try/result (array/try-map-indexed (get ctor payload) (lambda [(i i32/T) (item signature/Type)] (result/T Shape text/T)
         (let/* [
           (at (+ depth i))
-          (item (array/get (get ctor payload) i))
           (child (try/result (visit state item (+ at 1))))]
-          (if (>= at (limit)) (variant _ Ok (variant _ Cut))
-            (let read (text/format "(match a (" (pattern ctor i) " v)" fallback ")")
-              (do
-                (add state (text/format "payload" id "-" (get ctor index) "-" i)
-                  (text/format arg (payload item read)))
-                (variant _ Ok child))))))))
-        (variant _ Ok (new Constructor (get ctor name) items (array/map (get ctor payload) scalar-field))))))))]
-    (variant _ Ok (variant _ Enum id choices))))
+          (variant _ Ok (if (< at (limit)) child (variant _ Cut)))))))
+        (variant _ Ok (new Constructor (get ctor name) items (array/map (get ctor payload) scalar-field))))))))
+    (shape (variant Shape Enum id choices))]
+    (do
+      (if (accessors state depth shape)
+        (let/* [
+          (arg (text/format "[(a " (signature/render-type type) ")] "))
+          (arms (array/map cases (lambda [ctor]
+            (text/format "(" (pattern ctor -1) " " (get ctor index) ")"))))
+          (fallback (if (= (array/length cases) 1) "" " (_ (trap))"))]
+          (do
+            (add state (text/format "tag" id) (text/format arg "i32/T (match a " (text/join arms " ") ")"))
+            (array/for-each cases (lambda [ctor] (payloads state ctor arg fallback depth id 0))))) ())
+      (variant _ Ok shape))))
+
+(fn/private payloads [(state State) (ctor declaration/Case) (arg text/T) (fallback text/T)
+  (depth i32/T) (id i32/T) (i i32/T)] unit/T
+  (if (or (>= (+ depth i) (limit)) (= i (array/length (get ctor payload)))) ()
+    (let read (text/format "(match a (" (pattern ctor i) " v)" fallback ")")
+      (do
+        (add state (text/format "payload" id "-" (get ctor index) "-" i)
+          (text/format arg (payload (array/get (get ctor payload) i) read)))
+        (payloads state ctor arg fallback depth id (+ i 1))))))
 
 ; Only generated helpers see the private aliases for transitive dependencies.
 (fn/private qualify [(source text/T) (prefix text/T) (name text/T)] text/T
@@ -414,11 +426,13 @@
       source)))
 
 ; Plans statically typed accessors while keeping each expression evaluation inside Wasm.
-(fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)] (result/T Plan text/T)
+; The direct callback can omit accessors for a fully checked outer record or enum.
+(fn plan [(ctx signature/Context) (type signature/Type) (prefix text/T)
+  (direct (-> text/T Shape bool/T))] (result/T Plan text/T)
   (let/* [
-    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)
-      (signature/type-stack) (variant _ None)))
     (name (signature/render-type type))
+    (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)
+      (signature/type-stack) (variant _ None) direct name))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
     (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))
     (_ (if wrapped
