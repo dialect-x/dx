@@ -825,18 +825,20 @@ if [[ $mode == fmt ]]; then
     shift 2
   fi
   if [[ ${1-} == --check ]]; then flags+=(--check); shift; fi
-  # Only the repository helper may default to formatting the entire checkout.
+  # Require an explicit path before walking a directory.
   [[ $# -gt 0 ]] || { usage; exit 2; }
   for path in "$@"; do
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
-  if [[ ${flags[0]-} == --check || ${flags[2]-} == --check ]]; then
-    for path in "$@"; do
-      if [[ -d $path ]]; then
-        load_stream_tools
-        check_format_trees "${flags[1]-}" "$@"
-      fi
-    done
+  operation=format-trees
+  if [[ ${flags[0]-} == --check || ${flags[2]-} == --check ]]; then operation=check-trees; fi
+  for path in "$@"; do
+    if [[ -d $path ]]; then
+      load_stream_tools
+      format_trees "${flags[1]-}" "$operation" "$@"
+    fi
+  done
+  if [[ $operation == check-trees ]]; then
     if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_checks "$@"; fi
   fi
   if [[ -z ${flags[0]-} ]] && load_stream_tools; then

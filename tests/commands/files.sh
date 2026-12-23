@@ -61,6 +61,25 @@ cat > write-file.dx <<'DX'
       ((Err errno) (cli/exit errno)))))
 DX
 mkdir 'write dir'
+cat > overwrite.dx <<'DX'
+(import std/cli)
+(fn main [] unit/T
+  (match (cli/overwrite-file-at 3 "existing" (byte-array/literal 65))
+    ((Ok _) ())
+    ((Err code) (cli/exit code))))
+DX
+"$repo/dx" build overwrite.dx -o overwrite.wasm
+overwrite_existing() { wasmtime run --dir 'write dir::.' overwrite.wasm; }
+if overwrite_existing; then exit 1; fi
+[[ ! -e 'write dir/existing' ]]
+printf original > 'write dir/target'
+ln -s target 'write dir/existing'
+if overwrite_existing; then exit 1; fi
+[[ $(<'write dir/target') == original ]]
+rm 'write dir/existing'
+ln 'write dir/target' 'write dir/existing'
+overwrite_existing
+[[ $(<'write dir/target') == A ]]
 cat > create-new.dx <<'DX'
 (import std/cli)
 (fn main [] unit/T

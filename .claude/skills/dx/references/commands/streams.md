@@ -106,6 +106,9 @@ The comparison distinguishes a BOM, line endings and composed or decomposed spel
 Errors carry a WASI errno, including a bad-descriptor error when reusing a closed handle.
 
 Use `(cli/write-file path bytes)` to create or truncate a file under a writable grant.
+Use `(cli/overwrite-file-at directory path bytes)` to truncate an existing file in place under a specific grant.
+It rejects a missing file or final symbolic link and preserves hard links.
+A failed write can leave a partial file.
 It returns `(result/T unit/T i32/T)` and handles short writes.
 Empty input creates an empty file.
 The file closes before the call returns.

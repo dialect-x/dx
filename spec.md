@@ -254,10 +254,13 @@ When [concurrent fetches](docs/spec/dependencies.md) install a shared snapshot, 
 [Directory formatting checks](docs/spec/formatting.md) walk dX and Markdown files with a separate grant for each root.
 The installed command and whole-checkout checks work with Node blocked.
 
+[Recursive formatting](docs/spec/formatting.md) validates all selected directories before changing any file.
+Run `./dx fmt .` to format the checkout without Node.
+
 ## Next small milestone
 
-Support `dx fmt DIR` with Node blocked.
-Validate every selected source before writing changes and preserve file permissions, hard links and ignored paths.
+Route explicit compiler selection for named formatting checks and stdin through the same dX formatter as directory checks.
+Cover the installed command with Node blocked and keep diagnostics in argument order.
 
 ## Bootstrap details
 

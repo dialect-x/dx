@@ -30,6 +30,10 @@ The Markdown suffix accepts any combination of uppercase and lowercase letters.
 Use `./dx fmt --check std` for the standard library or `./dx fmt --check .` for the entire checkout without Node.
 Directory checks visit regular dX and Markdown files in depth-first name order and skip symlinks, `_build`, `node_modules` and hidden directories except `.claude`.
 You can mix directories and named files in one check.
+Use `./dx fmt std tests` to format both directory trees or `./dx fmt .` to format the whole checkout.
+For writes, pass directories and individual files in separate commands.
+The formatter checks every directory in the same command before writing changes in place.
+
 The [launcher](../../../../../docs/spec/launcher.md) groups up to 64 files totaling at most 512 KiB for each formatter invocation.
 The Linux amd64 native build host can send longer lists in a single stream of up to 8 MiB including the length headers.
 It records each file’s byte range and decodes each one independently, so a partial UTF-8 sequence cannot continue in the next file.

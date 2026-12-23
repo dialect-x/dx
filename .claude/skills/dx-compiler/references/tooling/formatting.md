@@ -15,7 +15,8 @@ A checker build failure or file access failure selects separate formatting and d
 Run `./dx fmt --compiler FILE.wasm --check .` for formatting alone with a specific compiler.
 The [installed checks](../../../../../tests/release-loop.sh) compare mixed file and directory arguments with both default and explicit compiler selection.
 When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
-In a checkout, `dx fmt` and `node tools/indent-dx.mjs` ignore `DX_COMPILER` and use `lib/dx.wasm` unless given `--compiler`.
+In a checkout, `dx fmt` ignores `DX_COMPILER` and uses `lib/dx.wasm` unless given `--compiler`.
+For recursive writes, test a later invalid tree and compare stderr exactly so launcher cleanup errors cannot hide behind an expected failure.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or [file lists](../../../dx/references/commands/check.md) use the preview command without directory grants.
 For large read-only batches, test both the native `--sources` stream and the shell groups with the host absent.

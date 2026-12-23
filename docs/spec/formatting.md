@@ -11,6 +11,11 @@ The [walker](../../tools/repository-path.dx) includes regular `.dx` and Markdown
 It skips symlinks, `_build`, `node_modules` and hidden directories except `.claude`.
 Each directory has a separate WASI grant and the formatter receives explicitly named files through stdin.
 Checks report all problems in argument order and leave the sources untouched.
+Use `dx fmt DIR...` to write changes in one or more directory trees.
+Write mode takes directories separately from explicit files so it never needs to grant access to their siblings.
+The formatter validates every source and rechecks the contents of each changed file before the first write.
+It overwrites existing files in place, preserving executable permissions and hard links.
+It rejects final symlinks but cannot prevent edits after validation or roll back a failed write.
 The combined repository checker also enforces dX file naming conventions.
 Use `tools/check-docs.sh --source` to check formatting before public documentation in one [dX command](../../pkg/check-source.dx) built by the checkout compiler.
 When a Linux check combines multiple files in one stream, the launcher supplies a byte boundary for each source.

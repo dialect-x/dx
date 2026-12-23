@@ -484,6 +484,14 @@
   (with-open-write path
     (lambda [(writer Writer)] (result/T unit/T i32/T) (write-chunk writer bytes))))
 
+; Truncates an existing file under a directory grant and writes all bytes in place.
+; Rejects a final symlink and never creates a missing destination.
+; A write failure can leave a partial file.
+(fn overwrite-file-at [(directory i32/T) (path text/T) (bytes byte-array/T)] (result/T unit/T i32/T)
+  (scoped-file (open-file path 8 64 :lookup 0 :directory directory)
+    (lambda [file] (write-descriptor (get file fd) bytes))
+    (lambda [e] e)))
+
 ; Identifies the failed replacement step and retains both errors if cleanup fails.
 (enum ReplaceError (Create i32/T) (Save i32/T) (Rename i32/T) (Cleanup ReplaceError i32/T))
 

@@ -1,3 +1,4 @@
+(import std/utf8)
 (import repository-path)
 (import revision)
 (import std/iter)
@@ -52,32 +53,56 @@
         (do (vector/fold edits () (lambda [_ emit] (emit))) (cli/eprintln "ready")) ())
       (do (cli/eprint errors) (cli/exit (if (staged mode) 3 1))))))
 
-(fn/private check-entry [(fd i32/T) (base text/T) (path text/T)] text/T
+(struct/private Edit [(fd i32/T) (path text/T) (label text/T) (source text/T) (result text/T)])
+
+(fn/private verify [(edit Edit)] unit/T
+  (match (cli/read-file-text-at (get edit fd) (get edit path) :follow false)
+    ((Ok source) :when (text/= source (get edit source)) ())
+    (_ (fail "write" (text/format (get edit label) ": file changed during edit")))))
+
+(fn/private save [(edit Edit)] unit/T
+  (let bytes (match (utf8/encode (get edit result)) ((Ok data) data) (_ (trap)))
+    (match (cli/overwrite-file-at (get edit fd) (get edit path) bytes)
+      ((Ok _) ())
+      ((Err code) (fail "write" (text/format (get edit label) ": cannot write file (errno " code ")"))))))
+
+(fn/private check-entry [(fd i32/T) (base text/T) (path text/T) (mode text/T) (edits (vector/T Edit))] text/T
   (let label (repository-path/label base path)
     (match (cli/read-file-text-at fd path :follow false)
-      ((Ok source) (preview "check" label source revision/stage))
+      ((Ok source) (preview mode label source (lambda [original result]
+        (if (text/= result original) () (vector/push edits (new Edit fd path label original result))))))
       ((Err (InvalidUtf8 _)) (invalid "check" label))
       ((Err (Io code)) (text/format label ": cannot read file (errno " code ")")))))
 
-(fn/private check-tree [(fd i32/T) (root text/T)] bool/T
+(fn/private check-tree [(fd i32/T) (root text/T) (mode text/T) (edits (vector/T Edit))] bool/T
   (let/* [
     (base (repository-path/directory-label root))
     (files (repository-path/files "." (lambda [path] (cli/read-directory-at fd path))
       :suffixes (array/literal text/T ".dx" ".md" ".MD" ".Md" ".mD") :checkout true))]
     (iter/fold files false (lambda [failed step]
       (let message (match step
-        ((Ok item) (check-entry fd base (get item path)))
+        ((Ok item) (check-entry fd base (get item path) mode edits))
         ((Err problem) (text/format "Cannot list directory: " (repository-path/label base (get problem path)))))
         (if (text/= message "") failed (do (cli/eprintln message) true)))))))
 
-(fn/private check-trees [(paths (array/T text/T)) (i i32/T) (failed bool/T)] unit/T
-  (if (= i (array/length paths)) (if failed (cli/exit 1) ())
-    (check-trees paths (+ i 1) (or (check-tree (+ i 3) (array/get paths i)) failed))))
+(fn/private check-trees [(paths (array/T text/T)) (mode text/T) (edits (vector/T Edit)) (i i32/T) (failed bool/T)] bool/T
+  (if (= i (array/length paths)) failed
+    (check-trees paths mode edits (+ i 1) (or (check-tree (+ i 3) (array/get paths i) mode edits) failed))))
 
-; Repairs, formats or checks source streams and checks explicitly granted directories.
+(fn/private trees [(paths (array/T text/T)) (mode text/T)] unit/T
+  (let/* [
+    (edits ((vector/create Edit)))
+    (failed (check-trees paths mode edits 0 false))]
+    (if failed (cli/exit 1)
+      (do
+        (vector/fold edits () (lambda [_ edit] (verify edit)))
+        (vector/fold edits () (lambda [_ edit] (save edit)))))))
+
+; Repairs, formats or checks source streams and explicitly granted directories.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "check-trees" :rest paths) (check-trees paths 0 false))
+    ((:array "check-trees" :rest paths) (trees paths "check"))
+    ((:array "format-trees" :rest paths) (trees paths "stage"))
     ((:array "checks" :rest args) :when (>= (array/length args) 2)
       (batch "check" (source-batch/read args)))
     ((:array "frames" :rest labels)

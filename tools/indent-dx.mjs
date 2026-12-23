@@ -2,8 +2,8 @@
 import {standaloneReader, writePreview} from './reader.mjs'
 import {takeCompiler} from './standalone.mjs'
 import {catalogReader} from './documentation.mjs'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -11,23 +11,6 @@ const bundled = existsSync(join(root, 'lib/catalog.wasm'))
 let check, compiler, format
 const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const changes = new Map()
-const ignored = new Set(['_build', 'node_modules'])
-
-function visit(dir) {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const path = join(dir, entry.name)
-    if (entry.isDirectory() && (!entry.name.startsWith('.') || entry.name === '.claude') && !ignored.has(entry.name)) {
-      visit(path)
-    } else if (entry.isFile() && /\.(dx|md)$/.test(entry.name)) {
-      if (check && /[A-Z_].*\.dx$/.test(entry.name)) {
-        console.error(relative(root, path) + ' must use lowercase words separated by hyphens')
-        process.exitCode = 1
-      }
-      formatFile(path, relative(root, path))
-    }
-  }
-}
-
 function formatFile(path, label) {
   try {
     const source = decoder.decode(readFileSync(path))
@@ -63,14 +46,13 @@ if (import.meta.main) {
     compiler = selected ?? join(root, 'lib/dx.wasm')
     check = args[0] === '--check'
     if (check) args.shift()
-    if (args.some(path => !path || path.startsWith('--') || (path === '-' && args.length !== 1))) {
-      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] [FILE... | -]')
+    if (!args.length || args.some(path => !path || path.startsWith('--') || (path === '-' && args.length !== 1))) {
+      console.error('Usage: indent-dx.mjs [--compiler FILE.wasm] [--check] (FILE... | -)')
       process.exitCode = 2
     } else {
       // Validate a selected compiler before an installed command reads any input.
       if (selected && bundled) format = standaloneReader(selected).format
-      if (!args.length) visit(root)
-      else if (args[0] === '-') formatFile(0, '<stdin>')
+      if (args[0] === '-') formatFile(0, '<stdin>')
       else for (const path of args) formatFile(path, path)
       // Read and format every input before writing the first change.
       if (!process.exitCode) {

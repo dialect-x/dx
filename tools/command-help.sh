@@ -16,7 +16,7 @@ command_forms() {
     'dx fix [--compiler FILE.wasm] ([--edits] (FILE | -) | --write FILE)'
     'dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...'
     'dx select [--compiler FILE.wasm] --stdio DIR -- PATH [PATH ...]'
-    'dx fmt [--compiler FILE.wasm] (FILE... | --check PATH... | [--check] -)'
+    'dx fmt [--compiler FILE.wasm] (FILE... | DIR... | --check PATH... | [--check] -)'
   )
   for mode in lint calls bindings effects type definition references rename; do
     inspection_forms "$mode"
