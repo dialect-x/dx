@@ -285,10 +285,13 @@ The walker reads files named `-` literally and reports traversal errors without 
 [Literal search](docs/spec/selector.md) now uses the dX command for every launcher path, including uncached builds and sessions.
 The [dX benchmark](bench/launch.md#cached-repository-search) verifies each timed run against the public command’s warm output.
 
+[Structural queries](docs/spec/selector.md) with an explicit compiler now run on named files and stdin through Wasmtime.
+Mixed input lists preserve order and single-input patch previews support `--source` without Node.
+
 ## Next small milestone
 
-Run read-only `dx select --compiler FILE.wasm` queries over stdin and named files without Node.
-Keep the output modes, input order and error diagnostics covered by launcher tests.
+Run directory queries with an explicit compiler through the dX selector.
+Keep matches from earlier files on a traversal failure and avoid replaying output through the host reader.
 
 ## Bootstrap details
 

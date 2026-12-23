@@ -132,7 +132,7 @@ query_group() {
     elif [[ -n ${host[0]-} ]]; then
       node "${host[@]}" "$1" || status=$?
     else
-      echo "Cannot open search path: $1" >&2
+      echo "Cannot open $mode path: $1" >&2
       exit 2
     fi
   else
@@ -406,14 +406,17 @@ prepare_query_command() {
     --std-preopen --entry "$tool.dx" build </dev/null > "$run_module" || exit 2
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.
-search_inputs() {
+query_inputs() {
+  local tool=$1
+  shift
   local selected=$1 work= run_module path status result=1 kinds= large= parallel=1 kind=directory
   local -a options=("$2" "$3") host=() files=() sources=() labels=() grants=()
   shift 3
-  prepare_query_command search "$selected"
-  stream_arguments "$@" || { echo 'Expected UTF-8 search paths.' >&2; exit 2; }
+  prepare_query_command "$tool" "$selected"
+  stream_arguments "$@" || { echo "Expected UTF-8 $tool paths." >&2; exit 2; }
   # Wasmtime requires UTF-8 arguments, so decode malformed term bytes on a separate stream.
   if ! stream_arguments "${options[1]}"; then
+    [[ $tool == search ]] || { echo 'Expected a UTF-8 selector.' >&2; exit 2; }
     options[1]=$(builtin printf '%s' "${options[1]}" | "${plain_compiler[@]}" "$run_module" decode-term) || exit 2
   fi
   if (( $# == 0 )); then
@@ -433,7 +436,7 @@ search_inputs() {
       else kinds=; break
       fi
     done
-    if [[ $kinds == *f* && ( $kinds == *d* || $# -ge 4 ) ]] &&
+    if [[ $kinds == *f* && ( $tool == select || $kinds == *d* || $# -ge 4 ) ]] &&
        read_stream_inputs 524288 524288 "$kinds" "$@"; then
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |

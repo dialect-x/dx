@@ -104,7 +104,7 @@ exec "$RUNTIME" "$@"
   const engine = mkdtempSync(join(work, 'format runtime '))
   writeFileSync(join(engine, 'wasmtime'), `#!/bin/sh
 case " $* " in
-  *" check <stdin> "|*" needle - ") exec "$RUNTIME" "$@" ;;
+  *" check <stdin> "|*" needle - "|*" forms (form fn needle) - ") exec "$RUNTIME" "$@" ;;
   *) echo 'unexpected compiler launch' >&2; exit 92 ;;
 esac
 `, {flag: 'wx', mode: 0o755})
@@ -116,6 +116,31 @@ esac
   const selected = join(work, 'selected.wasm')
   copyFileSync(compiler, selected, constants.COPYFILE_EXCL)
   const args = ['search', '--compiler', selected, 'needle', '-']
+  const query = ['select', '--compiler', selected]
+  const match = '(atom needle)'
+  const form = '(form fn needle)'
+  const select = (...args) => cold([...query, ...args], cache)
+  const firstQuery = select('--forms', form, '-')
+  assert.equal(firstQuery.status, 0, firstQuery.stderr)
+  assert.equal(firstQuery.stdout, input)
+  const cached = spawnSync(entry, [...query, '--forms', form, '-'], {...options, input, env: {...env,
+    DX_CACHE_DIR: cache, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
+  assert.equal(cached.status, 0, cached.stderr)
+  assert.equal(cached.stdout, input)
+  assert.equal(select('--spans', match, '-').stdout, '(span "-" 4 10)\n')
+  assert.deepEqual(JSON.parse(select('--json', match, '-').stdout),
+    {path: '-', line: 1, column: 5, start: 4, end: 10, text: 'needle'})
+  assert.equal(select('--source', '(replace (atom needle) next)', '-').stdout, input.replace('needle', 'next'))
+  const path = 'tree/file'
+  const ordered = select(match, path, '-', path)
+  assert.equal(ordered.status, 0, ordered.stderr)
+  assert.equal(ordered.stdout, 'tree/file:1:1: needle\n-:1:5: needle\ntree/file:1:1: needle\n')
+  const missing = select(match, path, 'absent.dx')
+  assert.equal(missing.status, 2)
+  assert.equal(missing.stdout, 'tree/file:1:1: needle\n')
+  assert.match(missing.stderr, /absent\.dx/)
+  assert.equal(select('(atom absent)', path, '-').status, 1)
+  assert.equal(select('--forms', '(remove (atom needle))', '-').stderr, '--forms requires a read-only query\n')
   const built = cold(args, cache)
   assert.equal(built.status, 0, built.stderr)
   assert.equal(built.stdout, '-:1:' + input)
@@ -125,6 +150,9 @@ esac
   assert.equal(reused.status, 0, reused.stderr)
   assert.equal(reused.stdout, '-:2:needle\n')
   writeFileSync(selected, 'different compiler')
+  const rejectedSelector = select('--forms', form, '-')
+  assert.equal(rejectedSelector.status, 2, rejectedSelector.stderr)
+  assert.equal(rejectedSelector.stdout, '')
   const stale = run()
   assert.equal(stale.status, 2, stale.stderr)
   assert.equal(stale.stdout, '')
@@ -193,35 +221,37 @@ async function checkModules(warm) {
     process.env.PATH = path
   }
 
-  const select = ['select', '(form fn a)', 'sample.dx']
-  assert.equal(execFileSync(dx, select, options), 'sample.dx:2:1: (fn a [] i32/T 1)\n')
+  // Exercise the reader module cache independently of the launcher's WASI command cache.
+  const reader = file => [join(work, 'tools/select.mjs'), '', '--compiler', file, '(form fn a)', 'sample.dx']
+  const select = reader(compiler)
+  assert.equal(execFileSync(process.execPath, select, options), 'sample.dx:2:1: (fn a [] i32/T 1)\n')
   writeFileSync(entry, '(fn a [] i32/T 42)\n')
   const selected = 'sample.dx:1:1: (fn a [] i32/T 42)\n'
-  assert.equal(execFileSync(dx, select, warm), selected)
+  assert.equal(execFileSync(process.execPath, select, warm), selected)
 
   // An explicit seed can reuse the selected reader when the bundled seed is byte-identical.
   mkdirSync(join(work, 'lib'))
   const seed = join(work, 'lib/dx.wasm')
-  const seeded = ['select', '--compiler', seed, ...select.slice(1)]
+  const seeded = reader(seed)
   writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
   checkToolKey()
-  assert.equal(execFileSync(dx, seeded, warm), selected)
+  assert.equal(execFileSync(process.execPath, seeded, warm), selected)
   // A small command replays a real reader build without another full compiler startup.
   const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')
   const replay = join(work, 'replay.dx')
   writeFileSync(replay, `(import std/cli) (fn main [] unit/T (cli/print ${JSON.stringify(report.toString())}))`, {flag: 'wx'})
   writeFileSync(seed, compileStandalone(compiler, replay, 'build'))
-  assert.match(spawnSync(dx, seeded, warm).stderr, /compiler invoked/)
-  assert.equal(execFileSync(dx, seeded, options), selected)
-  assert.equal(execFileSync(dx, select, warm), selected)
-  assert.equal(execFileSync(dx, seeded, warm), selected)
+  assert.match(spawnSync(process.execPath, seeded, warm).stderr, /compiler invoked/)
+  assert.equal(execFileSync(process.execPath, seeded, options), selected)
+  assert.equal(execFileSync(process.execPath, select, warm), selected)
+  assert.equal(execFileSync(process.execPath, seeded, warm), selected)
 
   for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
     for (const args of [select, seeded]) {
-      const result = spawnSync(dx, args, warm)
+      const result = spawnSync(process.execPath, args, warm)
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /compiler invoked/)
     }

@@ -19,10 +19,11 @@ A downstream reader can stop a listing early.
 If the reader closes the pipe during `--source`, the incomplete document causes the command to exit with status 1.
 Linux checkouts with `sha256sum` can reuse this command after verifying the current compiler, tool and library inputs.
 For other short lists the launcher can reuse a prepared selector once per input or fall back to the live reader.
-Specifying a compiler selects the live reader.
-With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx` builds the reader once for the query, inputs and patch validation.
+With a trusted standalone compiler, `./dx select --compiler dx.wasm '(form fn main)' app/hello.dx -` runs the dX selector over the named file and then stdin without Node.
+The launcher prepares the selector before reading stdin and preserves earlier matches if a later input fails.
+This path supports `--forms`, `--spans`, `--json` and single-input `--source` previews.
 The bundled selector reads [JSON and CSV files](search.md#inspecting-data-files) and [Markdown sections](markdown.md) as read-only views.
-An explicit compiler builds the live reader with the same conversions.
+With an explicit compiler, directory queries and checked edits still use the live reader.
 Use `./dx fix --compiler dx.wasm FILE` for a repair preview.
 Queries are data.
 Names match source spellings, including import aliases and modifiers.

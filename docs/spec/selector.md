@@ -59,7 +59,9 @@ The [launcher](../../dx) verifies the compiler, tool and imported sources on Lin
 The same command can [search directories](../../.claude/skills/dx/references/commands/search.md#directory-and-data-queries) for files and forms.
 It streams matches in sorted depth-first order and hands filesystem errors to the [full command](../../tools/select.mjs) after the last published file.
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
-The full command handles explicit compiler selection, lists containing stdin, larger inputs and explicit workspaces.
+With an explicit compiler the launcher builds the same dX selector for regular files and stdin, including mixed lists and single-input patch previews.
+The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
+The full command handles explicit workspaces and directory queries with an explicit compiler.
 Its [dX reader](../../compiler/span.dx) checks the flags before parsing the query and validates the operation before opening any source file.
 It reads the option prefix and query through the UTF-16 transfer page and returns the argument positions of the workspace and first path.
 The host keeps the file names and handles filesystem access.
