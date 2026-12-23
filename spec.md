@@ -95,10 +95,12 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
+The [help build](tools/help-build.dx) uses the compiler’s input reports so unrelated standard module edits update the live pages without rebuilding the reader.
+
 ## Next small milestone
 
-Avoid rebuilding checkout help when an unrelated standard module changes.
-Use the compiler’s input report to identify the reader’s dependencies and still show live edits to the requested module.
+Measure the Node fallback for `dx eval` on standard result values with numeric payloads.
+Investigate a shared native display path that avoids a separate prebuilt helper for every pair of payload types.
 
 ## Bootstrap details
 

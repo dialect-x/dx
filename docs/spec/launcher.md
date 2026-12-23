@@ -58,9 +58,13 @@ The [launcher](../../dx) uses the same setting for direct inspections on Linux w
 The [launcher checks](../../tests/local-compiler.mjs) cover the byte threshold, limited hosts and a cap inherited from a parent.
 
 The [checkout helper](../../tools/checkout-help.sh) uses `lib/dx.wasm` on Linux amd64 to build the [dX help command](../../pkg/help.dx) and the [operation example generator](../../tools/operation-example.dx) in parallel.
-It hashes the seed, standard sources, documentation sources, manifests and example templates before and after a cold build.
-The reader and generated examples are published together under `dx-help-v1` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
+The [build report reader](../../tools/help-build.dx) unpacks the two `build-inputs` replies and combines their input lists.
+If a shared dependency has different checksums in the two replies, preparation fails.
+Before publication the launcher compares both reports against current files and rechecks the seed, lock file, build report reader and example templates.
+The reader and generated examples are published together under `dx-help-v2` in the absolute `DX_CACHE_DIR` or the checkout’s `_build` directory.
+The saved list identifies which paths to hash on the next request.
 Each hit verifies the reader and example bytes before use.
+An edit to a standard module outside those dependencies changes the live page without rebuilding the reader.
 Preparation leaves stdin untouched and ignores `DX_COMPILER`.
 
 With the reader ready, `dx help std` can list the current standard modules without Node or directory grants.

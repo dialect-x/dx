@@ -1,0 +1,50 @@
+(import std/array)
+(import std/base64)
+(import std/cli)
+(import std/json)
+(import std/map)
+(import std/result)
+(import std/text)
+
+(fn/private fail [(path text/T)] unit/T
+  (do (cli/eprintln (text/format "Invalid help build " path)) (cli/exit 1)))
+
+; Preserve the compiler's checksums when translating local names to checkout paths.
+(fn/private input [(seen (map/T text/T text/T)) (root text/T) (item json/T)] unit/T
+  (match item
+    ((Array (:array (String name) (String digest)))
+      (let path (if (text/starts-with name "std/") name (text/format root "/" name))
+        (match (map/get seen path)
+          ((Some previous) (if (text/= previous digest) () (fail path)))
+          (_ (do
+            (map/put seen path digest)
+            (cli/println (text/format digest "  " path)))))))
+    ; The launcher separately checks for the appearance of an optional lock file.
+    ((Array (:array (String "dx.lock") (Null))) ())
+    (_ (fail root))))
+
+(fn/private (required Value Error) [(path text/T) (value (result/T Value Error))] Value
+  (match value
+    ((Ok data) data)
+    (_ (do (fail path) (trap)))))
+
+(fn/private unpack [(seen (map/T text/T text/T)) (name text/T) (root text/T)] unit/T
+  (let/* [
+    (source (required name (cli/read-file-text (text/format name ".json") :follow false)))
+    (report (required name (json/read source)))]
+    (match (json/field report "inputs")
+      ((Some (Array items))
+        (do
+          (array/for-each items (lambda [item] (input seen root item)))
+          (match (json/field report "wasm")
+            ((Some (String encoded))
+              (let bytes (required name (base64/decode encoded))
+                (required name (cli/with-create-new (text/format name ".wasm")
+                  (lambda [writer] (cli/write-chunk writer bytes))))))
+            (_ (fail name)))))
+      (_ (fail name)))))
+
+; Extracts the help commands from two build reports and prints their input checksums in order.
+(fn main [] unit/T
+  (let seen ((map/create text/T text/T))
+    (do (unpack seen "help" "pkg") (unpack seen "examples" "tools"))))

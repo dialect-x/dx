@@ -83,6 +83,15 @@ exec "$HELP_ENGINE" "$@"
 ENGINE
     chmod +x "$work/bin/wasmtime"
     ./dx help --sexp std > "$work/catalog"
+    # Standard pages are live inputs even when the compiler did not import them.
+    printf '%s\n' '; Newly added.' '(fn item [] i32/T 1)' > std/sample-doc.dx
+    ./dx help std/sample-doc/item > "$work/new"
+    grep -Fq 'Newly added.' "$work/new"
+    printf '%s\n' '; Now updated.' '(fn item [] i32/T 1)' >| std/sample-doc.dx
+    ./dx help std/sample-doc/item > "$work/revised"
+    grep -Fq 'Now updated.' "$work/revised"
+    ./dx help --search 'Now updated.' > "$work/search"
+    grep -Fq 'std/sample-doc/item' "$work/search"
     rm "$work/bin/wasmtime"
     grep -Fq '(builtin (immutable-array/get ' "$work/catalog"
     ./dx help --search 'Adds two values.' > "$work/before"
@@ -95,12 +104,12 @@ ENGINE
     grep -Fq 'Sums two values.' "$work/updated"
     ./dx help --search 'Sums two values.' > "$work/after"
     grep -Fq 'std/i64/+' "$work/after"
-    printf '%s\n' '; Newly added.' '(fn item [] i32/T 1)' > std/sample-doc.dx
-    ./dx help std/sample-doc/item > "$work/new"
-    grep -Fq 'Newly added.' "$work/new"
-    printf '%s\n' '; Now updated.' '(fn item [] i32/T 1)' >| std/sample-doc.dx
-    ./dx help std/sample-doc/item > "$work/changed"
-    grep -Fq 'Now updated.' "$work/changed"
+    # An edited reader must replace the command even with unchanged size and timestamp.
+    sed 's/Use dx help/Try dx help/' pkg/help.dx > "$work/reader"
+    touch -r pkg/help.dx "$work/reader"
+    mv "$work/reader" pkg/help.dx
+    ./dx help std > "$work/names"
+    grep -Fq 'Try dx help std/MODULE' "$work/names"
   )
 fi
 [[ ! -e $work/bin/calls ]] || { echo 'Offline help started Node' >&2; exit 1; }
