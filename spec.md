@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-The native host handles scalar hash maps and sets without Node.
-Each snapshot visits at most 64 buckets and displays up to eight pairs or sixteen members while reporting the exact number omitted.
+The native host displays top-level bitsets, radix tries, scalar hash maps, sets and directed graphs with scalar keys without Node.
+Bounded snapshots display up to eight pairs or sixteen members and report the exact number omitted.
 General previews still use Node.
 
 ## Next small milestone
 
-Extend native snapshot previews to directed graphs with scalar keys, bitsets and radix tries.
-Share the single-field renderer and preserve each collection's scan limits and original size.
-Compare one-shot and streamed results with the general renderer.
+Use the native member renderer for line indexes, ordered bags and sorted arrays of scalar items.
+Read only the visible prefix through `maybe-at` without invoking comparison or projection callbacks.
+Verify one-shot and streamed output against the general renderer.
 
 ## Bootstrap details
 

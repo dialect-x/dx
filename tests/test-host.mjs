@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    members: {input: memberExpressions.join('\n'), extra: memberImports},
     sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
@@ -2580,6 +2581,14 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const members = repliesFor('members')
+  assert.ok(members.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(members.slice(0, -1).map(reply => [reply.length, reply.truncated]),
+    [[1, true], [2, true], [2, false], [65, true], [1, false], [0, false], [2, false], [1, true], [20, true]])
+  assert.equal(members[1].value, '(bitset 2047 … 1 more)')
+  assert.equal(members[3].value, '(digraph … 65 more)')
+  assert.equal(members[7].value, '(radix-trie "' + 'x'.repeat(127) + '"…)')
+  assert.equal(members.at(-1).diagnostic, 'unreachable')
   const sets = repliesFor('sets')
   assert.ok(sets.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(sets.slice(0, -1).map(reply => [reply.length, reply.truncated]),

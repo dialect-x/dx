@@ -245,11 +245,16 @@
   (text/format "(struct " field
     " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"))
 
-; Capture the table once and widen only the entries in its bounded snapshot.
-(fn/private table-plan [(plan preview/Plan) (prefix text/T) (result signature/Type) (module text/T)] preview/Plan
+; Capture the collection once and widen only the entries in its bounded snapshot.
+(fn/private snapshot-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (args (get (signature/underlying result) args))
-    (key (preview/scalar-field (array/get args 0)))
+    (module (match (get plan shape) ((Indexed kind 0 _) kind) (_ (trap))))
+    (key (match module
+      ("bitset" "i32/T")
+      ("radix-trie" "text/T")
+      (_ (preview/scalar-field (array/get args 0)))))
+    (size (if (text/= module "bitset") "count" "size"))
     (pairs (text/= module "map"))
     (limit (if pairs (i32// (preview/limit) 2) (preview/limit)))
     (payload (if pairs
@@ -261,11 +266,12 @@
     (source (text/format
       "(import std/" module " :as " prefix "table)\n(import std/array :as " prefix "array)\n"
       (if pairs (pair-declaration fields) (field-declaration fields))
-      "(struct " snapshot " [(length i32/T) (items eq/T)] :wasm/structural)\n"
+      "(struct " snapshot " [(length i32/T) (items eq/T)" (if pairs "" " (label eq/T)") "] :wasm/structural)\n"
       "(fn " prefix "preview [] " snapshot " (let table (" prefix "value) "
-      "(new " snapshot " (" prefix "table/size table) (eq/of-ref (" prefix "array/map "
+      "(new " snapshot " (" prefix "table/" size " table) (eq/of-ref (" prefix "array/map "
       "(" prefix "table/preview table " limit ") "
-      "(lambda [item] (eq/of-ref (new " fields " " payload "))))))))"))]
+      "(lambda [item] (eq/of-ref (new " fields " " payload ")))))"
+      (if pairs "" (text/format " (eq/of-ref " (json/quote module) ")")) ")))"))]
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Evaluate the pair once and represent an absent pair with a null record.
@@ -386,10 +392,14 @@
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
-    ((Indexed "set" 0 _) :when (match (signature/underlying result)
-      ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)} (direct-field item))
+    ((Indexed (:or "set" "digraph") 0 _) :when (match (signature/underlying result)
+      ({head (Named {owner (:or "std/set" "std/digraph") token {value (Symbol "T")}}) args (:array item)} (direct-field item))
       (_ false))
-      "set")
+      "members")
+    ((Indexed (:or "bitset" "radix-trie") 0 _) :when (match (signature/underlying result)
+      ({head (Named {owner (:or "std/bitset" "std/radix-trie") token {value (Symbol "T")}}) args (:array)} true)
+      (_ false))
+      "members")
     ((Indexed "map" 0 _) :when (match (signature/underlying result)
       ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key item)}
         (and (direct-field key) (direct-field item)))
@@ -566,13 +576,13 @@
       "enum" "record" "result-text-i32" "result-i32-text" "result-payloads") true)
     (_ false)))
 
-; Identifies helpers that display bounded hash table snapshots.
-(fn table-helper [(name text/T)] bool/T
-  (or (text/= name "map") (text/= name "set")))
+; Identifies helpers that display bounded collection snapshots.
+(fn snapshot-helper [(name text/T)] bool/T
+  (or (text/= name "map") (text/= name "members")))
 
 ; Checks whether a selected helper reports the original sequence length.
 (fn sequence-helper [(name text/T)] bool/T
-  (or (text/= name "simd") (table-helper name) (text/= name "vector") (text/ends-with name "-array")))
+  (or (text/= name "simd") (snapshot-helper name) (text/= name "vector") (text/ends-with name "-array")))
 
 ; Removes the checked type label from a one-line display helper result.
 (fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
@@ -737,8 +747,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
-    (_ (if (and (table-helper selected) (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (table-plan plan prefix (get sig result) selected)))) ()))
+    (_ (if (and (snapshot-helper selected) (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (snapshot-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "enum") (! (get plan wrapped)))

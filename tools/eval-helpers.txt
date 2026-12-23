@@ -28,6 +28,7 @@ immutable-text-array
 immutable-u16-array
 immutable-unit-array
 map
+members
 nested-array
 nested-text-array
 nullable-i31
@@ -55,7 +56,6 @@ record
 result-i32-text
 result-payloads
 result-text-i32
-set
 simd
 text
 text-array

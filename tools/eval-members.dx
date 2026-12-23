@@ -1,0 +1,15 @@
+(import constructor-preview)
+(import std/array)
+
+; Carries a bounded array and the collection name chosen by the compiler.
+(struct Snapshot [(length i32/T) (items eq/T) (label eq/T)] :wasm/structural)
+
+; Evaluates the checked collection once and reads its widened members.
+(import/fn value "expr" "value" [] Snapshot)
+
+; Displays the snapshot with the original collection length and omission count.
+(fn main [] unit/T
+  (let snapshot (value)
+    (constructor-preview/display (lambda [preview]
+      (constructor-preview/entries preview (get snapshot length) (ref/cast (array/T eq/T) (get snapshot items)) :label (ref/cast text/T (get snapshot label))))
+      :length (get snapshot length))))

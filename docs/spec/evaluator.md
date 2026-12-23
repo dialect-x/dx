@@ -147,6 +147,10 @@ It displays up to eight map entries or sixteen set members.
 Each text field has its own limit of 128 UTF-16 code units.
 Streamed replies retain the original table size even when the snapshot is empty.
 
+The native [member renderer](../../tools/eval-members.dx) handles sets, bitsets, radix tries and directed graphs with scalar keys.
+The compiler supplies the collection name, the original size and up to sixteen members.
+Each collection determines how far its bounded scan can go.
+
 A [directed graph](../../std/digraph.dx) uses the same bounded snapshot protocol to show node keys only.
 Each key consumes a slot before its contents and the evaluator never follows edges.
 The total counts distinct nodes, including isolated nodes and keys beyond the first 64 buckets.

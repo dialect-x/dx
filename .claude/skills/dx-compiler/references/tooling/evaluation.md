@@ -149,6 +149,8 @@ A sparse table may exhaust the bucket budget before the slot budget.
 In a native snapshot wrapper, bind the expression once and read both the total and the snapshot from that binding.
 Compare native and general previews in both one-shot and streamed tests, including a sparse table with an unvisited suffix.
 Check the original length and truncation flag separately from the rendered text.
+When adding a collection to the native member renderer, check the outer declaration before selecting the helper.
+A nullable result has the same preview shape as its inner collection and requires a separate null check.
 For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
 Generate a separate `entryN-I` accessor for each reachable field at position `I` in collection `N` because an earlier field can exhaust the budget.
 Keep the provider's field names in display order and validate even the fields beyond the slot limit.

@@ -21,5 +21,14 @@
     (member (new constructor-preview/Member 0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref "a🌱"))))
     (items (array/literal eq/T (eq/of-ref member)))]
     (text/= (constructor-preview/format (lambda [p]
-      (constructor-preview/entries p 2 items :members true)) 16 2 "T" true 2)
+      (constructor-preview/entries p 2 items :label "set")) 16 2 "T" true 2)
       "true 2 (set \"a\"… … 1 more) : T")))
+
+(test "snapshot labels distinguish sparse graphs from empty tries"
+  (let/* [
+    (items (array/literal eq/T))
+    (graph (lambda [(p constructor-preview/Preview)] (constructor-preview/entries p 65 items :label "digraph")))
+    (trie (lambda [(p constructor-preview/Preview)] (constructor-preview/entries p 0 items :label "radix-trie")))]
+    (and
+      (text/= (constructor-preview/format graph 16 128 "G" true 65) "true 65 (digraph … 65 more) : G")
+      (text/= (constructor-preview/format trie 16 128 "T" true 0) "false 0 (radix-trie) : T"))))

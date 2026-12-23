@@ -164,3 +164,21 @@ export const setExpressions = [
   '(let s ((set/create text/T)) (do (set/insert s "' + 'x'.repeat(127) + '🌱") s))',
   '(if true (trap) ((set/create i32/T)))',
 ]
+
+/** Supplies the collection imports shared by the native snapshot checks. */
+export const memberImports = ['std/bitset', 'std/digraph', 'std/radix-trie', 'std/iter']
+
+/** Covers scan bounds, node identity and text limits in single-field snapshots. */
+export const memberExpressions = [
+  '(match (bitset/create 4096) ((Some b) (do (bitset/insert b 4095) b)) (_ (trap)))',
+  '(match (bitset/create 4096) ((Some b) (do (bitset/insert b 2048) (bitset/insert b 2047) b)) (_ (trap)))',
+  '(let g ((digraph/create i32/T)) (do (digraph/connect g 2 2) (digraph/connect g 2 1) (digraph/connect g 2 1) g))',
+  '(let g ((digraph/create i32/T)) (do (iter/for-each (iter/range 0 65) ' +
+    '(lambda [i] (do (digraph/add-node g (+ 64 (* 128 i))) ()))) g))',
+  '(let g ((digraph/create text/T)) (do (digraph/add-node g "🌱") g))',
+  '(radix-trie/create)',
+  '(let t (radix-trie/create) (do (radix-trie/insert t "") (radix-trie/insert t "🙂") t))',
+  '(let t (radix-trie/create) (do (radix-trie/insert t "' + 'x'.repeat(127) + '🌱") t))',
+  '(radix-trie/of-iter (iter/map (iter/range 0 20) (lambda [i] (ref/cast text/T (u16-array/repeat 97 (+ i 1))))))',
+  '(if true (trap) (radix-trie/create))',
+]
