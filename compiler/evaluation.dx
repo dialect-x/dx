@@ -358,6 +358,16 @@
           ((Ok content) (text/= content (get file text)))
           (_ false)))))))
 
+; Checks the import names and every dependency of the last prepared evaluation snapshot.
+(fn current [(sources Imports)] bool/T
+  (match (get (get sources cache) previous)
+    ((Some snapshot)
+      (match (import-header sources)
+        ((Ok header) (and (text/= header (get snapshot imports))
+          (unchanged-library (get (get snapshot prepared) graph) (get sources load))))
+        (_ false)))
+    (_ false)))
+
 ; Generated imports, functions and structural records cannot change library trait views.
 ; Rebuild its declarations and all inference tables while retaining the expanded library units.
 (fn/private replace-expression [(prior pipeline/Prepared) (wrapper text/T) (name text/T)] (result/T pipeline/Prepared text/T)

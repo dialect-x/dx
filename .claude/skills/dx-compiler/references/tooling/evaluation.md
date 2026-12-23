@@ -52,6 +52,8 @@ Exercise each field independently at the UTF-16 boundary and compare the full JS
 Keep quoting in a function called only by helpers with text fields.
 Passing a quoting closure through every renderer retains that code in numeric modules, so compare the standalone helper sizes after shared renderer changes.
 Measure repeated, alternating and distinct expressions separately so the last compiled module cannot hide compilation costs.
+Match the launcher's Wasmtime heap settings in direct compiler probes and verify latency through the ordinary launcher.
+Run `DX_COMPILER=FILE.wasm node tests/test-host.mjs scalarStream` with an absolute compiler path to check changes to imports during a value stream.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 The launcher group gives session edits and command checks separate copies of the installed distribution.
 Keep mutable compiler, engine, application and library inputs separate and wait for both branches before deleting the shared temporary home.

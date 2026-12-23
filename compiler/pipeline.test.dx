@@ -3578,6 +3578,27 @@
         (array/set leaf 0 pure)
         (match (query "(demo/read)") ((Ok (Typed "text/T")) true) (_ false))))))
 
+(test "evaluation reuse requires a matching import list and the current transitive source"
+  (let/* [
+    (leaf (array/literal _ "(fn answer [] i32/T 41)"))
+    (sources (new evaluation/Imports (array/literal _ "std/demo")
+      (lambda [file]
+        (match file
+          ("std/demo.dx" (variant _ Ok "(import std/leaf) (fn read [] i32/T (leaf/answer))"))
+          ("std/leaf.dx" (variant _ Ok (array/get leaf 0)))
+          (_ (variant _ Err "missing"))))
+      (evaluation/cache)))]
+    (and
+      (! (evaluation/current sources))
+      (match (evaluation/execution "(demo/read)" :imports (variant _ Some sources))
+        ((Ok (Scalar "i32/T" _)) true)
+        (_ false))
+      (evaluation/current sources)
+      (! (evaluation/current (with sources {names (array/literal _ "std/leaf")})))
+      (do
+        (array/set leaf 0 "(fn answer [] i32/T 42)")
+        (! (evaluation/current sources))))))
+
 (test "evaluation never shares rejected calls or argument-specific effect proofs"
   (let/* [
     (library (text/format

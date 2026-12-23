@@ -37,7 +37,7 @@ With a current compiler on Linux amd64, [piped type queries](docs/spec/evaluator
 Plain input supports multiline expressions and cancellation while `--stdio` returns an independent JSON reply per line.
 
 The evaluator reuses successful [effect proofs](docs/spec/evaluator.md) for direct monomorphic standard calls without caller-specific facts.
-Each request still validates the imported source bytes, checks the new expression and verifies its callbacks.
+Each request still validates the imported source bytes, and each new expression undergoes callback checks.
 
 [Resident sessions](docs/spec/sessions.md) compare saved file contents with 16-byte SIMD blocks.
 They check all bytes across short reads and partial blocks, including edits with unchanged file size and timestamps.
@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native evaluator](docs/spec/evaluator.md) passes mixed text and numeric result payloads to a shared helper in one structural record.
-Direct helpers still handle text paired with a 32-bit integer.
+The [native evaluator](docs/spec/evaluator.md) can reuse the last checked module for an identical expression in a piped value stream.
+Every execution gets a fresh Wasm instance.
 
 ## Next small milestone
 
-Measure the cost of compiling repeated expressions in a resident evaluator.
-Investigate bounded reuse for identical requests while preserving fresh Wasm instances, changed library contents and host effect checks.
+Refresh the [v0.4.0 Linux release rehearsal](docs/spec/milestones.md#v040-release-milestone) against the current checkout.
+Check the upgrade from v0.3.0 and repeat the paired resident workload measurements on linux.local.
 
 ## Bootstrap details
 

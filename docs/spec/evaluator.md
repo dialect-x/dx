@@ -189,15 +189,22 @@ Try `dx eval --import std/path '(path/maybe-relative "a" "b")'` to see `(Some ".
 A present payload costs one preview slot and an absent option never reads its payload.
 
 A resident evaluator reuses the expanded standard library while the imports and dependency contents stay unchanged.
-Each request checks the expression and its host effect bound afresh.
+Each new expression must pass type checking and its host effect bound.
 After a successful walk under `:effects []`, the evaluator remembers direct calls to monomorphic standard functions that required no argument facts, derived methods or index mappings.
 The next query can reuse that proof only for the same declaration under the same conditions.
-The cache holds declarations from the validated library snapshot and never retains the previous expression.
+The effect cache holds declarations from the validated library snapshot.
 A rejected walk contributes no proofs.
 Calling a returned closure still requires its own check.
 When emitting a value, the compiler can reuse standard library bodies already checked for that proof.
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
+
+A piped value stream can resend the last checked module for identical source in the same session.
+The stream fixes the compiler, import names and available helpers.
+Before reusing a module with imports, the compiler verifies the complete library snapshot again.
+A changed or missing dependency, a rejected symlink or a discarded snapshot forces a fresh check.
+Only successful compilations with at most 4,096 UTF-16 source units and 65,536 Wasm bytes qualify.
+The host still creates a fresh instance on every request and reports its own result or trap.
 
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
 Repeat `--import` for more namespaces or add `--type` to inspect the inferred type.

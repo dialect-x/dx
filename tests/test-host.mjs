@@ -4,7 +4,7 @@ import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
@@ -1818,10 +1818,50 @@ function pipedEvaluation(evaluate, native, options) {
   }
 }
 
+// Recheck transitive sources even when the expression and import names stay identical.
+async function repeatedExpression(runtime) {
+  const directory = join(cwd, 'repeated imports')
+  mkdirSync(directory)
+  const leaf = join(directory, 'leaf.dx')
+  writeFileSync(join(directory, 'demo.dx'), '(import std/leaf) (fn read [] i32/T (leaf/get))', {flag: 'wx'})
+  const pure = n => `(fn get [] i32/T ${n})`
+  writeFileSync(leaf, pure(41), {flag: 'wx'})
+  const child = spawn(host, ['--eval-stream', 'wasmtime', ...runtime, '--dir', directory + '::std',
+    compiler, '--std', 'eval-once', '--', '--stream', 'std/demo'], {cwd, env: blocked, timeout: 15000})
+  const lines = protocolLines(child.stdout)
+  const closed = once(child, 'close')
+  async function read() {
+    child.stdin.write('(demo/read)\n')
+    return JSON.parse((await lines.next()).value)
+  }
+  try {
+    const first = {ok: true, type: 'i32/T', value: '41'}
+    assert.deepEqual(await read(), first)
+    assert.deepEqual(await read(), first)
+    writeFileSync(leaf, pure(42))
+    assert.deepEqual(await read(), {...first, value: '42'})
+    renameSync(leaf, join(directory, 'saved.dx'))
+    symlinkSync('saved.dx', leaf)
+    assert.equal((await read()).ok, false)
+    rmSync(leaf)
+    renameSync(join(directory, 'saved.dx'), leaf)
+    assert.deepEqual(await read(), {...first, value: '42'})
+    writeFileSync(leaf, '(import/fn poll "host" "poll" [] i32/T) (fn get [] i32/T (poll))')
+    assert.match((await read()).diagnostic, /cannot verify :effects \[\]/)
+    writeFileSync(leaf, pure(41))
+    assert.deepEqual(await read(), first)
+    child.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  } finally {
+    if (child.exitCode === null) child.kill()
+    await closed
+  }
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
-    '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
+    '(if true (trap) 42)', '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
   const evaluate = ['eval', '--import', 'std/text', '--import', 'std/cli', '--import', 'std/option', '--import', 'std/result',
@@ -1830,7 +1870,7 @@ async function scalarStream() {
     ...evaluate.slice(1)], {...options, input})
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
   const general = '(array/literal _ (array/literal text/T "π🌱"))'
-  const mixedInput = [input, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
+  const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
   const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
   assert.equal(failed.status, 1)
@@ -1953,6 +1993,7 @@ async function scalarStream() {
   assert.equal(rest.join('\n'), reference('"ok"\n42'))
   assert.equal(spawnSync(host, nativeStream(['text', 'text']), options).status, 2)
 
+  await repeatedExpression(runtime)
   await mixedStream(args, native, options, reference)
 
   for (const reply of ['display "wrong" : i32/T', 'value 42']) {
