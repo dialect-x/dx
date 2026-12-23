@@ -134,11 +134,14 @@ On Linux amd64 [`dx eval`](docs/spec/evaluator.md) displays two-dimensional arra
 This includes unit values, nullable 31-bit integers and nullable text.
 Rows and elements share 16 slots and each visible string has its own limit of 128 UTF-16 code units.
 
+When the Linux amd64 checkout builds its native test host, it checks whether the seed supports [evaluation streams](docs/spec/evaluator.md).
+Selecting the same compiler bytes with the same Wasmtime executable can skip a second compiler process at startup.
+
 ## Next small milestone
 
-Measure the first reply of native `dx eval --stdio` on Linux amd64 and reduce repeated startup work.
-Separate compiler startup, helper loading and first execution for scalars and nested arrays.
-Compare warm requests, literal edits and trap recovery against the same installed package before the change.
+Reduce first-use latency for native `dx eval` display helpers on Linux amd64.
+Measure installed scalar startup and the first and repeated uses of small and large helpers separately.
+Keep unused helpers lazy, transient expression modules out of persistent caches and fresh state for every request.
 
 ## Bootstrap details
 

@@ -259,7 +259,10 @@ Without it, the compiler accumulates unfinished expressions, accepts `:cancel` a
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
 For `--compiler` and `DX_COMPILER`, the launcher accepts the packaged compiler or a byte-identical copy without an extra process.
-It checks other selections, including checkout seeds, by supplying a private blank line to `eval-once -- --lines` without imports or grants.
+For checkout value streams, [the host build](../../tools/test-host.sh) records a successful compatibility check in `lib/test-host.eval`.
+It records the seed's SHA-256 digest and Wasmtime's device, inode, size and change time only if both identities remain stable during the check.
+A byte-identical compiler can reuse that result with the same engine.
+Missing or mismatched records and other unverified selections require a private blank line sent to `eval-once -- --lines` without imports or grants.
 A successful `skip` reply identifies the multiline protocol, which also supports JSON streams.
 An unsuccessful probe leaves the original input untouched for the hosted evaluator.
 

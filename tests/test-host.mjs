@@ -2080,7 +2080,18 @@ async function scalarStream() {
   assert.equal(failed.stdout, reference('42'))
   assert.equal(failed.stderr, 'Evaluation preview runtime failed\n')
   assert.equal(spawnSync(launcher, ['eval', '--timeout', '100', '--stdio'], {...options, env: blocked}).status, 45)
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: {...blocked, DX_COMPILER: compiler}}), reference(input))
+  // The same compiler bytes and engine need just the worker even at a different compiler path.
+  const log = join(cwd, 'compiler.calls')
+  const selected = join(cwd, 'selected.wasm')
+  cpSync(compiler, selected, {force: false, errorOnExist: true})
+  const traced = {...blocked, DX_COMPILER: selected, DX_TEST_TRACE: log,
+    PATH: join(checkout, 'trace-engine') + ':' + blocked.PATH}
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), reference(input))
+  assert.equal(readFileSync(log, 'utf8'), '--stream\n')
+  // A custom section changes the selected bytes while preserving the protocol.
+  writeFileSync(selected, Buffer.from([0, 1, 0]), {flag: 'a'})
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), reference(input))
+  assert.equal(readFileSync(log, 'utf8'), '--stream\n--lines\n--stream\n')
   // An incompatible compiler must hand the entire stream back to the hosted evaluator.
   const legacy = join(cwd, 'legacy')
   mkdirSync(legacy)
@@ -2391,7 +2402,19 @@ function prepare() {
   }
   mkdirSync(join(cwd, 'lib'))
   cpSync(compiler, join(cwd, 'lib/dx.wasm'), {force: false, errorOnExist: true})
-  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: blocked})
+  const engine = join(cwd, 'trace-engine')
+  mkdirSync(engine)
+  writeFileSync(join(engine, 'wasmtime'), [
+    '#!/bin/bash',
+    'if [[ -n ${DX_TEST_TRACE-} ]]; then',
+    '  for arg in "$@"; do',
+    '    case "$arg" in --lines|--stream) echo "$arg" >> "$DX_TEST_TRACE" ;; esac',
+    '  done',
+    'fi',
+    'PATH=${PATH#*:} exec wasmtime "$@"',
+    '',
+  ].join('\n'), {flag: 'wx', mode: 0o755})
+  execFileSync(join(cwd, 'tools/test-host.sh'), [], {cwd, env: {...blocked, PATH: engine + ':' + blocked.PATH}})
 }
 
 try {

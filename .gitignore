@@ -11,6 +11,7 @@
 /lib/write-host
 /lib/test-host
 /lib/test-host.inputs
+/lib/test-host.eval
 /lib/test-output.wasm
 /lib/test-files.wasm
 /lib/test-record.wasm

@@ -9,7 +9,7 @@ Keep the expression in one literal argument and use the same 32 MiB initial heap
 Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it from a compiler that needs the session protocol.
 For `eval --type --stdio` the default compiler accepts `eval-type -- --stdio [std/NAME ...]` and returns one JSON object per expression.
 For plain piped `eval --type`, the launcher supplies the internal `--lines` marker so the compiler retains unfinished input.
-Keep terminal editing and streams with explicitly selected compilers on the host protocol before consuming any input.
+Keep terminal editing on the host protocol and verify explicitly selected compilers before consuming stream input.
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
 Call `evaluation-imports` once per expression because its loader memoizes file reads for a single request.
 Check a same-size library edit with restored timestamps in the open stream before measuring imported queries.
@@ -33,6 +33,8 @@ Keep the default session free of directory grants.
 For the [native evaluation stream](../../../../../docs/spec/evaluator.md), alternate expression requests and runtime replies on the same input.
 Use the default compiler to measure the public Linux amd64 path and select the same command explicitly for a hosted comparison.
 Verify the checkout host with `tools/test-host.sh --check-eval` before comparing starts.
+For explicit checkout selections, trace both the private `--lines` probe and the real worker.
+Compare a copy of the verified seed with a changed module and repeat with a different Wasmtime executable to check fallback before reading stdin.
 Run `tests/commands.sh --native test-host` to check stale host fallback and independence from the test reporters.
 Use one line iterator for both so a buffered read cannot lose a reply.
 In `--lines` mode acknowledge every blank, pending, cancelled or failed line with `skip` because the host waits for a reply before forwarding more input.
