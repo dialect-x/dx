@@ -4343,7 +4343,7 @@
       ((Ok checked) (match (evaluation/execution-of checked) ((Ok (Helper "text" "text/T" _)) true) (_ false)))
       (_ false))))
 
-(test "nested integer arrays select the native helper only for supported checked layouts"
+(test "nested scalar arrays select the native helper only for supported checked layouts"
   (let native (lambda [(expr text/T) (helpers text/T)] bool/T
     (match (evaluation/execution expr :helpers helpers)
       ((Ok (Helper "nested-array" _ _)) true)
@@ -4354,7 +4354,11 @@
       (native "(immutable-array/literal (array/T i64/T))" "nested-array")
       (! (native "(array/literal _ (array/literal i32/T 42))" "i32-array"))
       (! (native "(array/literal (array/T (Nullable i31/T)))" "nested-array"))
-      (! (native "(array/literal (array/T bool/T))" "nested-array"))
+      (native "(array/literal (array/T bool/T))" "nested-array")
+      (native "(array/literal (immutable-array/T f32/T))" "nested-array")
+      (native "(immutable-array/literal (immutable-array/T f64/T))" "nested-array")
+      (! (native "(array/literal (array/T unit/T))" "nested-array"))
+      (! (native "(array/literal (array/T bool/T))" "bool-array"))
       (! (native "(array/literal (array/T (array/T i32/T)))" "nested-array")))))
 
 (test "nested text arrays require the full checked type and the text helper"

@@ -21,8 +21,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For nested text arrays, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For text arrays, nested arrays, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For nested arrays, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -80,11 +80,12 @@ Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
-The [nested array helper](../../tools/eval-nested-array.dx) also handles arrays of these arrays with either mutability at each level.
+The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, booleans and floating-point values with either mutability at each level.
 The compiler checks the complete type before wrapping the result with `eq/of-ref`.
-The helper reads the result once and matches its layout with `:is`.
-Each visible row costs one of the 16 slots even when empty and each visible integer costs another.
-The preview reports the outer length and marks truncation when it omits any row or integer.
+The helper reads the result once and uses the checked type to distinguish booleans from 32-bit integers with the same Wasm representation.
+Both floating-point widths use the scalar display rules for signed zero, infinities and NaN.
+Each visible row costs one of the 16 slots even when empty and each visible element costs another.
+The preview reports the outer length and marks truncation when it omits any row or element.
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.

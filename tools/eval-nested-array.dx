@@ -12,43 +12,56 @@
 (fn/private (immutable-row A) [(items (immutable-array/T A)) (render (-> A text/T))] array-preview/Row
   (new array-preview/Row (immutable-array/length items) (lambda [i] (render (immutable-array/get items i)))))
 
-; Evaluates the expression once and reads each visible row through its checked array type.
-(fn main [] unit/T
-  (match (value)
-    ((:is (array/T (array/T i31/T)) rows)
-      (array-preview/display-nested "(array/T (array/T i31/T))" (array/length rows)
-        (lambda [i] (row (array/get rows i) signed))))
-    ((:is (array/T (array/T i32/T)) rows)
-      (array-preview/display-nested "(array/T (array/T i32/T))" (array/length rows)
-        (lambda [i] (row (array/get rows i) text/of-i32))))
-    ((:is (array/T (array/T i64/T)) rows)
-      (array-preview/display-nested "(array/T (array/T i64/T))" (array/length rows)
-        (lambda [i] (row (array/get rows i) text/of-i64))))
-    ((:is (array/T (immutable-array/T i31/T)) rows)
-      (array-preview/display-nested "(array/T (immutable-array/T i31/T))" (array/length rows)
-        (lambda [i] (immutable-row (array/get rows i) signed))))
-    ((:is (array/T (immutable-array/T i32/T)) rows)
-      (array-preview/display-nested "(array/T (immutable-array/T i32/T))" (array/length rows)
-        (lambda [i] (immutable-row (array/get rows i) text/of-i32))))
-    ((:is (array/T (immutable-array/T i64/T)) rows)
-      (array-preview/display-nested "(array/T (immutable-array/T i64/T))" (array/length rows)
-        (lambda [i] (immutable-row (array/get rows i) text/of-i64))))
-    ((:is (immutable-array/T (array/T i31/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (array/T i31/T))" (immutable-array/length rows)
-        (lambda [i] (row (immutable-array/get rows i) signed))))
-    ((:is (immutable-array/T (array/T i32/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (array/T i32/T))" (immutable-array/length rows)
-        (lambda [i] (row (immutable-array/get rows i) text/of-i32))))
-    ((:is (immutable-array/T (array/T i64/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (array/T i64/T))" (immutable-array/length rows)
-        (lambda [i] (row (immutable-array/get rows i) text/of-i64))))
-    ((:is (immutable-array/T (immutable-array/T i31/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (immutable-array/T i31/T))" (immutable-array/length rows)
-        (lambda [i] (immutable-row (immutable-array/get rows i) signed))))
-    ((:is (immutable-array/T (immutable-array/T i32/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (immutable-array/T i32/T))" (immutable-array/length rows)
-        (lambda [i] (immutable-row (immutable-array/get rows i) text/of-i32))))
-    ((:is (immutable-array/T (immutable-array/T i64/T)) rows)
-      (array-preview/display-nested "(immutable-array/T (immutable-array/T i64/T))" (immutable-array/length rows)
-        (lambda [i] (immutable-row (immutable-array/get rows i) text/of-i64))))
+(fn/private boolean [(value bool/T)] text/T (if value "true" "false"))
+
+(fn/private single [(value f32/T)] text/T (text/of-f64 (f64/from-f32 value)))
+
+(fn/private (array-of-arrays A) [(rows (array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
+  (new array-preview/Rows (array/length rows)
+    (lambda [i] (row (array/get rows i) render))))
+
+(fn/private (array-of-immutable-arrays A) [(rows (array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
+  (new array-preview/Rows (array/length rows)
+    (lambda [i] (immutable-row (array/get rows i) render))))
+
+(fn/private (immutable-array-of-arrays A) [(rows (immutable-array/T (array/T A))) (render (-> A text/T))] array-preview/Rows
+  (new array-preview/Rows (immutable-array/length rows)
+    (lambda [i] (row (immutable-array/get rows i) render))))
+
+(fn/private (immutable-array-of-immutable-arrays A) [(rows (immutable-array/T (immutable-array/T A))) (render (-> A text/T))] array-preview/Rows
+  (new array-preview/Rows (immutable-array/length rows)
+    (lambda [i] (immutable-row (immutable-array/get rows i) render))))
+
+; The checked label distinguishes booleans from integers with the same Wasm representation.
+(fn/private load [(items eq/T) (type text/T)] array-preview/Rows
+  (match type
+    ("(array/T (array/T bool/T))" (array-of-arrays (ref/cast (array/T (array/T bool/T)) items) boolean))
+    ("(array/T (array/T i31/T))" (array-of-arrays (ref/cast (array/T (array/T i31/T)) items) signed))
+    ("(array/T (array/T i32/T))" (array-of-arrays (ref/cast (array/T (array/T i32/T)) items) text/of-i32))
+    ("(array/T (array/T i64/T))" (array-of-arrays (ref/cast (array/T (array/T i64/T)) items) text/of-i64))
+    ("(array/T (array/T f32/T))" (array-of-arrays (ref/cast (array/T (array/T f32/T)) items) single))
+    ("(array/T (array/T f64/T))" (array-of-arrays (ref/cast (array/T (array/T f64/T)) items) text/of-f64))
+    ("(array/T (immutable-array/T bool/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T bool/T)) items) boolean))
+    ("(array/T (immutable-array/T i31/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T i31/T)) items) signed))
+    ("(array/T (immutable-array/T i32/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T i32/T)) items) text/of-i32))
+    ("(array/T (immutable-array/T i64/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T i64/T)) items) text/of-i64))
+    ("(array/T (immutable-array/T f32/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T f32/T)) items) single))
+    ("(array/T (immutable-array/T f64/T))" (array-of-immutable-arrays (ref/cast (array/T (immutable-array/T f64/T)) items) text/of-f64))
+    ("(immutable-array/T (array/T bool/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T bool/T)) items) boolean))
+    ("(immutable-array/T (array/T i31/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T i31/T)) items) signed))
+    ("(immutable-array/T (array/T i32/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T i32/T)) items) text/of-i32))
+    ("(immutable-array/T (array/T i64/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T i64/T)) items) text/of-i64))
+    ("(immutable-array/T (array/T f32/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T f32/T)) items) single))
+    ("(immutable-array/T (array/T f64/T))" (immutable-array-of-arrays (ref/cast (immutable-array/T (array/T f64/T)) items) text/of-f64))
+    ("(immutable-array/T (immutable-array/T bool/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T bool/T)) items) boolean))
+    ("(immutable-array/T (immutable-array/T i31/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T i31/T)) items) signed))
+    ("(immutable-array/T (immutable-array/T i32/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T i32/T)) items) text/of-i32))
+    ("(immutable-array/T (immutable-array/T i64/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T i64/T)) items) text/of-i64))
+    ("(immutable-array/T (immutable-array/T f32/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T f32/T)) items) single))
+    ("(immutable-array/T (immutable-array/T f64/T))" (immutable-array-of-immutable-arrays (ref/cast (immutable-array/T (immutable-array/T f64/T)) items) text/of-f64))
     (_ (trap))))
+
+; Evaluates the expression once and reads only visible rows and elements.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display-nested (lambda [type] (load items type)))))

@@ -1432,7 +1432,7 @@
 
 (fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
   (text/format separator (preview/limit)
-    (if (or (evaluation/constructor-helper name) (text/= name "nested-text-array"))
+    (if (or (evaluation/constructor-helper name) (text/= name "nested-array") (text/= name "nested-text-array"))
       (text/format separator (preview/text-limit) separator type)
       (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
 

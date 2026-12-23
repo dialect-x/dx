@@ -63,13 +63,18 @@
     (value (format type length (lambda [i] (vector/get out i)) (vector/length out)))]
     (if stream (reply length (or truncated (get preview truncated)) value) value)))
 
-; Uses the compiler's slot limit for a checked nested array.
-(fn display-nested [(type text/T) (length i32/T) (read (-> i32/T Row))] unit/T
-  (match (cli/args)
-    ((:array count) (cli/println (format-nested type length read (positive count) false)))
-    ((:array "--stream" count _ checked) :when (text/= type checked)
-      (cli/println (format-nested type length read (positive count) true)))
-    (_ (trap))))
+; Supplies the outer length and lazy access to each formatted row.
+(struct Rows [(length i32/T) (read (-> i32/T Row))])
+
+; Selects the checked layout before displaying nested scalar arrays.
+(fn display-nested [(load (-> text/T Rows))] unit/T
+  (let write (lambda [(type text/T) (count text/T) (stream bool/T)]
+    (let items (load type)
+      (cli/println (format-nested type (get items length) (get items read) (positive count) stream))))
+    (match (cli/args)
+      ((:array count _ type) (write type count false))
+      ((:array "--stream" count _ type) (write type count true))
+      (_ (trap)))))
 
 (fn/private field [(preview Preview) (item (Nullable text/T)) (units i32/T)] text/T
   (match item

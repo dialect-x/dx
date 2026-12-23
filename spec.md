@@ -129,14 +129,18 @@ An associated type constraint still requires a separate check at its call site.
 The [pattern checker](docs/spec/patterns.md) skips earlier arms that cannot overlap a nested constructor, record or array pattern.
 It still combines the remaining arms to detect unreachable patterns and keeps every retained arm for exhaustiveness checks.
 
-On Linux amd64 [`dx eval`](docs/spec/evaluator.md) displays two-dimensional arrays of signed integers, text and nullable text without Node.
+On Linux amd64 [`dx eval`](docs/spec/evaluator.md) displays two-dimensional arrays of signed integers, booleans, floating-point values, text and nullable text without Node.
 Rows and elements share 16 slots and each visible string has its own limit of 128 UTF-16 code units.
 
 ## Next small milestone
 
-Extend native nested array previews to booleans and floating-point values on Linux amd64.
-Use the checked type to distinguish booleans from integers with the same representation.
-Verify signed zeros, infinities, NaNs and mixed mutability against the general evaluator.
+Reuse compiled code across edits to floating-point literals and bit patterns in native evaluation streams on Linux amd64.
+Preserve exact bits including NaN payloads and signed zero when moving operands into the literal pool.
+Compare repeated edits with fresh evaluation and verify that global initializers and ordinary builds keep their immediate operands.
+
+Then complete native two-dimensional previews for the scalar array types by adding unit and nullable 31-bit references.
+Distinguish absent references from zero and preserve unit element counts even when values need no storage.
+Compare both mutabilities, empty rows and traps beyond the visible prefix against the general evaluator.
 
 ## Bootstrap details
 

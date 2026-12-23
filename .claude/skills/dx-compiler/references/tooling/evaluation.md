@@ -52,7 +52,8 @@ Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) f
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
 For a shared [nested array helper](../../../../../tools/eval-nested-array.dx), check the complete source type before erasing it because booleans and 32-bit integers share storage.
 Export a wrapper returning `eq/T` via `eq/of-ref` so the one-shot Wasmtime preload sees the exact import signature.
-Match distinct layouts with `:is` or pass the checked type to select a cast as in the [nested text helper](../../../../../tools/eval-nested-text-array.dx).
+Pass the checked type to select a concrete cast before calling a generic row reader as in the [nested array helper](../../../../../tools/eval-nested-array.dx).
+Alternate boolean and integer arrays with identical stored bits to check that module reuse preserves display semantics.
 Check one-shot evaluation, plain pipelines and `node tests/test-host.mjs scalarStream` because the first two use the short helper argument list.
 For linked lists test the exact limit and one extra item, check the truncation flag and require the JSON reply to omit `length`.
 Measure each helper's first use separately from later requests in mixed sessions.

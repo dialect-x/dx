@@ -1412,12 +1412,15 @@ async function checkPreviewExecution() {
   try {
     for (const expression of ['(array/literal _ (array/literal _ (ref/null i31/T)))',
       '(array/literal _ (i32x4/splat 0))', '(immutable-array/literal _ (array/literal _ ()))',
-      '(if true (trap) (array/literal _ (array/literal _ true)))']) {
+      '(if true (trap) (array/literal (array/T (Nullable i31/T))))']) {
       await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
+    for (const expression of ['(if true (trap) (array/literal _ (array/literal _ true)))',
+      '(array/literal _ (array/literal _ false true))', '(immutable-array/literal _ (array/literal _ (f32/from-bits 1)))',
+      '(array/literal _ (immutable-array/literal _ (f64/literal -0.0)))',
+      '(array/literal _ (array/literal _ (ref/null text/T)))',
       '(array/literal _ (immutable-array/literal _ (ref/null text/T) (ref/nullable "π")))',
       '(array/repeat (array/repeat 7 8) 3)', '(if true (trap) (array/literal (array/T i32/T)))',
       '(immutable-array/literal _ (array/literal _ (i31/from-i32 -1)))',
@@ -1796,7 +1799,8 @@ async function checkOneShotEvaluation() {
       assert.match(invoke(['eval', '--import', 'std/missing', '42'], {status: 1}), /std\/missing\.dx: not found/)
       assert.match(invoke(['eval', '--import', 'std/cli', '(cli/println "blocked")'], {status: 1}),
         /cannot verify :effects \[\]: .*cli\/println/)
-      for (const args of [['(array/literal _ (array/literal _ true))'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
+      assert.equal(invoke(['eval', '(array/literal _ (array/literal _ true))']), '[[true]] : (array/T (array/T bool/T))\n')
+      for (const args of [['(array/literal _ (array/literal _ (array/literal _ true)))'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })
