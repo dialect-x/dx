@@ -325,15 +325,16 @@
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
     ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "v128")
-    ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T") item))))
+    ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T") item))))
       (let/* [
         (matches (lambda [(inner text/T) (element text/T)]
           (! (text/= (array-helper type (text/format "(" inner " " element ")") "nested-array") ""))))
         (accepts (lambda [(element text/T)]
           (or (matches "array/T" element) (matches "immutable-array/T" element))))]
-        (if (text/= item "text/T")
-          (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" "")
-          (if (accepts item) "nested-array" ""))))
+        (match item
+          ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
+          ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
+          (_ (if (accepts item) "nested-array" "")))))
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")

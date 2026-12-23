@@ -1410,14 +1410,17 @@ async function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ (array/literal _ (ref/null i31/T)))',
-      '(array/literal _ (i32x4/splat 0))', '(immutable-array/literal _ (array/literal _ ()))',
-      '(if true (trap) (array/literal (array/T (Nullable i31/T))))']) {
+    for (const expression of ['(array/literal _ (i32x4/splat 0))',
+      '(array/literal _ (array/literal _ (array/literal _ ())))',
+      '(if true (trap) (array/literal (array/T (array/T i31/T))))']) {
       await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(if true (trap) (array/literal _ (array/literal _ true)))',
+    for (const expression of ['(array/literal _ (array/literal _ (ref/null i31/T)))',
+      '(immutable-array/literal _ (array/literal _ ()))',
+      '(if true (trap) (array/literal (array/T (Nullable i31/T))))',
+      '(if true (trap) (array/literal _ (array/literal _ true)))',
       '(array/literal _ (array/literal _ false true))', '(immutable-array/literal _ (array/literal _ (f32/from-bits 1)))',
       '(array/literal _ (immutable-array/literal _ (f64/literal -0.0)))',
       '(array/literal _ (array/literal _ (ref/null text/T)))',

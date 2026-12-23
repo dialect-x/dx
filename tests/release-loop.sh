@@ -1310,6 +1310,10 @@ DX
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect '-1073741824 : i31/T' dx eval '(i31/from-i32 1073741824)'
       expect 'null : (Nullable i31/T)' dx eval '(ref/null i31/T)'
+      expect '[[() ()]] : (array/T (immutable-array/T unit/T))' dx eval \
+        '(array/literal _ (immutable-array/literal _ () ()))'
+      expect '[[null 0]] : (immutable-array/T (array/T (Nullable i31/T)))' dx eval \
+        '(immutable-array/literal _ (array/literal _ (ref/null i31/T) (ref/nullable (i31/from-i32 0))))'
       expect '[[true false]] : (immutable-array/T (array/T bool/T))' dx eval \
         '(immutable-array/literal _ (array/literal _ true false))'
       expect '[[-0 NaN]] : (array/T (immutable-array/T f64/T))' dx eval \

@@ -80,12 +80,14 @@ Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
-The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, booleans and floating-point values with either mutability at each level.
+The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, nullable 31-bit references, booleans, floating-point values and unit values with either mutability at each level.
+Each unit element displays as `()` and each absent 31-bit reference displays as `null`, distinct from the signed value `0`.
 The compiler checks the complete type before wrapping the result with `eq/of-ref`.
 The helper reads the result once and uses the checked type to distinguish booleans from 32-bit integers with the same Wasm representation.
 Both floating-point widths use the scalar display rules for signed zero, infinities and NaN.
 Each visible row costs one of the 16 slots even when empty and each visible element costs another.
 The preview reports the outer length and marks truncation when it omits any row or element.
+A trap while constructing an omitted row or element still fails the request.
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.

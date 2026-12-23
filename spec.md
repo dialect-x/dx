@@ -130,14 +130,15 @@ An associated type constraint still requires a separate check at its call site.
 The [pattern checker](docs/spec/patterns.md) skips earlier arms that cannot overlap a nested constructor, record or array pattern.
 It still combines the remaining arms to detect unreachable patterns and keeps every retained arm for exhaustiveness checks.
 
-On Linux amd64 [`dx eval`](docs/spec/evaluator.md) displays two-dimensional arrays of signed integers, booleans, floating-point values, text and nullable text without Node.
+On Linux amd64 [`dx eval`](docs/spec/evaluator.md) displays two-dimensional arrays of all supported scalar elements without Node.
+This includes unit values, nullable 31-bit integers and nullable text.
 Rows and elements share 16 slots and each visible string has its own limit of 128 UTF-16 code units.
 
 ## Next small milestone
 
-Complete native two-dimensional previews for the scalar array types by adding unit and nullable 31-bit references on Linux amd64.
-Distinguish absent references from zero and preserve unit element counts even when values need no storage.
-Compare both mutabilities, empty rows and traps beyond the visible prefix against the general evaluator.
+Measure the first reply of native `dx eval --stdio` on Linux amd64 and reduce repeated startup work.
+Separate compiler startup, helper loading and first execution for scalars and nested arrays.
+Compare warm requests, literal edits and trap recovery against the same installed package before the change.
 
 ## Bootstrap details
 
