@@ -264,6 +264,29 @@
           (= (get (get (array/get functions 128) body) length) 4)))
       (_ false))))
 
+(test "large private commands group direct signatures while keeping the wrapper separate"
+  (let/* [
+    (items (array/init 129 (lambda [n] (scalar n 0 (array/literal _ 65 0)))))
+    (command (binary/module (array/literal _ "_start") items (binary/heap) :command true))
+    (shared (binary/module (array/literal _ "f" "_start") items (binary/heap)
+      :command true :indices-by-name (array/literal _ (variant _ Local 1) (variant _ Local 0))))]
+    (and
+      (match (wasm/type-section command)
+        ((Ok {groups (:array {explicit false first 0} {explicit true first 1 count 32}
+          {first 33 count 32} {first 65 count 32} {first 97 count 32} {explicit false first 129}) :types})
+          (= (array/length types) 130))
+        (_ false))
+      (match (wasm/defined-functions command)
+        ((Ok functions)
+          (and (= (array/length functions) 130)
+            (= (get (array/get functions 0) type-index) 1)
+            (= (get (array/get functions 128) type-index) 129)
+            (= (get (array/get functions 129) type-index) 0)))
+        (_ false))
+      (match (wasm/type-section shared)
+        ((Ok {:groups}) (array/all groups (lambda [group] (! (get group explicit)))))
+        (_ false)))))
+
 (test "export counts and indices can span multiple bytes"
   (let/* [
     (item (scalar 0 0 (array/literal i32/T 65 0)))

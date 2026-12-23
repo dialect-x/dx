@@ -1403,12 +1403,16 @@
 
 ; Keep the type count and marker policy with the copied entries before resolving any body hints.
 (struct/private TypeSection [(entries (vector/T (array/T i32/T))) (mut count i32/T)
-  (mut numbers (Nullable (array/T i32/T)))])
+  (mut numbers (Nullable (array/T i32/T))) (mut first-direct i32/T) (mut end-direct i32/T)])
 
 (fn/private type-entries [(target (Nullable byte-array/T)) (at i32/T) (types TypeSection) (i i32/T)] i32/T
   (if (= i (vector/length (get types entries))) at
-    (let id (match (get types numbers) ((non-null ids) (array/get ids i)) (_ 0))
-      (type-entries target (type-entry target at (vector/get (get types entries) i) id) types (+ i 1)))))
+    (let/* [
+      (id (match (get types numbers) ((non-null ids) (array/get ids i)) (_ 0)))
+      (start (if (and (< i (get types end-direct)) (>= i (get types first-direct))
+        (= (i32/& (- i (get types first-direct)) 31) 0))
+        (payload-field target (payload-field target at 78) 32) at))]
+      (type-entries target (type-entry target start (vector/get (get types entries) i) id) types (+ i 1)))))
 
 (fn/private type-payload [(target (Nullable byte-array/T)) (start i32/T) (types TypeSection)] i32/T
   (type-entries target (payload-field target start (get types count)) types 0))
@@ -1473,7 +1477,7 @@
     (out ((vector/create i32/T)))
     (indices ((map/create text/T i32/T)))
     (entries ((vector/create (array/T i32/T))))
-    (types (new TypeSection entries 0 (ref/null (array/T i32/T))))
+    (types (new TypeSection entries 0 (ref/null (array/T i32/T)) 0 0))
     (imports ((vector/create i32/T)))
     (base (vector/length (get heap imports)))
     (hosts (array/repeat -1 base))
@@ -1529,6 +1533,11 @@
       (unsigned imports import-count)
       (if (and (!= (array/length order) 0) (!= (array/length order) import-count)) (trap) ())
       (write-imports imports heap hosts order declared slots memories imported table-imports memory-imports indices entries)
+      ; Reserve the exported wrapper alongside imports and callbacks before grouping direct calls.
+      (if (and command (= last 0) (>= first-reader 128) (= (vector/length snapshots) 0)
+        (= (array/length externals) 0) (= (vector/length (get heap tables)) 0))
+        (do (type-index indices entries (array/literal i32/T 96 0 0))
+          (set types first-direct (vector/length entries))) ())
       (unsigned functions total)
       (iter/for-each (iter/range 0 first-reader) (lambda [i]
         (match (map/get (get heap callbacks) i)
@@ -1547,7 +1556,12 @@
         (unsigned functions (type-index indices entries
           (function-type (array/literal _ (variant _ I32) (variant _ Ref text-index)) (array/literal _ (variant _ I32)))))
         ())
-      (set types count (- (vector/length entries) (get heap grouped)))
+      ; Each complete private group replaces 32 entries with one without renumbering any subtype.
+      (let/* [
+        (first (get types first-direct))
+        (groups (if (= first 0) 0 (i32// (- (vector/length entries) first) 32)))]
+        (do (set types end-direct (+ first (* groups 32)))
+          (set types count (- (- (vector/length entries) (get heap grouped)) (* 31 groups)))))
       ; A command exports its scalar wrapper in place of the final function.
       (if (and (> (get heap grouped) 0) (= table-imports 0) (= imported 0) (private-markers heap)
         (independent-exports heap items base (if command last (+ last 1)) slot)

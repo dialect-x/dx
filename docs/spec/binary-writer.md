@@ -8,6 +8,14 @@ The [writer tests](../../compiler/binary.test.dx) cover aliases, reordered impor
 The [writer](../../compiler/binary.dx) records the result slots of direct native calls and shares eligible closed scalar signatures.
 The [pipeline tests](../../compiler/pipeline.test.dx) check that a later reference still selects the same tail target.
 
+For commands with at least 128 defined bodies, one wrapped entry, no other explicit externals, no tables and no failure readers, the writer reserves the wrapper signature after resolving imports.
+It places each complete run of 32 newly interned private function signatures in one Wasm recursion group.
+The runtime can register a group at once.
+Each header costs two bytes and leaves all member indices in order.
+The final partial run uses standalone types.
+Imports and callbacks already have their own indices when grouping starts, so none acquire new siblings.
+Modules and commands with additional function exports keep their original signature layout.
+
 The [emitter](../../compiler/emit.dx) skips conversion of a unit result that cannot reach the native caller.
 The [pipeline tests](../../compiler/pipeline.test.dx) distinguish a tail call and a trap from a conditional with one normal return.
 

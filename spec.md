@@ -58,14 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-In a Linux checkout, [warm queries](docs/spec/launcher.md) verify large source lists in parallel with the private module copy and compiler seed.
-This covers search, selection and queries using the current or previous compiler.
-Builds that need a record of the verified inputs still collect it in source order.
+The [binary writer](docs/spec/binary-writer.md) groups private direct-call signatures in large commands to reduce runtime type registration.
+Imports, callbacks and the exported command wrapper retain their own type identities.
 
 ## Next small milestone
 
-Profile the time between launching Wasmtime and the first inspection or evaluation reply on Linux amd64.
-Reduce the largest avoidable startup cost and compare cold and warm commands with identical results, diagnostics and grants.
+Display standard pairs of two text values in native `dx eval` on Linux amd64.
+Share the layout checks with optional pairs and compare escaping, truncation and type labels with the hosted evaluator in one-shot and piped sessions.
 
 ## Bootstrap details
 
