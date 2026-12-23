@@ -1487,7 +1487,7 @@ async function checkPreviewExecution() {
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
-      ['pair-fields', '(pair/make 42 "hi")', pair],
+      ['pair-scalars', '(pair/make 42 "hi")', pair],
       ['text-pair', '(pair/make "left" "right")', pair],
       ['bool-list', '(list/prepend false (list/empty))', listFlags],
       ['unit-list', '((list/empty unit/T))', listFlags],
@@ -1501,7 +1501,7 @@ async function checkPreviewExecution() {
       ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
-      ['result-fields', '(variant (result/T i32/T i64/T) Ok 42)', result],
+      ['result-scalars', '(variant (result/T i32/T i64/T) Ok 42)', result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1714,6 +1714,7 @@ async function checkOneShotEvaluation() {
         '(text/parse-i64 "9223372036854775808")', '(text/parse-u64 "18446744073709551615")',
       ], ['--import', 'std/path', '--import', 'std/text'])
       await compareEvaluationBatch([
+        '(pair/make false ())', '(pair/make () (i31/from-i32 1073741824))',
         '(pair/make (i64/literal "-9223372036854775808") "hi")',
         '(pair/make (f64/literal -0.0) (f32/from-bits 1))', '(pair/make "hi" (i32// 1 0))',
         '(pair/make "" "π🌱")', '(pair/make (ref/cast text/T (u16-array/literal 55296 34 92)) "end")',
@@ -1755,6 +1756,7 @@ async function checkOneShotEvaluation() {
       ], ['--import', 'std/utf8'])
       await compareEvaluationBatch([
         ...[126, 127, 128].map(n => '(variant (result/T text/T i32/T) Ok "' + 'x'.repeat(n) + '🌱!")'),
+        '(variant (result/T bool/T unit/T) Err ())', '(variant (result/T i31/T bool/T) Ok (i31/from-i32 -1))',
         '(variant (result/T f64/T i64/T) Err (i64/literal "9223372036854775807"))',
         '(variant (result/T i32/T f32/T) Err (f32/from-bits 1))',
         '(variant (result/T text/T text/T) Ok "")',

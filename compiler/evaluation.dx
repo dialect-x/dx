@@ -124,7 +124,7 @@
 
 (fn/private direct-field [(item signature/Type)] bool/T
   (match (signature/underlying item)
-    ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ false)))
 
 (fn/private direct-payloads [(result signature/Type)] bool/T
@@ -171,11 +171,14 @@
 (fn/private field-payload [(type text/T) (value text/T :default "n")] text/T
   (match type
     ("text/T" (text/format "0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref " value "))"))
+    ("unit/T" "3 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)")
+    ("bool/T" (text/format "2 (i64/from-i32 (if " value " 1 0)) (f64/literal 0.0) (ref/null eq/T)"))
+    ("i31/T" (text/format "0 (i64/from-i32 (i32/from-i31 " value ")) (f64/literal 0.0) (ref/null eq/T)"))
     ("i32/T" (text/format "0 (i64/from-i32 " value ") (f64/literal 0.0) (ref/null eq/T)"))
     ("i64/T" (text/format "0 " value " (f64/literal 0.0) (ref/null eq/T)"))
     ("f32/T" (text/format "1 (i64/from-i32 0) (f64/from-f32 " value ") (ref/null eq/T)"))
     ("f64/T" (text/format "1 (i64/from-i32 0) " value " (ref/null eq/T)"))
-    (_ "")))
+    (_ (trap))))
 
 ; Bind each field separately so both conversions read the same pair.
 (fn/private pair-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
@@ -184,8 +187,8 @@
       (let/* [
         (fields (text/format prefix "fields"))
         (source (text/format "(struct " fields
-          " [(floating i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))"
-          " (floating2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)\n"
+          " [(kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))"
+          " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)\n"
           "(fn " prefix "preview [] " fields " (let item (" prefix "value) (new " fields
           " " (field-payload left "(get item first)") " " (field-payload right "(get item second)") ")))"))]
         (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
@@ -198,7 +201,7 @@
       (let/* [
         (fields (text/format prefix "fields"))
         (source (text/format "(struct " fields
-          " [(ok i32/T) (floating i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))] :wasm/structural)\n"
+          " [(ok i32/T) (kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))] :wasm/structural)\n"
           "(fn " prefix "preview [] " fields " (match (" prefix "value) "
           "((Ok n) (new " fields " 1 " (field-payload ok) ")) "
           "((Err n) (new " fields " 0 " (field-payload err) "))))"))]
@@ -230,7 +233,7 @@
       :when (and (direct-pair (signature/underlying result))
         (or (text/= type (text/format "(pair/T " left " " right ")"))
           (text/= type (text/format "(std/pair/T " left " " right ")"))))
-      (if (and (text/= left "text/T") (text/= right "text/T")) "text-pair" "pair-fields"))
+      (if (and (text/= left "text/T") (text/= right "text/T")) "text-pair" "pair-scalars"))
     ((Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf item))}))
       :when (direct-payloads result)
       (match type
@@ -261,9 +264,8 @@
           :when (and (text/= ok "text/T") (text/= err "i32/T")) "result-text-i32")
         ((:or "(result/T i32/T text/T)" "(std/result/T i32/T text/T)")
           :when (and (text/= ok "i32/T") (text/= err "text/T")) "result-i32-text")
-        (_ :when (and (! (text/= (field-payload ok) "")) (! (text/= (field-payload err) ""))
-          (or (text/= type (text/format "(result/T " ok " " err ")"))
-            (text/= type (text/format "(std/result/T " ok " " err ")")))) "result-fields")
+        (_ :when (or (text/= type (text/format "(result/T " ok " " err ")"))
+          (text/= type (text/format "(std/result/T " ok " " err ")"))) "result-scalars")
         (_ "")))
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
@@ -333,10 +335,10 @@
   (match name
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
       "i31-list" "nullable-i31-list" "nullable-text-list"
-      "text-pair" "pair-fields" "option-text" "option-text-pair" "option-unit"
+      "text-pair" "pair-scalars" "option-text" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "result-text-i32" "result-i32-text" "result-fields") true)
+      "result-text-i32" "result-i32-text" "result-scalars") true)
     (_ false)))
 
 ; Checks whether a selected helper reports the original sequence length.
@@ -459,9 +461,9 @@
       ((Some ready) ready)
       (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
     (selected (select-helper available plan (get sig result)))
-    (_ (if (and (text/= selected "pair-fields") (! (get plan wrapped)))
+    (_ (if (and (text/= selected "pair-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available (variant _ Some (pair-plan plan prefix)))) ()))
-    (_ (if (and (text/= selected "result-fields") (! (get plan wrapped)))
+    (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available (variant _ Some (result-plan plan prefix)))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))

@@ -40,7 +40,7 @@ A unit option displays `(Some ())` or `(None)` according to its tag.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
 The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
-The [mixed pair helper](../../tools/eval-pair-fields.dx) covers the other combinations of `text/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+The [mixed pair helper](../../tools/eval-pair-scalars.dx) covers the other combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 The compiler evaluates the pair once and widens both fields into a single structural record.
 Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
@@ -49,10 +49,11 @@ Each field must store its corresponding type parameter directly because the help
 Reordered fields use the general evaluator even when both values are text.
 
 Direct result helpers accept [text successes with 32-bit integer errors](../../tools/eval-result-text-i32.dx) and [32-bit integer successes with text errors](../../tools/eval-result-i32-text.dx).
-A [shared helper](../../tools/eval-result-fields.dx) handles the remaining combinations of `text/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+A [shared helper](../../tools/eval-result-scalars.dx) handles the remaining combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
 Its generated wrapper evaluates the expression once and preserves the outer constructor.
-The wrapper returns one immutable structural record with a success flag, a floating-point flag and separate slots for a signed 64-bit integer, a double and a nullable reference.
-The helper quotes a non-null text reference or uses the floating-point flag to select the numeric slot.
+The wrapper returns one immutable structural record with a success flag, a field kind and separate slots for a signed 64-bit integer, a double and a nullable reference.
+The helper quotes a non-null text reference or uses the field kind to render an integer, float, boolean or unit value.
+Signed 31-bit references are sign-extended before conversion to 64 bits.
 Integer payloads retain their full precision.
 All result helpers require the standard constructor order of `Ok` followed by `Err`.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.

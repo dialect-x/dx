@@ -43,9 +43,9 @@ option-nullable-text
 option-text
 option-text-pair
 option-unit
-pair-fields
-result-fields
+pair-scalars
 result-i32-text
+result-scalars
 result-text-i32
 text
 text-array

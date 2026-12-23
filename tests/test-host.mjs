@@ -2052,6 +2052,7 @@ async function scalarStream() {
   assert.ok(listReplies.every(reply => !('length' in reply)))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: lists}), listOutput)
   const scalars = [
+    ['bool/T', 'true'], ['unit/T', '()'], ['i31/T', '(i31/from-i32 1073741824)'],
     ['text/T', '(ref/cast text/T (u16-array/literal 0 34 92 55296))'],
     ['i32/T', '-2147483648'], ['i64/T', '(i64/literal "9223372036854775807")'],
     ['f32/T', '(f32/from-bits 1)'], ['f64/T', '(f64/literal -0.0)'],
@@ -2074,6 +2075,8 @@ async function scalarStream() {
     '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
     '(result/of-option (variant (option/T i32/T) None) "missing")',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
+    '(pair/make false ())', '(pair/make () false)', '(pair/make (if true (trap) ()) ())',
+    '(variant (result/T bool/T unit/T) Ok false)', '(variant (result/T unit/T bool/T) Err false)',
     ...scalarConstructors,
     '(variant (result/T i64/T f32/T) Err (f32/from-bits -1))',
     '(variant (result/T f32/T i32/T) Ok (f32/from-bits 2139095040))',
@@ -2081,7 +2084,7 @@ async function scalarStream() {
     ...referenceOptions, ...boundary, '42'].join('\n')
   const expected = reference(enums)
   const replies = expected.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable'])
+  assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable', 'unreachable'])
   assert.equal(replies[5].truncated, false)
   assert.ok(replies.some(reply => reply.truncated))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: enums}), expected)
