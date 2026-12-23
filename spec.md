@@ -65,10 +65,13 @@ Null references display as `null` and the string `"null"` keeps its quotes.
 The [native host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run evaluation streams alongside the core tests in separate scratch directories.
 Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler to check evaluation in isolation.
 
+The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) at `5782c2dc` passed the upgrade and reproduced both compilers.
+The installed package ran all 5,625 tests without Node and improved median first replies by 27% to 37% over v0.3.0.
+
 ## Next small milestone
 
-Rehearse the Linux amd64 upgrade from v0.3.0 with the current package and rerun the resident benchmarks on linux.local.
-Check the v0.4.0 release criteria against installed commands, test discovery and byte-for-byte compiler reproduction.
+Reduce startup time when piped evaluation explicitly selects the installed compiler on Linux amd64.
+Measure first replies and retain the private protocol probe for unknown compilers.
 
 ## Bootstrap details
 
