@@ -182,7 +182,7 @@ $ ./dx eval --import std/range-map '(range-map/put ((range-map/empty i32/T text/
 
 A standard list shows `(list)` when empty and `(list 3 1 2)` for three items in that order.
 Each item uses one slot before the evaluator visits its contents.
-A remaining tail appears as `…` without a count.
+An unvisited tail appears as `…` without a count, so a nonempty list with no slots left displays as `(list …)`.
 List replies include `truncated` and omit `length` so displaying a prefix never requires traversing the whole list.
 
 ```console
@@ -216,8 +216,9 @@ $ ./dx eval --import std/json '(json/read "[1,true,null]")'
 
 A standard pair shows `(Pair first second)`.
 The evaluator spends one slot per field and finishes the first field before reading the second.
-A field that no longer fits appears as `…`, as in `(Pair 42 …)`.
+A field that no longer fits appears as `…`, as in `(Pair 42 …)` or `(Pair … …)`.
 A standard option shows `(Some value)` or `(None)`.
+A present null reference displays as `(Some null)`, distinct from the text value `(Some "null")`.
 Reading a present payload costs one slot and the constructor remains visible as `(Some …)` when the budget runs out.
 An absent option costs no payload slot and still requires a displayable payload type.
 A standard result shows `(Ok value)` or `(Err error)`.

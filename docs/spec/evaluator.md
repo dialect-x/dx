@@ -108,7 +108,7 @@ Each visible row costs one of the 16 slots even when empty and each visible elem
 The preview reports the outer length and marks truncation when it omits any row or element.
 A trap while constructing an omitted row or element still fails the request.
 
-For three or more dimensions the compiler generates a bounded snapshot for non-null rows of scalar values.
+For three or more dimensions or nullable rows the compiler generates a bounded snapshot.
 The [recursive array helper](../../tools/eval-tree-array.dx) reads the original length and the number of filled slots for each visible row.
 The wrapper decrements one shared counter before entering a row or reading a leaf.
 At depth sixteen it records the row length without reading any children.
@@ -116,7 +116,7 @@ The renderer visits only filled slots and counts omitted siblings separately at 
 Text leaves keep independent limits of 128 UTF-16 code units.
 Nullable text and 31-bit leaves display absent values as `null`.
 
-The recursive helper also accepts arrays of non-null public records and enums with supported nested fields.
+The recursive helper also accepts arrays of public records and enums with supported nested fields.
 The compiler checks the concrete storage of every field in every constructor before selecting this helper.
 The snapshot stores the constructor name or the public field labels in declaration order.
 Each element spends a slot before its fields and each visible field spends another.
@@ -138,7 +138,7 @@ A value longer than 128 UTF-16 units ends at the last complete character within 
 An isolated surrogate is escaped even at the boundary.
 Arrays of `(Nullable text/T)` use separate [mutable](../../tools/eval-nullable-text-array.dx) and [immutable](../../tools/eval-immutable-nullable-text-array.dx) helpers because their Wasm element types admit null references.
 Each null occupies one array slot and displays as `null`, while present elements use the same quoting and length limit as other text elements.
-Nullable rows and arrays of SIMD vectors still use the general preview runtime.
+Arrays of SIMD vectors still use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.
@@ -259,7 +259,10 @@ Each generated visitor takes a checked value and the remaining slot count shared
 A reference back to an enclosing specialization calls its visitor again without generating more source.
 Every recursive step spends a slot before descending, so a cycle produces a bounded preview.
 The wrapper selects the active constructor once and skips omitted fields.
-The renderer distinguishes missing slots from visible nullable leaves.
+The wrapper matches a nullable child only after reserving its slot.
+A visible null is stored as a scalar member and a present reference is visited with the same remaining budget.
+The renderer reserves an absent slot for a clipped field.
+Nullable outer aggregates use the general renderer because a null root has no preview metadata.
 
 At the slot boundary a list visitor reads only the tag to distinguish an empty list from an omitted suffix.
 It never walks the suffix to count missing items.

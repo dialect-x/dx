@@ -256,30 +256,40 @@
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
     (_ (direct-field type))))
 
+; The outer helper requires a concrete root but a child can represent null in its own slot.
+(fn/private tree-root [(type signature/Type) (shape preview/Shape)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable"} false)
+    (_ (tree-ready type shape))))
+
 ; Nullable wrappers disappear from the display shape, so also check every declared type.
 (fn/private tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
-  (match shape
-    ((Leaf _) (direct-field type))
-    ((Cut) true)
-    ((Linked _ child)
-      (and (list-layout type) (tree-ready (array/get (get (signature/underlying type) args) 0) child)))
-    ((Pair _ first second)
-      (let pair (signature/underlying type)
-        (and (pair-layout pair)
-          (tree-ready (array/get (get pair args) 0) first)
-          (tree-ready (array/get (get pair args) 1) second))))
-    ((Sequence "array" _ child)
-      (match (signature/underlying type)
-        ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (tree-ready item child))
-        (_ false)))
-    (_ :when (match (get (signature/underlying type) head) ((Named _) true) (_ false))
-      (match shape
-        ((Ancestor _) true)
-        ((Record _ fields) (array/all fields (lambda [slot] (tree-ready (get slot type) (get slot shape)))))
-        ((Enum _ choices) (array/all choices (lambda [ctor]
-          (tree-payloads (get ctor types) (get ctor items) 0))))
-        (_ false)))
-    (_ false)))
+  (do
+    (match (signature/underlying type)
+      ({head (Builtin) name "Nullable" args (:array inner)} (return (tree-ready inner shape)))
+      (_ ()))
+    (match shape
+      ((Leaf _) (direct-field type))
+      ((Cut) true)
+      ((Linked _ child)
+        (and (list-layout type) (tree-ready (array/get (get (signature/underlying type) args) 0) child)))
+      ((Pair _ first second)
+        (let pair (signature/underlying type)
+          (and (pair-layout pair)
+            (tree-ready (array/get (get pair args) 0) first)
+            (tree-ready (array/get (get pair args) 1) second))))
+      ((Sequence "array" _ child)
+        (match (signature/underlying type)
+          ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (tree-ready item child))
+          (_ false)))
+      (_ :when (match (get (signature/underlying type) head) ((Named _) true) (_ false))
+        (match shape
+          ((Ancestor _) true)
+          ((Record _ fields) (array/all fields (lambda [slot] (tree-ready (get slot type) (get slot shape)))))
+          ((Enum _ choices) (array/all choices (lambda [ctor]
+            (tree-payloads (get ctor types) (get ctor items) 0))))
+          (_ false)))
+      (_ false))))
 
 (fn/private tree-payloads [(types (array/T signature/Type)) (shapes (array/T preview/Shape)) (at i32/T)] bool/T
   (or (= at (array/length types))
@@ -316,12 +326,21 @@
         (text/format "(new " prefix "field " (field-payload (preview/scalar-field type) read) ")")
         (array-row state type shape depth read))))))
 
+; A visible null uses a real member so the renderer never mistakes it for a clipped field.
+(fn/private tree-reference [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
+  (match (signature/underlying type)
+    ({head (Builtin) name "Nullable" args (:array inner)} :when (! (direct-field type))
+      (text/format "(match " read " (null (eq/of-ref (new " (get state prefix)
+        "field 4 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)))) "
+        "((non-null present) (eq/of-ref " (tree-value state inner shape depth "present") ")))"))
+    (_ (text/format "(eq/of-ref " (tree-value state type shape depth read) ")"))))
+
 ; A null entry marks a clipped field, distinct from a widened nullable value.
 (fn/private tree-field [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T)
   (read text/T) (label text/T :default "")] text/T
   (let/* [
     (prefix (get state prefix))
-    (field (text/format "(eq/of-ref " (tree-value state type shape depth read) ")"))
+    (field (tree-reference state type shape depth read))
     (item (if (text/= label "") field
       (text/format "(eq/of-ref (new " prefix "named (eq/of-ref " (json/quote label) ") " field "))")))]
     (text/format "(if (> (array/get budget 0) 0) (do (array/set budget 0 (- (array/get budget 0) 1)) "
@@ -396,10 +415,10 @@
     (element (text/format "(array/get " a " " at ")"))
     (remaining "(array/get budget 0)")
     (loop (if (= depth (preview/limit)) ""
-      (let child (tree-value state item child-shape (+ depth 1) element)
+      (let child (tree-reference state item child-shape (+ depth 1) element)
         (text/format "(while (and (< " at " (array/length " a ")) (> " remaining " 0)) (do "
           "(array/set budget 0 (- " remaining " 1)) "
-          "(array/set " out " " at " (ref/nullable (eq/of-ref " child "))) "
+          "(array/set " out " " at " (ref/nullable " child ")) "
           " (array/set " cursor " 0 (+ " at " 1)))) "))))]
     (text/format "(let/* [(" a " " read ") "
       "(" out " (array/new-default (Nullable eq/T) (if (< (array/length " a ") " remaining ") (array/length " a ") " remaining "))) "
@@ -693,7 +712,7 @@
       "enum")
     ; Scalar option and result layouts rejected above must keep the general runtime.
     ((Enum 0 choices) :when (array/all choices (lambda [ctor] (array/all (get ctor types) direct-field))) "")
-    ((:or (Record 0 _) (Enum 0 _) (Pair 0 _ _) (Linked 0 _)) :when (tree-ready result shape) "tree")
+    ((:or (Record 0 _) (Enum 0 _) (Pair 0 _ _) (Linked 0 _)) :when (tree-root result shape) "tree")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
@@ -707,6 +726,7 @@
       "vector")
     ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "simd")
     ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T") item))))
+      :when (scalar-arrays result)
       (let/* [
         (matches (lambda [(inner text/T) (element text/T)]
           (! (text/= (array-helper type (text/format "(" inner " " element ")") "nested-array") ""))))
@@ -716,7 +736,7 @@
           ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
           ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
           (_ (if (accepts item) "nested-array" "")))))
-    ((Sequence "array" 0 _) :when (and (! (scalar-arrays result)) (tree-ready result shape)) "tree-array")
+    ((Sequence "array" 0 _) :when (and (! (scalar-arrays result)) (tree-root result shape)) "tree-array")
     ((Sequence "array" 0 (Sequence "array" 1 (Sequence "array" 2 _))) :when (scalar-arrays result)
       "tree-array")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)

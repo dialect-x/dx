@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2504,6 +2504,7 @@ async function scalarStream() {
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
     aggregates: {input: aggregateExpressions.join('\n'), extra: aggregateImports.filter(path => path !== 'std/option')},
+    nullableTrees: {input: nullableTrees.join('\n'), extra: ['std/json', 'std/line-index', 'std/shrink']},
     linked: {input: linkedExpressions.join('\n'), extra: ['std/json']},
     recursive: {input: recursiveExpressions.join('\n'), extra: ['std/json', 'std/reader']},
     trees: {input: treeExpressions.join('\n')},
@@ -2598,6 +2599,17 @@ async function scalarStream() {
   assert.equal(aggregates[4].value, '[(Some null) (None)]')
   assert.ok(aggregates[7].value.endsWith(' (InvalidNumber …)]'))
   assert.equal(aggregates.at(-1).diagnostic, 'unreachable')
+  const references = repliesFor('nullableTrees')
+  assert.ok(references.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(references.slice(0, -1).map(reply => reply.truncated),
+    [false, false, false, false, false, false, false, false, false, true, true])
+  assert.equal(references[0].value, '[null [1 2]]')
+  assert.equal(references[1].value, '[null (Null)]')
+  assert.equal(references[4].value, '(list null)')
+  assert.equal(references[8].value, '[' + Array(16).fill('null').join(' ') + ']')
+  assert.equal(references[9].value, '[' + 'null '.repeat(16) + '… 1 more]')
+  assert.equal(references[10].value, '[null ' + '(Array ['.repeat(7) + '(Array …)' + '])'.repeat(7) + ']')
+  assert.equal(references.at(-1).diagnostic, 'unreachable')
   const linked = repliesFor('linked')
   assert.ok(linked.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(linked.slice(0, -1).map(reply => reply.truncated),

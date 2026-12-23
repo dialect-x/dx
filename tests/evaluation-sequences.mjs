@@ -222,6 +222,22 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Keeps visible null references separate from omitted entries at every level. */
+export const nullableTrees = [
+  '(array/literal _ (ref/null (array/T i32/T)) (ref/nullable (array/literal _ 1 2)))',
+  '(immutable-array/literal _ (ref/null json/T) (ref/nullable (variant json/T Null)))',
+  '(array/literal _ (ref/null line-index/Position) (ref/nullable (new line-index/Position 3 4)))',
+  '(pair/make (ref/null (array/T text/T)) (ref/nullable (array/literal _ "a")))',
+  '(list/prepend (ref/null (pair/T text/T text/T)) (list/empty))',
+  '(variant (result/T i32/T (Nullable (array/T i32/T))) Ok 42)',
+  '(new shrink/Report (ref/null json/T) (ref/nullable (variant json/T Null)) false 0)',
+  '(array/literal _ (ref/nullable (array/literal _ (ref/nullable (array/literal _ "x")))))',
+  ...[16, 17].map(n => '(array/repeat (ref/null (array/T i32/T)) ' + n + ')'),
+  '(let xs (array/repeat (variant json/T Null) 1) (let n (variant json/T Array xs) ' +
+    '(do (array/set xs 0 n) (array/literal _ (ref/null json/T) (ref/nullable n)))))',
+  '(if true (trap) (array/literal (Nullable line-index/Position)))',
+]
+
 /** Exercises list boundaries and pair fields under a shared recursive display budget. */
 export const linkedExpressions = [
   '((list/empty (pair/T text/T i32/T)))',

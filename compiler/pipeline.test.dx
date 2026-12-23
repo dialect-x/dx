@@ -4334,7 +4334,7 @@
       (match (run "(new demo/Box (array/literal _ 1))")
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
-(test "array snapshots accept scalar aggregates and preserve fallback for nullable records"
+(test "array snapshots accept nullable public aggregates"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)
       (variant _ Ok "(struct (Box A) [(mut value A)]) (enum (Choice A) (Empty) (One A))")))
@@ -4348,8 +4348,8 @@
     (and
       (native "(array/literal _ (new demo/Box (ref/null text/T)))")
       (native "(immutable-array/literal (array/T (demo/Choice (Nullable i31/T))))")
-      (! (native "(array/literal (Nullable (demo/Box text/T)))"))
-      (! (native "(array/literal (Nullable (demo/Choice i32/T)))"))
+      (native "(array/literal (Nullable (demo/Box text/T)))")
+      (native "(array/literal (Nullable (demo/Choice i32/T)))")
       (native "(array/literal (demo/Choice (array/T text/T)))"))))
 
 (test "record previews resolve transitive and recursive fields and reject opaque records"
@@ -4591,7 +4591,7 @@
       (! (native "(array/literal (array/T bool/T))" "bool-array"))
       (! (native "(array/literal (array/T (array/T i32/T)))" "nested-array")))))
 
-(test "recursive array snapshots require non-null rows and scalar leaves"
+(test "recursive array snapshots allow nullable rows and require a non-null root"
   (let native (lambda [(expr text/T)] bool/T
     (match (evaluation/execution expr :helpers "tree-array")
       ((Ok (Helper "tree-array" _ _)) true)
@@ -4600,7 +4600,7 @@
     (and
       (native "(array/literal (immutable-array/T (array/T (Nullable text/T))))")
       (native "(immutable-array/literal (array/T (immutable-array/T bool/T)))")
-      (! (native "(array/literal (array/T (Nullable (array/T i31/T))))"))
+      (native "(array/literal (array/T (Nullable (array/T i31/T))))")
       (! (native "(ref/null (array/T (array/T (array/T i32/T))))"))
       (! (native "(array/literal (array/T (array/T v128/T)))")))))
 

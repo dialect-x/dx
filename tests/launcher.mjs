@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1542,11 +1542,14 @@ async function checkPreviewExecution() {
       assert.equal(readFileSync(trace, 'utf8'), calls)
       rmSync(trace)
     }
-    // An inactive array payload still needs the general evaluator.
-    for (const expression of ['(variant (result/T i32/T (Nullable (array/T i32/T))) Ok 42)',
-      '(variant (result/T (Nullable (array/T text/T)) bool/T) Err false)']) {
+    // Check inactive payloads as well as the constructor chosen at runtime.
+    for (const [expression, calls] of [
+      ['(variant (result/T i32/T (Nullable (array/T i32/T))) Ok 42)', 'xx'],
+      ['(variant (result/T (Nullable (array/T text/T)) bool/T) Err false)', 'xx'],
+      ['(variant (result/T i32/T (Nullable (array/T v128/T))) Ok 42)', 'x'],
+    ]) {
       await compareEvaluation(expression, path, result)
-      assert.equal(readFileSync(trace, 'utf8'), 'x')
+      assert.equal(readFileSync(trace, 'utf8'), calls)
       rmSync(trace)
     }
     const somePair = '(variant (option/T (pair/T text/T text/T)) Some (pair/make "left" "right"))'
@@ -1840,6 +1843,8 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
       await compareEvaluationBatch(treeExpressions)
+      await compareEvaluationBatch(nullableTrees, ['std/list', 'std/pair', 'std/result', 'std/line-index', 'std/json', 'std/shrink']
+        .flatMap(path => ['--import', path]))
       await compareEvaluationBatch(linkedExpressions, ['std/list', 'std/pair', 'std/json', 'std/option'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(recursiveExpressions, ['--import', 'std/json', '--import', 'std/reader'])
       await compareEvaluationBatch(aggregateExpressions, aggregateImports.flatMap(path => ['--import', path]))
