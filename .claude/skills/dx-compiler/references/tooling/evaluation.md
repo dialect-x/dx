@@ -41,6 +41,9 @@ The launcher checks compare the JSON lines with `dx eval --stdio` and instantiat
 On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current command to check native replies, fresh mutable globals and import rejection.
 Pass `--helper text lib/eval-text.wasm` and other named helpers to the host and `--env DX_EVAL_HELPERS` to Wasmtime so the compiler sees only the available names.
 Check missing files, unused invalid helpers and a multiline escaped value larger than a pipe buffer.
+For native pool changes compare both the compiler frames and the final values with and without the `@pool ` capability.
+Measure streams that change text alone and controls that also change a number.
+The host must compare executable bytes and instantiate fresh memory even after a trap.
 Pass `--preview tools/eval-runtime.mjs` before the helpers for mixed sessions.
 Count preview process starts across native replies, general previews and traps.
 Send a CR and wait for its reply before sending the LF to catch blocking reads at a split CRLF.

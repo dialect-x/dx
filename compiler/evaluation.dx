@@ -9,6 +9,7 @@
 (import symbol)
 (import trait)
 (import std/array)
+(import std/byte-array)
 (import std/option)
 (import std/reader)
 (import std/result)
@@ -17,7 +18,7 @@
 (import std/wasm)
 
 ; Holds a checked expression and the selected native helper or an empty name for ordinary evaluation.
-(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (helper text/T)])
+(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (helper text/T) (pool (option/T byte-array/T))])
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
 (enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
@@ -52,15 +53,40 @@
       (raise "expected a standard library namespace such as std/path")))))
     (variant _ Ok (text/join lines ""))))
 
+; Remove only string contents so a changed number or call avoids the cost of a pool.
+(fn/private literal-pattern [(source text/T)] text/T
+  (match (reader/read source)
+    ((Ok {written forms})
+      (let/* [
+        (out (text/builder))
+        (end (array/fold forms 0 (lambda [at form]
+          (match (get form value)
+            ((Text _)
+              (do (text/append out (text/slice-code-units source at (+ (get form start) 1)))
+                (- (get form end) 1)))
+            (_ at)))))]
+        (if (= end 0) ""
+          (do (text/append out (text/slice-code-units source end (text/code-unit-length source)))
+            (text/of-builder out)))))
+    (_ "")))
+
+; Predicts whether consecutive expressions may share code after separating their text.
+; The host must still compare the complete executable before reuse.
+(fn text-edit [(before text/T) (after text/T)] bool/T
+  (and (<= (text/code-unit-length after) 4096) (text/contains after "\"") (text/contains before "\"")
+    (let pattern (literal-pattern before)
+      (and (! (text/= pattern "")) (text/= pattern (literal-pattern after))))))
+
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
+; @param pooled Allows a separate text pool only for a native stream that advertised support.
 (fn evaluate [(expression text/T) (type-only bool/T :default false)
-  (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "")]
+  (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)]
   (result/T T text/T)
   (match (reader/read-one expression)
     ((Ok (None)) (variant _ Ok (variant _ Empty)))
     ((Ok (Some _))
       (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
-        (compile-expression expression imports header helpers :type-only type-only)))
+        (compile-expression expression imports header helpers pooled :type-only type-only)))
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
@@ -75,7 +101,7 @@
     ((Compiled _ _ _) (trap))))
 
 ; Preserves the checked module and the display information needed by its runtime.
-(enum Execution (Scalar text/T byte-array/T) (Helper text/T text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
+(enum Execution (Pooled byte-array/T Execution) (Scalar text/T byte-array/T) (Helper text/T text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
 
 ; Checks the full type because the preview shape omits reference nullability.
 (fn/private array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
@@ -319,21 +345,29 @@
   (result/T Execution text/T)
   (execution-of (try/result (evaluate expression :imports imports :helpers helpers))))
 
+; Only scalar and display helper requests can use the native pool protocol.
+(fn/private native-scalar [(type text/T) (shape preview/Shape)] bool/T
+  (match shape
+    ((Leaf (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") name)) (text/= type name))
+    (_ false)))
+
 ; Selects a runtime for a checked expression without parsing or compiling the input again.
 (fn execution-of [(checked T)] (result/T Execution text/T)
   (match checked
     ((Compiled type shape module)
       (let/* [
-        (scalar (match shape
-          ((Leaf (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") name)) (text/= type name))
-          (_ false)))
+        (scalar (native-scalar type shape))
         (name (get module helper))]
         (if (or scalar (! (text/= name "")))
-          (match (wasm/imports (get module bytes))
-            ((Ok (Empty)) (variant _ Ok (if scalar
-              (variant _ Scalar type (get module bytes))
-              (variant _ Helper name type (get module bytes)))))
-            (_ (raise "expression requires host access")))
+          (let run (if scalar (variant Execution Scalar type (get module bytes))
+            (variant _ Helper name type (get module bytes)))
+            (match (wasm/imports (get module bytes))
+              ((Ok (Empty)) :when (! (option/is-some (get module pool))) (variant _ Ok run))
+              ((Ok (Link {module "dx" name "text" descriptor (Memory _)} (Empty)))
+                (match (get module pool)
+                  ((Some data) (variant _ Ok (variant _ Pooled data run)))
+                  (_ (raise "expression requires host access"))))
+              (_ (raise "expression requires host access"))))
           (variant _ Ok (variant _ Preview type shape module)))))
     ((Empty) (raise "expected one expression"))
     ((Incomplete message) (raise message))
@@ -428,7 +462,7 @@
       (variant _ Ok prepared))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T)
+(fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T) (pooled bool/T)
   (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false)] (result/T T text/T)
   (let/* [
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
@@ -475,13 +509,13 @@
       (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
     (selected (select-helper available plan (get sig result)))
     (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-scalars") (text/= selected "option-pair-scalars")))
-      (return (compile-expression expression imports declarations available (variant _ Some (pair-plan plan prefix)))) ()))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available (variant _ Some (result-plan plan prefix)))) ()))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix)))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
     (_ (if (and (or general (get plan wrapped)) (text/= helpers "") (! (text/= (get plan source) "")))
-      (return (compile-expression expression imports declarations available (variant _ Some plan))) ()))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some plan))) ()))
     (type (get plan type))
     (checked (try/result (check) :map-error report))
     (exports ((vector/create graph/Export)))]
@@ -495,5 +529,10 @@
       ; Reuse local reads only for checked library bodies already retained by this snapshot.
       (let/* [
         (reuse (option/map dependencies graph/evaluation-emission))
-        (bytes (try/result (emit/module owner index checked (array/of-vector exports) :dependencies reuse) :map-error report))]
-        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) selected)))))))
+        (mode (if (and pooled (or (! general) (native-scalar type (get plan shape))))
+          (variant emit/Mode Evaluation (emit/pool)) (variant _ Selected)))
+        (bytes (try/result (emit/module owner index checked (array/of-vector exports) :mode mode :dependencies reuse) :map-error report))
+        (data (match mode
+          ((Evaluation target) :when (> (byte-array/length (get target bytes)) 0) (variant (option/T byte-array/T) Some (get target bytes)))
+          (_ (variant _ None))))]
+        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) selected data)))))))

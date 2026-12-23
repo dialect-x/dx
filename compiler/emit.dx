@@ -289,7 +289,7 @@
 (fn/private load-global [(out (vector/T i32/T)) (slot i32/T)] unit/T
   (do (vector/push out 35) (binary/unsigned out slot)))
 
-; A fresh test instance rarely needs every literal in the suite.
+; Delay literals for test suites and native evaluation pools.
 ; Keep ordinary code and global initializers on direct reads.
 (fn/private literal [(state State) (value text/T) (at i32/T :default -1)] unit/T
   (let/* [
@@ -310,14 +310,14 @@
         (binary/defer-instructions out (- -1 slot)))
       (load-global out slot))))
 
-; Literal data supplied by a native host for one test module.
+; Literal data supplied by a native host for one module.
 (struct Pool [(mut bytes byte-array/T) (mut trace (option/T literal-pool/Trace))])
 
-; Starts a native test build with no separate data.
+; Starts a native build with no separate data.
 (fn pool [] Pool (new Pool (byte-array/literal) (variant _ None)))
 
 ; Resolve all references after global initializers have claimed their shared literals.
-; Small pools keep direct reads to avoid a separate loader.
+; Small test suites keep direct reads while native evaluation can pool even one changed string.
 (fn/private finish-text [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
@@ -330,7 +330,7 @@
     (values (array/filter-map slots (lambda [item] (option/T text/T)
       (match item ((Text s) (variant _ Some s)) (_ (variant _ None))))))
     (size (array/length values))
-    (use-cache (>= size 32))
+    (use-cache (or (>= size 32) (and (> size 0) (! (get plan suite)) (option/is-some pool))))
     (length (if (! use-cache) 0
       (array/fold values 0 (lambda [n s]
         (let count (text/code-unit-length s)
@@ -369,11 +369,12 @@
         (let/* [
           (data (match pool
             ((Some target) :when (> directory 0)
-              (let/* [
-                (trace (match (get plan trace) ((Some item) item) (_ (trap))))]
-                (do (set target trace (variant _ Some trace))
-                  (set target bytes (literal-pool/finish trace values (+ directory length)))
-                  (variant (option/T i32/T) None))))
+              (do
+                (set target trace (get plan trace))
+                (set target bytes (match (get plan trace)
+                  ((Some trace) (literal-pool/finish trace values (+ directory length)))
+                  (_ (literal-pool/text-data values (+ directory length)))))
+                (variant (option/T i32/T) None)))
             (_ (variant _ Some (memory/literal-slot (get plan memories) bytes)))))
           (body (text-op/literal (get plan heap) (get plan globals) data size))]
           (do (vector/push out body)
@@ -4827,8 +4828,8 @@
 ; Identifies a host function and records whether its binding survived lowering.
 (struct HostFunction [(module text/T) (name text/T) (definition symbol/Definition) (retained bool/T)])
 
-; Selects named functions, a test suite, a module interface, a component core or a WASI command wrapper.
-(enum Mode (Selected) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
+; Selects named functions, native evaluation, a test suite, a module interface, a component core or a WASI command wrapper.
+(enum Mode (Selected) (Evaluation Pool) (Suite bool/T (option/T Pool)) (Plain) (Component (vector/T HostFunction)) (Command (option/T (vector/T HostFunction))))
 
 ; Use a final table so the test host can materialize a single callable per fresh instance.
 ; All user tables have their indices by this point.
@@ -4983,7 +4984,7 @@
       (_ (variant _ None))))
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) literals trace
-      (if suite (variant _ Some (vector/create)) (variant _ None))
+      (if (or suite (match mode ((Evaluation _) true) (_ false))) (variant _ Some (vector/create)) (variant _ None))
       (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)
       (array/new-default (Nullable Layout) 64) (variant _ Ok false) (variant _ Ok ())))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
@@ -5035,17 +5036,20 @@
     ; Only a reachable switch needs another pass with its concrete outgoing signatures first.
     (_ (if (and (= (array/length first) 0) (> (vector/length (get plan outgoing)) 0))
       (return (lower-module entry index init-symbols checked-graph exports mode externals mapping (array/of-vector (get plan outgoing)) dependencies)) ()))
-    (_ (if (match mode ((:or (Selected) (Suite _ _)) false) (_ true))
+    (_ (if (match mode ((:or (Selected) (Evaluation _) (Suite _ _)) false) (_ true))
       (try/result (memory/retain-exports (get plan memories) index (get checked-graph entry)))
       ()))
     ; Only the final pass can separate a pool and only when the user has no memory or host imports.
     (memories (memory/layouts (get plan memories)))
     (order (import-order plan (get checked-graph imports) mode))
-    (pool (match mode
-      ((Suite true target) :when (and (= (array/length memories) 0) (= (array/length order) 0)) target)
+    (requested (match mode
+      ((Suite _ target) target)
+      ((Evaluation target) (variant _ Some target))
       (_ (variant _ None))))
-    (_ (match mode
-      ((Suite _ (Some target)) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
+    (pool (if (and (= (array/length memories) 0) (= (array/length order) 0)
+      (match mode ((Suite false _) false) (_ true))) requested (variant _ None)))
+    (_ (match requested
+      ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
       (_ ())))
     (_ (finish-text plan bodies pool))
     ; A late memory import or an oversized pool must leave no private table loads in the module.

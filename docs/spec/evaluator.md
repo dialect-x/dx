@@ -215,7 +215,7 @@ A piped value stream can resend the last checked module for identical source in 
 The stream fixes the compiler, import names and available helpers.
 Before reusing a module with imports, the compiler verifies the complete library snapshot again.
 A changed or missing dependency, a rejected symlink or a discarded snapshot forces a fresh check.
-Only successful compilations with at most 4,096 UTF-16 source units and 65,536 Wasm bytes qualify.
+Only successful compilations with at most 4,096 UTF-16 source units and 65,536 bytes of Wasm and associated literal data qualify.
 The host still creates a fresh instance on every request and reports its own result or trap.
 
 Use `dx eval --import std/path '(path/resolve "src/lib" "../main.dx")'` to evaluate a pure standard library call.
@@ -256,10 +256,10 @@ The host prints completed values as `VALUE : TYPE` and translates an unfinished 
 The internal `eval-once -- --stream` compiler mode keeps the checked standard library across requests.
 Its host sends one expression line and waits for a complete reply before sending the next expression.
 A failed check returns one JSON diagnostic and a general value returns `preview ` followed by the ordinary preview record.
-For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of import-free Wasm.
+For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of Wasm.
 The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
-For an available display helper the compiler sends `NAME N` followed by N bytes of import-free Wasm.
+For an available display helper the compiler sends `NAME N` followed by N bytes of Wasm.
 It selects `text`, `nullable-text`, `i31`, `nullable-i31`, `f32` or `f64` only for the corresponding checked top-level type.
 For supported lists, pairs, options, results, arrays and vectors the compiler appends four tab-separated arguments to the header before the newline.
 These are `--stream`, the element limit, the nested text limit and the checked type spelling.
@@ -278,12 +278,26 @@ A missing reply, wrong reply kind, invalid truncation flag, inconsistent length 
 On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
 Pass one `--helper NAME FILE` per display helper before the compiler invocation.
 The host advertises readable regular files by name through `DX_EVAL_HELPERS`, which the Wasmtime compiler invocation receives with `--env DX_EVAL_HELPERS`.
+The native host prefixes that list with `@pool ` to accept a separate [text literal pool](../../compiler/literal-pool.dx).
+Without this marker every native expression module must be import-free.
 The compiler uses the ordinary preview record for missing or unsupported helpers.
 The host compiles each helper at first use and collects its complete output before replying.
-It forwards compiler diagnostics unchanged and instantiates each native expression without a linker or imports.
+It forwards compiler diagnostics unchanged and instantiates each native expression without a linker.
+The only permitted import is the private `dx.text` memory of an expression with a separate pool.
 Only the display helper receives WASI with a private output stream and no directory grants.
 It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
+
+For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents to predict when pooling may help.
+The compiler still checks and emits every changed expression.
+A different number or call keeps literals in the module.
+The host compares the complete executable bytes before reusing code, even when two expressions differ only in text.
+
+A pooled request starts with `DXPOOL1 N` and a newline followed by exactly N bytes before the scalar or helper header.
+The pool contains little-endian 32-bit byte offsets followed by UTF-16LE text.
+The last offset marks the end of the text.
+The host accepts positive even sizes up to 2 MiB and copies the data into fresh private pages for this request only.
+Expressions with their own memory, oversized pools and general previews keep their ordinary representation.
 
 Pass `--preview FILE` before the helper list to run general previews with the [preview runtime](../../tools/eval-runtime.mjs).
 Without this option the host forwards the original `preview ` records for inspection.

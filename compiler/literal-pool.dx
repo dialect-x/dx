@@ -117,6 +117,10 @@
         (binary/write-text out at (array/get values i))))))]
     (do (if (= end size) (byte-array/write-i32-le out (* 4 count) end) (trap)) out)))
 
+; Packs only the ordered text values for a native evaluation request.
+(fn text-data [(values (array/T text/T)) (size i32/T)] byte-array/T
+  (encode values (array/literal _) (array/literal _) size))
+
 ; Freezes the ordered literals after global initializers have claimed their slots.
 (fn finish [(state Trace) (values (array/T text/T)) (size i32/T)] byte-array/T
   (do (set state values values) (encode values (array/of-vector (get state words)) (array/of-vector (get state tables)) size)))

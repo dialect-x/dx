@@ -111,16 +111,11 @@ struct pool {
   size_t size;
 };
 
-// A new store for every case also resets globals, tables and linear memory.
-static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
-                uint64_t *count, int32_t seed, int32_t step, int32_t cases, struct pool pool) {
-  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
-  wasmtime_context_t *ctx = wasmtime_store_context(store);
-  wasmtime_instance_t instance;
-  wasm_trap_t *trap = NULL;
+// Each test and evaluation owns fresh pages, even when the compiled code is reused.
+static wasmtime_error_t *instantiate(wasmtime_context_t *ctx, wasmtime_module_t *module,
+                                     struct pool pool, wasmtime_instance_t *instance, wasm_trap_t **trap) {
   wasmtime_extern_t memory = {.kind = WASMTIME_EXTERN_MEMORY};
   if (pool.size) {
-    // Every invocation owns fresh pages, including each seed of a property test.
     uint64_t pages = (pool.size + 65535) / 65536;
     wasm_memorytype_t *type;
     check(wasmtime_memorytype_new(pages, true, pages, false, false, 16, &type), NULL);
@@ -128,7 +123,17 @@ static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uin
     wasm_memorytype_delete(type);
     memcpy(wasmtime_memory_data(ctx, &memory.of.memory), pool.bytes, pool.size);
   }
-  wasmtime_error_t *error = wasmtime_instance_new(ctx, module, &memory, pool.size ? 1 : 0, &instance, &trap);
+  return wasmtime_instance_new(ctx, module, &memory, pool.size ? 1 : 0, instance, trap);
+}
+
+// A new store for every case also resets globals, tables and linear memory.
+static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uint64_t index,
+                uint64_t *count, int32_t seed, int32_t step, int32_t cases, struct pool pool) {
+  wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
+  wasmtime_context_t *ctx = wasmtime_store_context(store);
+  wasmtime_instance_t instance;
+  wasm_trap_t *trap = NULL;
+  wasmtime_error_t *error = instantiate(ctx, module, pool, &instance, &trap);
   check(error, trap);
   wasmtime_extern_t item;
   char *name;
@@ -170,7 +175,7 @@ static bool run(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module, uin
   return more;
 }
 
-static bool test_imports(wasmtime_module_t *module, bool pooled) {
+static bool supported_imports(wasmtime_module_t *module, bool pooled) {
   wasm_importtype_vec_t imports;
   wasmtime_module_imports(module, &imports);
   bool supported = !pooled && !imports.size;
@@ -507,7 +512,7 @@ static bool display_args(struct display_command *command, char *line, ssize_t *s
   return true;
 }
 
-// The expression has already been instantiated without imports.
+// The expression has already been instantiated with at most a private literal pool.
 // Only the trusted display command receives WASI and its stdout is private to this request.
 static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_context_t *context,
                          wasmtime_instance_t *instance, struct display_command *command, wasm_trap_t **trap) {
@@ -541,30 +546,42 @@ static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_contex
   return ok;
 }
 
+static bool valid_pool_size(size_t size) {
+  return size && size <= 2 * 1024 * 1024 && !(size % 2);
+}
+
+static bool read_pool(FILE *input, size_t size, struct pool *pool) {
+  if (!valid_pool_size(size)) return false;
+  free(pool->bytes);
+  *pool = (struct pool){malloc(size), size};
+  return pool->bytes && fread(pool->bytes, 1, size, input) == size;
+}
+
 // Only compiled code survives a request, even when consecutive expressions are identical.
 static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size,
-                       struct display_command *command) {
+                       struct display_command *command, struct pool pool) {
   uint8_t *bytes = malloc(size);
   if (!bytes || fread(bytes, 1, size, w.receive) != size) {
     free(bytes);
     return false;
   }
-  if (matches_module(m, bytes, size, false)) {
+  if (matches_module(m, bytes, size, pool.size != 0)) {
     free(bytes);
   } else {
     release_module(m);
-    *m = (struct compiled){.engine = engine, .bytes = bytes, .size = size};
+    *m = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .pooled = pool.size != 0};
     wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &m->module);
     if (error) {
       wasmtime_error_delete(error);
       return false;
     }
+    if (!supported_imports(m->module, m->pooled)) return false;
   }
   wasmtime_store_t *store = wasmtime_store_new(engine, NULL, NULL);
   wasmtime_context_t *context = wasmtime_store_context(store);
   wasmtime_instance_t instance;
   wasm_trap_t *trap = NULL;
-  wasmtime_error_t *error = wasmtime_instance_new(context, m->module, NULL, 0, &instance, &trap);
+  wasmtime_error_t *error = instantiate(context, m->module, pool, &instance, &trap);
   bool ok = false;
   if (error) goto done;
   wasmtime_val_t result;
@@ -663,6 +680,7 @@ static int eval_stream(char **args) {
   size_t length = 0;
   FILE *list = open_memstream(&names, &length);
   if (!list) return 1;
+  if (fputs("@pool ", list) < 0) return 1;
   size_t available = 0;
   for (; args < runner; args += 3) {
     const char *name = args[1], *path = args[2];
@@ -676,6 +694,7 @@ static int eval_stream(char **args) {
   struct worker w = start(runner, false);
   wasm_engine_t *engine = test_engine(true);
   struct compiled m = {0};
+  struct pool pool = {0};
   char *line = NULL;
   size_t cap = 0, size;
   ssize_t n;
@@ -685,6 +704,10 @@ static int eval_stream(char **args) {
   int request;
   while ((request = eval_request(w.send, &after_cr)) > 0) {
     n = getline(&line, &cap, w.receive);
+    if (frame_size("DXPOOL1 ", line, n, &size)) {
+      if (!read_pool(w.receive, size, &pool)) goto done;
+      n = getline(&line, &cap, w.receive);
+    }
     struct display_command command = {0};
     for (size_t i = 0; i < available; i++) {
       struct eval_helper *item = &helpers[i];
@@ -700,10 +723,12 @@ static int eval_stream(char **args) {
       break;
     }
     if (command.module || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &m, size, &command)) goto done;
+      if (size < 8 || !eval_value(w, engine, &m, size, &command, pool)) goto done;
+      free(pool.bytes);
+      pool = (struct pool){0};
       n = getline(&line, &cap, w.receive);
     }
-    if (n < 2 || line[n-1] != '\n') goto done;
+    if (pool.size || n < 2 || line[n-1] != '\n') goto done;
     if (preview[2] && !strncmp(line, "preview ", 8)) {
       n = eval_preview(&runtime, preview, &line, &cap, n);
       if (n < 0) {
@@ -722,6 +747,7 @@ static int eval_stream(char **args) {
   }
   if (!request) status = 0;
 done:
+  free(pool.bytes);
   free(line);
   release_module(&m);
   for (size_t i = 0; i < available; i++)
@@ -733,10 +759,6 @@ done:
   return status;
 }
 
-static bool valid_pool_size(size_t size) {
-  return size && size <= 2 * 1024 * 1024 && !(size % 2);
-}
-
 static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool, char **listing);
 
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
@@ -744,11 +766,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
   char next[32];
   bool pooled = frame_size("DXPOOL1 ", header, length, &size);
   if (pooled) {
-    if (!valid_pool_size(size)) return false;
-    free(s->pool.bytes);
-    s->pool = (struct pool){malloc(size), size};
-    if (!s->pool.bytes || fread(s->pool.bytes, 1, size, input) != size ||
-        !fgets(next, sizeof next, input)) return false;
+    if (!read_pool(input, size, &s->pool) || !fgets(next, sizeof next, input)) return false;
     header = next;
     length = strlen(next);
   }
@@ -808,7 +826,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     wasmtime_error_delete(error);
     return false;
   }
-  return test_imports(s->active.module, pooled);
+  return supported_imports(s->active.module, pooled);
 }
 
 enum reply { DONE, REDIRECT, FAILED };
@@ -1017,7 +1035,7 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   atomic_init(&suite->next, 0);
   // A name filter can leave some Markdown blocks with no test table.
   if (!error) suite->count = slots(suite->module);
-  if (error || !test_imports(suite->module, suite->pool.size != 0) || (!page && !suite->count)) {
+  if (error || !supported_imports(suite->module, suite->pool.size != 0) || (!page && !suite->count)) {
     if (error) wasmtime_error_delete(error);
     return 2;
   }
@@ -1150,7 +1168,7 @@ int main(int argc, char **argv) {
     char *listing = NULL;
     if (compile_suite(s.engine, input, &s.active.module, &s.pool, reporter ? &listing : NULL, &error)) return 1;
     check(error, NULL);
-    if (test_imports(s.active.module, s.pool.size != 0)) {
+    if (supported_imports(s.active.module, s.pool.size != 0)) {
       if (reporter && !write_listing(out, listing)) status = 1;
       else status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool) ? 0 : 1;
     }

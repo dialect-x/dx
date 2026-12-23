@@ -1440,6 +1440,7 @@
     (helpers (option/value-or (cli/env "DX_EVAL_HELPERS") ""))
     (execution (try/result (evaluation/execution source :imports imports :helpers helpers)))]
     (variant _ Ok (match execution
+      ((Pooled _ _) (trap))
       ((Helper name type bytes)
         (do
           (cli/println (text/format "helper " name (helper-arguments name type " ")))
@@ -1517,6 +1518,11 @@
 (fn/private send-execution [(cache SessionCache) (execution evaluation/Execution)
   (lines (iter/T (result/T text/T i32/T))) (plain bool/T)] (result/T unit/T text/T)
   (variant _ Ok (match execution
+    ((Pooled data run)
+      (do
+        (cli/println (text/format "DXPOOL1 " (byte-array/length data)))
+        (cli/write-bytes data)
+        (try/result (send-execution cache run lines plain))))
     ((:or (Scalar type bytes) (Helper _ type bytes))
       (let/* [
         (tag (match execution ((Helper name _ _) name) (_ "scalar")))
@@ -1538,18 +1544,22 @@
 
 (struct/private LastExpression [(source text/T) (execution evaluation/Execution)])
 
-(struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T)
+(struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
   (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T)
   (mut last (option/T LastExpression))])
+
+(fn/private execution-size [(execution evaluation/Execution)] i32/T
+  (match execution
+    ((Pooled data run) (+ (byte-array/length data) (execution-size run)))
+    ((Scalar _ bytes) (byte-array/length bytes))
+    ((Helper _ _ bytes) (byte-array/length bytes))
+    ((Preview _ _ module) (byte-array/length (get module bytes)))))
 
 ; A stream fixes the compiler, import names and helper list for its lifetime.
 ; Retain one small checked module and always send it back to the host for a fresh instance.
 (fn/private remember-expression [(stream EvaluationStream) (source text/T) (execution evaluation/Execution)] unit/T
-  (let bytes (match execution
-    ((Scalar _ bytes) bytes)
-    ((Helper _ _ bytes) bytes)
-    ((Preview _ _ module) (get module bytes)))
-    (if (and (<= (text/code-unit-length source) 4096) (<= (byte-array/length bytes) 65536))
+  (let size (execution-size execution)
+    (if (and (<= (text/code-unit-length source) 4096) (<= size 65536))
       (set stream last (variant _ Some (new LastExpression source execution))) ())))
 
 ; Refresh imports on every attempt, including a repeated line.
@@ -1567,15 +1577,17 @@
           ((Ready) line)
           ((Pending previous _) (text/format previous "\n" line))))
         (imports (try/result (evaluation-imports cache (get stream modules))))
-        (_ (match (get stream last)
+        (pool (match (get stream last)
           ((Some previous) :when (and (text/= source (get previous source))
             (match imports ((Some sources) (evaluation/current sources)) (_ true)))
             (do
               (try/result (send-execution cache (get previous execution) (get stream lines) plain))
               (return (variant _ Ok (variant _ Ready)))))
-          ((Some _) (set stream last (variant _ None)))
-          (_ ())))
-        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers)))]
+          ((Some previous)
+            (do (set stream last (variant _ None))
+              (and (get stream pooled) (evaluation/text-edit (get previous source) source))))
+          (_ false)))
+        (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers) :pooled pool))]
         (do
           (match checked
             ((Ok (Incomplete message)) :when plain
@@ -1600,7 +1612,7 @@
   (let/* [
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
-    (stream (new EvaluationStream cache modules helpers lines plain types (variant _ None)))
+    (stream (new EvaluationStream cache modules helpers (text/starts-with helpers "@pool ") lines plain types (variant _ None)))
     (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
       (lambda [input row] (result/T ExpressionInput text/T)
         (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input")))))))]

@@ -1908,7 +1908,8 @@ function pipedEvaluation(evaluate, native, options) {
   const nested = '(array/literal _ (array/literal text/T "a🌱"))'
   const helpers = ['(list/prepend 1\n (list/empty))', '(list/of-array (array/repeat "π" 17))',
     '(pair/make "π"\n "🌱")', '(text/split-once "a=b"\n "=")', '(array/repeat "🌱" 17)', '(i32x4/splat 1)',
-    '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")', 'false'].join('\n')
+    '(variant (result/T i32/T text/T) Err "error")', '(if true (trap) "")',
+    '(text/split-once "k=a" "=")', '(text/split-once "k=🌱" "=")', '(text/split-once "k=b" "=")', 'false'].join('\n')
   for (const [input, status, command, argv, environment] of [
     [scalar, 0, launcher, args, blocked],
     [scalar, 0, launcher, ['eval', '--compiler', compiler, ...args.slice(1)], blocked],
@@ -2027,6 +2028,16 @@ async function scalarStream() {
     '(f64/from-bits 2146435072 0)', '(f64/from-bits -1048576 0)', '(if true (trap) (f64/literal 0.0))',
     JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
   const native = nativeStream(readers)
+  const edits = [
+    '"a"', '"🌱b"', '"🌱b"', '""', '"x\\ny"',
+    '(text/code-unit-length "a")', '(text/code-unit-length "π🌱")', '(text/code-unit-length "λ")',
+    '(text/split-once "a=b" "=")', '(text/split-once "a=🌱" "=")', '(text/split-once "missing" "=")',
+    '(i32// 42 (text/code-unit-length "a"))', '(i32// 42 (text/code-unit-length ""))',
+    '(i32// 42 (text/code-unit-length ""))', '(i32// 42 (text/code-unit-length "π🌱"))',
+    '(array/literal _ "a" "b")', '(array/literal _ "c" "c")', '(array/literal _ "d" "e")',
+    '(cli/println "denied")', '(cli/println "still denied")', '42',
+  ].join('\n')
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: edits}), reference(edits))
   pipedEvaluation(evaluate, native, options)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
   const boundary = [126, 127, 128, 129].flatMap(n => {
@@ -2118,6 +2129,15 @@ async function scalarStream() {
   assert.equal(rest.join('\n'), reference('"ok"\n42'))
   assert.equal(spawnSync(host, nativeStream(['text', 'text']), options).status, 2)
 
+  // A pool is optional and belongs only to the next module.
+  const frames = helpers => execFileSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=' + helpers, ...stream],
+    {...options, encoding: 'latin1', input: '"a"\ntrap probe\n"bb"\ntrap probe\n"c"\ntrap probe\n42\nvalue 42\n'})
+  assert.doesNotMatch(frames('text'), /DXPOOL1 /)
+  const pooled = frames('@pool text')
+  assert.deepEqual(pooled.match(/DXPOOL1 \d+\n/g), ['DXPOOL1 12\n', 'DXPOOL1 10\n'])
+  assert.match(pooled, /DXPOOL1 12\n.{8}b\0b\0text \d+\n/s)
+  assert.match(pooled, /"value":"42"}\n$/)
+
   await repeatedExpression(runtime)
   await mixedStream(args, native, options, reference)
 
@@ -2157,12 +2177,14 @@ async function scalarStream() {
     const bytes = Buffer.from(process.argv[1], 'hex')
     require('node:readline').createInterface({input: process.stdin}).on('line', line => {
       if (line === 'run') {
+        if (process.argv[2]) process.stdout.write(Buffer.from(process.argv[2], 'hex'))
         console.log('scalar ' + bytes.length)
         process.stdout.write(bytes)
       } else console.log(JSON.stringify({line}))
     })
   `
-  const probe = hex => spawnSync(host, ['--eval-stream', process.execPath, '-e', worker, hex],
+  const probe = (hex, prefix = '') => spawnSync(host, ['--eval-stream', process.execPath, '-e', worker, hex,
+    Buffer.from(prefix).toString('hex')],
     {...options, input: 'run\nrun\n'})
   assert.ok(WebAssembly.validate(Buffer.from(counter, 'hex')))
   assert.ok(WebAssembly.validate(Buffer.from(imported, 'hex')))
@@ -2170,6 +2192,16 @@ async function scalarStream() {
   assert.equal(fresh.status, 0, fresh.stderr)
   assert.equal(fresh.stdout, '{"line":"value 1"}\n'.repeat(2))
   assert.equal(probe(imported).status, 1)
+  for (const prefix of ['DXPOOL1 0\n', 'DXPOOL1 3\nabc', 'DXPOOL1 2097154\n', 'DXPOOL1 2\nab']) {
+    assert.equal(probe(counter, prefix).status, 1)
+  }
+  assert.equal(probe(imported, 'DXPOOL1 2\nab').status, 1)
+  const withPool = counter.replace('03020100', '020c01026478047465787402000003020100')
+  assert.ok(WebAssembly.validate(Buffer.from(withPool, 'hex')))
+  assert.equal(probe(withPool).status, 1)
+  const reset = probe(withPool, 'DXPOOL1 2\nab')
+  assert.equal(reset.status, 0, reset.stderr)
+  assert.equal(reset.stdout, fresh.stdout)
 }
 
 // Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.

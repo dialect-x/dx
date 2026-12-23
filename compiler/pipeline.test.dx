@@ -4209,6 +4209,35 @@
     (match (evaluation/helper-value "text/T" "\"\" : i32/T") ((Err _) true) (_ false))
     (match (evaluation/helper-value "text/T" " : text/T") ((Err _) true) (_ false))))
 
+(test "native text edits separate data from code only for supported values"
+  (let/* [
+    (run (lambda [(source text/T)]
+      (result/and-then (evaluation/evaluate source :helpers "text" :pooled true) evaluation/execution-of)))
+    (left "\"a\"")
+    (right "\"🌱b\"")]
+    (and
+      (evaluation/text-edit left right)
+      (evaluation/text-edit "(f \"a\\\"b\" \"c\")" "(f \"d\" \"\")")
+      (! (evaluation/text-edit "(f 1 \"a\")" "(f 2 \"b\")"))
+      (! (evaluation/text-edit left "\"unfinished"))
+      (! (evaluation/text-edit "1" "2"))
+      (match (run left)
+        ((Ok (Pooled first (Helper "text" "text/T" code)))
+          (match (run right)
+            ((Ok (Pooled second (Helper "text" "text/T" next)))
+              (and (equal/same code next)
+                (equal/same first (byte-array/literal 8 0 0 0 10 0 0 0 97 0))
+                (equal/same second (byte-array/literal 8 0 0 0 14 0 0 0 60 216 49 223 98 0))
+                (match (wasm/imports next)
+                  ((Ok (Link {module "dx" name "text" descriptor (Memory _)} (Empty))) true)
+                  (_ false))))
+            (_ false)))
+        (_ false))
+      (match (run "(array/literal _ \"a\")")
+        ((Ok (Preview _ _ {pool (None) bytes data})) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run "42") ((Ok (Scalar _ _)) true) (_ false)))))
+
 (test "scalar evaluation accepts import-free integers, booleans and unit"
   (and
     (match (evaluation/execution "(i32// 1 0)")
