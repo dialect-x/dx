@@ -4,17 +4,19 @@
 
 ## v0.5.0 release milestone
 
-Shorten the time from saving a source file to seeing its test result on Linux amd64.
-Use the installed v0.4.0 toolchain as the baseline on linux.local.
+Ship an opt-in `dx lint` command that explains mistakes across files without running the program.
+Keep [analysis rules](../../pkg/analysis/README.md) in dX and use the compiler for resolved names, calls and source locations.
 
-- Cut median elapsed time from invoking a focused test after an edit to receiving its result by at least 20% for both a test body edit and a shared dependency edit.
-  Measure the same projects in alternating pairs with warm caches and report cold starts separately.
-- Reuse checked imports across [sibling test modules](tests.md#native-test-discovery) when the source and checking context still agree.
-  Compare test names, diagnostics, emitted Wasm and cache proofs with isolated clean builds after transitive edits, failed checks and recovery.
-- Keep full suite throughput and resident check and build latency within baseline variation or better.
-  Record the host, toolchain, worker count and cache state using the [benchmark guide](../../bench/README.md).
-- Run the installed edit and test loop with Node blocked and verify a live upgrade from v0.4.0.
-  Keep portable compiler and test selection logic in dX.
+- Run `dx lint FILE` from the installed Linux amd64 toolchain with Node blocked.
+  Report unread bindings, mismatched units and mismatched encodings without shell pipelines or hand-written file mappings.
+- Check a library from its workspace and follow imported declarations within the granted source roots.
+  Distinguish shadowed names, reordered arguments and independent calls to the same helper.
+- Show the source and use of a mismatched value in human-readable output and a versioned machine-readable report.
+  Distinguish incomplete analysis from a successful check and support a failing exit status for automation.
+- Exercise an external project through a failing check, an edit to a dependency and a clean rerun.
+  Verify the live upgrade from v0.4.0 and keep lint work out of ordinary checks and builds.
+
+Track edit latency and full suite throughput against v0.4.0 on linux.local as [regression checks](../../bench/README.md).
 
 ## v0.4.0 release milestone
 
