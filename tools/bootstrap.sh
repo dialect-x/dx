@@ -26,8 +26,13 @@ fi
 mkdir "$work"/{output,source,source/compiler,source/std,source/tools}
 cp -- "$repo"/compiler/*.dx "$work/source/compiler/"
 cp -- "$repo"/std/*.dx "$work/source/std/"
-cp -- "$repo/tools/bootstrap.dx" "$repo/tools/eval-text.dx" "$repo/tools/eval-nullable-text.dx" \
-  "$repo/tools/packed-preview.dx" "$repo"/tools/eval-*array.dx "$work/source/tools/"
+helpers=()
+while IFS= read -r name; do
+  [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || exit 1
+  helpers+=("$repo/tools/eval-$name.dx")
+done < "$repo/tools/eval-helpers.txt"
+(( ${#helpers[@]} ))
+cp -- "$repo/tools/bootstrap.dx" "$repo/tools/packed-preview.dx" "${helpers[@]}" "$work/source/tools/"
 cd "$work/source"
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=536870912 --dir .)
 command_build() {

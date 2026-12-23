@@ -186,8 +186,15 @@ async function verify() {
   if (direct) {
     assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
     assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
-    for (const name of ['eval-text.wasm', 'eval-nullable-text.wasm', 'eval-byte-array.wasm', 'eval-immutable-byte-array.wasm', 'eval-u16-array.wasm', 'eval-immutable-u16-array.wasm']) {
-      const helper = new WebAssembly.Module(readFileSync(join(verified, name)))
+    const packaged = join(work, 'packaged helpers')
+    run('node', 'tools/distribute.mjs', compiler, packaged)
+    const list = readFileSync(join(cwd, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
+    const names = list.map(name => 'eval-' + name + '.wasm')
+    assert.deepEqual(readdirSync(verified).filter(name => name.startsWith('eval-')).sort(), names)
+    for (const name of names) {
+      const bytes = readFileSync(join(verified, name))
+      assert.deepEqual(bytes, readFileSync(join(packaged, 'lib', name)), name)
+      const helper = new WebAssembly.Module(bytes)
       assert.deepEqual(WebAssembly.Module.imports(helper).filter(entry => entry.module !== 'wasi_snapshot_preview1'),
         [{module: 'expr', name: 'value', kind: 'function'}])
     }

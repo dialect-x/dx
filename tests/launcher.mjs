@@ -1370,6 +1370,17 @@ function checkPreviewExecution() {
     }
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
     const resolved = '(path/resolve "lib" "../main.dx")'
+    // Removing a listed name must disable even a still-installed binary.
+    const list = join(checkout, 'tools/eval-helpers.txt')
+    const saved = readFileSync(list, 'utf8')
+    try {
+      writeFileSync(list, saved.replace(/^byte-array\n/m, ''))
+      compareEvaluation('(byte-array/literal 128)', path)
+      assert.equal(readFileSync(trace, 'utf8'), 'x')
+      rmSync(trace)
+    } finally {
+      writeFileSync(list, saved)
+    }
     const packed = join(checkout, 'lib/eval-byte-array.wasm')
     renameSync(packed, packed + '.saved')
     try {
@@ -3288,7 +3299,14 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm', 'eval-byte-array.wasm', 'eval-immutable-byte-array.wasm', 'eval-immutable-u16-array.wasm', 'eval-nullable-text.wasm', 'eval-text.wasm', 'eval-u16-array.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
+  const list = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8')
+  assert.equal(list, readFileSync(join(repo, 'tools/eval-helpers.txt'), 'utf8'))
+  const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)
+  assert.deepEqual(readdirSync(join(repo, 'tools')).filter(name => /^eval-[a-z0-9-]+\.dx$/.test(name)).sort(),
+    helpers.map(name => name + '.dx'))
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm',
+    ...helpers.map(name => name + '.wasm'), 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm',
+    'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})

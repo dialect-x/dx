@@ -12,7 +12,10 @@ Unit expressions return a Wasm integer that the compiler displays as `()` only a
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
 
-The launcher lists the installed helper names in `DX_EVAL_HELPERS` for the compiler.
+The [helper list](../../tools/eval-helpers.txt) contains one name per line in alphabetical order.
+Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NAME.wasm`.
+The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
+The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
 The launcher accepts only advertised names and passes the preview limit to the helper.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.

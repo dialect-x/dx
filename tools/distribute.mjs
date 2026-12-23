@@ -27,7 +27,7 @@ const tools = [
   'transfer.mjs', 'type.mjs', 'wasm-to-dx.mjs',
   'host-import.dx', 'locate.dx', 'provider.dx', 'provider-report.dx', 'wit.dx', 'recover.dx', 'recovery.dx', 'repository.dx', 'repository-path.dx',
   'revision.dx', 'search.dx', 'select.dx', 'selector-cache.dx', 'source-batch.dx', 'source-map.dx', 'wasm-to-dx.dx',
-  'scalar-i32.wat', 'scalar-i64.wat', 'scalar-bool.wat', 'scalar-text.wat', 'scalar-host.h', 'scalar-options.txt',
+  'scalar-i32.wat', 'scalar-i64.wat', 'scalar-bool.wat', 'scalar-text.wat', 'scalar-host.h', 'scalar-options.txt', 'eval-helpers.txt',
   'test-files.dx', 'test-host.c', 'test-host.sh', 'compiler-worker.h', 'compile-host.sh',
   'build-host.c', 'build-host.sh', 'capability-host.c', 'clock-host.h', 'command-engine.h', 'native-command.c', 'process-host.h', 'tcp-host.h',
   'command-help.sh', 'stream.sh', 'dx-completion.bash', 'dx-completion.fish', 'dx-completion.zsh',
@@ -61,8 +61,11 @@ try {
       writeFileSync(join(destination, 'tools/operation', name + '-' + index + '.dx'), source, {flag: 'wx'})
     }
   }
-  buildSiblings(compiler, join(root, 'tools'), 'build', ['preview', 'select', 'search', 'trace', 'mapped',
-    'eval-text', 'eval-nullable-text', 'eval-byte-array', 'eval-immutable-byte-array', 'eval-u16-array', 'eval-immutable-u16-array'], join(destination, 'lib'))
+  const list = readFileSync(join(destination, 'tools/eval-helpers.txt'), 'utf8')
+  if (!/^(?:[a-z][a-z0-9-]*\n)+$/.test(list)) throw new Error('Invalid evaluation helper list')
+  const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)
+  buildSiblings(compiler, join(root, 'tools'), 'build',
+    ['preview', 'select', 'search', 'trace', 'mapped', ...helpers], join(destination, 'lib'))
 } catch (error) {
   rmSync(destination, {recursive: true, force: true})
   throw error

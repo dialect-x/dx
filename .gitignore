@@ -2,12 +2,7 @@
 /target/
 /lib/dx.wasm
 /lib/adapter.wasm
-/lib/eval-byte-array.wasm
-/lib/eval-immutable-byte-array.wasm
-/lib/eval-u16-array.wasm
-/lib/eval-immutable-u16-array.wasm
-/lib/eval-text.wasm
-/lib/eval-nullable-text.wasm
+/lib/eval-*.wasm
 /lib/build-host
 /lib/clock-host
 /lib/process-host

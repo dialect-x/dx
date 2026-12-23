@@ -1606,11 +1606,14 @@ expression_query() {
   local query=eval-type
   if [[ -z $type ]]; then
     query=eval-once
-    local name path helpers=
-    for name in text nullable-text byte-array immutable-byte-array u16-array immutable-u16-array; do
-      path=$repo/lib/eval-$name.wasm
-      if [[ -f $path && ! -L $path && -r $path ]]; then helpers+=${helpers:+" "}$name; fi
-    done
+    local name path helpers= list=$repo/tools/eval-helpers.txt
+    if [[ -f $list && ! -L $list && -r $list ]]; then
+      while IFS= read -r name; do
+        [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || continue
+        path=$repo/lib/eval-$name.wasm
+        if [[ -f $path && ! -L $path && -r $path ]]; then helpers+=${helpers:+" "}$name; fi
+      done <"$list"
+    fi
     if [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers"); fi
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
