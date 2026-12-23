@@ -6,9 +6,9 @@
 (import suggestion)
 (import symbol)
 (import std/array)
+(import std/map)
 (import std/option)
 (import std/result)
-(import std/set)
 (import std/text)
 
 ; Reports whether a payload slot has its own written bound before generic substitution.
@@ -29,11 +29,11 @@
       (! (text/= (signature/owner ctx) owner)))
     (_ false)))
 
-(fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (set/T text/T))
+(fn/private read-case [(ctx signature/Context) (item symbol/Definition) (seen (map/T text/T i32/T))
   (form reader/Form) (index i32/T) (data-only bool/T)] (result/T declaration/Case signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array (:as {value (Symbol name)} token) :rest) items))
-      (if (set/insert seen name)
+      (if (declaration/register seen name index)
         (let/* [
           (count (- (array/length items) 1))
           ; Each case stores its tag in the first of the 10,000 WasmGC fields.
@@ -45,7 +45,7 @@
           (checked (if (and (symbol/has-checked-storage (signature/index ctx)) (array/any payload signature/bounded))
             (array/map payload signature/bounded)
             (array/literal bool/T)))]
-          (variant _ Ok (new declaration/Case item token name index payload checked)))
+          (variant _ Ok (new declaration/Case item token name index payload checked seen)))
         (raise (signature/problem (get item source) token (text/format "duplicate case '" name "'")))))
     (_ (raise (signature/problem (get item source) form "invalid enum case")))))
 
@@ -69,7 +69,7 @@
               (_ ())))
             (before (symbol/report-count (signature/index ctx)))
             (child (try/result (signature/member-context ctx item head (get base args) (text/= tag "enum"))))
-            (seen ((set/create text/T)))
+            (seen ((map/create text/T i32/T)))
             (size (array/length forms))
             (count (if (match (get (array/get forms (- size 2)) value) ((Keyword "derive") true) (_ false))
               (- size 4) (- size 2)))]
@@ -81,11 +81,17 @@
                   (variant _ Ok items)))))))
       (_ (raise (signature/problem source use (text/format "expected an enum, got " (signature/render-type base))))))))
 
+; Finds a constructor in the complete array returned by cases.
+(fn find [(all (array/T declaration/Case)) (name text/T)] (option/T declaration/Case)
+  (match all
+    ((:array first :rest) (array/maybe-get all (map/get-or (get first slots) name -1)))
+    (_ (variant _ None))))
+
 ; Validates a case name.
 ; @returns the matching constructor or an error at the supplied token.
 (fn lookup [(all (array/T declaration/Case)) (source source/Source) (token reader/Form) (name text/T) (context text/T)]
   (result/T declaration/Case signature/Error)
-  (match (array/find all (lambda [item] (text/= (get item name) name)))
+  (match (find all name)
     ((Some item) (variant _ Ok item))
     ((None)
       (let hint (match (suggestion/unique name (array/map all (lambda [item] (get item name))))

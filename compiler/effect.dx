@@ -1521,7 +1521,7 @@
 
 (fn/private case-named [(scope Scope) (type signature/Type) (name text/T)] (option/T declaration/Case)
   (match (variant/cases (get scope context) type (get type source) (get type token))
-    ((Ok cases) (array/find cases (lambda [item] (text/= (get item name) name))))
+    ((Ok cases) (variant/find cases name))
     (_ (variant _ None))))
 
 (fn/private merge-exit [(type signature/Type) (normal Known) (tag declaration/Case) (args Callbacks)] (option/T Known)

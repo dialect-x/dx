@@ -54,15 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-[Generic inference](docs/spec/inference-pass.md) tracks how many type arguments a call has resolved.
-Once every slot is bound, the checker skips further searches for evidence and still checks the specialized arguments.
+The [body checker](docs/spec/body-checks.md) indexes record fields and enum cases while checking for duplicate names.
+Repeated lookups use that index and preserve declaration order for layout and diagnostics.
 
 ## Next small milestone
 
-Reduce callback dispatch in frequent compiler lookups.
-Measure enum case and record field searches during a self-build and try sharing identical predicates or using direct searches.
-Preserve declaration order, visibility, suggestions and diagnostic locations.
-Compare compiler bytes, run times and emitted call sites on linux.local.
+Measure repeated pattern searches during exhaustiveness checking on Linux amd64.
+Try reducing callback dispatch while preserving the order of uncovered examples and redundant arm diagnostics.
+Compare focused match checks, self-build time and compiler size on linux.local.
 
 ## Bootstrap details
 

@@ -342,7 +342,7 @@
                 (_ (variant _ Ok 0)))))
           (_ (variant _ Ok 0)))))))
 
-(fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (set/T text/T))
+(fn/private field [(ctx signature/Context) (declaration signature/Context) (item symbol/Definition) (seen (map/T text/T i32/T))
   (form reader/Form) (index i32/T) (data-only bool/T)] (result/T declaration/Field signature/Error)
   (match (get form value)
     ((Group 40 (:as (:array _ _ :rest) parts))
@@ -352,7 +352,7 @@
         (token (array/get parts at))]
         (match (get token value)
           ((Symbol name)
-            (if (set/insert seen name)
+            (if (declaration/register seen name index)
               (let/* [
                 (written (array/get parts (+ at 1)))
                 (type (try/result (if data-only (signature/annotation ctx written) (function/storage-type ctx written))))
@@ -366,7 +366,7 @@
                 (mode (try/result (default/presence declaration (get item source) name declared parts
                   (+ at (if (= bits 0) 2 4)) true)))
                 (_ (if checked (try/result (function/callback-presence ctx token type mode)) ()))]
-                (variant _ Ok (new declaration/Field item token name index mutable type mode bits checked)))
+                (variant _ Ok (new declaration/Field item token name index mutable type mode bits checked seen)))
               (raise (signature/problem (get item source) token (text/format "duplicate field '" name "'")))))
           (_ (raise (signature/problem (get item source) token "expected a field name"))))))
     (_ (raise (signature/problem (get item source) form "unsupported field declaration")))))
@@ -583,12 +583,14 @@
             (_ (try/result (check-options item forms 3 true)))
             (declaration (try/result (signature/declaration-context ctx item head (text/= tag "array/type"))))
             (layout (signature/underlying (try/result (signature/annotation declaration storage))))
+            (names ((map/create text/T i32/T)))
+            (_ (map/put names "element" 0))
             (slot (match layout
               ({head (Builtin) name (:as (:or "array/T" "immutable-array/T") kind) args (:array element)}
-                (new declaration/Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false))
+                (new declaration/Field item storage "element" 0 (text/= kind "array/T") element (variant _ Required) 0 false names))
               ({head (Builtin) name kind} :when (!= (array-type/packed-limit kind) 0)
                 (new declaration/Field item storage "element" 0 (! (array-type/immutable kind))
-                  (with layout {name "i32/T"}) (variant _ Required) (if (= (array-type/packed-limit kind) 255) 8 16) false))
+                  (with layout {name "i32/T"}) (variant _ Required) (if (= (array-type/packed-limit kind) 255) 8 16) false names))
               (_ (raise (signature/problem (get item source) storage "expected an unpacked, byte or u16 array type")))))
             (slots (array/literal declaration/Field slot))]
             (do
@@ -612,7 +614,7 @@
               (count (- (array/length items) 1))
               (_ (if (> count 10000)
                 (raise (signature/problem (get item source) (array/get items 10001) "record exceeds 10000 fields")) ()))
-              (seen ((set/create text/T)))
+              (seen ((map/create text/T i32/T)))
               (slots (try/result (array/try-init count
                 (lambda [i] (field child declaration item seen (array/get items (+ i 1)) i data-only)))))]
               (do
@@ -638,9 +640,14 @@
     (or (match (get (array/get entries i) value) ((Symbol key) (text/= name key)) (_ false))
       (supplied entries name (+ i 2)))))
 
+(fn/private field-named [(all (array/T declaration/Field)) (name text/T)] (option/T declaration/Field)
+  (match all
+    ((:array first :rest) (array/maybe-get all (map/get-or (get first slots) name -1)))
+    (_ (variant _ None))))
+
 (fn/private find [(all (array/T declaration/Field)) (record text/T) (source source/Source)
   (use reader/Form) (name text/T) (entries (array/T reader/Form)) (write bool/T)] (result/T declaration/Field signature/Error)
-  (match (array/find all (lambda [f] (text/= (get f name) name)))
+  (match (field-named all name)
     ((Some found) :when (and write (! (get found mutable)))
       (raise (signature/problem source use
         (text/format "field '" name "' of record '" record "' is immutable"))))

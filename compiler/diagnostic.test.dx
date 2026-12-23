@@ -80,6 +80,11 @@
     (rejects "(|> 1 (let 2 3))" 8 "unbound name 'let'")
     (rejects "(|> i32/T (array/literal 1))" 12 "unbound name 'array/literal'")))
 
+(test "repeated member names fail at the duplicate before checking its type"
+  (and
+    (marked "" "(struct Row [(a i32/T) (b bool/T) (|a Missing)])" "duplicate field 'a'")
+    (marked "" "(enum Choice (A i32/T) (B bool/T) (|A Missing))" "duplicate case 'A'")))
+
 (test "record pipeline stages check visibility and field types at their written labels"
   (let prefix "(struct Row [(n i32/T)]) (fn f [(r Row)] i32/T (|> r "
     (and

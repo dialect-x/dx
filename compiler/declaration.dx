@@ -1,14 +1,21 @@
 (import signature)
 (import symbol)
 (import std/array)
+(import std/map)
 (import std/option)
 (import std/reader)
 (import std/text)
 
+; Registers consecutive zero-based positions until the first duplicate stops resolution.
+(fn register [(slots (map/T text/T i32/T)) (name text/T) (index i32/T)] bool/T
+  (do
+    (map/put slots name index)
+    (> (map/size slots) index)))
+
 ; Inspects a resolved enum constructor.
-; Keeps its declaration order and specialized payload types.
+; Shares the name index with all cases of this specialization.
 (struct Case [(definition symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T))])
+  (index i32/T) (payload (array/T signature/Type)) (checked (array/T bool/T)) (slots (map/T text/T i32/T))])
 
 ; Distinguishes required inputs from omittable ones.
 ; Keeps the resolved default or marks a standard option that wraps supplied values.
@@ -16,9 +23,10 @@
   (CaseDefault reader/Form reader/Form Case) (NullDefault reader/Form) (Optional reader/Form))
 
 ; Identifies a resolved record field.
-; Keeps the declaring record, field index, type, mutability, omission rule and packed width.
+; Shares the name index with all fields of this specialization.
 (struct Field [(record symbol/Definition) (token reader/Form) (name text/T)
-  (index i32/T) (mutable bool/T) (type signature/Type) (presence Presence) (width i32/T) (checked bool/T)])
+  (index i32/T) (mutable bool/T) (type signature/Type) (presence Presence) (width i32/T) (checked bool/T)
+  (slots (map/T text/T i32/T))])
 
 ; Inspects a checked pattern.
 ; Associates the source form and subject type with a resolved test.

@@ -30,6 +30,9 @@ The [constructor checker](../../compiler/body.dx) and [emitter](../../compiler/e
 The [depth checks](../../tests/depth.mjs) build 4,096 linked generic records and verify field order and early exits on the default stack.
 
 The compiler reuses successfully checked record fields and enum cases for declarations without type arguments in the same pass.
+During resolution the checker records each name's position in the same table it uses to reject duplicates.
+All members of a specialization share that table and lookups use the complete array in declaration order.
+An empty array has no names and a failed lookup still uses the ordered declarations for suggestions.
 The [member checks](../../compiler/program.test.dx) cover display namespaces, opaque access, data-only checks and editor reports.
 
 The checker reuses completed call signatures by caller namespace and spelling after resolving lexical bindings.
