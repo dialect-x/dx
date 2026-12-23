@@ -173,6 +173,13 @@ On a hit it reports fresh outcomes using the saved test locations and the verifi
 A miss starts the normal compiler worker.
 The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
+
+A large filtered suite can use the same [literal pool](../../compiler/literal-pool.dx) layout on the first save and later edits.
+The saved module includes the final `dx.test-pool` section under the same checksum as the code.
+The host verifies the complete image before restoring it and compares the executable prefix separately when an edit supplies new data.
+A fresh build keeps the literal positions in memory for later edits.
+After a restore the compiler must lower the first changed selection to recover those positions.
+
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
 
 When only comments or separators between top-level forms change, the worker can skip body checking and lowering for a previously validated suite.

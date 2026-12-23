@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-A [resident test session](docs/spec/tests.md#resident-test-execution) can reuse a checked suite when comments or separators move its declarations.
-The compiler compares every written form and rebuilds failure locations from the new source.
+A [resident test session](docs/spec/tests.md#resident-test-execution) can save large filtered suites with a literal pool on the first execution.
+The host verifies the complete saved module and reuses its executable prefix when an edit changes only the data.
 
 ## Next small milestone
 
-Measure the first selected literal edit in a large filtered test session separately from subsequent edits.
-Investigate whether the first execution can use the same module layout as later edits while keeping saved modules verifiable.
+Profile the compiler work on the first selected literal edit after restoring a large test suite.
+Look for reusable work that can be recovered without depending on stale source locations or delaying the first reply.
 
 ## Bootstrap details
 

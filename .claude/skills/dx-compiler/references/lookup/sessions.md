@@ -135,6 +135,10 @@ A miss can prepend a `DXSAVE1 RECORD` line before the module frame.
 The record contains three tab-separated JSON arrays for the ordered inputs, checked function hints and test listing.
 The single-run verifier checks the current inputs and uses the saved listing to report fresh outcomes without launching the compiler.
 The host stages the record and module together and replaces the cache file by rename.
+On a filtered save the `DXTEST1` frame can contain a trailing `dx.test-pool` section.
+Keep the complete image length for storage and checksum verification and the executable length for compilation and edit comparisons.
+Measure the first literal edit after both save and restore because only the fresh compiler retains the original lowering trace.
+Use the `pool` group in `tests/test-host.mjs` to check damaged literal data, stale source and undo.
 The worker compares the full ordered input report before reusing the module.
 It rebuilds the test locations and checks the standard functions named by the hints to retain an editing baseline.
 Later edits stay in memory.

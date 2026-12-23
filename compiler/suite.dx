@@ -130,6 +130,10 @@
     ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
     (_ ())))
 
+; Small suites rarely recover the cost of tracing literals during lowering.
+(fn/private saved-pool [(items program/Checked) (filter text/T) (pool (option/T emit/Pool))] (option/T emit/Pool)
+  (if (and (! (text/= filter "")) (>= (array/length (get items functions)) 1024)) pool (variant _ None)))
+
 ; Builds the tests declared in the entry file.
 ; Each boolean check takes no arguments or one signed 32-bit seed.
 ; When requested, nonempty suites share a table in the same order as a listing.
@@ -144,9 +148,7 @@
     (base (try/result (program/check input index)))
     (items (try/result (checked index base all)))
     (_ (reset-pool pool))
-    ; Small suites rarely recover the cost of tracing literals during lowering.
-    (target (if (and table (! (text/= filter "")) (>= (array/length (get items functions)) 1024))
-      pool (variant _ None)))]
+    (target (if table (saved-pool items filter pool) (variant _ None)))]
     (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None) target)))
 
 ; A single suite can import most of the compiler.
@@ -267,7 +269,7 @@
 ; @param defer Receives the test section separately so the returned module omits it.
 ; @param save Records names of checked standard bodies for the next session.
 ; @param host Allows an empty result to reuse the last loaded module with fresh deferred metadata.
-; @param pool Receives separate literal bytes for an eligible in-memory edit.
+; @param pool Receives literal bytes for an eligible saved table or in-memory edit.
 (fn prepared [(snapshot pipeline/Prepared) (evaluator (option/T compile-request/Evaluator)) (filter text/T :default "")
   (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)
   (pool (option/T emit/Pool) :default (variant _ None))]
@@ -285,12 +287,13 @@
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
         (tests (matching all filter))
-        (eligible (and (! save) (option/is-some defer) (reusable index items dependencies)))
+        (eligible (and (option/is-some defer) (reusable index items dependencies)))
+        (target (if save (saved-pool items filter pool) pool))
         (_ (reset-pool pool))
         (reuse (match host
-          ((Some state) :when eligible (repeat state input tests pool items))
+          ((Some state) :when (and eligible (! save)) (repeat state input tests pool items))
           (_ (variant _ None))))
-        (result (assemble input index items tests true dependencies defer reuse pool))
+        (result (assemble input index items tests true dependencies defer reuse target))
         (_ (match result
           ((Ok bytes)
             (do (match host

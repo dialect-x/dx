@@ -310,7 +310,8 @@ struct compiled {
   wasm_engine_t *engine;
   wasmtime_module_t *module;
   uint8_t *bytes;
-  size_t size;
+  // The saved image can include a literal pool after the executable prefix.
+  size_t size, stored;
   bool pooled;
 };
 
@@ -383,20 +384,20 @@ static bool proof(struct session *s, const char *record, char sum[64]) {
   char *args[] = {"sha256sum", "-z", NULL};
   struct worker hash = start(args, true);
   bool ok = fprintf(hash.send, "%s%s\n%s", s->identity, s->path, record) > 0 &&
-            fwrite(s->active.bytes, 1, s->active.size, hash.send) == s->active.size;
+            fwrite(s->active.bytes, 1, s->active.stored, hash.send) == s->active.stored;
   return digest(hash, ok, sum, NULL) && current(s);
 }
 
 static void save(struct session *s, const char *record) {
   char sum[64], *stage;
-  if (s->active.size + strlen(record) + sizeof sum > 64 * 1024 * 1024 ||
+  if (s->active.stored + strlen(record) + sizeof sum > 64 * 1024 * 1024 ||
       !proof(s, record, sum) || asprintf(&stage, "%s.XXXXXX", s->path) < 0) return;
   int fd = mkstemp(stage);
   if (fd >= 0) {
     FILE *out = fdopen(fd, "wb");
     if (out) {
       bool ok = fwrite(sum, 1, sizeof sum, out) == sizeof sum && fputs(record, out) >= 0 &&
-                fwrite(s->active.bytes, 1, s->active.size, out) == s->active.size;
+                fwrite(s->active.bytes, 1, s->active.stored, out) == s->active.stored;
       if (!fclose(out) && ok) rename(stage, s->path);
     } else close(fd);
     unlink(stage);
@@ -416,9 +417,9 @@ static char *restore(struct session *s) {
       fread(stored, 1, sizeof stored, in) == sizeof stored) {
     ssize_t n = getline(&record, &cap, in);
     if (n > 0 && record[n-1] == '\n' && strlen(record) == (size_t)n && st.st_size > 64 + n) {
-      s->active.size = st.st_size - 64 - n;
-      s->active.bytes = malloc(s->active.size);
-      if (s->active.bytes && fread(s->active.bytes, 1, s->active.size, in) == s->active.size &&
+      s->active.stored = st.st_size - 64 - n;
+      s->active.bytes = malloc(s->active.stored);
+      if (s->active.bytes && fread(s->active.bytes, 1, s->active.stored, in) == s->active.stored &&
           proof(s, record, sum) && !memcmp(sum, stored, sizeof sum)) {
         fclose(in);
         return record;
@@ -736,6 +737,8 @@ static bool valid_pool_size(size_t size) {
   return size && size <= 2 * 1024 * 1024 && !(size % 2);
 }
 
+static size_t executable_size(const uint8_t *data, size_t size, struct pool *pool, char **listing);
+
 static bool install(struct session *s, FILE *input, const char *header, ssize_t length) {
   size_t size;
   char next[32];
@@ -760,7 +763,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
   if (!size) {
     if (s->active.module || !s->active.bytes) return s->active.module != NULL;
     bytes = s->active.bytes;
-    size = s->active.size;
+    size = s->active.stored;
     s->active.bytes = NULL;
   } else {
     bytes = malloc(size);
@@ -780,6 +783,12 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
       return true;
     }
   }
+  // Keep the complete saved image for the proof and compare only executable bytes on later edits.
+  size_t stored = size;
+  if (!s->active.module && !pooled) {
+    size = executable_size(bytes, stored, &s->pool, NULL);
+    pooled = s->pool.size != 0;
+  }
   // A short filtered test can spend almost all its time compiling an edit.
   // Keep one undo step because transient modules bypass the persistent engine cache.
   release_module(&s->previous);
@@ -793,7 +802,7 @@ static bool install(struct session *s, FILE *input, const char *header, ssize_t 
     s->previous = s->active;
   else
     release_module(&s->active);
-  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .pooled = pooled};
+  s->active = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .stored = stored, .pooled = pooled};
   wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &s->active.module);
   if (error) {
     wasmtime_error_delete(error);

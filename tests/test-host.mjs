@@ -1626,6 +1626,42 @@ ${helpers}
   await run(0)
   assert.deepEqual(readFileSync(saved), original)
 
+  // A first save carries the pool in the module and subsequent edits replace only live data.
+  const records = join(cache, 'dx-resident-v1')
+  mkdirSync(records, {recursive: true})
+  const known = new Set(readdirSync(records))
+  const edit = value => change(path, suite(value).replace('(and (= (global/get count)',
+    `(and (= (text/code-unit-length "${'x'.repeat(135000)}") 135000) (= (global/get count)`))
+  const session = script => resident(['--filter', 'saved pool', '--cases', '3'], blocked, script, name)
+  edit('🙂')
+  const exercise = async check => {
+    await check(0)
+    edit('🙃')
+    await check(1)
+    edit('🙂')
+    await check(0)
+  }
+  await session(exercise)
+  const fresh = readdirSync(records).filter(item => !known.has(item))
+  assert.equal(fresh.length, 1)
+  const record = join(records, fresh[0])
+  const image = readFileSync(record)
+  const inode = statSync(record).ino
+  const literal = data(image.subarray(image.indexOf(10, 64) + 1))
+  assert.ok(literal.includes(Buffer.from('🙂', 'utf16le')))
+  await session(exercise)
+  assert.equal(statSync(record).ino, inode)
+  const corrupt = Buffer.from(image)
+  corrupt[corrupt.length - 1] ^= 1
+  writeFileSync(record, corrupt)
+  await session(async check => { await check(0) })
+  assert.deepEqual(readFileSync(record), image)
+  // The saved source is stale even when the executable prefix is still identical.
+  edit('🙃')
+  await session(async check => { await check(1) })
+  const replaced = readFileSync(record)
+  assert.ok(data(replaced.subarray(replaced.indexOf(10, 64) + 1)).includes(Buffer.from('🙃', 'utf16le')))
+
   // Mutating a pool in one property case must not affect another seed or a sibling suite.
   const body = execFileSync('wasm-tools', ['parse'], {input: `(module
     (import "dx" "text" (memory 0))

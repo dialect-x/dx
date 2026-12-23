@@ -166,10 +166,16 @@
     (build (lambda [(prefix text/T) (literal text/T) (filter text/T) (native bool/T)]
       (let prepared (editor (text/format prefix "\n(test \"focus\" (and " terms
         " (= (text/code-unit-at \"" literal "\" 0) 65)))"))
-        (match (suite/build (get prepared graph) (get prepared index) true filter :defer (suite/metadata)
-          :pool (if native (variant _ Some pool) (variant _ None)))
-          ((Ok bytes) bytes)
-          (_ (trap))))))
+        (let/* [
+          (target (if native (variant (option/T emit/Pool) Some pool) (variant _ None)))
+          (direct (suite/build (get prepared graph) (get prepared index) true filter :defer (suite/metadata) :pool target))
+          (data (get pool bytes))
+          (resident (match (suite/prepared prepared (variant _ None) filter :defer (suite/metadata) :save true :pool target)
+            ((Ok bytes) bytes)
+            (_ (trap))))]
+          (match direct
+            ((Ok bytes) :when (and (equal/same bytes resident) (equal/same data (get pool bytes))) bytes)
+            (_ (trap)))))))
     (a (build padding "A" "focus" true))
     (data (get pool bytes))
     (b (build padding "B🙂" "focus" true))]
