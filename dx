@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -eu
+# Resolve relative paths from the caller's directory without CDPATH output or redirection.
+unset CDPATH
 # The command grammar and path comparisons stay case-sensitive even when Bash inherits nocasematch.
 shopt -u nocasematch
 # Keep help and invalid requests on the same inspection syntax.
@@ -1298,8 +1300,6 @@ dependencies() {
     selection+=(--)
   fi
   [[ $# -le 1 && ${1-} != -* ]] || { usage; exit 2; }
-  # Resolve explicit grants from the caller without searching CDPATH.
-  unset CDPATH
   dir=$(cd -P -- "${1-.}" && pwd -P)
   root=$(cd -P -- "${workspace:-$dir}" && pwd -P)
   if [[ $root == *::* || ( $dir != "$root" && $dir != "${root%/}/"* ) ]]; then

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {basename, dirname, join, resolve} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 
 const root = resolve(process.argv[2] || '.')
@@ -15,6 +15,13 @@ function run(args, status = 0, input = '') {
   assert.equal(status ? result.stdout : result.stderr, '')
   return status ? result.stderr : result.stdout
 }
+// Bash prints the selected directory when a relative launcher path matches CDPATH.
+const relative = spawnSync('bash', [join(basename(root), 'dx'), 'help', 'test'], {
+  cwd: dirname(root), env: {...process.env, CDPATH: '.'}, encoding: 'utf8',
+})
+assert.equal(relative.status, 0, relative.stderr)
+assert.equal(relative.stderr, '')
+assert.equal(relative.stdout, run(['help', 'test']))
 // The declaration checks below also run before the first seed is installed.
 if (process.argv[2] || existsSync(join(root, 'lib/dx.wasm'))) {
   execFileSync('bash', [fileURLToPath(new URL('offline-help.sh', import.meta.url)), root], {stdio: 'inherit'})
