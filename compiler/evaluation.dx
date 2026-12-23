@@ -492,10 +492,8 @@
         (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
           (variant _ Ok (vector/push exports (new graph/Export label
             (try/result (pipeline/export-target index owner (text/format prefix label))) false)))))) ())
-      ; Read checked library bodies without retaining new expressions or local demand analyses.
+      ; Reuse local reads only for checked library bodies already retained by this snapshot.
       (let/* [
-        (reuse (match dependencies
-          ((Some _) (variant _ Some (graph/dependency-cache dependencies)))
-          (_ dependencies)))
+        (reuse (option/map dependencies graph/evaluation-emission))
         (bytes (try/result (emit/module owner index checked (array/of-vector exports) :dependencies reuse) :map-error report))]
         (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) selected)))))))

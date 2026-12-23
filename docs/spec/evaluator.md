@@ -204,6 +204,10 @@ The effect cache holds declarations from the validated library snapshot.
 A rejected walk contributes no proofs.
 Calling a returned closure still requires its own check.
 When emitting a value, the compiler can reuse standard library bodies already checked for that proof.
+A bounded table also remembers [which locals are read](revisions.md) for those exact bodies.
+A hit requires the same checked expression object and constant folding mode.
+An offset collision causes fresh analysis and emission cannot add new bodies to the snapshot.
+The [revision tests](../../compiler/revision.test.dx) check that a new expression at the same offset leaves the saved analysis intact.
 A check that records call target predictions drops the snapshot so later requests regenerate those hints.
 Display accessors use the same source snapshot as type inference.
 

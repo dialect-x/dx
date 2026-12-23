@@ -146,16 +146,31 @@
 (struct/private Scope [(expr body/Expr) (command bool/T) (live demand/T)])
 
 ; Retains checked dependencies for effects, emission and optional editor specialization roots.
-(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T)
+(struct/opaque Dependencies [(items (map/T (pair/T text/T text/T) body/Function)) (writable bool/T) (remember-reads bool/T)
   (roots (option/T instance/Cache)) (baseline-index (option/T symbol/T)) (mut scopes (array/T (Nullable Scope)))])
+
+; Shares only the bodies already checked for the current evaluation snapshot.
+; A demand entry may refer to one of those bodies but never to a fresh expression.
+(fn evaluation-emission [(cache Dependencies)] Dependencies
+  (if (! (get cache writable)) cache
+    (do
+      (if (= (array/length (get cache scopes)) 0)
+        (set cache scopes (array/new-default (Nullable Scope) 1024)) ())
+      (with cache {writable false remember-reads true}))))
+
+(fn/private retained-body [(cache Dependencies) (target symbol/Definition) (expr body/Expr)] bool/T
+  (match (map/get (get cache items) (symbol/result-key target))
+    ((Some {body (Some known)}) (ref/same known expr))
+    (_ false)))
 
 ; Reuses local reads only for the same immutable checked expression and folding mode.
 ; Offsets select a bounded slot and collisions require another analysis.
 ; Only an independently prepared build may retain new expressions.
-(fn local-demand [(cache Dependencies) (expr body/Expr) (command bool/T)] demand/T
+; @param target Identifies the checked library body eligible for reuse during evaluation.
+(fn local-demand [(cache Dependencies) (target symbol/Definition) (expr body/Expr) (command bool/T)] demand/T
   (let/* [
     (slots (get cache scopes))
-    (capacity 16384)
+    (capacity (if (= (array/length slots) 0) 16384 (array/length slots)))
     (key (i32/& (get (get expr form) start) (- capacity 1)))
     (prior (if (= (array/length slots) 0) (ref/null Scope) (array/get slots key)))]
     (match prior
@@ -164,7 +179,7 @@
       (_
         (let live (demand/analyze expr scalar-op/discardable command)
           (do
-            (if (get cache writable)
+            (if (or (get cache writable) (and (get cache remember-reads) (retained-body cache target expr)))
               (do
                 (if (= (array/length slots) 0)
                   (set cache scopes (array/new-default (Nullable Scope) capacity)) ())
@@ -185,8 +200,8 @@
     (match baseline
       ; A failed emission must leave the original body table unchanged.
       ((Some prior) (new Dependencies (if extend (map/clone (get prior items)) (get prior items))
-        extend reuse baseline-index (if extend (array/literal _) (get prior scopes))))
-      ((None) (new Dependencies (map/create) true reuse (variant _ None) (array/literal _))))))
+        extend false reuse baseline-index (if extend (array/literal _) (get prior scopes))))
+      ((None) (new Dependencies (map/create) true false reuse (variant _ None) (array/literal _))))))
 
 ; Lists the standard bodies reached while lowering a checked baseline.
 (fn dependency-names [(cache Dependencies)] (array/T (pair/T text/T text/T))

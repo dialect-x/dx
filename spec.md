@@ -101,11 +101,14 @@ First replies improved by 27% to 36% across the five resident workloads.
 [Native value previews](docs/spec/evaluator.md) now display all 64 combinations of scalar fields in standard pairs, optional pairs and results without Node.
 Present pairs share one formatter and absent pairs skip field conversion.
 
+Resident evaluation now reuses the [analysis of local reads](docs/spec/evaluator.md) for previously checked standard library bodies.
+Fresh expressions still receive independent effect checks and emission analysis.
+
 ## Next small milestone
 
-Measure repeated native evaluation of distinct expressions with standard imports.
-Check how much time the compiler spends preparing unused general preview accessors and reduce that work where it improves latency.
-Preserve fallback previews, effect checks and diagnostics.
+Measure the cost of compiling distinct expression modules in the native evaluation host.
+Investigate whether existing literal pool support can avoid recompiling identical code when only text changes.
+Keep fresh instances, exact output and traps for every request.
 
 ## Bootstrap details
 

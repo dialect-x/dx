@@ -23,7 +23,9 @@ Keep byte comparisons and reads on the same descriptor with symlink following di
 The evaluator reuses one prepared graph only when the import list and every dependency still match.
 Rebuild the expression scope and inference tables for each pass and reuse the same library snapshot for display helpers.
 Run the proof for each expression because callback arguments can change the permitted calls.
-Give emission a read-only view of the checked standard bodies so it cannot retain further expressions or demand analyses.
+Give emission a read-only view of the checked standard bodies.
+Cache local reads only for the exact body already retained under its definition and match the folding mode on lookup.
+Check both fresh expressions at the same offset and unchanged requests in [the revision tests](../../../../../compiler/revision.test.dx).
 Discard the snapshot whenever a check records call target predictions, including in type queries and failed checks.
 Compare the emitted Wasm across requests because missing hints can leave the displayed value unchanged.
 Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.

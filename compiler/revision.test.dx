@@ -220,20 +220,20 @@
         (match input
           ((Ok graph) (match (pipeline/prepare-edit history graph "tests" "") ((Ok prepared) prepared) (_ (trap))))
           (_ (trap))))))
-    (verify (lambda [(cache program/Dependencies) (expr body/Expr)]
+    (verify (lambda [(cache program/Dependencies) (item symbol/Definition) (expr body/Expr)]
       (match (get expr op)
         ((Let (:array {token other}) _)
           (let/* [
-            (first (program/local-demand cache expr false))
+            (first (program/local-demand cache item expr false))
             (changed (with expr {op (variant _ Int 42)}))
             (separate (program/dependency-cache (variant _ Some cache) :extend true))]
             (and
-              (ref/same first (program/local-demand cache expr false))
+              (ref/same first (program/local-demand cache item expr false))
               (demand/reads first other)
-              (! (demand/reads (program/local-demand cache expr true) other))
-              (! (demand/reads (program/local-demand cache changed false) other))
-              (! (demand/reads (program/local-demand separate changed false) other))
-              (ref/same first (program/local-demand cache expr false)))))
+              (! (demand/reads (program/local-demand cache item expr true) other))
+              (! (demand/reads (program/local-demand cache item changed false) other))
+              (! (demand/reads (program/local-demand separate item changed false) other))
+              (ref/same first (program/local-demand cache item expr false)))))
         (_ false))))]
     (and
       (result/is-ok (suite/prepared (prepare "42") (variant _ None)))
@@ -241,9 +241,41 @@
         (match dependencies
           ((Some cache)
             (match (get checked functions)
-              ((:array {body (Some expr)}) :when (verify cache expr) (variant _ Ok (byte-array/literal)))
+              ((:array {signature {definition item} body (Some expr)}) :when (verify cache item expr) (variant _ Ok (byte-array/literal)))
               (_ (variant _ Err "expected previously emitted reads"))))
           (_ (variant _ Err "expected saved dependencies")))))))))
+
+(test "evaluation shares reads only for the exact retained library body"
+  (let/* [
+    (input (match (source/load "eval.dx" (lambda [path]
+      (match path
+        ("eval.dx" (variant _ Ok "(import std/worker) (fn run [] i32/T (worker/choose))"))
+        ("std/worker.dx" (variant _ Ok "(fn choose [] i32/T (let n 3 (+ n 1))) (fn other [] i32/T 1)"))
+        (_ (variant _ Err path)))) true)
+      ((Ok graph) graph)
+      (_ (trap))))
+    (index (match (symbol/collect input trait/resolve-item) ((Ok value) value) (_ (trap))))
+    (find (lambda [(name text/T)]
+      (match (symbol/lookup index "std/worker" (variant _ Function) name)
+        ((Ok item) item)
+        (_ (trap)))))
+    (target (find "choose"))
+    (cache (program/dependency-cache))
+    (expr (match (program/dependency cache index target)
+      ((Ok {body (Some value)}) value)
+      (_ (trap))))
+    (first (program/evaluation-emission cache))
+    (saved (program/local-demand first target expr false))
+    (next (program/evaluation-emission cache))
+    (changed (with expr {op (variant _ Int 42)}))]
+    (and
+      (ref/same saved (program/local-demand next target expr false))
+      (! (ref/same saved (program/local-demand next target changed false)))
+      (! (ref/same (program/local-demand first target changed false) (program/local-demand next target changed false)))
+      (ref/same saved (program/local-demand next target expr false))
+      (! (ref/same saved (program/local-demand next target expr true)))
+      (result/is-ok (program/dependency next index (find "other")))
+      (= (array/length (program/dependency-names cache)) 1))))
 
 (test "module edits retain the call target metadata of an unchanged dependency"
   (let/* [

@@ -613,7 +613,7 @@
         (live (match (get plan dependencies)
           ((Some cache)
             :when (! (text/= (get (get (get state origin) target) owner) (symbol/entry (get plan symbols))))
-            (program/local-demand cache expr command))
+            (program/local-demand cache (get (get state origin) target) expr command))
           (_ (demand/analyze expr scalar-op/discardable command))))]
         (with state {live (variant _ Some live)})))))
 
