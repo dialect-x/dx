@@ -105,6 +105,7 @@
 ; Carries a single widened member of a checked collection snapshot.
 (struct Member [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
 
+; Displays one widened scalar from an array or collection.
 (fn/private member [(preview Preview) (item eq/T)] text/T
   (let m (ref/cast Member item)
     (field preview (get m kind) (get m integer) (get m real) (get m reference))))
@@ -132,3 +133,21 @@
       (if (< count length) (set preview truncated true) ())
       (text/format "(" label (if (> count 0) (text/format " " (text/join parts " ")) "")
         (if (< count length) (text/format " … " (- length count) " more") "") ")"))))
+
+; Holds a bounded prefix of the original row and its full length.
+(struct Row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)
+
+; Displays nested rows and marks every omitted suffix.
+(fn tree [(preview Preview) (row Row)] text/T
+  (let/* [
+    (items (ref/cast (array/T (Nullable eq/T)) (get row items)))
+    (parts (array/init (get row count) (lambda [i]
+      (match (array/get items i)
+        ((non-null item) (if (ref/test Row item) (tree preview (ref/cast Row item))
+          (member preview item)))
+        (null (trap))))))
+    (missing (- (get row length) (get row count)))]
+    (do
+      (if (> missing 0) (set preview truncated true) ())
+      (text/format "[" (text/join parts " ")
+        (if (> missing 0) (text/format (if (> (get row count) 0) " " "") "… " missing " more") "") "]"))))

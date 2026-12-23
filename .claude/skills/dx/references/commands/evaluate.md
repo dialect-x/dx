@@ -9,6 +9,9 @@ Vectors display as 16 hexadecimal bytes in lane order.
 The evaluator widens `f32/T` values to `f64/T` for display, so `./dx eval '(f32/literal "0.1")'` prints `0.10000000149011612 : f32/T`.
 Mutable and immutable arrays of `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T`, `unit/T` or `text/T` work without Node, as do packed byte and 16-bit arrays.
 Text and 31-bit references can be nullable as individual results or as array elements.
+Nested arrays of these scalar types work without Node at any depth when the rows are non-null.
+Mutable and immutable arrays can mix.
+Each row, including an empty row, and each leaf consumes one of the sixteen shared slots.
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
 One-shot evaluation also displays `Some` and `None` for standard options containing `unit/T`, `bool/T`, `text/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.

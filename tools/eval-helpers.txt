@@ -61,6 +61,7 @@ text
 text-array
 text-list
 text-pair
+tree-array
 u16-array
 unit-array
 unit-list

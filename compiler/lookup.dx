@@ -1477,7 +1477,7 @@
 
 (fn/private helper-arguments [(name text/T) (type text/T) (separator text/T)] text/T
   (text/format separator (preview/limit)
-    (if (or (evaluation/constructor-helper name) (evaluation/snapshot-helper name) (text/= name "vector") (text/= name "nested-array") (text/= name "nested-text-array"))
+    (if (or (evaluation/constructor-helper name) (evaluation/snapshot-helper name) (text/= name "vector") (text/= name "tree-array") (text/= name "nested-array") (text/= name "nested-text-array"))
       (text/format separator (preview/text-limit) separator type)
       (if (text/ends-with name "text-array") (text/format separator (preview/text-limit)) ""))))
 
@@ -1520,7 +1520,7 @@
           (or (! (text/= tag "simd")) (= n 16))
           (if (text/= flag "true")
             (or (> n (preview/limit)) (and (> n 0)
-              (or (evaluation/snapshot-helper tag) (text/ends-with tag "text-array") (text/= tag "nested-array")
+              (or (evaluation/snapshot-helper tag) (text/ends-with tag "text-array") (text/= tag "tree-array") (text/= tag "nested-array")
                 (and (text/= tag "vector")
                   (or (text/= type "(vector/T text/T)") (text/= type "(vector/T (Nullable text/T))"))))))
             (<= n (if (text/= tag "map") (i32// (preview/limit) 2) (preview/limit)))))

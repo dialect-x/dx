@@ -98,7 +98,7 @@ Packed byte and 16-bit arrays display unsigned values with two or four lowercase
 Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
 The [nested array helper](../../tools/eval-nested-array.dx) handles two-dimensional arrays of signed integers, nullable 31-bit references, booleans, floating-point values and unit values with either mutability at each level.
 Each unit element displays as `()` and each absent 31-bit reference displays as `null`, distinct from the signed value `0`.
-For growable vectors and nested arrays the compiler verifies the complete type and effect bound before widening the result.
+For growable vectors and two-dimensional scalar arrays the compiler verifies the complete type and effect bound before widening the result.
 It applies `eq/of-ref` to the checked expression and exports the same function as `value` returning non-null `eq/T`.
 This avoids generating and checking a second function, including for arrays evaluated without imports.
 The compiler keeps the inferred type for display and leaves library functions unchanged.
@@ -107,6 +107,14 @@ Both floating-point widths use the scalar display rules for signed zero, infinit
 Each visible row costs one of the 16 slots even when empty and each visible element costs another.
 The preview reports the outer length and marks truncation when it omits any row or element.
 A trap while constructing an omitted row or element still fails the request.
+
+For three or more dimensions the compiler generates a bounded snapshot for non-null rows of scalar values.
+The [recursive array helper](../../tools/eval-tree-array.dx) reads the original length and the number of filled slots for each visible row.
+The wrapper decrements one shared counter before entering a row or reading a leaf.
+At depth sixteen it records the row length without reading any children.
+The renderer visits only filled slots and counts omitted siblings separately at each level.
+Text leaves keep independent limits of 128 UTF-16 code units.
+Nullable text and 31-bit leaves display absent values as `null`.
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.
@@ -123,7 +131,7 @@ A value longer than 128 UTF-16 units ends at the last complete character within 
 An isolated surrogate is escaped even at the boundary.
 Arrays of `(Nullable text/T)` use separate [mutable](../../tools/eval-nullable-text-array.dx) and [immutable](../../tools/eval-immutable-nullable-text-array.dx) helpers because their Wasm element types admit null references.
 Each null occupies one array slot and displays as `null`, while present elements use the same quoting and length limit as other text elements.
-Deeper nesting and unsupported element types use the general preview runtime.
+Nullable rows and arrays of SIMD vectors still use the general preview runtime.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.

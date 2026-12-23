@@ -221,3 +221,17 @@ export const orderedExpressions = [
     '(lambda [m i] (range-map/put m (* 2 i) (+ 1 (* 2 i)) i)))'),
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
+
+/** Spends one shared budget across empty rows, scalar leaves and deeper siblings. */
+export const treeExpressions = [
+  '(array/literal _ (array/literal _ (array/literal _ true)))',
+  '(array/repeat (array/repeat (array/repeat 1 9) 3) 3)',
+  '(array/repeat (array/repeat (array/literal i32/T) 15) 2)',
+  '(immutable-array/literal _ (array/literal _ (array/literal _ (ref/null text/T) (ref/nullable "λ"))))',
+  '(array/literal _ (immutable-array/literal _ (array/literal _ "' + 'a'.repeat(127) + '🌱")))',
+  '(array/literal _ (array/literal _ (array/literal _ (i64/literal "-9223372036854775808"))))',
+  '(array/literal _ (array/literal _ (array/literal _ (f64/literal -0.0))))',
+  '(array/literal _ (array/literal _ (array/literal _ (ref/null i31/T))))',
+  ...[16, 17, 40].map(depth => '(array/literal _ '.repeat(depth) + 'true' + ')'.repeat(depth)),
+  '(if true (trap) (array/literal (array/T (array/T i31/T))))',
+]

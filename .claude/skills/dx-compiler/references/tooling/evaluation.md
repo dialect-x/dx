@@ -67,7 +67,9 @@ Send a CR and wait for its reply before sending the LF to catch blocking reads a
 Use the [shared sequence cases](../../../../../tests/evaluation-sequences.mjs) for both the one-shot command and native stream.
 Check original length and truncation separately because shortening one text element can truncate an array even when every index fits.
 For a shared [nested array helper](../../../../../tools/eval-nested-array.dx), check the complete source type before erasing it because booleans and 32-bit integers share storage.
-For vector and nested array helpers, widen only the synthetic value function after type and effect checking.
+For deeper arrays, test depths sixteen and seventeen to distinguish an exact fit from a visible row whose children are all omitted.
+Keep mutable cursors local to the generated wrapper because structural records crossing the helper boundary require immutable fields.
+For vector and two-dimensional array helpers, widen only the synthetic value function after type and effect checking.
 Its generated name excludes dX callers, so changing its emitted result to non-null `eq/T` leaves every internal call intact.
 Use `wasm/function-interface` and `wasm/code-bodies` on a nested literal to check the exact import signature and the single function body.
 Pass the checked type to select a concrete cast before calling a generic row reader as in the [nested array helper](../../../../../tools/eval-nested-array.dx).

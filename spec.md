@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-Native previews support top-level ordered trees, range sets and range maps with scalar fields.
-The evaluator reads at most sixteen fields and skips hidden endpoints and values even when part of a range is visible.
+Native previews support scalar arrays of any depth with non-null rows and either mutability at each level.
+A shared sixteen-slot budget bounds the snapshot while preserving the original lengths and per-string limits.
 General previews still use Node.
 
 ## Next small milestone
 
-Display arbitrarily nested mutable and immutable arrays of scalar values without Node.
-Use a single bounded snapshot and a recursive dX renderer with a shared sixteen-slot budget.
-Preserve per-string limits, null elements, empty rows and the outer length in both evaluation modes.
+Extend the recursive native renderer to arrays of public records and enum values with scalar fields.
+Preserve field labels, constructor names, nullable payloads and the shared preview budget.
+Use the checked declaration shapes so the same representation can support recursive JSON previews later.
 
 ## Bootstrap details
 

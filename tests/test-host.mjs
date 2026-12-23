@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2023,7 +2023,7 @@ async function mixedStream(args, native, options, reference) {
   const nested = '(array/literal _ (array/literal i32/T 42))'
   const requests = ['42', '"native"', '(+ 1 true)', '(f32/from-bits 1)', 'false', nested,
     '(if true (trap) ' + nested + ')', '(array/literal _ (array/literal text/T "π🌱"))',
-    '(array/literal _ (array/literal bool/T false))', '(array/literal (array/T (array/T i31/T)))',
+    '(array/literal _ (array/literal bool/T false))', '(array/literal _ (i32x4/splat 0))',
     '(cli/println "blocked")', '(i32// 1 0)', nested, '43']
   const answers = reference(requests.join('\n')).trimEnd().split('\n')
   const child = spawn(host, session, {cwd, env: traced, timeout: 15000})
@@ -2050,7 +2050,7 @@ async function mixedStream(args, native, options, reference) {
   // Exercise large preview records and results on both sides of a native request.
   const large = [JSON.stringify('π🌱'.repeat(16000)), '42', '"again"'].join('\n')
   assert.equal(execFileSync(host, [...preview, ...args.slice(1)], {...options, input: large}), reference(large))
-  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal (array/T (array/T i31/T)))\n43\n'})
+  const stopped = spawnSync(host, session, {...options, env: blocked, input: '42\n(array/literal _ (i32x4/splat 0))\n43\n'})
   assert.equal(stopped.status, 1)
   assert.equal(stopped.stdout, answers[0] + '\n')
   assert.equal(stopped.stderr, 'Evaluation preview runtime failed\n')
@@ -2258,7 +2258,7 @@ async function scalarStream() {
     ...evaluate.slice(1)], {...options, input})
   const scalarOutput = reference(input)
   assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), scalarOutput)
-  const general = '(array/literal _ (array/literal _ (array/literal _ true)))'
+  const general = '(array/literal _ (i32x4/splat 0))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
   const failed = spawnSync(launcher, evaluate, {...options, env: blocked, input: '42\n' + general + '\n43\n'})
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    trees: {input: treeExpressions.join('\n')},
     ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
     indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
     members: {input: memberExpressions.join('\n'), extra: memberImports},
@@ -2583,6 +2584,15 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const trees = repliesFor('trees')
+  assert.ok(trees.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(trees.slice(0, -1).map(reply => reply.truncated),
+    [false, true, true, false, true, false, false, false, false, true, true])
+  assert.equal(trees[1].length, 3)
+  assert.equal(trees[2].value, '[[' + Array(15).fill('[]').join(' ') + '] … 1 more]')
+  assert.equal(trees[3].value, '[[[null "λ"]]]')
+  assert.equal(trees[9].value, '['.repeat(17) + '… 1 more' + ']'.repeat(17))
+  assert.equal(trees.at(-1).diagnostic, 'unreachable')
   const ordered = repliesFor('ordered')
   assert.ok(ordered.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(ordered.slice(0, -1).map(reply => [reply.length, reply.truncated]),
@@ -2630,7 +2640,7 @@ async function scalarStream() {
   assert.equal(results.at(-4).truncated, false)
   assert.equal(results.at(-3).truncated, false)
   assert.equal(results.at(-2).truncated, true)
-  assert.match(execFileSync(host, native, {...options, input: '(array/literal (array/T (array/T i31/T)))'}), /^preview /)
+  assert.match(execFileSync(host, native, {...options, input: '(array/literal _ (i32x4/splat 0))'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
   rmSync(helper('f32'))

@@ -245,6 +245,42 @@
   (text/format "(struct " field
     " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"))
 
+; Only genuine arrays with scalar leaves can use the recursive array snapshot.
+(fn/private scalar-arrays [(type signature/Type)] bool/T
+  (match (signature/underlying type)
+    ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
+    (_ (direct-field type))))
+
+; Every visible element spends a slot before a child row can read its own elements.
+(fn/private array-row [(type signature/Type) (prefix text/T) (depth i32/T) (read text/T)] text/T
+  (let/* [
+    (item (array/get (get (signature/underlying type) args) 0))
+    (scalar (preview/scalar-field item))
+    (a (text/format "a" depth))
+    (out (text/format "out" depth))
+    (cursor (text/format "cursor" depth))
+    (at (text/format "(array/get " cursor " 0)"))
+    (element (text/format "(array/get " a " " at ")"))
+    (remaining "(array/get budget 0)")
+    (loop (if (= depth (preview/limit)) ""
+      (let child (if (text/= scalar "") (array-row item prefix (+ depth 1) element)
+        (text/format "(new " prefix "field " (field-payload scalar element) ")"))
+        (text/format "(while (and (< " at " (array/length " a ")) (> " remaining " 0)) (do "
+          "(array/set budget 0 (- " remaining " 1)) "
+          "(array/set " out " " at " (ref/nullable (eq/of-ref " child "))) "
+          " (array/set " cursor " 0 (+ " at " 1)))) "))))]
+    (text/format "(let/* [(" a " " read ") "
+      "(" out " (array/new-default (Nullable eq/T) (if (< (array/length " a ") " remaining ") (array/length " a ") " remaining "))) "
+      "(" cursor " (array/literal i32/T 0))] (do " loop
+      "(new " prefix "row (array/length " a ") " at " (eq/of-ref " out "))))")))
+
+(fn/private array-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+  (let source (text/format (field-declaration (text/format prefix "field"))
+    "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
+    "(fn " prefix "preview [] " prefix "row (let budget (array/literal i32/T " (preview/limit) ") "
+    (array-row result prefix 0 (text/format "(" prefix "value)")) "))")
+    (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+
 ; A null slot represents a clipped field, even when a visible field can itself hold null.
 (fn/private ordered-entry [(fields text/T) (names (array/T text/T)) (key text/T) (value text/T)] text/T
   (let/* [
@@ -537,6 +573,8 @@
           ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
           ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
           (_ (if (accepts item) "nested-array" "")))))
+    ((Sequence "array" 0 (Sequence "array" 1 (Sequence "array" 2 _))) :when (scalar-arrays result)
+      "tree-array")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")
@@ -785,6 +823,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
+    (_ (if (and (text/= selected "tree-array") (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (array-plan plan prefix (get sig result))))) ()))
     (_ (if (and (snapshot-helper selected) (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (snapshot-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))

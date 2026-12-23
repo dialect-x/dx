@@ -40,3 +40,12 @@
     (items (array/literal eq/T (eq/of-ref row)))
     (render (lambda [(p constructor-preview/Preview)] (constructor-preview/entries p 1 items :label "range-map")))]
     (text/= (constructor-preview/format render 1 128 "T" true 1) "true 1 (range-map (range 10 … …)) : T")))
+
+(test "recursive array display reads only the filled prefix of each row"
+  (let/* [
+    (empty (array/literal (Nullable eq/T)))
+    (child (new constructor-preview/Row 3 0 (eq/of-ref empty)))
+    (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref child)) (ref/null eq/T)))
+    (row (new constructor-preview/Row 2 1 (eq/of-ref items)))]
+    (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 1 128 "T" true 2)
+      "true 2 [[… 3 more] … 1 more] : T")))

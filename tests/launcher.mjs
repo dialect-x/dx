@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -50,7 +50,7 @@ async function checkExecutionLimits() {
   const args = ['eval', '--timeout', '50']
   const limit = {ok: false, diagnostic: 'execution timed out after 50 ms'}
   assert.equal(invoke([...args, loop], {status: 1, timeout: 15000}), limit.diagnostic + '\n')
-  const preview = '(do (while true ()) (array/literal _ (array/literal _ (array/literal _ true))))'
+  const preview = '(do (while true ()) (array/literal _ (i32x4/splat 0)))'
   assert.equal(invoke([...args, preview], {status: 1, timeout: 15000}), limit.diagnostic + '\n')
   const input = [loop, '(+ 20 22)', '(i32// 1 0)', loop, '"π🌱"'].join('\n')
   const replies = invoke([...args, '--stdio'], {input, timeout: 15000}).trimEnd().split('\n').map(line => JSON.parse(line))
@@ -1493,14 +1493,14 @@ async function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['(array/literal _ (i32x4/splat 0))',
-      '(array/literal _ (array/literal _ (array/literal _ ())))',
-      '(if true (trap) (array/literal (array/T (array/T i31/T))))']) {
+    for (const expression of ['(array/literal _ (i32x4/splat 0))', '(if true (trap) (array/literal v128/T))']) {
       await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
-    for (const expression of ['(array/literal _ (array/literal _ (ref/null i31/T)))',
+    for (const expression of ['(array/literal _ (array/literal _ (array/literal _ ())))',
+      '(if true (trap) (array/literal (array/T (array/T i31/T))))',
+      '(array/literal _ (array/literal _ (ref/null i31/T)))',
       '(immutable-array/literal _ (array/literal _ ()))',
       '(if true (trap) (array/literal (array/T (Nullable i31/T))))',
       '(if true (trap) (array/literal _ (array/literal _ true)))',
@@ -1646,6 +1646,7 @@ async function checkPreviewExecution() {
       ['vector', '(vector/single 42)', vectorFlags],
       ['map', mapExpressions[1], ['--import', 'std/map']],
       ['members', setExpressions[1], ['--import', 'std/set']],
+      ['tree-array', treeExpressions[0]],
       ['nested-array', '(array/literal (array/T i32/T))'],
       ['nested-text-array', '(array/literal (array/T text/T))'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],
@@ -1837,6 +1838,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
+      await compareEvaluationBatch(treeExpressions)
       await compareEvaluationBatch(orderedExpressions, orderedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(memberExpressions, memberImports.flatMap(path => ['--import', path]))
@@ -2012,7 +2014,7 @@ async function checkOneShotEvaluation() {
       assert.equal(invoke(['eval', '--import', 'std/text', '--timeout', '100', '(text/code-unit-length "abc")']), '3 : i32/T\n')
       assert.equal(invoke(['eval', '--timeout', '50', '(while true ())'], {status: 1, timeout: 5000}),
         'execution timed out after 50 ms\n')
-      for (const args of [['(array/literal _ (array/literal _ (array/literal _ true)))'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
+      for (const args of [['(array/literal _ (i32x4/splat 0))'], ['--stdio'], [], ['--import', 'std/path', '--stdio']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })

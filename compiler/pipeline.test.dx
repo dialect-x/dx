@@ -4569,6 +4569,19 @@
       (! (native "(array/literal (array/T bool/T))" "bool-array"))
       (! (native "(array/literal (array/T (array/T i32/T)))" "nested-array")))))
 
+(test "recursive array snapshots require non-null rows and scalar leaves"
+  (let native (lambda [(expr text/T)] bool/T
+    (match (evaluation/execution expr :helpers "tree-array")
+      ((Ok (Helper "tree-array" _ _)) true)
+      ((Ok (Preview _ _ _)) false)
+      (_ (trap))))
+    (and
+      (native "(array/literal (immutable-array/T (array/T (Nullable text/T))))")
+      (native "(immutable-array/literal (array/T (immutable-array/T bool/T)))")
+      (! (native "(array/literal (array/T (Nullable (array/T i31/T))))"))
+      (! (native "(ref/null (array/T (array/T (array/T i32/T))))"))
+      (! (native "(array/literal (array/T (array/T v128/T)))")))))
+
 (test "nested text arrays require the full checked type and the text helper"
   (let native (lambda [(expr text/T) (helpers text/T)] bool/T
     (match (evaluation/execution expr :helpers helpers)
