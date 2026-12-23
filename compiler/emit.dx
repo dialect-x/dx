@@ -4813,7 +4813,7 @@
     (_ (if (function/restricted sig)
       (raise (signature/problem (get target source) (get target token)
         "cannot export a function requiring a bounded callback")) ()))
-    (_ (if (function/guarded sig)
+    (_ (if (program/guarded (get plan dependencies) sig)
       (raise (signature/problem (get target source) (get target token)
         "cannot export a function with checked callback fields or payloads")) ()))
     (host-procedure (match (get (get target form) value)

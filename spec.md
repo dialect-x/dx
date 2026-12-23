@@ -154,11 +154,13 @@ The publisher reuses validation for identical bytes while rechecking grants and 
 Resident binary builds can reuse checked dependencies across edits to the compiler itself.
 For loose files, adding or dropping an import can preserve checked bodies outside the affected files and their importers.
 
+During lowering, the compiler can reuse a successful callback storage check for the same checked function signature.
+
 ## Next small milestone
 
-Profile lowering after a valid edit to a compiler dependency in a resident build.
-Separate the costs of reachability, specialization and Wasm emission.
-Reduce repeated work while comparing output bytes, diagnostics and peak memory with fresh builds.
+Measure how much time resident builds spend resolving record fields and enum cases during Wasm layout.
+Reduce repeated resolution while keeping heap indices local to each module.
+Compare emitted bytes and diagnostics after changes to generic arguments, recursive types and imported declarations.
 
 ## Bootstrap details
 

@@ -39,6 +39,30 @@
     (index (match (symbol/collect graph trait/resolve-item) ((Ok table) table) (_ (trap))))]
     (variant _ Ok (get (try/result (program/check graph index)) functions))))
 
+(test "native storage checks distinguish signatures at the same declaration offset"
+  (let/* [
+    (load (lambda [(declaration text/T)]
+      (match (check (text/format "(fn read [(value Job)] i32/T 1) "
+        "(struct Checked [(work (-> i32/T :effects []))]) " declaration) "")
+        ((Ok (:array item)) (get item signature))
+        (_ (trap)))))
+    (plain (load "(struct Job [(work (-> i32/T))])"))
+    (field (load "(struct Job [(work (-> i32/T :effects []))])"))
+    (payload (load "(enum Job (Run Checked))"))
+    (first (variant (option/T program/Dependencies) Some (program/dependency-cache)))
+    (initial (program/guarded first plain))
+    (next (variant (option/T program/Dependencies) Some (program/dependency-cache first)))
+    (listing (variant (option/T program/Dependencies) Some (program/dependency-cache first :extend true)))]
+    (and
+      (! initial)
+      (! (program/guarded next plain))
+      (program/guarded next field)
+      (program/guarded next payload)
+      (program/guarded listing field)
+      (! (program/guarded first plain))
+      (program/guarded first payload)
+      (program/guarded (variant _ None) field))))
+
 (fn/private callback-program [(body text/T)] text/T
   (let aliases (array/init 14 (lambda [i]
     (text/format "(type/alias (L" (+ i 1) " A) (L" i " (L" i " A)))")))

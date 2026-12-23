@@ -1108,6 +1108,17 @@ async function buildSessions() {
     assert.equal(readFileSync(output, 'utf8'), '(fn value [] i32/T 45)')
     unlinkSync(output)
     await verify(46)
+    // A fixed declaration offset must never authorize a changed callback field.
+    const job = bound => '(import leaf) (fn answer [] i32/T (leaf/value)) ' +
+      '(fn inspect [(value Job)] i32/T 1) (struct Job [(work (-> i32/T' + bound + '))])'
+    edit(entry, job(''))
+    await verify(45)
+    edit(entry, job(' :effects []'))
+    assert.match((await rebuild()).diagnostic, /cannot export a function with checked callback fields or payloads/)
+    assert.equal(answer(), 45)
+    edit(entry, job(''))
+    edit(leaf, '(fn value [] i32/T 46)')
+    await verify(46)
     // Exercise scalar exchanges before a frame that spans multiple pipe buffers.
     const large = '雪\\n'.repeat(40000)
     writeFileSync(entry, '(fn answer [] i32/T (compile (+ 40 7))) (fn label [] text/T "' + large + '")')

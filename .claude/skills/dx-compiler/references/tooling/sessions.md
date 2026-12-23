@@ -115,7 +115,9 @@ Specify the sampling interval with a unit as in `--profile=guest,profile.json,1m
 A bare `1` means one second and can leave short runs empty.
 Keep the profile in a private system temporary directory and check its size before parsing.
 Host call markers can make even a short profile several gigabytes.
-Read only the sample, stack, frame and function tables when possible.
+Read only the sample, stack, frame and function tables and the string table when possible.
+For a single Wasmtime thread, memory-map the file and check whether the `markers` table immediately precedes `nativeSymbols`.
+If so, omit that byte range before decoding JSON and verify the sample count and function names.
 If host markers dominate, run the mapped command through `fixtureResult` in [the test host](../../../../../tests/fixture.mjs) under `node --cpu-prof --cpu-prof-dir="$work"`.
 Check that the bytes match Wasmtime and repeat the comparison there without instrumentation because profiling can change allocation costs.
 
