@@ -35,17 +35,7 @@ expect '{"ok":true,"source":"(fn f [] i32/T 42)"}' dx check --stdio main.dx <<'D
 check-source "(fn f [] i32/T true)" patch (replace (atom true) 42)
 DX
 check_pipeline general
-# Exercise resident tools through the installed launcher in a project outside the bundle.
-printf '%s\n' check 'type 5 34' 'definition 5 34' 'effects main' | dx check --stdio main.dx | node -e '
-  const assert = require("node:assert/strict")
-  const replies = require("node:fs").readFileSync(0, "utf8").trimEnd().split("\n").map(line => JSON.parse(line))
-  assert.equal(replies.length, 4)
-  assert.deepEqual(replies[0], {ok: true})
-  assert.deepEqual(replies[1], {ok: true, type: "(-> i32/T)"})
-  assert.deepEqual(replies[2], {ok: true, definition: process.cwd() + "/answer.dx:2:5"})
-  assert.equal(replies[3].ok, true)
-  assert.match(replies[3].effects, /"fd_write"/)
-'
+check_resident_replies
 printf '%s\n' build build | expect $'{"ok":true}\n{"ok":true}' dx build --module --stdio answer.dx
 expect 42 node -e '
   const wasm = new WebAssembly.Module(require("node:fs").readFileSync("answer.wasm"))

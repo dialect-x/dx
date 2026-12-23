@@ -9,6 +9,20 @@ expect() {
   fi
 }
 
+# Check the same replies from the ordinary pipeline and the installed dX session driver.
+check_resident_replies() {
+  local requests=(check 'type 5 34' 'definition 5 34' 'effects main'
+    'check-source "(fn f [] i32/T true)"' check 'definition 5 34')
+  local verifier
+  verifier=$(mktemp -d "$work/reply checker.XXXXXXXX")
+  cp "${BASH_SOURCE[0]%/*}/../verify/check-replies.dx" "$verifier/"
+  if (( $# )); then
+    "$@" check main.dx "${requests[@]}"
+  else
+    printf '%s\n' "${requests[@]}" | dx check --stdio main.dx
+  fi | dx run "$verifier/check-replies.dx" "$PWD"
+}
+
 # Write a loose project in a new directory owned by the caller.
 release_project() {
   cat > answer.dx <<'DX'
@@ -1207,6 +1221,7 @@ DX
     launcher=$(command -v dx)
     cp "${BASH_SOURCE[0]%/*}/../verify/stdio.dx" "$work/native/stdio.dx"
     local driver=(dx run --allow-run "$launcher" --env PATH --env HOME --env DX_CACHE_DIR "$work/native/stdio.dx" "$launcher")
+    check_resident_replies "${driver[@]}"
     expect "$listing"$'\n'"$result"$'\n'"$result" "${driver[@]}" test answer.test.dx list test test
     expect $'{"ok":true}\n{"ok":true,"type":"(-> bool/T)"}\n{"ok":true}' \
       "${driver[@]}" check main.dx check 'check-source "(fn f [] bool/T true)" type 1 5' check

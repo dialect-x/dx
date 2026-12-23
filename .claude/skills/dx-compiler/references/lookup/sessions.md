@@ -2,6 +2,13 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
+## Installed checker replies
+
+The [release check](../../../../../tests/release-loop.sh) sends the same requests through a shell pipeline and the [dX session driver](../../../../../verify/stdio.dx).
+The [reply verifier](../../../../../verify/check-replies.dx) reads one JSON object per line and parses the nested effect report with `reader/read-one`.
+When changing a reply, test both the valid shape and a misleading or misplaced value in [the negative cases](../../../../../verify/check-replies.test.dx).
+Run `./dx test verify/check-replies.test.dx` before the installed package checks.
+
 ## Single library checks
 
 The Linux amd64 launcher requests `check-inputs -- --library-proof ROOT REPO COMPILER_DIGEST` for a cacheable library check.

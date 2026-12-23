@@ -1,0 +1,49 @@
+(import check-replies)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(fn/private batch [(effects text/T)] text/T
+  (text/format "{\"ok\":true}\n"
+    "{\"type\":\"(-> i32/T)\",\"ok\":true}\n"
+    "{\"ok\":true,\"definition\":\"/my project/answer.dx:2:5\"}\n"
+    "{\"ok\":true,\"effects\":" (json/quote effects) "}\n"
+    "{\"diagnostic\":\"/my project/main.dx:1:16: function result expects i32/T, got bool/T\",\"ok\":false}\n"
+    "{\"ok\":true}\n"
+    "{\"definition\":\"/my project/answer.dx:2:5\",\"ok\":true}\n"))
+
+(fn/private replies [] text/T
+  (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"fd_write\" (path \"main\" \"print\")))"))
+
+(fn/private accepts [(source text/T)] bool/T
+  (result/is-ok (check-replies/validate "/my project" source)))
+
+(test "checker replies preserve order while object members can move"
+  (let source (replies)
+    (and (accepts source)
+      (accepts (text/replace source "\n" "\r\n"))
+      (! (accepts ""))
+      (! (accepts (text/format source "{\"ok\":true}\n")))
+      (! (accepts (text/replace source "{\"ok\":true}\n" "")))
+      (! (accepts (text/replace source "{\"ok\":true}" "{")))
+      (! (accepts (text/replace source "{\"ok\":true}\n{\"type\":\"(-> i32/T)\",\"ok\":true}"
+        "{\"type\":\"(-> i32/T)\",\"ok\":true}\n{\"ok\":true}"))))))
+
+(test "checker replies reject wrong types, locations and stale results after failure"
+  (let source (replies)
+    (and
+      (! (accepts (text/replace source "i32/T)" "bool/T)")))
+      (! (accepts (text/replace source "answer.dx:2:5" "answer.dx:3:5")))
+      (! (accepts (text/replace source "main.dx:1:16" "main.dx:1:17")))
+      (! (accepts (text/replace source "false" "true")))
+      (! (accepts (text/replace source "2:5\",\"ok\":true" "1:5\",\"ok\":true")))
+      (! (accepts (text/replace source "{\"ok\":true}" "{\"ok\":true,\"ok\":false}"))))))
+
+(test "checker effects require a parsed WASI write import reached from main"
+  (and
+    (! (accepts (batch "(effects (import/fn \"other\" \"fd_write\" (path \"main\")))")))
+    (! (accepts (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"read\" (path \"main\" \"fd_write\")))")))
+    (! (accepts (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"fd_write\" (path \"other\")))")))
+    (! (accepts (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"fd_write\" (path \"main\" 5)))")))
+    (! (accepts (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"fd_write\" (path \"main\"))")))
+    (! (accepts (batch "(effects (import/fn \"wasi_snapshot_preview1\" \"fd_write\" (path \"main\"))) ()")))))

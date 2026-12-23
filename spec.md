@@ -32,11 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Move the installed checker’s structured reply checks in [the external project test](tests/release-project.sh) from JavaScript to dX.
-Exercise the same assertions on Linux amd64 through the dX session driver with Node blocked.
-Check the reply count, types, definition locations and effects as structured values.
-Reject missing, malformed or reordered replies and cover a failed overlay followed by recovery.
-Keep the assertions usable with the ordinary portable runner as well.
+Run `dx check --stdio` on the checkout's own standard library files on Linux amd64 with Node blocked.
+Preserve the module identity required by `std/result` and `std/option`, including unsaved revisions, and compare replies with the general checker.
+Check dependency edits, diagnostics, recovery and the installed toolchain's copy of the standard library.
+Keep unsupported workspaces and ambiguous paths on their existing fallback.
 
 ## Bootstrap details
 
@@ -220,6 +219,8 @@ A loose Linux amd64 script that adds only `std/process` to WASI can run with rep
 The launcher verifies the process command separately and supplies the exact executable paths afresh on every run.
 [Binary child input](.claude/skills/dx/references/commands/processes.md#capturing-stdout) lets `process/capture-input` supply stdin and capture bounded stdout in a single call.
 The [dX session driver](verify/stdio.dx) uses this call to exercise installed check and test sessions with Node blocked.
+A [dX verifier](verify/check-replies.dx) checks the ordered JSON replies and parses the reported effect paths in both portable and native release checks.
+It checks that a failed overlay leaves the saved definition available to later requests.
 The [timing command](app/time.dx) combines `--allow-clock` with `--allow-run` through a separate installed entry point that checks both grants independently.
 Source-mapped process scripts support both combinations in loose files and library entry files.
 Mapped builds and runs of loose commands share verified frames under separate tags for each combination of retained imports.

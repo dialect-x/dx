@@ -1,0 +1,65 @@
+(import std/array)
+(import std/bool)
+(import std/cli)
+(import std/json)
+(import std/reader)
+(import std/result)
+(import std/text)
+
+; Checks the imported function and the start of its call path.
+(fn/private writes [(source text/T)] bool/T
+  (match (reader/read-one source)
+    ((Ok (Some {value (Group 40 (:array {value (Symbol "effects")} :rest calls))}))
+      (array/any calls (lambda [call]
+        (match (get call value)
+          ((Group 40 (:array {value (Symbol "import/fn")} {value (Text "wasi_snapshot_preview1")}
+            {value (Text "fd_write")} {value (Group 40 (:array {value (Symbol "path")} {value (Text "main")} :rest steps))}))
+            (array/all steps (lambda [step] (match (get step value) ((Text _) true) (_ false)))))
+          (_ false)))))
+    (_ false)))
+
+; The checker may emit object members in either order.
+(fn/private reply [(lines (array/T text/T)) (index i32/T) (key text/T) (expected text/T)]
+  (result/T unit/T text/T)
+  (let/* [
+    (line (array/get lines index))
+    (number (+ index 1))
+    (item (try/result (json/read line)
+      :map-error (lambda [at] (text/format "Invalid JSON in reply " number " at offset " at))))
+    (ok (match (json/field item "ok") ((Some (Bool value)) (bool/= value (! (text/= key "diagnostic")))) (_ false)))
+    (valid (match item
+      ((Object (:array _)) (text/= key ""))
+      ((Object (:array _ _)) :when (! (text/= key ""))
+        (match (json/field item key)
+          ((Some (String value)) (if (text/= key "effects") (writes value) (text/= value expected)))
+          (_ false)))
+      (_ false)))]
+    (if (and ok valid) (variant _ Ok ())
+      (raise (text/format "Unexpected checker reply " number " for " (if (text/= key "") "check" key) ": " line)))))
+
+; Checks the installed project's ordered replies, including recovery from a failed overlay.
+(fn validate [(root text/T) (batch text/T)] (result/T unit/T text/T)
+  (let/* [
+    (lines (text/lines batch))
+    (location (text/format root "/answer.dx:2:5"))
+    (_ (if (= (array/length lines) 7) ()
+      (raise (text/format "Expected 7 checker replies, got " (array/length lines)))))
+    (_ (try/result (reply lines 0 "" "")))
+    (_ (try/result (reply lines 1 "type" "(-> i32/T)")))
+    (_ (try/result (reply lines 2 "definition" location)))
+    (_ (try/result (reply lines 3 "effects" "")))
+    (_ (try/result (reply lines 4 "diagnostic"
+      (text/format root "/main.dx:1:16: function result expects i32/T, got bool/T"))))
+    (_ (try/result (reply lines 5 "" "")))]
+    (reply lines 6 "definition" location)))
+
+; Verifies checker replies on stdin against the absolute project path supplied as an argument.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array root)
+      (match (cli/read-stdin-text)
+        ((Ok batch) (match (validate root batch)
+          ((Ok _) ())
+          ((Err reason) (do (cli/eprintln reason) (cli/exit 1)))))
+        (_ (do (cli/eprintln "Cannot read checker replies") (cli/exit 1)))))
+    (_ (do (cli/eprintln "Usage: check-replies PROJECT") (cli/exit 2)))))
