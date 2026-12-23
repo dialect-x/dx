@@ -1,0 +1,11 @@
+(import array-preview)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T i31/T))
+
+; Displays signed 31-bit elements from a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display "(array/T i31/T)" (array/length items)
+      (lambda [i] (text/of-i32 (i32/from-i31 (array/get items i)))))))

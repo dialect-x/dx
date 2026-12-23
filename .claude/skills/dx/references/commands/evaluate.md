@@ -4,9 +4,10 @@
 
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
 On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node when it has no deadline.
-Packaged installations and checkouts built with `tools/bootstrap.sh` also display floating-point values, text, nullable text and arrays of `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T` or `text/T` without Node.
+Packaged installations and checkouts built with `tools/bootstrap.sh` also display `i31/T`, floating-point values, text and arrays of `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T`, `bool/T` or `text/T` without Node.
 The evaluator widens `f32/T` values to `f64/T` for display, so `./dx eval '(f32/literal "0.1")'` prints `0.10000000149011612 : f32/T`.
-Both mutable and immutable arrays work, including arrays of nullable text and packed byte and 16-bit arrays.
+Both mutable and immutable arrays work, including packed byte and 16-bit arrays.
+Text and 31-bit references can be nullable as individual results or as array elements.
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.

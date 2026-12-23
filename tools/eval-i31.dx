@@ -1,0 +1,9 @@
+(import std/cli)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] i31/T)
+
+; Displays signed 31-bit results from a single expression call.
+(fn main [] unit/T
+  (cli/println (text/format (text/of-i32 (i32/from-i31 (value))) " : i31/T")))

@@ -195,14 +195,15 @@ async function checkOpaquePreviews() {
   }
 }
 
+const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
+
 function checkReferencePreviews() {
   checkPrinted(['eval'], [
     ['(i31/from-i32 1073741824)', '-1073741824 : i31/T'],
     ['(ref/null i31/T)', 'null : (Nullable i31/T)'],
   ])
-  const words = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
   const cases = [
-    ...words.map(n => [`(i31/from-i32 ${n})`, 'i31/T', String(n << 1 >> 1)]),
+    ...i31Inputs.map(n => [`(i31/from-i32 ${n})`, 'i31/T', String(n << 1 >> 1)]),
     ['(ref/null i31/T)', '(Nullable i31/T)', 'null'],
     ['(ref/nullable (i31/from-i32 0))', '(Nullable i31/T)', '0'],
     ['(ref/null text/T)', '(Nullable text/T)', 'null'],
@@ -1371,7 +1372,8 @@ function checkPreviewExecution() {
     }
     for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
       '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))',
-      '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))']) {
+      '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))',
+      '(ref/nullable (i31/from-i32 0))', '(if true (trap) (array/literal i31/T))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
@@ -1391,6 +1393,10 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['i31', '(i31/from-i32 -1)'], ['nullable-i31', '(ref/null i31/T)'],
+      ['i31-array', '(array/literal i31/T)'], ['immutable-i31-array', '(immutable-array/literal i31/T)'],
+      ['nullable-i31-array', '(array/literal _ (ref/null i31/T))'],
+      ['immutable-nullable-i31-array', '(immutable-array/literal (Nullable i31/T))'],
       ['f32', '(f32/from-bits 1)'], ['f64', '(f64/literal -0.0)'],
       ['f32-array', '(array/literal f32/T)'], ['immutable-f32-array', '(immutable-array/literal f32/T)'],
       ['f64-array', '(array/literal f64/T)'], ['immutable-f64-array', '(immutable-array/literal f64/T)'],
@@ -1457,9 +1463,12 @@ function checkOneShotEvaluation() {
     checkPreviewExecution()
     withScriptCache(blockNode => {
       blockNode()
-      const expressions = []
+      const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
+      const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
+      const expressions = [...signed, ...nullable, '(if true (trap) (i31/from-i32 0))', '(if true (trap) (ref/null i31/T))']
       for (const type of ['array', 'immutable-array']) {
         for (const [element, inputs] of [
+          ['i31/T', signed], ['(Nullable i31/T)', nullable],
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
           ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
           ['bool/T', ['true', 'false']],

@@ -75,37 +75,43 @@
 ; Preserves the checked module and the display information needed by its runtime.
 (enum Execution (Scalar text/T byte-array/T) (Helper text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
 
+; Checks the full type because the preview shape omits reference nullability.
+(fn/private array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
+  (if (text/= type (text/format "(array/T " element ")")) suffix
+    (if (text/= type (text/format "(immutable-array/T " element ")"))
+      (text/format "immutable-" suffix) "")))
+
+(fn/private reference-array-helper [(type text/T) (element text/T) (suffix text/T)] text/T
+  (let direct (array-helper type element suffix)
+    (if (text/= direct "")
+      (array-helper type (text/format "(Nullable " element ")") (text/format "nullable-" suffix))
+      direct)))
+
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape)] text/T
   (match shape
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
+    ((Leaf "i31/T")
+      (match type ("i31/T" "i31") ("(Nullable i31/T)" "nullable-i31") (_ "")))
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
-    ((Sequence "array" 0 (Leaf "text/T"))
-      (match type
-        ("(array/T text/T)" "text-array")
-        ("(immutable-array/T text/T)" "immutable-text-array")
-        ("(array/T (Nullable text/T))" "nullable-text-array")
-        ("(immutable-array/T (Nullable text/T))" "immutable-nullable-text-array")
-        (_ "")))
-    ((Sequence "array" 0 (Leaf (:as (:or "bool/T" "f32/T" "f64/T" "i32/T" "i64/T") name)))
-      (let suffix (match name
-        ("bool/T" "bool-array")
-        ("f32/T" "f32-array")
-        ("f64/T" "f64-array")
-        ("i32/T" "i32-array")
-        ("i64/T" "i64-array")
-        (_ (trap)))
-        (if (text/= type (text/format "(array/T " name ")")) suffix
-          (if (text/= type (text/format "(immutable-array/T " name ")"))
-            (text/format "immutable-" suffix) ""))))
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")
         ("immutable-byte-array/T" "immutable-byte-array")
         ("u16-array/T" "u16-array")
         ("immutable-u16-array/T" "immutable-u16-array")
+        (_ "")))
+    ((Sequence "array" 0 (Leaf name))
+      (match name
+        ("bool/T" (array-helper type name "bool-array"))
+        ("f32/T" (array-helper type name "f32-array"))
+        ("f64/T" (array-helper type name "f64-array"))
+        ("i32/T" (array-helper type name "i32-array"))
+        ("i64/T" (array-helper type name "i64-array"))
+        ("i31/T" (reference-array-helper type name "i31-array"))
+        ("text/T" (reference-array-helper type name "text-array"))
         (_ "")))
     (_ "")))
 

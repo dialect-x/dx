@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Display signed 31-bit references and nullable 31-bit references in one-shot `dx eval` without Node on Linux amd64.
-Cover scalar results and mutable and immutable arrays.
-Check sign extension at the wrap boundaries and distinguish null from zero.
-Compare installed output and traps with the general evaluator and preserve fallback for unavailable helpers.
+Display `v128/T` results and arrays of `unit/T` in one-shot `dx eval` without Node on Linux amd64.
+Keep vector bytes in lane order and preserve the preview limit for mutable and immutable unit arrays.
+Verify traps, missing helpers and installed output with Node blocked.
+Keep nested previews on the general runtime.
 
 ## Bootstrap details
 

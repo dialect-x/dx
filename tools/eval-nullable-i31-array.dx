@@ -1,0 +1,13 @@
+(import array-preview)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T (Nullable i31/T)))
+
+; Displays null references and signed 31-bit elements from a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display "(array/T (Nullable i31/T))" (array/length items)
+      (lambda [i] (match (array/get items i)
+        (null "null")
+        ((non-null n) (text/of-i32 (i32/from-i31 n))))))))

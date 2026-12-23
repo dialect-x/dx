@@ -27,6 +27,9 @@ This matches the general evaluator, where a single precision result such as `0.1
 The [double precision helper](../../tools/eval-f64.dx) uses the same formatter directly.
 Both preserve `-0` and display non-finite results as `NaN`, `Infinity` or `-Infinity`.
 
+The [31-bit helper](../../tools/eval-i31.dx) sign-extends the reference with `i32/from-i31` before displaying it.
+The [nullable helper](../../tools/eval-nullable-i31.dx) distinguishes a null reference from a present zero.
+
 The [text helper](../../tools/eval-text.dx) quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
 The [nullable text helper](../../tools/eval-nullable-text.dx) imports a function returning `(Nullable text/T)`.
 A null reference displays as `null`, an empty string as `""` and the word null as `"null"`.
@@ -34,7 +37,8 @@ A null reference displays as `null`, an empty string as `""` and the word null a
 Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
-Arrays of `i32/T` and `i64/T` display signed decimal values at full precision.
+Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full precision.
+Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.
 The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
