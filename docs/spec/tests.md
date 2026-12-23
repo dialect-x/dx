@@ -22,7 +22,7 @@ It verifies the full record digest, selected compiler and input hashes before fi
 For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
 Discovery still supplies the diagnostic for an empty selection.
 The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to suites in the checkout's compiler directory.
-Listing uses up to 16 record readers by default when CPU and memory allow.
+Listing and filtered name selection use up to 16 record readers by default when CPU and memory allow.
 Each reader stages a fully verified nonempty range as plain text so the launcher can concatenate it in order without copying test names through shell variables.
 If a different range needs compilation the verified text stays staged until the entire request finishes.
 Each reader shares input digests only within the directory grant that validated the path.
@@ -55,7 +55,12 @@ Every reader uses the same directory grants and writes only to the original posi
 The launcher waits for all readers and falls back to individual verification if any reader fails.
 A changed source, damaged module or missing record for the current layout sends that suite through individual preparation.
 After the walker resolves duplicate paths, a verified nonempty module for every selected file lets the host skip the separate test name lookup.
+For a filtered directory run that starts with a loose suite, the launcher checks the filter hints in both of that suite's cache slots.
+If neither matches, it selects test names before trying to restore modules.
+A matching hint only changes the order of work.
+The verifier still checks the exact filter, module and dependencies before accepting each suite.
 On a partial hit the launcher reuses those modules only when the discovered plan has identical labels and positions.
+When every listing is current, the launcher writes the selected labels directly to one ordered plan.
 The host runs every selected test again with the requested seed and case count.
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.
 When the compiler reads the entry from disk, the launcher verifies the module proof again.

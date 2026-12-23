@@ -70,10 +70,13 @@ Diagnostic entries consume no results.
 Only preflight may return status 2 to request fallback.
 A reporter failure must end the invocation without replaying the tests.
 
-For loose modules, `--loose CWD STANDARD COMPILER_STAMP FILTER ROOT ...` reads the selected plan and uses the same directory order as the listing reader.
+For loose modules, `--local-suites INDEX COUNT CWD STANDARD COMPILER_STAMP FILTER ROOT ...` reads the selected plan and uses the same directory order as the listing reader.
+Each reader starts at its zero-based index and advances by the reader count.
 Grant the private staging directory after the last source root.
 The stamp contains the compiler digest, two spaces and the absolute compiler path.
 Verify the proof with the exact filter even when the shell hint suggests a match.
+When measuring filtered discovery, include a filter matching every suite and one matching only the first suite.
+Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs loose filtered` to check both cache slots, skipped file diagnostics and changes to the first selected suite.
 The compiler writes `[]` for an empty `dx.test-list` section.
 Return such entries to discovery so the whole request reports an empty selection once.
 When a partial hit is followed by discovery, compare both plans byte for byte before reusing the numbered modules.

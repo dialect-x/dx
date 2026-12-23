@@ -2418,6 +2418,18 @@ suite_grant() {
   roots+=("$dir")
   grants+=(--dir "$dir::suite${#roots[@]}")
 }
+# A filtered batch needs a matching module even for its first suite.
+# This hint can skip an unlikely attempt, but only the verifier can accept a module.
+try_suite_batch() {
+  local entry=${files[1]} key filter_hint modules=${DX_CACHE_DIR:-$repo/_build}/dx-test-v1
+  [[ -n $filter ]] || return 0
+  [[ $entry == /* ]] || entry=$PWD/${entry#./}
+  [[ ! -e ${entry%/*}/dx.lib ]] || return 0
+  key=$(printf '%s\0selected' "$entry" | sha256sum) || return 1
+  key=${key%% *}
+  printf -v filter_hint '%q' "$filter"
+  has_test_filter "$modules/$key.inputs" || has_test_filter "$modules/$key.next.inputs"
+}
 # Check each directory once and let dX merge consecutive cache hits in discovery order.
 cached_listings() {
   local file dir
@@ -2465,7 +2477,7 @@ cached_listings() {
     return 1
   fi
   # Readers are smaller than compiler workers and share the CPU and memory budget.
-  if [[ $action != --selected ]] && (( ! test_jobs && execution_limit > workers )); then
+  if [[ $action != --selected || -n $filter ]] && (( ! test_jobs && execution_limit > workers )); then
     workers=$execution_limit
     (( workers <= 16 )) || workers=16
   fi
@@ -2685,7 +2697,10 @@ restore_suites() {
       entry=${items[k]:1}
       [[ $entry == /* ]] || entry=$PWD/${entry#./}
       dir=${entry%/*}
-      [[ -n $dir && $dir != *::* ]] && proof_directory "$dir" && suite_grant "$dir" || return 1
+      [[ -n $dir && $dir != *::* ]] || return 1
+      if [[ -z ${seen[$dir]-} ]]; then
+        proof_directory "$dir" && suite_grant "$dir" || return 1
+      fi
     fi
   done
   (( ${#slots[@]} > 1 )) && mkdir -- "${slots[@]}" || return 1
@@ -2821,7 +2836,7 @@ list_discovered() (
     discover_test_files || exit 2
     if [[ $action != --selected ]] && (( ${#files[@]} > 2 )); then test_limit; fi
     # Once the walker has resolved duplicates, a complete set of nonempty modules is a test plan.
-    if [[ $action == --selected && -z $discovery_workspace && ${#files[@]} -gt 2 ]]; then
+    if [[ $action == --selected && -z $discovery_workspace && ${#files[@]} -gt 2 ]] && try_suite_batch; then
       if run_plan --verified-only; then exit 0
       elif [[ $? != 2 ]]; then exit 1
       fi
@@ -2836,6 +2851,14 @@ list_discovered() (
   for (( index=1; index<${#files[@]}; index++ )); do
     if [[ -z ${files[index]} ]]; then (( ++index )); else pending+=("${files[index]}"); fi
   done
+  if [[ $action == --selected ]] && (( ! ${#pending[@]} && ${#files[@]} > 1 )); then
+    # Every selected label is already verified, so write the plan without per-suite files.
+    for (( index=2; index<${#files[@]}; index+=2 )); do
+      printf 'T%s\0' "${files[index]}" || exit 2
+    done >"$work/list" || exit 2
+    run_plan
+    exit $?
+  fi
   # Give shared imports room to survive collection within the worker memory budget.
   if (( ${#pending[@]} > 1 )) && test_batch_memory; then
     group_heap=536870912

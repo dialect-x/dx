@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native test reader](docs/spec/tests.md) stages complete ranges of verified test names as plain text for `dx test --list`.
-A changed suite invalidates its own record while the launcher preserves the order of every range.
+For a [filtered directory run](docs/spec/tests.md), the launcher consults the first loose suite’s filter hints before trying to restore all modules.
+When all listings are current it writes the selected labels directly to one plan.
 
 ## Next small milestone
 
-Profile warm filtered test execution on the full checkout and a single suite on Linux amd64.
-Reduce the time to rerun one named test while preserving discovery diagnostics and invalidation after edits.
+Measure where the native test host spends time on warm explicit suite runs, including a small pure test and a compiler test.
+Look for work shared by the reporter and suite loader that can be removed without weakening preflight checks.
 
 ## Bootstrap details
 

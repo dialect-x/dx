@@ -517,6 +517,20 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   change(first, source.replace('pick λ', 'other'))
   run(0, null, '--filter', 'pick λ')
   change(first, source)
+  // A filter absent from the first suite's slots can go straight to name selection.
+  const second = join(project, inputs[1], 'value.test.dx')
+  change(second, readFileSync(second, 'utf8') + '\n(test "unique δ" true)')
+  for (let i = 0; i < 2; i++) {
+    run(0, null, '--filter', 'unique δ')
+    assert.equal(readFileSync(trace + '.reader', 'utf8'), '')
+    assert.match(readFileSync(trace + '.plan', 'utf8'), /selection/)
+  }
+  // The skipped file must still contribute any diagnostics and newly selected tests.
+  change(first, '(test "other" bogus)')
+  run(1, null, '--filter', 'unique δ')
+  change(first, source + '\n(test "unique δ" false)')
+  run(1, null, '--filter', 'unique δ')
+  change(first, source)
   // A focused empty module must still produce the aggregate empty selection diagnostic.
   for (const name of inputs) {
     const got = spawnSync(launcher, ['test', '--compiler', compiler, '--filter', 'absent', join(name, 'value.test.dx')],
