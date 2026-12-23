@@ -104,7 +104,8 @@ Present pairs share one formatter and absent pairs skip field conversion.
 Resident evaluation now reuses the [analysis of local reads](docs/spec/evaluator.md) for previously checked standard library bodies.
 Fresh expressions still receive independent effect checks and emission analysis.
 
-On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across edits to text and 32-bit or 64-bit integer literals.
+On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across edits to text, integer and floating-point literals.
+Typed loads preserve the exact bits of floating-point operands, including signed zero and NaN payloads.
 The evaluator now uses the written forms from validation to predict literal edits and retains one bounded pattern with the previous module.
 The compiler still checks each changed expression and pools direct operands after instruction selection.
 The host keeps the 16 most recently used small expression modules so alternating between expressions can reuse code in fresh instances.
@@ -134,11 +135,7 @@ Rows and elements share 16 slots and each visible string has its own limit of 12
 
 ## Next small milestone
 
-Reuse compiled code across edits to floating-point literals and bit patterns in native evaluation streams on Linux amd64.
-Preserve exact bits including NaN payloads and signed zero when moving operands into the literal pool.
-Compare repeated edits with fresh evaluation and verify that global initializers and ordinary builds keep their immediate operands.
-
-Then complete native two-dimensional previews for the scalar array types by adding unit and nullable 31-bit references.
+Complete native two-dimensional previews for the scalar array types by adding unit and nullable 31-bit references on Linux amd64.
 Distinguish absent references from zero and preserve unit element counts even when values need no storage.
 Compare both mutabilities, empty rows and traps beyond the visible prefix against the general evaluator.
 

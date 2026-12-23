@@ -42,7 +42,9 @@ On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scal
 Pass `--helper text lib/eval-text.wasm` and other named helpers to the host and `--env DX_EVAL_HELPERS` to Wasmtime so the compiler sees only the available names.
 Check missing files, unused invalid helpers and a multiline escaped value larger than a pipe buffer.
 For native pool changes compare both the compiler frames and the final values with and without the `@pool ` capability.
-Measure text-only, integer-only and mixed edits alongside a control that changes the operation.
+Measure text, integer, floating-point and mixed edits alongside a control that changes the operation.
+Check both decimal literals and bit constructors because their lowering paths differ.
+Reinterpret NaNs as integers inside Wasm before comparing payloads so a host conversion cannot quiet them.
 Check both signed limits and transitions through zero because instruction selection can change the executable.
 The host must compare executable bytes and instantiate fresh memory even after a trap.
 Pass `--preview tools/eval-runtime.mjs` before the helpers for mixed sessions.

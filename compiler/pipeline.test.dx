@@ -4454,6 +4454,45 @@
       (match (run "(+ 1 true)") ((Err _) true) (_ false))
       (match (run "(i64/literal \"9223372036854775808\")") ((Err _) true) (_ false)))))
 
+(test "native float edits preserve executable bytes and exact operand bits"
+  (let/* [
+    (prior (new evaluation/LiteralPattern ""))
+    (run (lambda [(source text/T)]
+      (result/and-then (evaluation/evaluate source :helpers "f32 f64" :pattern (variant _ Some prior))
+        evaluation/execution-of)))
+    (same (lambda [(a text/T) (b text/T) (expected byte-array/T)]
+      (and
+        (match (run a) ((Ok (Helper _ _ _)) true) (_ false))
+        (match (run a)
+          ((Ok (Pooled first (Helper _ _ code)))
+            (match (run b)
+              ((Ok (Pooled second (Helper _ _ next)))
+                (and (equal/same code next) (! (equal/same first second)) (equal/same second expected)))
+              (_ false)))
+          (_ false)))))]
+    (and
+      (same "(f32/literal \"1.25\")" "(f32/literal \"-0\")" (byte-array/literal 8 0 0 0 0 0 0 128))
+      (same "(f64/literal 1e-7)" "(f64/literal -0.0)" (byte-array/literal 12 0 0 0 0 0 0 0 0 0 0 128))
+      (same "(f32/from-bits 0)" "(f32/from-bits 2139095041)" (byte-array/literal 8 0 0 0 1 0 128 127))
+      (same "(f64/from-bits 0 1)" "(f64/from-bits 2146435072 42)" (byte-array/literal 12 0 0 0 42 0 0 0 0 0 240 127)))))
+
+(test "native float edits keep library constants and global initializers immediate"
+  (let/* [
+    (library (text/format "(global bits f64/T (f64/from-bits 2146435072 1)) "
+      "(fn read [] f32/T (f32/literal \"2.5\")) "
+      "(fn wide [] f64/T (global/get bits))"))
+    (imports (new evaluation/Imports (array/literal _ "std/demo")
+      (lambda [_] (variant _ Ok library)) (evaluation/cache)))
+    (run (lambda [(source text/T) (pooled bool/T)]
+      (result/and-then (evaluation/evaluate source :imports (variant _ Some imports) :helpers "f32 f64" :pooled pooled)
+        evaluation/execution-of)))
+    (same (lambda [(source text/T)]
+      (match (run source true)
+        ((Ok (Helper _ _ code))
+          (match (run source false) ((Ok (Helper _ _ ordinary)) (equal/same code ordinary)) (_ false)))
+        (_ false))))]
+    (and (same "(demo/read)") (same "(demo/wide)"))))
+
 (test "native integer pools leave existing memory loads and imports unchanged"
   (let/* [
     (run (lambda [(library text/T) (pooled bool/T)]

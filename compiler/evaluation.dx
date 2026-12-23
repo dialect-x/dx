@@ -59,7 +59,7 @@
 ; Holds the masked source of the last retained request in a native stream.
 (struct LiteralPattern [(mut value text/T)])
 
-; Mask text, including quoted 64-bit literals, and direct 32-bit integers.
+; Mask written strings and numbers before checking which operands survive lowering.
 (fn/private literal-pattern [(source text/T) (forms (array/T reader/Form))] text/T
   (let/* [
     (out (text/builder))
@@ -68,7 +68,7 @@
         ((Text _)
           (do (text/append out (text/slice-code-units source at (+ (get form start) 1)))
             (- (get form end) 1)))
-        ((Number _ _) :when (option/is-some (reader/maybe-i32-literal form))
+        ((Number _ _)
           (do (text/append out (text/slice-code-units source at (get form start)))
             (text/append out "0")
             (get form end)))

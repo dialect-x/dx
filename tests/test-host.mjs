@@ -2134,6 +2134,9 @@ async function scalarStream() {
     '(i32/% 4 2)', '(i32/% 1 0)', '(i32/% 6 5)',
     '(i64/literal "0")', '(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")',
     '(i64/literal "0xffffffffffffffff")', '(i64/literal "9223372036854775808")',
+    '(f32/literal "1.25")', '(f32/literal "-0")', '(f32/literal "1e-45")',
+    '(f64/literal 1e-7)', '(f64/literal -0.0)', '(f64/literal 5e-324)',
+    '(pair/make (f64/literal 1.5) "a")', '(pair/make (f64/literal -0.0) "π🌱")',
     '(pair/make 1 (i64/literal "0"))', '(pair/make -2 (i64/literal "-4294967297"))',
     '(pair/make (i64/literal "1") "one")', '(pair/make (i64/literal "-9223372036854775808") "🌱")',
     '(pair/make 3 "first")', '(pair/make 4 "second")', '(pair/make 4 "second")',
@@ -2142,6 +2145,15 @@ async function scalarStream() {
     '(cli/println "denied")', '(cli/println "still denied")', '42',
   ].join('\n')
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: edits}), reference(edits))
+  // Reinterpret inside Wasm so a host float conversion cannot quiet a signaling NaN.
+  const bits32 = [0, -2147483648, 1, 2139095040, 2139095041, -1]
+  const bits64 = [[0, 0], [-2147483648, 0], [0, 1], [2146435072, 0], [2146435072, 42], [-1, -1]]
+  const bitEdits = [...bits32.map(n => `(i32/reinterpret-f32 (f32/from-bits ${n}))`),
+    ...bits64.map(([hi, lo]) => `(i64/reinterpret-f64 (f64/from-bits ${hi} ${lo}))`)].join('\n')
+  const exact = execFileSync(host, native, {...options, env: blocked, input: bitEdits})
+  assert.equal(exact, reference(bitEdits))
+  assert.deepEqual(exact.trimEnd().split('\n').map(line => JSON.parse(line).value),
+    [...bits32.map(String), ...bits64.map(([hi, lo]) => String((BigInt(hi) << 32n) | BigInt(lo >>> 0)))])
   pipedEvaluation(evaluate, native, options)
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
   const boundary = [126, 127, 128, 129].flatMap(n => {

@@ -303,20 +303,21 @@ Reuse requires an exact match of the executable bytes and the presence or absenc
 Each expression gets a fresh Wasmtime store and instance with its own literal data.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
 
-For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents and 32-bit integer literals to predict when pooling may help.
-Quoted `i64/literal` operands also qualify.
+For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents and numeric literals to predict when pooling may help.
+This includes quoted `i64/literal` and `f32/literal` operands, decimal `f64/literal` operands and integer words supplied to `f32/from-bits` or `f64/from-bits`.
 For short requests the evaluator uses the [written occurrences](reader.md) from the single-expression check to mask these literals.
 It retains the masked source only with the last eligible module, so predicting a match requires no extra parse of either expression.
 The compiler still checks and emits every changed expression.
-Only direct integer operands that survive folding and instruction selection in the entry module can move into the pool.
-Global initializers and library functions keep their immediate integers.
+Only eligible numeric operands that survive folding and instruction selection in the entry module can move into the pool.
+Global initializers and library functions keep their immediate constants.
+The emitter writes the raw words of each floating-point operand and uses `f32.load` or `f64.load` to preserve signed zero and NaN payloads.
 The host compares the complete executable bytes before reusing code, even when two expressions differ only in literals.
 
 A pooled request starts with `DXPOOL1 N` and a newline followed by exactly N bytes before the scalar or helper header.
-The pool contains little-endian 32-bit byte offsets, integer operands in emission order and UTF-16LE text.
+The pool contains little-endian 32-bit byte offsets, numeric operands in emission order and UTF-16LE text.
 Each 64-bit operand uses two consecutive words with the low word first.
 The last offset marks the end of the text.
-An integer-only pool has a single offset and needs no text loader.
+A numeric-only pool has a single offset and needs no text loader.
 The host accepts positive even sizes up to 2 MiB and copies the data into fresh private pages for this request only.
 Expressions with their own memory, oversized pools and general previews keep their ordinary representation.
 

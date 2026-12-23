@@ -63,7 +63,8 @@
 ; A plan owns one heap and each lowering frame receives fixed inference bindings.
 (struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
 
-(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T) (WideWord i32/T i64/T))
+(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T)
+  (SingleWord i32/T i32/T) (WideWord i32/T i64/T bool/T))
 
 (struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
@@ -368,10 +369,16 @@
                     (if operator (do (vector/push code 16) (binary/function-index code (+ helper 1))) ())))
                 (binary/define-instructions (get plan heap) (array/of-vector code))
                 pos)))
-          ((WideWord index value)
+          ((SingleWord index value)
             (let code ((vector/create i32/T))
               (do
-                (if (= directory 0) (wide-constant code value false) (pool-read code size index 41))
+                (if (= directory 0) (single-constant code value) (pool-read code size index 42))
+                (binary/define-instructions (get plan heap) (array/of-vector code))
+                pos)))
+          ((WideWord index value floating)
+            (let code ((vector/create i32/T))
+              (do
+                (if (= directory 0) (wide-constant code value floating) (pool-read code size index (if floating 43 41)))
                 (binary/define-instructions (get plan heap) (array/of-vector code))
                 pos)))
           ((Text s)
@@ -780,15 +787,18 @@
 
 ; Use the checked operand's bits directly for the four Wasm reinterpret instructions.
 ; A conversion through a host float could change a NaN payload.
-(fn/private reinterpret-constant [(out (vector/T i32/T)) (arg body/Expr)] bool/T
-  (do
-    (match (get arg op)
-      ((Int n) (single-constant out n))
-      ((Int64 n) (wide-constant out n true))
-      ((Float32 n) (constant out n))
-      ((Float64 n) (wide-constant out n false))
-      (_ (return false)))
-    true))
+(fn/private reinterpret-constant [(state State) (expr body/Expr) (arg body/Expr)] bool/T
+  (let out (get state out)
+    (do
+      (match (get arg op)
+        ((Int n)
+          (if (and (option/is-some (get (get state plan) evaluation-words))
+            (evaluation-operand state expr (variant _ Float32 n))) () (single-constant out n)))
+        ((Int64 n) (wide-constant out n true))
+        ((Float32 n) (if (evaluation-operand state arg (get arg op)) (vector/push out 188) (constant out n)))
+        ((Float64 n) (if (evaluation-operand state arg (get arg op)) (vector/push out 189) (wide-constant out n false)))
+        (_ (return false)))
+      true)))
 
 (fn/private equal-constant [(out (vector/T i32/T)) (value i32/T)] unit/T
   (if (= value 0) (vector/push out 69)
@@ -3003,10 +3013,16 @@
           ((Int value) :when (match (get (get expr form) value) ((Number _ _) true) (_ false))
             (do (defer-slot state (variant _ Word (vector/length words) value false))
               (vector/push words value) true))
-          ((Int64 value) :when (match (get (get expr form) value)
-            ((Group 40 (:array {value (Symbol "i64/literal")} _)) true)
+          ((Float32 value) :when (match (get (get expr form) value)
+            ((Group 40 (:array {value (Symbol (:or "f32/literal" "f32/from-bits"))} _)) true)
             (_ false))
-            (do (defer-slot state (variant _ WideWord (vector/length words) value))
+            (do (defer-slot state (variant _ SingleWord (vector/length words) value))
+              (vector/push words value) true))
+          ((:or (Int64 value) (Float64 value)) :when (match (get (get expr form) value)
+            ((Group 40 (:array {value (Symbol (:or "i64/literal" "f64/literal"))} _)) true)
+            ((Group 40 (:array {value (Symbol "f64/from-bits")} _ _)) true)
+            (_ false))
+            (do (defer-slot state (variant _ WideWord (vector/length words) value (match op ((Float64 _) true) (_ false))))
               (vector/push words (i64/low-bits value))
               (vector/push words (i64/high-bits value)) true))
           (_ false)))
@@ -3795,7 +3811,9 @@
         (let floating (text/= name "f64/from-bits")
           (match args
             ((:array {op (Int high)} {op (Int low)})
-              (variant _ Ok (wide-constant out (i64/from-bits high low) floating)))
+              (let bits (i64/from-bits high low)
+                (variant _ Ok (if (and floating (option/is-some (get (get state plan) evaluation-words))
+                  (evaluation-operand state expr (variant _ Float64 bits))) () (wide-constant out bits floating)))))
             ((:array high low)
               (do (try/result (expression state high false))
                 (vector/push out 173)
@@ -3885,7 +3903,7 @@
       (_
         (let op (scalar-op/opcode name)
           (do (match op
-            ((Some (:or 188 189 190 191)) :when (reinterpret-constant out (array/get args 0))
+            ((Some (:or 188 189 190 191)) :when (reinterpret-constant state expr (array/get args 0))
               (return (variant _ Ok false)))
             ((Some code) :when (= (array/length args) 2)
               (return (scalar-pair state (get expr form) code
@@ -3999,8 +4017,8 @@
       ((Vector128 bytes)
         (do (vector/push out 253) (vector/push out 12)
           (variant _ Ok (array/for-each bytes (lambda [byte] (vector/push out byte))))))
-      ((Float32 bits) (variant _ Ok (single-constant out bits)))
-      ((Float64 bits) (variant _ Ok (wide-constant out bits true)))
+      ((Float32 bits) (variant _ Ok (if (evaluation-operand state expr op) () (single-constant out bits))))
+      ((Float64 bits) (variant _ Ok (if (evaluation-operand state expr op) () (wide-constant out bits true))))
       ((Int64 n) (variant _ Ok (if (evaluation-operand state expr op) () (wide-constant out n false))))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (return (read-binding state token (get expr type))))
