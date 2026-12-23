@@ -69,6 +69,8 @@ Check original length and truncation separately because shortening one text elem
 For a shared [nested array helper](../../../../../tools/eval-nested-array.dx), check the complete source type before erasing it because booleans and 32-bit integers share storage.
 For deeper arrays, test depths sixteen and seventeen to distinguish an exact fit from a visible row whose children are all omitted.
 Keep mutable cursors local to the generated wrapper because structural records crossing the helper boundary require immutable fields.
+For recursive visitors, spend a slot before calling the enclosing visitor and pass the same counter to every child.
+Compare a cycle through a mutable array with an acyclic sibling and check a type reached only through transitive imports.
 For vector and two-dimensional array helpers, widen only the synthetic value function after type and effect checking.
 Its generated name excludes dX callers, so changing its emitted result to non-null `eq/T` leaves every internal call intact.
 Use `wasm/function-interface` and `wasm/code-bodies` on a nested literal to check the exact import signature and the single function body.

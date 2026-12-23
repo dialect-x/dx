@@ -147,7 +147,8 @@
   (if (= i (array/length items)) i
     (match (array/get items i) (null i) (_ (visible items (+ i 1))))))
 
-(fn/private node [(preview Preview) (value Node)] text/T
+; Displays a record or active constructor in the bounded tree.
+(fn node [(preview Preview) (value Node)] text/T
   (let/* [
     (name (ref/cast text/T (get value name)))
     (items (ref/cast (array/T (Nullable eq/T)) (get value items)))

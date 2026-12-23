@@ -1,0 +1,8 @@
+(import constructor-preview)
+
+; Reads a bounded tree rooted at a public record or enum.
+(import/fn value "expr" "value" [] constructor-preview/Node)
+
+; Displays the tree with the original type and truncation flag.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview] (constructor-preview/node preview (value)))))

@@ -251,25 +251,61 @@
     ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (scalar-arrays item))
     (_ (direct-field type))))
 
-; Check the actual element type because the shape alone elides nullable wrappers.
-(fn/private aggregate-arrays [(type signature/Type) (shape preview/Shape)] bool/T
-  (match (signature/underlying type)
-    ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)}
-      (match shape
-        ((Sequence "array" _ child) (aggregate-arrays item child))
+; Nullable wrappers disappear from the display shape, so also check every declared type.
+(fn/private tree-ready [(type signature/Type) (shape preview/Shape)] bool/T
+  (match shape
+    ((Leaf _) (direct-field type))
+    ((Cut) (scalar-arrays type))
+    ((Sequence "array" _ child)
+      (match (signature/underlying type)
+        ({head (Builtin) name (:or "array/T" "immutable-array/T") args (:array item)} (tree-ready item child))
         (_ false)))
-    ({head (Named _)}
+    (_ :when (match (get (signature/underlying type) head) ((Named _) true) (_ false))
       (match shape
-        ((Record _ fields) (array/all fields (lambda [slot] (! (text/= (get slot scalar) "")))))
+        ((Ancestor _) true)
+        ((Record _ fields) (array/all fields (lambda [slot] (tree-ready (get slot type) (get slot shape)))))
         ((Enum _ choices) (array/all choices (lambda [ctor]
-          (array/all (get ctor scalars) (lambda [scalar] (! (text/= scalar "")))))))
+          (tree-payloads (get ctor types) (get ctor items) 0))))
         (_ false)))
     (_ false)))
 
+(fn/private tree-payloads [(types (array/T signature/Type)) (shapes (array/T preview/Shape)) (at i32/T)] bool/T
+  (or (= at (array/length types))
+    (and (tree-ready (array/get types at) (array/get shapes at)) (tree-payloads types shapes (+ at 1)))))
+
+; A back edge calls its enclosing visitor with the same remaining budget.
+(struct/private Tree [(prefix text/T) (functions (vector/T text/T)) (modules (vector/T text/T))])
+
+(fn/private tree-value [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
+  (let prefix (get state prefix)
+    (match shape
+      ((Ancestor id) (text/format "(" prefix "visit" id " " read " budget)"))
+      ((:or (Record id _) (Enum id _))
+        (let/* [
+          (name (text/format prefix "visit" id))
+          (body (tree-aggregate state shape "input" depth))
+          (signature (signature/render-type type))]
+          (do
+            (signature/any-part type (lambda [part]
+              (do
+                (match (get part head)
+                  ((Named {owner path}) :when (text/starts-with path "std/")
+                    (vector/push (get state modules) (text/slice path 4 (text/code-unit-length path))))
+                  (_ ()))
+                false)))
+            (vector/push (get state functions) (text/format "(fn " name " [(input " signature
+              ") (budget (array/T i32/T))] " prefix "node " body ")"))
+            (text/format "(" name " " read " budget)"))))
+      (_ (if (direct-field type)
+        (text/format "(new " prefix "field " (field-payload (preview/scalar-field type) read) ")")
+        (array-row state type shape depth read))))))
+
 ; A null entry marks a clipped field, distinct from a widened nullable value.
-(fn/private tree-field [(prefix text/T) (scalar text/T) (read text/T) (label text/T :default "")] text/T
+(fn/private tree-field [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T)
+  (read text/T) (label text/T :default "")] text/T
   (let/* [
-    (field (text/format "(eq/of-ref (new " prefix "field " (field-payload scalar read) "))"))
+    (prefix (get state prefix))
+    (field (text/format "(eq/of-ref " (tree-value state type shape depth read) ")"))
     (item (if (text/= label "") field
       (text/format "(eq/of-ref (new " prefix "named (eq/of-ref " (json/quote label) ") " field "))")))]
     (text/format "(if (> (array/get budget 0) 0) (do (array/set budget 0 (- (array/get budget 0) 1)) "
@@ -279,33 +315,36 @@
   (text/format "(new " prefix "node (eq/of-ref " (json/quote name) ") " count
     " (eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") ")))"))
 
-(fn/private tree-aggregate [(prefix text/T) (shape preview/Shape) (read text/T) (limit i32/T)] text/T
-  (match shape
-    ((Record _ fields)
-      (let/* [
-        (count (array/length fields))
-        (items (array/init (if (< count limit) count limit) (lambda [i]
-          (let slot (array/get fields i)
-            (tree-field prefix (get slot scalar) (text/format "(get item " (get slot name) ")") :label (get slot name))))))]
-        (text/format "(let item " read " " (tree-node prefix "" count items) ")")))
-    ((Enum _ choices)
-      (let arms (array/map choices (lambda [ctor]
+(fn/private tree-aggregate [(state Tree) (shape preview/Shape) (read text/T) (depth i32/T)] text/T
+  (let/* [
+    (limit (- (preview/limit) depth))
+    (prefix (get state prefix))]
+    (match shape
+      ((Record _ fields)
         (let/* [
-          (name (get ctor name))
-          (types (get ctor scalars))
-          (count (array/length types))
-          (args (array/init count (lambda [i] (if (< i limit) (text/format " v" i) " _"))))
+          (count (array/length fields))
           (items (array/init (if (< count limit) count limit) (lambda [i]
-            (tree-field prefix (array/get types i) (text/format "v" i)))))]
-          (text/format "((" name (text/join args "") ") " (tree-node prefix name count items) ")"))))
-        (text/format "(match " read " " (text/join arms " ") ")")))
-    (_ (trap))))
+            (let slot (array/get fields i)
+              (tree-field state (get slot type) (get slot shape) (+ depth (+ i 1)) (text/format "(get item " (get slot name) ")") :label (get slot name))))))]
+          (text/format "(let item " read " " (tree-node prefix "" count items) ")")))
+      ((Enum _ choices)
+        (let arms (array/map choices (lambda [ctor]
+          (let/* [
+            (name (get ctor name))
+            (types (get ctor types))
+            (count (array/length types))
+            (args (array/init count (lambda [i] (if (< i limit) (text/format " v" i) " _"))))
+            (items (array/init (if (< count limit) count limit) (lambda [i]
+              (tree-field state (array/get types i) (array/get (get ctor items) i) (+ depth (+ i 1)) (text/format "v" i)))))]
+            (text/format "((" name (text/join args "") ") " (tree-node prefix name count items) ")"))))
+          (text/format "(match " read " " (text/join arms " ") ")")))
+      (_ (trap)))))
 
 ; Every visible element spends a slot before a child row can read its own elements.
-(fn/private array-row [(type signature/Type) (shape preview/Shape) (prefix text/T) (depth i32/T) (read text/T)] text/T
+(fn/private array-row [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
   (let/* [
     (item (array/get (get (signature/underlying type) args) 0))
-    (scalar (preview/scalar-field item))
+    (prefix (get state prefix))
     (child-shape (match shape ((Sequence _ _ inner) inner) (_ (variant preview/Shape Cut))))
     (a (text/format "a" depth))
     (out (text/format "out" depth))
@@ -314,10 +353,7 @@
     (element (text/format "(array/get " a " " at ")"))
     (remaining "(array/get budget 0)")
     (loop (if (= depth (preview/limit)) ""
-      (let child (match child-shape
-        ((:or (Record _ _) (Enum _ _)) (tree-aggregate prefix child-shape element (- (preview/limit) (+ depth 1))))
-        (_ (if (text/= scalar "") (array-row item child-shape prefix (+ depth 1) element)
-          (text/format "(new " prefix "field " (field-payload scalar element) ")"))))
+      (let child (tree-value state item child-shape (+ depth 1) element)
         (text/format "(while (and (< " at " (array/length " a ")) (> " remaining " 0)) (do "
           "(array/set budget 0 (- " remaining " 1)) "
           "(array/set " out " " at " (ref/nullable (eq/of-ref " child "))) "
@@ -327,14 +363,20 @@
       "(" cursor " (array/literal i32/T 0))] (do " loop
       "(new " prefix "row (array/length " a ") " at " (eq/of-ref " out "))))")))
 
-(fn/private array-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
-  (let source (text/format (field-declaration (text/format prefix "field"))
-    "(struct " prefix "named [(label eq/T) (item eq/T)] :wasm/structural)\n"
-    "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)\n"
-    "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
-    "(fn " prefix "preview [] " prefix "row (let budget (array/literal i32/T " (preview/limit) ") "
-    (array-row result (get plan shape) prefix 0 (text/format "(" prefix "value)")) "))")
-    (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+(fn/private tree-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
+  (let/* [
+    (state (new Tree prefix (vector/create) (vector/create)))
+    (shape (get plan shape))
+    (body (tree-value state result shape 0 (text/format "(" prefix "value)")))
+    (output (match shape ((Sequence _ _ _) "row") (_ "node")))
+    (source (text/format (field-declaration (text/format prefix "field"))
+      "(struct " prefix "named [(label eq/T) (item eq/T)] :wasm/structural)\n"
+      "(struct " prefix "node [(name eq/T) (length i32/T) (items eq/T)] :wasm/structural)\n"
+      "(struct " prefix "row [(length i32/T) (count i32/T) (items eq/T)] :wasm/structural)\n"
+      (text/join (array/of-vector (get state functions)) "\n") "\n"
+      "(fn " prefix "preview [] " prefix output " (let budget (array/literal i32/T " (preview/limit) ") " body "))"))
+    (qualified (vector/fold (get state modules) source (lambda [code module] (preview/qualify code prefix module))))]
+    (new preview/Plan (get plan type) shape false true (array/literal text/T) qualified)))
 
 ; A null slot represents a clipped field, even when a visible field can itself hold null.
 (fn/private ordered-entry [(fields text/T) (names (array/T text/T)) (key text/T) (value text/T)] text/T
@@ -457,7 +499,7 @@
             (let/* [
               (slot (array/get fields i))
               (name (get slot name))
-              (value (field-payload (get slot scalar) (text/format "(get item " name ")")))]
+              (value (field-payload (preview/scalar-field (get slot type)) (text/format "(get item " name ")")))]
               (text/format "(ref/nullable (eq/of-ref (new " field " (eq/of-ref " (json/quote name) ") " value ")))"))))))
         (source (text/format "(struct " field
           " [(label eq/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
@@ -470,7 +512,7 @@
 (fn/private enum-arm [(ctor preview/Constructor) (field text/T)] text/T
   (let/* [
     (name (get ctor name))
-    (types (get ctor scalars))
+    (types (array/map (get ctor types) preview/scalar-field))
     (count (array/length types))
     (limit (preview/limit))
     (args (array/init count (lambda [i] (if (< i limit) (text/format " v" i) " _"))))
@@ -536,7 +578,7 @@
       "map")
     ((Record 0 fields)
       :when (and (match (get (signature/underlying result) head) ((Named _) true) (_ false))
-        (array/all fields (lambda [slot] (! (text/= (get slot scalar) "")))))
+        (array/all fields (lambda [slot] (direct-field (get slot type)))))
       "record")
     ((Linked 0 (Leaf item))
       :when (and (list-type type item) (direct-list result item false))
@@ -604,8 +646,11 @@
         ((Named _) true)
         (_ false))
         (array/all choices (lambda [ctor]
-          (array/all (get ctor scalars) (lambda [item] (! (text/= item "")))))))
+          (array/all (get ctor types) direct-field))))
       "enum")
+    ; Scalar option and result layouts rejected above must keep the general runtime.
+    ((Enum 0 choices) :when (array/all choices (lambda [ctor] (array/all (get ctor types) direct-field))) "")
+    ((:or (Record 0 _) (Enum 0 _)) :when (tree-ready result shape) "tree")
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")
@@ -628,7 +673,7 @@
           ("text/T" (if (or (accepts item) (accepts "(Nullable text/T)")) "nested-text-array" ""))
           ("i31/T" (if (or (accepts item) (accepts "(Nullable i31/T)")) "nested-array" ""))
           (_ (if (accepts item) "nested-array" "")))))
-    ((Sequence "array" 0 _) :when (aggregate-arrays result shape) "tree-array")
+    ((Sequence "array" 0 _) :when (and (! (scalar-arrays result)) (tree-ready result shape)) "tree-array")
     ((Sequence "array" 0 (Sequence "array" 1 (Sequence "array" 2 _))) :when (scalar-arrays result)
       "tree-array")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
@@ -705,7 +750,7 @@
       "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
       "option-bytes" "option-immutable-bytes" "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "enum" "record" "result-text-i32" "result-i32-text" "result-payloads") true)
+      "tree" "enum" "record" "result-text-i32" "result-i32-text" "result-payloads") true)
     (_ false)))
 
 ; Identifies helpers that display bounded collection snapshots.
@@ -879,8 +924,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-payloads") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
-    (_ (if (and (text/= selected "tree-array") (! (get plan wrapped)))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (array-plan plan prefix (get sig result))))) ()))
+    (_ (if (and (or (text/= selected "tree-array") (text/= selected "tree")) (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (tree-plan plan prefix (get sig result))))) ()))
     (_ (if (and (snapshot-helper selected) (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (snapshot-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "record") (! (get plan wrapped)))

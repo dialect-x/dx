@@ -222,6 +222,22 @@ export const orderedExpressions = [
   '(if true (trap) ((range-set/empty i32/T)))',
 ]
 
+/** Exercises recursive values with both finite and cyclic input graphs. */
+export const recursiveExpressions = [
+  '(json/read "{\\"nums\\":[1,true,null]}")',
+  '(json/read "{")',
+  '(variant json/T Null)',
+  '(reader/read-one "(a)")',
+  '(let xs (array/repeat (new reader/Form 0 1 (variant reader/Value Null)) 1) ' +
+    '(let n (new reader/Form 1 2 (variant reader/Value Group 40 xs)) (do (array/set xs 0 n) n)))',
+  '(let xs (array/repeat (variant json/T Null) 1) ' +
+    '(let n (variant json/T Array xs) (do (array/set xs 0 n) n)))',
+  '(array/literal _ (variant json/T Bool true) (variant json/T Number "1"))',
+  '(variant json/T Object (array/literal _ (new json/Member "key" (variant json/T String "' + 'x'.repeat(127) + '🌱"))))',
+  '(variant json/T Array (array/repeat (variant json/T Null) 1000))',
+  '(if true (trap) (variant json/T Null))',
+]
+
 /** Provides public record and enum declarations for the array renderer. */
 export const aggregateImports = ['std/line-index', 'std/json', 'std/shrink', 'std/option']
 

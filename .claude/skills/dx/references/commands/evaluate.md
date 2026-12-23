@@ -12,7 +12,10 @@ Text and 31-bit references can be nullable as individual results or as array ele
 Nested arrays of these scalar types work without Node at any depth when the rows are non-null.
 Mutable and immutable arrays can mix.
 Each row, including an empty row, and each leaf consumes one of the sixteen shared slots.
-Arrays of non-null public records and enums with scalar fields also display without Node.
+Non-null public records, enums and arrays can nest inside one another when their leaves are supported scalars.
+This includes recursive JSON values and parse results.
+For example, `./dx eval --import std/json '(json/read "[1,true,null]")'` prints `(Ok (Array [(Number "1") (Bool true) (Null)])) : (std/result/T json/T i32/T)`.
+Even a cycle stops after sixteen visible slots.
 Each element spends a slot before its fields, so the last element can show just a constructor name and an ellipsis.
 For example, `./dx eval --import std/line-index '(array/literal _ (new line-index/Position 2 3))'` displays `[{:line 2 :column 3}] : (array/T line-index/Position)`.
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.

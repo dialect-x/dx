@@ -4350,7 +4350,7 @@
       (native "(immutable-array/literal (array/T (demo/Choice (Nullable i31/T))))")
       (! (native "(array/literal (Nullable (demo/Box text/T)))"))
       (! (native "(array/literal (Nullable (demo/Choice i32/T)))"))
-      (! (native "(array/literal (demo/Choice (array/T text/T)))")))))
+      (native "(array/literal (demo/Choice (array/T text/T)))"))))
 
 (test "record previews resolve transitive and recursive fields and reject opaque records"
   (let/* [
@@ -4367,6 +4367,10 @@
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
     (run (lambda [expression] (evaluation/evaluate expression :imports imports)))]
     (and
+      (match (evaluation/execution "(demo/nested)" :imports imports :helpers "tree")
+        ((Ok (Helper "tree" _ _)) true) (_ false))
+      (match (evaluation/execution "(new demo/Node (array/literal demo/Node))" :imports imports :helpers "tree")
+        ((Ok (Helper "tree" _ _)) true) (_ false))
       (match (run "(demo/nested)")
         ((Ok (Compiled _ (Record 0 (:array {name "value" shape (Record 1 (:array {shape (Leaf "i32/T")}))})) _)) true)
         (_ false))

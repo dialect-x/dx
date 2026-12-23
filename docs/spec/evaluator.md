@@ -116,7 +116,7 @@ The renderer visits only filled slots and counts omitted siblings separately at 
 Text leaves keep independent limits of 128 UTF-16 code units.
 Nullable text and 31-bit leaves display absent values as `null`.
 
-The recursive helper also accepts arrays of non-null public records and enums with scalar fields.
+The recursive helper also accepts arrays of non-null public records and enums with supported nested fields.
 The compiler checks the concrete storage of every field in every constructor before selecting this helper.
 The snapshot stores the constructor name or the public field labels in declaration order.
 Each element spends a slot before its fields and each visible field spends another.
@@ -242,7 +242,7 @@ The compiler checks the storage type of every field, including fields beyond the
 The wrapper evaluates the expression once, reads at most 16 fields in declaration order and appends a null marker for any omitted suffix.
 Each visible text field has its own 128-code-unit limit.
 Clipping either a field or the record sets `truncated`.
-Nested records and nullable outer records use the general evaluator.
+Nullable outer records use the general evaluator.
 
 The [native enum helper](../../tools/eval-enum.dx) displays non-null public enums when every constructor has only scalar payloads or no payloads.
 The standard option and result types keep their specialized helpers and fallback rules.
@@ -250,7 +250,16 @@ The compiler checks inactive constructors and fields outside the preview budget 
 A single match on the expression returns the constructor name followed by at most 16 widened payloads and a null marker for an omitted suffix.
 The name consumes no slots, so a nullary constructor such as `(Cycle)` is complete.
 The helper shares the record formatter's slot accounting, text limits and truncation flag.
-Nested payloads, nullable outer enums and missing helpers use the general evaluator.
+Nullable outer enums and missing helpers use the general evaluator.
+
+The [recursive display helper](../../tools/eval-tree.dx) handles nested public records, enums and arrays with supported scalar leaves.
+This includes `json/T`, the result of `json/read` and syntax trees from `reader/read-one`.
+The planner retains the concrete type of each field and payload alongside its display shape.
+Each generated visitor takes a checked value and the remaining slot count shared with its caller.
+A reference back to an enclosing specialization calls its visitor again without generating more source.
+Every recursive step spends a slot before descending, so a cycle produces a bounded preview.
+The wrapper selects the active constructor once and skips omitted fields.
+The renderer distinguishes missing slots from visible nullable leaves.
 
 The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans, unit values, text and nullable text.
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
@@ -302,7 +311,7 @@ Display accessors use the same source snapshot as type inference.
 The planner validates the complete shape of an outer sequence, record, pair or enum before deciding whether to generate general accessors.
 An available native helper can read the value directly or through a typed wrapper.
 Each library snapshot remembers at most one native constructor wrapper for expressions up to 4,096 UTF-16 code units.
-This covers scalar records and enums, mixed pairs, optional mixed pairs and results that use the shared field formatter.
+This covers scalar records and enums, recursive record and enum previews, mixed pairs, optional mixed pairs and results that use the shared field formatter.
 Helpers that read the checked value directly already compile in one pass.
 A short literal edit can enter the same compiler pass as the predicted wrapper when the generated name prefix, available helper and complete library snapshot still match.
 The reader compares the input with the previous wrapper source before sharing syntax.

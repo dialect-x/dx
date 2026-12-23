@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1536,7 +1536,7 @@ async function checkPreviewExecution() {
     const invalidNumber = '(variant json/WriteError InvalidNumber 7)'
     for (const [expression, calls] of [
       [invalidNumber, 'xx'], ['(if true (trap) ' + invalidNumber + ')', 'xx'],
-      ['(variant json/T Null)', 'x'], ['(ref/null json/WriteError)', 'x'],
+      ['(variant json/T Null)', 'xx'], ['(ref/null json/WriteError)', 'x'],
     ]) {
       await compareEvaluation(expression, path, jsonFlags)
       assert.equal(readFileSync(trace, 'utf8'), calls)
@@ -1646,6 +1646,7 @@ async function checkPreviewExecution() {
       ['vector', '(vector/single 42)', vectorFlags],
       ['map', mapExpressions[1], ['--import', 'std/map']],
       ['members', setExpressions[1], ['--import', 'std/set']],
+      ['tree', recursiveExpressions[0], ['--import', 'std/json']],
       ['tree-array', treeExpressions[0]],
       ['nested-array', '(array/literal (array/T i32/T))'],
       ['nested-text-array', '(array/literal (array/T text/T))'],
@@ -1839,6 +1840,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
       await compareEvaluationBatch(treeExpressions)
+      await compareEvaluationBatch(recursiveExpressions, ['--import', 'std/json', '--import', 'std/reader'])
       await compareEvaluationBatch(aggregateExpressions, aggregateImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(orderedExpressions, orderedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
