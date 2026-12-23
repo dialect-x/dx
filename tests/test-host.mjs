@@ -2307,23 +2307,29 @@ async function scalarStream() {
     '0a0d010b00230041016a240023000b'
   const imported = '0061736d010000000105016000017f0207010161016200000709010576616c75650000'
   const worker = `
-    const bytes = Buffer.from(process.argv[1], 'hex')
     require('node:readline').createInterface({input: process.stdin}).on('line', line => {
-      if (line === 'run') {
-        if (process.argv[2]) process.stdout.write(Buffer.from(process.argv[2], 'hex'))
+      if (line.startsWith('run')) {
+        const bytes = Buffer.from(line.slice(3) || process.argv[1], 'hex')
+        if (line === 'run' && process.argv[2]) process.stdout.write(Buffer.from(process.argv[2], 'hex'))
         console.log('scalar ' + bytes.length)
         process.stdout.write(bytes)
       } else console.log(JSON.stringify({line}))
     })
   `
-  const probe = (hex, prefix = '') => spawnSync(host, ['--eval-stream', process.execPath, '-e', worker, hex,
+  const probe = (hex, prefix = '', input = 'run\nrun\n') => spawnSync(host, ['--eval-stream', process.execPath, '-e', worker, hex,
     Buffer.from(prefix).toString('hex')],
-    {...options, input: 'run\nrun\n'})
+    {...options, input})
   assert.ok(WebAssembly.validate(Buffer.from(counter, 'hex')))
   assert.ok(WebAssembly.validate(Buffer.from(imported, 'hex')))
   const fresh = probe(counter)
   assert.equal(fresh.status, 0, fresh.stderr)
   assert.equal(fresh.stdout, '{"line":"value 1"}\n'.repeat(2))
+  // Revisit counters before and after eviction, changing only the immediate in i32.const.
+  const increments = [1, 2, 1, ...Array.from({length: 20}, (_, i) => i + 3), 20, 2, 1]
+  const programs = increments.map(n => counter.replace('41016a', '41' + n.toString(16).padStart(2, '0') + '6a'))
+  const revisit = probe(counter, '', programs.map(hex => 'run' + hex + '\n').join(''))
+  assert.equal(revisit.status, 0, revisit.stderr)
+  assert.equal(revisit.stdout, increments.map(n => JSON.stringify({line: 'value ' + n}) + '\n').join(''))
   assert.equal(probe(imported).status, 1)
   for (const prefix of ['DXPOOL1 0\n', 'DXPOOL1 3\nabc', 'DXPOOL1 2097154\n', 'DXPOOL1 2\nab']) {
     assert.equal(probe(counter, prefix).status, 1)
@@ -2335,6 +2341,10 @@ async function scalarStream() {
   const reset = probe(withPool, 'DXPOOL1 2\nab')
   assert.equal(reset.status, 0, reset.stderr)
   assert.equal(reset.stdout, fresh.stdout)
+  // A cached module with a pool must still reject the same bytes without a pool.
+  const missing = probe(withPool, 'DXPOOL1 2\nab', 'run\nrun' + counter + '\nrun' + withPool + '\n')
+  assert.equal(missing.status, 1)
+  assert.equal(missing.stdout, fresh.stdout)
 }
 
 // Keep the first compiler run cold in core and leave the destructive page checks last in serial runs.

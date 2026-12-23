@@ -558,18 +558,43 @@ static bool read_pool(FILE *input, size_t size, struct pool *pool) {
   return pool->bytes && fread(pool->bytes, 1, size, input) == size;
 }
 
+enum { eval_entries = 16, eval_small = 16 * 1024 };
+
+struct eval_cache {
+  struct compiled recent[eval_entries], large;
+};
+
+// Keep small modules in recency order and reuse larger ones only on consecutive requests.
+static struct compiled *eval_slot(struct eval_cache *cache, const uint8_t *bytes, size_t size, bool pooled) {
+  if (size > eval_small) {
+    if (!matches_module(&cache->large, bytes, size, pooled)) release_module(&cache->large);
+    return &cache->large;
+  }
+  if (cache->large.module) release_module(&cache->large);
+  struct compiled *recent = cache->recent;
+  size_t i = 0;
+  while (i < eval_entries && recent[i].module && !matches_module(&recent[i], bytes, size, pooled)) i++;
+  if (i == eval_entries) release_module(&recent[--i]);
+  if (i) {
+    struct compiled selected = recent[i];
+    memmove(recent + 1, recent, i * sizeof *recent);
+    recent[0] = selected;
+  }
+  return recent;
+}
+
 // Only compiled code survives a request, even when consecutive expressions are identical.
-static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size,
+static bool eval_value(struct worker w, wasm_engine_t *engine, struct eval_cache *cache, size_t size,
                        struct display_command *command, struct pool pool) {
   uint8_t *bytes = malloc(size);
   if (!bytes || fread(bytes, 1, size, w.receive) != size) {
     free(bytes);
     return false;
   }
-  if (matches_module(m, bytes, size, pool.size != 0)) {
+  struct compiled *m = eval_slot(cache, bytes, size, pool.size != 0);
+  if (m->module) {
     free(bytes);
   } else {
-    release_module(m);
     *m = (struct compiled){.engine = engine, .bytes = bytes, .size = size, .pooled = pool.size != 0};
     wasmtime_error_t *error = wasmtime_module_new(engine, bytes, size, &m->module);
     if (error) {
@@ -694,7 +719,7 @@ static int eval_stream(char **args) {
   free(names);
   struct worker w = start(runner, false);
   wasm_engine_t *engine = test_engine(true);
-  struct compiled m = {0};
+  struct eval_cache cache = {0};
   struct pool pool = {0};
   char *line = NULL;
   size_t cap = 0, size;
@@ -724,7 +749,7 @@ static int eval_stream(char **args) {
       break;
     }
     if (command.module || frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &m, size, &command, pool)) goto done;
+      if (size < 8 || !eval_value(w, engine, &cache, size, &command, pool)) goto done;
       free(pool.bytes);
       pool = (struct pool){0};
       n = getline(&line, &cap, w.receive);
@@ -750,7 +775,8 @@ static int eval_stream(char **args) {
 done:
   free(pool.bytes);
   free(line);
-  release_module(&m);
+  release_module(&cache.large);
+  for (size_t i = 0; i < eval_entries; i++) release_module(&cache.recent[i]);
   for (size_t i = 0; i < available; i++)
     if (helpers[i].module) wasmtime_module_delete(helpers[i].module);
   free(helpers);

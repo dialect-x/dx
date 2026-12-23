@@ -290,7 +290,10 @@ The host compiles each helper at first use and collects its complete output befo
 It forwards compiler diagnostics unchanged and instantiates each native expression without a linker.
 The only permitted import is the private `dx.text` memory of an expression with a separate pool.
 Only the display helper receives WASI with a private output stream and no directory grants.
-It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
+The host keeps the 16 most recently used native expression modules of at most 16 KiB each.
+Larger modules have a separate slot that expires on the next different native module.
+Reuse requires an exact match of the executable bytes and the presence or absence of a literal pool.
+Each expression gets a fresh Wasmtime store and instance with its own literal data.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
 
 For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents and 32-bit integer literals to predict when pooling may help.

@@ -60,7 +60,9 @@ Carry truncation from the original text length through the helper reply because 
 Exercise each field independently at the UTF-16 boundary and compare the full JSON line including the checked type spelling.
 Keep quoting in a function called only by helpers with text fields.
 Passing a quoting closure through every renderer retains that code in numeric modules, so compare the standalone helper sizes after shared renderer changes.
-Measure repeated, alternating and distinct expressions separately so the last compiled module cannot hide compilation costs.
+Measure repeated, alternating and distinct expressions separately.
+Compare the first cycle with later cycles and exceed 16 distinct small executables to exercise eviction.
+Vary operators or expression structure because different literals can share one executable.
 Match the launcher's Wasmtime heap settings in direct compiler probes and verify latency through the ordinary launcher.
 Run `DX_COMPILER=FILE.wasm node tests/test-host.mjs scalarStream` with an absolute compiler path to check changes to imports during a value stream.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.

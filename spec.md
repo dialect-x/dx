@@ -107,6 +107,7 @@ Fresh expressions still receive independent effect checks and emission analysis.
 On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across edits to text and 32-bit or 64-bit integer literals.
 The evaluator now uses the written forms from validation to predict literal edits and retains one bounded pattern with the previous module.
 The compiler still checks each changed expression and pools direct operands after instruction selection.
+The host keeps the 16 most recently used small expression modules so alternating between expressions can reuse code in fresh instances.
 
 A [resident test session](docs/spec/tests.md#resident-test-execution) can retain one additional set of checked tests after a helper changes.
 Later test edits can reuse unchanged bodies while preserving validation outside the filter.
