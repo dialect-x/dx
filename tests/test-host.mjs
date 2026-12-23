@@ -2228,7 +2228,8 @@ async function scalarStream() {
   assert.equal(readFileSync(log, 'utf8'), '--stream\n')
   // A custom section changes the selected bytes while preserving the protocol.
   writeFileSync(selected, Buffer.from([0, 1, 0]), {flag: 'a'})
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), scalarOutput)
+  // This request must compile a cold engine image even when the original compiler is cached.
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced, timeout: 60000}), scalarOutput)
   assert.equal(readFileSync(log, 'utf8'), '--stream\n--lines\n--stream\n')
   // An incompatible compiler must hand the entire stream back to the hosted evaluator.
   const legacy = join(cwd, 'legacy')
