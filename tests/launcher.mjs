@@ -1543,7 +1543,7 @@ async function checkPreviewExecution() {
       ['result-values', '(variant (result/T i32/T i64/T) Ok 42)', result],
       ['result-values', nullableResults[1], result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
-      ['v128', '(i32x4/splat 67305985)'],
+      ['simd', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
       ['i31', '(i31/from-i32 -1)'], ['nullable-i31', '(ref/null i31/T)'],
       ['i31-array', '(array/literal i31/T)'], ['immutable-i31-array', '(immutable-array/literal i31/T)'],

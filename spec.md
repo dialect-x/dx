@@ -181,11 +181,14 @@ It recognizes a pair inferred through a generic callback such as `option/map` an
 The [native evaluator](docs/spec/evaluator.md) emits the checked result of a growable vector or nested array directly as `eq/T`.
 One-shot and resident requests avoid a second compiler pass and keep the inferred type for display.
 
+On Linux amd64, the [native SIMD helper](docs/spec/evaluator.md) reads a top-level `v128/T` directly from the expression module and extracts all 16 bytes inside Wasm.
+General and nested previews still pack the bytes before crossing into JavaScript.
+
 ## Next small milestone
 
-Remove the extra compiler pass for native `v128/T` previews on Linux amd64.
-Keep the SIMD value inside Wasm and let the display helper extract the 16 bytes.
-Verify lane order, traps, fallback and mixed compiler and helper versions, then measure resident edits on linux.local.
+Display standard results with packed byte arrays and scalar payloads without Node on Linux amd64.
+Start with `utf8/encode` and `utf16/encode-bytes` and cover both constructors, empty arrays, the shared slot limit and invalid input.
+Compare one-shot and piped replies with the general evaluator and preserve fallback when a helper is missing.
 
 ## Bootstrap details
 

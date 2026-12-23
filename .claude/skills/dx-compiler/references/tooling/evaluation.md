@@ -93,7 +93,7 @@ For one-shot evaluation select the advertised helper before compiling accessors.
 Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
 Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
-Keep the conversion wrappers for `v128/T`, `pair-values`, `option-pair-values` and `result-values` and run the expression's effect and host import checks even when accessors are omitted.
+Keep the conversion wrappers for `pair-values`, `option-pair-values` and `result-values` and run the expression's effect and host import checks even when accessors are omitted.
 When a helper changes its Wasm import signature or the meaning of its fields, give it a new manifest name so an older binary cannot be selected.
 Build each package from its own checkout and verify the advertised helper names before testing both compiler and launcher combinations.
 Passing an old compiler to the current distribution script still packages the current helpers.
@@ -161,7 +161,8 @@ Every path to that reference must consume a slot so cyclic values terminate.
 For pair ID `N`, `firstN` and `secondN` each cost one slot.
 Plan the second field one slot deeper than the first because the host always visits them in order.
 Check the remaining budget again after visiting the first subtree.
-Keep `v128/T` out of host-facing signatures by packing the bytes inside the Wasm wrapper or the innermost item accessor.
+Pass a top-level `v128/T` directly between Wasm modules when the launcher advertises the [SIMD helper](../../../../../tools/eval-simd.dx).
+Keep the packed wrapper for general evaluation and pack nested SIMD values in the innermost accessor so JavaScript never receives a raw vector.
 Bind the source once before extracting the lanes and preserve the inferred type separately from the `byte-array/T` display leaf.
 For `std/text/Builder`, snapshot the complete result with `std/text/of-builder` and nested values with `std/text/builder-prefix`.
 Request two extra UTF-16 units for a nested builder so a pair just beyond the visible text still indicates truncation.

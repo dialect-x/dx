@@ -27,7 +27,7 @@ The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
 A direct helper needs only the `value` export, so the compiler skips the second pass that compiles accessors.
-A converted result such as `v128/T` still needs its wrapper as `value`.
+A mixed pair still needs a conversion wrapper as `value`.
 When a matching helper is absent, the compiler builds the complete set of accessors for the general runtime.
 Both paths check the expression's effects before emission.
 
@@ -288,8 +288,10 @@ Nullable integer references, text and arrays display `null` when absent, includi
 An absent array has no length and the compiler still checks whether its element type can be displayed.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
-The generated Wasm binds each vector once and packs its bytes before returning to the host.
-For a top-level vector the [vector helper](../../tools/eval-v128.dx) reads that packed byte array and displays the original `v128/T` type.
+The native [SIMD helper](../../tools/eval-simd.dx) imports `expr.value` with a `v128/T` result, calls it once and extracts the lanes inside Wasm.
+The compiler exports the expression directly in one pass.
+The `simd` helper name distinguishes this signature from the previous `v128` helper that expected packed bytes.
+Without a matching helper, the general evaluator packs the bytes inside Wasm before passing them to JavaScript.
 Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
 
 `dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.

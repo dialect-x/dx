@@ -64,7 +64,7 @@
     (vector/push (get state names) name)
     (vector/push (get state functions) (text/format "(fn " (get state prefix) name " " body ")"))))
 
-; Bind the vector once inside Wasm because a host call cannot return a raw SIMD value.
+; Pack SIMD values for the general evaluator and nested previews before crossing into JavaScript.
 (fn/private vector-bytes [(source text/T)] text/T
   (let lanes (array/init 16 (lambda [i]
     (text/format "(i8x16/extract-lane v " i ")")))
@@ -435,7 +435,8 @@
     (state (new State 0 false (vector/create) (vector/create) prefix ctx (list/empty) (vector/create)
       (signature/type-stack) (variant _ None) direct name))
     (shape (try/result (visit state type 0) :map-error (lambda [why] (text/format why " of type " name))))
-    (wrapped (or (text/= name "v128/T") (formatted (signature/underlying type))))
+    (wrapped (if (text/= name "v128/T") (! (direct name shape))
+      (formatted (signature/underlying type))))
     (_ (if wrapped
       (vector/push (get state functions) (text/format "(fn " prefix "preview [] "
         (payload type (text/format "(" prefix "value)") :outer true) ")")) ()))

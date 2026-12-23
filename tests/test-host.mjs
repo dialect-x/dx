@@ -2348,6 +2348,11 @@ async function scalarStream() {
   ].flatMap(expr => [2, 0, -3].map(i => expr.replaceAll('$', String(i)))).join('\n')
   // Start the longest comparisons first.
   const repliesFor = await compareStreams(native, evaluate, options, {
+    simd: {input: [
+      '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])',
+      '(i32x4/splat 67305985)', '(i32x4/splat -1)', '(if true (trap) (i32x4/splat 0))',
+      '(f32x4/splat (f32/literal "-0.0"))',
+    ].join('\n')},
     constructorEdits: {input: constructorEdits},
     enums: {input: enums}, optionalPairs: {input: optionalPairs}, sequences: {input: sequences},
     edits: {input: edits}, lists: {input: lists}, arrays: {input: arrays}, mixed: {input: mixed},
@@ -2364,6 +2369,10 @@ async function scalarStream() {
     ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  const simd = repliesFor('simd')
+  assert.deepEqual(simd.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable'])
+  assert.ok(simd.filter(row => row.ok).every(row => row.type === 'v128/T' && row.length === 16 && row.truncated === false))
+  assert.equal(simd[0].value, '[0xff 0x01 0x80 0x03 0x04 0x00 0x06 0x07 0x08 0x0b 0x0a 0x09 0x0c 0x0d 0x0e 0xfe]')
   assert.deepEqual(repliesFor('constructorEdits').map(row => row.ok ? row.value : row.diagnostic), [
     '(Pair 6 "null")', 'divide by zero', '(Pair -4 "null")',
     '(Some (Pair 2 null))', '(None)', '(Some (Pair -3 null))',
@@ -2481,7 +2490,7 @@ async function scalarStream() {
   for (const [tag, source, metadata] of [
     ['vector', '(vector/single 1)', 'true 1'],
     ['vector', '((vector/create text/T))', 'true 0'],
-    ['v128', '(i32x4/splat 0)', 'false 15'],
+    ['simd', '(i32x4/splat 0)', 'false 15'],
     ['i32-array', '(array/repeat 0 17)', 'false 17'],
     ['i32-array', '(array/literal i32/T)', 'true 0'],
     ['nested-array', '(array/literal (array/T i32/T))', 'true 0'],

@@ -1,0 +1,16 @@
+(import array-preview)
+
+; Reads the checked SIMD value directly from the expression module.
+(import/fn value "expr" "value" [] v128/T)
+
+; Extracts the 16 bytes in lane order without interpreting the original lane type.
+(fn main [] unit/T
+  (let/* [
+    (v (value))
+    (lanes (byte-array/literal
+      (i8x16/extract-lane v 0) (i8x16/extract-lane v 1) (i8x16/extract-lane v 2) (i8x16/extract-lane v 3)
+      (i8x16/extract-lane v 4) (i8x16/extract-lane v 5) (i8x16/extract-lane v 6) (i8x16/extract-lane v 7)
+      (i8x16/extract-lane v 8) (i8x16/extract-lane v 9) (i8x16/extract-lane v 10) (i8x16/extract-lane v 11)
+      (i8x16/extract-lane v 12) (i8x16/extract-lane v 13) (i8x16/extract-lane v 14) (i8x16/extract-lane v 15)))]
+    (array-preview/display "v128/T" (byte-array/length lanes)
+      (lambda [i] (array-preview/hexadecimal (byte-array/get lanes i) 2)))))

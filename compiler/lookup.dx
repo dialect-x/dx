@@ -1501,7 +1501,7 @@
     ((Some {first size second display})
       (match (text/parse-i32 size)
         ((Some n) :when (and (>= n 0) (text/= (text/of-i32 n) size)
-          (or (! (text/= tag "v128")) (= n 16))
+          (or (! (text/= tag "simd")) (= n 16))
           (if (text/= flag "true")
             (or (> n (preview/limit)) (and (> n 0)
               (or (text/ends-with tag "text-array") (text/= tag "nested-array")

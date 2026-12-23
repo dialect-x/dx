@@ -52,6 +52,7 @@ record
 result-i32-text
 result-text-i32
 result-values
+simd
 text
 text-array
 text-list
@@ -59,5 +60,4 @@ text-pair
 u16-array
 unit-array
 unit-list
-v128
 vector
