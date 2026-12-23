@@ -115,11 +115,14 @@ Resident tests can now add or remove adjacent [text comparisons](docs/spec/tests
 Calls through a local function can share a loop over integer arguments and expected results.
 Failures still report the first mismatched values.
 
+Direct calls in a comparison loop can now share text arguments and read the same locals on each iteration.
+The loop uses the module’s ordinary literal references so `ref/same` still observes sharing with globals and other calls.
+
 ## Next small milestone
 
-Measure how often edits to text arguments of direct calls in compiler tests force fresh emission.
-Investigate sharing comparison loops across those edits while preserving literal identity, argument evaluation order and failure reports.
-Compare against fresh execution with repeated strings, changed sharing and changed bindings.
+Measure the first edit after restoring a saved filtered test session on Linux amd64.
+Separate restoring the checked suite from regenerating the information needed to reuse its executable.
+Compare first edits, subsequent edits and invalidated dependencies with fresh runs.
 
 ## Bootstrap details
 

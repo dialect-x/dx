@@ -220,8 +220,11 @@ The left operands can be integer literals or the same local, global read, direct
 Local function calls require positional integer literals and the same lexical binding.
 Each text row carries its expected UTF-16 value separately from the ordinary literal cache.
 Calls to `std/validation` diagnostics retain their special failure reporting.
-Calls can vary their integer literals and label order when they resolve to the same function and specialization and omit the same parameters.
+Direct calls can vary their integer literals, text literals and label order when they resolve to the same function and specialization and omit the same parameters.
+They can also read a fixed local binding in a parameter slot.
 The compiler places the supplied literals in parameter order and keeps ordinary call handling for defaults and optional values.
+Text arguments select the same cached or global references that ordinary literal expressions would load.
+Changing the number of distinct text inputs or their sharing with other literals can require fresh lowering.
 Computed arguments keep their original evaluation order and use ordinary lowering.
 Adding or removing rows within such a group changes the data while keeping the loop intact.
 A call or read runs again for each row reached.

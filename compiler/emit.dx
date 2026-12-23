@@ -3025,35 +3025,54 @@
     (_ false)))
 
 ; The cursor starts at the count and advances by one fixed-width row on success.
-(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input) (text bool/T)])
+(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input) (text bool/T) (strings i32/T) (layout i32/T)])
 
 (fn/private row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
   (do (load out cursor) (vector/push out 40) (vector/push out 2) (binary/unsigned out offset)))
 
-; Bind just the written i32 payloads to fresh locals and use ordinary call emission.
+; Use ordinary literal loads so globals and other functions see the same references.
+(fn/private row-strings [(state State) (forms (vector/T reader/Form)) (layout i32/T)] i32/T
+  (let out (get state out)
+    (do
+      (array/for-each (array/of-vector forms) (lambda [form]
+        (match (get form value)
+          ((Text value) (literal state value (get form start)))
+          (_ (trap)))))
+      (gc out 8 layout)
+      (binary/unsigned out (vector/length forms))
+      (save state (variant _ Ref layout)))))
+
+; Bind written payloads to fresh locals and use ordinary call emission.
 ; Defaults, optional wrappers and the resolved specialization stay on the checked call.
-(fn/private row-call [(state State) (cursor i32/T) (expr body/Expr) (args (array/T body/Argument))]
+(fn/private row-call [(state State) (row Row) (expr body/Expr) (args (array/T body/Argument))]
   (result/T unit/T signature/Error)
   (match (get expr op)
     ((Call callee _)
       (let/* [
         (slots ((vector/create Binding)))
         (bind (lambda [(value body/Expr)]
-          (let token (get value form)
-            (do (row-load (get state out) cursor (* 4 (+ 1 (vector/length slots))))
-              (vector/push slots (new Binding token (save state (variant _ I32))))
+          (let/* [
+            (token (get value form))
+            (out (get state out))
+            (string (match (get value op) ((Text _) true) (_ false)))
+            (_ (if string (load out (get row strings)) ()))
+            (_ (row-load out (get row cursor) (* 4 (+ 1 (vector/length slots)))))
+            (type (if string
+              (do (gc out 11 (get row layout))
+                (variant binary/Value Ref (binary/text-type (get (get state plan) heap))))
+              (variant _ I32)))]
+            (do (vector/push slots (new Binding token (save state type)))
               (with value {op (variant _ Local token)})))))
         (actual (array/map args (lambda [arg]
           (if (get arg omitted) arg
             (let value (get arg value)
               (with arg {value (match (get value op)
+                ((Local _) value)
                 ((Present inner) (with value {op (variant _ Present (bind inner))}))
                 (_ (bind value)))}))))))]
         (do
           ; Add the lexical scope after numbering the row inputs so the closure and its captures remain visible.
-          (match (get callee op)
-            ((Local _) (vector/append-range slots (array/of-vector (get state slots)) 0 (vector/length (get state slots))))
-            (_ ()))
+          (vector/append-range slots (array/of-vector (get state slots)) 0 (vector/length (get state slots)))
           (expression (with state {:slots}) (with expr {op (variant _ Call callee actual)}) false))))
     (_ (trap))))
 
@@ -3062,7 +3081,7 @@
     (do (match (get row input)
       ((Literal) (row-load (get state out) cursor 4))
       ((Read _) (try/result (expression state left false)))
-      ((:or (Invoke _ _ _ args) (Closure _ _ args)) (try/result (row-call state cursor left args))))
+      ((:or (Invoke _ _ _ args) (Closure _ _ args)) (try/result (row-call state row left args))))
       (row-load (get state out) cursor (get row stride))
       (variant _ Ok (if (get row text) (call state (variant _ ExpectedText) false) ())))))
 
@@ -3076,8 +3095,12 @@
     (cursor (save state (variant _ I32)))
     (_ (row-load out cursor 0))
     (remaining (save state (variant _ I32)))
+    (heap (get (get state plan) heap))
+    (layout (if (= (vector/length (get run texts)) 0) -1
+      (binary/array-type heap (variant _ Ref (binary/text-type heap)) "text/T")))
+    (strings (if (< layout 0) -1 (row-strings state (get run texts) layout)))
     (row (new Row cursor (* 4 (i32// (vector/length (get run rows)) (get run count))) (get run input)
-      (> (vector/length (get run expected)) 0)))
+      (> (vector/length (get run expected)) 0) strings layout))
     (inner (nested state))]
     (do
       (vector/push out 3) (vector/push out 127)

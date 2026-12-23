@@ -458,6 +458,7 @@
         (entry (text/format "(import dep)\n(global fixed text/T \"fixed\")\n(fn/private helper [] text/T \"" helper "\")\n"
           "(fn/private delta [(x i32/T) (y i32/T :default 3)] i32/T (- x y))\n"
           "(fn/private (identity A) [(value A)] A value)\n"
+          "(fn/private probe [(a text/T) (b text/T) (n i32/T)] i32/T (if (ref/same a b) n 0))\n"
           "(fn/private add [(x i32/T) (y i32/T :default 3)] i32/T (+ x y))\n"
           "(test \"focus\" (and (= (text/code-unit-length (global/get fixed)) 5) " terms " " use " (text/= \"" left "\" \"" right "\")))\n"
           "(test \"other\" true)"))
@@ -487,6 +488,9 @@
               (equal/same (get pool bytes) (get expected bytes))
               (equal/same (get table payload) (get control payload))))
           ((Err message) (match full ((Err direct) (text/= message direct)) (_ false)))))))
+    (strings (lambda [(checks text/T) (patch bool/T)]
+      (run "🙂" "one" "one" (text/format
+        "(let/* [(x \"left\") (y \"right\")] (and " checks " (= 1 1)))") patch)))
     (closures (lambda [(checks text/T) (patch bool/T)]
       (run "🙂" "one" "one" (text/format
         "(let/* [(f (lambda [(x i32/T)] (if (= x 0) \"\" \"a\"))) (g (lambda [(x i32/T)] \"b\"))] "
@@ -516,6 +520,20 @@
       (run "🙂" "one" "one" "(and (< 1 2) (= 3 3))" true)
       (run "🙂" "one" "one" "(and (text/= (helper) \"a\"))" false)
       (run "🙂" "one" "one" "(and (text/= (helper) \"🌱\") (text/= (helper) \"\"))" true)
+      (strings "(= (probe x \"a\" 1) 0)" false)
+      (strings "(= (probe x \"a\" 1) 0) (= (probe :n 8 :b \"a\" :a x) 0)" true)
+      (strings "(= (probe x \"🌱\" 2) 0)" true)
+      (strings "(= (probe x \"left\" 3) 3)" false)
+      (strings "(= (probe y \"left\" 3) 0)" false)
+      (strings "(= (probe y \"left\" 3) 0) (= (probe y \"right\" 2) 2)" false)
+      (strings "(= (probe y \"left\" 1) 0) (= (probe y \"right\" 2) 2) (= (probe y \"left\" -1) 0)" true)
+      (strings "(= (probe y \"left\" 1) 0) (= (probe y \"left\" 2) 0)" false)
+      (strings "(= (probe \"a\" \"a\" 5) 5)" false)
+      (strings "(= (probe \"a\" \"b\" 5) 0)" false)
+      (strings "(= (probe \"a\" \"b\" 5) 0) (= (probe \"b\" \"b\" 9) 9)" true)
+      (strings "(= (probe \"a\" \"a\" 7) 7) (= (probe \"b\" \"a\" 8) 0)" true)
+      (strings "(= (probe \"a\" \"b\" 5) 0) (= (probe \"b\" \"a\" true) 0)" false)
+      (strings "(= (probe \"a\" \"b\" 9) 0)" true)
       (closures "(text/= (f 1) \"a\")" false)
       (closures "(text/= (f 0) \"\") (text/= (f 1) \"a🙂\") (text/= (f 2) \"a🙂\")" true)
       (closures "(text/= (f -1) \"odd\")" true)

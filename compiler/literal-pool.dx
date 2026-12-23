@@ -35,7 +35,9 @@
 ; Finds the first checked comparison of a run in its original test.
 (fn run [(state Trace) (form reader/Form)] (option/T check-run/T)
   (match (map/get (get state runs) (get form start))
-    ((Some item) :when (ref/same (get item first) form) (variant _ Some item))
+    ; Wasm array.new_fixed accepts at most ten thousand input references.
+    ((Some item) :when (and (ref/same (get item first) form) (<= (vector/length (get item texts)) 10000))
+      (variant _ Some item))
     (_ (variant _ None))))
 
 ; Reserves a fixed pointer to the variable number of comparison inputs.
@@ -185,6 +187,9 @@
             ((Some next) :when (and (ref/same x (get old first)) (ref/same y (get next first)))
               (and (check-run/compatible (get check left) (get old input) (get check right) (get next input))
                 (compare check (get old operator) (get next operator))
+                (= (vector/length (get old texts)) (vector/length (get next texts)))
+                (iter/all (iter/range 0 (vector/length (get old texts))) (lambda [k]
+                  (compare check (vector/get (get old texts) k) (vector/get (get next texts) k))))
                 (do (array/set (get check tables) index (with table {run next}))
                   (children check a b (+ i (get old count)) (+ j (get next count))))))
             (_ false))))

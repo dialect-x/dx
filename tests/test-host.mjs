@@ -1571,6 +1571,30 @@ async function sessions() {
     await check(0)
     change(entry, queries(first + next, 3))
     await check(0)
+    // Argument literals retain the ordinary references shared with globals and other calls.
+    const references = (checks, count) => pooled('🙂', '=', 'true', count)
+      .replace('(test "focus pool"', `(global key text/T "shared")
+(fn/private probe [(a text/T) (b text/T) (n i32/T)] i32/T
+  (do (global/set count (+ (global/get count) 1))
+    (if (= n 0) (trap)
+      (if (ref/same a b) (if (ref/same a (global/get key)) 99 n) -1))))
+(test "focus pool"`)
+      .replace('(keep)', `(let/* [(x "a🙂") (y "else")] (and ${checks}))`)
+    const shared = '(= (probe "shared" "shared" 1) 99)'
+    const local = '(= (probe x "a🙂" 3) 3)'
+    const different = '(= (probe x "else" 4) -1)'
+    for (const [checks, count, status] of [
+      [shared, 2, 0], [shared + shared, 3, 0],
+      [local + different, 3, 0], [local + different + local, 4, 0],
+      [local + different + '(= (probe :b "else" :n 7 :a x) -1)', 4, 0],
+      [local + different + '(= (probe y "else" 7) 7)', 4, 0],
+      [local + '(= (probe x "else" 4) 4) (= (probe x "a🙂" 0) 0)', 4, 1],
+      ['(= (probe "" "" 3) 3) (= (probe "a🙂" "" 5) -1)', 3, 0],
+      [local + '(= (probe x "a🙂" (do (global/set count 8) 5)) 5)', 9, 0]
+    ]) {
+      change(entry, references(checks, count))
+      await check(status)
+    }
     // Reordered labels and optional payloads share rows only with matching checked calls.
     const examples = (terms, count = 1) => pooled('🙂', '=', 'true', count)
       .replace('(import std/text)', '(import std/text) (import std/option)')

@@ -11,28 +11,32 @@
 (import std/iter)
 (import std/map)
 (import std/option)
+(import std/pair)
 (import std/reader)
 (import std/set)
 (import std/text)
 (import std/vector)
 
-; Describes literals, a dynamic read or a checked call with integer inputs.
+; Describes literals, a dynamic read or a checked call with reusable inputs.
 (enum Input (Literal) (Read reader/Form)
   (Closure reader/Form reader/Form (array/T body/Argument))
   (Invoke reader/Form symbol/Definition (array/T signature/Type) (array/T body/Argument)))
 
 ; Holds consecutive checked comparisons that can share one loop body.
 ; A dynamic left operand still executes on every iteration.
+; Text arguments index the distinct input literals in order of first use.
 ; For text comparisons each row ends with a placeholder for its expected string index.
 (struct T [(first reader/Form) (operator reader/Form) (input Input)
-  (rows (vector/T i32/T)) (expected (vector/T text/T)) (mut count i32/T)])
+  (rows (vector/T i32/T)) (texts (vector/T reader/Form)) (expected (vector/T text/T)) (mut count i32/T)])
 
-; Explicit arguments must be written integer literals, including optional payloads.
+; Direct calls can also supply text literals and fixed local reads.
+; Local function calls and optional payloads accept only integer literals.
 ; Omitted arguments have their own declaration forms and never consume input words.
-(fn/private inputs [(forms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (j i32/T)] bool/T
+(fn/private inputs [(forms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (j i32/T)
+  (direct bool/T)] bool/T
   (if (= i (array/length args)) (= j (array/length forms))
     (let arg (array/get args i)
-      (if (get arg omitted) (inputs forms args (+ i 1) j)
+      (if (get arg omitted) (inputs forms args (+ i 1) j direct)
         (let at (match (get arg label) (null j) (_ (+ j 1)))
           (and (< at (array/length forms))
             (match (get arg label) (null true) ((non-null label) (ref/same label (array/get forms j))))
@@ -41,8 +45,12 @@
                 (match (get arg value)
                   ((:or {form form op (Int _)} {op (Present {form form op (Int _)})}) (ref/same form token))
                   (_ false)))
+              ((:as {value (Text _)} token) :when direct
+                (match (get arg value) ({form form op (Text _)} (ref/same form token)) (_ false)))
+              ((:as {value (Symbol _)} token) :when direct
+                (match (get arg value) ({form form op (Local _)} (ref/same form token)) (_ false)))
               (_ false))
-            (inputs forms args (+ i 1) (+ at 1))))))))
+            (inputs forms args (+ i 1) (+ at 1) direct)))))))
 
 (fn/private input [(left body/Expr) (lhs reader/Form)] (option/T Input)
   (match (get left op)
@@ -51,14 +59,14 @@
     ((Call {op (Local binding)} args)
       (match (get lhs value)
         ((Group 40 (:array (:as {value (Symbol _)} head) :rest forms))
-          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0)
+          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0 false)
             (array/all args (lambda [arg] (and (! (get arg omitted)) (ref/is-null (get arg label))))))
           (variant _ Some (variant _ Closure head binding args)))
         (_ (variant _ None))))
     ((Call {op (Function target types)} args)
       (match (get lhs value)
         ((Group 40 (:array head :rest forms))
-          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0))
+          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0 true))
           (let ordered (array/clone args)
             (do (array/for-each args (lambda [arg] (array/set ordered (get arg slot) arg)))
               (variant _ Some (variant _ Invoke head target types ordered)))))
@@ -71,6 +79,23 @@
     (and (text/= (get (get a source) path) (get (get b source) path)) (text/= (get a owner) (get b owner))
       (match (get (get a token) value)
         ((Symbol name) (match (get (get b token) value) ((Symbol other) (text/= name other)) (_ false)))
+        (_ false)))))
+
+; Local arguments keep their lexical bindings and consume no words.
+(fn/private same-argument [(before source/Unit) (a body/Argument) (after source/Unit) (b body/Argument)] bool/T
+  (if (or (get a omitted) (get b omitted)) (bool/= (get a omitted) (get b omitted))
+    (let/* [
+      (left (get a value))
+      (right (get b value))]
+      (match (get left op)
+        ((Local binding)
+          (match (get right op)
+            ((Local next) (and (revision/same-written before (get left form) after (get right form))
+              (if (ref/same before after) (ref/same binding next) (revision/same-written before binding after next))))
+            (_ false)))
+        ((Text _) (match (get right op) ((Text _) true) (_ false)))
+        ((Int _) (match (get right op) ((Int _) true) (_ false)))
+        ((Present _) (match (get right op) ((Present _) true) (_ false)))
         (_ false)))))
 
 ; Checks the callee, specialization and omission pattern before reusing parameter slots.
@@ -93,23 +118,34 @@
             (signature/same-types types actual)
             (= (array/length args) (array/length params))
             (iter/all (iter/range 0 (array/length args)) (lambda [i]
-              (bool/= (get (array/get args i) omitted) (get (array/get params i) omitted))))))
+              (same-argument before (array/get args i) after (array/get params i))))))
         (_ false)))))
 
-(fn/private append [(rows (vector/T i32/T)) (source Input) (left body/Expr)] unit/T
-  (match source
-    ((Literal) (match (get left op) ((Int n) (vector/push rows n)) (_ (trap))))
-    ((Read _) ())
-    ((:or (Invoke _ _ _ args) (Closure _ _ args))
-      (array/for-each args (lambda [arg]
-        (if (get arg omitted) ()
-          (match (get (get arg value) op)
-            ((:or (Int n) (Present {op (Int n)})) (vector/push rows n))
-            (_ (trap)))))))))
+(fn/private append [(run T) (source Input) (left body/Expr) (indices (map/T text/T (pair/T T i32/T)))] unit/T
+  (let rows (get run rows)
+    (match source
+      ((Literal) (match (get left op) ((Int n) (vector/push rows n)) (_ (trap))))
+      ((Read _) ())
+      ((:or (Invoke _ _ _ args) (Closure _ _ args))
+        (array/for-each args (lambda [arg]
+          (if (get arg omitted) ()
+            (match (get (get arg value) op)
+              ((:or (Int n) (Present {op (Int n)})) (vector/push rows n))
+              ((Local _) ())
+              ((Text value)
+                ; Only a contiguous run can reuse an argument slot.
+                (let slot (match (map/get indices value)
+                  ((Some {first owner second index}) :when (ref/same owner run) index)
+                  (_ (let next (vector/length (get run texts))
+                    (do (vector/push (get run texts) (get (get arg value) form))
+                      (map/put indices value (pair/make run next)) next))))
+                  (vector/push rows slot)))
+              (_ (trap))))))))))
 
 ; Groups only direct comparisons in the same conjunction and lexical scope.
 ; A different operator, call or binding always starts a new run.
-(fn/private collect [(unit source/Unit) (out (map/T i32/T T)) (args (array/T body/Expr))] unit/T
+(fn/private collect [(unit source/Unit) (out (map/T i32/T T)) (args (array/T body/Expr))
+  (indices (map/T text/T (pair/T T i32/T)))] unit/T
   (do (array/fold args (variant (option/T T) None) (lambda [prior arg]
     (match arg
       ({form (:as {value (Group 40 (:array (:as {value (Symbol name)} op) lhs rhs))} form)
@@ -129,10 +165,10 @@
           (run (match prior
             ((Some item) :when (and (revision/same-written unit (get item operator) unit op)
               (compatible unit (get item input) unit source)) item)
-            (_ (let item (new T form op source (vector/create) (vector/create) 0)
+            (_ (let item (new T form op source (vector/create) (vector/create) (vector/create) 0)
               (do (map/put out (get form start) item) item)))))
           (rows (get run rows))]
-          (do (append rows source left)
+          (do (append run source left indices)
             (match (get right op)
               ((Int expected) (vector/push rows expected))
               ((Text expected) (do (vector/push (get run expected) expected) (vector/push rows 0)))
@@ -146,6 +182,7 @@
 (fn index [(unit source/Unit) (functions (array/T body/Function)) (names (array/T text/T))] (map/T i32/T T)
   (let/* [
     (selected (set/of-iter (iter/of-array names)))
+    (indices ((map/create text/T (pair/T T i32/T))))
     (out ((map/create i32/T T)))]
     (do
       (array/for-each functions (lambda [item]
@@ -161,7 +198,7 @@
                     :when (and (= (array/length forms) (array/length args))
                       (iter/all (iter/range 0 (array/length args)) (lambda [i]
                         (ref/same (array/get forms i) (get (array/get args i) form)))))
-                    (collect unit out args))
+                    (collect unit out args indices))
                   (_ ())))))
             (_ ())))))
       out)))

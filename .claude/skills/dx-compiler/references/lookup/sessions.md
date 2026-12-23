@@ -150,8 +150,11 @@ The first little-endian u32 gives the first UTF-16 byte offset.
 For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
 Fixed slots for i32 operands, operator codes and comparison table pointers follow the offsets.
 The [comparison tables](../../../../../compiler/check-run.dx) precede the UTF-16 units and store a row count followed by fixed-width i32 rows.
-The expected value comes last, after a left literal or the explicit integer inputs of a call in parameter order.
-For `text/=` this word indexes an offset directory immediately after the rows.
+The expected value comes last, after a left literal or the explicit literal inputs of a call in parameter order.
+A fixed local read consumes no word.
+For a direct call each text argument word indexes a Wasm array of ordinary literal references in order of first use within that run.
+Check `ref/same` against eager globals and repeated arguments and compare the updated pool with a fresh build after changing which rows share an input.
+For `text/=` the expected value word indexes an offset directory immediately after the rows.
 Its entries are absolute byte offsets to UTF-16 data and the final offset excludes padding to the next word.
 The [expected text loader](../../../../../compiler/text-op.dx) reads that directory without indexing the per-instance literal cache.
 Test empty strings, odd code unit counts and a changed row count before another table.
