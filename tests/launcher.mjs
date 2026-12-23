@@ -1354,11 +1354,11 @@ function checkExpressionTypes() {
   ])
 }
 
-function compareEvaluation(expression, path = env.PATH) {
-  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, expression],
+function compareEvaluation(expression, path = env.PATH, flags = []) {
+  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...flags, expression],
     {cwd: app, env: {...env, PATH: path}, encoding: 'utf8', timeout: 15000})
   assert.ok([0, 1].includes(reference.status), reference.stderr)
-  assert.equal(invoke(['eval', expression], {status: reference.status, timeout: 15000}),
+  assert.equal(invoke(['eval', ...flags, expression], {status: reference.status, timeout: 15000}),
     reference.status ? reference.stderr : reference.stdout, expression)
 }
 
@@ -1402,6 +1402,26 @@ function checkPreviewExecution() {
     }
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
     const resolved = '(path/resolve "lib" "../main.dx")'
+    const option = ['--import', 'std/option']
+    const trap = '(if true (trap) (variant (option/T text/T) None))'
+    compareEvaluation(trap, path, option)
+    assert.equal(readFileSync(trace, 'utf8'), 'xx')
+    rmSync(trace)
+    // A different constructor order must reach the general runtime before executing the expression.
+    const module = join(checkout, 'std/option.dx')
+    const original = readFileSync(module, 'utf8')
+    try {
+      const changed = original.replace('(None) (Some Item)', '(Some Item) (None)')
+      assert.notEqual(changed, original)
+      writeFileSync(module, changed)
+      for (const expression of [trap, '(variant (option/T i32/T) Some 42)']) {
+        compareEvaluation(expression, path, option)
+        assert.equal(readFileSync(trace, 'utf8'), 'x')
+        rmSync(trace)
+      }
+    } finally {
+      writeFileSync(module, original)
+    }
     // Removing a listed name must disable even a still-installed binary.
     const list = join(checkout, 'tools/eval-helpers.txt')
     const saved = readFileSync(list, 'utf8')
@@ -1413,7 +1433,9 @@ function checkPreviewExecution() {
     } finally {
       writeFileSync(list, saved)
     }
-    for (const [name, expression] of [
+    for (const [name, expression, flags] of [
+      ['option-i32', '(variant (option/T i32/T) Some 0)', option],
+      ['option-text', '(variant (option/T text/T) None)', option],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1434,7 +1456,7 @@ function checkPreviewExecution() {
       const helper = join(checkout, 'lib/eval-' + name + '.wasm')
       renameSync(helper, helper + '.saved')
       try {
-        compareEvaluation(expression, path)
+        compareEvaluation(expression, path, flags)
         assert.equal(readFileSync(trace, 'utf8'), 'x')
         rmSync(trace)
       } finally {
@@ -1462,9 +1484,9 @@ function checkPreviewExecution() {
 }
 
 // Share only the reference compiler while every installed command still starts with Node blocked.
-function compareEvaluationBatch(expressions) {
+function compareEvaluationBatch(expressions, flags = []) {
   for (const expression of expressions) assert.doesNotMatch(expression, /[\r\n]/)
-  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, '--stdio'],
+  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...flags, '--stdio'],
     {cwd: app, env, input: expressions.join('\n') + '\n', encoding: 'utf8', timeout: 15000})
   assert.equal(reference.status, 0, reference.stderr)
   assert.equal(reference.stderr, '')
@@ -1475,7 +1497,7 @@ function compareEvaluationBatch(expressions) {
     const reply = JSON.parse(lines[index])
     assert.equal(typeof reply.ok, 'boolean', expression)
     const expected = reply.ok ? reply.value + ' : ' + reply.type : reply.diagnostic
-    assert.equal(invoke(['eval', expression], {status: reply.ok ? 0 : 1, timeout: 15000}), expected + '\n', expression)
+    assert.equal(invoke(['eval', ...flags, expression], {status: reply.ok ? 0 : 1, timeout: 15000}), expected + '\n', expression)
   }
 }
 
@@ -1560,6 +1582,17 @@ function checkOneShotEvaluation() {
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
         '(array/get (array/literal i32/T) 1)')
       compareEvaluationBatch(expressions)
+      compareEvaluationBatch([
+        '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
+        '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',
+      ], ['--import', 'std/path', '--import', 'std/text'])
+      compareEvaluationBatch([
+        '(variant (option/T text/T) None)', '(variant (option/T text/T) Some "")',
+        '(variant (option/T text/T) Some (ref/cast text/T (u16-array/literal 0 92 55296)))',
+        ...[126, 127, 128].map(n => '(variant (option/T text/T) Some "' + 'x'.repeat(n) + '🌱!")'),
+        '(variant (option/T i32/T) Some 0)', '(variant (option/T i32/T) None)',
+        '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
+      ], ['--import', 'std/option'])
       for (const args of [[], ['std/../answer', '42']]) {
         assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)
       }

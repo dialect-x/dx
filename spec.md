@@ -42,12 +42,15 @@ Each request still validates the imported source bytes, checks the new expressio
 [Resident sessions](docs/spec/sessions.md) compare saved file contents with 16-byte SIMD blocks.
 They check all bytes across short reads and partial blocks, including edits with unchanged file size and timestamps.
 
+One-shot [evaluation](docs/spec/evaluator.md) displays standard options of text and signed 32-bit integers without Node on Linux amd64.
+The compiler checks the declaration and preview shape and preserves the inferred type spelling.
+
 ## Next small milestone
 
-Display top-level `(std/option/T text/T)` and `(std/option/T i32/T)` results in one-shot `dx eval` without Node on Linux amd64.
-Confirm the checked type and preview shape before selecting a helper.
-Compare absent values, long strings, signed limits and traps with the general evaluator.
-Verify that a changed library representation cannot cause the expression to run twice.
+Display `(std/result/T text/T i32/T)` values from `utf8/decode` without Node in one-shot evaluation.
+Share the option and result checks for direct payloads and preserve direct and transitive type names.
+Compare valid text, malformed and truncated UTF-8, long strings and traps with the general evaluator.
+Check that a changed enum layout reaches the general runtime before execution.
 
 ## Bootstrap details
 

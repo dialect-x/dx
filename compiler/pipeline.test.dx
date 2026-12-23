@@ -4161,16 +4161,38 @@
     (match (evaluation/execution "(i64/literal \"9223372036854775807\")") ((Ok (Scalar "i64/T" _)) true) (_ false))
     (match (evaluation/execution "\"\"") ((Ok (Preview "text/T" (Leaf "text/T") _)) true) (_ false))
     (match (evaluation/execution "\"\"" :helpers "text")
-      ((Ok (Helper "text" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "text" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))
     (match (evaluation/execution "") ((Err "expected one expression") true) (_ false))
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
+(test "option helpers require the checked payload and exact public constructors"
+  (let/* [
+    (normal "(enum (T A) (None) (Some A))")
+    (run (lambda [(library text/T) (expr text/T) (helpers text/T)]
+      (let imports (new evaluation/Imports (array/literal _ "std/option")
+        (lambda [_] (variant _ Ok library)) (evaluation/cache))
+        (evaluation/execution expr :imports (variant _ Some imports) :helpers helpers))))
+    (some "(variant (option/T i32/T) Some 0)")
+    (none "(variant (option/T text/T) None)")
+    (both "option-i32 option-text")]
+    (and
+      (match (run normal some both)
+        ((Ok (Helper "option-i32" "(option/T i32/T)" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run normal none both) ((Ok (Helper "option-text" "(option/T text/T)" _)) true) (_ false))
+      (match (run normal none "option-i32") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal "(variant (option/T (Nullable text/T)) Some (ref/null text/T))" both)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A) (Some A) (None))" some both) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A) (None) (Some (Nullable text/T)))" none both)
+        ((Ok (Preview _ (Enum 0 (:array _ {items (:array (Leaf "text/T"))})) _)) true) (_ false)))))
+
 (test "vector helpers require the packed preview and keep the original type"
   (and
     (match (evaluation/execution "(i32x4/splat 67305985)" :helpers "byte-array v128")
-      ((Ok (Helper "v128" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "v128" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))
     (match (evaluation/execution "(i32x4/splat 0)" :helpers "byte-array")
       ((Ok (Preview "v128/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true) (_ false))
@@ -4183,9 +4205,9 @@
   (let helpers "unit-array immutable-unit-array"
     (and
       (match (evaluation/execution "(array/literal _ () ())" :helpers helpers)
-        ((Ok (Helper "unit-array" _)) true) (_ false))
+        ((Ok (Helper "unit-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal unit/T)" :helpers helpers)
-        ((Ok (Helper "immutable-unit-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-unit-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal unit/T)" :helpers "immutable-unit-array")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal (array/T unit/T))" :helpers helpers)
@@ -4195,13 +4217,13 @@
   (let helpers "i31 nullable-i31 i31-array immutable-nullable-i31-array"
     (and
       (match (evaluation/execution "(i31/from-i32 1073741824)" :helpers helpers)
-        ((Ok (Helper "i31" _)) true) (_ false))
+        ((Ok (Helper "i31" _ _)) true) (_ false))
       (match (evaluation/execution "(ref/null i31/T)" :helpers helpers)
-        ((Ok (Helper "nullable-i31" _)) true) (_ false))
+        ((Ok (Helper "nullable-i31" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal i31/T)" :helpers helpers)
-        ((Ok (Helper "i31-array" _)) true) (_ false))
+        ((Ok (Helper "i31-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal _ (ref/null i31/T))" :helpers helpers)
-        ((Ok (Helper "immutable-nullable-i31-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-nullable-i31-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal _ (ref/null i31/T))" :helpers helpers)
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (evaluation/execution "(ref/null (array/T i31/T))" :helpers helpers)
@@ -4210,10 +4232,10 @@
 (test "floating-point evaluation selects only the exact advertised result width"
   (and
     (match (evaluation/execution "(f32/literal \"0.1\")" :helpers "f32 f64")
-      ((Ok (Helper "f32" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "f32" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))
     (match (evaluation/execution "(f64/literal -0.0)" :helpers "f32 f64")
-      ((Ok (Helper "f64" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "f64" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))
     (match (evaluation/execution "(f32/from-bits 1)" :helpers "f64")
       ((Ok (Preview "f32/T" _ _)) true) (_ false))
@@ -4224,9 +4246,9 @@
   (let helpers "f32-array immutable-f64-array"
     (and
       (match (evaluation/execution "(array/literal f32/T)" :helpers helpers)
-        ((Ok (Helper "f32-array" _)) true) (_ false))
+        ((Ok (Helper "f32-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal _ (f64/literal -0.0))" :helpers helpers)
-        ((Ok (Helper "immutable-f64-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-f64-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal f64/T)" :helpers helpers)
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal (array/T f32/T))" :helpers helpers)
@@ -4236,9 +4258,9 @@
   (let helpers "text-array immutable-text-array"
     (and
       (match (evaluation/execution "(array/literal text/T)" :helpers helpers)
-        ((Ok (Helper "text-array" _)) true) (_ false))
+        ((Ok (Helper "text-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal _ \"π\")" :helpers helpers)
-        ((Ok (Helper "immutable-text-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-text-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal text/T)" :helpers "immutable-text-array")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal _ (ref/null text/T))" :helpers helpers)
@@ -4250,9 +4272,9 @@
   (let helpers "nullable-text-array immutable-nullable-text-array"
     (and
       (match (evaluation/execution "(array/literal _ (ref/null text/T))" :helpers helpers)
-        ((Ok (Helper "nullable-text-array" _)) true) (_ false))
+        ((Ok (Helper "nullable-text-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal (Nullable text/T))" :helpers helpers)
-        ((Ok (Helper "immutable-nullable-text-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-nullable-text-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal (Nullable text/T))" :helpers "immutable-nullable-text-array")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal text/T)" :helpers helpers)
@@ -4264,9 +4286,9 @@
   (let helpers "bool-array immutable-i64-array"
     (and
       (match (evaluation/execution "(array/literal _ true)" :helpers helpers)
-        ((Ok (Helper "bool-array" _)) true) (_ false))
+        ((Ok (Helper "bool-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal i64/T)" :helpers helpers)
-        ((Ok (Helper "immutable-i64-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-i64-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal _ (array/literal _ true))" :helpers helpers)
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
@@ -4274,9 +4296,9 @@
   (let helpers "i32-array immutable-i32-array"
     (and
       (match (evaluation/execution "(array/literal i32/T)" :helpers helpers)
-        ((Ok (Helper "i32-array" _)) true) (_ false))
+        ((Ok (Helper "i32-array" _ _)) true) (_ false))
       (match (evaluation/execution "(immutable-array/literal _ -1)" :helpers helpers)
-        ((Ok (Helper "immutable-i32-array" _)) true) (_ false))
+        ((Ok (Helper "immutable-i32-array" _ _)) true) (_ false))
       (match (evaluation/execution "(array/literal _ true)" :helpers helpers)
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
@@ -4286,7 +4308,7 @@
       ((Ok (Preview "byte-array/T" _ _)) true)
       (_ false))
     (match (evaluation/execution "(byte-array/literal 255)" :helpers "text byte-array u16-array")
-      ((Ok (Helper "byte-array" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "byte-array" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))))
 
 (test "nullable text requires its own helper even when ordinary text is native"
@@ -4295,7 +4317,7 @@
       ((Ok (Preview "(Nullable text/T)" (Leaf "text/T") _)) true)
       (_ false))
     (match (evaluation/execution "(ref/nullable \"null\")" :helpers "nullable-text")
-      ((Ok (Helper "nullable-text" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "nullable-text" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
       (_ false))))
 
 (test "expression type queries check the body without requiring a displayable result"

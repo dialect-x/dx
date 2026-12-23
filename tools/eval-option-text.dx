@@ -1,0 +1,19 @@
+(import array-preview)
+(import std/cli)
+(import std/option)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T text/T))
+
+; Quotes a present string using the nested text limit.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array _ units type)
+      (let/* [
+        (limit (match (text/parse-i32 units) ((Some n) :when (> n 0) n) (_ (trap))))
+        (rendered (match (value)
+          ((None) "(None)")
+          ((Some s) (text/format "(Some " (array-preview/quote s limit) ")"))))]
+        (cli/println (text/format rendered " : " type))))
+    (_ (trap))))

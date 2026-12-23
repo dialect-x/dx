@@ -17,10 +17,17 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays the compiler appends a second limit in UTF-16 code units.
-The launcher accepts only advertised names and passes the limits to the helper.
+For text arrays and options the compiler appends a second limit in UTF-16 code units.
+For options it also appends the inferred type, which the launcher passes as one argument after the limits.
+The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 When a matching helper is absent, the compiler returns the usual preview for that type.
+
+The [optional text helper](../../tools/eval-option-text.dx) and [optional integer helper](../../tools/eval-option-i32.dx) accept the standard `None` and `Some` constructors in declaration order.
+The compiler checks that `Some` stores the type parameter directly and that the preview has the expected leaf.
+A directly imported option prints as `option/T` and a transitive one as `std/option/T`.
+Text inside `Some` follows the same quoting and truncation rules as a text array element.
+A different constructor order or payload layout selects the general runtime before the expression runs.
 
 The [single precision helper](../../tools/eval-f32.dx) promotes its result exactly to double precision before formatting it with `text/of-f64`.
 This matches the general evaluator, where a single precision result such as `0.1` displays as `0.10000000149011612`.

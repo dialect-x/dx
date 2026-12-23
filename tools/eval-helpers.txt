@@ -24,6 +24,8 @@ nullable-i31
 nullable-i31-array
 nullable-text
 nullable-text-array
+option-i32
+option-text
 text
 text-array
 u16-array

@@ -1248,6 +1248,10 @@ DX
       expect '"" : (Nullable text/T)' dx eval '(ref/nullable "")'
       expect '"null" : (Nullable text/T)' dx eval '(ref/nullable "null")'
       expect '"main.dx" : text/T' dx eval --import std/path '(path/resolve "lib" "../main.dx")'
+      expect '(Some "../b") : (std/option/T text/T)' dx eval --import std/path '(path/maybe-relative "a" "b")'
+      expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
+      expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
+      expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
       expect '7 : i32/T' dx eval --import std/path --import std/text '(text/code-unit-length (path/resolve "lib" "../main.dx"))'
       expect '9223372036854775807 : i64/T' dx eval '(i64/literal "9223372036854775807")'
     fi

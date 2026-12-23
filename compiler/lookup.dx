@@ -1429,10 +1429,11 @@
     (helpers (option/value-or (cli/env "DX_EVAL_HELPERS") ""))
     (execution (try/result (evaluation/execution source :imports imports :helpers helpers)))]
     (variant _ Ok (match execution
-      ((Helper name bytes)
+      ((Helper name type bytes)
         (do
           (cli/println (text/format "helper " name " " (preview/limit)
-            (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) "")))
+            (if (text/starts-with name "option-") (text/format " " (preview/text-limit) " " type)
+              (if (text/ends-with name "text-array") (text/format " " (preview/text-limit)) ""))))
           (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do
