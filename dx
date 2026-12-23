@@ -1924,10 +1924,14 @@ native_session() {
   session_image=
   if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && ( $standalone == /* || -n $local_seed ) &&
         -x $host && -f $host && ! -L $host &&
-        $entry != *::* && $repo != *::* && ${entry%/*} != "$repo/std" && $entry != "$repo/compiler/"* &&
+        $entry != *::* && $repo != *::* && $entry != "$repo/compiler/"* &&
         $entry != */-* && $entry != */../* && $entry != */./* && $entry != *//* ]] &&
-      stream_arguments "$entry" "$repo" "${output-}" "$standalone" "$workspace" &&
-      [[ ! ${entry%/*} -ef $repo/std ]]; then
+      stream_arguments "$entry" "$repo" "${output-}" "$standalone" "$workspace"; then
+    # Only a direct check of a loose standard file can share the two preopens.
+    if [[ ${entry%/*} -ef $repo/std ]]; then
+      [[ $mode == check && -z $workspace && ${entry%/*} == "$repo/std" &&
+         ! -L $repo/std && -f $entry && ! -L $entry && ! -e $repo/std/dx.lib ]] || return 0
+    fi
     inspection_file "$workspace" --skip-size || return 0
     session_root=$dir
     session_source=("${source[@]}")

@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Run `dx check --stdio` on the checkout's own standard library files on Linux amd64 with Node blocked.
-Preserve the module identity required by `std/result` and `std/option`, including unsaved revisions, and compare replies with the general checker.
-Check dependency edits, diagnostics, recovery and the installed toolchain's copy of the standard library.
-Keep unsupported workspaces and ambiguous paths on their existing fallback.
+Run `dx check --stdio` on the checkout's compiler sources on Linux amd64 with Node blocked.
+Verify both the default compiler and a pinned seed with saved checks, unsaved revisions, queries and recovery after errors.
+Compare responses with the general checker and measure first reply and warm edits on a large module.
+Keep the compiler snapshot stable for the life of the session and preserve existing fallbacks for builds and ambiguous paths.
 
 ## Bootstrap details
 
@@ -91,6 +91,7 @@ The compiler reads a private source snapshot separately from scalar replies and 
 The launcher validates the resulting Wasm before publication.
 
 The optional [native checker](.claude/skills/dx/references/commands/check.md) handles `dx check --stdio` for loose files and local libraries without Node on Linux amd64.
+Direct checks of regular files in the installation’s own `std/` directory preserve their standard module identity across saved and unsaved edits.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.

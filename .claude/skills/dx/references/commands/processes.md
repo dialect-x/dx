@@ -121,7 +121,7 @@ The 1 MiB argument limit applies only to the argument vector.
 
 The [session driver](../../../../../verify/stdio.dx) sends one batch to a resident command.
 Run this example from a checkout with the native hosts installed.
-The checkout launcher still uses Node for resident checks of its own standard library and compiler sources.
+The checkout launcher still uses Node for resident checks of its own compiler sources.
 
 ```sh
 ./dx run --allow-run "$PWD/dx" --env PATH --env HOME verify/stdio.dx "$PWD/dx" check app/capture.dx check check

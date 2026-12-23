@@ -1577,6 +1577,18 @@ SH
   expect 42 dx run main.dx
   dx check main.dx
   dx check - <<< '(fn value [] i32/T 42)'
+  # The installed library keeps its standard namespace even for an unsaved replacement.
+  local standard=${1%/lib/dx.wasm}/std
+  expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx check --stdio "$standard/result.dx" <<'DX'
+check
+check-source "(enum (T A E) (Ok A) (Err E)) (fn echo [(x (T i32/T bool/T))] (T i32/T bool/T) (variant T Ok (try/result x)))"
+check
+DX
+  expect $'{"ok":true}\n{"ok":true}\n{"ok":true}' dx check --stdio "$standard/option.dx" <<'DX'
+check
+check-source "(enum (T A) (None) (Some A)) (fn echo [(x (T i32/T))] (T i32/T) (variant T Some (try/option x)))"
+check
+DX
   expect '{"ok":true,"source":"(fn f [] i32/T 42)"}' dx check --stdio main.dx <<'DX'
 check-source "(fn f [] i32/T true)" patch (replace (atom true) 42)
 DX

@@ -29,6 +29,77 @@ const fresh = (format, ...flags) => {
   return readFileSync(file)
 }
 
+// Resolve the copied standard library through its own launcher and general checker.
+async function standardChecks(launcher, root, blocked, regular) {
+  const standard = join(root, 'std')
+  const source = join(standard, 'result.dx')
+  const dependency = join(standard, 'option.dx')
+  const reference = (file, input) => {
+    const child = spawnSync(process.execPath, [join(root, 'tools/check-session.mjs'), file, standalone, ''],
+      {cwd: root, env: regular, input, encoding: 'utf8'})
+    assert.equal(child.status, 0, child.stderr)
+    return child.stdout
+  }
+  const check = (args, input) => spawnSync(launcher, ['check', ...args],
+    {cwd: root, env: blocked, input, encoding: 'utf8'})
+  for (const [file, code, type] of [
+    [source, '(enum (T A E) (Ok A) (Err E)) (fn echo [(x (T i32/T bool/T))] (T i32/T bool/T) (variant T Ok (try/result x)))',
+      '(-> (T i32/T bool/T) (T i32/T bool/T))'],
+    [dependency, '(enum (T A) (None) (Some A)) (fn echo [(x (T i32/T))] (T i32/T) (variant T Some (try/option x)))',
+      '(-> (T i32/T) (T i32/T))'],
+  ]) {
+    const overlay = 'check-source ' + JSON.stringify(code)
+    const input = ['check', overlay, overlay + ' type 1 ' + (code.indexOf('echo') + 1),
+      'check-source "(fn bad [] i32/T true)"', 'check'].join('\n')
+    const expected = reference(file, input)
+    assert.deepEqual(expected.trimEnd().split('\n').map(line => JSON.parse(line)), [
+      {ok: true}, {ok: true}, {ok: true, type},
+      {ok: false, diagnostic: file + ':1:18: function result expects i32/T, got bool/T'}, {ok: true}])
+    const got = check(['--stdio', file], input)
+    assert.equal(got.status, 0, got.stderr)
+    assert.equal(got.stdout, expected)
+  }
+
+  // Keep the worker open while a dependency becomes invalid and then recovers.
+  const initial = readFileSync(dependency, 'utf8')
+  const proc = spawn(launcher, ['check', '--compiler', standalone, '--stdio', 'std/result.dx'],
+    {cwd: root, env: blocked, stdio: ['pipe', 'pipe', 'inherit']})
+  const closed = once(proc, 'close')
+  const lines = protocolLines(proc.stdout)
+  async function compare(request, ok) {
+    const expected = JSON.parse(reference(source, request + '\n'))
+    assert.equal(expected.ok, ok, JSON.stringify(expected))
+    proc.stdin.write(request + '\n')
+    assert.deepEqual(JSON.parse((await lines.next()).value), expected)
+    return expected
+  }
+  try {
+    await compare('check', true)
+    const offset = readFileSync(source, 'utf8').indexOf('option/T')
+    assert.ok(offset >= 0)
+    const query = 'definition --offset ' + offset
+    const original = (await compare(query, true)).definition
+    assert.ok(original.startsWith(dependency + ':'))
+    edit(dependency, '\n' + initial)
+    const moved = (await compare(query, true)).definition
+    assert.equal(moved, original.replace(/:(\d+):/, (_, line) => ':' + (Number(line) + 1) + ':'))
+    edit(dependency, '(')
+    assert.ok((await compare('check', false)).diagnostic.startsWith(dependency + ':'))
+    edit(dependency, initial)
+    assert.equal((await compare(query, true)).definition, original)
+    await compare('check', true)
+  } finally {
+    writeFileSync(dependency, initial)
+    proc.stdin.end()
+    assert.deepEqual(await closed, [0, null])
+  }
+
+  const alias = join(root, 'standard alias')
+  symlinkSync(standard, alias)
+  assert.equal(check(['--stdio', join(alias, 'result.dx')], 'check\n').status, 45)
+  assert.equal(check(['--workspace', root, '--stdio', source], 'check\n').status, 45)
+}
+
 async function checkoutChecks(launcher, app, blocked, regular) {
   // The native checker accepts pipelined overlays and returns to the saved source after an error.
   const inspect = ['check', '--stdio', 'value.dx']
@@ -346,6 +417,7 @@ async function checkoutBuilds() {
     {cwd: app, env: cold, input: 'check\n', encoding: 'utf8'}))
   success(invoke())
   await checkoutChecks(launcher, app, blocked, regular)
+  await standardChecks(launcher, root, blocked, regular)
   execFileSync(join(root, 'tools/test-host.sh'), [], {env: regular})
   libraryRuns(launcher, app, blocked, regular)
   for (const explicit of [false, true]) {

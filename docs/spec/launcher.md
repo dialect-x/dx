@@ -156,7 +156,13 @@ A successful check saves an input report when the cache and the dX verifier are 
 Before reusing it, the verifier checks the compiler digest, entry, directory grants and contents of the recorded inputs, including the manifest and optional lockfile.
 An unreadable or stale record triggers a fresh check.
 
-On Linux amd64, `dx check --stdio FILE` can keep a local library open with the native build host.
+On Linux amd64, `dx check --stdio FILE` can check loose files in the installation’s own `std/` directory with the native build host.
+The host grants that directory as both the entry root and the standard library.
+The launcher keeps the `std/` prefix on the compiler entry so saved and unsaved revisions share the same module identity.
+A workspace, manifest or symlink at the standard entry selects the general runner.
+The [checkout tests](../../tests/build-session.mjs) compare native replies with the general checker after dependency edits and recovery.
+
+The native build host also supports resident checks of local libraries.
 The compiler reads the manifest and optional lockfile from the entry directory and accesses the standard library through a separate grant.
 With `--workspace DIR`, the checker grants the workspace to a library and only the entry directory to a loose file.
 The host checks the workspace, granted directories and manifest presence before each request.
