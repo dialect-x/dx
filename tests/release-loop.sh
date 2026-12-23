@@ -618,6 +618,28 @@ check_selected_compiler() (
   cd "$work/selected process"
   export DX_CACHE_DIR=$PWD/cache CC=false WASMTIME_C_API="$PWD/missing-sdk"
   local selected=$PWD/selected.wasm
+  if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    (
+      mkdir trace
+      export ENGINE=$(type -P wasmtime)
+      cat > trace/wasmtime <<'SH'
+#!/bin/bash
+printf x >> trace/starts
+exec "$ENGINE" "$@"
+SH
+      chmod +x trace/wasmtime
+      export PATH="$PWD/trace:$PATH"
+      printf 'true\n' | expect 'bool/T' dx eval --compiler "$1" --type
+      [[ $(<trace/starts) == x ]]
+      printf '42\n' | DX_COMPILER="$selected" expect '42 : i32/T' dx eval
+      [[ $(<trace/starts) == xx ]]
+      # Append an empty custom section so the valid command requires a protocol probe.
+      cp "$selected" changed.wasm
+      printf '\000\001\000' >> changed.wasm
+      printf '42\n' | expect '42 : i32/T' dx eval --compiler changed.wasm
+      [[ $(<trace/starts) == xxxx ]]
+    )
+  fi
   printf '%s\n' '(import dep)' '(fn main [] i32/T (dep/value))' > check.dx
   printf '%s\n' '(fn value [] i32/T 1)' > dep.dx
   cp -p dep.dx before

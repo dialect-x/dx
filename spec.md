@@ -56,7 +56,8 @@ It still verifies the module, filter, compiler and current source bytes before r
 
 On Linux amd64 the [piped `dx eval` session](docs/spec/evaluator.md) with or without `--stdio` uses the native host when available.
 It starts Node only for general previews and reuses that process across requests.
-With `--compiler` or `DX_COMPILER`, the launcher checks the multiline protocol with a private blank line before reading user input.
+With `--compiler` or `DX_COMPILER`, the installed launcher skips the protocol probe for its own compiler and byte-identical copies.
+Other selections get a private blank line to check the multiline protocol before reading user input.
 Older compilers and execution deadlines keep using the hosted value stream.
 
 On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 31-bit references, nullable 31-bit references and nullable text.
@@ -70,8 +71,8 @@ The installed package ran all 5,625 tests without Node and improved median first
 
 ## Next small milestone
 
-Reduce startup time when piped evaluation explicitly selects the installed compiler on Linux amd64.
-Measure first replies and retain the private protocol probe for unknown compilers.
+Extend native evaluation to standard options containing signed 31-bit references on Linux amd64.
+Check both constructors, signed truncation boundaries and fallback for nullable payloads.
 
 ## Bootstrap details
 

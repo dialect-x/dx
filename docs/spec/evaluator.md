@@ -218,7 +218,8 @@ With `--stdio` the compiler reports one independent JSON answer per line.
 Without it, the compiler accumulates unfinished expressions, accepts `:cancel` and prints each type or evaluated value as soon as it is ready.
 It reports errors on stderr and resumes at the next line.
 Unfinished input at EOF produces a diagnostic and exit status 1.
-When `--compiler` or `DX_COMPILER` selects a compiler, the launcher first supplies a private blank line to `eval-once -- --lines` without imports or grants.
+For `--compiler` and `DX_COMPILER`, the launcher accepts the packaged compiler or a byte-identical copy without an extra process.
+It checks other selections, including checkout seeds, by supplying a private blank line to `eval-once -- --lines` without imports or grants.
 A successful `skip` reply identifies the multiline protocol, which also supports JSON streams.
 An unsuccessful probe leaves the original input untouched for the hosted evaluator.
 

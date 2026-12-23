@@ -25,6 +25,7 @@ With a current compiler and native host on Linux amd64, piped `dx eval` with or 
 The session starts Node on the first general preview or missing display helper and reuses it for later general previews.
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
 You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
+The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
 Older compilers without the multiline protocol, execution deadlines and interactive evaluation still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
