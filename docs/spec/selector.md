@@ -62,7 +62,7 @@ The first unreadable directory stops the query before any of its entries are pub
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
 With an explicit compiler the launcher builds the same dX selector for directories, regular files and stdin, including mixed lists and single-input patch previews.
 The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
-The [host reader](../../tools/select.mjs) still handles explicit workspaces for checked edits.
+The [host reader](../../tools/select.mjs) still handles edits outside the Linux staging path.
 Its [dX reader](../../compiler/span.dx) checks the flags before parsing the query and validates the operation before opening any source file.
 It reads the option prefix and query through the UTF-16 transfer page and returns the argument positions of the workspace and first path.
 The host keeps the file names and handles filesystem access.
@@ -76,7 +76,7 @@ The launcher verifies both lengths before [replacing the file](formatting.md) an
 A match that leaves the text unchanged still prints its row and preserves the file timestamp.
 No match returns status 1 and an error returns status 2.
 Use `--json` with `--write` to receive the same structured match rows as a preview.
-An explicit `--compiler` keeps the host writer.
+With `--compiler FILE.wasm`, the launcher prepares the selector with that compiler before reading the file.
 
 For one regular `.dx` file on Linux, `dx select --check PATCH FILE` checks the complete staged revision before printing the match listing.
 Use `--source --check` to print the checked source or `--json --check --write` to apply it and print structured matches.

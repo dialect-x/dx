@@ -297,10 +297,13 @@ Repeated roots keep argument order and a failed request publishes no partial mat
 [Selector sessions](docs/spec/selector.md) now run in dX for individual files and mixed lists without granting their parent directories.
 The launcher stages one requested regular file at a time and a later request can recover after a missing, malformed or replaced file.
 
+[Checked structural edits](docs/spec/launcher.md) on Linux amd64 use the selected compiler for both the selector and the staged revision.
+Workspace imports, JSON listings and stdin previews work without a bundled compiler or Node.
+
 ## Next small milestone
 
-Run `dx select --compiler FILE.wasm --check` previews and writes through the selected compiler on Linux amd64 without Node.
-Check the staged revision in the original workspace and preserve files and output on failed checks.
+Move selector option validation and usage diagnostics into shared dX code.
+Exercise invalid flag combinations, unsupported write targets and missing inputs with Node blocked, without consuming stdin or modifying a file on a usage error.
 
 ## Bootstrap details
 

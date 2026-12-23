@@ -24,6 +24,9 @@ On Linux, [checked structural edits](selector.md) can reuse the staged selector 
 The selector receives no directory grants.
 Only the compiler receives the [source root](inspection.md) and standard library directories when it checks the proposed source.
 The check does not publish a cache entry for an unsaved revision.
+An explicit compiler builds the selector and checks the revision even when the installation has no bundled compiler or selector.
+The [launcher tests](../../tests/launcher.mjs) remove both bundled commands for cold file and stdin previews.
+When the checkout needs a fresh private compiler for the selector, the same build checks the revision.
 
 The [launcher](../../dx) can search or select across several directories in one dX process with a separate grant for each path.
 The [directory traversal](../../tools/repository.dx) keeps repeated paths and combines match results without skipping later inputs.

@@ -9,6 +9,9 @@ The installed launcher can list matches and preview patches directly from a sing
 This includes filename filters, `--forms`, `--spans`, `--json` and `--source`.
 On Linux amd64, `dx select --check --source QUERY -` checks the complete revision without Node before writing any output.
 Use `--workspace DIR` to allow local imports from a piped program.
+On Linux amd64, `./dx select --compiler dx.wasm --check --write PATCH FILE` uses the chosen compiler for the selector and the complete revision.
+A failed check leaves the file untouched and prints no match rows.
+Omit `--write` to preview matches or use `--source` to inspect the checked source.
 On Linux, pass 2 to 64 regular files together to reuse one selector without granting access to their directories.
 The [launcher](../../../../../docs/spec/launcher.md) can batch up to 512 KiB in total.
 It reads the batch before printing matches, keeps repeated paths and decodes only selected sources.

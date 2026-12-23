@@ -3434,6 +3434,19 @@ function checkTypedPatch() {
   write(name, input)
   write('checked-dep.dx', '(fn n [] i32/T 1)')
   assert.equal(apply([]), rows)
+  // Neither stage may silently use the bundled compiler or selector.
+  const selected = ['select', '--compiler', compiler, '--check']
+  const library = join(checkout, 'lib')
+  const saved = mkdtempSync(join(work, 'bundled commands '))
+  try {
+    for (const file of ['dx.wasm', 'select.wasm']) renameSync(join(library, file), join(saved, file))
+    assert.equal(invoke([...selected, '--source', query, name], {selected: 'missing', cold: true}), edited)
+    assert.equal(invoke([...selected, '--workspace', app, '--source', query, '-'], {input}), edited)
+    assert.equal(invoke(['select', '--check', query, name]), rows)
+  } finally {
+    for (const file of readdirSync(saved)) renameSync(join(saved, file), join(library, file))
+    rmSync(saved, {recursive: true})
+  }
   assert.equal(apply(['--source']), edited)
   assert.equal(invoke(['select', '--source', '--check', query, name], {selected: ''}), edited)
   assert.equal(apply(['--json']), invoke(['select', '--json', query, name], {selected: ''}))
@@ -3442,6 +3455,10 @@ function checkTypedPatch() {
   assert.equal(apply(['--write'], '(remove (atom absent))', 1), '')
   const invalid = '(replace (atom i32/T) bool/T)'
   assert.match(apply(['--write'], invalid, 2), /function result expects bool\/T, got i32\/T/)
+  assert.match(invoke([...selected, '--write', invalid, name], {status: 2}), /function result expects bool\/T, got i32\/T/)
+  assert.match(invoke([...selected, '--workspace', app, '--source', invalid, '-'], {input, status: 2}),
+    /<stdin>:2:.*function result expects bool\/T, got i32\/T/)
+  assert.equal(readFileSync(path, 'utf8'), input)
   writeFileSync(dep, '(fn n [] bool/T true)')
   utimesSync(dep, 1, 1)
   for (const patch of [query, '(replace (atom answer) answer)']) {
@@ -3500,6 +3517,9 @@ function checkTypedPatch() {
   assert.equal(readFileSync(entry, 'utf8'), original)
   const preview = invoke(['select', '--json', query, entry], {selected: ''})
   assert.equal(invoke([...details, query, entry], {selected: ''}), preview)
+  assert.equal(readFileSync(entry, 'utf8'), original.replace('answer', 'changed'))
+  writeFileSync(entry, original)
+  assert.equal(invoke([...selected, '--json', ...workspace, '--write', query, entry]), preview)
   assert.equal(readFileSync(entry, 'utf8'), original.replace('answer', 'changed'))
   writeFileSync(entry, original)
   assert.equal(invoke([...edit, query, entry], {selected: ''}), entry + ':2:5: answer => changed\n')

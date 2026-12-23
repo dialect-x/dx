@@ -579,8 +579,8 @@ replace_file() {
   fi
   printf -v permissions '%o' "$((8#${BASH_REMATCH[2]} & 0777))"
   if ! chmod "$permissions" "$work/result" 2>/dev/null; then
-    if [[ $mode == fix ]]; then echo 'cannot set permissions' >&2; exit 1; fi
-    return 0
+    echo 'cannot set permissions' >&2
+    exit "$failure"
   fi
   if [[ $OSTYPE == darwin* ]]; then
     if cmp -s "$work/source" "$1" && [[ ! -L $1 && $(stat -f '%d:%i:%l:%Lp' "$1") == "$attributes" ]]; then
@@ -619,7 +619,7 @@ repair_file() {
 }
 # Check the staged bytes in the original namespace without caching an unsaved source.
 check_edit() {
-  local label=$1 entry dir compiler=$repo/lib/dx.wasm heap message status
+  local label=$1 entry dir compiler=${selector_compiler:-$repo/lib/dx.wasm} heap status
   local -a source=() args
   local query=check-source
   if [[ $label == - ]]; then
@@ -628,17 +628,20 @@ check_edit() {
   else
     inspection_file "$workspace" || return 1
   fi
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
-    compiler=$work/dx.wasm
-    cached_checkout "$compiler" 2>/dev/null || return 1
+  # Reuse a private compiler from prepare_query_command when cache verification was unavailable.
+  if [[ -z $selector_compiler && -f $repo/tools/bootstrap.mjs ]]; then
+    if [[ -f $work/lookup.wasm ]]; then compiler=$work/lookup.wasm
+    else
+      compiler=$work/dx.wasm
+      cached_checkout "$compiler" 2>/dev/null || return 1
+    fi
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
   if [[ $status == 3 ]]; then print_diagnostic < "$work/error" >&2; exit 2; fi
-  # A compiler predating display roots rejects them before checking the staged source.
-  if [[ $status == 1 ]] && ! IFS= read -r -d '' message < "$work/error" &&
-     [[ $message == "$query takes no names or --from"$'\n' ]]; then return 1; fi
-  node "$repo/tools/standalone.mjs" --source-error "$dir" "${source[1]-<stdin>}" "Command failed: ${args[*]}" 3<&- < "$work/error"
+  if [[ -s $work/error ]]; then cat "$work/error" >&2
+  else echo "Compiler exited with status $status" >&2
+  fi
   exit 2
 }
 # Validate the complete revision before replacing a file or formatting its original inode.
@@ -703,14 +706,10 @@ edit_file() {
     local root
     [[ $OSTYPE == linux* && ! -d /dev/stdin ]] && stream_arguments "$@" &&
       type -P wc >/dev/null && stdin_workspace "$workspace" || return 0
-    if prepare_stream_tool select; then
-      stage_edit "$@" 3<&0
-      # An older tool can decline a request after the source has been consumed.
-      node "$repo/tools/select.mjs" "${request[@]}" <"$work/source"
-      exit $?
-    fi
-    release_stream_tool
-    return 0
+    prepare_query_command select "$selector_compiler"
+    stage_edit "$@" 3<&0
+    echo 'Invalid selector response' >&2
+    exit 2
   fi
   [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
@@ -722,6 +721,7 @@ edit_file() {
   fi
   stream_work "$template" || return 0
   if [[ $mode == fmt ]]; then prepare_formatter "" || exit 1
+  elif [[ $tool == select ]]; then prepare_query_command select "$selector_compiler"
   elif ! prepare_stream_tool "$tool"; then release_stream_tool; return 0
   fi
   if { exec 3< "$1"; } 2>/dev/null; then

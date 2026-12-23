@@ -765,26 +765,26 @@ if [[ $mode == search ]]; then
 fi
 if [[ $mode == select ]]; then
   request=("$@")
+  selector_compiler=
+  if [[ $1 == --compiler && -n ${2-} && $# -gt 2 ]]; then
+    selector_compiler=$2
+    shift 2
+  fi
   select_stream() {
-    local view=list compiler=
-    if [[ $1 == --compiler ]]; then
-      [[ -n ${2-} ]] || return 0
-      compiler=$2
-      shift 2
-    fi
+    local view=list
     if [[ $1 == --stdio ]]; then
       shift
       load_stream_tools || { echo 'Missing tools/stream.sh for dx select --stdio.' >&2; exit 2; }
-      query_session "$compiler" "" "$@"
+      query_session "$selector_compiler" "" "$@"
     fi
     case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
     [[ $# -ge 2 && $1 != --* ]] || return 0
     if [[ $view == source && ( $# != 2 || ( $2 != - && ( -d $2 || -L $2 ) ) ) ]]; then return 0; fi
-    if [[ -z $compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
+    if [[ -z $selector_compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
       stream_tool select "$2" "$view" "$1" "$2"
     fi
     load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }
-    query_inputs select "$compiler" "$view" "$@"
+    query_inputs select "$selector_compiler" "$view" "$@"
   }
   select_stream "$@"
   checked_edit=()

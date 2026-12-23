@@ -77,11 +77,11 @@ function checkReplacementPermissions() {
     const original = statSync(file)
     const siblings = readdirSync(dir).sort()
     function apply(hook = '') {
-      if (tool === 'fix') {
+      if (tool === 'fix' || process.platform === 'linux') {
         const bin = mkdtempSync(join(dir, 'repair tools '))
         try {
           if (hook) writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
-          return spawnSync('bash', ['-c', 'umask 077; exec "$@"', 'repair', dx, tool, ...flags, '--write', file], {
+          return spawnSync('bash', ['-c', 'umask 077; exec "$@"', 'repair', dx, tool, ...flags, '--write', ...args, file], {
             cwd: dir, encoding: 'utf8', env: {...process.env, PATH: bin + ':' + process.env.PATH},
           })
         } finally {
