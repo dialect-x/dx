@@ -78,6 +78,23 @@ done
     assert.equal(failed.status, 91, failed.stderr)
     assert.equal(failed.stdout, input)
   }
+  // A warm formatter still executes Wasmtime but needs no host reader or compiler.
+  const preview = mkdtempSync(join(work, 'cold format '))
+  const format = ['fmt', '--check', '-']
+  const first = cold(format, preview)
+  assert.equal(first.status, 0, first.stderr)
+  const engine = mkdtempSync(join(work, 'format runtime '))
+  writeFileSync(join(engine, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" check <stdin> ") exec "$RUNTIME" "$@" ;;
+  *) echo 'unexpected compiler launch' >&2; exit 92 ;;
+esac
+`, {flag: 'wx', mode: 0o755})
+  const runtime = execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8', env}).trim()
+  const second = spawnSync(entry, format, {...options, input: '(do\n1)', env: {...env,
+    DX_CACHE_DIR: preview, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
+  assert.equal(second.status, 1, second.stderr)
+  assert.equal(second.stderr, '<stdin>\n')
   const result = cold(['select', '--forms', '(form fn needle)', '-'], mkdtempSync(join(work, 'cold select ')))
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, input)
@@ -149,30 +166,31 @@ async function checkModules(warm) {
   const selected = 'sample.dx:1:1: (fn a [] i32/T 42)\n'
   assert.equal(execFileSync(dx, select, warm), selected)
 
-  // Formatting can reuse select's reader when the bundled seed is byte-identical.
+  // Delimiter repair can reuse select's reader when the bundled seed is byte-identical.
   mkdirSync(join(work, 'lib'))
   const seed = join(work, 'lib/dx.wasm')
-  const format = ['fmt', '--check', 'sample.dx']
+  const repair = ['fix', '--compiler', seed, 'sample.dx']
+  const validInput = readFileSync(entry, 'utf8')
   writeFileSync(seed, readFileSync(compiler), {flag: 'wx'})
   checkToolKey()
-  assert.equal(execFileSync(dx, format, warm), '')
+  assert.equal(execFileSync(dx, repair, warm), validInput)
   // A small command replays a real reader build without another full compiler startup.
   const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')
   const replay = join(work, 'replay.dx')
   writeFileSync(replay, `(import std/cli) (fn main [] unit/T (cli/print ${JSON.stringify(report.toString())}))`, {flag: 'wx'})
   writeFileSync(seed, compileStandalone(compiler, replay, 'build'))
-  assert.match(spawnSync(dx, format, warm).stderr, /compiler invoked/)
-  assert.equal(execFileSync(dx, format, options), '')
+  assert.match(spawnSync(dx, repair, warm).stderr, /compiler invoked/)
+  assert.equal(execFileSync(dx, repair, options), validInput)
   assert.equal(execFileSync(dx, select, warm), selected)
-  assert.equal(execFileSync(dx, format, warm), '')
+  assert.equal(execFileSync(dx, repair, warm), validInput)
 
   writeFileSync(entry, '(fn a [] i32/T 42\n')
-  assert.equal(execFileSync(dx, ['fix', 'sample.dx'], warm), '(fn a [] i32/T 42)\n')
+  assert.equal(execFileSync(dx, repair, warm), '(fn a [] i32/T 42)\n')
   for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
-    for (const args of [select, format]) {
+    for (const args of [select, repair]) {
       const result = spawnSync(dx, args, warm)
       assert.notEqual(result.status, 0)
       assert.match(result.stderr, /compiler invoked/)

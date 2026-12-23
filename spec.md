@@ -265,10 +265,14 @@ The installed checks exercise successful and rejected batches with Node blocked.
 
 [Named formatting checks](docs/spec/formatting.md) use Wasmtime across batch boundaries and handle missing files, unusual extensions and embedded NULs in argument order.
 
+[Source formatting](docs/spec/formatting.md) now uses the dX formatter with Bash and Wasmtime for every input.
+The launcher stages writes outside the Linux batch limits in private files and validates them before publication.
+The JavaScript formatter has been removed.
+
 ## Next small milestone
 
-Retire the JavaScript formatter by staging remaining named writes with the dX preview command.
-Check every input before publishing any change and preserve the Linux retry through the original file descriptor.
+Run `dx fix` previews and `--edits` with an explicit compiler through Wasmtime, including stdin and named files.
+Keep delimiter repair available when the checkout preview source itself needs repair and exercise both paths with Node blocked.
 
 ## Bootstrap details
 

@@ -428,8 +428,74 @@ stream_directories() {
   fi
   release_stream_tool
 }
-# Stage every revision before opening any destination for writing.
-# Status 4 hands an unsupported batch back to the ordinary reader.
+# Retry a short copy from the complete revision through the original descriptor.
+copy_revision() {
+  { cat < "$1" >| "$2"; } 2>/dev/null || command -p cat < "$1" >| "$2"
+}
+# Keep binary and oversized batches in private files when in-memory staging is unavailable.
+stage_format_files() {
+  local selected=$1 work= run_module path report size status i=0 failed=0
+  shift
+  stream_work || exit 1
+  prepare_formatter "$selected" || exit 1
+  for path in "$@"; do
+    i=$((i + 1))
+    if [[ ! -e $path ]]; then
+      echo "$path: cannot open file (ENOENT)" >&2
+      failed=1
+      continue
+    fi
+    if [[ ! -f $path ]] || ! cat < "$path" > "$work/$i.src"; then
+      echo "Cannot open formatting path: $path" >&2
+      failed=1
+      continue
+    fi
+    status=0
+    report=$("${plain_compiler[@]}" "$run_module" stage "$path" 2>&1 < "$work/$i.src" > "$work/$i.out") || status=$?
+    if [[ $status == 3 && -n $report ]]; then
+      printf '%s\n' "$report" >&2
+      failed=1
+    elif [[ $status == 0 && $report == unchanged && ! -s $work/$i.out ]]; then
+      rm -- "$work/$i.out" || exit 1
+    else
+      size=$(wc -c < "$work/$i.out") || exit 1
+      if [[ $status != 0 || $report != "formatted ${size//[[:space:]]/}" ]]; then
+        echo "$path: invalid formatter response" >&2
+        exit 1
+      fi
+    fi
+  done
+  (( failed == 0 )) || exit 1
+  i=0
+  for path in "$@"; do
+    i=$((i + 1))
+    if [[ ! -f $path ]] || ! cmp -s "$work/$i.src" - < "$path"; then
+      echo 'File changed during edit' >&2
+      exit 1
+    fi
+    if [[ -f $work/$i.out && ! -w $path ]]; then echo "Cannot write $path" >&2; exit 1; fi
+  done
+  i=0
+  for path in "$@"; do
+    i=$((i + 1))
+    [[ -f $work/$i.out ]] || continue
+    if [[ $OSTYPE == linux* && -d /proc/self/fd ]]; then
+      exec 3< "$path" || exit 1
+      if [[ ! $path -ef /proc/self/fd/3 ]]; then echo 'File changed during edit' >&2; exit 1; fi
+      if cmp -s "$work/$i.src" /proc/self/fd/3; then
+        copy_revision "$work/$i.out" /proc/self/fd/3 || exit 1
+      elif ! cmp -s "$work/$i.out" /proc/self/fd/3; then
+        echo 'File changed during edit' >&2
+        exit 1
+      fi
+      exec 3<&-
+    else
+      cat < "$work/$i.out" >| "$path" || exit 1
+    fi
+  done
+  exit 0
+}
+# Status 4 hands an unsupported batch back to file staging before publication.
 format_files() (
   local selected=$1
   shift
@@ -440,7 +506,7 @@ format_files() (
   # Dynamic file descriptors and empty arrays under nounset require Bash 4.4 or newer.
   [[ $OSTYPE == linux* && -d /proc/self/fd ]] &&
     (( BASH_VERSINFO[0] > 4 || BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) &&
-    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" && format_paths "$@" || exit 4
+    type -P wasmtime mktemp rm cat stat >/dev/null && stream_arguments "$@" || exit 4
   stream_regular_files "$@" || exit 4
   if can_frame_sources; then
     prepare_formatter "$selected" || exit 1
@@ -485,7 +551,7 @@ format_files() (
     fd=${held[i]}
     if ! { builtin printf '%s' "${edits[i]}" >"/proc/self/fd/$fd"; } 2>/dev/null; then
       builtin printf '%s' "${edits[i]}" |
-        node "$repo/tools/indent-dx.mjs" --retry-write "${files[i*2]}" "${#edits[i]}" 3<&"$fd" || exit 1
+        command -p cat >| "/proc/self/fd/$fd" || exit 1
     fi
   done
   exit 0
@@ -552,12 +618,13 @@ publish_edit() {
   fi
   if [[ $revision == source || $checked == preview ]]; then finish_edit; fi
   if [[ $mode != fmt ]]; then replace_file "$1"; return; fi
-  cmp -s "$work/source" /proc/self/fd/3 &&
-    [[ -f $1 && ! -L $1 && -w $1 && $1 -ef /proc/self/fd/3 ]] || return 0
-  # A short write needs the complete revision again, never a read of the partial source.
-  if ! { cat < "$work/result" > /proc/self/fd/3 3<&-; } 2>/dev/null; then
-    node "$repo/tools/indent-dx.mjs" --retry-write "$1" "$actual" < "$work/result"
+  if [[ ! -f $1 || -L $1 || ! $1 -ef /proc/self/fd/3 ]] || ! cmp -s "$work/source" /proc/self/fd/3; then
+    echo 'File changed during edit' >&2
+    exit 1
   fi
+  [[ -w $1 ]] || { echo "Cannot write $1" >&2; exit 1; }
+  # A short write needs the complete revision again, never a read of the partial source.
+  copy_revision "$work/result" /proc/self/fd/3 || exit 1
   exit 0
 }
 stage_edit() {
@@ -586,6 +653,7 @@ stage_edit() {
   bytes=$("${plain_compiler[@]}" "$run_module" "$request" "$1" 3<&- 2>&1 < "$work/source" > "$work/result") || status=$?
   if [[ $status == 3 && -n $bytes ]]; then printf '%s\n' "$bytes" >&2; exit 1; fi
   if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
+  if [[ $mode == fmt ]]; then echo 'Invalid formatter response' >&2; exit 1; fi
 }
 edit_file() {
   local work= run_module template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
@@ -604,7 +672,6 @@ edit_file() {
   fi
   [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
-  [[ $mode != fmt ]] || format_paths "$1" || return 0
   if [[ $mode == select ]]; then tool=select; failure=2; fi
   if [[ $mode != fmt && $checked != preview && $checked != source ]]; then
     type -P stat chmod mv >/dev/null || return 0
@@ -612,11 +679,12 @@ edit_file() {
     template=$1.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
   fi
   stream_work "$template" || return 0
-  if prepare_stream_tool "$tool"; then
-    if { exec 3< "$1"; } 2>/dev/null; then
-      stage_edit "$@"
-      exec 3<&-
-    fi
+  if [[ $mode == fmt ]]; then prepare_formatter "" || exit 1
+  elif ! prepare_stream_tool "$tool"; then release_stream_tool; return 0
+  fi
+  if { exec 3< "$1"; } 2>/dev/null; then
+    stage_edit "$@"
+    exec 3<&-
   fi
   release_stream_tool
 }

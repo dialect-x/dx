@@ -62,8 +62,8 @@ jobs:
       - name: Check the candidate sources
         run: |
           node tools/seed.mjs
-          # Exercise the checkout catalog directly with the pinned compiler.
-          node tools/indent-dx.mjs --check README.md
+          # Exercise the checkout formatter with the pinned compiler.
+          ./dx fmt --check README.md
           tools/check-docs.sh --source
           tools/check-docs.sh --links --all-first --from docs/index.md --depth 2 .claude/skills docs verify bench
       - name: Exercise the fresh checkout with its pinned compiler seed

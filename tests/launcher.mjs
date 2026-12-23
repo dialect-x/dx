@@ -4655,13 +4655,17 @@ function checkInstalledCommands() {
   const guide = ['🪶', '~~~dx', '(test "bundle"', 'true)', '~~~'].join('\r\n')
   write('guide.md', guide)
   assert.match(invoke(['fmt', '--compiler', missing, 'guide.md'], {status: 1}), /missing\.wasm/)
-  // The host can format every kind of input with the installed catalog and no tool cache.
-  const onlyNode = mkdtempSync(join(work, 'format host '))
-  symlinkSync(join(bin, 'bash'), join(onlyNode, 'bash'))
-  symlinkSync(process.execPath, join(onlyNode, 'node'))
+  // The formatter needs only Bash and Wasmtime when the bundled preview is available.
+  const minimal = mkdtempSync(join(work, 'format host '))
+  symlinkSync(join(bin, 'bash'), join(minimal, 'bash'))
   const hostFormat = (...args) => spawnSync(dx, ['fmt', ...args], {
-    cwd: app, encoding: 'utf8', input: '(f\nx)', env: {...env, PATH: onlyNode, DX_CACHE_DIR: join(onlyNode, 'cache')},
+    cwd: app, encoding: 'utf8', input: '(f\nx)', env: {...env, PATH: minimal, DX_CACHE_DIR: join(minimal, 'cache')},
   })
+  const noEngine = hostFormat('guide.md')
+  assert.equal(noEngine.status, 1)
+  assert.equal(noEngine.stderr, 'dx fmt requires Wasmtime.\n')
+  assert.equal(readFileSync(join(app, 'guide.md'), 'utf8'), guide)
+  symlinkSync(join(bin, 'wasmtime'), join(minimal, 'wasmtime'))
   const hostCheck = (...files) => hostFormat('--check', ...files)
   const preview = hostFormat('-')
   assert.equal(preview.status, 0, preview.stderr)

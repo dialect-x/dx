@@ -14,15 +14,16 @@ It runs [the dX source checker](../../../../../pkg/check-source.dx) with the che
 A checker build failure or file access failure selects separate formatting and documentation checks.
 Run `./dx fmt --compiler FILE.wasm --check .` for formatting alone with a specific compiler.
 The [installed checks](../../../../../tests/release-loop.sh) compare mixed file and directory arguments with both default and explicit compiler selection.
-When changing reader selection, time both input orders with empty caches and test the installed fallback both without Wasmtime and with an explicit compiler.
+When changing reader selection, time both input orders with empty caches and test the installed command with an explicit compiler.
 In a checkout, `dx fmt` ignores `DX_COMPILER` and uses `lib/dx.wasm` unless given `--compiler`.
 For recursive writes, test a later invalid tree and compare stderr exactly so launcher cleanup errors cannot hide behind an expected failure.
 Keep formatting and repair buildable with the pinned seed so both stay available while editing the compiler.
 Bundled `dx fix` previews, `dx fmt -` and `dx fmt --check` on stdin or [file lists](../../../dx/references/commands/check.md) use the preview command without directory grants.
 For large read-only batches, test both the native `--sources` stream and the shell groups with the host absent.
 Check duplicate labels, empty files, embedded NULs and a failing file followed by a clean group.
-For each new kind of path, check one file and a mixed batch without Node, then check the single file with only the installed catalog and Node.
-Run `node tests/launcher.mjs --compiler FILE.wasm --previews` for the direct path and the full `launcher` group for the installed Node fallback.
+For each new kind of path, check one file and a mixed batch with Node blocked.
+Run `node tests/launcher.mjs --compiler FILE.wasm --previews` for the direct path and the full `launcher` group for the missing Wasmtime diagnostic and write retries.
+Use a named symbolic link to exercise private file staging even when the native host is available.
 On Linux, `dx fmt` can pass private snapshots to that same formatter for one regular file or a [short list](../../../dx/references/commands/check.md).
 For a staged batch, reject incomplete reports and unexpected trailing bytes before writing any file.
 Check mixed Markdown and source, an error after a valid change, repeated destinations and a same-length edit with only the letter case changed.
@@ -39,5 +40,7 @@ Compare file labels, invalid UTF-8, byte order marks and early pipe closure with
 Use a compiler built from the current sources for launcher and guide checks because they exercise newer syntax.
 Run `tests/commands.sh --compiler FILE.wasm doc-test format-errors packaging` in a checkout without `lib/dx.wasm` to catch accidental use of the seed.
 These fixtures pass the selected compiler to `dx fmt` with `--compiler`.
-Use `tests/commands.sh --compiler FILE.wasm search-cache` to check that alternating selection with formatting or repair keeps both reader builds available.
+Use `tests/commands.sh --compiler FILE.wasm search-cache` to check formatter reuse and the shared reader cache for selection and repair.
+In a warm Wasmtime cache test, permit the prepared tool to execute and reject compiler launches separately.
+Pass the seed explicitly to repair tests under `DX_COMPILER` so that replacing its bytes actually exercises invalidation.
 Run the `local-compiler` command group to verify that `dx fix` can restore an unreadable compiler entry without rebuilding it.

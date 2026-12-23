@@ -1230,6 +1230,16 @@ OUT
   if dx fmt --check unusual.data 'file name.dx' unusual.data src/error.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   { echo unusual.data; grep -v '^missing.dx:' mixed; } > repeated
   cmp repeated actual
+  # A named link uses private file staging even with the native host.
+  cp unusual.data target
+  ln -s target alias.data
+  if dx fmt alias.data 'file name.dx' src/error.dx 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  cmp target unusual.data
+  [[ $(<'file name.dx') == $'(do\n1)' ]]
+  dx fmt alias.data alias.data
+  [[ -L alias.data ]]
+  printf '; comment\0tail\n(do\n  1)\n' > expected-target
+  cmp target expected-target
   dx fmt --compiler "$1" - < 'file name.dx' > formatted
   [[ $(<formatted) == $'(do\n  1)' ]]
   dx fmt --compiler "$1" --check - < formatted
@@ -1909,6 +1919,11 @@ DX
         cat > intercept/wasmtime <<'SH'
 #!/bin/bash
 case " $* " in
+  *" stage first-edit.dx "*)
+    case $FAULT in
+      edit) printf '(a\nX)\n' > first-edit.dx ;;
+      truncate) printf 'formatted 5\n' >&2; printf 'oops'; exit 0 ;;
+    esac ;;
   *" stage-frames "*)
     case $FAULT in
       edit) printf '(b\nY)\n' > final-edit.dx ;;
@@ -1921,6 +1936,13 @@ SH
         chmod +x intercept/wasmtime
         export PATH="$PWD/intercept:$PATH"
         local fault
+        for fault in truncate edit; do
+          if FAULT=$fault dx fmt first-edit.dx 2> "single-$fault"; then exit 1; else [[ $? == 1 ]]; fi
+        done
+        cmp single-truncate - <<< 'Invalid formatter response'
+        cmp single-edit - <<< 'File changed during edit'
+        cmp first-edit.dx - <<< $'(a\nX)'
+        printf '(a\nx)\n' >| first-edit.dx
         for fault in truncate replace edit; do
           if FAULT=$fault dx fmt "${edits[@]}" 2> "$fault-error"; then exit 1; else [[ $? == 1 ]]; fi
           cmp first-edit.dx - <<< $'(a\nx)'

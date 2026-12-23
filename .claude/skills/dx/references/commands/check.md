@@ -2,6 +2,7 @@
 
 [Documentation](../../../../../docs/index.md) · [Commands and scripts](../commands.md) · [Glossary](../../../../../docs/glossary.md)
 
+`dx fmt` requires Bash and Wasmtime.
 Use `./dx fmt -` to format dX from stdin and print the full result, even when unchanged.
 Use `./dx fmt --check -` to check the same input without printing source.
 Supply stdin on its own.
@@ -42,7 +43,8 @@ With the Linux amd64 build host, multiple regular files can share one formatter 
 A repeated path is written once and an edit or replacement detected before publication stops the batch.
 Without the host, Bash 4.4 or newer can combine up to sixteen files of at most 64 KiB each and 256 KiB in total.
 The launcher verifies the output lengths and compares each source snapshot with its open file before writing through the original descriptors.
-Larger batches, symlinks and unsupported extensions can fall back to the Node host.
+For larger batches and named symlinks, the launcher stages sources and revisions in private temporary files.
+Formatting a named symlink updates its target while directory scans skip symlinks.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
 With Wasmtime, this also works without Node for lists of files, directories and stdin.
 Run `./dx fmt --compiler FILE.wasm -` to format stdin with that compiler.

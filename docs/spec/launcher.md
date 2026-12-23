@@ -78,8 +78,8 @@ Links, unusual module names and unreadable sources can therefore retry through t
 The host reader remains available before seed installation, when checkout preparation fails and on systems without Wasmtime.
 Help never needs a compiler rebuild.
 
-Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or short lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.
-On Linux, `dx fmt` can use the same command to update a single regular file or a [small batch](formatting.md).
+Installed `dx fix` previews, `dx fmt -` and formatting checks on stdin or lists of source files can run the [bundled dX formatter](../../tools/preview.dx) without Node or directory access.
+`dx fmt` uses Wasmtime for all [named writes](formatting.md).
 The launcher checks the output lengths and compares each source with its open file before writing through the original descriptors.
 [Launcher tests](../../tests/launcher.mjs) check file names, invalid input, unchanged files and interrupted writes.
 The [editing tests](../../tests/select.mjs) cover a closed output pipe.

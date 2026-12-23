@@ -697,17 +697,6 @@ stream_tool() {
   fi
   release_stream_tool
 }
-# Let explicit manifests, s-expressions and scripts use the same formatter as dX sources.
-format_paths() {
-  local path name
-  for path in "$@"; do
-    [[ $path == *.dx || $path == *.[mM][dD] ]] && continue
-    [[ $path != - && $path != --* && ! -L $path ]] && stream_arguments "$path" || return 1
-    name=${path##*/}
-    [[ $name == dx.lib || $name == *.sexp ]] && continue
-    [[ $name != *.* && -s $path ]] && has_shebang "$path" 2>/dev/null || return 1
-  done
-}
 if [[ $mode == fix || $mode == fmt ]]; then
   input=
   if [[ $# == 1 && ( $mode == fix || $1 == - ) ]]; then
@@ -818,40 +807,31 @@ if [[ $mode == select ]]; then
      load_stream_tools && declare -F select_edit >/dev/null; then select_edit "$@"; fi
 fi
 if [[ $mode == fmt ]]; then
-  # Bash 3.2 treats empty arrays as unset under nounset, so guard optional argument lists.
-  flags=()
+  selected=
+  operation=format-trees
   if [[ ${1-} == --compiler ]]; then
     [[ -n ${2-} ]] || { usage; exit 2; }
-    flags+=(--compiler "$2")
+    selected=$2
     shift 2
   fi
-  if [[ ${1-} == --check ]]; then flags+=(--check); shift; fi
-  # Require an explicit path before walking a directory.
+  if [[ ${1-} == --check ]]; then operation=check-trees; shift; fi
   [[ $# -gt 0 ]] || { usage; exit 2; }
   for path in "$@"; do
     [[ -n $path && $path != --* && ( $path != - || $# == 1 ) ]] || { usage; exit 2; }
   done
-  operation=format-trees
-  if [[ ${flags[0]-} == --check || ${flags[2]-} == --check ]]; then operation=check-trees; fi
+  type -P wasmtime >/dev/null || { echo 'dx fmt requires Wasmtime.' >&2; exit 1; }
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx fmt.' >&2; exit 1; }
+  if [[ $operation == check-trees || $1 == - ]]; then format_inputs "$selected" "$operation" "$@"; fi
   for path in "$@"; do
-    if [[ -d $path ]]; then
-      load_stream_tools
-      format_inputs "${flags[1]-}" "$operation" "$@"
-    fi
+    if [[ -d $path ]]; then format_inputs "$selected" "$operation" "$@"; fi
   done
-  if [[ $operation == check-trees || $1 == - ]] &&
-     type -P wasmtime >/dev/null && load_stream_tools; then
-    format_inputs "${flags[1]-}" "$operation" "$@"
+  if [[ $# == 1 && -z $selected ]]; then edit_file "$1"
+  else
+    status=0
+    format_files "$selected" "$@" || status=$?
+    if [[ $status != 4 ]]; then exit "$status"; fi
   fi
-  if [[ $operation == format-trees && $1 != - ]] && load_stream_tools; then
-    if [[ $# == 1 && -z ${flags[1]-} ]]; then edit_file "$1"
-    elif declare -F format_files >/dev/null; then
-      status=0
-      format_files "${flags[1]-}" "$@" || status=$?
-      if [[ $status != 4 ]]; then exit "$status"; fi
-    fi
-  fi
-  exec node "$repo/tools/indent-dx.mjs" ${flags[@]+"${flags[@]}"} "$@"
+  stage_format_files "$selected" "$@"
 fi
 # Resolve from the caller even for a literal dash or a path ending in a newline.
 workspace_root() {

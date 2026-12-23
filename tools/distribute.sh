@@ -26,7 +26,7 @@ done
 cp -- "${standard[@]}" "$out/std/"
 tools=(
   artifact.mjs build-session.mjs cache-dir.mjs check-session.mjs check-source.mjs compile-evaluator.mjs component.mjs
-  documentation.mjs eval.mjs eval-runtime.mjs fetch.sh fix.mjs help.mjs indent-dx.mjs local-compiler.mjs
+  documentation.mjs eval.mjs eval-runtime.mjs fetch.sh fix.mjs help.mjs local-compiler.mjs
   reader.mjs search.mjs select.mjs source-map.mjs standalone-cache.mjs
   standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
   transfer.mjs type.mjs wasm-to-dx.mjs

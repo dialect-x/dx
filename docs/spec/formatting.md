@@ -28,7 +28,7 @@ An individual file over 512 KiB or containing a NUL can be checked separately be
 With Wasmtime the same dX command checks explicitly named files of any extension, including lists with missing paths.
 Only Markdown filenames select the Markdown reader.
 Diagnostics retain the original order and a later clean file cannot cancel an earlier failure.
-An installation without Wasmtime can still format files and stdin through Node with the bundled dX catalog.
+`dx fmt` requires Wasmtime and reports a missing runtime before reading stdin or editing files.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
 With Wasmtime, the launcher builds this module once before reading stdin or checking any named inputs.
 Stdin uses the diagnostic label `<stdin>` and each named file keeps its original spelling.
@@ -50,9 +50,11 @@ A failed write retries the full revision through that descriptor.
 The `std/wasm` declaration functions keep their compact output.
 `dx fmt` checks every input before writing changes.
 
-The remaining Node fallback reuses one Wasm reader for both Markdown and dX files.
-In a checkout its first decoded input selects the documentation reader for Markdown or the source reader for dX.
-An installation uses the bundled documentation reader unless `--compiler` selects a compiler to build the source reader.
+When a batch cannot use the Linux fast paths, the launcher saves each source and revision in a private temporary directory.
+It sends one snapshot at a time to the same dX preview module and verifies the reported byte count.
+It compares every snapshot with the current file before the first write.
+Explicitly named symbolic links update their targets in place.
+On Linux the launcher rechecks each open destination before writing through its descriptor.
 
 [Batch formatting](../../.claude/skills/dx/references/commands/check.md) handles mixed source and Markdown inputs in argument order.
 The [editing checks](../../tests/select.mjs) cover failed batches and the [packaged launcher](../../tests/launcher.mjs) accepts paths containing spaces.
