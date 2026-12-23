@@ -1442,7 +1442,8 @@ async function checkPreviewExecution() {
     const result = ['--import', 'std/result']
     const pair = ['--import', 'std/pair', ...option]
     const vectorFlags = ['--import', 'std/vector']
-    for (const expression of ['(vector/single 42)', '(if true (trap) (vector/single false))']) {
+    for (const expression of ['(vector/single 42)', '(if true (trap) (vector/single false))',
+      '(vector/single "' + 'x'.repeat(127) + '🌱")', '(vector/single (ref/null text/T))']) {
       await compareEvaluation(expression, path, vectorFlags)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)

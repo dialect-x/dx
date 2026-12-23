@@ -8,7 +8,7 @@
 (fn/private (row A) [(items (vector/T A)) (render (-> A text/T))] array-preview/Row
   (new array-preview/Row (vector/length items) (lambda [i] (render (vector/get items i)))))
 
-(fn/private load [(items eq/T) (type text/T)] array-preview/Row
+(fn/private load [(items eq/T) (type text/T) (field (-> (Nullable text/T) text/T))] array-preview/Row
   (match type
     ("(vector/T unit/T)" (row (ref/cast (vector/T unit/T) items) (lambda [_] "()")))
     ("(vector/T bool/T)" (row (ref/cast (vector/T bool/T) items) array-preview/boolean))
@@ -18,9 +18,11 @@
     ("(vector/T i64/T)" (row (ref/cast (vector/T i64/T) items) text/of-i64))
     ("(vector/T f32/T)" (row (ref/cast (vector/T f32/T) items) array-preview/single))
     ("(vector/T f64/T)" (row (ref/cast (vector/T f64/T) items) text/of-f64))
+    ("(vector/T text/T)" (row (ref/cast (vector/T text/T) items) (lambda [s] (field (ref/nullable s)))))
+    ("(vector/T (Nullable text/T))" (row (ref/cast (vector/T (Nullable text/T)) items) field))
     (_ (trap))))
 
 ; Evaluates the expression once and reads only visible elements.
 (fn main [] unit/T
   (let items (value)
-    (array-preview/display-vector (lambda [type] (load items type)))))
+    (array-preview/display-vector (lambda [type field] (load items type field)))))

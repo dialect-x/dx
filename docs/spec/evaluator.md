@@ -182,8 +182,9 @@ Recursive values reuse the enclosing type’s accessors, including nested JSON v
 Generated accessors share the 16-slot budget with nested containers.
 Opaque record and enum layouts remain hidden.
 
-The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans and unit values.
+The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans, unit values, text and nullable text.
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
+Each visible string gets up to 128 UTF-16 code units and clipping any string sets `truncated` even when every element fits.
 The compiler checks the opaque storage declaration before passing the vector as `eq/T` and supplies the checked type to distinguish booleans from integers.
 Other vector previews use `vector/length` and `vector/maybe-get`.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.

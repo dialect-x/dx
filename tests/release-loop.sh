@@ -1268,6 +1268,10 @@ DX
       printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --compiler "$1" --type --stdio
       printf '(+ 20\n22)\n' | expect '42 : i32/T' dx eval --compiler "$1"
       printf 'false\n' | DX_COMPILER="$1" expect '{"ok":true,"type":"bool/T","value":"false"}' dx eval --stdio
+      printf '%s\n' '(vector/with-capacity 32 99)' '(vector/single (ref/null text/T))' '(vector/single "🌱")' |
+        expect '(vector) : (vector/T i32/T)
+(vector null) : (vector/T (Nullable text/T))
+(vector "🌱") : (vector/T text/T)' dx eval --import std/vector
       expect '(Some null) : (option/T (Nullable i31/T))' dx eval --import std/option \
         '(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))'
       printf '%s\n' '(variant (option/T (Nullable text/T)) None)' \

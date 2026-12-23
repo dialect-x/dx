@@ -113,6 +113,7 @@ Keep any generated import alias private to preview helpers and report the origin
 For native growable vectors, check the opaque field order, mutability and element parameter before casting the shared reference.
 The reader prefixes bracketed fields with a `list` symbol in `Group 91`.
 Test both a matching declaration and a reordered one in `compiler/pipeline.test.dx`.
+When one sequence helper serves scalar and text elements, check the inferred type in `sequence-reply` before accepting truncation below the slot limit.
 For general growable vector previews, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
 For line indexes, use `size` and `maybe-at` to read UTF-16 line starts as `i32/T` without a text reader.
 For ordered bags and sorted arrays, use `size` and `maybe-at` so each occurrence costs one slot.

@@ -2281,13 +2281,26 @@ async function scalarStream() {
   const vectors = ['((vector/create i32/T))', '(vector/with-capacity 32 99)',
     '(let v (vector/with-capacity 32 99) (do (vector/push v 7) v))',
     '(vector/of-iter (iter/range 0 16))', '(vector/of-iter (iter/range 0 19))',
+    '(vector/single "' + 'x'.repeat(126) + '🌱")', '(vector/single "' + 'x'.repeat(127) + '🌱")',
+    '(vector/single (ref/nullable "' + 'x'.repeat(129) + '"))',
+    '(let v (vector/with-capacity 20 (ref/null text/T)) (do (vector/push v (ref/null text/T)) ' +
+      '(vector/push v (ref/nullable "null")) v))',
+    '(vector/with-capacity 2 "' + 'x'.repeat(129) + '")',
+    '(vector/of-iter (iter/map (iter/range 0 17) (lambda [_] "a")))',
+    '(vector/single "a")', '(vector/single "π")', '(vector/single "🌱")',
+    '(vector/single (if true (trap) "a"))', '(vector/single "a\\n\\"b")',
     ...['true', '()', '(i31/from-i32 -1073741824)', '(ref/null i31/T)', '(ref/nullable (i31/from-i32 3))',
       '(i64/literal "-9223372036854775808")', '(f32/from-bits -2147483648)', '(f64/from-bits -1 -1)',
       '1', '2', '(i32// 1 0)', '3'].map(value => '(vector/single ' + value + ')')].join('\n')
   const vectorOutput = execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
     '--import', 'std/vector', '--import', 'std/iter', '--stdio'], {...options, input: vectors})
   const rows = vectorOutput.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['divide by zero'])
+  assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable', 'divide by zero'])
+  assert.deepEqual(rows.slice(5, 11).map(row => row.truncated), [false, true, true, false, false, true])
+  assert.equal(rows[6].value, '(vector "' + 'x'.repeat(127) + '"…)')
+  assert.equal(rows[8].value, '(vector null "null")')
+  assert.equal(rows[9].length, 0)
+  assert.equal(rows[10].length, 17)
   assert.deepEqual(rows.slice(0, 5).map(row => row.length), [0, 0, 1, 16, 19])
   assert.equal(rows[2].value, '(vector 7)')
   assert.equal(rows.at(-1).value, '(vector 3)')
@@ -2385,6 +2398,8 @@ async function scalarStream() {
   assert.match(malformed.stderr, /invalid display truncation flag/)
 
   for (const [tag, source, metadata] of [
+    ['vector', '(vector/single 1)', 'true 1'],
+    ['vector', '((vector/create text/T))', 'true 0'],
     ['v128', '(i32x4/splat 0)', 'false 15'],
     ['i32-array', '(array/repeat 0 17)', 'false 17'],
     ['i32-array', '(array/literal i32/T)', 'true 0'],
@@ -2392,7 +2407,7 @@ async function scalarStream() {
     ['text-array', '(array/literal text/T)', 'false -1'],
     ['text-array', '(array/literal text/T)', 'false 00'],
   ]) {
-    const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=' + tag, ...stream],
+    const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=' + tag, ...stream, 'std/vector'],
       {...options, input: source + '\ndisplay ' + metadata + ' [] : invalid\n'})
     assert.equal(bad.status, 3)
     assert.match(bad.stderr, /invalid display length/)

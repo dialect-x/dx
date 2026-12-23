@@ -140,13 +140,13 @@ Selecting the same compiler bytes with the same Wasmtime executable can skip a s
 Linux amd64 evaluation streams can reuse compiled [display helpers](docs/spec/evaluator.md) through Wasmtime’s cache.
 The host loads only requested helpers and keeps expression modules in memory for the session.
 
-Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scalar elements and report the logical length independently of spare capacity.
+Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scalar or text elements and report the logical length independently of spare capacity.
 
 ## Next small milestone
 
-Extend native growable vector previews to text and nullable text.
-Reuse the array formatter’s quoting and UTF-16 limits and report truncation for clipped strings even in short vectors.
-Compare surrogate boundaries, absent elements, pooled literal edits and trap recovery against the general evaluator.
+Recheck the [v0.4.0 Linux release milestone](docs/spec/milestones.md#v040-release-milestone) with the latest packaged toolchain on linux.local.
+Measure first replies, warm edits and recovery against the pinned release and compare emitted bytes.
+Record the verified revision and identify the largest remaining cost in the everyday development loop.
 
 ## Bootstrap details
 

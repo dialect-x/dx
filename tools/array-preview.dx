@@ -68,29 +68,28 @@
 
 ; Selects the checked layout before displaying nested scalar arrays.
 (fn display-nested [(load (-> text/T Rows))] unit/T
-  (display-checked (lambda [type count stream]
+  (display-checked (lambda [type count _ stream]
     (let items (load type)
       (format-nested type (get items length) (get items read) count stream)))))
 
 ; Displays a vector using its logical length and the shared sequence limit.
-(fn display-vector [(load (-> text/T Row))] unit/T
-  (display-checked (lambda [type limit stream]
+(fn display-vector [(load (-> text/T (-> (Nullable text/T) text/T) Row))] unit/T
+  (display-checked (lambda [type limit units stream]
     (let/* [
-      (row (load type))
+      (preview (new Preview false))
+      (row (load type (lambda [item] (field preview item units))))
       (length (get row length))
       (size (if (< length limit) length limit))
       (items (array/init size (get row render)))
       (value (text/format "(vector" (if (= size 0) "" " ") (text/join items " ")
         (omitted length size) ") : " type))]
-      (if stream (reply length (> length limit) value) value)))))
+      (if stream (reply length (or (> length limit) (get preview truncated)) value) value)))))
 
-(fn/private display-checked [(render (-> text/T i32/T bool/T text/T))] unit/T
-  (let write (lambda [(type text/T) (count text/T) (stream bool/T)]
-    (cli/println (render type (positive count) stream)))
-    (match (cli/args)
-      ((:array count _ type) (write type count false))
-      ((:array "--stream" count _ type) (write type count true))
-      (_ (trap)))))
+(fn/private display-checked [(render (-> text/T i32/T i32/T bool/T text/T))] unit/T
+  (match (cli/args)
+    ((:array count units type) (cli/println (render type (positive count) (positive units) false)))
+    ((:array "--stream" count units type) (cli/println (render type (positive count) (positive units) true)))
+    (_ (trap))))
 
 (fn/private field [(preview Preview) (item (Nullable text/T)) (units i32/T)] text/T
   (match item
@@ -120,12 +119,8 @@
 
 ; Selects the checked layout before displaying a nested text array.
 (fn display-nested-text [(load (-> text/T TextRows))] unit/T
-  (match (cli/args)
-    ((:array count units type)
-      (cli/println (format-nested-text type (load type) (positive count) (positive units) false)))
-    ((:array "--stream" count units type)
-      (cli/println (format-nested-text type (load type) (positive count) (positive units) true)))
-    (_ (trap))))
+  (display-checked (lambda [type count units stream]
+    (format-nested-text type (load type) count units stream))))
 
 ; Renders visible text once and reports either omitted elements or shortened fields in stream mode.
 (fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))
