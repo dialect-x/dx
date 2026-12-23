@@ -658,10 +658,17 @@ case " $* " in
     }
     trace_reader "$@" ;;
   *"/test-record.wasm "*)
-    if test -f "$TRACE.fail"; then
+    if test -f "$TRACE.fail" || rm "$TRACE.fail-once" 2>/dev/null; then
       printf 'partial output'
       exit 1
-    fi ;;
+    fi
+    case " $* " in
+      *" --discover "*)
+        PATH="$ENGINE_PATH" wasmtime "$@"
+        status=$?
+        if test "$status" = 3; then echo complete >> "$TRACE.complete"; fi
+        exit "$status" ;;
+    esac ;;
 esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
 `, {flag: 'wx', mode: 0o755})
@@ -747,9 +754,26 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   const serial = list(0, '--jobs', '1')
   assert.equal(initial.stdout, serial.stdout)
   assert.equal(serial.stdout.trim().split('\n').length, files.length + 2)
+  writeFileSync(trace + '.complete', '')
   const parallel = list(0, '--jobs', '3')
   assert.equal(parallel.stdout, serial.stdout)
   assert.equal(parallel.calls, '')
+  assert.match(readFileSync(trace + '.complete', 'utf8'), /^complete\n/)
+  const filtered = list(0, '--jobs', '3', '--filter', 'steady')
+  assert.equal(filtered.stdout, cold.stdout.split('\n')[1] + '\n')
+  assert.equal(filtered.calls, '')
+  const absent = list(1, '--jobs', '3', '--filter', 'not here')
+  assert.equal(absent.stdout, '')
+  assert.equal(absent.stderr, 'No tests match "not here"\n')
+  const added = join(project, 'range 12 extra.test.dx')
+  writeFileSync(added, '(test "extra 🌱" true)', {flag: 'wx'})
+  const expanded = list(0, '--jobs', '3')
+  assert.match(expanded.stdout, /extra 🌱/)
+  assert.equal(expanded.stdout, list(0, '--jobs', '1').stdout)
+  assert.match(expanded.calls, /range 12 extra/)
+  assert.doesNotMatch(expanded.calls, /range 17/)
+  rmSync(added)
+  assert.equal(list(0, '--jobs', '3').stdout, serial.stdout)
   for (const i of [0, 34]) writeFileSync(join(project, files[i]), '(test "changed" true)')
   const partial = list(0, '--jobs', '3')
   assert.equal(partial.stdout, list(0, '--jobs', '1').stdout)
@@ -761,9 +785,12 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   const retried = list(0, '--filter', 'one', './a.test.dx')
   assert.equal(retried.stdout, warm.stdout)
   assert.match(retried.calls, /a\.test\.dx/)
+  renameSync(trace + '.fail', trace + '.fail-once')
+  writeFileSync(trace + '.complete', '')
   const failed = list(0, '--jobs', '3')
-  rmSync(trace + '.fail')
+  assert.equal(existsSync(trace + '.fail-once'), false)
   if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
+    assert.match(readFileSync(trace + '.complete', 'utf8'), /^complete\n/)
     for (const {calls} of [initial, failed]) {
       const worker = calls.split('\n').find(line => line.includes(files[17]))
       assert.ok(worker)

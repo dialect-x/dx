@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native evaluator](docs/spec/evaluator.md) can reuse the last checked module for an identical expression in a piped value stream.
-Every execution gets a fresh Wasm instance.
+The [native test reader](docs/spec/tests.md) stages complete ranges of verified test names as plain text for `dx test --list`.
+A changed suite invalidates its own record while the launcher preserves the order of every range.
 
 ## Next small milestone
 
-Profile repeated `dx test --list` requests on the full checkout and a small external project on Linux amd64.
-Reduce the cost of warm discovery while preserving test order and detecting edits, additions and removals.
+Profile warm filtered test execution on the full checkout and a single suite on Linux amd64.
+Reduce the time to rerun one named test while preserving discovery diagnostics and invalidation after edits.
 
 ## Bootstrap details
 

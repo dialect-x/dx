@@ -2444,23 +2444,32 @@ cached_listings() {
     fi
     # Compiler suites link much of the compiler and cluster together in discovery order.
     weight=1
-    if [[ $dir == "$repo/compiler" ]]; then weight=16; fi
+    if [[ $dir == "$repo/compiler" || $dir == "$PWD/compiler" ]]; then weight=16; fi
     total=$((total+weight))
     costs+=("$total")
     suite_grant "$dir" || return 1
   done
-  local count=$((${#files[@]}-1)) start width pid error=0
+  local count=$((${#files[@]}-1)) start width index error=0 workers=$limit
   local end
-  local -a starts=() readers=() chunk=() result=("${files[0]}")
+  local -a starts=() readers=() chunk=() ready=() result=("${files[0]}")
   local -a reader=("${wasm_runner[@]}" --dir "$cache::cache" --dir "$repo/std::std" "${grants[@]}"
     "$repo/lib/test-record.wasm" "$reader_action" "$PWD" "$repo/std" "$digest" "$filter" "${roots[@]}")
   if (( count < 32 || limit == 1 )); then
-    "${reader[@]}" <"$work/files" >"$work/plan" || return 1
-    mapfile -d '' -t files <"$work/plan"
-    return
+    if "${reader[@]}" <"$work/files" >"$work/plan"; then
+      mapfile -d '' -t files <"$work/plan"
+      return
+    elif [[ $? == 3 && $action != --selected && -s $work/plan ]]; then
+      complete=("$work/plan")
+      return 0
+    fi
+    return 1
   fi
-  # Each reader returns its own leading diagnostic and a contiguous piece of the plan.
-  width=$(((total+limit-1)/limit))
+  # Readers are smaller than compiler workers and share the CPU and memory budget.
+  if [[ $action != --selected ]] && (( ! test_jobs && execution_limit > workers )); then
+    workers=$execution_limit
+    (( workers <= 16 )) || workers=16
+  fi
+  width=$(((total+workers-1)/workers))
   (( width >= 16 )) || width=16
   for (( start=1; start<=count; start=end )); do
     for (( end=start+1; end<=count; end++ )); do
@@ -2473,12 +2482,31 @@ cached_listings() {
     ) >"$work/read-$start" &
     readers+=("$!")
   done
-  for pid in "${readers[@]}"; do wait "$pid" || error=1; done
+  # Status 3 carries a complete nonempty listing with no plan framing.
+  for index in "${!readers[@]}"; do
+    start=${starts[index]}
+    if wait "${readers[index]}"; then continue
+    elif [[ $? == 3 && $action != --selected && -s $work/read-$start ]]; then
+      ready[index]=$work/read-$start
+    else error=1
+    fi
+  done
   (( ! error )) || return 1
-  for start in "${starts[@]}"; do
-    mapfile -d '' -t chunk <"$work/read-$start" || return 1
-    [[ ${chunk[0]-} == "${files[0]}" ]] || return 1
-    result+=("${chunk[@]:1}")
+  if (( ${#ready[@]} == ${#readers[@]} )); then
+    complete=("${ready[@]}")
+    return 0
+  fi
+  for index in "${!starts[@]}"; do
+    start=${starts[index]}
+    if [[ -n ${ready[index]-} ]]; then
+      # Keep the verified range on disk even when a sibling needs recompilation.
+      staged[${#result[@]}]=${ready[index]}
+      result+=("" "")
+    else
+      mapfile -d '' -t chunk <"$work/read-$start" || return 1
+      [[ ${chunk[0]-} == "${files[0]}" ]] || return 1
+      result+=("${chunk[@]:1}")
+    fi
   done
   files=("${result[@]}")
 }
@@ -2755,7 +2783,7 @@ run_plan() {
 # Delay publication so fallback cannot duplicate output from earlier files.
 list_discovered() (
   local work= i=1 j=0 limit execution_limit=1 size value failed=0 retry=0 dir file verified_ready=0
-  local -a files=() group=() pids=() out=() err=()
+  local -a files=() group=() pids=() out=() err=() complete=() staged=()
   local cache=${DX_CACHE_DIR:-$repo/_build}/dx-tests-v4 digest=
   local -a listing_grant=()
   stream_work || exit 2
@@ -2775,13 +2803,14 @@ list_discovered() (
     limit=1
     files=("" "${test_roots[0]}")
     if [[ -n $digest ]] && printf '%s\0' "${files[@]}" >"$work/files" &&
-       cached_listings 2>/dev/null && [[ ${#files[@]} == 3 && -z ${files[1]} && -n ${files[2]} ]]; then
-      printf '%s' "${files[2]}" || exit 1
+       cached_listings 2>/dev/null && (( ${#complete[@]} )); then
+      cat "${complete[@]}" || exit 1
       exit 0
     fi
     discover_test_files || exit 2
   else
-    test_limit
+    limit=1
+    if [[ $action == --selected ]]; then test_limit; fi
     # Verify explicit library modules before walking and fall through on duplicates or misses.
     if [[ $action == --selected && -n $discovery_workspace && ${#test_grants[@]} == 0 && ${#test_roots[@]} -gt 1 ]]; then
       files=("" "${test_roots[@]}")
@@ -2790,13 +2819,17 @@ list_discovered() (
       fi
     fi
     discover_test_files || exit 2
+    if [[ $action != --selected ]] && (( ${#files[@]} > 2 )); then test_limit; fi
     # Once the walker has resolved duplicates, a complete set of nonempty modules is a test plan.
     if [[ $action == --selected && -z $discovery_workspace && ${#files[@]} -gt 2 ]]; then
       if run_plan --verified-only; then exit 0
       elif [[ $? != 2 ]]; then exit 1
       fi
     fi
-    cached_listings 2>/dev/null || :
+    if cached_listings 2>/dev/null && (( ${#complete[@]} )); then
+      cat "${complete[@]}" || exit 1
+      exit 0
+    fi
   fi
   local index group_heap=134217728 shared_heap=0 position=0
   local -a pending=() bytes=()
@@ -2820,9 +2853,13 @@ list_discovered() (
   while (( i < ${#files[@]} )); do
     file=${files[i]}
     if [[ -z $file ]]; then
-      out+=("$work/$j.out")
-      if [[ $action == --selected ]]; then printf 'T%s\0' "${files[i+1]}" >"$work/$j.out" || exit 2
-      else printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
+      if [[ -n ${staged[i]-} ]]; then
+        out+=("${staged[i]}")
+      else
+        out+=("$work/$j.out")
+        if [[ $action == --selected ]]; then printf 'T%s\0' "${files[i+1]}" >"$work/$j.out" || exit 2
+        else printf '%s' "${files[i+1]}" >"$work/$j.out" || exit 2
+        fi
       fi
       i=$((i+2))
       j=$((j+1))

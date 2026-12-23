@@ -21,7 +21,10 @@ The [record reader](../../compiler/test-record.dx) checks the general runner's `
 It verifies the full record digest, selected compiler and input hashes before filtering names.
 For one explicit dX file the launcher can print a verified nonempty listing before starting the file walker or scheduling workers.
 Discovery still supplies the diagnostic for an empty selection.
-The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to the compiler's own suites.
+The launcher splits large requests into contiguous ranges within the job limit and assigns smaller ranges to suites in the checkout's compiler directory.
+Listing uses up to 16 record readers by default when CPU and memory allow.
+Each reader stages a fully verified nonempty range as plain text so the launcher can concatenate it in order without copying test names through shell variables.
+If a different range needs compilation the verified text stays staged until the entire request finishes.
 Each reader shares input digests only within the directory grant that validated the path.
 If any reader fails, the launcher discards every partial result and sends the original list to the compiler.
 Library entries also require the same workspace, manifest and lockfile state.

@@ -157,20 +157,29 @@
 (fn/private flush [(out text/Builder)] unit/T
   (if (= (text/builder-length out) 0) () (do (field "") (field (text/of-builder out)))))
 
-(fn/private plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder)] unit/T
-  (if (= i (array/length files)) (flush out)
-    (let label (array/get files i)
-      (if (text/= label "") (flush out)
-        (match (lookup request label)
-          ((Some lines) :when (get request select)
-            (do
-              (if (= (array/length lines) 0) () (do (field "") (field label)))
-              (plan request files (+ i 1) out)))
-          ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line (nul)))))
-            (do
-              (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
-              (plan request files (+ i 1) out)))
-          (_ (do (flush out) (field label) (plan request files (+ i 1) (text/builder)))))))))
+; Delay the diagnostic until the first miss so a complete listing can be copied verbatim.
+(fn/private plan [(request Request) (files (array/T text/T)) (i i32/T) (out text/Builder) (complete bool/T)] unit/T
+  (let label (if (= i (array/length files)) "" (array/get files i))
+    (if (text/= label "")
+      (if complete
+        (if (= (text/builder-length out) 0) (field (array/get files 0))
+          (do (cli/print (text/of-builder out)) (cli/exit 3)))
+        (flush out))
+      (match (lookup request label)
+        ((Some lines) :when (get request select)
+          (do
+            (if (= (array/length lines) 0) () (do (field "") (field label)))
+            (plan request files (+ i 1) out false)))
+        ((Some lines) :when (array/all lines (lambda [line] (! (text/contains line (nul)))))
+          (do
+            (array/for-each lines (lambda [line] (do (text/append out line) (text/append out "\n"))))
+            (plan request files (+ i 1) out complete)))
+        (_
+          (do
+            (if complete (field (array/get files 0)) ())
+            (flush out)
+            (field label)
+            (plan request files (+ i 1) (text/builder) false)))))))
 
 (fn/private grants [(roots (map/T text/T Root)) (names (array/T text/T)) (i i32/T)] unit/T
   (if (= i (array/length names)) ()
@@ -511,9 +520,10 @@
           ((:or "--discover-workspace" "--selected-workspace") :when (> (array/length names) 0) (array/get names 0))
           ((:or "--selected" "--discover") "")
           (_ (do (cli/exit 2) ""))))]
-        (do
-          (grants roots names 0)
-          (field (array/get files 0))
-          (plan (new Request (or (text/= mode "--selected") (text/= mode "--selected-workspace"))
-            cwd std compiler filter (root std 4) roots workspace) files 1 (text/builder)))))
+        (let select (or (text/= mode "--selected") (text/= mode "--selected-workspace"))
+          (do
+            (grants roots names 0)
+            (if select (field (array/get files 0)) ())
+            (plan (new Request select cwd std compiler filter (root std 4) roots workspace)
+              files 1 (text/builder) (! select))))))
     (_ (cli/exit 2))))

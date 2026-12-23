@@ -50,7 +50,10 @@ An unsupported protocol can retry from the same snapshot.
 ## Native test discovery and execution
 
 The [record reader](../../../../../compiler/test-record.dx) receives the cache on descriptor 3, the standard library on 4 and one preopen per physical suite directory from 5 onwards.
-In its NUL-delimited output, an empty path introduces the ready text for a contiguous group of hits.
+For listing only, status 3 returns a complete nonempty range as plain text.
+Wait for every reader before publishing any of those ranges and discard all of them on failure.
+Status 0 returns a NUL-delimited plan starting with the empty selection diagnostic.
+In this plan an empty path introduces the ready text for a contiguous group of hits.
 Every other path still requires a compiler.
 A fully cached listing can finish without launching the compiler.
 For a single explicit file the launcher sends the label directly to the reader with an empty diagnostic field.
