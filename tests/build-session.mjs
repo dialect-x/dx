@@ -1,7 +1,7 @@
 import {bootstrapJobs, runPool, runWorker, runWorkerCheck} from './bootstrap-worker.mjs'
 import {copyForEdits} from './editable-copy.mjs'
 import {compilerSession, standaloneSession} from '../tools/standalone-session.mjs'
-import {compileStandalone, compilerArgs, definitionPath, sourceLayout} from '../tools/standalone.mjs'
+import {answerScalar, compileStandalone, compilerArgs, definitionPath, sourceLayout, standard} from '../tools/standalone.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
@@ -890,6 +890,58 @@ async function mixedBuilds() {
   }
 }
 
+// A scalar exchange makes a fresh compilation observable independently of the final bytes.
+async function restoredBuild() {
+  const manifest = join(cwd, 'dx.lib')
+  const lock = join(cwd, 'dx.lock')
+  const dep = '(fn value [] i32/T 7)'
+  const main = '(import leaf) (fn answer [] i32/T (+ (compile (+ 20 15)) (leaf/value)))'
+  writeFileSync(manifest, '(library "undo")', {flag: 'wx'})
+  edit(entry, main)
+  edit(leaf, dep)
+  const session = compilerSession(compilerArgs(standalone, sourceLayout(entry), 'session',
+    ['publish', cwd, join(standard, '..')], {builder: true, scalar: 'session'}), true)
+  async function compile(fresh) {
+    let frame = await session.exchange('module')
+    const requested = typeof frame === 'string' && frame.startsWith('DXSCALAR1 ')
+    if (requested) {
+      const {answer} = answerScalar(frame, [])
+      frame = await session.exchange(JSON.stringify(answer))
+    }
+    assert.equal(requested, fresh, 'unexpected compile-time evaluation count after an edit')
+    return frame
+  }
+  async function failure(pattern) {
+    const reply = JSON.parse(await session.exchange('module'))
+    assert.equal(reply.ok, false)
+    assert.match(reply.diagnostic, pattern)
+  }
+  try {
+    const first = await compile(true)
+    assert.equal(first.ok, true)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(first.bytes)).exports.answer(), 42)
+    edit(leaf, '(fn value [] i32/T false)')
+    await failure(/leaf.dx.*expects i32\/T, got bool\/T/)
+    unlinkSync(leaf)
+    await failure(/leaf/)
+    edit(leaf, dep)
+    writeFileSync(lock, 'stale', {flag: 'wx'})
+    await failure(/stale dx.lock/)
+    unlinkSync(lock)
+    assert.deepEqual(await compile(false), first)
+    assert.deepEqual(await compile(false), first)
+    edit(leaf, '(fn value [] i32/T true)')
+    await failure(/leaf.dx.*expects i32\/T, got bool\/T/)
+    edit(leaf, dep)
+    edit(entry, main.replace('15', '16'))
+    const changed = await compile(true)
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(changed.bytes)).exports.answer(), 43)
+  } finally {
+    await session.finish()
+    unlinkSync(manifest)
+  }
+}
+
 async function buildSessions() {
   writeFileSync(entry, '(import leaf) (fn main [] unit/T (leaf/go))')
   const simple = '(fn go [] unit/T ())'
@@ -1082,6 +1134,7 @@ async function buildSessions() {
   if (installed) invalidFrames()
   await mixedBuilds()
   await batchBuilds()
+  await restoredBuild()
 }
 
 try {

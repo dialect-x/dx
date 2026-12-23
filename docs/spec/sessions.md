@@ -105,3 +105,10 @@ If checking or lowering records call target predictions, the next build checks t
 The compiler limits the extra build baseline to 1,048,576 UTF-16 code units across the loaded source files.
 On a reply cache miss it checks exports and layout and emits a new binary.
 A repeated build of the same kind can reuse a successful reply after rechecking the inputs.
+
+After an error the binary publication session can retain the watched inputs and completed frames of one successful revision.
+An exact undo reuses a frame only after checking every input, including imported sources, manifests and the absence of optional lockfiles.
+The recovery record keeps no prepared graph and supplies no diagnostics.
+Command and module frames have separate keys and one-shot requests never consume a recovery frame.
+A new successful build replaces the recovery opportunity.
+The host still validates the result and checks the destination before publishing.

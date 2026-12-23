@@ -151,7 +151,8 @@ For Wasm or WAT output use `./dx build --compiler FILE.wasm [--workspace DIR] --
 The standalone session keeps Wasmtime running and validates source bytes before each build.
 Unchanged files can retain their syntax trees across edits.
 While all inputs remain identical, a repeated build can reuse a successful reply for the same output kind.
-A source, manifest or lockfile change invalidates saved replies.
+A source, manifest or lockfile change prevents reuse while it differs.
+After a failed build, restoring all previous inputs lets the session reuse the last successful output of the requested kind.
 The launcher validates the module before publication and rejects symbolic links and outputs that alias the compiler, a source, a manifest or a loaded lockfile.
 Restart the session to use a different compiler binary.
 

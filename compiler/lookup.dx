@@ -785,7 +785,8 @@
 (fn/private build-reply [(cache SessionCache) (plain bool/T) (overlay (option/T text/T) :default (variant _ None))
   (publish bool/T :default false) (once bool/T :default false)]
   (result/T byte-array/T text/T)
-  (inspect-bytes cache overlay (if plain "module" "build") (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
+  (inspect-bytes cache overlay (if once (if plain "module-once" "build-once") (if plain "module" "build"))
+    (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
     (lambda [prepared files]
       (let/* [
         (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
@@ -1116,12 +1117,41 @@
                   (json/quote (text/format message "\n")) "}"))))))
         (_ (cli/exit 1)))))))
 
+; A failed edit can replace the prepared graph before the user restores the last good sources.
+; Retain only the watched inputs and completed frames from that revision.
+(struct/private Published [(inputs (array/T Watched)) (answers (map/T text/T byte-array/T))])
+(struct/private Recovery [(mut previous (option/T Published))])
+
+(fn/private publish-reply [(cache SessionCache) (recovery Recovery) (line text/T)] (result/T byte-array/T text/T)
+  (let/* [
+    (plain (or (text/= line "module") (text/= line "module-once")))
+    (once (text/ends-with line "-once"))
+    (_ (match (get recovery previous)
+      ((Some previous) :when (! once)
+        (match (map/get (get previous answers) line)
+          ((Some bytes) :when (array/all (get previous inputs) unchanged)
+            (return (variant _ Ok bytes)))
+          (_ ())))
+      (_ ())))
+    (prior (get (get cache saved) current))
+    (answer (build-reply cache plain :publish true :once once))]
+    (do
+      (match answer
+        ((Ok _) (set recovery previous (variant _ None)))
+        ((Err _)
+          (match prior
+            ((Some old) :when (> (map/size (get old answers)) 0)
+              (set recovery previous (variant _ Some (new Published (get old inputs) (get old answers)))))
+            (_ ()))))
+      answer)))
+
 ; Each switch starts with an empty cache, even when checking and emitting the same file.
 (fn/private session [(entry Input) (names (array/T text/T))] unit/T
   (let/* [
     (batch (match names ((:array "--batch" :rest files) files) (_ (array/literal text/T))))
     (batched (> (array/length batch) 0))
     (publish (match names ((:array "publish" _ _) true) (_ false)))
+    (recovery (new Recovery (variant _ None)))
     (inspect (match names ((:array "inspect" _ _) true) (_ false)))
     (checker (or inspect (match names ((:array "check" :rest) true) (_ false))))
     (locate (match names
@@ -1139,9 +1169,7 @@
                 (cli/write-bytes (session-answer (if publish
                   (match line
                     ((:or "build" "module" "build-once" "module-once")
-                      (let/* [
-                        (plain (or (text/= line "module") (text/= line "module-once")))
-                        (answer (build-reply cache plain :publish true :once (text/ends-with line "-once")))]
+                      (let answer (publish-reply cache recovery line)
                         (match answer
                           ((Err message)
                             (let diagnostic (option/value-or (session-request/inspection-error (get entry entry) message locate) message)

@@ -260,6 +260,9 @@ Use a fresh `symbol/for-pass` index for each emission and keep artifacts out of 
 When reusing a validated prefix of the previous input list, compare each file’s old position with the first change and record its new position for the next request.
 Exercise reordered imports followed by a leaf edit and compare both bytes and paths with a fresh build.
 Only the host publishes the module and returns the public status reply.
+Use a compile-time scalar request to distinguish a fresh build from a replay after undo.
+Answer any scalar request before asserting that it was expected so a failed assertion can still close the worker.
+See `restoredBuild` in the [build session tests](../../../../../tests/build-session.mjs) for a missing import, a stale lockfile and a partial restoration.
 Run `node tests/build-session.mjs --compiler FILE.wasm` to compare repeated builds with one-shot output and exercise publication failures.
 Exercise edit recovery through `tests/launcher.mjs` with a rebuilt compiler.
 

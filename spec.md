@@ -149,11 +149,13 @@ The [launcher](docs/spec/self-entry.md) loads test and evaluation functions only
 [Resident Wasm builds](docs/spec/launcher.md) can compile direct checkout compiler and standard library files on Linux amd64 without Node.
 The publisher reuses validation for identical bytes while rechecking grants and output aliases.
 
+[Build sessions](docs/spec/sessions.md) can replay the last successful command or module after a failed edit when every watched input matches again.
+
 ## Next small milestone
 
-Reduce the time to recover a successful compiler build after a broken source edit.
-Measure which stages repeat when a dependency returns to its previous contents.
-Keep diagnostics current and compare the repaired compiler byte for byte with a clean bootstrap.
+Profile resident self-builds after a valid dependency edit that changes the emitted compiler.
+Compare the costs of loading, checking and lowering with those of a clean build.
+Reduce the dominant repeated work while checking bytes and diagnostics against fresh compilations.
 
 ## Bootstrap details
 
