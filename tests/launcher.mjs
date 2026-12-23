@@ -1,4 +1,4 @@
-import {i31Inputs, listExpressions, nullablePairs, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1449,6 +1449,13 @@ async function checkPreviewExecution() {
       rmSync(trace)
     }
     const listFlags = ['--import', 'std/list']
+    // An inactive array payload still needs the general evaluator.
+    for (const expression of ['(variant (result/T i32/T (Nullable (array/T i32/T))) Ok 42)',
+      '(variant (result/T (Nullable (array/T text/T)) bool/T) Err false)']) {
+      await compareEvaluation(expression, path, result)
+      assert.equal(readFileSync(trace, 'utf8'), 'x')
+      rmSync(trace)
+    }
     const somePair = '(variant (option/T (pair/T text/T text/T)) Some (pair/make "left" "right"))'
     const ok = '(variant (result/T text/T i32/T) Ok "ready")'
     const err = '(variant (result/T i32/T text/T) Err "missing")'
@@ -1460,6 +1467,7 @@ async function checkPreviewExecution() {
       [pair, '(first A) (second B)', '(second A) (first B)', '(pair/make "left" "right")'],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', err],
+      [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', nullableResults[0]],
     ]) {
       const trap = '(if true (trap) ' + expression + ')'
       await compareEvaluation(trap, path, flags)
@@ -1520,7 +1528,8 @@ async function checkPreviewExecution() {
       ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
-      ['result-scalars', '(variant (result/T i32/T i64/T) Ok 42)', result],
+      ['result-values', '(variant (result/T i32/T i64/T) Ok 42)', result],
+      ['result-values', nullableResults[1], result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1802,6 +1811,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch([
         ...[126, 127, 128].map(n => '(variant (result/T text/T i32/T) Ok "' + 'x'.repeat(n) + '🌱!")'),
         '(variant (result/T bool/T unit/T) Err ())', '(variant (result/T i31/T bool/T) Ok (i31/from-i32 -1))',
+        ...nullableResults,
         '(variant (result/T f64/T i64/T) Err (i64/literal "9223372036854775807"))',
         '(variant (result/T i32/T f32/T) Err (f32/from-bits 1))',
         '(variant (result/T text/T text/T) Ok "")',

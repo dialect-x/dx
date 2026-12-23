@@ -163,11 +163,14 @@ The compiler resolves bare type parameters directly when checking record fields 
 On Linux amd64, [native evaluation](docs/spec/evaluator.md) displays direct and optional pairs with nullable text or signed 31-bit references in either field.
 One-shot and piped requests distinguish `(None)`, `(Some (Pair null null))` and quoted text.
 
+The [native result helper](docs/spec/evaluator.md) displays nullable text and signed 31-bit references in either constructor.
+The compiler checks both payload types before choosing the helper.
+
 ## Next small milestone
 
-Extend native [evaluation](docs/spec/evaluator.md) to results with nullable text and signed 31-bit reference payloads on Linux amd64.
-Check both constructors and preserve the distinction between null and quoted text.
-Keep unsupported payloads on the general preview path even when their constructor is inactive.
+Display flat public records of scalar fields in native evaluation on Linux amd64.
+Use the checked preview plan and shared dX field formatter to preserve field labels, order, limits and inferred type spelling.
+Compare one-shot and piped requests with the general evaluator and keep unsupported shapes on the existing fallback path.
 
 ## Bootstrap details
 

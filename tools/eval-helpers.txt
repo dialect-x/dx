@@ -48,8 +48,8 @@ option-text-pair
 option-unit
 pair-values
 result-i32-text
-result-scalars
 result-text-i32
+result-values
 text
 text-array
 text-list

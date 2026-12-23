@@ -85,7 +85,7 @@ For one-shot evaluation select the advertised helper before compiling accessors.
 Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
 Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
-Keep the conversion wrappers for `v128/T`, `pair-values`, `option-pair-values` and `result-scalars` and run the expression's effect and host import checks even when accessors are omitted.
+Keep the conversion wrappers for `v128/T`, `pair-values`, `option-pair-values` and `result-values` and run the expression's effect and host import checks even when accessors are omitted.
 When a helper changes its Wasm import signature or the meaning of its fields, give it a new manifest name so an older binary cannot be selected.
 Build each package from its own checkout and verify the advertised helper names before testing both compiler and launcher combinations.
 Passing an old compiler to the current distribution script still packages the current helpers.

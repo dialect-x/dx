@@ -1,4 +1,4 @@
-import {listExpressions, nullablePairs, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {listExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2295,7 +2295,7 @@ async function scalarStream() {
     '(variant (result/T i64/T f32/T) Err (f32/from-bits -1))',
     '(variant (result/T f32/T i32/T) Ok (f32/from-bits 2139095040))',
     '(result/map (variant (result/T i32/T f32/T) Ok 42) (lambda [(n i32/T)] (i64/from-i32 n)))',
-    ...referenceOptions, ...boundary, '42'].join('\n')
+    ...referenceOptions, ...boundary, ...nullableResults, '42'].join('\n')
   const vectors = ['((vector/create i32/T))', '(vector/with-capacity 32 99)',
     '(let v (vector/with-capacity 32 99) (do (vector/push v 7) v))',
     '(vector/of-iter (iter/range 0 16))', '(vector/of-iter (iter/range 0 19))',
@@ -2360,6 +2360,10 @@ async function scalarStream() {
   assert.deepEqual(fields.slice(-6).map(reply => reply.truncated), [false, false, true, true, true, true])
   const replies = repliesFor('enums')
   assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable', 'unreachable'])
+  const payloads = replies.slice(-1 - nullableResults.length, -1)
+  assert.deepEqual(payloads.slice(0, 4).map(reply => reply.value),
+    ['(Ok null)', '(Err "null")', '(Ok -1073741824)', '(Err null)'])
+  assert.equal(payloads.filter(reply => reply.truncated).length, 2)
   assert.equal(replies[5].truncated, false)
   assert.ok(replies.some(reply => reply.truncated))
   const rows = repliesFor('vectors')

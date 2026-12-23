@@ -57,11 +57,15 @@ Each field must store its corresponding type parameter directly because the help
 Reordered fields use the general evaluator even when both values are text.
 
 Direct result helpers accept [text successes with 32-bit integer errors](../../tools/eval-result-text-i32.dx) and [32-bit integer successes with text errors](../../tools/eval-result-i32-text.dx).
-A [shared helper](../../tools/eval-result-scalars.dx) handles the remaining combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
-Its generated wrapper evaluates the expression once and preserves the outer constructor.
+A [shared helper](../../tools/eval-result-values.dx) handles the remaining combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+Either payload can also be `(Nullable text/T)` or `(Nullable i31/T)`.
+The compiler checks both declared payload types even when the expression always constructs the same variant.
+The `result-values` wrapper evaluates the expression once and preserves the outer constructor.
 The wrapper returns one immutable structural record with a success flag, a field kind and separate slots for a signed 64-bit integer, a double and a nullable reference.
-The helper quotes a non-null text reference or uses the field kind to render an integer, float, boolean or unit value.
-Signed 31-bit references are sign-extended before conversion to 64 bits.
+The field kind distinguishes a null reference from a numeric zero, a boolean or a unit value.
+Non-null text stays quoted, so `(Ok null)` and `(Ok "null")` are distinct.
+The helper reads a present nullable 31-bit reference as a signed integer.
+Non-nullable 31-bit references are sign-extended before conversion to 64 bits.
 Integer payloads retain their full precision.
 All result helpers require the standard constructor order of `Ok` followed by `Err`.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.

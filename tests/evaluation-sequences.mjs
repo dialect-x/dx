@@ -32,6 +32,22 @@ export const nullablePairs = [
   ]),
 ]
 
+/** Checks both result tags with null references, signed boundaries and clipped text. */
+export const nullableResults = [
+  '(variant (result/T (Nullable text/T) i32/T) Ok (ref/null text/T))',
+  '(variant (result/T i32/T (Nullable text/T)) Err (ref/nullable "null"))',
+  '(variant (result/T (Nullable i31/T) (Nullable text/T)) Ok (ref/nullable (i31/from-i32 1073741824)))',
+  '(variant (result/T (Nullable text/T) (Nullable i31/T)) Err (ref/null i31/T))',
+  '(variant (result/T (Nullable i31/T) i64/T) Err (i64/literal "-9223372036854775808"))',
+  '(variant (result/T bool/T (Nullable text/T)) Ok false)',
+  '(result/map (variant (result/T i32/T text/T) Ok 1) (lambda [(n i32/T)] (ref/nullable (i31/from-i32 n))))',
+  '(result/map-error (variant (result/T text/T i32/T) Err 1) (lambda [(n i32/T)] (ref/null text/T)))',
+  ...referenceInputs.slice(1).flatMap(([type, inputs]) => inputs.flatMap(value => [
+    `(variant (result/T ${type} bool/T) Ok ${value})`,
+    `(variant (result/T unit/T ${type}) Err ${value})`,
+  ])),
+]
+
 const numericInputs = [
   ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
   ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
