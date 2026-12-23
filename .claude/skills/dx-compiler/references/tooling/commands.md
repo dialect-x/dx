@@ -166,6 +166,9 @@ For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$
 The same command accepts `core`, `unsaved`, `checks`, `mixed`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules`, `loose`, `pool` and `pages` in any combination.
 The native host checks use up to seven batches with independent scratch directories and cold dX caches.
 Parallel batches share one read-only installation except for `pages`, which modifies its own copy.
+Within each comparison the general runner can overlap the installed commands because it uses a separate suite cache.
+Keep automatic compiler selection before explicit selection and await the entire comparison before editing any inputs.
+When changing these checks, compare the sequence of arguments, input, status and both output streams within each group, including calls through local aliases.
 Add `--timings` to see the setup and individual check durations in either runner.
 Use `--jobs 1` on `tests/test-host.mjs` or `tests/commands.sh --native test-host` to run all selected host checks serially in one checkout.
 Keep `pages` last in its checkout because it invalidates helper stamps.

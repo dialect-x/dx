@@ -2,13 +2,20 @@ import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
 import assert from 'node:assert/strict'
-import {execFileSync, spawn, spawnSync} from 'node:child_process'
+import {execFile, execFileSync, spawn, spawnSync} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {tmpdir} from 'node:os'
 import {join, relative} from 'node:path'
 import {fileURLToPath} from 'node:url'
+
+const {values, positionals} = parseArgs({allowPositionals: true, options: {
+  jobs: {type: 'string'}, timings: {type: 'boolean'},
+}})
+const jobs = Number(values.jobs ?? bootstrapJobs())
+assert.ok(Number.isSafeInteger(jobs) && jobs > 0, '--jobs requires a positive integer')
+const comparisonJobs = Math.min(2, jobs)
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const cwd = mkdtempSync(join(tmpdir(), 'dx test host '))
@@ -26,18 +33,29 @@ const checkout = workerData?.checkout ?? cwd
 const launcher = join(checkout, 'dx')
 const host = join(checkout, 'lib/test-host')
 
-// Compare the entire public response with the general runner on the same sources.
-function compareInput(directory, input, status, ...args) {
-  const expected = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args],
-    {cwd: directory, input, env, encoding: 'utf8'})
-  assert.equal(expected.status, status, expected.stdout + expected.stderr)
-  const choices = [[], ['--compiler', compiler]]
-  for (const flags of choices) {
-    const got = spawnSync(launcher, ['test', ...flags, ...args], {cwd: directory, input, env: blocked, encoding: 'utf8'})
-    assert.equal(got.status, status, got.stdout + got.stderr)
-    assert.equal(got.stdout, expected.stdout)
-    assert.equal(got.stderr, expected.stderr)
+// A fresh reference reads the same sources but uses its own suite cache.
+async function compareInput(directory, input, status, ...args) {
+  function run(command, argv, environment) {
+    return new Promise((resolve, reject) => {
+      const child = execFile(command, argv, {cwd: directory, env: environment, encoding: 'utf8'}, (error, stdout, stderr) => {
+        if (error && error.code !== 1) reject(error)
+        else resolve({status: error?.code ?? 0, stdout, stderr})
+      })
+      child.stdin.end(input)
+    })
   }
+  let expected, automatic, explicit
+  // Keep the two installed commands in order so the second sees the first one's cache.
+  await runPool([
+    async () => { expected = await run(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...args], env) },
+    async () => {
+      automatic = await run(launcher, ['test', ...args], blocked)
+      explicit = await run(launcher, ['test', '--compiler', compiler, ...args], blocked)
+    },
+  ], comparisonJobs, run => run())
+  assert.equal(expected.status, status, expected.stdout + expected.stderr)
+  assert.deepEqual(automatic, expected)
+  assert.deepEqual(explicit, expected)
   return expected
 }
 
@@ -46,7 +64,7 @@ function compareAt(directory, status, ...args) {
 }
 
 function compare(status, ...options) {
-  compareAt(cwd, status, ...options, file)
+  return compareAt(cwd, status, ...options, file)
 }
 
 async function sourceExamples() {
@@ -63,22 +81,22 @@ async function sourceExamples() {
   writeFileSync(path, lines.join('\n'), {flag: 'wx'})
   for (const ending of ['\n', '\r\n', '\r']) {
     writeFileSync(path, lines.join(ending))
-    compareAt(directory, 0, '--list', name)
-    compareAt(directory, 0, name)
+    await compareAt(directory, 0, '--list', name)
+    await compareAt(directory, 0, name)
   }
-  compareAt(directory, 0, '--filter', 'marked', name)
-  compareAt(directory, 1, '--filter', 'detached', name)
-  compareAt(directory, 0, '--list', '--filter', 'marked', name)
-  compareAt(directory, 1, '--list', '--filter', 'detached', name)
+  await compareAt(directory, 0, '--filter', 'marked', name)
+  await compareAt(directory, 1, '--filter', 'detached', name)
+  await compareAt(directory, 0, '--list', '--filter', 'marked', name)
+  await compareAt(directory, 1, '--list', '--filter', 'detached', name)
   writeFileSync(path, lines.join('\n').replace('"marked" (answer)', '"marked" missing'))
   utimesSync(path, 1, 1)
-  compareAt(directory, 1, '--list', name)
-  compareAt(directory, 1, '--filter', 'ordinary', name)
+  await compareAt(directory, 1, '--list', name)
+  await compareAt(directory, 1, '--filter', 'ordinary', name)
   writeFileSync(path, '(test "ordinary" true)\n; prose @example\n; ~~~dx\n; (test "bad" missing)\n; ~~~\n(fn value [] bool/T true)')
-  compareAt(directory, 0, '--list', name)
+  await compareAt(directory, 0, '--list', name)
   writeFileSync(path, '(fn value [] text/T "@example")\n(test "ordinary" true)')
-  compareAt(directory, 0, '--list', name)
-  compareAt(directory, 0, name)
+  await compareAt(directory, 0, '--list', name)
+  await compareAt(directory, 0, name)
 
   const helper = join(directory, 'leaf.dx')
   const module = 'example.test.dx'
@@ -87,19 +105,19 @@ async function sourceExamples() {
     ';   (= (compile (leaf/value)) 42))', '; ~~~', '(fn value [] i32/T 42)', '(test "plain" true)'].join('\r\n')
   writeFileSync(helper, '(fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(example, source, {flag: 'wx'})
-  compareAt(directory, 0, module)
-  compareAt(directory, 0, '.')
+  await compareAt(directory, 0, module)
+  await compareAt(directory, 0, '.')
   writeFileSync(helper, '(fn value [] i32/T 41)')
   utimesSync(helper, 1, 1)
-  compareAt(directory, 1, module)
-  compareAt(directory, 1, '--jobs', '2', name, module)
+  await compareAt(directory, 1, module)
+  await compareAt(directory, 1, '--jobs', '2', name, module)
   writeFileSync(example, source.replace('42))', '41))'))
   utimesSync(example, 1, 1)
-  compareAt(directory, 0, module)
-  compareAt(directory, 0, '--jobs', '1', '.')
+  await compareAt(directory, 0, module)
+  await compareAt(directory, 0, '--jobs', '1', '.')
   writeFileSync(example, source.replace('42))', 'missing))'))
   utimesSync(example, 1, 1)
-  compareAt(directory, 1, module)
+  await compareAt(directory, 1, module)
 
   const suite = relative(cwd, example)
   const ordinary = '(test "ordinary" true)'
@@ -137,9 +155,9 @@ async function sourceExamples() {
   change(example, source.replace('42))', '41))'))
   await resident(selected, blocked, async check => { await check(1) }, suite)
   writeFileSync(join(directory, 'dx.lib'), '(library "examples")', {flag: 'wx'})
-  compareAt(directory, 1, '--filter', 'computed', '.')
+  await compareAt(directory, 1, '--filter', 'computed', '.')
   change(example, source)
-  compareAt(directory, 0, '--filter', 'computed', '.')
+  await compareAt(directory, 0, '--filter', 'computed', '.')
   change(path, lines.join('\n'))
   await resident([], blocked, async check => {
     await check(0, 'list')
@@ -149,7 +167,7 @@ async function sourceExamples() {
   }, relative(cwd, path))
 }
 
-function mixedInputs() {
+async function mixedInputs() {
   const project = mkdtempSync(join(cwd, 'mixed '))
   const page = 'docs/guide.MD'
   const module = 'sample.dx'
@@ -162,25 +180,25 @@ function mixedInputs() {
   create('empty.md', 'No tests here.')
   create('broken.dx', '(test "broken" missing)')
   const list = (status, ...args) => compareAt(project, status, '--list', ...args)
-  list(0, '--jobs', '1', page, module, './' + page)
-  list(0, '--jobs', '2', module, page, './' + module)
-  list(0, '--filter', 'example', page, module)
-  list(0, '--filter', 'page', module, page)
-  list(1, '--filter', 'absent', page, module)
-  list(0, 'empty.md', module)
-  list(1, 'broken.dx', page)
-  list(1, page, 'broken.dx')
+  await list(0, '--jobs', '1', page, module, './' + page)
+  await list(0, '--jobs', '2', module, page, './' + module)
+  await list(0, '--filter', 'example', page, module)
+  await list(0, '--filter', 'page', module, page)
+  await list(1, '--filter', 'absent', page, module)
+  await list(0, 'empty.md', module)
+  await list(1, 'broken.dx', page)
+  await list(1, page, 'broken.dx')
   const run = (status, ...args) => compareAt(project, status, ...args)
   create('plain.dx', '(test "plain" true)')
   const folder = join(cache, 'dx-test-v1')
   mkdirSync(folder, {recursive: true})
   const prior = new Set(readdirSync(folder))
-  run(0, '--jobs', '1', page, module, 'plain.dx', './' + page)
+  await run(0, '--jobs', '1', page, module, 'plain.dx', './' + page)
   const fresh = readdirSync(folder).filter(name => name.endsWith('.wasm') && !prior.has(name))
   assert.equal(fresh.length, 3)
   const identities = () => fresh.map(name => statSync(join(folder, name)).ino)
   const first = identities()
-  run(0, '--jobs', '2', module, page, 'plain.dx', './' + module)
+  await run(0, '--jobs', '2', module, page, 'plain.dx', './' + module)
   assert.deepEqual(identities(), first)
   const alternate = join(project, 'selected.wasm')
   const bytes = readFileSync(compiler)
@@ -203,33 +221,33 @@ function mixedInputs() {
   assert.equal(chosen(selected), output)
   assert.notEqual(statSync(explicit).ino, saved)
   assert.deepEqual(identities(), first)
-  run(0, '--filter', 'example', page, module)
-  run(0, '--filter', 'page', module, page)
-  run(1, '--filter', 'absent', page, module)
-  run(0, 'empty.md', module)
-  run(1, 'broken.dx', page)
-  run(1, page, 'broken.dx')
+  await run(0, '--filter', 'example', page, module)
+  await run(0, '--filter', 'page', module, page)
+  await run(1, '--filter', 'absent', page, module)
+  await run(0, 'empty.md', module)
+  await run(1, 'broken.dx', page)
+  await run(1, page, 'broken.dx')
   create('failure.dx', '(test "failure" false)')
-  run(1, 'failure.dx', page, module)
+  await run(1, 'failure.dx', page, module)
   writeFileSync(join(project, 'leaf.dx'), '(fn sample [] bool/T false)')
   utimesSync(join(project, 'leaf.dx'), 1, 1)
-  run(1, page, module)
+  await run(1, page, module)
   create('errors.md', '~~~dx\n(test "bad" missing)\n~~~\n~~~dx\n(test "bad2" missing)\n~~~\n')
-  run(1, 'broken.dx', 'errors.md', page, module)
+  await run(1, 'broken.dx', 'errors.md', page, module)
   mkdirSync(join(project, 'docs/nested.md'))
   create('docs/nested.md/one.test.dx', '(test "nested" true)')
   create('docs/two.test.dx', '(import leaf)\n(test "sibling" (leaf/page))')
   create('docs/implicit.md', '~~~dx\n(test "ignored" missing)\n~~~\n')
   create('docs/ignored.dx', '(test "also ignored" missing)')
   for (const check of [list, run]) {
-    check(0, '--jobs', '1', 'docs', page, 'docs/nested.md', './docs/two.test.dx')
-    check(0, '--jobs', '3', page, 'docs/two.test.dx', 'docs/', './' + page)
-    check(0, '--filter', 'nested', 'empty.md', 'docs/nested.md')
-    check(1, '--filter', 'absent', 'docs', page)
+    await check(0, '--jobs', '1', 'docs', page, 'docs/nested.md', './docs/two.test.dx')
+    await check(0, '--jobs', '3', page, 'docs/two.test.dx', 'docs/', './' + page)
+    await check(0, '--filter', 'nested', 'empty.md', 'docs/nested.md')
+    await check(1, '--filter', 'absent', 'docs', page)
   }
   create('docs/bad.test.dx', '(test "invalid" missing)')
-  list(1, 'errors.md', 'docs')
-  run(1, 'docs', 'errors.md')
+  await list(1, 'errors.md', 'docs')
+  await run(1, 'docs', 'errors.md')
   create('foreign.dx', '(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))')
   const redirected = spawnSync(launcher, ['test', page, 'foreign.dx'], {cwd: project, env: blocked, encoding: 'utf8'})
   assert.deepEqual([redirected.status, redirected.stdout, redirected.stderr], [45, '', ''])
@@ -238,18 +256,18 @@ function mixedInputs() {
   assert.deepEqual([batch.status, batch.stdout, batch.stderr], [45, '', ''])
 }
 
-function checkoutPages() {
+async function checkoutPages() {
   const page = 'guide.md'
   const path = join(cwd, page)
   const fence = '~~~dx\n(test "first" true)\n~~~\n'
   writeFileSync(path, fence, {flag: 'wx'})
-  compareAt(cwd, 0, page)
-  compareAt(cwd, 0, page)
+  await compareAt(cwd, 0, page)
+  await compareAt(cwd, 0, page)
   writeFileSync(path, fence + fence.replace('first', 'second'))
-  compareAt(cwd, 0, '--list', page)
-  compareAt(cwd, 0, '--filter', 'second', page)
-  compareAt(cwd, 0, '--jobs', '2', page)
-  compareAt(cwd, 1, '--list', '--filter', 'absent', page)
+  await compareAt(cwd, 0, '--list', page)
+  await compareAt(cwd, 0, '--filter', 'second', page)
+  await compareAt(cwd, 0, '--jobs', '2', page)
+  await compareAt(cwd, 1, '--list', '--filter', 'absent', page)
   const folder = 'more pages'
   const other = folder + '/other.MD'
   const empty = folder + '/empty.md'
@@ -257,27 +275,27 @@ function checkoutPages() {
   writeFileSync(join(cwd, folder, 'helper.dx'), '(fn value [] bool/T true)', {flag: 'wx'})
   writeFileSync(join(cwd, other), '~~~dx\n(import helper)\n(test "猫" (helper/value))\n~~~\n', {flag: 'wx'})
   writeFileSync(join(cwd, empty), '', {flag: 'wx'})
-  compareAt(cwd, 0, '--list', '--jobs', '2', page, other, './' + page, empty)
-  compareAt(cwd, 0, '--list', '--jobs', '1', '--filter', '猫', page, empty, other)
-  compareAt(cwd, 1, '--list', '--filter', 'absent', other, page)
-  compareAt(cwd, 1, '--list', empty, './' + empty)
-  compareAt(cwd, 0, '--jobs', '2', page, other, './' + page, empty)
-  compareAt(cwd, 0, '--jobs', '1', '--filter', '猫', page, empty, other)
-  compareAt(cwd, 1, '--filter', 'absent', other, page)
-  compareAt(cwd, 1, empty, './' + empty)
+  await compareAt(cwd, 0, '--list', '--jobs', '2', page, other, './' + page, empty)
+  await compareAt(cwd, 0, '--list', '--jobs', '1', '--filter', '猫', page, empty, other)
+  await compareAt(cwd, 1, '--list', '--filter', 'absent', other, page)
+  await compareAt(cwd, 1, '--list', empty, './' + empty)
+  await compareAt(cwd, 0, '--jobs', '2', page, other, './' + page, empty)
+  await compareAt(cwd, 0, '--jobs', '1', '--filter', '猫', page, empty, other)
+  await compareAt(cwd, 1, '--filter', 'absent', other, page)
+  await compareAt(cwd, 1, empty, './' + empty)
   const helper = join(cwd, folder, 'helper.dx')
   writeFileSync(helper, '(fn value [] bool/T false)')
   utimesSync(helper, 1, 1)
-  compareAt(cwd, 1, page, other)
+  await compareAt(cwd, 1, page, other)
   writeFileSync(helper, '(fn value [] bool/T true)')
   writeFileSync(join(cwd, empty), fence.replace('true', 'missing') + fence)
-  compareAt(cwd, 1, '--list', other, empty, page)
-  compareAt(cwd, 1, '--list', '--filter', 'absent', empty, page)
-  compareAt(cwd, 1, other, empty, page)
-  compareAt(cwd, 1, '--filter', 'absent', empty, page)
+  await compareAt(cwd, 1, '--list', other, empty, page)
+  await compareAt(cwd, 1, '--list', '--filter', 'absent', empty, page)
+  await compareAt(cwd, 1, other, empty, page)
+  await compareAt(cwd, 1, '--filter', 'absent', empty, page)
   writeFileSync(join(cwd, empty), '~~~dx\n(test "wrap" [seed] (= seed 2147483647))\n~~~\n')
-  compareAt(cwd, 1, '--cases', '2', '--seed', '2147483647', page, empty)
-  compareAt(cwd, 0, '--cases', '1', '--seed', '2147483647', page, empty)
+  await compareAt(cwd, 1, '--cases', '2', '--seed', '2147483647', page, empty)
+  await compareAt(cwd, 0, '--cases', '1', '--seed', '2147483647', page, empty)
   // A host import on the last page must redirect the request before any results are published.
   writeFileSync(join(cwd, empty), '~~~dx\n(import/fn read "extra" "read" [] bool/T)\n(test "foreign" (read))\n~~~\n')
   const foreign = environment => spawnSync(launcher, ['test', page, empty], {cwd, env: environment, encoding: 'utf8'})
@@ -287,7 +305,7 @@ function checkoutPages() {
   assert.equal(general.status, 1)
   assert.match(general.stderr, /Missing test host function "extra" "read"/)
   assert.equal(general.stdout.match(/ok guide\.md · first/g)?.length, 1)
-  compareAt(cwd, 0, '--filter', 'first', page, empty)
+  await compareAt(cwd, 0, '--filter', 'first', page, empty)
   const run = (environment, ...args) =>
     spawnSync(launcher, ['test', ...args, page], {cwd, env: environment, encoding: 'utf8'})
   const lookup = join(cwd, 'compiler/lookup.dx')
@@ -320,7 +338,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     assert.equal(focused(path, '--compiler', compiler), false)
   }
   writeFileSync(lookup, source)
-  compareAt(cwd, 1, '--list', '--filter', 'absent', page)
+  await compareAt(cwd, 1, '--list', '--filter', 'absent', page)
 
   for (const name of ['tools/test-files.dx', 'lib/test-record.wasm', 'lib/test-host']) {
     const helper = join(cwd, name)
@@ -341,7 +359,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   }
 }
 
-function unsaved() {
+async function unsaved() {
   const project = mkdtempSync(join(cwd, 'unsaved '))
   const dir = 'nested dir'
   const name = dir + '/draft.test.dx'
@@ -350,28 +368,28 @@ function unsaved() {
   mkdirSync(join(project, dir))
   writeFileSync(join(project, dir, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
   writeFileSync(join(project, name), saved, {flag: 'wx'})
-  compareAt(project, 0, name)
+  await compareAt(project, 0, name)
   const records = join(cache, 'dx-test-v1')
   const snapshot = () => readdirSync(records).sort().map(path => [path, readFileSync(join(records, path))])
   const before = snapshot()
   const run = (source, status, ...args) => compareInput(project, source, status, ...args)
   const source = '(import leaf)\n(test "pick λ" (= (compile (leaf/value)) 42))\n(test "skip" false)'
-  run(source, 0, '--filter', 'pick', ...named)
-  run(source, 0, '--workspace', dir, '--filter', 'pick', '-')
-  run('(test "wrap" [seed] (= -1 seed))', 1, '--cases', '2', '--seed', '-1', '-')
-  run('(test "trap" (trap))', 1, ...named)
-  run('(test "bad" (= 1 (compile (i32/div 1 0))))', 1, '-')
-  run('(test "bad" missing)', 1, ...named)
-  run(saved, 1, '--filter', 'absent', '-')
-  run('', 1, '-')
-  run(Buffer.of(0xff), 1, ...named)
-  run('(test "recovered" true)', 0, '-')
+  await run(source, 0, '--filter', 'pick', ...named)
+  await run(source, 0, '--workspace', dir, '--filter', 'pick', '-')
+  await run('(test "wrap" [seed] (= -1 seed))', 1, '--cases', '2', '--seed', '-1', '-')
+  await run('(test "trap" (trap))', 1, ...named)
+  await run('(test "bad" (= 1 (compile (i32/div 1 0))))', 1, '-')
+  await run('(test "bad" missing)', 1, ...named)
+  await run(saved, 1, '--filter', 'absent', '-')
+  await run('', 1, '-')
+  await run(Buffer.of(0xff), 1, ...named)
+  await run('(test "recovered" true)', 0, '-')
   assert.equal(readFileSync(join(project, name), 'utf8'), saved)
   assert.deepEqual(snapshot(), before)
-  compareAt(project, 0, name)
+  await compareAt(project, 0, name)
 }
 
-function discovery() {
+async function discovery() {
   const project = mkdtempSync(join(cwd, 'loose project '))
   const list = (status, ...args) => compareAt(project, status, '--list', ...args)
   const add = (name, source) => writeFileSync(join(project, name), source, {flag: 'wx'})
@@ -384,22 +402,22 @@ function discovery() {
   add('a dir/first.test.dx', '(import leaf)\n(test "match λ" (= 42 (leaf/value)))\n(test "other" true)')
   symlinkSync('a dir', join(project, 'alias'))
   symlinkSync('last.test.dx', join(project, 'alias.test.dx'))
-  const all = list(0).stdout
-  assert.equal(list(0, '--jobs', '1', '--seed', '-2', '--cases', '1', '.').stdout, all)
-  assert.equal(list(0, './last.test.dx').stdout, './last.test.dx:1:14 last\n')
+  const all = (await list(0)).stdout
+  assert.equal((await list(0, '--jobs', '1', '--seed', '-2', '--cases', '1', '.')).stdout, all)
+  assert.equal((await list(0, './last.test.dx')).stdout, './last.test.dx:1:14 last\n')
   assert.equal(all, 'a dir/first.test.dx:2:17 match λ\na dir/first.test.dx:3:15 other\nlast.test.dx:1:14 last\n')
-  assert.equal(list(0, '--filter', 'match λ', 'empty', '.').stdout, all.split('\n')[0] + '\n')
-  assert.equal(list(0, 'explicit.dx', 'a dir', '.', './last.test.dx').stdout,
+  assert.equal((await list(0, '--filter', 'match λ', 'empty', '.')).stdout, all.split('\n')[0] + '\n')
+  assert.equal((await list(0, 'explicit.dx', 'a dir', '.', './last.test.dx')).stdout,
     'explicit.dx:1:18 explicit\n' + all.replace('last.test.dx', './last.test.dx'))
-  assert.equal(list(1, 'empty').stderr, 'No tests found\n')
-  assert.equal(list(1, '--filter', 'absent "λ"', '.').stderr, 'No tests match "absent \\"λ\\""\n')
+  assert.equal((await list(1, 'empty')).stderr, 'No tests found\n')
+  assert.equal((await list(1, '--filter', 'absent "λ"', '.')).stderr, 'No tests match "absent \\"λ\\""\n')
   // A broken file must not hide successful suites on either side of it.
   add('broken.test.dx', '(test "broken" missing)')
-  const mixed = list(1, '--jobs', '1', '.')
+  const mixed = await list(1, '--jobs', '1', '.')
   assert.equal(mixed.stdout, all)
   assert.match(mixed.stderr, /broken\.test\.dx/)
   add('invalid.test.dx', Buffer.from([0xff]))
-  assert.match(list(1, '--filter', 'other', '.').stderr, /invalid UTF-8/)
+  assert.match((await list(1, '--filter', 'other', '.')).stderr, /invalid UTF-8/)
 }
 
 // Count individual preparations to distinguish a batch hit from per-file verification.
@@ -488,7 +506,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   run(1, null, '--filter', 'absent')
 }
 
-function filteredDiscovery() {
+async function filteredDiscovery() {
   const project = mkdtempSync(join(cwd, 'filtered project '))
   const add = (name, source) => writeFileSync(join(project, name), source, {flag: 'wx'})
   const run = (status, ...args) => compareAt(project, status, '--filter', 'pick', ...args)
@@ -499,34 +517,34 @@ function filteredDiscovery() {
   add('z lib/dx.lib', '(library "sample")')
   add('z lib/leaf.dx', '(fn value [] i32/T 8)')
   add('z lib/property.test.dx', '(import leaf)\n(test "pick seed" [seed] (! (= seed (compile (leaf/value)))))')
-  const all = compareAt(project, 1, '--seed', '5', '--cases', '2')
+  const all = await compareAt(project, 1, '--seed', '5', '--cases', '2')
   assert.match(all.stdout, /2 passed, 2 failed, 0 file errors/)
   assert.match(all.stderr, /FAIL excluded[\s\S]*FAIL other/)
-  assert.equal(compareAt(project, 1, '--jobs', '1', '--seed', '5', '--cases', '2', '.').stdout, all.stdout)
+  assert.equal((await compareAt(project, 1, '--jobs', '1', '--seed', '5', '--cases', '2', '.')).stdout, all.stdout)
   const first = join(project, 'a.test.dx')
   const original = readFileSync(first, 'utf8')
   writeFileSync(first, original.replace('compile 41', 'compile 40'))
   utimesSync(first, 1, 1)
-  assert.match(compareAt(project, 1, '--seed', '5', '--cases', '2').stderr, /FAIL pick first/)
+  assert.match((await compareAt(project, 1, '--seed', '5', '--cases', '2')).stderr, /FAIL pick first/)
   writeFileSync(first, original)
-  const cold = run(0, '--seed', '5', '--cases', '2')
+  const cold = await run(0, '--seed', '5', '--cases', '2')
   assert.match(cold.stdout, /pick first[\s\S]*pick seed \(2 cases\)\n2 passed, 0 failed, 0 file errors/)
   const leaf = join(project, 'z lib/leaf.dx')
   change(leaf, '(fn value [] i32/T 6)')
-  assert.match(run(1, '--seed', '5', '--cases', '2').stderr, /FAIL pick seed[\s\S]*case 2 of 2/)
+  assert.match((await run(1, '--seed', '5', '--cases', '2')).stderr, /FAIL pick seed[\s\S]*case 2 of 2/)
   change(leaf, '(fn value [] i32/T (i32/div 1 0))')
-  const trapped = run(1, '--seed', '5', '--cases', '2')
+  const trapped = await run(1, '--seed', '5', '--cases', '2')
   assert.match(trapped.stdout, /1 passed, 0 failed, 1 file error/)
   assert.match(trapped.stderr, /property\.test\.dx:2:.*compile-time expression trapped/)
-  run(1, 'z lib')
+  await run(1, 'z lib')
   change(first, original.replace('compile 41', 'compile (i32/div 1 0)'))
-  const errors = run(1, '--jobs', '2')
+  const errors = await run(1, '--jobs', '2')
   assert.match(errors.stderr, /a\.test\.dx[\s\S]*property\.test\.dx/)
   change(first, original)
   change(leaf, '(fn value [] i32/T 8)')
-  const warm = run(0, '--seed', '5', '--cases', '2', 'explicit.dx', '.', './a.test.dx', 'z lib')
+  const warm = await run(0, '--seed', '5', '--cases', '2', 'explicit.dx', '.', './a.test.dx', 'z lib')
   assert.match(warm.stdout, /pick explicit\nok \.\/a\.test\.dx[\s\S]*3 passed, 0 failed, 0 file errors/)
-  assert.equal(compareAt(project, 1, '--filter', 'absent').stderr, 'No tests match "absent"\n')
+  assert.equal((await compareAt(project, 1, '--filter', 'absent')).stderr, 'No tests match "absent"\n')
   // A later guest requiring WASI must redirect before the first suite runs.
   add('z lib/z.test.dx', '(import std/cli) (test "pick guest" (do (cli/println "one marker") true))')
   const redirected = spawnSync(launcher, ['test', '--filter', 'pick', '--seed', '5', '--cases', '2'],
@@ -540,8 +558,8 @@ function filteredDiscovery() {
   const skipped = join(project, 'b.test.dx')
   writeFileSync(skipped, '(test "other" bogus)')
   utimesSync(skipped, 1, 1)
-  assert.match(compareAt(project, 1, '--filter', 'absent').stderr, /b\.test\.dx/)
-  const mixed = run(1, '--jobs', '1', '--seed', '7', '--cases', '3')
+  assert.match((await compareAt(project, 1, '--filter', 'absent')).stderr, /b\.test\.dx/)
+  const mixed = await run(1, '--jobs', '1', '--seed', '7', '--cases', '3')
   assert.match(mixed.stdout, /1 passed, 1 failed, 1 file error\n$/)
   assert.match(mixed.stderr, /b\.test\.dx[\s\S]*FAIL pick seed[\s\S]*case 2 of 3, replay with --seed 8 --cases 1/)
 }
@@ -719,11 +737,14 @@ async function resident(options, environment, script, suite = file) {
   }
   async function check(status, request = 'test') {
     child.stdin.write(request + '\n')
-    const actual = await next()
+    // A session with Node enabled can fall back to the same cache as the reference.
+    const serial = comparisonJobs === 1 || environment.PATH === env.PATH
+    const reply = serial ? await next() : undefined
     const args = [join(root, 'tools/test.mjs'), '--compiler', compiler, ...options,
       ...(request === 'list' ? ['--list'] : []), suite]
     const expected = spawnSync(process.execPath, args, {cwd, env, encoding: 'utf8'})
     assert.equal(expected.status, status, expected.stdout + expected.stderr)
+    const actual = reply ?? await next()
     assert.deepEqual(actual, {stdout: expected.stdout, stderr: expected.stderr, status})
     return actual
   }
@@ -866,7 +887,7 @@ function checkLibraries() {
   }
 }
 
-function libraryDiscovery() {
+async function libraryDiscovery() {
   const folder = 'cached library'
   const project = join(cwd, folder)
   const manifest = join(project, 'dx.lib')
@@ -893,33 +914,33 @@ function libraryDiscovery() {
   const broken = Buffer.from(bytes)
   broken[broken.length - 1] ^= 1
   writeFileSync(saved, broken)
-  assert.equal(run(0, ...flags).stdout, cold.stdout)
+  assert.equal((await run(0, ...flags)).stdout, cold.stdout)
   assert.deepEqual(readFileSync(saved), bytes)
   const replay = ['--cases', '1', '--seed', '8']
   const changedSeed = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...replay, folder],
     {cwd, env, encoding: 'utf8'})
   assert.equal(changedSeed.status, 1, changedSeed.stdout + changedSeed.stderr)
   cachedSuite(changedSeed, ...replay, folder)
-  run(0, '--filter', 'answer')
-  run(1, '--filter', 'seed')
+  await run(0, '--filter', 'answer')
+  await run(1, '--filter', 'seed')
   change(leaf, '(fn value [] i32/T 41)')
-  run(1, ...flags)
+  await run(1, ...flags)
   change(leaf, '(fn value [] i32/T 42)')
-  run(0, ...flags)
+  await run(0, ...flags)
   writeFileSync(lock, '(broken)', {flag: 'wx'})
-  run(1, ...flags)
+  await run(1, ...flags)
   rmSync(lock)
   change(manifest, '(')
-  run(1, ...flags)
+  await run(1, ...flags)
   change(manifest, '(library "renamed")')
-  run(0, ...flags)
+  await run(0, ...flags)
   assert.notDeepEqual(readFileSync(saved), bytes)
   change(entry, code.replace('42', '41'))
-  run(1, ...flags)
+  await run(1, ...flags)
   const loose = 'discovery-loose.test.dx'
   writeFileSync(join(cwd, loose), '(test "earlier" true)', {flag: 'wx'})
   const mixed = [...flags, loose, folder]
-  const expected = compareAt(cwd, 1, ...mixed)
+  const expected = await compareAt(cwd, 1, ...mixed)
   assert.match(expected.stdout, /earlier[\s\S]*seed/)
   cachedSuite(expected, '--jobs', '1', ...mixed)
   cachedSuite(expected, '--jobs', '2', ...mixed)
@@ -947,13 +968,13 @@ async function librarySessions() {
   const saved = join(records, fresh[0])
   const initial = readFileSync(saved)
   const identity = statSync(saved).ino
-  cachedSuite(compareAt(cwd, 0, suite), suite)
-  compareAt(project, 0, 'value.test.dx')
+  cachedSuite(await compareAt(cwd, 0, suite), suite)
+  await compareAt(project, 0, 'value.test.dx')
   await runOnce()
   assert.equal(statSync(saved).ino, identity)
   writeFileSync(lock, '(broken)', {flag: 'wx'})
   await resident([], blocked, async check => { await check(1) }, suite)
-  compareAt(cwd, 1, suite)
+  await compareAt(cwd, 1, suite)
   rmSync(lock)
   change(manifest, '(library "renamed")')
   await runOnce()
@@ -1026,109 +1047,109 @@ async function workspaceSessions() {
   writeFileSync(join(cwd, sibling), code.replace('"value"', '"second"'), {flag: 'wx'})
   writeFileSync(join(cwd, loose), '(test "plain" (trap))', {flag: 'wx'})
   const many = (status, ...args) => compareAt(cwd, status, ...options, '--list', ...args)
-  many(0, '--jobs', '1', suite, sibling, loose, './' + suite)
-  many(0, sibling, loose, suite)
-  many(0, '--filter', 'plain', suite, loose)
-  many(1, '--filter', 'missing "λ"', suite, loose)
-  many(0, workspace)
-  compareAt(cwd, 1, '--workspace', project, '--list', sibling, suite)
+  await many(0, '--jobs', '1', suite, sibling, loose, './' + suite)
+  await many(0, sibling, loose, suite)
+  await many(0, '--filter', 'plain', suite, loose)
+  await many(1, '--filter', 'missing "λ"', suite, loose)
+  await many(0, workspace)
+  await compareAt(cwd, 1, '--workspace', project, '--list', sibling, suite)
   change(join(cwd, loose), '(import dep/api) (test "plain" (= 42 (api/value)))')
-  many(1, suite, loose, sibling)
-  many(1, '--filter', 'absent', loose, suite)
+  await many(1, suite, loose, sibling)
+  await many(1, '--filter', 'absent', loose, suite)
   change(join(cwd, loose), '(test "plain" true)')
   change(api, '(fn value [] i32/T missing)')
-  many(1, '--jobs', '1', sibling, suite, loose)
+  await many(1, '--jobs', '1', sibling, suite, loose)
   change(api, '(fn value [] i32/T 42)')
-  many(0, workspace, suite)
+  await many(0, workspace, suite)
   const execute = (status, ...args) => compareAt(cwd, status, ...options, ...args)
   const files = [sibling, loose, suite]
   const modules = join(cache, 'dx-test-v1')
   const recordsBefore = new Set(existsSync(modules) ? readdirSync(modules) : [])
   const created = () => readdirSync(modules).filter(name => !recordsBefore.has(name) && name.endsWith('.library'))
-  const full = execute(0, ...files)
+  const full = await execute(0, ...files)
   assert.equal(created().length, 2)
   cachedCommand(full, 'test', [...options, '--jobs', '1', ...files], 'mixed')
   cachedCommand(full, 'test', [...options, '--jobs', '3', ...files], 'mixed')
   const libraries = [sibling, suite]
-  cachedCommand(execute(0, ...libraries), 'test', [...options, ...libraries], 'complete')
+  cachedCommand(await execute(0, ...libraries), 'test', [...options, ...libraries], 'complete')
   const record = join(modules, created()[0])
   const intact = readFileSync(record)
   const damaged = Buffer.from(intact)
   damaged[0] ^= 1
   writeFileSync(record, damaged)
-  execute(0, ...libraries)
+  await execute(0, ...libraries)
   assert.deepEqual(readFileSync(record), intact)
-  execute(0, sibling, suite, './' + sibling)
+  await execute(0, sibling, suite, './' + sibling)
   // A wider root can still resolve the same modules but needs different input paths.
-  compareAt(cwd, 0, '--workspace', '.', ...files)
+  await compareAt(cwd, 0, '--workspace', '.', ...files)
   assert.equal(created().length, 4)
-  many(0, ...files)
+  await many(0, ...files)
   cachedSuite(full, ...options, ...files)
-  execute(0, '--filter', 'second', workspace)
-  execute(1, '--filter', 'missing', ...files)
-  compareAt(cwd, 1, '--workspace', project, sibling, suite)
+  await execute(0, '--filter', 'second', workspace)
+  await execute(1, '--filter', 'missing', ...files)
+  await compareAt(cwd, 1, '--workspace', project, sibling, suite)
   change(api, '(fn value [] i32/T 41)')
-  execute(1, ...files)
+  await execute(1, ...files)
   change(api, '(fn value [] i32/T invalid)')
-  execute(1, ...files)
+  await execute(1, ...files)
   change(api, '(fn value [] i32/T 42)')
   change(join(cwd, sibling), '(test "second" (= 1 (compile (i32/div 1 0))))')
-  execute(1, ...files)
+  await execute(1, ...files)
   change(join(cwd, sibling), code.replace('"value"', '"second"'))
-  execute(0, workspace)
-  list(0)
-  list(0, '--filter', 'val')
-  list(1, '--filter', 'missing')
-  compareAt(cwd, 1, '--workspace', project, '--list', suite)
-  compareAt(cwd, 0, ...options, '--filter', 'val', '--list', './' + suite)
+  await execute(0, workspace)
+  await list(0)
+  await list(0, '--filter', 'val')
+  await list(1, '--filter', 'missing')
+  await compareAt(cwd, 1, '--workspace', project, '--list', suite)
+  await compareAt(cwd, 0, ...options, '--filter', 'val', '--list', './' + suite)
   change(source, code + '\n(test "never execute" (trap))')
-  list(0, '--filter', 'never execute')
+  await list(0, '--filter', 'never execute')
   change(source, '(import dep/api)\n; @example\n; ```dx\n; (test "example" (= 42 (api/value)))\n; ```\n(fn helper [] bool/T true)')
-  list(0, '--filter', 'example')
+  await list(0, '--filter', 'example')
   change(source, code + '\n(test "error" invalid)')
-  list(1)
+  await list(1)
   change(source, code)
   change(api, '(fn value [] i32/T missing)')
-  list(1)
+  await list(1)
   change(api, '(fn value [] i32/T 42)')
-  list(0)
-  checkDraft(draft, 0)
-  checkDraft(draft.replace('42', '41'), 1)
-  checkDraft(draft.replace('api/value', 'api/missing'), 1)
-  checkDraft(draft.replace('(api/value)', '(i32/div 1 0)'), 1)
-  checkDraft(draft, 1, '--filter', 'absent')
+  await list(0)
+  await checkDraft(draft, 0)
+  await checkDraft(draft.replace('42', '41'), 1)
+  await checkDraft(draft.replace('api/value', 'api/missing'), 1)
+  await checkDraft(draft.replace('(api/value)', '(i32/div 1 0)'), 1)
+  await checkDraft(draft, 1, '--filter', 'absent')
   assert.equal(readFileSync(source, 'utf8'), code)
   const run = (status, ...flags) => compareAt(cwd, status, ...options, ...flags, suite)
-  cachedSuite(run(0), ...options, suite)
-  run(0)
+  cachedSuite(await run(0), ...options, suite)
+  await run(0)
   const records = join(cache, 'dx-resident-v1')
   const before = new Set(readdirSync(records))
-  compareAt(cwd, 0, '--workspace', '.', suite)
+  await compareAt(cwd, 0, '--workspace', '.', suite)
   assert.equal(readdirSync(records).filter(name => !before.has(name)).length, 1)
   // A narrower workspace must not restore the suite that could reach its sibling.
-  compareAt(cwd, 1, '--workspace', project, suite)
-  run(0)
+  await compareAt(cwd, 1, '--workspace', project, suite)
+  await run(0)
   change(api, '(fn value [] i32/T 41)')
-  run(1)
+  await run(1)
   change(api, '(fn value [] i32/T 42)')
   change(source, code + '\n(test "other" false)')
-  run(0, '--filter', 'value')
-  cachedSuite(run(1, '--filter', 'other'), ...options, '--filter', 'other', suite)
-  run(1, '--filter', 'missing')
-  run(1)
+  await run(0, '--filter', 'value')
+  cachedSuite(await run(1, '--filter', 'other'), ...options, '--filter', 'other', suite)
+  await run(1, '--filter', 'missing')
+  await run(1)
   change(source, '(fn helper [] bool/T true)')
-  run(1)
+  await run(1)
   change(source, code.replace('(api/value)', '(compile (api/value))'))
-  run(0)
+  await run(0)
   change(source, '(test "seed" [seed] (= seed 7))')
-  run(0, '--cases', '1', '--seed', '7')
+  await run(0, '--cases', '1', '--seed', '7')
   const replay = ['--cases', '1', '--seed', '8']
   const failed = spawnSync(process.execPath, [join(root, 'tools/test.mjs'), '--compiler', compiler, ...options, ...replay, suite],
     {cwd, env, encoding: 'utf8'})
   assert.equal(failed.status, 1)
   cachedSuite(failed, ...options, ...replay, suite)
   change(source, code + '\n(import std/cli)\n(test "guest" (do (cli/println "once") true))')
-  run(0, '--filter', 'value')
+  await run(0, '--filter', 'value')
   // A selected host import must redirect before executing the guest.
   const guest = spawnSync(launcher, ['test', ...options, suite], {cwd, env, encoding: 'utf8'})
   assert.equal(guest.status, 0, guest.stdout + guest.stderr)
@@ -1158,7 +1179,7 @@ async function workspaceSessions() {
   rmSync(manifest)
   writeFileSync(join(project, 'leaf.dx'), '(fn value [] i32/T 42)', {flag: 'wx'})
   change(source, code.replace('dep/api', 'leaf').replace('api/value', 'leaf/value'))
-  cachedSuite(run(0), ...options, suite)
+  cachedSuite(await run(0), ...options, suite)
   await resident(options, blocked, async check => {
     await check(0)
     change(source, code.replace('dep/api', 'provider/api'))
@@ -1408,7 +1429,7 @@ async function sessions() {
 }
 
 // Saved filtered suites carry their private data in the same verified file as their code.
-function savedPools() {
+async function savedPools() {
   const name = 'saved-pool.test.dx'
   const path = join(cwd, name)
   const directory = join(cache, 'dx-test-v1')
@@ -1425,7 +1446,7 @@ ${helpers}
       (= (text/code-unit-at "${value}" 1) 56898))))`
   const run = status => compareAt(cwd, status, '--filter', 'saved pool', '--cases', '3', name)
   writeFileSync(path, suite('🙂'), {flag: 'wx'})
-  run(0)
+  await run(0)
   const files = readdirSync(directory).filter(item => !prior.has(item) && item.endsWith('.wasm'))
   assert.equal(files.length, 2)
   const saved = join(directory, files[0])
@@ -1443,13 +1464,13 @@ ${helpers}
   const damaged = Buffer.from(original)
   damaged[damaged.length - 1] ^= 1
   writeFileSync(saved, damaged)
-  run(0)
+  await run(0)
   assert.deepEqual(readFileSync(saved), original)
   change(path, suite('🙃'))
-  run(1)
+  await run(1)
   assert.notDeepEqual(data(readFileSync(saved)), before)
   change(path, suite('🙂'))
-  run(0)
+  await run(0)
   assert.deepEqual(readFileSync(saved), original)
 
   // Mutating a pool in one property case must not affect another seed or a sibling suite.
@@ -1485,7 +1506,7 @@ async function core() {
 (test "trap" (trap))
 (test "wrap" [seed] (= seed 2147483647))`
   writeFileSync(entry, source, {flag: 'wx'})
-  compare(1, '--cases', '3', '--seed', '2147483647')
+  await compare(1, '--cases', '3', '--seed', '2147483647')
   // An unnamed custom section with a 256 KiB payload exercises the large suite scheduler.
   const cacheDir = join(cache, 'dx-test-v1')
   const full = join(cacheDir, readdirSync(cacheDir).find(name => name.endsWith('.wasm')))
@@ -1553,17 +1574,17 @@ async function core() {
     const results = execFileSync(host, ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
     assert.deepEqual(results, Buffer.concat([expected, expected]))
   }
-  compare(0, '--filter', 'fresh')
-  compare(1, '--filter', 'missing λ')
-  compare(0, '--filter', 'value')
+  await compare(0, '--filter', 'fresh')
+  await compare(1, '--filter', 'missing λ')
+  await compare(0, '--filter', 'value')
   const dir = join(cache, 'dx-test-v1')
   const records = readdirSync(dir).filter(name => name.endsWith('.wasm')).map(name => join(dir, name))
   // Each compiler selection retains a full suite and two filtered builds.
   assert.equal(records.length, 6)
   for (const path of records) utimesSync(path, 1, 1)
-  compare(1, '--filter', 'missing λ')
-  compare(0, '--filter', 'value')
-  compare(1, '--cases', '3', '--seed', '2147483647')
+  await compare(1, '--filter', 'missing λ')
+  await compare(0, '--filter', 'value')
+  await compare(1, '--cases', '3', '--seed', '2147483647')
   assert.ok(records.every(path => statSync(path).mtimeMs === 1000))
   // A changed filter hint cannot make a passing selection stand in for a failing one.
   const hints = readdirSync(dir).filter(name => name.endsWith('.inputs')).map(name => join(dir, name))
@@ -1571,46 +1592,46 @@ async function core() {
     const text = readFileSync(hint, 'utf8')
     if (text.startsWith('value ')) writeFileSync(hint, 'trap ' + text.slice(6))
   }
-  compare(1, '--filter', 'trap')
+  await compare(1, '--filter', 'trap')
   for (const path of records) writeFileSync(path, readFileSync(path).subarray(0, 8))
-  compare(0, '--filter', 'value')
+  await compare(0, '--filter', 'value')
   assert.equal(records.filter(path => statSync(path).size > 8).length, 2)
   writeFileSync(dependency, '(fn value [] i32/T 41)')
   utimesSync(dependency, 1, 1)
-  compare(1, '--filter', 'value')
-  compare(0, '--filter', 'fresh')
-  compare(1, '--filter', 'value')
+  await compare(1, '--filter', 'value')
+  await compare(0, '--filter', 'fresh')
+  await compare(1, '--filter', 'value')
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
   // Identical code still reports the new line of a failed comparison.
   writeFileSync(entry, '\n\n' + source)
-  compare(1, '--filter', 'value')
+  await compare(1, '--filter', 'value')
   writeFileSync(entry, source + '\n(test "broken" absent)')
   utimesSync(entry, 1, 1)
-  compare(1, '--filter', 'value')
-  compare(1, '--filter', 'fresh')
+  await compare(1, '--filter', 'value')
+  await compare(1, '--filter', 'fresh')
   writeFileSync(entry, '')
-  compare(1)
+  await compare(1)
   // A cold focused suite can evaluate an import before any discovery or resident session.
   writeFileSync(entry, '(import leaf)\n(test "computed" (= (compile (+ (leaf/value) 1)) 42))')
-  compare(0)
-  compare(0, '--filter', 'computed')
+  await compare(0)
+  await compare(0, '--filter', 'computed')
   writeFileSync(dependency, '(fn value [] i32/T 40)')
   utimesSync(dependency, 1, 1)
-  compare(1, '--filter', 'computed')
+  await compare(1, '--filter', 'computed')
   writeFileSync(entry, '(test "computed" (= (compile (i32/div 1 0)) 42))')
-  compare(1)
+  await compare(1)
   // A filtered suite can eliminate a host requirement.
   writeFileSync(entry, '(import/fn read "extra" "read" [] bool/T) (test "pure" true) (test "foreign" (read))')
-  compare(0, '--filter', 'pure')
+  await compare(0, '--filter', 'pure')
   const fallback = spawnSync(launcher, ['test', file], {cwd, env, encoding: 'utf8'})
   assert.equal(fallback.status, 1)
   assert.match(fallback.stderr, /Missing test host function "extra" "read"/)
-  compare(0, '--filter', 'pure')
+  await compare(0, '--filter', 'pure')
   // Keep quoted filters on one metadata line and treat shell punctuation as data.
   writeFileSync(entry, '(test "a [x]*" true) (test "λ value" false)')
   for (let round = 0; round < 2; round++) {
-    compare(0, '--filter', 'a [x]*')
-    compare(1, '--filter', 'λ value')
+    await compare(0, '--filter', 'a [x]*')
+    await compare(1, '--filter', 'λ value')
   }
   assert.equal(readdirSync(dir).filter(name => name.endsWith('.wasm')).length, 6)
   await sessions()
@@ -1638,13 +1659,8 @@ function prepare() {
 }
 
 try {
-  const {values, positionals} = parseArgs({allowPositionals: true, options: {
-    jobs: {type: 'string'}, timings: {type: 'boolean'},
-  }})
   const selected = new Set(positionals)
   for (const name of selected) assert.ok(Object.hasOwn(checks, name), 'Unknown native test group ' + name)
-  const jobs = Number(values.jobs ?? bootstrapJobs())
-  assert.ok(Number.isSafeInteger(jobs) && jobs > 0, '--jobs requires a positive integer')
   const groups = batches.map(batch => Object.keys(batch).filter(name => !selected.size || selected.has(name)))
     .filter(group => group.length)
   mkdirSync(bin)

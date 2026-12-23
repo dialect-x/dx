@@ -48,12 +48,15 @@ The compiler checks each constructor and payload before selecting a helper and p
 The [launcher checks](.claude/skills/dx-compiler/references/tooling/commands.md) run up to eight independent installed evaluations concurrently on Linux amd64.
 Each traced invocation finishes alongside its hosted reference before the next change to the installation.
 
+The [native test checks](.claude/skills/dx-compiler/references/tooling/commands.md) compare each edit against a fresh general runner.
+The reference can run alongside the installed command while the default and explicit compiler checks still exercise the same cache in order.
+
 ## Next small milestone
 
-Reduce the time to verify native test execution on Linux amd64.
-Profile the core and workspace groups in `tests/test-host.mjs` and identify repeated work in the runner or its checks.
-Preserve cold starts, cache invalidation, session recovery and parity with the general runner.
-Measure focused and integration timings on linux.local.
+Reduce warm single-file test latency on Linux amd64.
+Measure repeated `dx test` runs on a loose suite with and without a filter in both a checkout and an installed package.
+Identify repeated work on a cache hit and preserve compiler and source validation, host grants and fresh test execution.
+Compare warm runs, first builds and edits with unchanged timestamps on linux.local.
 
 ## Bootstrap details
 
