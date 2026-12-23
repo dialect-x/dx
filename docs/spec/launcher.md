@@ -173,6 +173,9 @@ The launcher can also refresh either data file checked directly or built with `-
 For `dx check`, `dx run` and Wasm builds with `--workspace DIR`, a loose file keeps its own directory as its import root.
 After verifying that directory is inside the workspace, the launcher can reuse the same proof as a command without `--workspace`.
 It can resolve leading `../` components from a physical working directory for proof lookup while keeping the requested build output path.
+For Linux amd64 library runs, the launcher also resolves internal parent steps in a `.dx` entry before selecting the native host.
+For example, `dx run linked/../direct/main.dx` selects `direct/main.dx` even if `linked` points into another directory.
+The launcher checks the resulting library against the requested workspace and leaves guest directory grants unchanged.
 On Linux amd64, a single `dx check FILE` can check a library directly under the same grants as the resident checker.
 A successful check saves an input report when the cache and the dX verifier are available.
 Before reusing it, the verifier checks the compiler digest, entry, directory grants and contents of the recorded inputs, including the manifest and optional lockfile.

@@ -1099,8 +1099,7 @@ MD
   expect 'two words' ./greet 'two words'
   check_pipeline native
   (
-    local unread
-    unread=$(cd -P -- "${BASH_SOURCE[0]%/*}/../pkg" && pwd -P)/unread.dx
+    local unread=${BASH_SOURCE[0]%/*}/../pkg/unread.dx
     cd "$work/native"
     cp left/item.dx 'first λ.dx'
     cp left/item.dx last.dx
@@ -1111,6 +1110,16 @@ MD
     echo >> last.dx
     if dx run --read-dir . "$unread" 'first λ.dx' last.dx < both > stale 2> stale-error; then exit 1; fi
     [[ ! -s stale && $(<stale-error) == 'last.dx: source revision mismatch' ]]
+    # A link before a parent step must not select the library beside its target.
+    mkdir -p direct other/direct other/link
+    ln -s other/link linked
+    echo '(library "example")' > direct/dx.lib
+    cp direct/dx.lib other/direct/dx.lib
+    printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println "direct"))' > direct/main.dx
+    sed 's/"direct"/"other"/' direct/main.dx > other/direct/main.dx
+    expect direct dx run --workspace . direct/main.dx
+    expect direct dx run --workspace . linked/../direct/main.dx
+    expect other dx run --workspace . other/direct/main.dx
   )
   mkdir "$work/native/target"
   cp main.dx answer.dx answer.test.dx "$work/native/target/"

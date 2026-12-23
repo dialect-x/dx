@@ -1572,6 +1572,22 @@ if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
 else
   if [[ $mode == check && $stdio == 0 && $entry == ../* ]]; then relative_query "$entry" || :; fi
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
+  # Resolve parent steps before following links, as sourceLayout does for library entries.
+  # Keep the runtime directory grants and workspace arguments independent of the source path.
+  if [[ $mode == run && $entry == */../*.dx && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+    run_path=${entry#/}
+    run_dir=
+    while [[ $run_path == */* ]]; do
+      part=${run_path%%/*}
+      run_path=${run_path#*/}
+      case $part in
+        ''|.) ;;
+        ..) run_dir=${run_dir%/*} ;;
+        *) run_dir=$run_dir/$part ;;
+      esac
+    done
+    if [[ -f $run_dir/dx.lib ]]; then entry=$run_dir/$run_path; fi
+  fi
 fi
 runner=("$repo/tools/standalone.mjs" "$standalone")
 if [[ -n $local_seed && $standalone == "$local_seed" ]]; then
