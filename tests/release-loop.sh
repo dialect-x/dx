@@ -437,6 +437,25 @@ DX
     expect failed dx run --write-dir dirs create.dx all "$invalid"
   done
   [[ -d dirs/parent/猫/leaf && ! -e dirs/blocked && ! -e dirs/invalid && ! -e dirs/child ]]
+  cat > rename.dx <<'DX'
+(import std/cli)
+
+; Renames a directory entry to the requested destination under the current grant.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array source dest) (cli/println (match (cli/rename source dest)
+      ((Ok _) "ok")
+      (_ "failed"))))
+    (_ (trap))))
+DX
+  echo kept >| dirs/file
+  expect failed dx run --read-dir dirs rename.dx file other
+  [[ $(<dirs/file) == kept && ! -e dirs/other ]]
+  expect ok dx run --write-dir dirs rename.dx file 'parent/猫/leaf/λ'
+  expect ok dx run --write-dir dirs rename.dx 'parent/猫/leaf' renamed
+  [[ $(<dirs/renamed/λ) == kept && ! -e dirs/file && ! -e dirs/parent/猫/leaf ]]
+  expect failed dx run --write-dir dirs rename.dx parent renamed
+  [[ -d dirs/parent && ! -e dirs/renamed/parent && $(<dirs/renamed/λ) == kept ]]
   if dx run --read-dir missing read.dx > output 2> error; then exit 1; else [[ $? == 1 ]]; fi
   [[ ! -s output && $(<error) == 'Could not preopen granted directory: missing' ]]
   printf '%s\n' '(fn main [] unit/T (trap))' > fail-read.dx
@@ -1142,7 +1161,16 @@ check_git_fetch() (
   expect "pin $commit" dx fetch --workspace . app
   cp app/dx.lock original
   mv app/_build first-cache
-  expect "pin $commit" dx fetch --compiler "$1" --workspace . --locked app
+  local first second status=0
+  dx fetch --compiler "$1" --workspace . --locked app > first &
+  first=$!
+  dx fetch --workspace . --locked app > second &
+  second=$!
+  wait "$first" || status=1
+  wait "$second" || status=1
+  [[ $status == 0 && $(<first) == "pin $commit" && $(<second) == "pin $commit" ]]
+  local snapshot
+  for snapshot in app/_build/dx-deps/*; do [[ ! -e $snapshot/snapshot ]]; done
   cmp original app/dx.lock
   cmp 'pin λ/labels.json' app/_build/dx-deps/*/labels.json
   mv 'pin λ' offline

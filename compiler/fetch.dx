@@ -48,6 +48,23 @@
       :map-error (lambda [_] "Cannot read Git blob batch")))]
     (git-blob/stage-at dir data blobs)))
 
+; A concurrent publisher can win between the lookup and rename.
+; Only accept a directory and let final lock resolution verify the winner's contents.
+(fn/private publish [(host Host) (dir text/T) (digest text/T)] (result/T unit/T text/T)
+  (let/* [
+    (dest (path/join (get host cache) digest))
+    (_ (match (cli/path-kind-at 3 dest)
+      ((Ok (Directory)) ())
+      ((Err 44)
+        (match (cli/rename dir dest)
+          ((Ok _) ())
+          ((Err code)
+            (match (cli/path-kind-at 3 dest)
+              ((Ok (Directory)) ())
+              (_ (raise (text/format "Cannot install " dest " (errno " code ")")))))))
+      (_ (raise (text/format "Invalid snapshot destination " dest)))))]
+    (confirm host "cleanup")))
+
 (fn/private obtain [(host Host) (pin manifest/Pin)] (result/T fetch-graph/Provider text/T)
   (let/* [
     (repo (get pin repository))
@@ -74,7 +91,8 @@
       ((Some items) items)
       (_ (raise "Git inventory is too large"))))
     (inventory (try/result (lock/inventory dir files read)))]
-    (variant _ Ok (new fetch-graph/Provider data inventory))))
+    (variant _ Ok (new fetch-graph/Provider data inventory
+      (lambda [] (publish host dir (get inventory digest)))))))
 
 ; Checks every cached snapshot and path dependency before optionally replacing the lockfile.
 (fn validate [(dir text/T) (input text/T) (publish bool/T)] (result/T unit/T text/T)
@@ -97,9 +115,7 @@
       ((Err (Io 44)) (variant _ None))
       (_ (raise "Cannot read dx.lock"))))
     (host (new Host (path/resolve dir "_build/dx-deps") (cli/stdin-lines)))
-    (candidate (try/result (fetch-graph/resolve root old locked
-      (lambda [pin] (obtain host pin))
-      (lambda [digest] (confirm host (text/format "install\n" digest))))))
+    (candidate (try/result (fetch-graph/resolve root old locked (lambda [pin] (obtain host pin)))))
     (_ (try/result (validate dir (get candidate bytes) (! locked))))
     (entries (map/entries (get (get candidate document) libraries)))]
     (variant _ Ok (array/prepend "done"

@@ -12,7 +12,7 @@
 (import std/vector)
 
 ; Describes one staged repository before its dependency edges are bound.
-(struct Provider [(data manifest/T) (inventory lock/Inventory)])
+(struct Provider [(data manifest/T) (inventory lock/Inventory) (publish (-> (result/T unit/T text/T)))])
 
 (struct/private Node [(data manifest/T) (chain (list/T text/T)) (edges (map/T text/T text/T))
   (expected (map/T text/T text/T))])
@@ -22,7 +22,7 @@
 (struct/private State [(locked bool/T) (allowed (set/T text/T)) (previous lock/Document)
   (prior (map/T text/T text/T)) (repositories (map/T text/T Seen)) (names (map/T text/T Node))
   (queue (vector/T Node)) (output lock/Document)
-  (fetch (-> manifest/Pin (result/T Provider text/T))) (install (-> text/T (result/T unit/T text/T)))])
+  (fetch (-> manifest/Pin (result/T Provider text/T)))])
 
 (fn/private chain [(node Node)] text/T
   (text/join (array/of-list (list/reverse (get node chain))) " -> "))
@@ -71,7 +71,7 @@
     (_ (match (map/get (get state names) name)
       ((Some other) (raise (text/format "Conflicting library " name ": " (chain other) " and " (chain node))))
       (_ ())))
-    (_ (try/result (apply (get state install) digest)))]
+    (_ (try/result (apply (get provider publish))))]
     (do
       (map/put libraries name (new lock/Entry repo commit digest (get inventory files) (get node edges)))
       (map/put (get state repositories) repo (new Seen node commit))
@@ -115,7 +115,7 @@
 
 ; Visits each authorized repository once and returns the candidate lock for full library resolution.
 (fn resolve [(root manifest/T) (old (option/T text/T)) (locked bool/T)
-  (fetch (-> manifest/Pin (result/T Provider text/T))) (install (-> text/T (result/T unit/T text/T)))]
+  (fetch (-> manifest/Pin (result/T Provider text/T)))]
   (result/T Candidate text/T)
   (let/* [
     (_ (if (= (array/length (get root git)) 0) (raise "No direct Git dependencies in dx.lib") ()))
@@ -135,7 +135,7 @@
             (do (map/put prior repo name) (variant _ Ok ()))))))))
     (output (new lock/Document 2 (map/create) (map/create)))
     (state (new State locked (lock/permissions root) previous prior (map/create) (map/create)
-      (vector/create) output fetch install))
+      (vector/create) output fetch))
     (_ (vector/push (get state queue)
       (new Node root (list/prepend (get root name) (list/empty)) (get output roots) (get previous roots))))
     (_ (try/result (visit state 0)))

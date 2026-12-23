@@ -32,8 +32,8 @@
           ("right" (array/literal manifest/Pin (option/value-or right (pin "data" "leaf"))))
           (_ (array/literal manifest/Pin))))]
         (variant _ Ok (new fetch-graph/Provider (library repo pins)
-          (new lock/Inventory (array/literal text/T "dx.lib") "digest")))))
-    (lambda [_] (variant _ Ok ()))))
+          (new lock/Inventory (array/literal text/T "dx.lib") "digest")
+          (lambda [] (variant _ Ok ()))))))))
 
 (test "fetch requests each shared provider once in breadth-first nickname order"
   (let requests ((vector/create text/T))

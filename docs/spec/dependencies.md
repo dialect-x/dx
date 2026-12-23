@@ -43,6 +43,8 @@ It [creates parent directories](../../.claude/skills/dx/references/commands/dire
 The fetch plan follows names in source order and records each data file once, including files imported through an inline namespace.
 The compiler sorts staged paths and computes the version 2 inventory digest using the same [file checks](../../compiler/lock.dx) as offline verification.
 Verification requires the recorded order and retains the verified source text for compilation.
+The driver publishes a staged directory with an [exact destination rename](../../.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories).
+When two fetches install the same digest, both use the winning directory and verify its contents during final resolution.
 The compiler checks the complete proposed graph before publishing `dx.lock` by sibling rename.
 It creates `dx.lock.dx-stage` exclusively and leaves an occupied staging path untouched.
 A locked fetch skips publication and needs write access only to the dependency cache inside the project.

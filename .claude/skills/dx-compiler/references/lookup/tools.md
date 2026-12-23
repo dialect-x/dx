@@ -87,7 +87,9 @@ The adapter returns a private staging directory name through the reply pipe.
 The compiler reads the NUL-delimited tree there and writes the selected object IDs to `ids`.
 Each `blobs` request fills `batch` from `git cat-file --batch`.
 Validate the entire batch before creating its files.
-The driver sends `install` and the inventory digest after checking any existing pin.
+The driver checks the previous pin and renames the snapshot to its digest directory.
+It sends `cleanup` so the adapter can remove the temporary Git repository.
+Run simultaneous locked fetches against an empty cache and check that the digest directory has no nested snapshot.
 Only after `done` does the adapter forward the remaining output to the caller.
 
 Use `fetch-blobs` with a private staging grant to test a JSON selection line followed by raw batch bytes.

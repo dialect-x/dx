@@ -39,10 +39,8 @@ fetch_host() (
         [[ -n $job ]] || exit 1
         fetch_git cat-file --batch < "$job/ids" >| "$job/batch"
         printf 'ok\n' >&3 ;;
-      install)
-        IFS= read -r digest
-        [[ -n $job && $digest =~ ^[0-9a-f]{64}$ ]] || exit 1
-        if [[ ! -e $cache/$digest ]]; then mv -- "$job/snapshot" "$cache/$digest"; fi
+      cleanup)
+        [[ -n $job ]] || exit 1
         rm -rf -- "$job"
         job=
         printf 'ok\n' >&3 ;;

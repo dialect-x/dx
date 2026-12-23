@@ -16,6 +16,15 @@ It rejects an empty path, absolute paths, NUL bytes and parent steps before crea
 It checks each existing component without following its final symlink.
 If a later step fails, earlier directories remain in place.
 
+## Renaming files and directories
+
+Use `(cli/rename "work/report" "saved/report")` under a write grant or pass a directory descriptor first with `cli/rename-at`.
+Both paths are relative to the same grant and their parents must exist.
+The destination is the exact new path, even when it names a directory.
+The host may replace an existing file or empty directory.
+A nonempty destination directory causes an error and leaves the source in place.
+The result is `(result/T unit/T i32/T)` with a WASI error number on failure.
+
 ## Listing directories
 
 `(cli/read-directory path)` returns `(result/T (array/T directory/Entry) directory/Error)`.

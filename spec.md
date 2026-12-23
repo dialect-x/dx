@@ -248,11 +248,14 @@ A locked fetch checks the graph without staging a replacement, even when the pro
 The [traversal](compiler/fetch-graph.dx) checks grants and locked edges before requesting providers, shares previously fetched revisions and reports both paths to conflicts.
 The [installed checks](tests/release-loop.sh) fetch and replay a lock with Node blocked.
 
+[File and directory renames](.claude/skills/dx/references/commands/directories.md#renaming-files-and-directories) use the exact destination under one WASI grant.
+When [concurrent fetches](docs/spec/dependencies.md) install a shared snapshot, both verify the directory published first.
+
 ## Next small milestone
 
-Add a same-grant rename operation to [the command library](std/cli.dx) and use it to publish Git snapshot directories.
-Keep a concurrent fetch from nesting one snapshot inside another when both choose the same digest.
-Verify directory and file renames, read-only grants and repeated simultaneous installs before moving the next developer tool off Node.
+Support `dx fmt --check DIR` through the [dX repository walker](tools/repository.dx) and the installed formatter with Node blocked.
+Include dX and Markdown files, preserve unusual path names and keep the existing rules for ignored directories.
+Use this path for whole-checkout formatting checks before retiring the JavaScript formatter.
 
 ## Bootstrap details
 

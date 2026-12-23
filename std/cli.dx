@@ -251,6 +251,20 @@
 (fn ensure-directory [(path text/T)] (result/T unit/T i32/T)
   (ensure-directory-at 3 path))
 
+; Renames an entry within a directory grant using the destination as the exact new path.
+; The host may replace a file or an empty directory and returns a WASI error on failure.
+(fn rename-at [(directory i32/T) (source text/T) (destination text/T)] (result/T unit/T i32/T)
+  (let/* [
+    (n (try/result (path-argument source 16)))
+    (offset (+ 16 n))
+    (m (try/result (path-argument destination offset)))
+    (error (path-rename directory 16 n directory offset m))]
+    (if (= error 0) (variant _ Ok ()) (raise error))))
+
+; Renames a file or directory under the first grant using the exact destination path.
+(fn rename [(source text/T) (destination text/T)] (result/T unit/T i32/T)
+  (rename-at 3 source destination))
+
 ; Controls the lifetime of a file reader.
 ; Opens a path under the granted directory and returns a handle for explicit closing.
 (fn open-read [(path text/T)] (result/T File i32/T) (open-file path 0 2))
