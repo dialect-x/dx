@@ -4198,6 +4198,9 @@
         (evaluation/execution expr :imports (variant _ Some imports) :helpers helpers))))
     (ok "(variant (result/T text/T i32/T) Ok \"ready\")")
     (err "(variant (result/T text/T i32/T) Err 1)")
+    (number "(variant (result/T i32/T text/T) Ok -2147483648)")
+    (message "(variant (result/T i32/T text/T) Err \"missing\")")
+    (reverse "result-i32-text")
     (helper "result-text-i32")]
     (and
       (match (run normal ok helper)
@@ -4205,6 +4208,16 @@
           (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
         (_ false))
       (match (run normal err helper) ((Ok (Helper "result-text-i32" _ _)) true) (_ false))
+      (match (run normal number reverse)
+        ((Ok (Helper "result-i32-text" "(result/T i32/T text/T)" data))
+          (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run normal message reverse) ((Ok (Helper "result-i32-text" _ _)) true) (_ false))
+      (match (run normal number helper) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal err reverse) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A B) (Ok A) (Err (Nullable text/T)))" number reverse)
+        ((Ok (Preview _ (Enum 0 (:array _ {items (:array (Leaf "text/T"))})) _)) true) (_ false))
+      (match (run "(enum (T A B) (Ok i32/T) (Err B))" message reverse) ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal ok "option-text") ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal "(variant (result/T (Nullable text/T) i32/T) Ok (ref/null text/T))" helper)
         ((Ok (Preview _ _ _)) true) (_ false))
@@ -4212,6 +4225,18 @@
       (match (run "(enum (T A B) (Ok (Nullable text/T)) (Err B))" err helper)
         ((Ok (Preview _ (Enum 0 (:array {items (:array (Leaf "text/T"))} _)) _)) true) (_ false))
       (match (run "(enum (T A B) (Ok A) (Err i32/T))" ok helper) ((Ok (Preview _ _ _)) true) (_ false)))))
+
+(test "a transitive result helper preserves the inferred module name"
+  (let imports (new evaluation/Imports (array/literal _ "std/example")
+    (lambda [file]
+      (match file
+        ("std/example.dx" (variant _ Ok "(import std/result) (fn read [] (result/T i32/T text/T) (variant _ Ok 7))"))
+        ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
+        (_ (variant _ Err "not found"))))
+    (evaluation/cache))
+    (match (evaluation/execution "(example/read)" :imports (variant _ Some imports) :helpers "result-i32-text")
+      ((Ok (Helper "result-i32-text" "(std/result/T i32/T text/T)" _)) true)
+      (_ false))))
 
 (test "vector helpers require the packed preview and keep the original type"
   (and

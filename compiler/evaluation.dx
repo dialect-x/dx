@@ -107,7 +107,7 @@
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
-      ok err :rest))}}) args (:array {head (Builtin) name "text/T"} {head (Builtin) name "i32/T"})}
+      ok err :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T")} {head (Builtin) name (:or "text/T" "i32/T")})}
       (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)))
     (_ false)))
 
@@ -120,10 +120,14 @@
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
         (_ "")))
-    ((Enum 0 (:array {name "Ok" items (:array (Leaf "text/T"))} {name "Err" items (:array (Leaf "i32/T"))}))
-      :when (and (get module direct-payloads)
-        (match type ("(result/T text/T i32/T)" true) ("(std/result/T text/T i32/T)" true) (_ false)))
-      "result-text-i32")
+    ((Enum 0 (:array {name "Ok" items (:array (Leaf ok))} {name "Err" items (:array (Leaf err))}))
+      :when (get module direct-payloads)
+      (match type
+        ((:or "(result/T text/T i32/T)" "(std/result/T text/T i32/T)")
+          :when (and (text/= ok "text/T") (text/= err "i32/T")) "result-text-i32")
+        ((:or "(result/T i32/T text/T)" "(std/result/T i32/T text/T)")
+          :when (and (text/= ok "i32/T") (text/= err "text/T")) "result-i32-text")
+        (_ "")))
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
     ((Leaf "i31/T")

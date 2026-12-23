@@ -24,10 +24,11 @@ Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 When a matching helper is absent, the compiler returns the usual preview for that type.
 
 The [optional text helper](../../tools/eval-option-text.dx) and [optional integer helper](../../tools/eval-option-i32.dx) accept the standard `None` and `Some` constructors in declaration order.
-The [result helper](../../tools/eval-result-text-i32.dx) accepts the standard `Ok` and `Err` constructors with text and signed 32-bit integer payloads respectively.
+The standard result helpers accept [text successes with integer errors](../../tools/eval-result-text-i32.dx) and [integer successes with text errors](../../tools/eval-result-i32-text.dx).
+Both require the standard constructor order of `Ok` followed by `Err` and use signed 32-bit integers.
 The compiler checks that each payload stores its type parameter directly and that the preview has the expected leaf.
 The [enum formatter](../../tools/enum-preview.dx) preserves the inferred spelling, such as `result/T` for a direct import and `std/result/T` for a transitive one.
-Text inside `Some` or `Ok` follows the same quoting and truncation rules as a text array element.
+Text inside `Some`, `Ok` or `Err` follows the same quoting and truncation rules as a text array element.
 A different constructor order or payload layout selects the general runtime before the expression runs.
 
 The [single precision helper](../../tools/eval-f32.dx) promotes its result exactly to double precision before formatting it with `text/of-f64`.

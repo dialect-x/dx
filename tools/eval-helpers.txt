@@ -26,6 +26,7 @@ nullable-text
 nullable-text-array
 option-i32
 option-text
+result-i32-text
 result-text-i32
 text
 text-array

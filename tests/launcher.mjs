@@ -1431,9 +1431,11 @@ async function checkPreviewExecution() {
     const option = ['--import', 'std/option']
     const result = ['--import', 'std/result']
     const ok = '(variant (result/T text/T i32/T) Ok "ready")'
+    const err = '(variant (result/T i32/T text/T) Err "missing")'
     for (const [flags, before, after, expression] of [
       [option, '(None) (Some Item)', '(Some Item) (None)', '(variant (option/T text/T) None)'],
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
+      [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', err],
     ]) {
       const trap = '(if true (trap) ' + expression + ')'
       await compareEvaluation(trap, path, flags)
@@ -1470,6 +1472,7 @@ async function checkPreviewExecution() {
       ['option-i32', '(variant (option/T i32/T) Some 0)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['result-text-i32', ok, result],
+      ['result-i32-text', err, result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1640,6 +1643,12 @@ async function checkOneShotEvaluation() {
         '(variant (result/T text/T i32/T) Err -2147483648)',
         '(variant (result/T text/T i32/T) Err 2147483647)',
         '(variant (result/T text/T i32/T) Err (i32// 1 0))',
+        '(variant (result/T i32/T text/T) Ok -2147483648)',
+        '(variant (result/T i32/T text/T) Ok 2147483647)',
+        '(variant (result/T i32/T text/T) Ok (i32// 1 0))',
+        '(variant (result/T i32/T text/T) Err "")',
+        '(variant (result/T i32/T text/T) Err (ref/cast text/T (u16-array/literal 0 34 92 55296)))',
+        ...[126, 127, 128].map(n => '(variant (result/T i32/T text/T) Err "' + 'x'.repeat(n) + '🌱!")'),
       ], ['--import', 'std/result'])
       for (const args of [[], ['std/../answer', '42']]) {
         assert.match(invoke(['eval', '--import', ...args], {status: 2}), /--import expects/)

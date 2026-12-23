@@ -1,0 +1,14 @@
+(import array-preview)
+(import enum-preview)
+(import std/result)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (result/T i32/T text/T))
+
+; Prints signed integer successes and quotes text errors.
+(fn main [] unit/T
+  (enum-preview/display (lambda [limit]
+    (match (value)
+      ((Ok n) (text/format "(Ok " n ")"))
+      ((Err s) (text/format "(Err " (array-preview/quote s limit) ")"))))))

@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-[Pattern coverage](docs/spec/body-checks.md) shares earlier arms and alternatives through immutable lists.
-Adding an arm no longer copies every earlier row while checking reachability.
+On Linux amd64 [one-shot evaluation](docs/spec/evaluator.md) displays `(result/T i32/T text/T)` without Node when the packaged helper is installed.
+It preserves the inferred type name and quotes text errors with the same limit as text successes.
 
 ## Next small milestone
 
-Extend [one-shot evaluation](docs/spec/evaluator.md) on Linux amd64 to preview `(result/T i32/T text/T)` without Node.
-Reuse the existing result preview protocol and check both constructors, truncated text, traps and fallback when the helper is absent.
-Compare output and warm evaluation time on linux.local.
+Extend native option previews to `i64/T`, `f32/T` and `f64/T` on Linux amd64.
+Check parsing results, integer limits, signed zero, non-finite values and fallback with missing helpers.
+Compare output, packaged size and warm evaluation time on linux.local.
 
 ## Bootstrap details
 
