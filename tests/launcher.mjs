@@ -1474,6 +1474,7 @@ async function checkPreviewExecution() {
       writeFileSync(list, saved)
     }
     for (const [name, expression, flags] of [
+      ['option-unit', '(variant (option/T unit/T) Some ())', option],
       ['option-bool', '(variant (option/T bool/T) Some false)', option],
       ['option-f32', '(variant (option/T f32/T) Some (f32/from-bits 1))', option],
       ['option-f64', '(variant (option/T f64/T) Some (f64/literal -0.0))', option],
@@ -1717,12 +1718,15 @@ async function checkOneShotEvaluation() {
         '(variant (option/T text/T) None)', '(variant (option/T text/T) Some "")',
         '(variant (option/T text/T) Some (ref/cast text/T (u16-array/literal 0 92 55296)))',
         ...[126, 127, 128].map(n => '(variant (option/T text/T) Some "' + 'x'.repeat(n) + '🌱!")'),
+        '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
+        '(variant (option/T unit/T) Some (trap))',
         '(variant (option/T bool/T) Some false)', '(variant (option/T bool/T) Some true)',
         '(variant (option/T bool/T) None)',
         '(variant (option/T i32/T) Some 0)', '(variant (option/T i32/T) None)',
         '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
       ], ['--import', 'std/option'])
       await compareEvaluationBatch([
+        '(array/maybe-get (array/literal unit/T ()) 0)', '(array/maybe-get (array/literal unit/T ()) 1)',
         '(array/maybe-get (array/literal bool/T false) 0)', '(array/maybe-get (array/literal bool/T true) 1)',
         '(array/maybe-get (array/literal i32/T 0) 0)', '(array/maybe-get (array/literal text/T "x") 0)',
       ], ['--import', 'std/array'])
@@ -1736,6 +1740,8 @@ async function checkOneShotEvaluation() {
         '(variant (result/T text/T i32/T) Err -2147483648)',
         '(variant (result/T text/T i32/T) Err 2147483647)',
         '(variant (result/T text/T i32/T) Err (i32// 1 0))',
+        '(result/map (variant (result/T i32/T text/T) Ok 42) (lambda [(x i32/T)] x))',
+        '(result/map-error (variant (result/T text/T i32/T) Err 1) (lambda [(x i32/T)] (+ x 1)))',
         '(variant (result/T i32/T text/T) Ok -2147483648)',
         '(variant (result/T i32/T text/T) Ok 2147483647)',
         '(variant (result/T i32/T text/T) Ok (i32// 1 0))',

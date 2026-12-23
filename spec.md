@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard boolean options in one-shot and piped requests.
-The [boolean helper](tools/eval-option-bool.dx) distinguishes `(Some false)` from `(None)`.
+On Linux amd64 [native evaluation](docs/spec/evaluator.md) distinguishes `(Some ())` from `(None)` for standard unit options.
+Result helpers also recognize supported payloads inferred through generic functions such as `result/map`.
 
 ## Next small milestone
 
-Extend native evaluation to standard options of unit on Linux amd64.
-Check that the constructor tag distinguishes `(Some ())` from `(None)` in one-shot and piped requests and compare helper fallback with the general preview.
+Extend native evaluation to standard boolean lists on Linux amd64.
+Compare empty, mixed and truncated lists with the general preview and verify fallback for missing helpers and changed constructors.
 
 ## Bootstrap details
 

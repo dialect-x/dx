@@ -1900,6 +1900,8 @@ async function scalarStream() {
     '(variant (result/T text/T i32/T) Err -1)', '(variant (result/T i32/T text/T) Ok 42)',
     '(variant (option/T bool/T) Some false)', '(variant (option/T bool/T) None)',
     '(variant (option/T bool/T) Some true)',
+    '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
+    '(result/of-option (variant (option/T i32/T) None) "missing")',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
     ...boundary, '42'].join('\n')
   const expected = reference(enums)

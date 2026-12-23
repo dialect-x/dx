@@ -1266,6 +1266,9 @@ DX
       expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
       expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
       expect '(Some false) : (std/option/T bool/T)' dx eval --import std/array '(array/maybe-get (array/literal bool/T false) 0)'
+      expect '(Err "missing") : (result/T i32/T text/T)' dx eval --import std/result --import std/option \
+        '(result/of-option (variant (option/T i32/T) None) "missing")'
+      expect '(Some ()) : (option/T unit/T)' dx eval --import std/option '(variant (option/T unit/T) Some ())'
       expect '(Some false) : (option/T bool/T)' dx eval --import std/option '(variant (option/T bool/T) Some false)'
       expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
       expect '(Ok "🌱") : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 240 159 140 177))'

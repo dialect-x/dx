@@ -4241,6 +4241,22 @@
       (match (run "(variant (option/T i32/T) Some 0)" "option-bool")
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "unit option helpers require a present unit slot and an advertised renderer"
+  (let/* [
+    (imports (new evaluation/Imports (array/literal _ "std/option")
+      (lambda [_] (variant _ Ok "(enum (T A) (None) (Some A))")) (evaluation/cache)))
+    (run (lambda [(expr text/T) (names text/T)]
+      (evaluation/execution expr :imports (variant _ Some imports) :helpers names)))
+    (some "(variant (option/T unit/T) Some ())")]
+    (and
+      (match (run some "option-unit")
+        ((Ok (Helper "option-unit" "(option/T unit/T)" _)) true) (_ false))
+      (match (run "(variant (option/T unit/T) None)" "option-unit")
+        ((Ok (Helper "option-unit" "(option/T unit/T)" _)) true) (_ false))
+      (match (run some "option-bool") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (option/T bool/T) None)" "option-unit")
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "numeric option helpers require the exact advertised payload type"
   (let/* [
     (imports (new evaluation/Imports (array/literal _ "std/option")
@@ -4325,9 +4341,14 @@
     (err "(variant (result/T text/T i32/T) Err 1)")
     (number "(variant (result/T i32/T text/T) Ok -2147483648)")
     (message "(variant (result/T i32/T text/T) Err \"missing\")")
+    (generic (text/format normal " (fn (wrap A B) [(a A) (b B)] (T A B) (variant _ Ok a))"))
     (reverse "result-i32-text")
     (helper "result-text-i32")]
     (and
+      (match (run generic "(result/wrap 42 \"missing\")" reverse)
+        ((Ok (Helper "result-i32-text" "(result/T i32/T text/T)" _)) true) (_ false))
+      (match (run generic "(result/wrap (ref/null text/T) 1)" helper)
+        ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal ok helper)
         ((Ok (Helper "result-text-i32" "(result/T text/T i32/T)" data))
           (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))

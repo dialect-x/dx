@@ -1,0 +1,12 @@
+(import constructor-preview)
+(import std/option)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T unit/T))
+
+; Displays the constructor even though its payload has only one possible value.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [_]
+    (match (value)
+      ((None) "(None)")
+      ((Some _) "(Some ())")))))

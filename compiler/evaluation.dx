@@ -120,8 +120,13 @@
 
 (fn/private direct-option-item [(item signature/Type)] bool/T
   (match (signature/underlying item)
-    ({head (Builtin) name (:or "text/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
+    ({head (Builtin) name (:or "text/T" "unit/T" "bool/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ (direct-text-pair item))))
+
+(fn/private direct-result-item [(item signature/Type)] bool/T
+  (match (signature/underlying item)
+    ({head (Builtin) name (:or "text/T" "i32/T")} true)
+    (_ false)))
 
 (fn/private direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
@@ -134,8 +139,9 @@
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
-      ok err :rest))}}) args (:array {head (Builtin) name (:or "text/T" "i32/T")} {head (Builtin) name (:or "text/T" "i32/T")})}
-      (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)))
+      ok err :rest))}}) args (:array success failure)}
+      (and (direct-payload ok "Ok" item) (direct-payload err "Err" error)
+        (direct-result-item success) (direct-result-item failure)))
     (_ false)))
 
 ; The linked helper matches tags and reads a recursive tail by position.
@@ -171,6 +177,7 @@
       :when (direct-payloads result)
       (match type
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
+        ((:or "(option/T unit/T)" "(std/option/T unit/T)") :when (text/= item "unit/T") "option-unit")
         ((:or "(option/T bool/T)" "(std/option/T bool/T)") :when (text/= item "bool/T") "option-bool")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
         ((:or "(option/T i64/T)" "(std/option/T i64/T)") :when (text/= item "i64/T") "option-i64")
@@ -258,7 +265,8 @@
 ; Checks whether a display helper reports truncation without a sequence length.
 (fn constructor-helper [(name text/T)] bool/T
   (match name
-    ((:or "i32-list" "text-list" "text-pair" "option-text" "option-text-pair" "option-bool" "option-i32" "option-i64" "option-f32" "option-f64"
+    ((:or "i32-list" "text-list" "text-pair" "option-text" "option-text-pair" "option-unit"
+      "option-bool" "option-i32" "option-i64" "option-f32" "option-f64"
       "result-text-i32" "result-i32-text") true)
     (_ false)))
 
