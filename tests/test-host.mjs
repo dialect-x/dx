@@ -1898,6 +1898,8 @@ async function scalarStream() {
     '(text/split-once "a=b" "=")', '(text/split-once "missing" "=")',
     '(text/split-once (ref/cast text/T (u16-array/literal 55296 61 56320 34 92)) "=")',
     '(variant (result/T text/T i32/T) Err -1)', '(variant (result/T i32/T text/T) Ok 42)',
+    '(variant (option/T bool/T) Some false)', '(variant (option/T bool/T) None)',
+    '(variant (option/T bool/T) Some true)',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
     ...boundary, '42'].join('\n')
   const expected = reference(enums)

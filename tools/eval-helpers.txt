@@ -25,6 +25,7 @@ nullable-i31
 nullable-i31-array
 nullable-text
 nullable-text-array
+option-bool
 option-f32
 option-f64
 option-i32

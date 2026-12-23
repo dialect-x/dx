@@ -1220,6 +1220,9 @@ DX
       printf '(path/resolve "a"\n "b")\n(\n:cancel\ntrue\n' |
         expect $'text/T\nbool/T' dx eval --type --import std/path
       printf 'true\n' | expect '{"ok":true,"type":"bool/T"}' dx eval --type --stdio
+      printf '%s\n' '(variant (option/T bool/T) Some false)' '(variant (option/T bool/T) None)' |
+        expect '{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(Some false)"}
+{"ok":true,"type":"(option/T bool/T)","truncated":false,"value":"(None)"}' dx eval --import std/option --stdio
       printf '42\r\n(text/parse-i32 "7")\n(array/literal i32/T 1 2)\n(i32// 1 0)\nfalse' |
         expect '{"ok":true,"type":"i32/T","value":"42"}
 {"ok":true,"type":"(std/option/T i32/T)","truncated":false,"value":"(Some 7)"}
@@ -1262,6 +1265,8 @@ DX
       expect '(Some "../b") : (std/option/T text/T)' dx eval --import std/path '(path/maybe-relative "a" "b")'
       expect '(None) : (option/T text/T)' dx eval --import std/option '(variant (option/T text/T) None)'
       expect '(Some -2147483648) : (std/option/T i32/T)' dx eval --import std/text '(text/parse-i32 "-2147483648")'
+      expect '(Some false) : (std/option/T bool/T)' dx eval --import std/array '(array/maybe-get (array/literal bool/T false) 0)'
+      expect '(Some false) : (option/T bool/T)' dx eval --import std/option '(variant (option/T bool/T) Some false)'
       expect '(None) : (option/T i32/T)' dx eval --import std/option '(variant (option/T i32/T) None)'
       expect '(Ok "🌱") : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 240 159 140 177))'
       expect '(Err 1) : (std/result/T text/T i32/T)' dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'

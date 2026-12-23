@@ -4220,6 +4220,27 @@
       (match (run "(enum (T A) (None) (Some (Nullable text/T)))" none both)
         ((Ok (Preview _ (Enum 0 (:array _ {items (:array (Leaf "text/T"))})) _)) true) (_ false)))))
 
+(test "boolean option helpers accept explicit and inferred payloads"
+  (let/* [
+    (library "(enum (T A) (None) (Some A)) (fn (wrap A) [(x A)] (T A) (variant _ Some x))")
+    (imports (new evaluation/Imports (array/literal _ "std/option")
+      (lambda [_] (variant _ Ok library)) (evaluation/cache)))
+    (run (lambda [(expr text/T) (names text/T)]
+      (evaluation/execution expr :imports (variant _ Some imports) :helpers names)))
+    (some "(variant (option/T bool/T) Some false)")]
+    (and
+      (match (run some "option-bool")
+        ((Ok (Helper "option-bool" "(option/T bool/T)" _)) true) (_ false))
+      (match (run "(variant (option/T bool/T) None)" "option-bool")
+        ((Ok (Helper "option-bool" "(option/T bool/T)" _)) true) (_ false))
+      (match (run "(option/wrap false)" "option-bool")
+        ((Ok (Helper "option-bool" "(option/T bool/T)" _)) true) (_ false))
+      (match (run "(option/wrap (ref/null text/T))" "option-text")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run some "option-i32") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (option/T i32/T) Some 0)" "option-bool")
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "numeric option helpers require the exact advertised payload type"
   (let/* [
     (imports (new evaluation/Imports (array/literal _ "std/option")

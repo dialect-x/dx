@@ -1,0 +1,13 @@
+(import constructor-preview)
+(import std/option)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T bool/T))
+
+; Displays a present boolean independently of the option tag.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [_]
+    (match (value)
+      ((None) "(None)")
+      ((Some flag) (text/format "(Some " flag ")"))))))

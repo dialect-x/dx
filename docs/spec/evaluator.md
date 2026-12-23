@@ -32,7 +32,8 @@ When a matching helper is absent, the compiler builds the complete set of access
 Both paths check the expression's effects before emission.
 
 The option helpers require the standard `None` and `Some` constructors in declaration order.
-They display [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
+They display [booleans](../../tools/eval-option-bool.dx), [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
+The compiler follows generic substitutions before checking the stored payload, so `array/maybe-get` can use these helpers too.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
 The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
