@@ -67,8 +67,8 @@ Null references display as `null` and the string `"null"` keeps its quotes.
 The [native host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run evaluation streams alongside the core tests in separate scratch directories.
 Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler to check evaluation in isolation.
 
-The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) at `5782c2dc` passed the upgrade and reproduced both compilers.
-The installed package ran all 5,625 tests without Node and improved median first replies by 27% to 37% over v0.3.0.
+The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) at `d5743c4a` passed the upgrade and reproduced both compilers.
+The installed package ran all 5,645 tests without Node and improved median first replies by 26% to 37% over v0.3.0.
 
 The [repeatedRows model](verify/helper-rows.md#independent-calls-across-a-library-boundary) checks two independent uses of an imported helper at the same concrete type.
 It compares both inferred signatures, the root’s effect report and the host calls made by the compiled program.
@@ -100,8 +100,8 @@ Every execution gets a fresh Wasm instance.
 
 ## Next small milestone
 
-Refresh the [v0.4.0 Linux release rehearsal](docs/spec/milestones.md#v040-release-milestone) against the current checkout.
-Check the upgrade from v0.3.0 and repeat the paired resident workload measurements on linux.local.
+Profile repeated `dx test --list` requests on the full checkout and a small external project on Linux amd64.
+Reduce the cost of warm discovery while preserving test order and detecting edits, additions and removals.
 
 ## Bootstrap details
 
