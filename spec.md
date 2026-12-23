@@ -160,11 +160,14 @@ For loose files, adding or dropping an import can preserve checked bodies outsid
 The compiler resolves bare type parameters directly when checking record fields and enum payloads.
 [Generic layout](docs/spec/specialization.md) reuses distinct copies of type arguments without children during recursive growth checks.
 
+On Linux amd64, [native evaluation](docs/spec/evaluator.md) displays direct and optional pairs with nullable text or signed 31-bit references in either field.
+One-shot and piped requests distinguish `(None)`, `(Some (Pair null null))` and quoted text.
+
 ## Next small milestone
 
-Extend native [evaluation](docs/spec/evaluator.md) to direct pairs with nullable text and signed 31-bit reference fields on Linux amd64.
-Check null, quoted text, truncation and traps in both field positions against the general evaluator.
-Keep the inferred type and evaluate the pair only once in both one-shot and piped requests.
+Extend native [evaluation](docs/spec/evaluator.md) to results with nullable text and signed 31-bit reference payloads on Linux amd64.
+Check both constructors and preserve the distinction between null and quoted text.
+Keep unsupported payloads on the general preview path even when their constructor is inactive.
 
 ## Bootstrap details
 

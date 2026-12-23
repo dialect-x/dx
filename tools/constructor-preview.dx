@@ -16,25 +16,28 @@
       (array-preview/quote value limit))))
 
 ; Formats one widened pair or result field without rounding integers through floating point.
-(fn field [(preview Preview) (kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))] text/T
-  (match string
+; Kinds 4 and 5 carry nullable text and signed 31-bit references respectively.
+(fn field [(preview Preview) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] text/T
+  (match reference
+    ((non-null s) :when (= kind 5) (text/of-i32 (i32/from-i31 (ref/cast i31/T s))))
     ((non-null s) (quote preview (ref/cast text/T s)))
     (null (match kind
       (0 (text/of-i64 integer))
       (1 (text/of-f64 real))
       (2 (if (i64/= integer (i64/from-i32 0)) "false" "true"))
       (3 "()")
+      ((:or 4 5) "null")
       (_ (trap))))))
 
 ; Matches the two widened fields returned by the checked pair wrapper.
-(struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))
-  (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)
+(struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))
+  (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)
 
 ; Formats both fields of a direct or optional pair with independent text limits.
 (fn pair [(preview Preview) (item PairFields)] text/T
   (text/format "(Pair "
-    (field preview (get item kind) (get item integer) (get item real) (get item string)) " "
-    (field preview (get item kind2) (get item integer2) (get item real2) (get item string2)) ")"))
+    (field preview (get item kind) (get item integer) (get item real) (get item reference)) " "
+    (field preview (get item kind2) (get item integer2) (get item real2) (get item reference2)) ")"))
 
 ; Quotes both sides of a pair with the same per-field limit.
 (fn text-pair [(preview Preview) (first text/T) (second text/T)] text/T

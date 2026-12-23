@@ -1,4 +1,4 @@
-import {i31Inputs, listExpressions, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {i31Inputs, listExpressions, nullablePairs, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -1504,8 +1504,9 @@ async function checkPreviewExecution() {
       ['option-i64', '(variant (option/T i64/T) None)', option],
       ['option-text', '(variant (option/T text/T) None)', option],
       ['option-text-pair', somePair, pair],
-      ['option-pair-scalars', '(variant (option/T (pair/T i32/T bool/T)) Some (pair/make 1 true))', pair],
-      ['pair-scalars', '(pair/make 42 "hi")', pair],
+      ['option-pair-values', '(variant (option/T (pair/T i32/T bool/T)) Some (pair/make 1 true))', pair],
+      ['pair-values', '(pair/make 42 "hi")', pair],
+      ['pair-values', nullablePairs[0], pair],
       ['text-pair', '(pair/make "left" "right")', pair],
       ['bool-list', '(list/prepend false (list/empty))', listFlags],
       ['unit-list', '((list/empty unit/T))', listFlags],
@@ -1724,6 +1725,25 @@ async function checkOneShotEvaluation() {
         '(array/get (array/literal i32/T) 1)')
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
+      await compareEvaluationBatch(nullablePairs, ['--import', 'std/pair', '--import', 'std/option'])
+      // Reading the two fields must not evaluate the factory twice.
+      const pairSource = join(checkout, 'std/pair.dx')
+      const originalPair = readFileSync(pairSource, 'utf8')
+      try {
+        writeFileSync(pairSource, originalPair + `
+(global (mut calls) i32/T 0)
+(fn counted [] (T (Nullable i31/T) (Nullable text/T))
+  (do (global/set calls (+ (global/get calls) 1))
+    (if (= (global/get calls) 1) (make (ref/nullable (i31/from-i32 7)) (ref/null text/T)) (trap))))
+`)
+        const args = ['eval', '--import', 'std/pair', '--import', 'std/option']
+        const type = '(pair/T (Nullable i31/T) (Nullable text/T))'
+        assert.equal(invoke([...args, '(pair/counted)']), `(Pair 7 null) : ${type}\n`)
+        assert.equal(invoke([...args, `(variant (option/T ${type}) Some (pair/counted))`]),
+          `(Some (Pair 7 null)) : (option/T ${type})\n`)
+      } finally {
+        writeFileSync(pairSource, originalPair)
+      }
       await compareEvaluationBatch([
         '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
         '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',

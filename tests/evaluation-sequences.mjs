@@ -15,6 +15,23 @@ export const referenceOptions = referenceInputs.flatMap(([type, items]) => [
   ...items.map(expr => '(variant (option/T ' + type + ') Some ' + expr + ')'),
 ])
 
+/** Exercises nullable fields in both positions and distinguishes absent pairs from null fields. */
+export const nullablePairs = [
+  '(pair/make (ref/null text/T) (ref/nullable "null"))',
+  '(pair/make (ref/nullable (i31/from-i32 1073741824)) (ref/null i31/T))',
+  '(new (pair/T (Nullable text/T) (Nullable i31/T)) (ref/nullable "") (ref/nullable (i31/from-i32 -1)))',
+  '(pair/make (ref/null i31/T) (i64/literal "-9223372036854775808"))',
+  '(pair/make false (ref/nullable (i31/from-i32 1073741823)))',
+  '(pair/make (if true (trap) (ref/null text/T)) 42)',
+  '(pair/make true (if true (trap) (ref/null i31/T)))',
+  '(variant (option/T (pair/T (Nullable text/T) (Nullable i31/T))) None)',
+  '(variant (option/T (pair/T (Nullable text/T) (Nullable i31/T))) Some (pair/make (ref/null text/T) (ref/null i31/T)))',
+  ...[126, 127, 128].flatMap(n => [
+    '(pair/make (ref/nullable "' + 'x'.repeat(n) + '🌱") (ref/null text/T))',
+    '(variant (option/T (pair/T bool/T (Nullable text/T))) Some (pair/make true (ref/nullable "' + 'y'.repeat(n) + '🌱")))',
+  ]),
+]
+
 const numericInputs = [
   ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
   ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],

@@ -85,8 +85,10 @@ For one-shot evaluation select the advertised helper before compiling accessors.
 Compare explicit construction with a generic factory such as `pair/make` under a blocked Node executable.
 Resolve substitutions with `signature/underlying` before matching concrete field types and verify the declaration layout separately.
 Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
-Keep the conversion wrappers for `v128/T`, `pair-scalars`, `option-pair-scalars` and `result-scalars` and run the expression's effect and host import checks even when accessors are omitted.
+Keep the conversion wrappers for `v128/T`, `pair-values`, `option-pair-values` and `result-scalars` and run the expression's effect and host import checks even when accessors are omitted.
 When a helper changes its Wasm import signature or the meaning of its fields, give it a new manifest name so an older binary cannot be selected.
+Build each package from its own checkout and verify the advertised helper names before testing both compiler and launcher combinations.
+Passing an old compiler to the current distribution script still packages the current helpers.
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
 Use the original library location for imported code and anchor generated helper errors at the start of the expression.
 Test a short expression against a longer broken import and send a valid request in the same session afterward.
@@ -95,6 +97,7 @@ Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
 Check each payload declaration before linking a [typed enum helper](../../../../../docs/spec/evaluator.md).
 The preview shape can hide a nullable field or a display conversion.
+For pair fields, check the concrete arguments on the underlying pair and compare `None`, `Some` with null fields and the quoted string `"null"` against the hosted evaluator.
 Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` to verify the installed helper and fallback paths.
 When editing the Bash coprocess, save its descriptors before releasing the startup barrier and close both ends before waiting.
 The launcher tests cover immediate diagnostics and unsupported replies larger than a pipe buffer.

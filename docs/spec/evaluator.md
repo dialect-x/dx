@@ -40,11 +40,16 @@ A unit option displays `(Some ())` or `(None)` according to its tag.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 
 The [text pair helper](../../tools/eval-text-pair.dx) displays `(pair/make "a" "b")` as `(Pair "a" "b")`.
-The [mixed pair helper](../../tools/eval-pair-scalars.dx) covers the other combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
-The compiler evaluates the pair once and widens both fields into a single structural record.
+The [mixed pair helper](../../tools/eval-pair-values.dx) covers the other combinations of `text/T`, `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` and `f64/T`.
+Either field can also be `(Nullable text/T)` or `(Nullable i31/T)`.
+The compiler checks the original field types because the preview shape omits nullability.
+It evaluates the pair once and widens both fields into a single structural record.
+Kinds 4 and 5 carry nullable text and nullable signed 31-bit references in the reference slot.
+For example, `(pair/make (ref/null text/T) (ref/nullable "null"))` displays as `(Pair null "null")`.
+The compiler requests `pair-values` or `option-pair-values` for mixed fields and keeps the general preview when the required helper is missing.
 Each field uses the same formatter as a result payload, preserving signed 64-bit integers and clipping text independently.
 The [optional text pair helper](../../tools/eval-option-text-pair.dx) handles `text/split-once` and quotes each fragment with its own UTF-16 limit.
-The [optional scalar pair helper](../../tools/eval-option-pair-scalars.dx) handles all other combinations supported by direct pairs.
+The [optional mixed pair helper](../../tools/eval-option-pair-values.dx) handles all other combinations supported by direct pairs.
 The wrapper evaluates the option once and returns a null record for `None`.
 For `Some` it widens both fields and uses the same [pair formatter](../../tools/constructor-preview.dx) as a direct pair.
 The compiler requires the standard pair declaration with exactly two immutable fields named `first` and `second` in that order.

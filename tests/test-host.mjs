@@ -1,4 +1,4 @@
-import {listExpressions, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {listExpressions, nullablePairs, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2270,7 +2270,7 @@ async function scalarStream() {
   const optionalPairs = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
     `(variant (option/T (pair/T ${a} ${b})) None)`,
     `(variant (option/T (pair/T ${a} ${b})) Some (pair/make ${x} ${y}))`,
-  ])).join('\n')
+  ])).concat(nullablePairs).join('\n')
   const scalarConstructors = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
     `(pair/make ${x} ${y})`,
     `(variant (result/T ${a} ${b}) Ok ${x})`, `(variant (result/T ${a} ${b}) Err ${y})`,
@@ -2348,7 +2348,16 @@ async function scalarStream() {
   const listReplies = repliesFor('lists')
   assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
   assert.ok(listReplies.every(reply => !('length' in reply)))
-  assert.ok(repliesFor('optionalPairs').every(reply => reply.ok))
+  const pairs = repliesFor('optionalPairs')
+  assert.ok(pairs.slice(0, -nullablePairs.length).every(reply => reply.ok))
+  const fields = pairs.slice(-nullablePairs.length)
+  assert.equal(fields.length, nullablePairs.length)
+  assert.deepEqual(fields.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable', 'unreachable'])
+  assert.equal(fields[0].value, '(Pair null "null")')
+  assert.equal(fields[1].value, '(Pair -1073741824 null)')
+  assert.equal(fields[7].value, '(None)')
+  assert.equal(fields[8].value, '(Some (Pair null null))')
+  assert.deepEqual(fields.slice(-6).map(reply => reply.truncated), [false, false, true, true, true, true])
   const replies = repliesFor('enums')
   assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable', 'unreachable'])
   assert.equal(replies[5].truncated, false)

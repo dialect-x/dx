@@ -143,7 +143,7 @@
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol a)} {value (Symbol b)}))}
       {value (Group _ (:array {value (Symbol "list")} first second))} :rest) forms))}})
       args (:array left right)}
-      (and (direct-field left) (direct-field right)
+      (and (direct-field left true) (direct-field right true)
         (direct-payload first "first" a) (direct-payload second "second" b)
         (match forms
           ((:array _ _ _) true)
@@ -151,17 +151,12 @@
           (_ false))))
     (_ false)))
 
-(fn/private direct-option-item [(item signature/Type)] bool/T
+(fn/private direct-field [(item signature/Type) (nullable bool/T :default false)] bool/T
   (match (signature/underlying item)
-    ({head (Builtin) name "Nullable" args (:array inner)}
+    ({head (Builtin) name "Nullable" args (:array inner)} :when nullable
       (match (signature/underlying inner)
         ({head (Builtin) name (:or "text/T" "i31/T")} true)
         (_ false)))
-    ({head (Builtin) name (:or "text/T" "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
-    (_ (direct-pair item))))
-
-(fn/private direct-field [(item signature/Type)] bool/T
-  (match (signature/underlying item)
     ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ false)))
 
@@ -172,7 +167,7 @@
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
       {value (Group 40 (:array {value (Symbol "None")}))}
       some :rest))}}) args (:array payload)}
-      (and (direct-payload some "Some" param) (direct-option-item payload)))
+      (and (direct-payload some "Some" param) (or (direct-field payload true) (direct-pair payload))))
     ({head (Named {owner "std/result" form {value (Group 40 (:array
       {value (Symbol "enum")}
       {value (Group 40 (:array {value (Symbol "T")} {value (Symbol item)} {value (Symbol error)}))}
@@ -208,6 +203,10 @@
 ; Widen each selected value into the shared formatter's structural fields.
 (fn/private field-payload [(type text/T) (value text/T :default "n")] text/T
   (match type
+    ((:or "(Nullable text/T)" "(Nullable i31/T)")
+      (text/format (if (text/= type "(Nullable text/T)") "4" "5")
+        " (i64/from-i32 0) (f64/literal 0.0) (match " value
+        " (null (ref/null eq/T)) ((non-null n) (ref/nullable (eq/of-ref n))))"))
     ("text/T" (text/format "0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref " value "))"))
     ("unit/T" "3 (i64/from-i32 0) (f64/literal 0.0) (ref/null eq/T)")
     ("bool/T" (text/format "2 (i64/from-i32 (if " value " 1 0)) (f64/literal 0.0) (ref/null eq/T)"))
@@ -218,33 +217,58 @@
     ("f64/T" (text/format "1 (i64/from-i32 0) " value " (ref/null eq/T)"))
     (_ (trap))))
 
+(fn/private pair-type [(result signature/Type) (optional bool/T)] signature/Type
+  (let outer (signature/underlying result)
+    (if optional (signature/underlying (array/get (get outer args) 0)) outer)))
+
+; The preview shape omits nullability, so recover it from the checked field.
+(fn/private pair-field [(pair signature/Type) (index i32/T) (leaf text/T)] text/T
+  (let item (array/get (get pair args) index)
+    (if (text/= (get (signature/underlying item) name) "Nullable")
+      (text/format "(Nullable " leaf ")") leaf)))
+
 ; Evaluate the pair once and represent an absent pair with a null record.
-(fn/private pair-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+(fn/private pair-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (shape (get plan shape))
     (optional (match shape ((Enum _ _) true) (_ false)))
+    (type (pair-type result optional))
     (pair (match shape
       ((Enum _ (:array _ {items (:array item)})) item)
       (_ shape)))
     (fields (text/format prefix "fields"))
     (record (match pair
       ((Pair _ (Leaf left) (Leaf right))
-        (text/format "(new " fields " " (field-payload left "(get item first)") " "
-          (field-payload right "(get item second)") ")"))
+        (text/format "(new " fields " " (field-payload (pair-field type 0 left) "(get item first)") " "
+          (field-payload (pair-field type 1 right) "(get item second)") ")"))
       (_ (trap))))
     (body (if optional
       (text/format "(Nullable " fields ") (match (" prefix "value) ((None) (ref/null " fields
         ")) ((Some item) (ref/nullable " record ")))")
       (text/format fields " (let item (" prefix "value) " record ")")))
     (source (text/format "(struct " fields
-      " [(kind i32/T) (integer i64/T) (real f64/T) (string (Nullable eq/T))"
-      " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (string2 (Nullable eq/T))] :wasm/structural)\n"
+      " [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))"
+      " (kind2 i32/T) (integer2 i64/T) (real2 f64/T) (reference2 (Nullable eq/T))] :wasm/structural)\n"
       "(fn " prefix "preview [] " body ")"))]
     (new preview/Plan (get plan type) shape false true (array/literal text/T) source)))
 
 (fn/private option-type [(type text/T) (item text/T)] bool/T
   (or (text/= type (text/format "(option/T " item ")"))
     (text/= type (text/format "(std/option/T " item ")"))))
+
+(fn/private pair-helper [(type text/T) (result signature/Type) (a text/T) (b text/T) (optional bool/T)] text/T
+  (let/* [
+    (pair (pair-type result optional))
+    (left (pair-field pair 0 a))
+    (right (pair-field pair 1 b))
+    (matches (lambda [(name text/T)]
+      (let item (text/format "(" name " " left " " right ")")
+        (if optional (option-type type item) (text/= type item)))))]
+    (if (or (matches "pair/T") (matches "std/pair/T"))
+      (if (and (text/= left "text/T") (text/= right "text/T"))
+        (if optional "option-text-pair" "text-pair")
+        (if optional "option-pair-values" "pair-values"))
+      "")))
 
 ; Preserve the outer constructor and evaluate the expression only once.
 (fn/private result-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
@@ -294,11 +318,8 @@
         ("i31/T" "nullable-i31-list")
         ("text/T" "nullable-text-list")
         (_ "")))
-    ((Pair 0 (Leaf left) (Leaf right))
-      :when (and (direct-pair (signature/underlying result))
-        (or (text/= type (text/format "(pair/T " left " " right ")"))
-          (text/= type (text/format "(std/pair/T " left " " right ")"))))
-      (if (and (text/= left "text/T") (text/= right "text/T")) "text-pair" "pair-scalars"))
+    ((Pair 0 (Leaf left) (Leaf right)) :when (direct-pair (signature/underlying result))
+      (pair-helper type result left right false))
     ((Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf item))}))
       :when (direct-payloads result)
       (match type
@@ -317,10 +338,8 @@
         (_ "")))
     ((Enum 0 (:array {name "None" items (:array)}
       {name "Some" items (:array (Pair _ (Leaf left) (Leaf right)))}))
-      :when (and (direct-payloads result)
-        (or (option-type type (text/format "(pair/T " left " " right ")"))
-          (option-type type (text/format "(std/pair/T " left " " right ")"))))
-      (if (and (text/= left "text/T") (text/= right "text/T")) "option-text-pair" "option-pair-scalars"))
+      :when (direct-payloads result)
+      (pair-helper type result left right true))
     ((Enum 0 (:array {name "Ok" items (:array (Leaf ok))} {name "Err" items (:array (Leaf err))}))
       :when (direct-payloads result)
       (match type
@@ -422,7 +441,7 @@
   (match name
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
       "i31-list" "nullable-i31-list" "nullable-text-list"
-      "text-pair" "pair-scalars" "option-text" "option-pair-scalars" "option-text-pair" "option-unit"
+      "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
       "result-text-i32" "result-i32-text" "result-scalars") true)
@@ -548,8 +567,8 @@
       ((Some ready) ready)
       (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
     (selected (select-helper available plan (get sig result)))
-    (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-scalars") (text/= selected "option-pair-scalars")))
-      (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix)))) ()))
+    (_ (if (and (! (get plan wrapped)) (or (text/= selected "pair-values") (text/= selected "option-pair-values")))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix)))) ()))
     ; Give the shared sequence helpers one exact import signature across element types.
