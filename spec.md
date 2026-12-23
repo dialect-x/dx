@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-The [Linux amd64 release candidate](docs/spec/milestones.md#v040-release-milestone) reproduced both compilers and ran all 5,623 installed tests without Node.
-The v0.3.0 builder continued to observe dependency edits across the upgrade.
+On Linux amd64 [native test discovery](docs/spec/tests.md#native-test-discovery) gives large suites independent workers on broad cache misses.
+Single suites and batches can reuse the same Wasmtime compilation while recording the heap for each focused build.
 
 ## Next small milestone
 
-Profile [native test discovery](docs/spec/tests.md#native-test-discovery) with an empty dX cache on Linux amd64.
-Reduce time to the first complete listing and compare test names, order, diagnostics and warm reuse.
+Profile the first installed test run after listing an external project on Linux amd64.
+Reduce time spent preparing modules and compare ordered names, failures, property counts and repeat execution with Node blocked.
 
 ## Bootstrap details
 

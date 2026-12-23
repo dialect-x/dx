@@ -1363,7 +1363,7 @@ list_suites() {
   local label=$1 dir entry heap=134217728 compiler=$session_image
   local -a source=()
   inspection_file "${discovery_workspace:-}" --saved-test || return 2
-  if (( $# > 1 && group_heap > heap )); then
+  if (( ( $# > 1 || shared_heap ) && group_heap > heap )); then
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap")
   fi
   "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "${listing_grant[@]}" "$session_image" --std-preopen \
@@ -1373,7 +1373,7 @@ list_suites() {
 list_test_file() (
   local label=$1 entry dir heap
   if [[ $label == *.dx ]]; then
-    local session_image=$test_compiler digest=
+    local session_image=$test_compiler digest= shared_heap=0
     local -a listing_grant=()
     list_suites "$label"
     exit $?
@@ -2761,13 +2761,22 @@ list_discovered() (
     fi
     cached_listings 2>/dev/null || :
   fi
-  # Start the common heap once without grants before many workers compete for a cold engine cache.
-  local misses=0 index group_heap=0
-  for (( index=1; index<${#files[@]} && misses<=16; index++ )); do
-    if [[ -z ${files[index]} ]]; then (( ++index )); else (( ++misses )); fi
+  local index group_heap=134217728 shared_heap=0 position=0
+  local -a pending=() bytes=()
+  for (( index=1; index<${#files[@]}; index++ )); do
+    if [[ -z ${files[index]} ]]; then (( ++index )); else pending+=("${files[index]}"); fi
   done
-  if (( misses > 16 && limit > 1 )); then
-    "${plain_compiler[@]}" "$session_image" --help </dev/null >/dev/null 2>&1 || :
+  # Give shared imports room to survive collection within the worker memory budget.
+  if (( ${#pending[@]} > 1 )) && available_memory 2>/dev/null && (( value / 1048576 >= limit )); then
+    group_heap=536870912
+  fi
+  if (( ${#pending[@]} > 16 && limit > 1 )); then
+    # Warm one engine cache entry for both single suites and batches.
+    shared_heap=1
+    "${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :
+    # Sizes guide scheduling only, so discard incomplete results after an edit or argument overflow.
+    mapfile -t bytes < <(stat -c %s -- "${pending[@]}" 2>/dev/null)
+    if (( ${#bytes[@]} != ${#pending[@]} )); then bytes=(); fi
   fi
   size=$(( (${#files[@]}-2+limit)/limit ))
   (( size > 16 )) && size=16
@@ -2786,27 +2795,20 @@ list_discovered() (
     [[ $dir != "$file" ]] || dir=.
     group=("$file")
     i=$((i+1))
-    # Leave large compiler suites independent so a single worker cannot hold up the queue.
-    if [[ ! $dir -ef $repo/compiler ]]; then
+    # Keep large suites independent even when the installed compiler lives outside the project.
+    position=$((position+1))
+    if [[ ! $dir -ef $repo/compiler ]] && (( ${bytes[position-1]:-0} < 65536 )); then
       while (( i < ${#files[@]} && ${#group[@]} < size )); do
         file=${files[i]}
         [[ -n $file && ( ${file%/*} == "$dir" || ( $file != */* && $dir == . ) ) && ! -L $file ]] || break
+        (( ${bytes[position]:-0} < 65536 )) || break
         group+=("$file")
+        position=$((position+1))
         i=$((i+1))
       done
     fi
     out+=("$work/$j.out")
     err+=("$work/$j.err")
-    # Give shared imports room to survive collection within the worker memory budget.
-    if (( ${#group[@]} > 1 && ! group_heap )); then
-      group_heap=134217728
-      if available_memory 2>/dev/null && (( value / 1048576 >= limit )); then
-        group_heap=536870912
-        if (( misses > 16 && limit > 1 )); then
-          "${wasm_runner[@]}" -O gc-heap-initial-size="$group_heap" "$session_image" --help </dev/null >/dev/null 2>&1 || :
-        fi
-      fi
-    fi
     list_suites "${group[@]}" >"$work/$j.out" 2>"$work/$j.err" &
     pids+=("$!")
     j=$((j+1))

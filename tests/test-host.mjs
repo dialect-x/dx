@@ -678,7 +678,11 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   // Mix completed ranges and misses at both ends of a parallel listing.
   const files = Array.from({length: 35}, (_, i) => 'range ' + String(i).padStart(2, '0') + '.test.dx')
   for (const name of files) writeFileSync(join(project, name), '(test "range" true)', {flag: 'wx'})
+  const large = join(project, files[17])
+  writeFileSync(large, '(test "range" true)\n; ' + 'x'.repeat(65536))
+  const initial = list(0, '--jobs', '3')
   const serial = list(0, '--jobs', '1')
+  assert.equal(initial.stdout, serial.stdout)
   assert.equal(serial.stdout.trim().split('\n').length, files.length + 2)
   const parallel = list(0, '--jobs', '3')
   assert.equal(parallel.stdout, serial.stdout)
@@ -696,6 +700,13 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   assert.match(retried.calls, /a\.test\.dx/)
   const failed = list(0, '--jobs', '3')
   rmSync(trace + '.fail')
+  if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
+    for (const {calls} of [initial, failed]) {
+      const worker = calls.split('\n').find(line => line.includes(files[17]))
+      assert.ok(worker)
+      assert.doesNotMatch(worker, /range (16|18)\.test\.dx/)
+    }
+  }
   assert.equal(failed.stdout, partial.stdout)
   assert.match(failed.calls, /range 17/)
   // A workspace listing verifies the nested manifest and imports before skipping the compiler.

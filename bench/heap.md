@@ -6,6 +6,9 @@
 
 The compiler and its pipeline tests load enough of the same graph to make garbage collection a major cost.
 The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for one-shot queries, test listings and test execution.
+Listing batches use 512 MiB when at least 1 GiB is available per worker.
+For more than 16 misses with multiple workers, the launcher warms the batch setting once and applies it to individual suites with smaller heaps too.
+Each listing still records the heap chosen for a focused build of that suite.
 For a project entry of at least 32 KiB on a host with at least 1 GiB of available memory, the [standalone helper](../tools/standalone.mjs) uses 256 MiB for checks, inspections and builds.
 A single setting lets Wasmtime reuse compiled code across these operations.
 The direct shell path for simple inspections can match the larger heap on Linux.

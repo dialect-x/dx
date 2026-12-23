@@ -26,6 +26,9 @@ Each reader shares input digests only within the directory grant that validated 
 If any reader fails, the launcher discards every partial result and sends the original list to the compiler.
 Library entries also require the same workspace, manifest and lockfile state.
 The launcher batches consecutive misses under identical directory grants and preserves diagnostics from files with no selected names.
+For more than 16 misses with multiple workers, it reads the sizes of just the uncached files and schedules suites of at least 64 KiB individually.
+Missing size data restores ordinary batching without changing which files the compiler reads.
+The launcher [warms a shared compiler heap setting](../../bench/heap.md#compiler-heap-sizing) before starting the workers.
 A successful compilation publishes a complete listing and never persists test outcomes.
 Workers can finish out of order and the launcher publishes both streams in discovery order after all workers finish.
 For loose and library modules, [`std/comment`](../../std/comment.dx) exposes runnable documentation examples alongside ordinary tests.
