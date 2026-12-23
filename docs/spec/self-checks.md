@@ -40,7 +40,7 @@ Cover build, run, test discovery, checking, type and definition queries, depende
 Check the full conformance suite including failing programs, diagnostic locations and host behavior.
 
 Reserve version tags for deliberate milestones such as a working compiler transition or a substantial improvement to scripting.
-The [release workflow](../../.github/workflows/compiler-release.yml) builds a candidate on manual dispatch and publishes only on a pushed `vMAJOR.MINOR.PATCH` tag.
+Pushing a `vMAJOR.MINOR.PATCH` tag starts the [release workflow](../../.github/workflows/compiler-release.yml) to build, verify and publish the candidate.
 The verification job builds from the pinned seed and compares two independently packaged copies of the same candidate.
 
 The candidate discovers and executes every suite, including compiler internals and features in `tests/standalone/` that the reference cannot parse.

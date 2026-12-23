@@ -72,8 +72,7 @@ Check the actual archive with `tests/release.sh DIRECTORY --native` before publi
 When a test reads a new fixture format, include it in the clean bootstrap copy and verify with `node tests/bootstrap.mjs FILE.wasm --candidate --native`.
 A passing checkout test alone can hide missing files.
 Keep routine commits untagged.
-Use manual dispatch of [Compiler milestone](../../../../../.github/workflows/compiler-release.yml) to rehearse a release without publishing.
-Reserve version tags for explicitly selected milestones.
+Rehearse the release locally before pushing a version tag, which starts [Compiler milestone](../../../../../.github/workflows/compiler-release.yml) and publishes the verified candidate.
 
 Keep the compiler and library sources unchanged until the run finishes.
 First compare the standalone WASI command with its own rebuild.
