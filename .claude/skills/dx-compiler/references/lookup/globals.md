@@ -66,7 +66,8 @@ Resolve aliases with `signature/underlying` before choosing a Wasm storage type.
 The `program/Checked` record carries the optional start target into the reachability queue.
 In `binary.dx`, literal globals allocate non-null arrays in their constant expressions.
 Mutable cells can copy the reference before the initializer fills the arrays and calls the dX start target.
-Only test suites defer text loads in `emit/finish-text`.
+Test suites and native evaluation streams defer literal loads in `emit/finish-literals`.
+Only the native evaluator can request a pool with integer data alone.
 Resolve repeated loads after all initializers have claimed their globals so every use shares the same reference.
 Trace `binary/define-global` for promoted slots and small pools and `binary/define-literal` for cached loads.
 Check the signed constants at 63, 64 and 8,192 and the loader index after function imports with `compiler/binary.test.dx`.

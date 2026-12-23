@@ -278,7 +278,7 @@ A missing reply, wrong reply kind, invalid truncation flag, inconsistent length 
 On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
 Pass one `--helper NAME FILE` per display helper before the compiler invocation.
 The host advertises readable regular files by name through `DX_EVAL_HELPERS`, which the Wasmtime compiler invocation receives with `--env DX_EVAL_HELPERS`.
-The native host prefixes that list with `@pool ` to accept a separate [text literal pool](../../compiler/literal-pool.dx).
+The native host prefixes that list with `@pool ` to accept a separate [literal pool](../../compiler/literal-pool.dx).
 Without this marker every native expression module must be import-free.
 The compiler uses the ordinary preview record for missing or unsupported helpers.
 The host compiles each helper at first use and collects its complete output before replying.
@@ -288,14 +288,18 @@ Only the display helper receives WASI with a private output stream and no direct
 It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
 
-For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents to predict when pooling may help.
+For successive short requests, the [evaluator](../../compiler/evaluation.dx) compares the source outside string contents and 32-bit integer literals to predict when pooling may help.
+Quoted `i64/literal` operands also qualify.
 The compiler still checks and emits every changed expression.
-A different number or call keeps literals in the module.
-The host compares the complete executable bytes before reusing code, even when two expressions differ only in text.
+Only direct integer operands that survive folding and instruction selection in the entry module can move into the pool.
+Global initializers and library functions keep their immediate integers.
+The host compares the complete executable bytes before reusing code, even when two expressions differ only in literals.
 
 A pooled request starts with `DXPOOL1 N` and a newline followed by exactly N bytes before the scalar or helper header.
-The pool contains little-endian 32-bit byte offsets followed by UTF-16LE text.
+The pool contains little-endian 32-bit byte offsets, integer operands in emission order and UTF-16LE text.
+Each 64-bit operand uses two consecutive words with the low word first.
 The last offset marks the end of the text.
+An integer-only pool has a single offset and needs no text loader.
 The host accepts positive even sizes up to 2 MiB and copies the data into fresh private pages for this request only.
 Expressions with their own memory, oversized pools and general previews keep their ordinary representation.
 

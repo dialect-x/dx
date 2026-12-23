@@ -4216,11 +4216,11 @@
     (left "\"a\"")
     (right "\"🌱b\"")]
     (and
-      (evaluation/text-edit left right)
-      (evaluation/text-edit "(f \"a\\\"b\" \"c\")" "(f \"d\" \"\")")
-      (! (evaluation/text-edit "(f 1 \"a\")" "(f 2 \"b\")"))
-      (! (evaluation/text-edit left "\"unfinished"))
-      (! (evaluation/text-edit "1" "2"))
+      (evaluation/literal-edit left right)
+      (evaluation/literal-edit "(f \"a\\\"b\" \"c\")" "(f \"d\" \"\")")
+      (evaluation/literal-edit "(f 1 \"a\")" "(f 2 \"b\")")
+      (! (evaluation/literal-edit left "\"unfinished"))
+      (! (evaluation/literal-edit "(+ 1 2)" "(- 1 2)"))
       (match (run left)
         ((Ok (Pooled first (Helper "text" "text/T" code)))
           (match (run right)
@@ -4236,7 +4236,48 @@
       (match (run "(array/literal _ \"a\")")
         ((Ok (Preview _ _ {pool (None) bytes data})) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
         (_ false))
-      (match (run "42") ((Ok (Scalar _ _)) true) (_ false)))))
+      (match (run "true") ((Ok (Scalar _ _)) true) (_ false)))))
+
+(test "native integer edits preserve executable bytes across signed limits"
+  (let/* [
+    (run (lambda [(source text/T)]
+      (result/and-then (evaluation/evaluate source :pooled true) evaluation/execution-of)))
+    (same (lambda [(a text/T) (b text/T) (expected byte-array/T)]
+      (and (evaluation/literal-edit a b)
+        (match (run a)
+          ((Ok (Pooled first (Scalar _ code)))
+            (match (run b)
+              ((Ok (Pooled second (Scalar _ next)))
+                (and (equal/same code next) (! (equal/same first second)) (equal/same second expected)))
+              (_ false)))
+          (_ false)))))]
+    (and
+      (same "2147483647" "-2147483648" (byte-array/literal 8 0 0 0 0 0 0 128))
+      (same "0" "0xffffffff" (byte-array/literal 8 0 0 0 255 255 255 255))
+      (same "(+ 3 4)" "(+ -1 2)" (byte-array/literal 12 0 0 0 255 255 255 255 2 0 0 0))
+      (same "(i64/literal \"9223372036854775807\")" "(i64/literal \"-9223372036854775808\")"
+        (byte-array/literal 12 0 0 0 0 0 0 0 0 0 0 128))
+      (match (run "(+ 1 true)") ((Err _) true) (_ false))
+      (match (run "(i64/literal \"9223372036854775808\")") ((Err _) true) (_ false)))))
+
+(test "native integer pools leave existing memory loads and imports unchanged"
+  (let/* [
+    (run (lambda [(library text/T) (pooled bool/T)]
+      (let imports (new evaluation/Imports (array/literal _ "std/demo")
+        (lambda [_] (variant _ Ok library)) (evaluation/cache))
+        (result/and-then
+          (evaluation/evaluate "(+ (demo/read) (i64/low-bits (i64/literal \"7\")))"
+            :imports (variant _ Some imports) :pooled pooled) evaluation/execution-of))))
+    (memory "(memory page 1) (fn read [] i32/T (memory/size page))")
+    (host "(import/fn read \"dx\" \"text\" [] i32/T)")]
+    (and
+      (match (run memory true)
+        ((Ok (Scalar "i32/T" bytes))
+          (match (run memory false)
+            ((Ok (Scalar "i32/T" ordinary)) (equal/same bytes ordinary))
+            (_ false)))
+        (_ false))
+      (match (run host true) ((Err _) true) (_ false)))))
 
 (test "scalar evaluation accepts import-free integers, booleans and unit"
   (and

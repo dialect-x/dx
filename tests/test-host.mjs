@@ -2035,6 +2035,18 @@ async function scalarStream() {
     '(i32// 42 (text/code-unit-length "a"))', '(i32// 42 (text/code-unit-length ""))',
     '(i32// 42 (text/code-unit-length ""))', '(i32// 42 (text/code-unit-length "π🌱"))',
     '(array/literal _ "a" "b")', '(array/literal _ "c" "c")', '(array/literal _ "d" "e")',
+    '0', '-2147483648', '2147483647', '0xffffffff', '2147483648', '1',
+    '(+ 1 2)', '(+ -2147483648 -1)', '(+ 2147483647 1)', '(+ true 1)', '(+ 4 5)',
+    '(= 1 0)', '(= 1 1)', '(= 0 0)', '(= 0 1)',
+    '(i32// 10 2)', '(i32// -2147483648 -1)', '(i32// 5 0)', '(i32// 8 -2)',
+    '(i32/% 4 2)', '(i32/% 1 0)', '(i32/% 6 5)',
+    '(i64/literal "0")', '(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")',
+    '(i64/literal "0xffffffffffffffff")', '(i64/literal "9223372036854775808")',
+    '(pair/make 1 (i64/literal "0"))', '(pair/make -2 (i64/literal "-4294967297"))',
+    '(pair/make (i64/literal "1") "one")', '(pair/make (i64/literal "-9223372036854775808") "🌱")',
+    '(pair/make 3 "first")', '(pair/make 4 "second")', '(pair/make 4 "second")',
+    '(array/get (array/literal _ 11 22) 0)', '(array/get (array/literal _ 11 22) 1)',
+    '(array/get (array/literal _ 11 22) 2)', '(array/get (array/literal _ 11 22) 0)',
     '(cli/println "denied")', '(cli/println "still denied")', '42',
   ].join('\n')
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: edits}), reference(edits))
@@ -2137,6 +2149,11 @@ async function scalarStream() {
   assert.deepEqual(pooled.match(/DXPOOL1 \d+\n/g), ['DXPOOL1 12\n', 'DXPOOL1 10\n'])
   assert.match(pooled, /DXPOOL1 12\n.{8}b\0b\0text \d+\n/s)
   assert.match(pooled, /"value":"42"}\n$/)
+
+  const numbers = execFileSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=@pool text', ...stream],
+    {...options, encoding: 'latin1', input: '1\nvalue 1\n-1\nvalue -1\n(i64/literal "1")\nvalue 1\n(i64/literal "2")\nvalue 2\n'})
+  assert.deepEqual(numbers.match(/DXPOOL1 \d+\n/g), ['DXPOOL1 8\n', 'DXPOOL1 12\n'])
+  assert.match(numbers, /DXPOOL1 8\n\x08\0\0\0\xff{4}scalar /)
 
   await repeatedExpression(runtime)
   await mixedStream(args, native, options, reference)

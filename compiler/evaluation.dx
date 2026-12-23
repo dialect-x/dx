@@ -53,7 +53,7 @@
       (raise "expected a standard library namespace such as std/path")))))
     (variant _ Ok (text/join lines ""))))
 
-; Remove only string contents so a changed number or call avoids the cost of a pool.
+; Mask text, including quoted 64-bit literals, and direct 32-bit integers.
 (fn/private literal-pattern [(source text/T)] text/T
   (match (reader/read source)
     ((Ok {written forms})
@@ -64,21 +64,25 @@
             ((Text _)
               (do (text/append out (text/slice-code-units source at (+ (get form start) 1)))
                 (- (get form end) 1)))
+            ((Number _ _) :when (option/is-some (reader/maybe-i32-literal form))
+              (do (text/append out (text/slice-code-units source at (get form start)))
+                (text/append out "0")
+                (get form end)))
             (_ at)))))]
         (if (= end 0) ""
           (do (text/append out (text/slice-code-units source end (text/code-unit-length source)))
             (text/of-builder out)))))
     (_ "")))
 
-; Predicts whether consecutive expressions may share code after separating their text.
+; Predicts whether consecutive expressions may share code after separating literals.
 ; The host must still compare the complete executable before reuse.
-(fn text-edit [(before text/T) (after text/T)] bool/T
-  (and (<= (text/code-unit-length after) 4096) (text/contains after "\"") (text/contains before "\"")
+(fn literal-edit [(before text/T) (after text/T)] bool/T
+  (and (<= (text/code-unit-length after) 4096) (<= (text/code-unit-length before) 4096)
     (let pattern (literal-pattern before)
       (and (! (text/= pattern "")) (text/= pattern (literal-pattern after))))))
 
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
-; @param pooled Allows a separate text pool only for a native stream that advertised support.
+; @param pooled Allows a separate literal pool only for a native stream that advertised support.
 (fn evaluate [(expression text/T) (type-only bool/T :default false)
   (imports (option/T Imports) :default (variant _ None)) (helpers text/T :default "") (pooled bool/T :default false)]
   (result/T T text/T)

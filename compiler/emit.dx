@@ -63,13 +63,14 @@
 ; A plan owns one heap and each lowering frame receives fixed inference bindings.
 (struct/private Layout [(mut type signature/Type) (mut bindings inference/T) (mut value (result/T binary/Value signature/Error))])
 
-(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T))
+(enum/private Delayed (Text text/T) (Global i32/T) (Word i32/T i32/T bool/T) (WideWord i32/T i64/T))
 
 (struct/private Plan [(command bool/T) (suite bool/T) (component bool/T) (hosts (vector/T HostBinding)) (mapping (option/T line-map/T)) (elements (vector/T ElementSlot)) (memories memory/T) (types storage/T) (heap binary/Heap)
   (symbols symbol/T) (init-symbols symbol/T) (dependencies (option/T program/Dependencies)) (items (map/T i32/T (vector/T body/Function))) (outgoing (vector/T signature/Type))
   (queue (vector/T Work)) (candidates (map/T i32/T (vector/T i32/T))) (globals (vector/T binary/Global))
   (adapters (map/T (pair/T i32/T i32/T) Adapter))
-  (indices (map/T text/T i32/T)) (trace (option/T literal-pool/Trace)) (delayed (option/T (vector/T Delayed))) (pending-calls (vector/T PendingCall))
+  (indices (map/T text/T i32/T)) (trace (option/T literal-pool/Trace)) (evaluation-words (option/T (vector/T i32/T)))
+  (delayed (option/T (vector/T Delayed))) (pending-calls (vector/T PendingCall))
   (variables (vector/T Binding)) (tables (vector/T reader/Form)) (tags (vector/T reader/Form)) (mut recording (Nullable StaticCode))
   ; Index the shared helpers by the number of text operands.
   (format-slots (array/T i32/T))
@@ -316,9 +317,17 @@
 ; Starts a native build with no separate data.
 (fn pool [] Pool (new Pool (byte-array/literal) (variant _ None)))
 
+; Word slots start after the final text offset and have four-byte alignment even for i64 loads.
+(fn/private pool-read [(code (vector/T i32/T)) (size i32/T) (index i32/T) (opcode i32/T)] unit/T
+  (do
+    (constant code 0)
+    (vector/push code opcode)
+    (vector/push code 2)
+    (binary/unsigned code (* 4 (+ (+ size 1) index)))))
+
 ; Resolve all references after global initializers have claimed their shared literals.
-; Small test suites keep direct reads while native evaluation can pool even one changed string.
-(fn/private finish-text [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
+; Small test suites keep direct reads while native evaluation can pool a single operand.
+(fn/private finish-literals [(plan Plan) (out (vector/T binary/Function)) (pool (option/T Pool))] unit/T
   (let/* [
     (delayed (match (get plan delayed) ((Some items) (array/of-vector items)) (_ (return ()))))
     (slots (array/map delayed (lambda [item]
@@ -336,10 +345,13 @@
         (let count (text/code-unit-length s)
           (if (> count (i32/>>> (- 2147483647 n) 1)) (trap) (+ n (* 2 count))))))))
     ; The final text offset precedes the scalar words so all loads have fixed addresses.
-    (words (array/count-if slots (lambda [item] (match item ((Word _ _ _) true) (_ false)))))
+    (words (match (get plan evaluation-words)
+      ((Some items) (vector/length items))
+      (_ (array/count-if slots (lambda [item] (match item ((Word _ _ _) true) (_ false)))))))
     (extra (match (get plan trace) ((Some trace) (literal-pool/extra-words trace)) (_ 0)))
     (entries (+ (+ size words) extra))
-    (directory (if (and use-cache (option/is-some pool) (<= entries 524287)
+    (separate (or use-cache (and (> words 0) (option/is-some (get plan evaluation-words)))))
+    (directory (if (and separate (option/is-some pool) (<= entries 524287)
       (<= length (- 2097152 (* 4 (+ entries 1))))) (* 4 (+ entries 1)) 0))
     (bytes (byte-array/create (if (= directory 0) length 0)))
     (helper (vector/length out))]
@@ -351,9 +363,14 @@
             (let code ((vector/create i32/T))
               (do
                 (if (= directory 0) (if operator (vector/push code value) (constant code value))
-                  (do (constant code 0) (vector/push code 40) (vector/push code 2)
-                    (binary/unsigned code (* 4 (+ (+ size 1) index)))
+                  (do (pool-read code size index 40)
                     (if operator (do (vector/push code 16) (binary/function-index code (+ helper 1))) ())))
+                (binary/define-instructions (get plan heap) (array/of-vector code))
+                pos)))
+          ((WideWord index value)
+            (let code ((vector/create i32/T))
+              (do
+                (if (= directory 0) (wide-constant code value false) (pool-read code size index 41))
                 (binary/define-instructions (get plan heap) (array/of-vector code))
                 pos)))
           ((Text s)
@@ -365,17 +382,20 @@
                     (binary/define-literal (get plan heap) index offset (text/code-unit-length s) helper))
                   (pair/make (+ index 1) (if (> directory 0) offset (binary/write-text bytes offset s)))))
               (do (binary/define-global (get plan heap) (literal-slot plan s)) pos))))))
+      (match pool
+        ((Some target) :when (> directory 0)
+          (do
+            (set target trace (get plan trace))
+            (set target bytes (match (get plan trace)
+              ((Some trace) (literal-pool/finish trace values (+ directory length)))
+              (_ (match (get plan evaluation-words)
+                ((Some items) (literal-pool/evaluation-data values (array/of-vector items) (+ directory length)))
+                (_ (trap))))))))
+        (_ ()))
       (if (! use-cache) ()
         (let/* [
-          (data (match pool
-            ((Some target) :when (> directory 0)
-              (do
-                (set target trace (get plan trace))
-                (set target bytes (match (get plan trace)
-                  ((Some trace) (literal-pool/finish trace values (+ directory length)))
-                  (_ (literal-pool/text-data values (+ directory length)))))
-                (variant (option/T i32/T) None)))
-            (_ (variant _ Some (memory/literal-slot (get plan memories) bytes)))))
+          (data (if (> directory 0) (variant (option/T i32/T) None)
+            (variant _ Some (memory/literal-slot (get plan memories) bytes))))
           (body (text-op/literal (get plan heap) (get plan globals) data size))]
           (do (vector/push out body)
             (vector/push (get plan queue) (variant _ Callback body "text/literal"))
@@ -2961,13 +2981,35 @@
       {op (Text "")})) 2)
     (_ 1)))
 
+(fn/private defer-slot [(state State) (slot Delayed)] unit/T
+  (match (get (get state plan) delayed)
+    ((Some items)
+      (do (binary/defer-instructions (get state out) (vector/length items))
+        (vector/push items slot)))
+    (_ (trap))))
+
 (fn/private defer-word [(state State) (index i32/T) (value i32/T) (operator bool/T)] bool/T
-  (and (>= index 0)
-    (match (get (get state plan) delayed)
-      ((Some items)
-        (do (binary/defer-instructions (get state out) (vector/length items))
-          (vector/push items (variant _ Word index value operator)) true))
-      (_ (trap)))))
+  (and (>= index 0) (do (defer-slot state (variant _ Word index value operator)) true)))
+
+; Keep expression constants in emission order after folding and instruction selection.
+; Library code and global initializers keep their immediate operands.
+(fn/private evaluation-operand [(state State) (expr body/Expr) (op body/Op)] bool/T
+  (let plan (get state plan)
+    (match (get plan evaluation-words)
+      ((Some words) :when (and (! (get state initializer))
+        (text/= (get (get (get state origin) target) owner) (symbol/entry (get plan symbols))))
+        (match op
+          ((Int value) :when (match (get (get expr form) value) ((Number _ _) true) (_ false))
+            (do (defer-slot state (variant _ Word (vector/length words) value false))
+              (vector/push words value) true))
+          ((Int64 value) :when (match (get (get expr form) value)
+            ((Group 40 (:array {value (Symbol "i64/literal")} _)) true)
+            (_ false))
+            (do (defer-slot state (variant _ WideWord (vector/length words) value))
+              (vector/push words (i64/low-bits value))
+              (vector/push words (i64/high-bits value)) true))
+          (_ false)))
+      (_ false))))
 
 ; Only direct scalar operands can bypass lowering after a numeric edit.
 ; Leave constants used by the local, array and pattern optimizations inline.
@@ -3921,13 +3963,13 @@
       ((Set base _ field value) (assignment state base field value (list/empty)))
       ((Match subject arms) (return (branches state (get expr type) subject arms tail (ordinary))))
       ((Text value) (variant _ Ok (literal state value (get (get expr form) start))))
-      ((Int n) (variant _ Ok (constant out n)))
+      ((Int n) (variant _ Ok (if (evaluation-operand state expr op) () (constant out n))))
       ((Vector128 bytes)
         (do (vector/push out 253) (vector/push out 12)
           (variant _ Ok (array/for-each bytes (lambda [byte] (vector/push out byte))))))
       ((Float32 bits) (variant _ Ok (single-constant out bits)))
       ((Float64 bits) (variant _ Ok (wide-constant out bits true)))
-      ((Int64 n) (variant _ Ok (wide-constant out n false)))
+      ((Int64 n) (variant _ Ok (if (evaluation-operand state expr op) () (wide-constant out n false))))
       ((Bool value) (variant _ Ok (constant out (if value 1 0))))
       ((Local token) (return (read-binding state token (get expr type))))
       ((Unit) (variant _ Ok (binary/unit out)))
@@ -4982,9 +5024,11 @@
       ((Suite true (Some _)) (variant (option/T literal-pool/Trace) Some
         (literal-pool/trace (get checked-graph entry) literals (get checked-graph functions) names)))
       (_ (variant _ None))))
+    (evaluation (match mode ((Evaluation _) true) (_ false)))
     (plan (new Plan command suite (match mode ((Component _) true) (_ false)) (vector/create) mapping (vector/create) (memory/create reserved (get checked-graph segments)) (storage/create entry index heap (get checked-graph rec-groups)) heap index init-symbols dependencies
       (map/create) (vector/create) (vector/create) (map/create) (vector/create) (map/create) literals trace
-      (if (or suite (match mode ((Evaluation _) true) (_ false))) (variant _ Some (vector/create)) (variant _ None))
+      (if evaluation (variant _ Some (vector/create)) (variant _ None))
+      (if (or suite evaluation) (variant _ Some (vector/create)) (variant _ None))
       (vector/create) (vector/create) (vector/create) (vector/create) (ref/null StaticCode) (array/repeat -1 17)
       (array/new-default (Nullable Layout) 64) (variant _ Ok false) (variant _ Ok ())))
     (_ (array/for-each (get checked-graph functions) (lambda [item]
@@ -5051,7 +5095,7 @@
     (_ (match requested
       ((Some target) (do (set target bytes (byte-array/literal)) (set target trace (variant _ None))))
       (_ ())))
-    (_ (finish-text plan bodies pool))
+    (_ (finish-literals plan bodies pool))
     ; A late memory import or an oversized pool must leave no private table loads in the module.
     (_ (match (get plan trace)
       ((Some trace) :when (and (> (literal-pool/extra-words trace) 0)

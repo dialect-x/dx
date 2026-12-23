@@ -104,14 +104,14 @@ Present pairs share one formatter and absent pairs skip field conversion.
 Resident evaluation now reuses the [analysis of local reads](docs/spec/evaluator.md) for previously checked standard library bodies.
 Fresh expressions still receive independent effect checks and emission analysis.
 
-On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across text-only edits.
-The host requires identical executable bytes and gives every request fresh literal data and a fresh instance.
+On Linux amd64 [native evaluation streams](docs/spec/evaluator.md) can reuse compiled Wasm across edits to text and 32-bit or 64-bit integer literals.
+The compiler still checks each changed expression and pools direct operands after instruction selection.
 
 ## Next small milestone
 
-Measure native streams that change integer literals in otherwise stable expressions.
-Investigate reusing the existing scalar pool for these requests while preserving constant folding, diagnostics and traps.
-Compare changed integers with text-only edits and unrelated expressions.
+Measure the parsing cost of predicting literal edits in native evaluation streams.
+Investigate reusing the reader's existing work on each request.
+Compare unrelated calls, incomplete input and literal edits while preserving diagnostics and bounded session state.
 
 ## Bootstrap details
 

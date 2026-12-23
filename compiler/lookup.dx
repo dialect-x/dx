@@ -1585,7 +1585,7 @@
               (return (variant _ Ok (variant _ Ready)))))
           ((Some previous)
             (do (set stream last (variant _ None))
-              (and (get stream pooled) (evaluation/text-edit (get previous source) source))))
+              (and (get stream pooled) (evaluation/literal-edit (get previous source) source))))
           (_ false)))
         (checked (evaluation/evaluate source :type-only types :imports imports :helpers (get stream helpers) :pooled pool))]
         (do
