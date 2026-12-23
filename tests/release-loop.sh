@@ -1218,6 +1218,10 @@ DX
     local result='{"status":0,"stdout":"ok answer.test.dx · answer\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
     if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
       expect '42 : i32/T' dx eval '(+ 20 22)'
+      expect '0.10000000149011612 : f32/T' dx eval '(f32/literal "0.1")'
+      expect '-0 : f64/T' dx eval '(f64/literal -0.0)'
+      expect '[0.10000000149011612] : (array/T f32/T)' dx eval '(array/literal _ (f32/literal "0.1"))'
+      expect '[-0 Infinity] : (immutable-array/T f64/T)' dx eval '(immutable-array/literal _ (f64/literal -0.0) (f64/from-bits 2146435072 0))'
       expect 'false : bool/T' dx eval '(= 20 22)'
       expect '() : unit/T' dx eval '()'
       expect '[-2147483648 2147483647] : (array/T i32/T)' dx eval '(array/literal _ -2147483648 2147483647)'

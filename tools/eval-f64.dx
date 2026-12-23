@@ -1,0 +1,9 @@
+(import std/cli)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] f64/T)
+
+; Displays the result with its shortest round-trip decimal representation.
+(fn main [] unit/T
+  (cli/println (text/format (text/of-f64 (value)) " : f64/T")))

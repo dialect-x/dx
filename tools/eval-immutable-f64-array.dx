@@ -1,0 +1,11 @@
+(import array-preview)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (immutable-array/T f64/T))
+
+; Displays visible elements with the same precision as a scalar result.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display "(immutable-array/T f64/T)" (immutable-array/length items)
+      (lambda [i] (text/of-f64 (immutable-array/get items i))))))

@@ -4137,6 +4137,31 @@
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
+(test "floating-point evaluation selects only the exact advertised result width"
+  (and
+    (match (evaluation/execution "(f32/literal \"0.1\")" :helpers "f32 f64")
+      ((Ok (Helper "f32" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      (_ false))
+    (match (evaluation/execution "(f64/literal -0.0)" :helpers "f32 f64")
+      ((Ok (Helper "f64" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      (_ false))
+    (match (evaluation/execution "(f32/from-bits 1)" :helpers "f64")
+      ((Ok (Preview "f32/T" _ _)) true) (_ false))
+    (match (evaluation/execution "(f64/from-bits 0 1)" :helpers "f32")
+      ((Ok (Preview "f64/T" _ _)) true) (_ false))))
+
+(test "floating-point array helpers keep nested arrays and width mismatches on the preview path"
+  (let helpers "f32-array immutable-f64-array"
+    (and
+      (match (evaluation/execution "(array/literal f32/T)" :helpers helpers)
+        ((Ok (Helper "f32-array" _)) true) (_ false))
+      (match (evaluation/execution "(immutable-array/literal _ (f64/literal -0.0))" :helpers helpers)
+        ((Ok (Helper "immutable-f64-array" _)) true) (_ false))
+      (match (evaluation/execution "(array/literal f64/T)" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (evaluation/execution "(array/literal (array/T f32/T))" :helpers helpers)
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "text array helpers require the advertised mutability and non-null text elements"
   (let helpers "text-array immutable-text-array"
     (and

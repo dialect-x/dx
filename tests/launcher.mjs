@@ -1370,7 +1370,8 @@ function checkPreviewExecution() {
       rmSync(trace)
     }
     for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
-      '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))']) {
+      '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))',
+      '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
@@ -1390,6 +1391,9 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['f32', '(f32/from-bits 1)'], ['f64', '(f64/literal -0.0)'],
+      ['f32-array', '(array/literal f32/T)'], ['immutable-f32-array', '(immutable-array/literal f32/T)'],
+      ['f64-array', '(array/literal f64/T)'], ['immutable-f64-array', '(immutable-array/literal f64/T)'],
       ['nullable-text-array', '(array/literal _ (ref/null text/T))'],
       ['immutable-nullable-text-array', '(immutable-array/literal _ (ref/nullable "null"))'],
       ['text-array', '(array/literal _ "a" "b")'], ['immutable-text-array', '(immutable-array/literal text/T)'],
@@ -1440,6 +1444,8 @@ function checkOneShotEvaluation() {
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
           ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
           ['bool/T', ['true', 'false']],
+          ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
+          ['f64/T', ['(f64/literal 1e-7)', '(f64/literal -0.0)', '(f64/from-bits 2146435072 0)', '(f64/from-bits 0 1)']],
           ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
             '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
           ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',
@@ -1461,6 +1467,11 @@ function checkOneShotEvaluation() {
         compareEvaluation('(if true (trap) (' + type + '/literal))')
       }
       for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+        '(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits 2139095039)', '(f32/from-bits -2147483648)',
+        '(f32/from-bits -1)', '(f32/from-bits 2139095040)', '(f32/from-bits -8388608)', '(if true (trap) (f32/from-bits 0))',
+        '(f64/literal -0.0)', '(f64/from-bits 0 1)', '(f64/from-bits 2146435071 -1)', '(f64/from-bits -1 -1)',
+        '(f64/from-bits 2146435072 0)', '(f64/from-bits -1048576 0)', '(if true (trap) (f64/literal 0.0))',
+        '(f64/literal 1e-7)', '(f64/literal 1e-6)', '(f64/literal 1e20)', '(f64/literal 1e21)',
         '(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
         '(if true (trap) (ref/null text/T))', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))',
         '""', '"π🌱"', '(if true (trap) "unused")', '(if (= (i32/% 1 0) 0) "x" "")',

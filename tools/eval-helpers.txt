@@ -1,9 +1,15 @@
 bool-array
 byte-array
+f32
+f32-array
+f64
+f64-array
 i32-array
 i64-array
 immutable-bool-array
 immutable-byte-array
+immutable-f32-array
+immutable-f64-array
 immutable-i32-array
 immutable-i64-array
 immutable-nullable-text-array

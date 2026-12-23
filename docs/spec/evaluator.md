@@ -3,7 +3,7 @@
 On Linux amd64 the [launcher](../../dx) sends a single expression without a deadline to the standalone compiler.
 Explicit standard imports give the compiler read access to the bundled standard library through the same loader used for type queries.
 The launcher gives the expression itself no directory grants.
-The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for an integer, boolean, unit or text result.
+The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
 
 For integers, booleans and unit results the compiler uses a private pipe to format the result.
 It writes the module length and bytes to stdout and waits for a signed integer.
@@ -22,6 +22,11 @@ The launcher accepts only advertised names and passes the limits to the helper.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 When a matching helper is absent, the compiler returns the usual preview for that type.
 
+The [single precision helper](../../tools/eval-f32.dx) promotes its result exactly to double precision before formatting it with `text/of-f64`.
+This matches the general evaluator, where a single precision result such as `0.1` displays as `0.10000000149011612`.
+The [double precision helper](../../tools/eval-f64.dx) uses the same formatter directly.
+Both preserve `-0` and display non-finite results as `NaN`, `Infinity` or `-Infinity`.
+
 The [text helper](../../tools/eval-text.dx) quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
 The [nullable text helper](../../tools/eval-nullable-text.dx) imports a function returning `(Nullable text/T)`.
 A null reference displays as `null`, an empty string as `""` and the word null as `"null"`.
@@ -30,6 +35,7 @@ Mutable and immutable arrays have distinct Wasm signatures.
 Their helpers share an [array formatter](../../tools/array-preview.dx) that reads only the visible elements and appends the count of omitted elements.
 Packed byte and 16-bit arrays display unsigned values with two or four lowercase hexadecimal digits.
 Arrays of `i32/T` and `i64/T` display signed decimal values at full precision.
+Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.
 The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
 A value longer than 128 UTF-16 units ends at the last complete character within the limit with an ellipsis after the closing quote.
