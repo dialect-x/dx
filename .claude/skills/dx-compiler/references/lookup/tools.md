@@ -89,7 +89,9 @@ Pass the JSON array from `fetch-tree`, a newline and the raw response from `git 
 The reader validates the whole batch before creating any files.
 Discard the private snapshot after a write failure because earlier files in the batch can already exist.
 Run `./dx test compiler/git-blob.test.dx` to check malformed batches independently of Git.
-The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` on stdin.
+The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` or `publish-lock` on stdin.
+Both lock queries resolve the complete graph first.
+Only `publish-lock` creates a staging file beside the selected library’s lock and renames it after close.
 Compare the returned file order and digest against a version 2 fixture before changing the inventory algorithm.
 The compiler sorts new inventories but must reject disordered lists in existing locks.
 An empty origin selects the local root.

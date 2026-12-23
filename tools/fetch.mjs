@@ -1,8 +1,7 @@
 // Git and filesystem adapter.
 // The compiler owns both manifest parsing and validation of the complete proposed lock before it replaces dx.lock.
 import {execFileSync} from 'node:child_process'
-import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync} from 'node:fs'
 import {dirname, isAbsolute, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {isDeepStrictEqual} from 'node:util'
@@ -156,16 +155,7 @@ function fetchAll() {
   for (const name of [...byName.keys()].sort()) libraries[name] = byName.get(name).entry
   const bytes = JSON.stringify({version: 2, roots, libraries}, null, 2) + '\n'
   if (locked && !isDeepStrictEqual(old, JSON.parse(bytes))) throw new Error('Resolved graph differs from dx.lock')
-  driver('--check-lock', project, bytes)
-  if (!locked) {
-    const candidate = join(project, '.dx.lock-' + randomUUID())
-    writeFileSync(candidate, bytes, {flag: 'wx'})
-    try {
-      renameSync(candidate, lock)
-    } finally {
-      rmSync(candidate, {force: true})
-    }
-  }
+  driver(locked ? '--check-lock' : '--publish-lock', project, bytes)
   for (const [name, entry] of Object.entries(libraries)) console.log(name + ' ' + entry.commit)
 }
 

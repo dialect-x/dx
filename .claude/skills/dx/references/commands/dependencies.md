@@ -173,6 +173,8 @@ The lockfile is the trusted record for offline checks.
   For a project with a version 1 lock, review the manifest pins, move the old lock aside and run `dx fetch` to generate version 2.
   If an older lock omitted an imported settings file, review the pins and move the lock aside before fetching again.
   A failed fetch leaves the previous lockfile intact.
+  The compiler stages a replacement as `dx.lock.dx-stage` beside the lockfile.
+  If that path already exists, inspect it and check for concurrent fetches before moving it aside.
 - To update a provider, change the commit in `dx.lib` and fetch again.
   Remove `dx.lock` if the last Git dependency is removed.
 - Ordinary commands never fetch dX dependencies.

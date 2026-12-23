@@ -241,11 +241,14 @@ The [Git batch reader](compiler/git-blob.dx) checks object IDs, payload boundari
 [Directory creation](.claude/skills/dx/references/commands/directories.md#creating-directories) supports one new directory or a relative path with missing parents under a WASI grant.
 Git snapshot staging uses `cli/ensure-directory` for each distinct parent after validating the batch.
 
+The [compiler](compiler/lookup.dx) validates a proposed dependency graph before replacing the selected library’s lockfile by sibling rename.
+A locked fetch checks the graph without staging a replacement, even when the project root is read-only.
+
 ## Next small milestone
 
-Publish validated Git lockfiles in dX with [exclusive staging and sibling rename](std/cli.dx).
-Retain a check-only route for locked fetches, including in a read-only project with a writable cache.
-Verify nested workspaces, existing staging files and failed validation without disturbing the old lock.
+Move the dependency graph traversal in [the Git host](tools/fetch.mjs) into dX.
+Make the root grants, previously locked edges and already seen repositories determine which pin may be requested next.
+Exercise shared providers, cycles, conflicting revisions and unauthorized transitive repositories before handing the next request to Git.
 
 ## Bootstrap details
 

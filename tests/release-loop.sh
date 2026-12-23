@@ -1096,10 +1096,38 @@ check_fetch_blobs() (
   [[ $(<error) == *'Cannot stage nested/src/api.dx'* && $(<nested/src/api.dx) == untouched ]]
 )
 
+# Publish only validated bytes in the selected library and preserve unrelated staging files.
+check_fetch_lock() (
+  mkdir "$work/lock workspace"
+  cd "$work/lock workspace"
+  local digest=78c7f5e28589f1f60570459b7f551c5d11662526b0813f3f504cf9dbbea24638
+  local snapshot=app/_build/dx-deps/$digest
+  mkdir -p "$snapshot"
+  printf '%s' '(library "lib" (expose api other))' > "$snapshot/dx.lib"
+  echo '(fn version [] i32/T 7)' > "$snapshot/api.dx"
+  echo '(library "app" (depend dep (git "../lib" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")))' > app/dx.lib
+  cat > candidate <<JSON
+{"version":2,"roots":{"dep":"lib"},"libraries":{"lib":{"commit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","repository":"../lib","dependencies":{},"digest":"$digest","files":["api.dx","dx.lib"]}}}
+JSON
+  local -a compiler=(wasmtime run --dir "$PWD::." "$1" --entry app)
+  echo original > app/dx.lock
+  if "${compiler[@]}" publish-lock <<< '{}' 2> error; then exit 1; fi
+  [[ $(<app/dx.lock) == original && ! -e app/dx.lock.dx-stage ]]
+  echo unrelated > app/dx.lock.dx-stage
+  "${compiler[@]}" check-lock < candidate
+  if "${compiler[@]}" publish-lock < candidate 2>| error; then exit 1; fi
+  [[ $(<error) == *'cannot create stage'* && $(<app/dx.lock.dx-stage) == unrelated && $(<app/dx.lock) == original ]]
+  rm app/dx.lock.dx-stage
+  "${compiler[@]}" publish-lock < candidate
+  cmp app/dx.lock candidate
+  [[ ! -e dx.lock && ! -e app/dx.lock.dx-stage ]]
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_fetch_plan "$1"
   check_fetch_blobs "$1"
+  check_fetch_lock "$1"
   check_listing_slots
   check_suite_slots
   check_listing_imports
