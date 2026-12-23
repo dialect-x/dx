@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Move portable offline help checks from `tests/help.mjs` into dX on Linux amd64.
-Exercise the installed launcher with Node blocked, an unavailable compiler and an unusable compiler cache.
-Compare command usage, topic aliases, unknown topics and exit statuses, including exact case and output streams.
-Keep the same assertions in the checkout and release checks and measure the cost of running them.
+Make direct `-h` and `--help` requests for `eval`, `fetch`, `recover` and `deps` work before compiler and cache selection.
+Preserve the current usage and guidance byte for byte and share syntax with the corresponding offline command pages.
+Extend the dX verifier to check these aliases in the checkout and installed package with Node blocked.
+Keep literal arguments such as `dx search --help` working as before.
 
 ## Bootstrap details
 
@@ -96,6 +96,7 @@ Direct checks in `compiler/` keep the selected compiler running even when a save
 [Resident checks](docs/spec/sessions.md) preserve the saved graph and type-checking history across unsaved import changes and revalidate all saved inputs on return.
 The checker can also reuse one previous unsaved import set for undo after validating its dependencies.
 Run `tests/commands.sh --native check-session` on Linux amd64 for isolated resident checker comparisons against fresh dX processes.
+The [offline help checks](verify/help.dx) cover command topics and direct test and inspection help flags without Node, a usable compiler or a valid cache path in the launcher under test.
 With `--workspace DIR`, the resident checker resolves sibling libraries while keeping loose imports under the entry directory.
 A cold checkout can start the checker directly from its seed before running any build session.
 The native checker runs the same dX request validator as the general checker and resolves diagnostics against the active directory grants.

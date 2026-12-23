@@ -128,7 +128,9 @@ Search, selection and preview commands use the same private build and input veri
 Only the compiler opens a linked or missing entry under the selected workspace grant.
 The launcher skips its size probe for these entries.
 The [request validator](../../compiler/session-request.dx) rejects invalid queries before reading piped source.
-The seven inspection commands use Bash for their help flags and share usage forms with offline help.
+The seven inspection commands and `dx test` use Bash for their help flags and share usage forms with offline help.
+Their direct `-h` and `--help` requests run before compiler selection and cache validation.
+The [offline checks](../../verify/help.dx) compare both output streams and exit statuses with Node blocked.
 The compiler resolves leading source positions in diagnostics from inspections, direct loose-file checks, command or module rebuilds and checked edits.
 It uses the same display roots as a definition.
 Paths quoted inside the message stay as written.

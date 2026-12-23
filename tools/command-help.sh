@@ -32,6 +32,13 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
+if [[ $1 == test-usage ]]; then
+  command_forms
+  for form in "${syntax[@]}"; do
+    if [[ $form == 'dx test '* ]]; then printf 'Usage: %s\n' "$form"; return; fi
+  done
+  exit 2
+fi
 if [[ $1 == usage ]]; then
   command_forms
   printf -v line '%s | ' "${syntax[@]}"

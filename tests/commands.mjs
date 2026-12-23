@@ -62,6 +62,7 @@ for (const name of ['script', 'type-query', 'derived-traits', 'packed-view', 'lo
 for (const name of ['calendar', 'codec', 'command-runner', 'compression', 'http', 'libraries', 'median', 'search-cache', 'source-ranges', 'supervise', 'format-errors', 'test-report', 'tree-tools']) {
   groups.set(name, [process.execPath, `tests/${name}.mjs`])
 }
+groups.set('offline-help', ['bash', 'tests/offline-help.sh'])
 groups.set('completion', ['bash', 'tests/completion.bash'])
 groups.set('dx-test', [...wasi, 'tests/dx-test.mjs'])
 groups.set('doc-test', [process.execPath, 'tests/doc-test.mjs'])

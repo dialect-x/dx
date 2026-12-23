@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {tmpdir} from 'node:os'
-import {mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
-import {pathToFileURL} from 'node:url'
+import {fileURLToPath, pathToFileURL} from 'node:url'
 
 const root = resolve(process.argv[2] || '.')
-function run(args, status = 0, input = '', options = {}) {
-  const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm', ...options}
+function run(args, status = 0, input = '') {
+  const env = {...process.env, DX_COMPILER: '/missing/compiler.wasm'}
   // Offline help must ignore compiler cache configuration even for declaration queries.
   if (args[0] === 'help') env.DX_CACHE_DIR = 'relative'
   const result = spawnSync(join(root, 'dx'), args, {encoding: 'utf8', input, env})
@@ -15,49 +15,10 @@ function run(args, status = 0, input = '', options = {}) {
   assert.equal(status ? result.stdout : result.stderr, '')
   return status ? result.stderr : result.stdout
 }
-assert.match(run(['upgrade'], 2), /managed installation/)
-// Require exact topic names even when the parent shell ignores case.
-// Fail any accidental Node launch on the plain command pages.
-const plain = (args, status = 0) => run(args, status, '', {
-  BASHOPTS: 'nocasematch', NODE_OPTIONS: '--dx-help-needs-no-node',
-})
-const overview = plain(['help'])
-for (const flag of ['-h', '--help']) {
-  assert.equal(plain([flag]), overview)
-  assert.equal(plain(['help', flag]), overview)
-  assert.equal(plain(['upgrade', flag]), plain(['help', 'upgrade']))
+// The declaration checks below also run before the first seed is installed.
+if (process.argv[2] || existsSync(join(root, 'lib/dx.wasm'))) {
+  execFileSync('bash', [fileURLToPath(new URL('offline-help.sh', import.meta.url)), root], {stdio: 'inherit'})
 }
-const unknown = 'Unknown help topic.' +
-  ' Try dx help.\n'
-for (const args of [[''], ['-H'], ['--HELP'], ['Run'], ['missing'], ['run', 'extra'], ['--help', 'extra']]) {
-  assert.equal(plain(['help', ...args], 2), unknown)
-}
-const usage = plain([], 2)
-assert.match(usage, /^Usage: dx eval .*dx inspect\|run .*dx \{check\|build\|run\} /)
-assert.equal(usage, plain(['check'], 2))
-for (const [, command] of overview.matchAll(/^  (\w+) +/gm)) {
-  const detail = plain(['help', command])
-  assert.ok(detail.includes('dx ' + command + ' '), command)
-  if (['type', 'definition', 'references', 'rename', 'effects', 'calls', 'bindings'].includes(command)) {
-    const forms = run([command, '--help']).split('\n').filter(line => line.startsWith('Usage: '))
-    assert.equal(forms.length, command === 'type' ? 3 : 1)
-    assert.deepEqual(forms.map(line => line.slice('Usage: '.length)), detail.split('\n').filter(line => line.startsWith('dx ')))
-  }
-}
-assert.match(run(['help', 'run']), /dx run .*--target/)
-assert.match(run(['help', 'select']), /\(exact FORM\)/)
-assert.match(run(['help', 'type']), /--with-definition .*--offsets .*--select/)
-assert.match(run(['type', '--help']), /--with-definition .*--offsets .*--select/)
-assert.match(run(['help', 'run']), /dx run .*--allow-run/)
-assert.match(run(['help', 'check']), /--stdio FILE.*check-source.*JSON string/)
-assert.match(run(['help', 'test']), /Use - to read one test suite from stdin.*--stdin-file FILE\.dx/s)
-assert.ok(run(['help', 'test']).includes(run(['test', '--help']).slice('Usage: '.length)))
-const evaluation = run(['help', 'eval'])
-assert.match(evaluation, /i31\/from-i32/)
-assert.match(evaluation, /--timeout MS before --stdio/)
-assert.match(evaluation, /--type .*without running/)
-assert.match(evaluation, /--import std\/path/)
-assert.match(evaluation, /Pair fields.*variant payloads.*16-slot budget/)
 const modules = readdirSync(join(root, 'std')).filter(name => name.endsWith('.dx') && !name.endsWith('.test.dx'))
   .map(name => name.slice(0, -3)).sort()
 assert.deepEqual(run(['help', 'std']).trim().split('\n').slice(2), modules.map(name => 'std/' + name))

@@ -1,0 +1,89 @@
+(import std/array)
+(import std/cli)
+(import std/equal)
+(import std/text)
+
+(fn/private require [(ok bool/T) (label text/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "Offline help mismatch in " label)) (cli/exit 1))))
+
+(fn/private read [(file text/T)] text/T
+  (match (cli/read-file-text file)
+    ((Ok value) value)
+    (_ (do (cli/eprintln (text/format "Cannot read " file)) (cli/exit 1) (trap)))))
+
+(fn/private page [(name text/T) (error bool/T :default false)] text/T
+  (let/* [
+    (status (read (text/format name ".status")))
+    (out (read (text/format name ".out")))
+    (err (read (text/format name ".err")))]
+    (do
+      (require (text/= status (if error "2" "0")) (text/format name " exit " status " " err))
+      (require (text/= (if error out err) "") (text/format name " unexpected output stream"))
+      (if error err out))))
+
+(fn/private forms [(source text/T) (prefix text/T)] (array/T text/T)
+  (array/filter-map (text/split source "\n") (lambda [line]
+    (if (text/starts-with line prefix)
+      (variant _ Some (text/slice line (text/code-unit-length prefix) (text/code-unit-length line)))
+      (variant _ None)))))
+
+(fn/private syntax [(command text/T)] unit/T
+  (let/* [
+    (detail (page (text/format "topic-" command)))
+    (usage (page (text/format "usage-" command)))
+    (lines (forms usage "Usage: "))]
+    (do
+      (require (= (array/length lines) (if (text/= command "type") 3 1)) command)
+      (require (equal/same lines (array/filter (text/split detail "\n") (lambda [line] (text/starts-with line "dx ")))) command))))
+
+(fn/private ordered [(line text/T) (terms (array/T text/T)) (index i32/T)] bool/T
+  (if (= index (array/length terms)) true
+    (match (text/split-once line (array/get terms index))
+      ((Some [_ rest]) (ordered rest terms (+ index 1)))
+      (_ false))))
+
+(fn/private contains [(name text/T) (terms (array/T text/T))] unit/T
+  (require (array/any (text/split (page name) "\n") (lambda [line] (ordered line terms 0))) name))
+
+; Verifies offline command pages captured from a checkout or installed launcher.
+(fn main [] unit/T
+  (let/* [
+    (overview (page "overview"))
+    (upgrade (page "topic-upgrade"))
+    (usage (page "usage" :error true))
+    (test (page "topic-test"))
+    (type (array/literal text/T "--with-definition " "--offsets " "--select"))]
+    (do
+      (require (text/contains (page "upgrade" :error true) "managed installation") "upgrade")
+      (array/for-each (array/literal text/T "-h" "--help") (lambda [flag]
+        (do
+          (require (text/= (page (text/format "overview" flag)) overview) flag)
+          (require (text/= (page (text/format "help" flag)) overview) flag)
+          (require (text/= (page (text/format "upgrade" flag)) upgrade) flag)
+          (let short (page (text/format "test" flag))
+            (require (and (text/starts-with short "Usage: dx test ")
+              (text/contains test (text/slice short 7 (text/code-unit-length short)))) flag)))))
+      (array/for-each (array/literal text/T "empty" "upper-short" "upper-long" "mixed" "missing" "extra" "extra-flag")
+        (lambda [name] (require (text/= (page name :error true) "Unknown help topic. Try dx help.\n") name)))
+      (require (and (text/starts-with usage "Usage: dx eval ")
+        (ordered (array/get (text/split usage "\n") 0)
+          (array/literal text/T "dx inspect|run " "dx {check|build|run} ") 0)) "usage")
+      (require (text/= usage (page "check" :error true)) "check")
+      (array/for-each (forms overview "  ") (lambda [row]
+        (match (text/split-once row " ")
+          ((Some [command _])
+            (require (text/contains (page (text/format "topic-" command)) (text/format "dx " command " ")) command))
+          (_ (require false row)))))
+      (array/for-each (array/literal text/T "type" "definition" "references" "rename" "effects" "calls" "bindings") syntax)
+      (contains "topic-run" (array/literal _ "dx run " "--target"))
+      (contains "topic-run" (array/literal _ "dx run " "--allow-run"))
+      (contains "topic-select" (array/literal _ "(exact FORM)"))
+      (contains "topic-type" type)
+      (contains "usage-type" type)
+      (contains "topic-check" (array/literal _ "--stdio FILE" "check-source" "JSON string"))
+      (require (ordered test (array/literal _ "Use - to read one test suite from stdin" "--stdin-file FILE.dx") 0) "test")
+      (contains "topic-eval" (array/literal _ "i31/from-i32"))
+      (contains "topic-eval" (array/literal _ "--timeout MS before --stdio"))
+      (contains "topic-eval" (array/literal _ "--type " "without running"))
+      (contains "topic-eval" (array/literal _ "--import std/path"))
+      (contains "topic-eval" (array/literal _ "Pair fields" "variant payloads" "16-slot budget")))))
