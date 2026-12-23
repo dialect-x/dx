@@ -112,9 +112,10 @@
       (match (coverage/missing rows "Tree" (names))
         ((Some {type "bool/T" name "true"}) true) (_ false)))))
 
-; Each bit represents a concrete pair in order 00, 01, 10, 11.
+; Each bit represents a concrete input in the test's finite domain.
 (struct/private Example [(pattern coverage/Pattern) (mask i32/T)])
 
+; Enumerate the pairs in order 00, 01, 10, 11.
 (test "coverage agrees with truth tables for every triple of boolean pair patterns"
   (let cases (array/literal Example
     (new Example (pair (bit 0) (bit 0)) 1)
@@ -158,6 +159,31 @@
       (match (coverage/missing rows "i32/T" labels) ((Some {name "_"}) true) (_ false))
       (! (coverage/useful full (any)))
       (match (coverage/missing full "i32/T" labels) ((None) true) (_ false)))))
+
+; Enumerate each integer from 0 through 3 with its false and true sibling in that order.
+(test "nested coverage keeps every overlapping range and its sibling constraint"
+  (let/* [
+    (wrap (lambda [(number coverage/Pattern) (flag coverage/Pattern)]
+      (pair (pair number (any)) flag)))
+    (cases (array/literal Example
+      (new Example (wrap (span 0 0) (any)) 3)
+      (new Example (wrap (span 1 1) (any)) 12)
+      (new Example (wrap (span 2 2) (any)) 48)
+      (new Example (wrap (span 3 3) (any)) 192)
+      (new Example (wrap (span 0 2) (bit 0)) 21)
+      (new Example (wrap (span 1 3) (bit 1)) 168)
+      (new Example (wrap (span 1 2) (any)) 60)
+      (new Example (wrap (either (span 0 0) (span 3 3)) (any)) 195)
+      (new Example (wrap (span 0 3) (any)) 255)))]
+    (array/all cases (lambda [a]
+      (array/all cases (lambda [b]
+        (let/* [
+          (rows (list/of-array (array/literal coverage/Pattern (get a pattern) (pair (end) (any)) (get b pattern))))
+          (covered (i32/| (get a mask) (get b mask)))]
+          (array/all cases (lambda [c]
+            (if (coverage/useful rows (get c pattern))
+              (!= (i32/| covered (get c mask)) covered)
+              (= (i32/| covered (get c mask)) covered)))))))))))
 
 (test "overlapping ranges cover both sibling flags only at their intersection"
   (let rows (list/of-array (array/literal coverage/Pattern (end)

@@ -456,13 +456,45 @@
 (fn after-guard [(previous (list/T Pattern)) (guard Pattern)] (list/T Pattern)
   (list/fold (list/reverse previous) (list/empty) (lambda [acc item] (retain acc item guard))))
 
-; If all earlier choices have different tags, specialization would leave no rows.
-(fn/private different-tags [(rows (list/T Pattern)) (tag i32/T)] bool/T
-  (match rows
-    ((Empty) true)
-    ((Link (Case _ _ other _) rest) (and (!= tag other) (different-tags rest tag)))
-    ((Link (Or choices) rest) (and (different-tags choices tag) (different-tags rest tag)))
+; A single conflicting field excludes the whole product.
+; Only compare the shared prefix because a longer array pattern may accept more elements.
+(fn/private separate-fields [(left (array/T Pattern)) (right (array/T Pattern)) (i i32/T)] bool/T
+  (and (< i (array/length left)) (< i (array/length right))
+    (or (separate (array/get left i) (array/get right i)) (separate-fields left right (+ i 1)))))
+
+; Prove disjointness without building a matrix or expanding combinations of alternatives.
+; Leave checked heap types and uncertain intersections to the full coverage search.
+(fn/private separate [(previous Pattern) (candidate Pattern)] bool/T
+  (match previous
+    ; Retain an empty choice so specialization distinguishes it from an absent row.
+    ((Or (:as (Link _ _) choices)) (list/all choices (lambda [choice] (separate choice candidate))))
+    ((Case _ _ tag fields)
+      (match candidate
+        ((Case _ _ other parts) (or (!= tag other) (separate-fields fields parts 0)))
+        (_ false)))
+    ((Interval low high _)
+      (match candidate
+        ((Interval start end _) (or (i64/< high start) (i64/< end low)))
+        (_ false)))
+    ((Text value) (match candidate ((Text other) (! (text/= value other))) (_ false)))
+    ((Record _ _ fields _)
+      (match candidate
+        ((Record _ _ parts _) (separate-fields fields parts 0))
+        (_ false)))
+    ((Array _ fields more)
+      (match candidate
+        ((Array _ parts prefix)
+          (or (and (! more) (< (array/length fields) (array/length parts)))
+            (and (! prefix) (> (array/length fields) (array/length parts)))
+            (separate-fields fields parts 0)))
+        (_ false)))
     (_ false)))
+
+; Retain the original arm order for specialization and avoid allocating disjoint rows.
+(fn/private overlapping [(rows (list/T Pattern)) (candidate Pattern) (out (list/T Pattern))] (list/T Pattern)
+  (match rows
+    ((Empty) out)
+    ((Link item rest) (overlapping rest candidate (if (separate item candidate) out (list/prepend item out))))))
 
 (fn/private has-text [(rows (list/T Pattern)) (value text/T)] bool/T
   (match rows
@@ -478,7 +510,10 @@
 (fn useful [(previous (list/T Pattern)) (candidate Pattern)] bool/T
   (or (match previous ((Empty) true) (_ false))
     (match candidate
-      ((Case _ _ tag _) :when (different-tags previous tag) true)
+      ((:or (Case _ _ _ _) (Record _ _ _ _) (Array _ _ _))
+        (match (overlapping previous candidate (list/empty))
+          ((Empty) true)
+          ((:as _ active) (option/is-some (search-column (matrix active) (row candidate))))))
       ((Text value) (! (has-text previous value)))
       ((Interval low high _) :when (i64/= low high) (! (has-point previous low)))
       (_ (match (search-column (matrix (list/reverse previous)) (row candidate)) ((Some _) true) ((None) false))))))

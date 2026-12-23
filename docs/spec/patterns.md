@@ -2,6 +2,13 @@
 
 [Specification](../../spec.md) · [Type checking](index.md#type-checking) · [Glossary](../glossary.md)
 
+For each new match arm the [coverage checker](../../compiler/coverage.dx) first rules out earlier arms that cannot match the same inputs.
+Different constructor tags, disjoint integer ranges, unequal text literals and incompatible array lengths can establish this even inside a payload.
+For two array prefixes only the shared elements can conflict.
+An earlier alternative remains relevant if any choice can overlap.
+The checker combines all remaining rows in their original order to test reachability.
+It keeps the complete set of retained rows for later arms and missing-case diagnostics.
+
 [Array patterns](../../.claude/skills/dx/references/types/patterns.md) match exact lengths or a prefix ending in `:rest`.
 Use [`:bytes`](../../.claude/skills/dx/references/types/patterns.md#byte-patterns) and [`:u16`](../../.claude/skills/dx/references/types/patterns.md#raw-16-bit-patterns) for unsigned packed slots in mutable or immutable arrays.
 Mutable arrays accept `(:array first :rest tail)`, `(:bytes tag :rest payload)` and `(:u16 word :rest remaining)` according to their storage type.

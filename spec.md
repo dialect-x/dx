@@ -125,11 +125,14 @@ The host copies untouched strings from the original saved image so undo works ac
 The [trait checker](docs/spec/trait-pass.md) now reuses successful implementation checks for simple concrete receivers within a single pass.
 An associated type constraint still requires a separate check at its call site.
 
+The [pattern checker](docs/spec/patterns.md) skips earlier arms that cannot overlap a nested constructor, record or array pattern.
+It still combines the remaining arms to detect unreachable patterns and keeps every retained arm for exhaustiveness checks.
+
 ## Next small milestone
 
-Measure pattern coverage during declaration checking on large compiler modules.
-Reduce repeated work when testing nested patterns against earlier arms.
-Compare unreachable arms and missing-case diagnostics on guarded, overlapping and exhaustive matches.
+Handle nested integer arrays in native `dx eval` on Linux amd64 without starting Node.
+Share the preview budget across inner arrays and preserve truncation and error behavior.
+Compare one-shot and resident replies against the general evaluator, including empty arrays and trap recovery.
 
 ## Bootstrap details
 

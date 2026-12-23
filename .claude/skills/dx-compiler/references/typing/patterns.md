@@ -9,6 +9,10 @@ For [nullable matches](../../../dx/references/types/nullable.md), reuse a presen
 Run `./dx test tests/nullable-patterns.test.dx` with a null element inside a present array.
 Check both arm orders and the emitted null tests.
 
+For changes to [coverage](../../../../../compiler/coverage.dx), run `./dx test compiler/coverage.test.dx compiler/diagnostic.test.dx`.
+Compare overlapping rows with finite input enumeration and check diagnostic positions on guarded matches.
+Keep an empty choice distinct from an absent row during specialization.
+
 For [array patterns](../../../dx/references/types/patterns.md), test shorter and longer subjects, including an empty nested array.
 Establish the length before projecting elements.
 Compare coverage with independent enumeration in `node tests/check-session.mjs --patterns`.

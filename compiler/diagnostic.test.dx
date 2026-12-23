@@ -633,6 +633,14 @@
       (marked "(enum N (A i32/T) (B bool/T)) " "(fn f [(v N)] i32/T (match v ((:or (A x) (B (:as _ |x))) 1)))"
         "pattern binding 'x' has type bool/T, expected i32/T from the first alternative"))))
 
+(test "nested coverage reports joint redundancy after a guarded match"
+  (marked "(enum Inner (Number i32/T) (Text text/T)) (enum Outer (Wrap Inner bool/T)) "
+    (text/format "(fn run [(x Outer)] i32/T (match x "
+      "((Wrap (Number (:range 0 3)) true) 1) ((Wrap (Text _) _) 2) "
+      "((Wrap (Number _) _) :when false 3) ((Wrap (Number (:range 3 6)) false) 4) "
+      "(|(Wrap (Number 3) _) 5) (_ 6)))")
+    "unreachable match pattern"))
+
 (test "a redundant alternative is reported before its mismatched bindings"
   (let prefix "(enum E (A i32/T) (B bool/T)) (fn f [(e E)] i32/T (match e "
     (and
