@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native single-file tests](docs/spec/tests.md) schedule independent cases by test count and available CPUs regardless of module size.
-Warm loose checkout runs can verify the filter, seed, suite and a large source list in parallel.
+On Linux amd64 the [launcher](docs/spec/launcher.md) hashes the compiler seed and two groups of sources in parallel for large checkout compiler builds.
+Focused tests and loose builds reuse the exact input list that passed verification.
 
 ## Next small milestone
 
-Measure the cost of capturing verified compiler inputs during focused test edits and loose builds on Linux amd64.
-Share parallel verification where it helps and compare recorded hashes, emitted bytes and diagnostics through edits and undo.
+Recheck the [v0.4.0 development loop](docs/spec/milestones.md#v040-release-milestone) on Linux amd64 after the launcher and test runner changes.
+Verify clean bootstrap, installed commands and upgrade from v0.3.0 with Node blocked.
 
 ## Bootstrap details
 

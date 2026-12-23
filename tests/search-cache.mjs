@@ -72,7 +72,7 @@ for path do
   if [ "$path" = "$FAIL_INPUT" ]; then exit 1; fi
 done
 `, {flag: 'wx', mode: 0o755})
-  for (const file of [tool, pipeline]) {
+  for (const file of [join(work, 'lib/dx.wasm'), tool, pipeline]) {
     const failed = spawnSync(entry, search, {...options, input,
       env: {...env, DX_CACHE_DIR: cache, PATH: bin + ':' + env.PATH, SUM: sum, FAIL_INPUT: file}})
     assert.equal(failed.status, 91, failed.stderr)

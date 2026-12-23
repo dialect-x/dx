@@ -302,22 +302,20 @@ proof_directory() {
 }
 # Hash both halves of the checkout dependencies while copying and hashing the module and seed.
 # Preserve the saved order and reject partial output even when a worker printed every digest.
-verify_parallel_inputs() {
-  local proof=$1 artifact=$2 module=$3
-  shift 3
-  local actual middle=$(($# / 2))
-  actual=$(set -Co pipefail; {
-    local first second failed= part=$module.$BASHPID
-    sha256sum "${@:2:middle}" > "$part.first" & first=$!
-    sha256sum "${@:middle+2}" > "$part.second" & second=$!
-    if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter" || failed=1; fi
-    cp -- "$artifact" "$module" && core_binary < "$module" &&
-      sha256sum - "$1" < "$module" || failed=1
-    wait "$first" || failed=1
-    wait "$second" || failed=1
-    [[ -z $failed ]] && printf '%s\n' "$(<"$part.first")" "$(<"$part.second")"
-  } | sha256sum) || return 1
-  [[ ${actual%% *} == "$proof" ]]
+parallel_input_hashes() {
+  local middle=$(($# / 2))
+  set -C
+  local first second seed failed= part=$run_module.$BASHPID
+  sha256sum "$1" > "$part.seed" & seed=$!
+  sha256sum "${@:2:middle}" > "$part.first" & first=$!
+  sha256sum "${@:middle+2}" > "$part.second" & second=$!
+  if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter" || failed=1; fi
+  cp -- "$artifact" "$run_module" && core_binary < "$run_module" &&
+    sha256sum - < "$run_module" || failed=1
+  wait "$seed" || failed=1
+  wait "$first" || failed=1
+  wait "$second" || failed=1
+  [[ -z $failed ]] && printf '%s\n' "$(<"$part.seed")" "$(<"$part.first")" "$(<"$part.second")"
 }
 cached_inputs() {
   local dir=${entry%/*} cache=${DX_CACHE_DIR:-$repo/_build}/dx-$mode-v1 key= base proof name file
@@ -394,14 +392,23 @@ cached_inputs() {
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
-    if [[ ${1-} == --parallel && ${2-} != --capture && ${#files[@]} -ge 64 ]]; then
-      verify_parallel_inputs "$proof" "$artifact" "$run_module" "${files[@]}"
+    local actual
+    if [[ ${1-} == --parallel && ${#files[@]} -ge 64 ]]; then
+      if [[ ${2-} == --capture ]]; then
+        # The digest and the caller's input list must use the same private record.
+        local record=$run_module.$BASHPID.$RANDOM.inputs
+        actual=$(set -C; parallel_input_hashes "${files[@]}" > "$record" && exec sha256sum < "$record") || return 1
+        [[ ${actual%% *} == "$proof" ]] || return 1
+        snapshot=$(<"$record")
+      else
+        actual=$(set -o pipefail; parallel_input_hashes "${files[@]}" | sha256sum) || return 1
+        [[ ${actual%% *} == "$proof" ]]
+      fi
       return
     fi
     cp -- "$artifact" "$run_module" || return 1
     if [[ $mode != trace && $mode != *-trace ]]; then core_binary < "$run_module" || return 1; fi
     if [[ ${2-} == --capture ]]; then
-      local actual
       snapshot=$(sha256sum - "${files[@]}" < "$run_module") || return 1
       actual=$(sha256sum <<< "$snapshot") || return 1
       [[ ${actual%% *} == "$proof" ]] || return 1

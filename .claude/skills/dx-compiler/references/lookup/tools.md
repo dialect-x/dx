@@ -42,6 +42,7 @@ The selector checks include an edit that grows beyond one page and a host-indepe
 Run `tests/commands.sh --compiler lib/dx.wasm select tree-tools search-cache` to check reader offsets, reconstruct edits from previews and verify cache invalidation.
 For checkout startup changes, compare cold and warm commands in separate checkout caches and include a same-size edit with restored timestamps.
 Exercise each checksum worker with a command that writes the correct output and then fails to ensure the launcher checks its exit status.
+Compare the captured list passed to the compiler with a separate serial checksum of the same files in dependency order.
 When timing repeated queries, alternate requests between two resident processes on the same files and compare the replies byte for byte.
 Keep the source and label lengths in UTF-16 code units and test a source larger than one memory page.
 Use [range.dx](../../../../../compiler/range.dx) for the separate stdin inspection command.

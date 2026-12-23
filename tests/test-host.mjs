@@ -331,6 +331,16 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
     assert.equal(child.status, 0, child.stderr)
     const calls = readFileSync(trace, 'utf8')
     assert.match(calls, /--test-block tests /)
+    if (!args.length) {
+      // Compare the complete captured list with one independent pass in compiler input order.
+      const folder = join(cache, 'dx-run-v1')
+      const key = readFileSync(join(folder, 'lookup.dx.key'), 'utf8').split(' ')[0]
+      const deps = readFileSync(join(folder, key + '.inputs'), 'utf8').trimEnd().split('\n').slice(1)
+      const inputs = [join(cwd, 'lib/dx.wasm'), lookup,
+        ...deps.map(name => join(cwd, name.startsWith('std/') ? '' : 'compiler', name))]
+      const digests = execFileSync('sha256sum', inputs, {encoding: 'utf8'}).trimEnd()
+      assert.ok(calls.includes(' ' + digests + ' ' + path + ' focus\n'))
+    }
     return calls.includes('-O opt-level=0 ')
   }
   for (const path of ['compiler/focused.test.dx', 'focused.test.dx']) {

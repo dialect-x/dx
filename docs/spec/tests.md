@@ -103,8 +103,8 @@ A missing or rejected hint leads back to the canonical key derived from the path
 Only the canonical key and its second filtered slot can receive new builds.
 The quoted filter in the first line of the input record only helps locate a candidate.
 Verification uses the actual requested filter, module bytes and current inputs before running any tests.
-For a single loose checkout suite with a large input list, two workers hash the dependencies while the launcher copies the module and hashes the private copy and compiler seed.
-The launcher waits for both workers to succeed.
+For a single loose checkout suite with a large input list, three workers hash the compiler seed and two groups of dependencies while the launcher copies the module and hashes the private copy.
+The launcher waits for all workers to succeed.
 It verifies the filter first, followed by the module digest, the seed digest and the source digests in their original order.
 Markdown fences and expanded examples retain a single filtered build.
 If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
