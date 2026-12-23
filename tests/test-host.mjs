@@ -1,3 +1,4 @@
+import {sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -1663,8 +1664,7 @@ function scalarStream() {
   assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
 
-  const readers = ['text', 'nullable-text', 'i31', 'nullable-i31', 'f32', 'f64', 'option-i32', 'option-i64',
-    'option-f32', 'option-f64', 'option-text', 'option-text-pair', 'result-text-i32', 'result-i32-text']
+  const readers = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
   const helper = name => join(cwd, 'eval-' + name + '.wasm')
   const nativeStream = names => ['--eval-stream', ...names.flatMap(name => ['--helper', name, helper(name)]),
     'wasmtime', ...runtime, '--env', 'DX_EVAL_HELPERS', ...stream]
@@ -1716,7 +1716,17 @@ function scalarStream() {
   assert.equal(replies[5].truncated, false)
   assert.ok(replies.some(reply => reply.truncated))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: enums}), expected)
-  assert.match(execFileSync(host, native, {...options, input: '(array/literal i32/T 42)'}), /^preview /)
+  const sequences = [...sequenceExpressions(), '(array/literal _ "literal …" "a\\nb")',
+    '(immutable-array/literal text/T "' + 'x'.repeat(126) + '🌱")',
+    '(array/literal text/T "' + 'x'.repeat(127) + '🌱")', '42'].join('\n')
+  const hosted = reference(sequences)
+  const results = hosted.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(results.filter(reply => !reply.ok).map(reply => reply.diagnostic), Array(26).fill('unreachable'))
+  assert.equal(results.at(-4).truncated, false)
+  assert.equal(results.at(-3).truncated, false)
+  assert.equal(results.at(-2).truncated, true)
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: sequences}), hosted)
+  assert.match(execFileSync(host, native, {...options, input: '(array/literal _ (array/literal i32/T 42))'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
   rmSync(helper('f32'))
@@ -1740,6 +1750,19 @@ function scalarStream() {
   assert.equal(malformed.status, 3)
   assert.match(malformed.stdout, /^option-text [1-9][0-9]*\t--stream\t16\t128\t\(option\/T text\/T\)\n/)
   assert.match(malformed.stderr, /invalid display truncation flag/)
+
+  for (const [tag, source, metadata] of [
+    ['v128', '(i32x4/splat 0)', 'false 15'],
+    ['i32-array', '(array/repeat 0 17)', 'false 17'],
+    ['i32-array', '(array/literal i32/T)', 'true 0'],
+    ['text-array', '(array/literal text/T)', 'false -1'],
+    ['text-array', '(array/literal text/T)', 'false 00'],
+  ]) {
+    const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=' + tag, ...stream],
+      {...options, input: source + '\ndisplay ' + metadata + ' [] : invalid\n'})
+    assert.equal(bad.status, 3)
+    assert.match(bad.stderr, /invalid display length/)
+  }
 
   // The exported function increments a mutable global before returning it.
   // Reusing an instance would make the second answer 2.

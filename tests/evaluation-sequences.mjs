@@ -1,0 +1,44 @@
+/** Signed inputs on both sides of the 31-bit truncation boundary. */
+export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
+
+/** Builds the array and vector cases shared by the one-shot and resident evaluators. */
+export function sequenceExpressions() {
+  const expressions = []
+  const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
+  const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
+  for (const type of ['array', 'immutable-array']) {
+    for (const [element, inputs] of [
+      ['unit/T', ['()']],
+      ['i31/T', signed], ['(Nullable i31/T)', nullable],
+      ['i32/T', [-2147483648, -1, 0, 2147483647]],
+      ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
+      ['bool/T', ['true', 'false']],
+      ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
+      ['f64/T', ['(f64/literal 1e-7)', '(f64/literal -0.0)', '(f64/from-bits 2146435072 0)', '(f64/from-bits 0 1)']],
+      ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
+        '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
+      ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',
+        '(ref/cast text/T (u16-array/literal 0 34 92 55296 97 56320))']],
+    ]) {
+      const start = '(' + type + '/literal ' + element
+      for (const length of [0, 16, 17]) {
+        const values = Array.from({length}, (_, i) => inputs[i % inputs.length])
+        expressions.push(start + ' ' + values.join(' ') + ')')
+      }
+      expressions.push('(if true (trap) ' + start + '))')
+    }
+  }
+  for (const type of ['byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
+    for (const length of [0, 16, 17, 40]) {
+      const values = Array.from({length}, (_, i) => [0, 10, 128, 255, 511, 65535][i % 6])
+      expressions.push('(' + type + '/literal ' + values.join(' ') + ')')
+    }
+    expressions.push('(if true (trap) (' + type + '/literal))')
+  }
+  expressions.push(
+    '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])',
+    '(i32x4/splat 67305985)', '(f32x4/splat (f32/literal "-0.0"))', '(if true (trap) (i32x4/splat 1))',
+    '(array/literal unit/T ' + '() '.repeat(16) + '(if true (trap) ()))',
+  )
+  return expressions
+}

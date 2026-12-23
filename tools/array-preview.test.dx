@@ -13,6 +13,15 @@
     (text/= (array-preview/quote "\n\"b" 2) "\"\\n\\\"\"…")
     (text/= (array-preview/quote (ref/cast text/T (u16-array/literal 55296 97)) 1) "\"\\ud800\"…")))
 
+(test "stream arrays distinguish shortened text from literal ellipses and report original length"
+  (and
+    (text/= (array-preview/format-text "T" 2 (lambda [i] (if (= i 0) (ref/null text/T) (ref/nullable "a…"))) 2 2 true)
+      "false 2 [null \"a…\"] : T")
+    (text/= (array-preview/format-text "T" 1 (lambda [_] (ref/nullable "a🙂")) 2 2 true)
+      "true 1 [\"a\"…] : T")
+    (text/= (array-preview/format-text "T" 3 (lambda [i] (if (= i 0) (ref/nullable "") (trap))) 1 2 true)
+      "true 3 [\"\" … 2 more] : T")))
+
 (test "packed preview reads only visible items and preserves unsigned width"
   (and
     (text/= (array-preview/format "byte-array/T" 0 (lambda [_] (trap)) 2) "[] : byte-array/T")

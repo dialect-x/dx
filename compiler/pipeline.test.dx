@@ -4151,13 +4151,16 @@
       ((Ok "(-> text/T)") true)
       (_ false))))
 
-(test "evaluation helper selection keeps supported installed readers"
+(test "evaluation helpers distinguish sequence lengths from constructor metadata"
   (and
-    (text/= (evaluation/stream-helpers "text nullable-text i31 nullable-i31 f32 f64")
-      "text nullable-text i31 nullable-i31 f32 f64")
-    (text/= (evaluation/stream-helpers "text-array f32 option-text nullable-i31-array") "f32 option-text")
-    (text/= (evaluation/stream-helpers "option-bad result-text-i32 option-text-pair") "result-text-i32 option-text-pair")
-    (text/= (evaluation/stream-helpers "") "")))
+    (evaluation/sequence-helper "v128")
+    (evaluation/sequence-helper "immutable-nullable-text-array")
+    (evaluation/sequence-helper "byte-array")
+    (! (evaluation/sequence-helper "text"))
+    (! (evaluation/sequence-helper "option-text-pair"))
+    (evaluation/enum-helper "option-text-pair")
+    (evaluation/enum-helper "result-text-i32")
+    (! (evaluation/enum-helper "option-bad"))))
 
 (test "evaluation helper removes only its checked trailing type label"
   (and

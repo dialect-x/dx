@@ -27,20 +27,39 @@
     ((Some limit) :when (> limit 0) limit)
     (_ (trap))))
 
+(struct/private Preview [(mut truncated bool/T)])
+
+(fn/private reply [(length i32/T) (truncated bool/T) (value text/T)] text/T
+  (text/format (if truncated "true " "false ") length " " value))
+
+; Renders visible text once and reports either omitted elements or shortened fields in stream mode.
+(fn format-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))
+  (count i32/T) (units i32/T) (stream bool/T)] text/T
+  (let/* [
+    (preview (new Preview (> length count)))
+    (value (format type length (lambda [i]
+      (match (read i)
+        (null "null")
+        ((non-null s)
+          (do
+            (if (> (text/code-unit-length s) units) (set preview truncated true) ())
+            (quote s units))))) count))]
+    (if stream (reply length (get preview truncated) value) value)))
+
 ; Applies the compiler's separate element and UTF-16 limits to text arrays.
 (fn display-text [(type text/T) (length i32/T) (read (-> i32/T (Nullable text/T)))] unit/T
   (match (cli/args)
     ((:array count units)
-      (let limit (positive units)
-        (cli/println (format type length
-          (lambda [i]
-            (let value (read i)
-              (if (ref/is-null value) "null" (quote (ref/require-non-null value) limit))))
-          (positive count)))))
+      (cli/println (format-text type length read (positive count) (positive units) false)))
+    ((:array "--stream" count units checked) :when (text/= type checked)
+      (cli/println (format-text type length read (positive count) (positive units) true)))
     (_ (trap))))
 
 ; Uses the limit supplied by the compiler when invoking an array helper.
 (fn display [(type text/T) (length i32/T) (render (-> i32/T text/T))] unit/T
   (match (cli/args)
     ((:array arg) (cli/println (format type length render (positive arg))))
+    ((:array "--stream" arg _ checked) :when (text/= type checked)
+      (let count (positive arg)
+        (cli/println (reply length (> length count) (format type length render count)))))
     (_ (trap))))

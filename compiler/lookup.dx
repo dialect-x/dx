@@ -1454,17 +1454,33 @@
 (fn/private stream-value [(type text/T) (value text/T)] text/T
   (text/format "{\"ok\":true,\"type\":" (json/quote type) ",\"value\":" (json/quote value) "}"))
 
+(fn/private sequence-reply [(type text/T) (tag text/T) (flag text/T) (line text/T)] (result/T text/T text/T)
+  (match (text/split-once line " ")
+    ((Some {first size second display})
+      (match (text/parse-i32 size)
+        ((Some n) :when (and (>= n 0) (text/= (text/of-i32 n) size)
+          (or (! (text/= tag "v128")) (= n 16))
+          (if (text/= flag "true")
+            (or (> n (preview/limit)) (and (> n 0) (text/ends-with tag "text-array")))
+            (<= n (preview/limit))))
+          (let value (try/result (evaluation/helper-value type display))
+            (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote type)
+              ",\"truncated\":" flag ",\"length\":" size ",\"value\":" (json/quote value) "}"))))
+        (_ (raise "invalid display length"))))
+    (_ (raise "missing display length"))))
+
 ; The host sends one result or trap before submitting another expression.
 (fn/private stream-reply [(type text/T) (tag text/T) (line text/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
       (variant _ Ok (session-failure message)))
-    ((Some {first "display" second display}) :when (evaluation/enum-helper tag)
+    ((Some {first "display" second display}) :when (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
       (match (text/split-once display " ")
         ((Some {first (:as (:or "true" "false") flag) second line})
-          (let value (try/result (evaluation/helper-value type line))
-            (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote type)
-              ",\"truncated\":" flag ",\"value\":" (json/quote value) "}"))))
+          (if (evaluation/sequence-helper tag) (sequence-reply type tag flag line)
+            (let value (try/result (evaluation/helper-value type line))
+              (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote type)
+                ",\"truncated\":" flag ",\"value\":" (json/quote value) "}")))))
         (_ (raise "invalid display truncation flag"))))
     ((Some {first "display" second display}) :when (! (text/= tag "scalar"))
       (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
@@ -1478,7 +1494,7 @@
 (fn/private expression-stream [(entry Input) (modules (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (cache (fresh-session entry (lambda [name] name)))
-    (helpers (evaluation/stream-helpers (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
+    (helpers (option/value-or (cli/env "DX_EVAL_HELPERS") ""))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))]
     (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
       (let/* [
@@ -1490,7 +1506,7 @@
             (let tag (match execution ((Helper name _ _) name) (_ "scalar"))
               (do
                 (cli/println (text/format tag " " (byte-array/length bytes)
-                  (if (evaluation/enum-helper tag)
+                  (if (or (evaluation/enum-helper tag) (evaluation/sequence-helper tag))
                     (text/format "\t--stream\t" (preview/limit) "\t" (preview/text-limit) "\t" type)
                     "")))
                 (cli/write-bytes bytes)
