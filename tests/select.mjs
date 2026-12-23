@@ -76,28 +76,19 @@ function checkReplacementPermissions() {
     chmodSync(file, mode)
     const original = statSync(file)
     const siblings = readdirSync(dir).sort()
-    function apply(hook = '') {
-      if (tool === 'fix' || process.platform === 'linux') {
-        const bin = mkdtempSync(join(dir, 'repair tools '))
-        try {
-          if (hook) writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
-          return spawnSync('bash', ['-c', 'umask 077; exec "$@"', 'repair', dx, tool, ...flags, '--write', ...args, file], {
-            cwd: dir, encoding: 'utf8', env: {...process.env, PATH: bin + ':' + process.env.PATH},
-          })
-        } finally {
-          rmSync(bin, {recursive: true})
-        }
+    function apply(block = false) {
+      const bin = mkdtempSync(join(dir, 'repair tools '))
+      try {
+        if (block) writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
+        return spawnSync('bash', ['-c', 'umask 077; exec "$@"', 'repair', dx, tool, ...flags, '--write', ...args, file], {
+          cwd: dir, encoding: 'utf8', env: {...process.env, PATH: bin + ':' + process.env.PATH},
+        })
+      } finally {
+        rmSync(bin, {recursive: true})
       }
-      const preload = 'data:text/javascript,' + encodeURIComponent('process.umask(0o077)\n' + hook)
-      return spawnSync(dx, [tool, ...flags, '--write', ...args, file], {
-        cwd: dir, encoding: 'utf8', env: {...process.env, NODE_OPTIONS: '--import=' + preload},
-      })
     }
     // A failed permission change must leave the source intact and remove the staged file.
-    const failed = apply(`import fs from 'node:fs'
-      import {syncBuiltinESMExports} from 'node:module'
-      fs.fchmodSync = () => { throw new Error('cannot set permissions') }
-      syncBuiltinESMExports()`)
+    const failed = apply(true)
     assert.equal(failed.status, tool === 'fix' ? 1 : 2)
     assert.equal(failed.stderr, 'cannot set permissions\n')
     assert.equal(statSync(file).ino, original.ino)

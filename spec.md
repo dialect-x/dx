@@ -285,29 +285,17 @@ The walker reads files named `-` literally and reports traversal errors without 
 [Literal search](docs/spec/selector.md) now uses the dX command for every launcher path, including uncached builds and sessions.
 The [dX benchmark](bench/launch.md#cached-repository-search) verifies each timed run against the public command’s warm output.
 
-[Structural queries](docs/spec/selector.md) with an explicit compiler now run on named files and stdin through Wasmtime.
-Mixed input lists preserve order and single-input patch previews support `--source` without Node.
-
-[Directory queries](docs/spec/selector.md) now run in dX with either compiler and preserve earlier output on a traversal error.
-Search and selection share the same launcher for mixed files, directories and stdin.
-
-[Selector sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) over directories now run in dX with either compiler.
-Repeated roots keep argument order and a failed request publishes no partial matches, even across directory grants.
-
-[Selector sessions](docs/spec/selector.md) now run in dX for individual files and mixed lists without granting their parent directories.
-The launcher stages one requested regular file at a time and a later request can recover after a missing, malformed or replaced file.
-
-[Checked structural edits](docs/spec/launcher.md) on Linux amd64 use the selected compiler for both the selector and the staged revision.
-Workspace imports, JSON listings and stdin previews work without a bundled compiler or Node.
-
-[Selector options](docs/spec/selector.md) now share dX validation across the launcher and live reader.
-Invalid combinations and unsupported write targets leave stdin and source files untouched with Node blocked.
+[Structural queries and edits](docs/spec/selector.md) run through the dX selector with either compiler.
+[Sessions](.claude/skills/dx/references/commands/selectors.md#selector-sessions) preserve argument order and publish no partial matches on error.
+Checked edits use the same compiler for selection and validation, including workspace imports and stdin previews.
+The launcher stops on staging or publication failure without retrying the edit.
+The installed package omits the JavaScript selector and reader.
 
 ## Next small milestone
 
-Remove the JavaScript fallback for selector edits on Linux amd64.
-Exercise missing workspaces, unsupported sources, linked files and staging failures with Node blocked.
-Keep existing files intact on failure and preserve diagnostics for checked revisions.
+Finish the Node-free command path for [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) on Linux amd64.
+Cover help, malformed options, missing inputs and failed WAT assembly with Node blocked.
+Preserve export names that start with a dash and verify the installed command with both compiler selections.
 
 ## Bootstrap details
 

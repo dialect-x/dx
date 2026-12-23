@@ -3463,6 +3463,52 @@ function checkTypedPatch() {
     }
   }
   assert.equal(lstatSync(path).ino, inode)
+  const reject = (...args) => invoke(['select', '--check', '--write', ...args], {selected: '', status: 2})
+  assert.match(reject('--workspace', 'absent-root', query, name), /Cannot prepare selector workspace/)
+  assert.match(invoke(['select', '--check', '--workspace', 'absent-root', query, '-'],
+    {input, status: 2}), /Cannot prepare selector workspace/)
+  assert.match(reject('--workspace', bin, query, name), /inside the granted workspace/)
+  for (const [file, message] of [
+    ['checked.json', /JSON views are read-only/],
+    ['checked.md', /Markdown views are read-only/],
+    ['checked.sexp', /expected a relative path/],
+  ]) {
+    write(file, input)
+    assert.match(reject(query, file), message)
+    assert.equal(readFileSync(join(app, file), 'utf8'), input)
+    rmSync(join(app, file))
+  }
+  // A temporary name derived from the whole basename would exceed the directory entry limit.
+  const long = 'x'.repeat(248) + '.dx'
+  write(long, input)
+  assert.equal(invoke(['select', '--check', '--write', query, long], {selected: ''}), long + ':2:5: answer => changed\n')
+  assert.equal(readFileSync(join(app, long), 'utf8'), edited)
+  rmSync(join(app, long))
+  const link = join(app, 'checked-link.dx')
+  symlinkSync(path, link)
+  assert.match(reject(query, link), /Cannot write a directory, link or stream/)
+  rmSync(link)
+  linkSync(path, link)
+  assert.match(reject(query, link), /Refusing to replace a link/)
+  rmSync(link)
+  const siblings = readdirSync(app).sort()
+  for (const [tool, message] of [['mktemp', /Cannot stage selector edit/], ['mv', /Cannot publish selector edit/]]) {
+    const blocked = mkdtempSync(join(work, 'blocked edit '))
+    try {
+      writeFileSync(join(blocked, tool), '#!/bin/sh\nexit 1\n', {flag: 'wx', mode: 0o755})
+      const result = spawnSync(dx, ['select', '--write', query, name], {
+        cwd: app, env: {...env, DX_COMPILER: '', PATH: blocked + ':' + bin}, encoding: 'utf8',
+      })
+      assert.equal(result.status, 2, result.stderr)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, message)
+      assert.deepEqual(readdirSync(app).sort(), siblings)
+    } finally {
+      rmSync(blocked, {recursive: true})
+    }
+  }
+  assert.equal(lstatSync(path).ino, inode)
+  assert.equal(readFileSync(path, 'utf8'), input)
   assert.equal(invoke(['select', '--json', '--json', query, name], {selected: ''}),
     invoke(['select', '--json', query, name], {selected: ''}))
   assert.equal(apply([]), rows)
@@ -3852,6 +3898,9 @@ async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.sh')
   execFileSync('bash', [distribute, resolve(seed), checkout])
+  for (const file of ['reader.mjs', 'select.mjs', 'span.dx']) {
+    assert.equal(existsSync(join(checkout, 'tools', file)), false, file)
+  }
   const operations = join(checkout, 'tools/operation')
   const expected = []
   for (const module of readdirSync(join(checkout, 'std'))) {

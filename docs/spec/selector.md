@@ -62,7 +62,8 @@ The first unreadable directory stops the query before any of its entries are pub
 A [mixed list](launcher.md) can share one dX process across regular files and directories.
 With an explicit compiler the launcher builds the same dX selector for directories, regular files and stdin, including mixed lists and single-input patch previews.
 The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
-The [host reader](../../tools/select.mjs) still handles edits outside the Linux staging path.
+The launcher uses the dX selector for all edits.
+The [JavaScript reader](../../tools/select.mjs) remains in the checkout for independent comparisons and is omitted from distributions.
 The [selector command parser](../../tools/selector-command.dx) checks flag combinations before parsing the query and validates the operation before reading source bytes.
 The launcher passes single read modes directly to the selector.
 For combined options and edits it requests a plan with fixed operation tags and argument positions for the workspace and first path.
@@ -75,6 +76,8 @@ On Linux, `dx select --write PATCH FILE` can apply an edit to one regular file w
 The selector takes a source snapshot on stdin without a directory grant.
 It stages the new source and the match listing separately.
 The launcher verifies both lengths before [replacing the file](formatting.md) and prints the listing only after success.
+Writes use a private directory beside the target with a short name independent of the target basename.
+A staging or publication failure ends the command with status 2 without retrying the edit or printing a listing.
 A match that leaves the text unchanged still prints its row and preserves the file timestamp.
 No match returns status 1 and an error returns status 2.
 Use `--json` with `--write` to receive the same structured match rows as a preview.

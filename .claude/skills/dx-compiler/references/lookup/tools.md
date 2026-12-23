@@ -12,7 +12,8 @@ A warm cache can hide a missing source file.
 Keep flag conflicts and operation checks in [selector-command.dx](../../../../../tools/selector-command.dx).
 Run `./dx test tools/selector-command.test.dx` for option precedence and the launcher checks for stdin preservation on usage errors.
 
-The live reader compiles [span.dx](../../../../../tools/span.dx) once and passes each source and label through a fixed 64 KiB page.
+The distribution omits the JavaScript selector and its reader.
+The live reader used by checkout tests compiles [span.dx](../../../../../tools/span.dx) once and passes each source and label through a fixed 64 KiB page.
 Build the whole module so its re-exported memory and transfer functions are available.
 Validate UTF-16 after the last page of each field because a surrogate pair can cross a page boundary.
 The adapter returns written forms in closing order for syntax inspection.

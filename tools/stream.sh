@@ -626,11 +626,24 @@ check_edit() {
     dir=$root
     query=check
   else
-    inspection_file "$workspace" || return 1
+    # Resolve the parent once so relative paths and directory links use the physical import root.
+    local parent=.
+    if [[ $label == */* ]]; then parent=${label%/*}; fi
+    if [[ $parent == -* ]]; then parent=./$parent; fi
+    dir=$(cd -P -- "${parent:-/}" 2>/dev/null && printf '%s/' "$PWD") ||
+      { echo "Cannot open select path: $label" >&2; exit 2; }
+    dir=${dir%/}
+    label=${dir%/}/${label##*/}
+    if [[ -n $workspace ]]; then
+      workspace_root "$workspace" || { echo "Cannot prepare selector workspace: $workspace" >&2; exit 2; }
+      [[ $label == "${root%/}/"* ]] || { echo 'Expected an entry inside the granted workspace' >&2; exit 2; }
+      workspace=$root
+    fi
+    inspection_file "$workspace" || { echo "Cannot check selector source: $label" >&2; exit 2; }
   fi
   if [[ -z $selector_compiler && -f $repo/tools/bootstrap.mjs ]]; then
     compiler=$work/dx.wasm
-    cached_checkout "$compiler" 2>/dev/null || return 1
+    cached_checkout "$compiler" 2>/dev/null || { echo 'Cannot prepare selector compiler' >&2; exit 2; }
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
@@ -650,7 +663,7 @@ publish_edit() {
       [[ $bytes == "formatted ${actual//[[:space:]]/}" ]] || return 0
   fi
   if [[ -n $checked ]]; then
-    check_edit "$1" "$revision" || return 0
+    check_edit "$1" "$revision"
     if [[ $checked == source ]]; then cat "$work/$revision" 3<&- 2>/dev/null || exit 1; exit 0; fi
   fi
   if [[ $revision == source || $checked == preview ]]; then finish_edit; fi
@@ -658,7 +671,11 @@ publish_edit() {
     if (( adjacent )); then replace_file "$target"; fi
     return 0
   fi
-  if [[ $mode != fmt ]]; then replace_file "$1"; return; fi
+  if [[ $mode == select ]]; then
+    replace_file "$target"
+    echo "Cannot publish selector edit: $1" >&2
+    exit 2
+  fi
   if [[ ! -f $1 || -L $1 || ! $1 -ef /proc/self/fd/3 ]] || ! cmp -s "$work/source" /proc/self/fd/3; then
     echo 'File changed during edit' >&2
     exit 1
@@ -696,34 +713,38 @@ stage_edit() {
   if [[ $status == 0 ]]; then publish_edit "$1" "$bytes"; fi
   if [[ $mode == fmt ]]; then echo 'Invalid formatter response' >&2; exit 1; fi
 }
-edit_file() {
-  local work= run_module=${6-} template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
-  if [[ $mode == select && $1 == - && -n $checked ]]; then
-    local root
-    [[ $OSTYPE == linux* && ! -d /dev/stdin ]] && stream_arguments "$@" &&
-      type -P wc >/dev/null && stdin_workspace "$workspace" || return 0
-    stage_edit "$@" 3<&0
-    echo 'Invalid selector response' >&2
-    exit 2
-  fi
+format_file() {
+  local work= run_module failure=1 checked=
   [[ $OSTYPE == linux* && -f $1 && ! -L $1 && -r $1 && -d /proc/self/fd ]] &&
     stream_arguments "$@" && type -P wasmtime mktemp rm cat cmp wc >/dev/null || return 0
-  if [[ $mode == select ]]; then tool=select; failure=2; fi
-  if [[ $mode != fmt && $checked != preview && $checked != source ]]; then
-    type -P stat chmod mv >/dev/null || return 0
-    # Match the host's UUID suffix length so long names keep the original path error.
-    template=$1.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-  fi
-  stream_work "$template" || return 0
-  if [[ $mode == fmt ]]; then prepare_formatter "" || exit 1
-  elif [[ $tool != select ]] && ! prepare_stream_tool "$tool"; then release_stream_tool; return 0
-  fi
+  stream_work || return 0
+  prepare_formatter "" || exit 1
   if { exec 3< "$1"; } 2>/dev/null; then
     stage_edit "$@"
     exec 3<&-
   fi
   release_stream_tool
 }
+# Stage in a subshell so its cleanup trap cannot discard the prepared selector.
+select_edit() (
+  local work= failure=2 root template= target=$1
+  if [[ $1 == - ]]; then
+    [[ -n $checked && $checked != write && ! -d /dev/stdin ]] || exit 2
+    stdin_workspace "$workspace" || { echo "Cannot prepare selector workspace: ${workspace:-stdin}" >&2; exit 2; }
+    stage_edit "$@" 3<&0
+  else
+    [[ -f $1 && ! -L $1 && -r $1 ]] || { echo "Cannot open select path: $1" >&2; exit 2; }
+    if [[ $checked != preview && $checked != source ]]; then
+      if [[ $target == -* || $target != */* ]]; then target=./$target; fi
+      template=${target%/*}/.dx-select-XXXXXXXX
+    fi
+    stream_work "$template" || { echo "Cannot stage selector edit: $1" >&2; exit 2; }
+    if ! { exec 3< "$1"; } 2>/dev/null; then echo "Cannot open select path: $1" >&2; exit 2; fi
+    stage_edit "$@"
+  fi
+  echo 'Invalid selector response' >&2
+  exit 2
+)
 # Keep argument bytes in the shell and let the selector decide which operation is valid.
 select_plan() {
   local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
@@ -753,13 +774,8 @@ select_plan() {
   esac
   (( $# == 1 )) || exit 2
   if [[ $view == json ]]; then detail=json; fi
-  if [[ -z $checked || ( ( $1 == *.dx || ${1##*/} != *.* ) && -d $repo/std && ! -L $repo/std ) ]]; then
-    if [[ -n $work && -f $work/lookup.wasm ]]; then selector_compiler=$work/lookup.wasm; fi
-    # Give staging its own cleanup trap while retaining the prepared selector for the edit.
-    if (edit_file "$1" "$query" "$checked" "$detail" "$workspace" "$run_module"; exit 4); then exit 0
-    else status=$?
-    fi
-    if [[ $status != 4 ]]; then exit "$status"; fi
-  fi
-  release_stream_tool
+  if [[ -n $work && -f $work/lookup.wasm ]]; then selector_compiler=$work/lookup.wasm; fi
+  status=0
+  select_edit "$1" "$query" || status=$?
+  exit "$status"
 }

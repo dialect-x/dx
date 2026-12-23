@@ -764,7 +764,6 @@ if [[ $mode == search ]]; then
   query_inputs search "$compiler" "$fold$list" "$@"
 fi
 if [[ $mode == select ]]; then
-  request=("$@")
   selector_compiler=
   if [[ ${1-} == --compiler && -n ${2-} && $# -gt 2 ]]; then
     selector_compiler=$2
@@ -807,7 +806,7 @@ if [[ $mode == fmt ]]; then
   for path in "$@"; do
     if [[ -d $path ]]; then format_inputs "$selected" "$operation" "$@"; fi
   done
-  if [[ $# == 1 && -z $selected ]]; then edit_file "$1"
+  if [[ $# == 1 && -z $selected ]]; then format_file "$1"
   else
     status=0
     format_files "$selected" "$@" || status=$?
@@ -1046,7 +1045,6 @@ fi
 if [[ $mode == select ]]; then
   load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }
   select_plan "$@"
-  exec node "$repo/tools/select.mjs" "${request[@]}"
 fi
 if [[ $mode == lint ]]; then
   lint_compiler=()
