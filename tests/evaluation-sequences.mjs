@@ -1,10 +1,20 @@
 /** Signed inputs on both sides of the 31-bit truncation boundary. */
 export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
 
+const numericInputs = [
+  ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
+  ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
+  ['f64/T', ['(f64/literal 1e-7)', '(f64/literal -0.0)', '(f64/from-bits 2146435072 0)', '(f64/from-bits 0 1)']],
+]
+
 /** Exercises both list and text limits through the standard generic constructors. */
 export function listExpressions() {
   return ['((list/empty i32/T))', '((list/empty text/T))', '(list/prepend -1 (list/empty))',
     '((list/empty bool/T))', '((list/empty unit/T))', '(list/of-array (array/literal bool/T false true false))',
+    ...numericInputs.flatMap(([element, inputs]) => [0, 16, 17].map(length => {
+      const values = Array.from({length}, (_, i) => inputs[i % inputs.length])
+      return '(list/of-array (array/literal ' + element + ' ' + values.join(' ') + '))'
+    })),
     ...['false', '()'].flatMap(value => [1, 15, 16, 17, 5000].map(n =>
       '(list/of-array (array/repeat ' + value + ' ' + n + '))')),
     '(list/of-array (array/literal i32/T -2147483648 0 2147483647))',
@@ -24,10 +34,8 @@ export function sequenceExpressions() {
       ['unit/T', ['()']],
       ['i31/T', signed], ['(Nullable i31/T)', nullable],
       ['i32/T', [-2147483648, -1, 0, 2147483647]],
-      ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
+      ...numericInputs,
       ['bool/T', ['true', 'false']],
-      ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
-      ['f64/T', ['(f64/literal 1e-7)', '(f64/literal -0.0)', '(f64/from-bits 2146435072 0)', '(f64/from-bits 0 1)']],
       ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
         '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
       ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',

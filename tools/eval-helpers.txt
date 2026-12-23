@@ -3,13 +3,16 @@ bool-list
 byte-array
 f32
 f32-array
+f32-list
 f64
 f64-array
+f64-list
 i31
 i31-array
 i32-array
 i32-list
 i64-array
+i64-list
 immutable-bool-array
 immutable-byte-array
 immutable-f32-array

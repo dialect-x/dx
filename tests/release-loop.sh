@@ -1232,6 +1232,12 @@ DX
       printf '; ignored\r\n(+ 20\r 22)\n(\n:cancel\n(text/parse-i32\n "7")\n(array/literal i32/T 1 2)\nfalse' |
         expect $'42 : i32/T\n(Some 7) : (std/option/T i32/T)\n[1 2] : (array/T i32/T)\nfalse : bool/T' dx eval --import std/text
       expect '(Pair "left" "right") : (pair/T text/T text/T)' dx eval --import std/pair '(pair/make "left" "right")'
+      expect '(list -9223372036854775808) : (list/T i64/T)' dx eval --import std/list \
+        '(list/prepend (i64/literal "-9223372036854775808") (list/empty))'
+      expect '(list 0.10000000149011612) : (list/T f32/T)' dx eval --import std/list \
+        '(list/prepend (f32/literal "0.1") (list/empty))'
+      printf '%s\n' '(list/of-array (array/literal f64/T (f64/literal -0.0) (f64/from-bits 2146435072 0)))' |
+        expect '(list -0 Infinity) : (list/T f64/T)' dx eval --import std/list
       expect '(list false true) : (list/T bool/T)' dx eval --import std/list '(list/of-array (array/literal bool/T false true))'
       printf '(list/prepend () (list/empty))\n' | expect '(list ()) : (list/T unit/T)' dx eval --import std/list
       expect '(list -1 0 1) : (list/T i32/T)' dx eval --import std/list '(list/of-array (array/literal i32/T -1 0 1))'

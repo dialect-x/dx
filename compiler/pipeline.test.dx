@@ -4281,7 +4281,7 @@
         (evaluation/execution (text/format "(variant (list/T " item ") Empty)")
           :imports (variant _ Some imports) :helpers helpers))))
     (standard "(Empty) (Link A (T A))")
-    (helpers "bool-list unit-list i32-list text-list")]
+    (helpers "bool-list unit-list i32-list i64-list f32-list f64-list text-list")]
     (and
       (match (run standard "i32/T" helpers)
         ((Ok (Helper "i32-list" "(list/T i32/T)" bytes))
@@ -4291,6 +4291,9 @@
       (match (run standard "i32/T" "text-list") ((Ok (Preview _ _ _)) true) (_ false))
       (match (run standard "bool/T" helpers) ((Ok (Helper "bool-list" "(list/T bool/T)" _)) true) (_ false))
       (match (run standard "unit/T" helpers) ((Ok (Helper "unit-list" "(list/T unit/T)" _)) true) (_ false))
+      (match (run standard "i64/T" helpers) ((Ok (Helper "i64-list" "(list/T i64/T)" _)) true) (_ false))
+      (match (run standard "f32/T" helpers) ((Ok (Helper "f32-list" "(list/T f32/T)" _)) true) (_ false))
+      (match (run standard "f64/T" helpers) ((Ok (Helper "f64-list" "(list/T f64/T)" _)) true) (_ false))
       (match (run standard "bool/T" "unit-list") ((Ok (Preview _ _ _)) true) (_ false))
       (match (run "(Link A (T A)) (Empty)" "bool/T" helpers) ((Ok (Preview _ _ _)) true) (_ false))
       (array/all (array/literal text/T "(Link A (T A)) (Empty)" "(Empty) (Link i32/T (T A))"

@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard boolean and unit lists in one-shot and piped requests.
-Both use the same 16-item limit as integer and text lists.
+On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 64-bit integers and single or double precision floats.
+Lists and arrays use the same numeric formatting and 16-item limit.
 
 ## Next small milestone
 
-Extend native list evaluation to signed 64-bit integers and floating-point numbers on Linux amd64.
-Compare signed limits, special floating-point values and truncation with the general preview and test fallback for missing helpers.
+Extend native list evaluation to signed 31-bit references on Linux amd64.
+Check signed truncation boundaries and ensure nullable elements cannot select the non-null helper.
 
 ## Bootstrap details
 

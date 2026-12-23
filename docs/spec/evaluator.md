@@ -160,7 +160,8 @@ The reported length counts appended elements and the shared display budget appli
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays standard lists in order as `(list item ...)`.
 Each element shares the 16-slot budget with nested containers.
 The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
-Native helpers handle top-level lists of [booleans](../../tools/eval-bool-list.dx), [unit values](../../tools/eval-unit-list.dx), [signed 32-bit integers](../../tools/eval-i32-list.dx) and [text](../../tools/eval-text-list.dx).
+Native helpers handle top-level lists of [booleans](../../tools/eval-bool-list.dx), [unit values](../../tools/eval-unit-list.dx), [text](../../tools/eval-text-list.dx) and numeric values.
+Numeric lists display signed [32-bit](../../tools/eval-i32-list.dx) and [64-bit](../../tools/eval-i64-list.dx) integers and [single](../../tools/eval-f32-list.dx) and [double](../../tools/eval-f64-list.dx) precision floats with the same formatting as individual values.
 The compiler requires the standard declaration with `Empty` first and `Link` carrying the element and a list of that same element type.
 The [shared renderer](../../tools/constructor-preview.dx) marks a list as truncated if either an item is omitted or an individual string exceeds its UTF-16 limit.
 

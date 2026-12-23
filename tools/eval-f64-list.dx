@@ -1,0 +1,11 @@
+(import constructor-preview)
+(import std/list)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (list/T f64/T))
+
+; Displays visible elements with the same precision as a scalar result.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (constructor-preview/linked preview (value) (lambda [n] (text/of-f64 n))))))

@@ -14,7 +14,7 @@ One-shot evaluation also displays `Some` and `None` for standard options contain
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.
 Text pairs from `pair/make` and optional pairs from `text/split-once` also display without Node.
 Each text fragment has its own preview limit.
-Standard lists of `bool/T`, `unit/T`, `i32/T` or `text/T` display up to 16 items without Node.
+Standard lists of `bool/T`, `unit/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 For example, `./dx eval --import std/list '(list/prepend 42 (list/empty))'` prints `(list 42) : (list/T i32/T)`.
 Standard results work without Node when one payload is `text/T` and the other is `i32/T`.
 For example, `./dx eval --import std/utf8 '(utf8/decode (byte-array/literal 65 226 130))'` prints `(Err 1) : (std/result/T text/T i32/T)` because the incomplete sequence starts at byte 1.
