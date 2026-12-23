@@ -1362,7 +1362,7 @@ function checkPreviewExecution() {
   env.ENGINE = realpathSync(join(bin, 'wasmtime'))
   env.PATH = monitor + ':' + path
   try {
-    for (const expression of ['()', '"π🌱"', '(array/literal _ "a" "b")', '(if true (trap) "unused")',
+    for (const expression of ['"π🌱"', '(array/literal _ "a" "b")', '(if true (trap) "unused")',
       '"' + 'x'.repeat(24000) + '"']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
@@ -1383,11 +1383,13 @@ function checkOneShotEvaluation() {
     withScriptCache(blockNode => {
       blockNode()
       for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+        '()', '(if true (trap) ())', '(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")',
+        '(i64/% (i64/literal "1") (i64/literal "0"))', '(i64// (i64/literal "-9223372036854775808") (i64/literal "-1"))',
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
         '(array/get (array/literal i32/T) 1)']) {
         compareEvaluation(expression)
       }
-      for (const args of [['()'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '42']]) {
+      for (const args of [['"hello"'], ['--timeout', '100', '42'], ['--stdio'], [], ['--import', 'std/path', '42']]) {
         assert.equal(invoke(['eval', ...args], {status: 91}), 'node fallback\n')
       }
     })

@@ -78,8 +78,8 @@
 ; Selects a runtime after compiling a complete expression once.
 (fn execution [(expression text/T)] (result/T Execution text/T)
   (match (try/result (evaluate expression))
-    ((Compiled type (Leaf name) module) :when (and (text/= type name)
-      (or (text/= type "i32/T") (text/= type "bool/T")))
+    ((Compiled (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") type) (Leaf name) module)
+      :when (text/= type name)
       (match (wasm/imports (get module bytes))
         ((Ok (Empty)) (variant _ Ok (variant _ Scalar type (get module bytes))))
         (_ (raise "expression requires host access"))))
@@ -88,9 +88,13 @@
     ((Compiled type shape module) (variant _ Ok (variant _ Preview type shape module)))
     ((Typed _) (trap))))
 
-; Formats a signed Wasm i32 result using the original dX type.
-(fn display-scalar [(type text/T) (value i32/T)] text/T
-  (text/format (if (text/= type "bool/T") (if (= value 0) "false" "true") (text/of-i32 value)) " : " type))
+; Formats the signed result of a successful Wasm call using the original dX type.
+(fn display-scalar [(type text/T) (value i64/T)] text/T
+  (let rendered (match type
+    ("unit/T" "()")
+    ("bool/T" (if (i64/= value (i64/literal "0")) "false" "true"))
+    (_ (text/of-i64 value)))
+    (text/format rendered " : " type)))
 
 (fn/private unchanged-library [(graph source/Program) (load source/Loader)] bool/T
   (array/all (get graph units) (lambda [unit]

@@ -1626,7 +1626,7 @@
                 (cli/write-bytes bytes)
                 (match (cli/read-stdin-text)
                   ((Ok answer)
-                    (match (text/parse-i32 answer)
+                    (match (text/parse-i64 answer)
                       ((Some value) (cli/println (evaluation/display-scalar type value)))
                       (_ (cli/exit 1))))
                   (_ (cli/exit 1)))))

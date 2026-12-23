@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend one-shot evaluation without Node on Linux amd64 to import-free `i64/T` and `unit/T` results.
-Preserve full signed integer precision and run unit expressions even when their displayed result is constant.
-Check both integer limits, successful unit results and traps against the general evaluator.
-Keep preview fallback, deadlines and resident sessions working.
+Allow standard library imports in one-shot Linux amd64 evaluation without Node for integer, boolean and unit results.
+Reuse the import selection and diagnostics of type queries and give only the compiler access to the bundled standard directory.
+Preserve the import-free Wasm requirement for execution and the single compilation path for other previews.
+Check valid and invalid imports, host access rejection and installed launcher behavior.
 
 ## Bootstrap details
 
@@ -44,7 +44,7 @@ The launcher can reuse the previous verified compiler after undo and reduces Was
 Loose-file runs, checks, builds, inspections, dependency queries, search and selection share this path.
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
-[One-shot evaluation](docs/spec/evaluator.md) runs import-free `i32/T` and `bool/T` expressions without Node on Linux amd64.
+[One-shot evaluation](docs/spec/evaluator.md) runs import-free `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
 The dX compiler checks the generated module for host imports and formats the value returned by Wasmtime.
 Other one-shot previews without imports or deadlines pass the checked module and its display description directly to the general runtime.
 Loose scripts and library entry files that use only WASI Preview 1 and the monotonic clock can run without Node using `--allow-clock`.

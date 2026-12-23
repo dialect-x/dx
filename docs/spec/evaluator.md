@@ -1,9 +1,10 @@
 # Expression evaluation and value previews
 
 On Linux amd64 the [launcher](../../dx) sends a single expression without imports or a deadline to the standalone compiler.
-The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing an integer or boolean module.
+The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for an integer, boolean or unit result.
 The compiler writes the module length and bytes to stdout and waits for a signed integer on a private pipe.
 The launcher invokes `value` once with Wasmtime and returns the integer to the same compiler for display.
+Unit expressions return a Wasm integer that the compiler displays as `()` only after the call succeeds.
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
