@@ -202,9 +202,6 @@ export function checkGrants(root) {
 
 /** Builds the Wasmtime arguments shared by one-shot and resident invocations. */
 export function compilerArgs(compiler, layout, query, names = [], options = {}) {
-  if (!layout && query === 'inspect') {
-    return ['run', '-W', compilerFeatures, '-O', projectHeap, resolve(compiler), query, '--', '--validate', ...names]
-  }
   const {block, heap, lowMemory} = options
   const {root, file, library} = layout
   checkGrants(root)

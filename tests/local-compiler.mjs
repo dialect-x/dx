@@ -204,7 +204,6 @@ try {
   checkHeap(work, 'project.dx', 'tests', 128, {lowMemory: false})
   checkHeap(work, 'project.dx', 'test-list', 128, {lowMemory: false})
   checkHeap(work, 'project.dx', '--help', 128, {lowMemory: false})
-  assert.ok(compilerArgs(seed, null, 'inspect', ['effects', saved]).includes('gc-heap-initial-size=' + 128 * 2 ** 20))
   checkHeap(work, 'project.dx', 'check', bootstrapMiB, {heap: bootstrapHeap})
   symlinkSync(saved, join(work, 'link.dx'))
   checkHeap(work, 'link.dx', 'inspect', 128, {lowMemory: false})
@@ -1215,10 +1214,12 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   assert.equal(readFileSync(launches, 'utf8'), '')
   assert.equal(inspect(['--workspace', 'missing', 'app.dx', '0', '1']).status, 2)
   assert.equal(inspect(['--workspace', 'missing', 'app.dx', '1', '5']).status, 1)
+  assert.equal(readFileSync(launches, 'utf8'), '')
   const interrupted = spawnSync(dx, ['type', '--compiler', local, '--workspace', '.', 'app.dx', '1', '5'],
     {cwd: app, env: {...env, STOP_COMPILER: '1'}, encoding: 'utf8'})
   assert.equal(interrupted.status, 1)
   assert.match(interrupted.stderr, /SIGTERM/)
+  assert.equal(readFileSync(launches, 'utf8'), '')
   writeFileSync(launches, '')
   check(1, /^first\n$/)
   assert.equal(readFileSync(launches, 'utf8').trim().split('\n').length, 1)
@@ -1382,11 +1383,13 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    if (args[0] === 'search' || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64')) assert.equal(readFileSync(launches, 'utf8'), '')
-    else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+    const native = ['search', 'type'].includes(args[0]) || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64')
+    const starts = readFileSync(launches, 'utf8')
+    if (native) assert.equal(starts, '', args.join(' '))
+    else assert.match(starts, /^[^\n]+\n$/, args.join(' '))
   }
   if (proofsAvailable) {
-    // A checkout without sha256sum should resolve and diagnose a query in one Node process.
+    // A checkout without sha256sum builds privately and keeps simple diagnostics off Node.
     const host = mkdtempSync(join(work, 'host query '))
     for (const name of ['node', 'wasmtime']) symlinkSync(join(bin, name), join(host, name))
     const names = ['bash', 'mktemp', 'rm']
@@ -1398,7 +1401,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     assert.equal(result.status, 1, result.stderr)
     assert.equal(result.stdout, '')
     assert.equal(result.stderr, 'first\n')
-    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+    assert.equal(readFileSync(launches, 'utf8'), '')
   }
   // The fake compiler reports its generation on the first request.
   for (const [args, input] of [
@@ -1583,7 +1586,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.equal(actual.stdout, expected.stdout)
       assert.equal(actual.stderr, expected.stderr)
     }
-    // An interior parent component keeps the reference replies on the layout helper.
+    // Use a workspace with a parent component as the reference for both files and stdin.
     const reference = ['--compiler', relative(app, local), '--workspace', 'config/..']
     const expected = await batch(queries, ...reference)
     for (const reply of expected) assert.equal(reply.status, 0, reply.stderr)

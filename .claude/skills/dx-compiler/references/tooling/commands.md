@@ -144,6 +144,8 @@ Resolve diagnostic paths at the launcher boundary so `dx test --list` keeps the 
 Run `node tests/launcher.mjs --compiler FILE.wasm --listings` with the target Bash first on `PATH` to check a complete first line, empty input, an initial NUL and a write-only descriptor.
 Before Bash 5, `read -n 0` consumes the first line.
 Exercise `launcher`, `local-compiler`, `deps` and `dx-test` together when changing workspace handling.
+Define shared launcher functions before the first command that can call them.
+When moving a private compiler build, run `local-compiler` and `search-cache` to exercise early dispatch with an unavailable cache.
 Pass the requested workspace unchanged to the filesystem so it follows a link before processing a subsequent `..` component.
 When inspecting WAT, match complete immediates in both flat and parenthesized instructions.
 

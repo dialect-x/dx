@@ -29,7 +29,7 @@ tools=(
   documentation.mjs eval.mjs eval-runtime.mjs fetch.sh help.mjs local-compiler.mjs
   source-map.mjs standalone-cache.mjs
   standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
-  transfer.mjs type.mjs
+  transfer.mjs
   host-import.dx locate.dx provider.dx provider-report.dx wit.dx recover.dx recovery.dx repository.dx repository-path.dx
   preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx source-batch.dx source-map.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt eval-helpers.txt

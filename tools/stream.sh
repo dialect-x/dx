@@ -266,12 +266,7 @@ prepare_query_command() {
   if [[ -z $selected ]]; then
     # A missing proof still permits a fresh private build from the current sources.
     selected=$work/lookup.wasm
-    "${plain_compiler[@]}" --dir "$repo/compiler::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
-      --std-preopen --entry lookup.dx build </dev/null > "$selected" 2>"$work/build-error" || {
-        echo 'Could not rebuild the dX compiler with lib/dx.wasm.' >&2
-        cat "$work/build-error" >&2
-        exit "$failure"
-      }
+    private_query_compiler "$selected" "$failure"
   fi
   run_module=$work/query.wasm
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$selected" \

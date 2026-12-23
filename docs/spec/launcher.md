@@ -108,9 +108,15 @@ A later command that needs the general runner can reuse those bytes after checki
 [`dx check -`](../../dx) and `dx build -` select the compiler before reading the first byte of input.
 [Checkout tests](../../tests/local-compiler.mjs) cover changes to the seed, a damaged copy, backdated dependencies and a compiler that no longer builds.
 
-The [launcher](../../dx) locates the source and passes the same inspection arguments directly to dX or through the [workspace helper](../../tools/type.mjs).
-On Linux amd64 with wasm-tools and sha256sum, file and stdin inspections can build the checkout compiler from an empty cache before reading the query.
-Dependency queries and command target selection share this path.
+The [launcher](../../dx) passes inspection requests directly to the dX compiler.
+Source paths follow the [lint path rules](bindings.md), including the distinction between source and workspace parent components.
+A failed position query uses the original label while a declaration location uses its resolved path.
+If the directory cannot be opened, the launcher asks the compiler to validate the request without a directory grant or access to stdin.
+A malformed query reports usage before any path error.
+
+On Linux amd64, file and stdin inspections can build the checkout compiler from an empty cache before reading the query.
+With wasm-tools and sha256sum the launcher can reuse a verified compiler.
+When verification is unavailable it rebuilds from the seed in a private directory.
 
 For warm `dx search` and `dx select` commands on Linux, the launcher copies the cached tool into a private directory.
 Queries using a checkout compiler make the same checks on the current build and can retry the previous build after an edit or undo.

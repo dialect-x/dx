@@ -713,8 +713,15 @@ if [[ $mode == fix || $mode == fmt ]]; then
     if type -P wasmtime >/dev/null; then stream_tool preview "$input" "$preview" "$label"; fi
   fi
 fi
-# Only directory queries, multiple files and staged writes need the remaining stream helpers.
-# Keep the host fallback if the installation lacks them.
+# Build from the seed in private storage when a checkout cache cannot be verified.
+private_query_compiler() {
+  "${plain_compiler[@]}" --dir "$repo/compiler::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
+    --std-preopen --entry lookup.dx build </dev/null > "$1" 2>"$work/build-error" || {
+      echo 'Could not rebuild the dX compiler with lib/dx.wasm.' >&2
+      cat "$work/build-error" >&2
+      exit "$2"
+    }
+}
 load_stream_tools() {
   [[ -f $repo/tools/stream.sh && -r $repo/tools/stream.sh ]] && source "$repo/tools/stream.sh"
 }
@@ -884,7 +891,8 @@ inspection_file() {
   dir=${entry%/*}
   [[ ( ${2-} == --test-block || ( ${2-} == --skip-size && -d $dir && -x $dir ) ||
        ( -f $entry && ! -L $entry ) ) && $dir != *::* && $repo != *::* &&
-     ( ! $dir -ef $repo/compiler || $OSTYPE == linux* ) && ! -L $dir/dx.lib &&
+     ( ! $dir -ef $repo/compiler || $OSTYPE == linux* || ${3-} == --inspect ) &&
+     ( ! -L $dir/dx.lib || ( ${3-} == --inspect && -f $dir/dx.lib ) ) &&
      $(cd -P -- "$dir" && pwd -P) == "$dir" && $(cd -P -- "$repo" && pwd -P) == "$repo" ]] || return 1
   # Validate containment for every file, but grant the wider root only to a library.
   local root=$dir relative=${entry##*/}
@@ -922,43 +930,59 @@ inspection_usage() {
   printf 'Usage: %s\n' "${forms[$1]}" >&2
   exit 2
 }
-inspect_source() {
-  local label=$2 entry dir compiler=$1 status heap root script= leaf=
-  local -a source=() parts=()
-  [[ -f $compiler ]] || return 0
-  shift
-  # The compiler checks the interpreter marker when it reads an extensionless entry.
-  if [[ $label != -* && ${label##*/} != *.* ]]; then script=1; fi
-  # Leave linked or missing entries to dX so the size probe never follows an ungranted link.
-  if [[ $label != - && ( -L $label || ! -e $label ) ]]; then leaf=--skip-size; fi
-  if [[ $compiler != /* || $label == ../* || -n $workspace$script$leaf ]]; then
-    [[ -d $repo/std && ! -L $repo/tools && ! -L $repo/tools/type.mjs && ! -L $repo/tools/standalone.mjs ]] &&
-      type -P wasmtime >/dev/null && stream_arguments "$compiler" "$workspace" "$@" || return 0
-  fi
-  if [[ $compiler != /* ]]; then
-    relative_query "$compiler" || return 0
-    compiler=$entry
+# Keep the caller's label for position diagnostics while resolving the compiler entry separately.
+inspection_layout() {
+  local label=$1 resolved leaf= granted=
+  if [[ -n $workspace ]]; then
+    if ! physical_directory "$workspace"; then
+      local prefix=$workspace
+      while [[ -n $prefix && ! -e $prefix && $prefix == */* ]]; do prefix=${prefix%/*}; done
+      if [[ -e $prefix && ! -d $prefix ]]; then problem="ENOTDIR: expected a directory: $workspace"
+      else problem="Cannot open inspection workspace: $workspace"
+      fi
+      return 1
+    fi
+    granted=$root
   fi
   if [[ $label == - ]]; then
-    [[ /$compiler != */../* && ! -L $repo/tools/type.mjs ]] && stdin_workspace "$workspace" || return 0
+    stdin_workspace "$granted" || return 1
     dir=$root
-    label='<stdin>'
-  else
-    [[ $label != -* ]] || return 0
-    case $label in
-      *.dx) ;;
-      # Preserve the host diagnostic if the runtime is unavailable for a data query.
-      *.json|*.csv) type -P wasmtime >/dev/null || return 0 ;;
-      *) [[ -n $script ]] || return 0 ;;
-    esac
-    inspection_file "$workspace" "$leaf" || return 0
-    if [[ -n $local_seed ]]; then
-      work=$(mktemp -d 2>/dev/null) || return 0
-      trap 'rm -rf -- "$work"' EXIT
-    fi
-    exec </dev/null
+    return 0
   fi
-  if [[ -n $local_seed ]]; then checkout_for_query; fi
+  lexical_source "$label"
+  physical_directory "${resolved%/*}/" || return 1
+  label=${root%/}/${resolved##*/}
+  if [[ -n $granted && $label != "${granted%/}/"* ]]; then
+    problem='Expected an entry inside the granted workspace'
+    return 1
+  fi
+  # Leave linked or missing entries to dX so the size probe never follows an ungranted link.
+  if [[ -L $label || ! -e $label ]]; then leaf=--skip-size; fi
+  inspection_file "$granted" "$leaf" --inspect
+}
+inspect_source() {
+  local label=$2 entry dir compiler=$1 status heap root work= resolved problem=
+  local -a source=() parts=()
+  shift
+  cd -P -- .
+  lexical_source "$compiler"
+  compiler=$resolved
+  [[ -f $compiler && -r $compiler ]] || { echo "Cannot open inspection compiler: $compiler" >&2; exit 1; }
+  stream_arguments "$compiler" "$workspace" "$@" || { echo 'Expected UTF-8 inspection arguments.' >&2; exit 2; }
+  if ! inspection_layout "$label"; then problem=${problem:-"Cannot resolve inspection source: $label"}; fi
+  if [[ -n $local_seed ]]; then
+    [[ -n $work ]] || stream_work || exit 1
+    checkout_for_query
+  fi
+  if [[ -n $problem ]]; then
+    # Invalid requests take precedence over path errors without opening stdin or granting directories.
+    status=0
+    "${plain_compiler[@]}" "$compiler" inspect -- --validate "${query[@]}" "${@:2}" </dev/null >/dev/null 2>&1 || status=$?
+    if [[ $status == 2 ]]; then inspection_usage "$variant"; fi
+    echo "$problem" >&2
+    exit 1
+  fi
+  if [[ $label == - ]]; then label='<stdin>'; else exec </dev/null; fi
   # Stream successful replies directly and keep diagnostic bytes intact.
   # The only unterminated field after the final NUL is the compiler status.
   {
@@ -978,7 +1002,8 @@ inspect_source() {
   tail=${parts[last]}
   parts[last]=${tail%"${tail##*[![:space:]]}"}
   if [[ $last != 0 || -n ${parts[0]} ]]; then
-    if [[ $status == 3 ]]; then
+    # Only a source position can require path expansion by the legacy renderer.
+    if [[ $status == 3 || ! ${parts[0]} =~ :[0-9]+:[0-9]+:' ' ]]; then
       inspection_message "${parts[@]}" >&2
       exit 1
     fi
@@ -988,6 +1013,10 @@ inspect_source() {
     # Preserve the host’s signal diagnostic if an inspection was interrupted.
     local signal
     if signal=$(kill -l "$status" 2>/dev/null); then status=SIG$signal; fi
+  fi
+  if [[ $last == 0 && -z ${parts[0]} ]]; then
+    echo "Standalone compiler exited with $status" >&2
+    exit 1
   fi
   # A workspace link can change while the compiler runs.
   # Resolve diagnostics against the directory passed to the compiler.
@@ -1001,7 +1030,8 @@ checkout_for_query() {
     compiler=$work/dx.wasm
   elif [[ $? == 1 ]]; then exit 1
   else
-    compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
+    compiler=$work/lookup.wasm
+    private_query_compiler "$compiler" 1
   fi
 }
 if [[ $mode == recover ]]; then
@@ -1184,16 +1214,8 @@ if [[ $mode == type || $mode == definition || $mode == references || $mode == re
     exit 0
   fi
   [[ -z $invalid && -n ${1-} ]] || inspection_usage "$variant"
-  if [[ ${2-} == --sexp || ${2-} == --with-definition ]]; then
-    # Outside type these can be function names, so preserve host argument decoding.
-    [[ $mode != type ]] || inspection_usage "$variant"
-  elif [[ -n $local_seed && $OSTYPE == linux* ]] && type -P sha256sum >/dev/null; then
-    inspect_source "$local_seed" "$@"
-  elif [[ -n $selected ]]; then
-    inspect_source "$selected" "$@"
-  fi
-  inspection_forms "$mode"
-  exec node "$repo/tools/type.mjs" "${forms[variant]}" "$selected" "$workspace" "$1" "${query[@]}" "${@:2}"
+  if [[ $mode == type && ( ${2-} == --sexp || ${2-} == --with-definition ) ]]; then inspection_usage "$variant"; fi
+  inspect_source "${local_seed:-$selected}" "$@"
 fi
 if [[ $mode == eval ]]; then
   source "$repo/tools/eval-command.sh"

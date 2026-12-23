@@ -303,11 +303,15 @@ The [v0.5.0 notes](releases/v0.5.0.md) demonstrate an unread parameter and a uni
 The [installed checks](tests/release-loop.sh) compare the documented diagnostics with the command output and verify that the repaired function preserves one second.
 The seed stays at v0.3.0 until a newer published compiler has been verified.
 
+[Source inspections](docs/spec/launcher.md) resolve source paths and workspace grants using the same rules as lint.
+Malformed requests take precedence over missing directories without consuming stdin.
+The installed command no longer ships the JavaScript workspace helper.
+
 ## Next small milestone
 
-Extend the [lint path rules](docs/spec/bindings.md) to source inspections.
-Keep the original source label in diagnostics and resolve directory links and parent steps consistently for `dx bindings`, `dx calls` and `dx type`.
-Exercise workspace boundaries and invalid inputs with Node blocked on Linux amd64.
+Finish rendering one-shot inspection diagnostics without Node.
+Preserve source paths, quoted text and embedded NULs when the compiler returns an unresolved error.
+Exercise the remaining diagnostic path with a selected compiler and Node blocked.
 
 ## Bootstrap details
 

@@ -1258,6 +1258,53 @@ async function checkDirectTypes() {
       {selected: 'invalid'}), '(-> i32/T)\n')
     assert.equal(invoke(['type', name, '1', '1'], {status: 1}), name + ':1:1: no type at this position\n')
     assert.equal(invoke(['effects', name, 'absent'], {status: 1}), 'unknown function absent\n')
+    const other = mkdtempSync(join(app, 'inspection '))
+    const alias = join(app, 'alias')
+    mkdirSync(join(other, 'nested'))
+    symlinkSync(join(other, 'nested'), alias)
+    try {
+      const source = 'source.dx'
+      write(source, '(fn answer [] i32/T 42)')
+      writeFileSync(join(other, source), '(fn answer [] bool/T true)', {flag: 'wx'})
+      for (const selected of ['', compiler]) {
+        const options = {selected}
+        const invalid = {selected, status: 1}
+        const granted = ['--workspace', 'alias/..']
+        const interior = 'alias/../source.dx'
+        assert.equal(invoke(['type', interior, '1', '5'], options), '(-> i32/T)\n')
+        assert.equal(invoke(['type', interior, '1', '1'], invalid), interior + ':1:1: no type at this position\n')
+        assert.equal(invoke(['type', ...granted, interior, '1', '5'], invalid), 'Expected an entry inside the granted workspace\n')
+        assert.equal(invoke(['type', ...granted, join(other, source), '1', '5'], options), '(-> bool/T)\n')
+        for (const mode of ['bindings', 'calls']) {
+          const expected = invoke([mode, source], options)
+          assert.equal(invoke([mode, interior], options), expected)
+          assert.equal(invoke([mode, '././source.dx'], options), expected)
+          assert.match(invoke([mode, ...granted, interior], invalid), /inside the granted workspace/)
+          assert.match(invoke([mode, '--workspace', 'absent', source, 'extra'], {selected, status: 2}), /^Usage: dx /)
+        }
+        // Validation after a failed grant must leave piped source available to the caller.
+        for (const [line, status, diagnostic] of [['1', 1, /absent/], ['0', 2, /^Usage: dx type /]]) {
+          const fd = openSync(sibling, 'r')
+          try {
+            const result = spawnSync(dx, ['type', '--workspace', 'absent', '-', line, '5'], {
+              cwd: app, env: {...env, DX_COMPILER: selected}, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8',
+            })
+            assert.equal(result.status, status, result.stderr)
+            assert.equal(result.stdout, '')
+            assert.match(result.stderr, diagnostic)
+            assert.deepEqual(readFileSync(fd), readFileSync(sibling))
+          } finally {
+            closeSync(fd)
+          }
+        }
+        assert.match(invoke(['type', 'absent/file.dx', '0', '1'], {selected, status: 2}), /^Usage: dx type /)
+        assert.match(invoke(['type', 'absent/file.dx', '1', '5'], invalid), /absent\/file.dx/)
+      }
+    } finally {
+      rmSync(join(app, 'source.dx'))
+      rmSync(alias)
+      rmSync(other, {recursive: true})
+    }
     writeFileSync(sibling, '(fn bad [] i32/T a\0b)')
     assert.equal(invoke(['type', name, '1', '5'], {status: 1}), sibling + ":1:18: unbound name 'a\0b'\n")
   } finally {
@@ -2157,7 +2204,10 @@ function checkWarmInputs(mode) {
       const manifest = join(project, 'linked')
       renameSync(library, manifest)
       symlinkSync(manifest, library)
-      assert.equal(invoke(locate, {status: 91}), 'node fallback\n')
+      assert.match(invoke(locate, {status: 1}), /dx\.lib: cannot read file/)
+      rmSync(library)
+      symlinkSync(basename(manifest), library)
+      assert.equal(invoke(locate), target + ':1:5\n')
     }
     // An unfinished last path must not disappear when the saved list is read.
     const index = records.find(path => path.endsWith('.inputs'))
@@ -3918,7 +3968,7 @@ async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.sh')
   execFileSync('bash', [distribute, resolve(seed), checkout])
-  for (const file of ['reader.mjs', 'select.mjs', 'span.dx', 'wasm-to-dx.mjs', 'wasm-to-dx.dx']) {
+  for (const file of ['reader.mjs', 'select.mjs', 'span.dx', 'type.mjs', 'wasm-to-dx.mjs', 'wasm-to-dx.dx']) {
     assert.equal(existsSync(join(checkout, 'tools', file)), false, file)
   }
   const operations = join(checkout, 'tools/operation')
