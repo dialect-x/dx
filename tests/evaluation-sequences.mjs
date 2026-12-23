@@ -182,3 +182,26 @@ export const memberExpressions = [
   '(radix-trie/of-iter (iter/map (iter/range 0 20) (lambda [i] (ref/cast text/T (u16-array/repeat 97 (+ i 1))))))',
   '(if true (trap) (radix-trie/create))',
 ]
+
+/** Traps if either callback runs after the sorted array has been built. */
+export const lockedSortedArray = '(let done (array/literal _ false) (let s (sorted-array/of-array-with (array/literal _ 2 3 4 1) ' +
+    '(lambda [x] (if (array/get done 0) (trap) (i32/& x 1))) ' +
+    '(lambda [a b] (if (array/get done 0) (trap) (order/compare b a)))) (do (array/set done 0 true) s)))'
+
+/** Supplies the modules for collections that expose their members by position. */
+export const indexedImports = ['std/line-index', 'std/bag', 'std/sorted-array', 'std/order']
+
+/** Checks bounded reads, repeated occurrences and invisible sort keys. */
+export const indexedExpressions = [
+  '(line-index/create "🙂\\r\\na\\n")',
+  '(line-index/create (ref/cast text/T (u16-array/repeat 10 100000)))',
+  '((bag/empty i32/T))',
+  '(bag/add (bag/add ((bag/empty i32/T)) 3) -1)',
+  '(match (bag/maybe-put-count ((bag/empty i32/T)) 4 2147483647) ((Some b) b) ((None) (trap)))',
+  '(bag/add ((bag/empty text/T)) "' + 'a'.repeat(129) + '")',
+  lockedSortedArray,
+  '(sorted-array/of-array (array/repeat 7 19) (lambda [x] x))',
+  '(sorted-array/of-array-with (array/literal _ 2 1) (lambda [x] (lambda [] i32/T x)) ' +
+    '(lambda [_ _] (variant order/T Equal)))',
+  '(if true (trap) (line-index/create ""))',
+]

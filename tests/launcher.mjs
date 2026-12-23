@@ -1,4 +1,4 @@
-import {i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -588,10 +588,6 @@ function checkSortedArrayPreviews() {
   const build = items => '(sorted-array/of-array ' + items + ' (lambda [x] x))'
   const repeat = n => build('(array/repeat 7 ' + n + ')')
   assert.equal(invoke([...args, build('(array/literal _ 3 1 2)')]), '(sorted-array 1 2 3) : ' + type + '\n')
-  // Neither callback can run after construction, including during result display.
-  const locked = '(let done (array/literal _ false) (let s (sorted-array/of-array-with (array/literal _ 2 3 4 1) ' +
-    '(lambda [x] (if (array/get done 0) (trap) (i32/& x 1))) ' +
-    '(lambda [a b] (if (array/get done 0) (trap) (order/compare b a)))) (do (array/set done 0 true) s)))'
   const nested = '(sorted-array/of-array (array/repeat (array/repeat 2 14) 2) (lambda [_] 0))'
   const hidden = '(sorted-array/of-array-with (array/literal _ 2 1) (lambda [x] (lambda [] i32/T x)) ' +
     '(lambda [_ _] (variant order/T Equal)))'
@@ -600,7 +596,7 @@ function checkSortedArrayPreviews() {
   assert.equal(invoke([...args, '--type', unsupported]), functions + '\n')
   const impure = '(sorted-array/of-array (array/literal _ 1) (lambda [x] (do (cli/println x) x)))'
   assert.match(invoke([...args, '--import', 'std/cli', impure], {status: 1}), /cannot verify :effects \[\]: .*cli\/println/)
-  const input = [build('(array/literal i32/T)'), locked, repeat(16), repeat(19), nested, hidden, unsupported,
+  const input = [build('(array/literal i32/T)'), lockedSortedArray, repeat(16), repeat(19), nested, hidden, unsupported,
     '(sorted-array/of-array (array/literal _ "λ🙂") (lambda [_] 0))'].join('\n')
   const output = invoke([...args, '--stdio'], {input})
   const snapshot = (length, value, truncated = false) => ({ok: true, type, length, value, truncated})
@@ -1841,6 +1837,7 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(expressions)
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(mapExpressions, ['--import', 'std/map', '--import', 'std/iter'])
+      await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(memberExpressions, memberImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(setExpressions, ['--import', 'std/set', '--import', 'std/iter'])
       await compareEvaluationBatch(byteOptions, ['--import', 'std/option'])

@@ -131,6 +131,11 @@ Only requests that have yet to reach execution can fall back to the general eval
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
+On Linux amd64 the native evaluator uses the [member renderer](../../tools/eval-members.dx) for top-level line indexes, ordered bags and sorted arrays of scalar items.
+The wrapper reads the size once and calls `maybe-at` for at most sixteen positions.
+It preserves the full length even when a single bag item accounts for billions of occurrences.
+Sorted array display leaves the cached keys and both callbacks untouched.
+
 A [line index](../../std/line-index.dx) shows the UTF-16 start offset of each visible line.
 The evaluator reads the line count with `line-index/size` and spends one slot per call to `line-index/maybe-at`.
 It never reads the source text or the index’s lookup hints during display.

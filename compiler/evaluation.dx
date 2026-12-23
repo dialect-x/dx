@@ -249,9 +249,10 @@
 (fn/private snapshot-plan [(plan preview/Plan) (prefix text/T) (result signature/Type)] preview/Plan
   (let/* [
     (args (get (signature/underlying result) args))
-    (module (match (get plan shape) ((Indexed kind 0 _) kind) (_ (trap))))
+    (module (match (get plan shape) ((Indexed kind 0 _) kind) ((Sequence kind 0 _) kind) (_ (trap))))
+    (ranked (match (get plan shape) ((Sequence _ _ _) true) (_ false)))
     (key (match module
-      ("bitset" "i32/T")
+      ((:or "bitset" "line-index") "i32/T")
       ("radix-trie" "text/T")
       (_ (preview/scalar-field (array/get args 0)))))
     (size (if (text/= module "bitset") "count" "size"))
@@ -263,15 +264,18 @@
       (field-payload key "item")))
     (fields (text/format prefix "fields"))
     (snapshot (text/format prefix "snapshot"))
+    (widen (text/format "(eq/of-ref (new " fields " " payload "))"))
+    (items (if ranked
+      (text/format "(" prefix "array/init (if (< n " limit ") n " limit ") (lambda [i] "
+        "(match (" prefix "table/maybe-at table i) ((Some item) " widen ") ((None) (trap)))))")
+      (text/format "(" prefix "array/map (" prefix "table/preview table " limit ") (lambda [item] " widen "))")))
     (source (text/format
       "(import std/" module " :as " prefix "table)\n(import std/array :as " prefix "array)\n"
       (if pairs (pair-declaration fields) (field-declaration fields))
       "(struct " snapshot " [(length i32/T) (items eq/T)" (if pairs "" " (label eq/T)") "] :wasm/structural)\n"
       "(fn " prefix "preview [] " snapshot " (let table (" prefix "value) "
-      "(new " snapshot " (" prefix "table/" size " table) (eq/of-ref (" prefix "array/map "
-      "(" prefix "table/preview table " limit ") "
-      "(lambda [item] (eq/of-ref (new " fields " " payload ")))))"
-      (if pairs "" (text/format " (eq/of-ref " (json/quote module) ")")) ")))"))]
+      "(let n (" prefix "table/" size " table) (new " snapshot " n (eq/of-ref " items ")"
+      (if pairs "" (text/format " (eq/of-ref " (json/quote module) ")")) "))))"))]
     (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
 
 ; Evaluate the pair once and represent an absent pair with a null record.
@@ -392,6 +396,12 @@
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
+    ((Sequence (:or "line-index" "bag" "sorted-array") 0 _) :when (match (signature/underlying result)
+      ({head (Named {owner "std/line-index"}) args (:array)} true)
+      ({head (Named {owner "std/bag"}) args (:array item)} (direct-field item))
+      ({head (Named {owner "std/sorted-array"}) args (:array item _)} (direct-field item))
+      (_ false))
+      "members")
     ((Indexed (:or "set" "digraph") 0 _) :when (match (signature/underlying result)
       ({head (Named {owner (:or "std/set" "std/digraph") token {value (Symbol "T")}}) args (:array item)} (direct-field item))
       (_ false))

@@ -22,6 +22,9 @@ Top-level hash maps display up to eight entries without Node when both fields ha
 Hash sets with scalar members display up to sixteen distinct values without Node.
 Bitsets, radix tries and directed graphs with scalar keys also display up to sixteen members without Node.
 Graph previews list distinct node keys without following edges.
+Line indexes, ordered bags and sorted arrays of scalar items display the first sixteen positions without Node.
+Each bag occurrence uses a position.
+Sorted arrays show the stored items without computing keys or comparing them again.
 Nested collections of these kinds use the general preview renderer.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
 Lists also accept `(Nullable i31/T)` and `(Nullable text/T)` and display null references as `null`.

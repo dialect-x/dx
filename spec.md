@@ -42,15 +42,15 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 On Linux amd64, [evaluation](docs/spec/evaluator.md) supports independent execution deadlines in one-shot and streamed requests.
-The native host displays top-level bitsets, radix tries, scalar hash maps, sets and directed graphs with scalar keys without Node.
-Bounded snapshots display up to eight pairs or sixteen members and report the exact number omitted.
+Native previews now show line indexes, ordered bags and sorted arrays of scalar items alongside bitsets, radix tries, scalar maps, sets and graphs.
+They display up to sixteen positions and report the full length without rerunning user callbacks.
 General previews still use Node.
 
 ## Next small milestone
 
-Use the native member renderer for line indexes, ordered bags and sorted arrays of scalar items.
-Read only the visible prefix through `maybe-at` without invoking comparison or projection callbacks.
-Verify one-shot and streamed output against the general renderer.
+Display ordered trees, range sets and range maps with scalar fields through the native evaluator.
+Use the shared budget of sixteen fields and read only the visible part of the last range.
+Compare one-shot and streamed output with the general renderer, including a partially visible range and a large omitted suffix.
 
 ## Bootstrap details
 

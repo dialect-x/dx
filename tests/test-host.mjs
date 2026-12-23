@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2503,6 +2503,7 @@ async function scalarStream() {
       '(variant json/Kind Object)', '(variant json/WriteError Cycle)',
     ].join('\n')},
     maps: {input: mapExpressions.join('\n'), extra: ['std/map', 'std/iter']},
+    indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
     members: {input: memberExpressions.join('\n'), extra: memberImports},
     sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
@@ -2581,6 +2582,14 @@ async function scalarStream() {
     [[0, false], [1, false], [10, true], [1, true], [1, true]])
   assert.equal(maps[3].value, '(map … 1 more)')
   assert.equal(maps.at(-1).diagnostic, 'unreachable')
+  const indexed = repliesFor('indexed')
+  assert.ok(indexed.slice(0, -1).every(reply => reply.ok))
+  assert.deepEqual(indexed.slice(0, -1).map(reply => [reply.length, reply.truncated]),
+    [[3, false], [100001, true], [0, false], [2, false], [2147483647, true], [1, true], [4, false], [19, true], [2, false]])
+  assert.equal(indexed[0].value, '(line-index 0 4 6)')
+  assert.equal(indexed[4].value, '(bag' + ' 4'.repeat(16) + ' … 2147483631 more)')
+  assert.equal(indexed[6].value, '(sorted-array 3 1 2 4)')
+  assert.equal(indexed.at(-1).diagnostic, 'unreachable')
   const members = repliesFor('members')
   assert.ok(members.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(members.slice(0, -1).map(reply => [reply.length, reply.truncated]),
