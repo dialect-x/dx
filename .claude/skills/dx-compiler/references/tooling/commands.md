@@ -82,6 +82,9 @@ The Wasm runner accepts the selector after `--modules`, `--runtime` or `--abi`.
 Check that `--list` works without a seed and that both default inventories match those for an explicit compiler.
 Run `node tests/launcher.mjs --compiler FILE.wasm --builds` for direct publication, stdin builds and Linux amd64 source maps with wasm-tools.
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
+When testing invalidation on a restricted path, verify that the first run published an input record.
+A private rebuild can produce the right output on every invocation without exercising the cache.
+The [recovery fixture](../../../../../tests/launcher.mjs) supplies `grep` for the first source scan and a writable cache directory.
 Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` on Linux amd64 with sha256sum for one-shot evaluation.
 Use the shared reference session for single-line expressions when the installation stays unchanged.
 Up to eight installed commands run concurrently with Node blocked, each compared with the reply at its input index.

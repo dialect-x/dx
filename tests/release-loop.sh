@@ -1361,6 +1361,18 @@ check_release_loop() {
   check_directory_environment
   check_combined_grants
   check_selected_compiler "$1"
+  (
+    mkdir "$work/recovery"
+    cd "$work/recovery"
+    export DX_CACHE_DIR=$PWD/cache
+    printf '%s\n' '(module (func (export "--wat") (result i32) i32.const 42))' > recovered.wat
+    dx recover recovered.wat --wat > recovered.dx
+    grep -Fq '(export "--wat"' recovered.dx
+    wasm-tools parse recovered.wat | dx recover --compiler "$1" - --wat | cmp recovered.dx -
+    if dx recover --wat - > partial.dx 2> assembly-error <<< '(module bogus)'; then exit 1
+    else [[ $? == 1 && ! -s partial.dx && -s assembly-error ]]
+    fi
+  )
   check_nested_settings
   check_page_cache
   check_shared_fences

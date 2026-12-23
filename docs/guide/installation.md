@@ -64,6 +64,7 @@ It can reuse the verified command from `dx build` with the grants you supply for
 Use `--stdio` for resident check, build and test sessions.
 Use `dx test --list guide.md` to list tests across Markdown fences on one loose page and `dx test guide.md` to run them.
 Help, search, formatting and [structural edits](../../.claude/skills/dx/references/commands/select.md) also work on loose dX files.
+Use [`dx recover`](../../.claude/skills/dx/references/commands/wasm.md) for binary Wasm or add `wasm-tools` to the search path to recover WAT.
 The [release checks](../../tests/release-loop.sh) exercise these commands from an external project with an empty dX cache.
 
 Add `--source-map` before the source file to build a sidecar or annotate traps in a WASI command.

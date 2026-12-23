@@ -291,11 +291,16 @@ Checked edits use the same compiler for selection and validation, including work
 The launcher stops on staging or publication failure without retrying the edit.
 The installed package omits the JavaScript selector and reader.
 
+[Wasm recovery](docs/spec/sections.md) now prepares the dX reader before consuming input and discards unsuccessful WAT assembly output.
+Help, usage errors, cold builds and cache invalidation work without Node on Linux amd64.
+The JavaScript recovery command has been removed.
+
 ## Next small milestone
 
-Finish the Node-free command path for [Wasm recovery](.claude/skills/dx/references/commands/wasm.md) on Linux amd64.
-Cover help, malformed options, missing inputs and failed WAT assembly with Node blocked.
-Preserve export names that start with a dash and verify the installed command with both compiler selections.
+Rehearse the [v0.5.0 lint milestone](docs/spec/milestones.md#v050-release-milestone) on Linux amd64.
+Check live upgrades from the published v0.3.0 release and the tagged v0.4.0 candidate.
+Verify lint diagnostics after an imported declaration changes and check that an existing build session retains its compiler.
+Measure edit latency and suite throughput against the tagged candidate on linux.local.
 
 ## Bootstrap details
 

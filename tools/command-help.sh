@@ -32,11 +32,12 @@ command_forms() {
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )
 }
-if [[ $1 == direct ]]; then
+if [[ $1 == direct || $1 == synopsis ]]; then
   command_forms
   for form in "${syntax[@]}"; do
     if [[ $form == "dx $2 "* ]]; then
       printf 'Usage: %s\n' "$form"
+      if [[ $1 == synopsis ]]; then return; fi
       case $2 in
         eval) printf '%s\n' \
           'Repeat --import std/NAME to use standard library functions in each expression.' \

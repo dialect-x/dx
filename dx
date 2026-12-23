@@ -601,7 +601,7 @@ refresh_file() (
     if IFS= read -r key < "$work/inputs" && [[ $key =~ ^[0-9a-f]{64}$ ]]; then
       mv -fT -- "$work/inputs" "$base.inputs" 2>/dev/null || exit 0
       # Publish lookup hints for direct checks and checkout tools built without saveProof.
-      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == preview || ${1-} == mapped ) &&
+      if [[ ( ( -n $local_seed && $mode == check ) || ${1-} == search || ${1-} == select || ${1-} == recover || ${1-} == preview || ${1-} == mapped ) &&
             ( -n $first_proof || ! -f $cache/${entry##*/}.key ) ]]; then
         save_entry_hint "$base"
       fi
@@ -656,7 +656,7 @@ prepare_stream_tool() {
   run_module=$work/$1.wasm
   # Repairs use the seed even when the checkout compiler is broken.
   local -a runner=("$repo/tools/standalone.mjs" "$standalone")
-  if [[ -z ${3-} && ( $1 == select || $1 == search ) ]]; then
+  if [[ -z ${3-} && ( $1 == select || $1 == search || $1 == recover ) ]]; then
     local_seed=$standalone
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
@@ -981,49 +981,9 @@ checkout_for_query() {
     compiler=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
   fi
 }
-# Keep path errors and unusual argument bytes with the host reader.
 if [[ $mode == recover ]]; then
-  reader=$repo/tools/recover.dx
-  selected=${local_seed:-${2-}}
-  file_index=3
-  if [[ -n $local_seed ]]; then file_index=1; fi
-  cast_mode=--
-  wat=
-  while (( file_index <= $# )); do
-    case ${!file_index} in
-      --wat) [[ -z $wat ]] || break; wat=1 ;;
-      --custom-descriptors) [[ $cast_mode == -- ]] || break; cast_mode=--custom-descriptors ;;
-      *) break ;;
-    esac
-    ((file_index += 1))
-  done
-  binary=${!file_index-}
-  if [[ ! -f $selected || ! -r $selected || ! -f $reader || -L $repo/tools/wasm-to-dx.mjs ||
-        ( $binary == - && -d /dev/stdin ) ||
-        ( $binary != - && ( $binary == -* || ! -f $binary || -L $binary || ! -r $binary ) ) ]] ||
-     ! stream_arguments "$@" || ! type -P wasmtime >/dev/null; then
-    exec node "$repo/tools/wasm-to-dx.mjs" "$@"
-  fi
-  if [[ -n $wat || $binary == *.wat ]]; then
-    # Commit to one parse before consuming stdin and never recover partial output.
-    if [[ $OSTYPE != linux* ]] || ! type -P wasm-tools mktemp rm >/dev/null || ! stream_work; then
-      exec node "$repo/tools/wasm-to-dx.mjs" "$@"
-    fi
-    # Compiler selection precedes assembly even when the WAT is also invalid.
-    if [[ -n $local_seed ]]; then checkout_for_query; fi
-    if [[ $binary != - ]]; then exec </dev/null; fi
-    if ! wasm-tools parse -- "$binary" >"$work/data" 2>"$work/error"; then
-      print_diagnostic "Could not assemble $binary" <"$work/error" >&2
-      exit 1
-    fi
-    exec < "$work/data"
-    release_stream_tool
-  elif [[ $binary != - ]]; then
-    exec < "$binary"
-  fi
-  # Pass the cast mode separately so an option-like export name stays a name.
-  mode=run
-  set -- --compiler "$selected" "$reader" "$cast_mode" "${@:file_index+1}"
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx recover.' >&2; exit 2; }
+  recover_source "$@"
 fi
 if [[ $mode == test && $listing != run ]]; then
   if [[ $listing == page ]]; then

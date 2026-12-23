@@ -260,9 +260,9 @@ stream_checks() {
 }
 # Verify a command against the requested compiler or build it privately before reading stdin.
 prepare_query_command() {
-  local tool=$1 selected=$2
+  local tool=$1 selected=$2 failure=${3:-2}
   if prepare_stream_tool "$tool" --cached "$selected"; then return 0; fi
-  [[ -n $work ]] || stream_work || exit 2
+  [[ -n $work ]] || stream_work || exit "$failure"
   if [[ -z $selected ]]; then
     # A missing proof still permits a fresh private build from the current sources.
     selected=$work/lookup.wasm
@@ -270,12 +270,69 @@ prepare_query_command() {
       --std-preopen --entry lookup.dx build </dev/null > "$selected" 2>"$work/build-error" || {
         echo 'Could not rebuild the dX compiler with lib/dx.wasm.' >&2
         cat "$work/build-error" >&2
-        exit 2
+        exit "$failure"
       }
   fi
   run_module=$work/query.wasm
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$selected" \
-    --std-preopen --entry "$tool.dx" build </dev/null > "$run_module" || exit 2
+    --std-preopen --entry "$tool.dx" build </dev/null > "$run_module" || exit "$failure"
+}
+# Build before consuming stdin and keep a failed assembly away from the binary reader.
+recover_source() {
+  local selected= work= run_module binary wat= cast=--
+  if [[ ${1-} == --compiler ]]; then
+    [[ -n ${2-} ]] || { echo '--compiler requires FILE.wasm' >&2; exit 2; }
+    selected=$2
+    shift 2
+  fi
+  if [[ $# == 1 && ( $1 == --help || $1 == -h ) ]]; then
+    source "$repo/tools/command-help.sh" direct recover
+    exit
+  fi
+  while (( $# )); do
+    case $1 in
+      --wat) [[ -z $wat ]] || break; wat=1 ;;
+      --custom-descriptors) [[ $cast == -- ]] || break; cast=$1 ;;
+      *) break ;;
+    esac
+    shift
+  done
+  binary=${1-}
+  if [[ -z $binary || ( $binary == -* && $binary != - ) ]]; then
+    source "$repo/tools/command-help.sh" synopsis recover >&2
+    exit 2
+  fi
+  shift
+  stream_arguments "$@" || { echo 'Expected UTF-8 export names.' >&2; exit 2; }
+  if [[ -n $selected && ( ! -f $selected || ! -r $selected ) ]]; then
+    echo "Cannot open compiler: $selected" >&2
+    exit 1
+  fi
+  if [[ -n $wat || $binary == *.wat ]]; then
+    wat=1
+    type -P wasm-tools >/dev/null || { echo 'Recovering WAT requires wasm-tools on PATH.' >&2; exit 1; }
+  fi
+  if [[ $binary == - ]]; then
+    [[ ! -d /dev/stdin ]] || { echo 'Cannot read Wasm input' >&2; exit 1; }
+  elif [[ ! -f $binary || ! -r $binary ]]; then
+    echo "Cannot open recovery input: $binary" >&2
+    exit 1
+  fi
+  prepare_query_command recover "$selected" 1
+  if [[ -n $wat ]]; then
+    [[ -n $work ]] || stream_work || exit 1
+    if [[ $binary != - ]]; then exec </dev/null; fi
+    if ! wasm-tools parse -- "$binary" >"$work/data" 2>"$work/error"; then
+      print_diagnostic "Could not assemble $binary" <"$work/error" >&2
+      exit 1
+    fi
+    exec < "$work/data"
+  elif [[ $binary != - ]]; then
+    exec < "$binary"
+  fi
+  # Pass the cast mode separately so option-like export names stay names.
+  "${plain_compiler[@]}" "$run_module" "$cast" "$@" || exit 1
+  exit 0
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.
 query_inputs() {

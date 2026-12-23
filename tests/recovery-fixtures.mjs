@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
 import {readFileSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {buildReader, compileReader, runRecovery} from '../tools/wasm-to-dx.mjs'
+import {buildReader, compileReader} from '../tools/wasm-to-dx.mjs'
 
 /** Shares a single reader across fixtures built with the same command or adapter. */
 export function recoveryFixtures(root, selectedCompiler, compileModule) {
@@ -15,7 +15,11 @@ export function recoveryFixtures(root, selectedCompiler, compileModule) {
       const recovery = readFileSync(join(dirname(source), 'recovery.dx'), 'utf8')
       return new WebAssembly.Module(compileModule(readFileSync(source, 'utf8'), new Map([['recovery', recovery]])))
     })
-  const reverse = (...names) => runRecovery([binaryPath, ...names], () => reader)
+  function reverse(...names) {
+    const [status, value] = reader.recover(reader.input(readFileSync(binaryPath)), reader.labels(names), false)
+    const message = reader.readText(value) + '\n'
+    return {status, stdout: status ? '' : message, stderr: status ? message : ''}
+  }
   function recoveredModules(wat, names = []) {
     execFileSync('wasm-tools', ['parse', '-', '-o', binaryPath], {input: wat})
     const original = new WebAssembly.Module(readFileSync(binaryPath))

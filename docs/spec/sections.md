@@ -5,10 +5,12 @@
 The [Wasm reader](../../std/wasm.dx) searches section lists directly and propagates integer decoding errors at the read site.
 [Recovery tests](../../tests/gc-recovery.mjs) rebuild a function index reader twice and check the offset of a truncated index.
 
-[Binary recovery](../../tools/recover.dx) reads a regular file or stdin through the script launcher without a directory grant.
-The cached script and [in-memory reader](../../tools/wasm-to-dx.dx) use the same [source formatter and diagnostics](../../tools/recovery.dx).
-The [launcher tests](../../tests/launcher.mjs) check warm file and stdin requests without Node and invalidate the script on a same-size edit to the shared reader.
-WAT assembly still uses the [host](../../tools/wasm-to-dx.mjs).
+[Binary recovery](../../tools/recover.dx) reads stdin without a directory grant.
+The [launcher](../../tools/stream.sh) prepares the reader with the selected compiler before consuming input.
+It verifies a cached reader or builds a private copy when cache verification is unavailable.
+For WAT it stages the output of one `wasm-tools parse` invocation and passes only a successful result to the reader.
+The command and the [in-memory test reader](../../tools/wasm-to-dx.dx) use the same [source formatter and diagnostics](../../tools/recovery.dx).
+The [launcher tests](../../tests/launcher.mjs) exercise cold and warm requests with Node blocked and invalidate a cached command after a same-size edit to an imported module.
 
 The [Wasm library](../../.claude/skills/dx/references/wasm-reader/metadata.md#target-features) reads and writes ordered `target_features` metadata.
 The [dX inspector](../../tools/wasm-features.dx) lists the declarations from stdin without running the module.

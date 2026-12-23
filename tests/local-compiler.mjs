@@ -1415,7 +1415,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
       assert.equal(result.status, 1, result.stderr)
       assert.equal(result.stderr, 'first\n')
     }
-    assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
+    if (args[0] === 'recover') assert.equal(readFileSync(launches, 'utf8'), '')
+    else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   }
   const linked = join(app, 'linked.wasm')
   linkSync(initial, linked)

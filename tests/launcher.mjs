@@ -2380,14 +2380,34 @@ exit 7
 
 function checkWarmRecovery(expected) {
   withScriptCache((blockNode, cache) => {
-    // Reuse the compiled recovery reader but generate the launcher proof in a fresh cache.
-    const binaries = 'dx-standalone-v2'
-    cpSync(join(checkout, '_build', binaries), join(cache, binaries), {recursive: true, errorOnExist: true, force: false})
     const input = readFileSync(join(app, 'answer.wasm'))
     const args = ['recover', 'answer.wasm', 'answer']
-    assert.equal(invoke(['recover', '-', 'answer'], {input}), expected)
     blockNode()
-    assert.equal(invoke(args), expected)
+    for (const selected of ['', compiler]) {
+      const usage = invoke(['recover', '--compiler', compiler, '-h'], {selected}).split('\n')[0] + '\n'
+      assert.match(usage, /^Usage: dx recover /)
+      assert.equal(invoke(args, {selected, cold: true}), expected)
+      assert.equal(invoke(['recover', '-', 'answer'], {input, selected}), expected)
+      for (const flags of [[], ['--wat'], ['--custom-descriptors', '--custom-descriptors', '-'],
+        ['--wat', '--wat', '-'], ['--unknown', '-'], ['-h', 'answer']]) {
+        assert.equal(invoke(['recover', ...flags], {selected, status: 2}), usage)
+      }
+      assert.equal(invoke(['recover', 'absent.wasm'], {selected, status: 1}),
+        'Cannot open recovery input: absent.wasm\n')
+      assert.equal(invoke(['recover', '--wat', '-'], {selected, status: 1}),
+        'Recovering WAT requires wasm-tools on PATH.\n')
+    }
+    // Publish a real proof before editing the reader without changing its size or timestamp.
+    mkdirSync(join(cache, 'dx-run-v1'))
+    linkTool('grep')
+    linkTool('wasm-tools')
+    try {
+      assert.equal(invoke(args), expected)
+      assert.ok(readdirSync(join(cache, 'dx-run-v1')).some(file => file.endsWith('.inputs')))
+    } finally {
+      rmSync(join(bin, 'wasm-tools'))
+      rmSync(join(bin, 'grep'))
+    }
     for (const name of ['missing', '--wat', '--help', 'two words', 'π']) {
       assert.equal(invoke(['recover', '-', 'answer', name], {input, status: 1}), 'unknown export ' + name + '\n')
     }
@@ -2420,7 +2440,7 @@ fi
       changed[0] ^= 1
       writeFileSync(helper, changed)
       utimesSync(helper, 1, 1)
-      assert.equal(invoke(args, {status: 91}), 'node fallback\n')
+      assert.match(invoke(args, {status: 1}), /recovery.dx/)
     } finally {
       writeFileSync(helper, bytes)
       utimesSync(helper, time.atime, time.mtime)
@@ -3898,7 +3918,7 @@ async function checkLauncher() {
   for (const dir of [app, bin]) mkdirSync(dir)
   const distribute = join(repo, 'tools/distribute.sh')
   execFileSync('bash', [distribute, resolve(seed), checkout])
-  for (const file of ['reader.mjs', 'select.mjs', 'span.dx']) {
+  for (const file of ['reader.mjs', 'select.mjs', 'span.dx', 'wasm-to-dx.mjs', 'wasm-to-dx.dx']) {
     assert.equal(existsSync(join(checkout, 'tools', file)), false, file)
   }
   const operations = join(checkout, 'tools/operation')
