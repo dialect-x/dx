@@ -108,7 +108,75 @@ expression_once() {
     exit 1
   fi
 }
+# Leaving the active Readline call discards the interrupted edit buffer.
+expression_edit() {
+  trap 'printf "\n"; return 130' INT
+  # Readline converts pasted line breaks to LF and accepts the edit with CR.
+  IFS= read -er -d $'\r' -p "$prompt" line 2>&1
+}
+
+# Keep one compiler alive and let it own the multiline source and diagnostics.
+expression_terminal() {
+  local LC_ALL=$terminal_locale pid input output line pasted= reply prompt='dx> ' interrupted= status=0
+  coproc expression_compiler "$@" 2>"$work/error"
+  pid=$COPROC_PID
+  input=${COPROC[1]}
+  output=${COPROC[0]}
+  exec 3>&"$input" 4<&"$output"
+  exec {input}>&- {output}<&-
+  printf '\n' >&3
+  if ! IFS= read -r reply <&4 || [[ $reply != DXTYPE1 ]]; then
+    exec 3>&- 4<&-
+    wait "$pid" || :
+    return 0
+  fi
+  while :; do
+    if [[ -z $pasted ]]; then
+      status=0
+      expression_edit || status=$?
+      trap 'interrupted=1; printf "\n"' INT
+      case $status in
+        0) if [[ -n $line ]]; then history -s "$line"; fi ;;
+        130) line=:cancel ;;
+        *) status=0; break ;;
+      esac
+      # A bracketed paste can deliver several physical lines in one edit.
+      pasted=${line//$'\r\n'/$'\n'}
+      pasted=${pasted//$'\r'/$'\n'}$'\n'
+    fi
+    line=${pasted%%$'\n'*}
+    pasted=${pasted#*$'\n'}
+    printf '%s\n' "$line" >&3 || { status=1; break; }
+    # Drain an in-flight reply before clearing the compiler's pending source.
+    while :; do
+      status=0
+      IFS= read -r -d '' reply <&4 || status=$?
+      if ((status == 130)); then continue; fi
+      if ((status)); then break 2; fi
+      [[ -n $interrupted ]] || break
+      interrupted=
+      pasted=
+      printf ':cancel\n' >&3 || { status=1; break 2; }
+    done
+    prompt='dx> '
+    case $reply in
+      '?') prompt='... ' ;;
+      +*) printf '%s\n' "${reply:1}" ;;
+      -*) printf '%s\n' "${reply:1}" >&2 ;;
+      '') ;;
+      *) echo 'Invalid terminal type reply' >&2; status=1; break ;;
+    esac
+  done
+  trap - INT
+  exec 3>&- 4<&-
+  wait "$pid" || status=$?
+  cat "$work/error" >&2
+  if ((status == 3)); then status=1; fi
+  exit "$status"
+}
+
 expression_query() {
+  local terminal_locale=${LC_ALL-}
   local compiler type= deadline= status=0 work LC_ALL=C
   local -a imports=() grant=() standard=()
   if [[ ${1-} == --compiler ]]; then
@@ -139,12 +207,16 @@ expression_query() {
     esac
     shift
   done
-  # Keep terminal editing on the hosted protocol.
-  local lines=
-  if [[ $# == 0 && $OSTYPE == linux* &&
-        $HOSTTYPE == x86_64 && ! -d /dev/stdin && ! ( -t 0 && -t 1 ) ]]; then
+  local lines= terminal=
+  if [[ $# == 0 && $OSTYPE == linux* && $HOSTTYPE == x86_64 && ! -d /dev/stdin ]]; then
     lines=1
-    set -- --lines
+    if [[ -t 0 && -t 1 ]]; then
+      [[ -n $type && ${BASH_VERSINFO[0]} -ge 5 ]] || return 0
+      terminal=1
+      set -- --terminal
+    else
+      set -- --lines
+    fi
   fi
   [[ $# == 1 && $1 != -h ]] || return 0
   [[ -n $lines || $1 != --* || ( $1 == --stdio && ! -d /dev/stdin ) ]] || return 0
@@ -172,7 +244,7 @@ expression_query() {
   fi
   type -P wasmtime >/dev/null || return 0
   local -a verify=(--check-eval)
-  if [[ $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
+  if [[ -z $terminal && $compiler_choice == explicit && ( -n $lines || $1 == --stdio ) ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 ]] || return 0
     # A checkout seed may predate the protocol, while the packaged command matches the launcher.
     local bundled=$repo/lib/dx.wasm
@@ -242,6 +314,12 @@ expression_query() {
   fi
   if [[ -z $type ]]; then
     expression_once "${run[@]}"
+    rm -rf -- "$work"
+    trap - EXIT
+    return 0
+  fi
+  if [[ -n $terminal ]]; then
+    expression_terminal "${run[@]}"
     rm -rf -- "$work"
     trap - EXIT
     return 0

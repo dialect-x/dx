@@ -45,7 +45,7 @@ try {
   for (const name of Object.keys(standaloneEditGroups)) assert.ok(available.includes(name), name)
   for (const name of emissionGroups) assert.ok(available.includes(name + '-emission'), name)
   const native = ['process-host', 'capabilities']
-  if (process.platform === 'linux' && process.arch === 'x64') native.push('check-session')
+  if (process.platform === 'linux' && process.arch === 'x64') native.push('check-session', 'eval-terminal')
   for (const group of native) {
     assert.ok(!available.includes(group))
     assert.ok(run(...selected, '--native', '--list').stdout.trim().split('\n').includes(group))

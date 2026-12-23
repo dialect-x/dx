@@ -9,7 +9,12 @@ Keep the expression in one literal argument and use the same 32 MiB initial heap
 Exit 3 carries a checked diagnostic verbatim so the launcher can distinguish it from a compiler that needs the session protocol.
 For `eval --type --stdio` the default compiler accepts `eval-type -- --stdio [std/NAME ...]` and returns one JSON object per expression.
 For plain piped `eval --type`, the launcher supplies the internal `--lines` marker so the compiler retains unfinished input.
-Keep terminal editing on the host protocol and verify explicitly selected compilers before consuming stream input.
+Verify explicitly selected compilers before consuming stream input.
+For terminal type checking, wait for the compiler's `DXTYPE1` greeting before starting Readline.
+Keep CR as the Readline delimiter because the default LF delimiter discards later lines in a bracketed paste.
+Return from the active read on Ctrl+C so the next edit starts empty.
+Run `tests/commands.sh --compiler FILE.wasm --native eval-terminal` on Linux amd64 to check editing and compiler reuse with Node blocked.
+The pseudoterminal test uses util-linux `script` and restores default SIGINT handling for the asynchronous job.
 When parsing flags in Bash, check that `bash -O nocasematch dx eval --TYPE --stdio` still reports usage and exits with status 2.
 For one-shot deadlines, test both a scalar loop and a text literal with Node blocked.
 Wasmtime 48 can interrupt a preload before it arms the CLI timeout.

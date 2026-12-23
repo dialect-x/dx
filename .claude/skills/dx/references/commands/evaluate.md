@@ -43,7 +43,7 @@ The session starts Node on the first general preview or missing display helper a
 Checkouts can build the host with `tools/test-host.sh` using the [native prerequisites](../../../../../docs/guide/compiler.md).
 You can select a current compiler with `--compiler FILE.wasm` or `DX_COMPILER` for piped value and type queries.
 The installed launcher skips the startup probe when the selected file matches its packaged compiler byte for byte.
-Interactive sessions and older compilers without the multiline protocol still use Node.
+Interactive value sessions and older compilers without the requested protocol still use Node.
 
 Use `./dx eval --type EXPR` to check the expression and print only its type.
 This also works for functions and other values without a preview.
@@ -58,7 +58,8 @@ i32/T
 ```
 
 Omit the expression after `--type` to keep checking types interactively.
-With a current compiler on Linux amd64, piped type queries run without Node.
+With a current compiler on Linux amd64, piped type queries and interactive type queries in Bash 5 run without Node.
+Use the arrow keys to recall earlier input and Ctrl+C to clear an unfinished expression.
 Use plain input for multiline expressions or add `--stdio` for independent JSON replies.
 
 ```sh

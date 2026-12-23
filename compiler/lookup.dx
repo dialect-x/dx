@@ -1602,7 +1602,7 @@
 (struct/private LastExpression [(source text/T) (execution evaluation/Execution) (pattern (option/T evaluation/LiteralPattern))])
 
 (struct/private EvaluationStream [(cache SessionCache) (modules (array/T text/T)) (helpers text/T) (pooled bool/T)
-  (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T)
+  (lines (iter/T (result/T text/T i32/T))) (plain bool/T) (types bool/T) (terminal bool/T)
   (mut last (option/T LastExpression))])
 
 (fn/private execution-size [(execution evaluation/Execution)] i32/T
@@ -1651,7 +1651,7 @@
                 (skip-expression types)
                 (return (variant _ Ok (variant _ Pending source message)))))
             ((Ok (Empty)) :when plain (skip-expression types))
-            ((Ok (Typed type)) (cli/println type))
+            ((Ok (Typed type)) (if (get stream terminal) (cli/print (text/format "+" type)) (cli/println type)))
             (_
               (match (result/and-then checked evaluation/execution-of)
                 ((Ok execution)
@@ -1659,19 +1659,26 @@
                     (remember-expression stream source execution pattern)
                     (try/result (send-execution cache execution (get stream lines) plain))))
                 ((Err message)
-                  (if plain (do (cli/eprintln message) (skip-expression types))
-                    (cli/println (session-failure message)))))))
+                  (if (get stream terminal)
+                    (cli/print (text/format "-" (text/replace message "\u0000" "\\0")))
+                    (if plain (do (cli/eprintln message) (skip-expression types))
+                      (cli/println (session-failure message))))))))
           (variant _ Ok (variant _ Ready)))))))
 
 (fn/private expression-stream [(cache SessionCache) (modules (array/T text/T)) (plain bool/T)
-  (types bool/T :default false)] (result/T unit/T text/T)
+  (types bool/T :default false) (terminal bool/T :default false)] (result/T unit/T text/T)
   (let/* [
     (helpers (if types "" (option/value-or (cli/env "DX_EVAL_HELPERS") "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))
-    (stream (new EvaluationStream cache modules helpers (text/starts-with helpers "@pool ") lines plain types (variant _ None)))
+    (stream (new EvaluationStream cache modules helpers (text/starts-with helpers "@pool ") lines plain types terminal (variant _ None)))
+    (_ (if terminal (cli/println "DXTYPE1") ()))
     (last (try/result (iter/try-fold lines (variant ExpressionInput Ready)
       (lambda [input row] (result/T ExpressionInput text/T)
-        (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input")))))))]
+        (let next (try/result (expression-line stream input (try/result row :map-error (lambda [_] "cannot read evaluation input"))))
+          (do
+            ; Terminate each reply even for blank input and multiline diagnostics.
+            (if terminal (cli/print (match next ((Ready) "\u0000") ((Pending _ _) "?\u0000"))) ())
+            (variant _ Ok next)))))))]
     (match last
       ((Ready) (variant _ Ok ()))
       ((Pending _ message) (raise message)))))
@@ -1685,6 +1692,7 @@
   (let cache (fresh-session entry (lambda [name] name))
     (match source
       ("--lines" (expression-stream cache modules true :types true))
+      ("--terminal" (expression-stream cache modules true :types true :terminal true))
       ("--stdio"
         (let/* [
           (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))

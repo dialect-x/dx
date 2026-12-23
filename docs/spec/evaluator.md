@@ -229,7 +229,18 @@ The preview never clears a builder or changes the order of appends.
 A single [expression type query](../../dx) can run directly in the standalone [dX command](../../compiler/lookup.dx).
 The launcher preserves the expression as one argument and grants access to the bundled standard directory only when the caller requests imports.
 The [checkout tests](../../tests/local-compiler.mjs) check that a valid compiler cache skips Node and a broken dependency still fails.
-Interactive evaluation uses the [session host](../../tools/eval.mjs).
+Interactive type queries on Linux amd64 use Bash 5 Readline and one standalone compiler.
+Interactive value queries and older compilers use the [session host](../../tools/eval.mjs).
+
+For a type query with both standard input and output attached to a terminal, the launcher starts `eval-type -- --terminal` with the requested modules.
+It waits for `DXTYPE1` before reading user input, so an older compiler can fall back without losing a line.
+The compiler uses the same multiline reader as `--lines` and sends one NUL-terminated reply per physical line.
+A leading `+` carries a type, `-` carries a diagnostic and `?` requests a continuation.
+A blank or cancelled expression returns an empty reply.
+The launcher sends each line of a pasted edit separately and waits for its reply before sending the next.
+Ctrl+C discards the current edit or drains an outstanding reply and sends `:cancel` to the same compiler.
+EOF closes the input pipe and an unfinished group produces a diagnostic and exit status 1.
+The [terminal checks](../../tests/eval-terminal.sh) exercise editing, history and interruption through a pseudoterminal.
 
 [Evaluator previews](../../compiler/preview.dx) read ordered bags with `bag/size` and `bag/maybe-at`.
 Each occurrence consumes one of the 16 slots shared by the entire preview.
@@ -494,7 +505,7 @@ The compiler checks one form under `:effects []` with an inferred private result
 Only value requests also return Wasm bytes.
 The launcher checks for imports and runs each result in a fresh instance.
 The optional [execution deadline](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) covers only the call into the expression.
-Terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
+Hosted terminal sessions use a replaceable execution worker so Ctrl+C can stop a loop without closing the compiler.
 
 [Evaluation previews](../../.claude/skills/dx/references/commands/previews.md) now read packed arrays through unsigned WasmGC accessors.
 The [launcher checks](../../tests/launcher.mjs) cover empty results, truncation at the depth boundary and a fresh budget for the next request.
