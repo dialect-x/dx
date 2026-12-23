@@ -137,8 +137,11 @@ The single-run verifier checks the current inputs and uses the saved listing to 
 The host stages the record and module together and replaces the cache file by rename.
 On a filtered save the `DXTEST1` frame can contain a trailing `dx.test-pool` section.
 Keep the complete image length for storage and checksum verification and the executable length for compilation and edit comparisons.
-The first hint can be `["rows",lengths,words,sites]` for a reusable comparison layout.
-It records UTF-16 lengths in cache order, fixed operand words before inserting table pointers and pairs of word slots and source offsets.
+The first hint can be `["slots",lengths,words,sites]` for a reusable literal pool layout.
+It records UTF-16 lengths in cache order, fixed words before inserting table pointers and one source offset and tag per word.
+A tag of −2 identifies a comparison table and −1 marks an uneditable slot.
+Integer tags 0 and 1 allow any value and only nonzero values respectively.
+Operator tags 2 and 3 require a checked comparison and arithmetic or bitwise primitive respectively.
 The [pool encoder](../../../../../compiler/literal-pool.dx) omits this hint above 8,192 integers and rebuilds the actual tables from checked source.
 Measure startup and the first edit together and separately after both save and restore.
 Compare the pool prefix and unchanged text suffix with a fresh emission after resizing an earlier table.

@@ -1714,7 +1714,7 @@ ${helpers}
   const literal = data(image.subarray(image.indexOf(10, 64) + 1))
   assert.ok(literal.includes(Buffer.from('🙂', 'utf16le')))
   const hints = JSON.parse(image.subarray(64, image.indexOf(10, 64)).toString().split('\t')[1])
-  assert.equal(hints[0][0], 'rows')
+  assert.equal(hints[0][0], 'slots')
   const source = readFileSync(path, 'utf8')
   await session(async check => {
     await check(0)

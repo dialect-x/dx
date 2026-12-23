@@ -163,7 +163,7 @@
     (pipeline/with-build snapshot true (lambda [_ _ _ _ _] (report tests))
       :source-limit (source-limit) :listing true :tests (variant _ Some (array/clone tests)))))
 
-; Save function names and an optional comparison layout under the same input proof.
+; Save function names and an optional literal pool layout under the same input proof.
 (fn/private remember [(cache program/Dependencies) (layout text/T)] text/T
   (let rows (array/map (program/dependency-names cache) (lambda [key]
     (text/format "[" (json/quote (get key first)) "," (json/quote (get key second)) "]")))
