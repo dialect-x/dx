@@ -402,13 +402,16 @@ prepare_query_command() {
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.
 search_inputs() {
-  local selected=$1 work= run_module path status result=1 kinds= large=
-  local -a options=("$2" "$3") host=() files=() sources=()
+  local selected=$1 work= run_module path status result=1 kinds= large= kind=directory
+  local -a options=("$2" "$3") host=() files=() sources=() labels=() grants=()
   shift 3
-  for path in "$@"; do
-    if [[ $path != - && -d $path ]]; then return 0; fi
-  done
-  prepare_query_command search "$selected"
+  if [[ -n $selected ]]; then prepare_query_command search "$selected"
+  elif ! prepare_stream_tool search --cached; then release_stream_tool; return 0
+  fi
+  if (( $# == 0 )); then
+    set -- .
+    if [[ ! -L .claude ]] && stream_directory .claude/skills; then kind=skills; fi
+  fi
   if (( $# >= 4 )) && stream_regular_files "$@"; then
     if (( $# > 5 )) && can_frame_sources; then
       query_group "$@"
@@ -422,7 +425,23 @@ search_inputs() {
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
   fi
-  for path in "$@"; do query_group "$path"; done
+  while (( $# )); do
+    if stream_directory "$1"; then
+      grants=()
+      labels=()
+      while (( $# )) && stream_directory "$1"; do
+        grants+=("--dir=$1::${#grants[@]}")
+        labels+=("$1")
+        shift
+      done
+      status=0
+      "${plain_compiler[@]}" "${grants[@]}" "$run_module" "${options[@]}" "$kind" "${labels[@]}" </dev/null || status=$?
+      case $status in 0) result=0 ;; 1) ;; *) exit 2 ;; esac
+    else
+      query_group "$1"
+      shift
+    fi
+  done
   exit "$result"
 }
 # Keep stdin for requests and grant only the directories the caller chose.

@@ -229,7 +229,8 @@ A mixed list of 2 to 64 files and directories can also share one dX search or se
 Only the explicit files count towards the byte limit.
 The [reader](../../tools/repository.dx) consumes a directory descriptor only for a directory argument and traverses it in place.
 It verifies all stream boundaries before reporting the first match.
-A retry after a directory error skips the completed arguments, preserving earlier matches even if the current directory has produced none.
+Search reports directory errors directly and keeps matches already printed.
+A selector retry after a directory error skips the completed arguments, preserving earlier matches even if the current directory has produced none.
 
 For two to five paths the launcher can also run the dX search or selection command once per path.
 An installation uses the bundled command and a Linux checkout can reuse one prepared by a single-input query.

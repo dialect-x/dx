@@ -174,6 +174,8 @@ Pass `.` explicitly to search just the visible tree.
 Search and the file finder share `tools/repository.dx`.
 The dX walker visits siblings in name order, descends depth first and skips hidden entries, `_build`, `node_modules` and symlinks.
 Explicit files bypass traversal filters.
+Only an explicit `-` argument reads stdin.
+A directory entry named `-` is searched as a regular file.
 The command searches each file independently and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
@@ -194,6 +196,7 @@ A default search can reach the skills tree through the same grant.
 A later read error leaves matches from earlier files on stdout.
 Linux checkouts with `sha256sum` can reuse the same command after verifying its compiler, tool and imported sources.
 Use `./dx search --compiler FILE.wasm -l TERM README.md -` to search a named file and stdin with a trusted standalone compiler and Wasmtime.
+The same command accepts directories and searches the visible tree and skills by default when paths are omitted.
 The compiler receives the tool sources and standard library.
 The launcher finishes building before it reads stdin and visits named files in argument order.
 It retains matches printed before a missing file and exits with status 2.

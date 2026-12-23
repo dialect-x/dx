@@ -1201,6 +1201,17 @@ check_search_inputs() (
   cmp out - <<< "$path:2:Straße"
   grep -Fq absent err
   expect '{"ok":true,"matches":["example λ.txt"]}' "${search[@]}" -i -l --stdio . -- "$path" <<< STRASSE
+  mkdir -p .claude/skills tree
+  printf 'find dash' > ./-
+  printf 'find child' > tree/a
+  printf 'find hidden' > .claude/skills/guide
+  ln -s .. tree/loop
+  expect $'-:1:find dash\ntree/a:1:find child\n.claude/skills/guide:1:find hidden' "${search[@]}" find
+  expect $'tree/a:1:find child\n-:1:find dash\ntree/a:1:find child\n-:1:find pipe\ntree/a:1:find child' \
+    "${search[@]}" find tree . - tree <<< 'find pipe'
+  if "${search[@]}" -l find tree absent tree >| out 2>| err; then exit 1; else [[ $? == 2 ]]; fi
+  cmp out - <<< tree/a
+  grep -Fq absent err
 )
 
 # Check explicit repair previews with Node blocked.

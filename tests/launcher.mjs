@@ -3655,25 +3655,25 @@ function checkDirectoryParents() {
   }
 }
 
-// A root entry named "-" has always selected stdin after path normalization.
-function checkSearchResume() {
+// Only an explicit dash consumes stdin, even when a directory contains that filename.
+function checkSearchDash() {
   const first = '!earlier'
   write(first, 'match earlier')
   write('-', 'match in a file')
   try {
     const listing = ['search', 'match']
-    const expected = first + ':1:match earlier\n'
+    const expected = first + ':1:match earlier\n-:1:match in a file\n'
     assert.equal(invoke(listing, {selected: '', input: 'absent'}), expected)
-    assert.equal(invoke(listing, {selected: '', input: 'match stdin'}), expected + '-:1:match stdin\n')
+    assert.equal(invoke(listing, {selected: '', input: 'match stdin'}), expected)
     const folder = join(app, 'again')
     mkdirSync(folder)
     try {
       write('again/a', 'match later')
       const later = 'again/a:1:match later\n'
       assert.equal(invoke([...listing, 'again', '.', 'again'], {selected: '', input: 'match stdin'}),
-        later + expected + '-:1:match stdin\n' + later + later)
+        later + expected + later + later)
       assert.equal(invoke([...listing, 'again/a', '.', 'again/a'], {selected: '', input: 'match stdin'}),
-        later + expected + '-:1:match stdin\n' + later + later)
+        later + expected + later + later)
     } finally {
       rmSync(folder, {recursive: true, force: true})
     }
@@ -3719,6 +3719,8 @@ function checkDirectoryResume() {
     const resumed = search()
     const original = search('--compiler', compiler)
     assert.equal(resumed.status, 2)
+    assert.equal(resumed.stdout, 'resume/a/quoted "\t\\\n.dx:1:(f earlier)\n')
+    assert.equal(resumed.stderr, 'Cannot list directory: resume/z\n')
     assert.equal(resumed.stdout, original.stdout)
     assert.equal(resumed.stderr, original.stderr)
     // A cursor in a mixed list must also skip any preceding regular file.
@@ -4027,7 +4029,7 @@ async function checkDirect() {
   if (focus === '--listings') return console.log('Standalone test listing checks passed')
   checkFormatRetry()
   checkDirectoryParents()
-  checkSearchResume()
+  checkSearchDash()
   checkDirectoryResume()
   if (focus === '--previews') {
     await checkPreviews()

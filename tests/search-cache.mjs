@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'dx search cache '))
 const dx = join(work, 'dx')
 const compiler = process.env.DX_COMPILER
-const cache = join(work, '_build', 'dx-modules-v2')
+const cache = join(work, '_build', 'dx-run-v1')
 const args = ['search', 'needle', 'tree']
 const options = {cwd: work, encoding: 'utf8'}
 const expected = 'tree/file:1:needle\n'
@@ -241,12 +241,21 @@ try {
   edit('std/text.dx', prefix, '(fn starts-with [(s text/T) (p text/T)] bool/T false)', () => {
     assert.equal(run(), 'tree/.hidden:1:needle\n' + expected)
   })
+  assert.equal(run(), expected)
   const bin = join(work, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'wasmtime'), '#!/bin/sh\necho "compiler invoked" >&2\nexit 1\n', {flag: 'wx', mode: 0o755})
-  const warm = {...options, env: {...process.env, PATH: bin + ':' + process.env.PATH}}
+  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" needle directory tree ") exec "$RUNTIME" "$@" ;;
+  *) echo "compiler invoked" >&2; exit 1 ;;
+esac
+`, {flag: 'wx', mode: 0o755})
+  const runtime = execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8'}).trim()
+  const warm = {...options, env: {...process.env, RUNTIME: runtime, PATH: bin + ':' + process.env.PATH}}
+  const verified = process.platform === 'linux' && process.arch === 'x64' &&
+    spawnSync('bash', ['-c', 'type -P sha256sum wasm-tools']).status === 0
   edit('tree/file', 'needle', 'another needle', () => {
-    assert.equal(execFileSync(dx, args, warm), 'tree/file:1:another needle\n')
+    assert.equal(execFileSync(dx, args, verified ? warm : options), 'tree/file:1:another needle\n')
   })
   const other = join(work, 'other.wasm')
   writeFileSync(other, 'different compiler', {flag: 'wx'})
@@ -257,10 +266,12 @@ try {
   rmSync(join(work, '_build'), {recursive: true})
   const launches = await Promise.all(Array.from({length: 3}, () => promisify(execFile)(dx, args, options)))
   for (const {stdout} of launches) assert.equal(stdout, expected)
-  const files = readdirSync(cache)
-  assert.equal(files.length, 1)
-  writeFileSync(join(cache, files[0]), 'broken')
-  assert.equal(run(), expected)
+  if (verified) {
+    const files = readdirSync(cache).filter(name => name.endsWith('.wasm'))
+    assert.equal(files.length, 1)
+    writeFileSync(join(cache, files[0]), 'broken')
+    assert.equal(run(), expected)
+  }
   writeFileSync(join(work, 'lib/dx.wasm'), readFileSync(compiler))
   const moduleUrl = pathToFileURL(join(work, 'tools/test-discovery.mjs')).href
   const prepared = (wanted, env) => {

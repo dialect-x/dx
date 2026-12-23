@@ -99,9 +99,10 @@ A directory list shares one pattern and reads successive regular files into the 
 A [bounded file list](launcher.md) shares one pattern across files and resets the line number and partial match at each boundary.
 A list of up to five paths containing regular files can also run the same verified command once per path.
 It streams each explicit file without any grants and grants each directory separately in argument order.
-After a failed directory read, the [launcher](../../dx) uses the [argument index and last published path](../../tools/repository.dx) to resume with the native diagnostic.
-The index counts both files and directories, including repeated arguments.
-The [host module](../../tools/search.mjs) shares the SIMD scanner and case folding for longer lists outside these limits, lists containing stdin, explicit compilers and profiled searches.
+On a failed directory read, the dX search command reports the failing path and exits with status 2.
+Rows published for earlier files remain on stdout.
+Only an explicit dash selects stdin, so a discovered file named `-` cannot consume input for a later argument.
+The [host module](../../tools/search.mjs) still supplies profiling and fallback searches.
 
 A [selector session](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) accepts one request per line and publishes matches only after every selected input succeeds.
 With `--stdio DIR -- PATH ...`, [the dX command](../../tools/select.dx) checks paths under one preopen with the [same traversal](../../tools/repository.dx) as literal search.

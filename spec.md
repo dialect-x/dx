@@ -279,10 +279,13 @@ The JavaScript repair launcher has been removed.
 [Literal search](.claude/skills/dx/references/commands/search.md) with an explicit compiler handles named files and stdin in argument order without Node.
 Search and selection sessions can also build directly with the supplied compiler.
 
+[Directory searches](docs/spec/selector.md) with an explicit compiler now run through Wasmtime, including the implicit skills tree.
+The walker reads files named `-` literally and reports traversal errors without replaying earlier results.
+
 ## Next small milestone
 
-Run explicit-compiler searches across directories and the implicit skills tree without Node.
-Keep earlier matches when a later input fails and report the failing path without rescanning completed files.
+Retire the JavaScript literal search command and its host callbacks.
+Keep the dX scanner tests, migrate the benchmark to the public command and exercise checkout build failures with Node blocked.
 
 ## Bootstrap details
 
