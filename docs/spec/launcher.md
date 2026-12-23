@@ -200,6 +200,9 @@ The host checks the workspace, granted directories and manifest presence before 
 A change of directory identity redirects the pending request to the general checker with the original workspace argument.
 The compiler tracks content changes, including changes to the paths behind dependency aliases.
 
+On macOS the installed launcher groups adjacent files up to 8 KiB each when checking formatting for four to sixteen regular files.
+It checks larger files individually and preserves diagnostic order.
+
 On Linux the [launcher](../../dx) can send regular files to one dX command without a directory grant.
 Selection can batch two or more files while search and formatting checks can batch four or more.
 The [input reader](../../tools/source-batch.dx) accepts up to 64 files totaling 512 KiB per shell batch and validates the byte boundaries before publishing any output.
