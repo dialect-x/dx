@@ -2769,6 +2769,10 @@ function checkShebang() {
 
 // Exercise installed module help before Node joins the path.
 function checkModuleHelp() {
+  const relative = execFileSync('checkout/dx', ['help', 'test'], {
+    cwd: work, env: {...env, CDPATH: '.'}, encoding: 'utf8',
+  })
+  assert.equal(relative, invoke(['help', 'test']))
   const file = 'array.dx'
   const input = '; 🦊 Keeps the value.\r\n(fn keep [] i32/T 42)\n'
   const options = {selected: join(work, 'missing.wasm'), input}
@@ -4084,7 +4088,16 @@ function checkCompilerReplies() {
   const hint = 'Omit --compiler and unset DX_COMPILER to use the default compiler.\n'
   const mapped = 'The selected compiler returned an incompatible mapped build response. ' + hint
   assert.equal(invoke(['build', '--source-map', file, '-o', wasm], {selected, status: 1}), mapped)
-  assert.equal(invoke(['run', '--compiler', selected, '--source-map', file], {status: 1}), mapped)
+  // A hosted run must never pass GNU flags to the system realpath on macOS.
+  const probe = join(bin, 'realpath')
+  if (process.platform === 'darwin') {
+    writeFileSync(probe, '#!/bin/sh\necho unexpected-realpath >&2\nexit 1\n', {flag: 'wx', mode: 0o755})
+  }
+  try {
+    assert.equal(invoke(['run', '--compiler', selected, '--source-map', file], {status: 1}), mapped)
+  } finally {
+    if (process.platform === 'darwin') rmSync(probe)
+  }
   writeFileSync(join(root, 'dx.lib'), '(library "sample")', {flag: 'wx'})
   assert.equal(invoke(['fetch', root], {selected, status: 1}),
     'The selected compiler returned an incompatible fetch plan response. ' + hint)
