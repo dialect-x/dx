@@ -65,6 +65,7 @@ Options and lists also support nullable 31-bit references and nullable text.
 Null references display as `null` and the string `"null"` keeps its quotes.
 
 The [native host checks](.claude/skills/dx-compiler/references/tooling/commands.md) run evaluation streams alongside the core tests in separate scratch directories.
+Up to eight processes compare independent evaluation streams before the missing-helper tests change the helper files.
 Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current compiler to check evaluation in isolation.
 
 The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) at `d5743c4a` passed the upgrade and reproduced both compilers.
@@ -159,9 +160,9 @@ The compiler resolves bare type parameters directly when checking record fields 
 
 ## Next small milestone
 
-Profile the native evaluation stream checks in `tests/test-host.mjs` on Linux amd64.
-Reduce the time spent rebuilding helpers and starting repeated processes where measurements justify it.
-Preserve the independent evaluator comparison, failure checks, cache isolation and runs with Node blocked.
+Profile the native `core` tests in `tests/test-host.mjs` on Linux amd64.
+Identify repeated work in fresh comparisons and reduce the cost of checking a single edited suite.
+Keep cache corruption, filter changes, reporter failures and automatic and explicit compiler selection covered.
 
 ## Bootstrap details
 

@@ -171,6 +171,9 @@ The launcher, local compiler and `dx-test` groups can still run independent chec
 For quick feedback on mixed Markdown and directory requests, run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs mixed` with a current compiler.
 The same command accepts `core`, `scalarStream`, `unsaved`, `checks`, `mixed`, `discovery`, `filtered`, `cache`, `examples`, `library`, `workspace`, `modules`, `loose`, `pool` and `pages` in any combination.
 Use `scalarStream` after changing evaluation helpers to compare the native session with the hosted evaluator, including traps and missing helpers.
+The nine independent streams use up to eight processes in total for native and hosted evaluation.
+Wait for all readers to finish before modifying the shared helpers.
+When checking the parallel run against a serial trace, compare inputs and replies per stream because completion order varies.
 The native host checks use up to eight batches with independent scratch directories and cold dX caches.
 Parallel batches share one read-only installation except for `pages`, which modifies its own copy.
 Within each comparison the general runner can overlap the installed commands because it uses a separate suite cache.

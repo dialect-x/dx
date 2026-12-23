@@ -2074,11 +2074,12 @@ function displayCache(native, options, reference) {
     if (blocked[key] !== undefined) reset.push(key + '=' + blocked[key])
   }
   args.splice(args.indexOf('wasmtime'), 0, ...reset)
+  const edits = ['"one"', '"π🌱"', '(if true (trap) "hidden")', '"two"', '42'].join('\n')
+  const expected = reference(edits)
   const run = (input, extra = {}) => {
     const env = {...blocked, XDG_CACHE_HOME: cache, XDG_CONFIG_HOME: config, DX_NATIVE_CACHE: '1', ...extra}
-    assert.equal(execFileSync(host, args, {...options, env, input}), reference(input))
+    assert.equal(execFileSync(host, args, {...options, env, input}), input === edits ? expected : reference(input))
   }
-  const edits = ['"one"', '"π🌱"', '(if true (trap) "hidden")', '"two"', '42'].join('\n')
   run(edits, {DX_NATIVE_CACHE: '0'})
   run(edits, {XDG_CONFIG_HOME: 'relative'})
   writeFileSync(settings, '[cache\n', {flag: 'wx'})
@@ -2103,6 +2104,35 @@ function displayCache(native, options, reference) {
   assert.equal(modules().length, supported ? 2 : 0)
 }
 
+// Finish every reader before the missing-helper checks modify the files.
+async function compareStreams(native, evaluate, options, inputs) {
+  const tasks = []
+  const outputs = {}
+  for (const [name, {input, extra = []}] of Object.entries(inputs)) {
+    const imports = extra.length ? [...extra.flatMap(path => ['--import', path]), '--stdio'] : evaluate.slice(1)
+    const hosted = [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...imports]
+    const pair = {}
+    outputs[name] = pair
+    function schedule(key, command, args, env) {
+      tasks.push(() => new Promise((resolve, reject) => {
+        let writeError
+        const child = execFile(command, args, {cwd, env, timeout: options.timeout}, (error, stdout) => {
+          if (error || writeError) return reject(error ?? writeError)
+          pair[key] = stdout
+          resolve()
+        })
+        child.stdin.on('error', error => { writeError = error })
+        child.stdin.end(input)
+      }))
+    }
+    schedule('native', host, [...native, ...extra], blocked)
+    schedule('hosted', process.execPath, hosted, options.env)
+  }
+  await runPool(tasks, Math.min(jobs, 8), run => run())
+  for (const pair of Object.values(outputs)) assert.equal(pair.native, pair.hosted)
+  return name => outputs[name].native.trimEnd().split('\n').map(line => JSON.parse(line))
+}
+
 async function scalarStream() {
   const input = ['42', '42', '43', 'false', '()', '(i64/literal "-9223372036854775808")',
     '(text/code-unit-length "a🌱")', '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)',
@@ -2113,7 +2143,8 @@ async function scalarStream() {
     '--import', 'std/pair', '--import', 'std/list', '--stdio']
   const reference = input => execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
     ...evaluate.slice(1)], {...options, input})
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), reference(input))
+  const scalarOutput = reference(input)
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: blocked}), scalarOutput)
   const general = '(array/literal _ (array/literal _ (array/literal _ true)))'
   const mixedInput = [input, general, general, '(if true (trap) ' + general + ')', '43', general].join('\r\n')
   assert.equal(execFileSync(launcher, evaluate, {...options, env, input: mixedInput}), reference(mixedInput))
@@ -2128,11 +2159,11 @@ async function scalarStream() {
   cpSync(compiler, selected, {force: false, errorOnExist: true})
   const traced = {...blocked, DX_COMPILER: selected, DX_TEST_TRACE: log,
     PATH: join(checkout, 'trace-engine') + ':' + blocked.PATH}
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), reference(input))
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), scalarOutput)
   assert.equal(readFileSync(log, 'utf8'), '--stream\n')
   // A custom section changes the selected bytes while preserving the protocol.
   writeFileSync(selected, Buffer.from([0, 1, 0]), {flag: 'a'})
-  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), reference(input))
+  assert.equal(execFileSync(launcher, evaluate, {...options, env: traced}), scalarOutput)
   assert.equal(readFileSync(log, 'utf8'), '--stream\n--lines\n--stream\n')
   // An incompatible compiler must hand the entire stream back to the hosted evaluator.
   const legacy = join(cwd, 'legacy')
@@ -2145,7 +2176,7 @@ async function scalarStream() {
   const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
     'std/text', 'std/cli', 'std/option', 'std/result', 'std/pair', 'std/list']
   const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
-  assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
+  assert.equal(execFileSync(host, args, {...options, env: blocked}), scalarOutput)
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
 
   const readers = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')
@@ -2198,18 +2229,12 @@ async function scalarStream() {
     '(array/get (array/literal _ 11 22) 2)', '(array/get (array/literal _ 11 22) 0)',
     '(cli/println "denied")', '(cli/println "still denied")', '42',
   ].join('\n')
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: edits}), reference(edits))
   // Reinterpret inside Wasm so a host float conversion cannot quiet a signaling NaN.
   const bits32 = [0, -2147483648, 1, 2139095040, 2139095041, -1]
   const bits64 = [[0, 0], [-2147483648, 0], [0, 1], [2146435072, 0], [2146435072, 42], [-1, -1]]
   const bitEdits = [...bits32.map(n => `(i32/reinterpret-f32 (f32/from-bits ${n}))`),
     ...bits64.map(([hi, lo]) => `(i64/reinterpret-f64 (f64/from-bits ${hi} ${lo}))`)].join('\n')
-  const exact = execFileSync(host, native, {...options, env: blocked, input: bitEdits})
-  assert.equal(exact, reference(bitEdits))
-  assert.deepEqual(exact.trimEnd().split('\n').map(line => JSON.parse(line).value),
-    [...bits32.map(String), ...bits64.map(([hi, lo]) => String((BigInt(hi) << 32n) | BigInt(lo >>> 0)))])
   pipedEvaluation(evaluate, native, options)
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
   const boundary = [126, 127, 128, 129].flatMap(n => {
     const part = 'x'.repeat(n)
     return [
@@ -2229,11 +2254,6 @@ async function scalarStream() {
     ]
   })
   const lists = [...listExpressions(), '42'].join('\n')
-  const listOutput = reference(lists)
-  const listReplies = listOutput.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
-  assert.ok(listReplies.every(reply => !('length' in reply)))
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: lists}), listOutput)
   const scalars = [
     ['bool/T', 'true'], ['unit/T', '()'], ['i31/T', '(i31/from-i32 1073741824)'],
     ['text/T', '(ref/cast text/T (u16-array/literal 0 34 92 55296))'],
@@ -2244,9 +2264,6 @@ async function scalarStream() {
     `(variant (option/T (pair/T ${a} ${b})) None)`,
     `(variant (option/T (pair/T ${a} ${b})) Some (pair/make ${x} ${y}))`,
   ])).join('\n')
-  const optionalOutput = reference(optionalPairs)
-  assert.ok(optionalOutput.trimEnd().split('\n').every(line => JSON.parse(line).ok))
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: optionalPairs}), optionalOutput)
   const scalarConstructors = scalars.flatMap(([a, x]) => scalars.flatMap(([b, y]) => [
     `(pair/make ${x} ${y})`,
     `(variant (result/T ${a} ${b}) Ok ${x})`, `(variant (result/T ${a} ${b}) Err ${y})`,
@@ -2272,12 +2289,6 @@ async function scalarStream() {
     '(variant (result/T f32/T i32/T) Ok (f32/from-bits 2139095040))',
     '(result/map (variant (result/T i32/T f32/T) Ok 42) (lambda [(n i32/T)] (i64/from-i32 n)))',
     ...referenceOptions, ...boundary, '42'].join('\n')
-  const expected = reference(enums)
-  const replies = expected.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable', 'unreachable'])
-  assert.equal(replies[5].truncated, false)
-  assert.ok(replies.some(reply => reply.truncated))
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: enums}), expected)
   const vectors = ['((vector/create i32/T))', '(vector/with-capacity 32 99)',
     '(let v (vector/with-capacity 32 99) (do (vector/push v 7) v))',
     '(vector/of-iter (iter/range 0 16))', '(vector/of-iter (iter/range 0 19))',
@@ -2292,30 +2303,9 @@ async function scalarStream() {
     ...['true', '()', '(i31/from-i32 -1073741824)', '(ref/null i31/T)', '(ref/nullable (i31/from-i32 3))',
       '(i64/literal "-9223372036854775808")', '(f32/from-bits -2147483648)', '(f64/from-bits -1 -1)',
       '1', '2', '(i32// 1 0)', '3'].map(value => '(vector/single ' + value + ')')].join('\n')
-  const vectorOutput = execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
-    '--import', 'std/vector', '--import', 'std/iter', '--stdio'], {...options, input: vectors})
-  const rows = vectorOutput.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable', 'divide by zero'])
-  assert.deepEqual(rows.slice(5, 11).map(row => row.truncated), [false, true, true, false, false, true])
-  assert.equal(rows[6].value, '(vector "' + 'x'.repeat(127) + '"…)')
-  assert.equal(rows[8].value, '(vector null "null")')
-  assert.equal(rows[9].length, 0)
-  assert.equal(rows[10].length, 17)
-  assert.deepEqual(rows.slice(0, 5).map(row => row.length), [0, 0, 1, 16, 19])
-  assert.equal(rows[2].value, '(vector 7)')
-  assert.equal(rows.at(-1).value, '(vector 3)')
-  assert.equal(execFileSync(host, [...native, 'std/vector', 'std/iter'],
-    {...options, env: blocked, input: vectors}), vectorOutput)
   const sequences = [...sequenceExpressions(), '(array/literal _ "literal …" "a\\nb")',
     '(immutable-array/literal text/T "' + 'x'.repeat(126) + '🌱")',
     '(array/literal text/T "' + 'x'.repeat(127) + '🌱")', '42'].join('\n')
-  const hosted = reference(sequences)
-  const results = hosted.trimEnd().split('\n').map(line => JSON.parse(line))
-  assert.deepEqual(results.filter(reply => !reply.ok).map(reply => reply.diagnostic), Array(26).fill('unreachable'))
-  assert.equal(results.at(-4).truncated, false)
-  assert.equal(results.at(-3).truncated, false)
-  assert.equal(results.at(-2).truncated, true)
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: sequences}), hosted)
   const nested = ['(array/repeat (array/repeat 7 8) 3)', '(array/repeat (array/literal i32/T) 17)',
     '(array/repeat (array/repeat 7 15) 1)', '(array/repeat (array/repeat 7 16) 1)',
     '(if true (trap) (array/literal (array/T i32/T)))', '(array/literal (array/T i32/T))']
@@ -2340,7 +2330,37 @@ async function scalarStream() {
     '(array/repeat (array/repeat "π" 8) 3)', '(if true (trap) (array/literal (array/T text/T)))',
     '(array/literal (array/T text/T))')
   const arrays = nested.join('\n')
-  assert.equal(execFileSync(host, native, {...options, env: blocked, input: arrays}), reference(arrays))
+  // Start the longest comparisons first.
+  const repliesFor = await compareStreams(native, evaluate, options, {
+    enums: {input: enums}, optionalPairs: {input: optionalPairs}, sequences: {input: sequences},
+    edits: {input: edits}, lists: {input: lists}, arrays: {input: arrays}, mixed: {input: mixed},
+    vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
+  })
+  assert.deepEqual(repliesFor('bitEdits').map(reply => reply.value),
+    [...bits32.map(String), ...bits64.map(([hi, lo]) => String((BigInt(hi) << 32n) | BigInt(lo >>> 0)))])
+  const listReplies = repliesFor('lists')
+  assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
+  assert.ok(listReplies.every(reply => !('length' in reply)))
+  assert.ok(repliesFor('optionalPairs').every(reply => reply.ok))
+  const replies = repliesFor('enums')
+  assert.deepEqual(replies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['divide by zero', 'unreachable', 'unreachable'])
+  assert.equal(replies[5].truncated, false)
+  assert.ok(replies.some(reply => reply.truncated))
+  const rows = repliesFor('vectors')
+  assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['unreachable', 'divide by zero'])
+  assert.deepEqual(rows.slice(5, 11).map(row => row.truncated), [false, true, true, false, false, true])
+  assert.equal(rows[6].value, '(vector "' + 'x'.repeat(127) + '"…)')
+  assert.equal(rows[8].value, '(vector null "null")')
+  assert.equal(rows[9].length, 0)
+  assert.equal(rows[10].length, 17)
+  assert.deepEqual(rows.slice(0, 5).map(row => row.length), [0, 0, 1, 16, 19])
+  assert.equal(rows[2].value, '(vector 7)')
+  assert.equal(rows.at(-1).value, '(vector 3)')
+  const results = repliesFor('sequences')
+  assert.deepEqual(results.filter(reply => !reply.ok).map(reply => reply.diagnostic), Array(26).fill('unreachable'))
+  assert.equal(results.at(-4).truncated, false)
+  assert.equal(results.at(-3).truncated, false)
+  assert.equal(results.at(-2).truncated, true)
   assert.match(execFileSync(host, native, {...options, input: '(array/literal (array/T (array/T i31/T)))'}), /^preview /)
 
   // A missing helper must preserve previews and an unused helper must never be compiled.
