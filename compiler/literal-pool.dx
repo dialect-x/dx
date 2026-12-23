@@ -153,9 +153,7 @@
           (old (get table run))]
           (match (map/get (get check runs) (get y start))
             ((Some next) :when (and (ref/same x (get old first)) (ref/same y (get next first)))
-              (and (if (get old constant) (get next constant)
-                (and (! (get next constant))
-                  (revision/same-written (get check left) (get old left) (get check right) (get next left))))
+              (and (check-run/compatible (get check left) (get old input) (get check right) (get next input))
                 (compare check (get old operator) (get next operator))
                 (do (array/set (get check tables) index (with table {run next}))
                   (children check a b (+ i (get old count)) (+ j (get next count))))))

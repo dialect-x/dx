@@ -421,6 +421,9 @@
     (run (lambda [(helper text/T) (left text/T) (right text/T) (use text/T) (patch bool/T)]
       (let/* [
         (entry (text/format "(import dep)\n(global fixed text/T \"fixed\")\n(fn/private helper [] text/T \"" helper "\")\n"
+          "(fn/private delta [(x i32/T) (y i32/T :default 3)] i32/T (- x y))\n"
+          "(fn/private (identity A) [(value A)] A value)\n"
+          "(fn/private add [(x i32/T) (y i32/T :default 3)] i32/T (+ x y))\n"
           "(test \"focus\" (and (= (text/code-unit-length (global/get fixed)) 5) " terms " " use " (text/= \"" left "\" \"" right "\")))\n"
           "(test \"other\" true)"))
         (load (lambda [(cache source/Cache)]
@@ -472,6 +475,17 @@
       (run "🙂" "one" "one" "(and (< 1 2) (> 2 3) (= 3 3))" false)
       (run "🙂" "one" "one" "(and (< 1 2) (< 2 3) (= 3 3))" false)
       (run "🙂" "one" "one" "(and (< 1 2) (= 3 3))" true)
+      (run "🙂" "one" "one" "(and (= (delta 5 4) 1))" false)
+      (run "🙂" "one" "one" "(and (= (delta :y 4 :x 8) 4) (= (delta -3 8) -11))" true)
+      (run "🙂" "one" "one" "(and (= (delta 8 :y 2) 6))" true)
+      (run "🙂" "one" "one" "(and (= (delta 8) 5))" false)
+      (run "🙂" "one" "one" "(and (= (delta 0) -3) (= (delta :x 2) -1))" true)
+      (run "🙂" "one" "one" "(and (= (add 8) 11))" false)
+      (run "🙂" "one" "one" "(and (= (identity 7) 7))" false)
+      (run "🙂" "one" "one" "(and (= (identity -8) -8) (= (identity 0) 0))" true)
+      (run "🙂" "one" "one" "(and (= ((identity i32/T) 1) 1))" false)
+      (run "🙂" "one" "one" "(and (= ((identity i32/T) 5) 5) (= ((identity i32/T) 7) 7))" true)
+      (run "🙂" "one" "one" "(and (= (identity (+ 2 3)) 5))" false)
       (run "🙂" "one" "one" "(let n 1 (and (= n 1) (= n 1)))" false)
       (run "🙂" "one" "one" "(let n 1 (and (= n 2)))" true)
       (run "🙂" "one" "one" "(< (+ 1 1) 2)" false)

@@ -1333,6 +1333,35 @@ async function sessions() {
     await check(1)
     change(entry, rows([2], 2))
     await check(0)
+    // Reordered labels and optional payloads share rows only with matching checked calls.
+    const examples = (terms, count = 1) => pooled('🙂', '=', 'true', count)
+      .replace('(import std/text)', '(import std/text) (import std/option)')
+      .replace('(test "focus pool"', `(fn/private delta [(x i32/T) (y i32/T :default 3)] i32/T
+  (do (global/set count (+ (global/get count) 1))
+    (if (= y 0) (trap) (- x y))))
+(fn/private add [(x i32/T) (y i32/T :default 3)] i32/T (+ x y))
+(fn/private (pick A) [(x A) (y (option/T A) :optional)] A
+  (match y ((Some n) n) (_ x)))
+(test "focus pool"`)
+      .replace('(keep)', terms)
+    const badPair = examples('(= (delta 6 2) 4) (= (delta 8 1) 5) (= (delta 1 0) 0)', 4)
+    for (const [revision, status] of [
+      [examples('(= (delta 6 2) 4)', 2), 0],
+      [examples('(= (delta :y 2 :x 6) 4) (= (delta 4 5) -1)', 3), 0],
+      [badPair, 1], ['\n\n' + badPair, 1],
+      [examples('(= (delta 6 2) 4) (= (delta 1 0) 1)', 3), 1],
+      [examples('(= (delta 6) 3) (= (delta 8) 5)', 3), 0],
+      [examples('(= (add 6) 9) (= (add 8) 11)'), 0],
+      [examples('(= (pick 6) 6) (= (pick 8) 8)'), 0],
+      [examples('(= (pick 1 :y 2) 2)'), 0],
+      [examples('(= (pick :y -2 :x 1) -2) (= (pick 0 :y 8) 8)'), 0],
+      [examples('(= ((pick i32/T) 5 :y 6) 6) (= ((pick i32/T) 3) 3)'), 0],
+      [examples('(= (delta (do (global/set count 5) 6) 2) 4)', 6), 0],
+      [examples('(= (delta 6 2) 4)', 2), 0]
+    ]) {
+      change(entry, revision)
+      await check(status)
+    }
     change(entry, pooled('🙂 with a longer tail'))
     await check(0)
     change(entry, pooled('🙃', '>'))

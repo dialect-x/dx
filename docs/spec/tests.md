@@ -152,7 +152,10 @@ A shadowing declaration, a change to equality or a potentially trapping operatio
 Each operand still runs once in source order.
 
 Within a selected test, [adjacent i32 comparisons](../../compiler/check-run.dx) in an `and` can share a loop when they use the same operator and literal right operands.
-The left operands can be integer literals or the same local, global read or direct zero-argument call.
+The left operands can be integer literals or the same local, global read or direct call.
+Calls can vary their integer literals and label order when they resolve to the same function and specialization and omit the same parameters.
+The compiler places the supplied literals in parameter order and keeps ordinary call handling for defaults and optional values.
+Computed arguments keep their original evaluation order and use ordinary lowering.
 Adding or removing rows within such a group changes the data while keeping the loop intact.
 A call or read runs again for each row reached.
 The first failure ends the loop and an observed equality retains the two values from that row.

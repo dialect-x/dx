@@ -130,7 +130,11 @@ For the internal `edit` request alone, the compiler can precede a nonempty modul
 The first little-endian u32 gives the first UTF-16 byte offset.
 For T text slots, the first T + 1 offsets delimit each literal and the last offset equals N.
 Fixed slots for i32 operands, operator codes and comparison table pointers follow the offsets.
-The [comparison tables](../../../../../compiler/check-run.dx) precede the UTF-16 units and store a row count followed by one or two i32 words per row.
+The [comparison tables](../../../../../compiler/check-run.dx) precede the UTF-16 units and store a row count followed by fixed-width i32 rows.
+The expected value comes last, after a left literal or the explicit integer inputs of a direct call in parameter order.
+Keep the callee, specialization and omitted parameters fixed within a run.
+Check reordered labels, optional payloads and an effectful argument against ordinary execution.
+The [emitter](../../../../../compiler/emit.dx) binds supplied payloads to locals so the ordinary call path handles defaults and wrapping.
 Each pointer is an absolute byte offset to the count.
 When testing changes to a run of comparisons, resize an earlier table and check the later table against a fresh build.
 Use a stateful call that traps after the first failing row to verify short-circuiting and equality snapshots.

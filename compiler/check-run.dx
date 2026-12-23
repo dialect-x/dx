@@ -3,8 +3,11 @@
 (import function)
 (import revision)
 (import scalar-op)
+(import signature)
 (import source)
+(import symbol)
 (import std/array)
+(import std/bool)
 (import std/iter)
 (import std/map)
 (import std/option)
@@ -13,10 +16,80 @@
 (import std/text)
 (import std/vector)
 
+; Describes a row of literals, a dynamic read or a direct call in parameter order.
+(enum Input (Literal) (Read reader/Form)
+  (Invoke reader/Form symbol/Definition (array/T signature/Type) (array/T body/Argument)))
+
 ; Holds consecutive checked comparisons that can share one loop body.
 ; A dynamic left operand still executes on every iteration.
-(struct T [(first reader/Form) (operator reader/Form) (left reader/Form) (constant bool/T)
+(struct T [(first reader/Form) (operator reader/Form) (input Input)
   (rows (vector/T i32/T)) (mut count i32/T)])
+
+; Explicit arguments must be written integer literals, including optional payloads.
+; Omitted arguments have their own declaration forms and never consume input words.
+(fn/private inputs [(forms (array/T reader/Form)) (args (array/T body/Argument)) (i i32/T) (j i32/T)] bool/T
+  (if (= i (array/length args)) (= j (array/length forms))
+    (let arg (array/get args i)
+      (if (get arg omitted) (inputs forms args (+ i 1) j)
+        (let at (match (get arg label) (null j) (_ (+ j 1)))
+          (and (< at (array/length forms))
+            (match (get arg label) (null true) ((non-null label) (ref/same label (array/get forms j))))
+            (match (array/get forms at)
+              ((:as {value (Number _ _)} token)
+                (match (get arg value)
+                  ((:or {form form op (Int _)} {op (Present {form form op (Int _)})}) (ref/same form token))
+                  (_ false)))
+              (_ false))
+            (inputs forms args (+ i 1) (+ at 1))))))))
+
+(fn/private input [(left body/Expr) (lhs reader/Form)] (option/T Input)
+  (match (get left op)
+    ((Int _) :when (match (get lhs value) ((Number _ _) true) (_ false)) (variant _ Some (variant _ Literal)))
+    ((:or (GlobalGet _) (Local _)) (variant _ Some (variant _ Read lhs)))
+    ((Call {op (Function target types)} args)
+      (match (get lhs value)
+        ((Group 40 (:array head :rest forms))
+          :when (and (ref/same lhs (get left form)) (inputs forms args 0 0))
+          (let ordered (array/clone args)
+            (do (array/for-each args (lambda [arg] (array/set ordered (get arg slot) arg)))
+              (variant _ Some (variant _ Invoke head target types ordered)))))
+        (_ (variant _ None))))
+    (_ (variant _ None))))
+
+; Across validated revisions a declaration can move without changing its binding.
+(fn/private same-target [(a symbol/Definition) (b symbol/Definition)] bool/T
+  (or (ref/same a b)
+    (and (text/= (get (get a source) path) (get (get b source) path)) (text/= (get a owner) (get b owner))
+      (match (get (get a token) value)
+        ((Symbol name) (match (get (get b token) value) ((Symbol other) (text/= name other)) (_ false)))
+        (_ false)))))
+
+; Checks the callee, specialization and omission pattern before reusing parameter slots.
+(fn compatible [(before source/Unit) (a Input) (after source/Unit) (b Input)] bool/T
+  (match a
+    ((Literal) (match b ((Literal) true) (_ false)))
+    ((Read lhs) (match b ((Read rhs) (revision/same-written before lhs after rhs)) (_ false)))
+    ((Invoke head target types args)
+      (match b
+        ((Invoke token next actual params)
+          (and (revision/same-written before head after token)
+            (if (ref/same before after) (ref/same target next) (same-target target next))
+            (signature/same-types types actual)
+            (= (array/length args) (array/length params))
+            (iter/all (iter/range 0 (array/length args)) (lambda [i]
+              (bool/= (get (array/get args i) omitted) (get (array/get params i) omitted))))))
+        (_ false)))))
+
+(fn/private append [(rows (vector/T i32/T)) (source Input) (left body/Expr)] unit/T
+  (match source
+    ((Literal) (match (get left op) ((Int n) (vector/push rows n)) (_ (trap))))
+    ((Read _) ())
+    ((Invoke _ _ _ args)
+      (array/for-each args (lambda [arg]
+        (if (get arg omitted) ()
+          (match (get (get arg value) op)
+            ((:or (Int n) (Present {op (Int n)})) (vector/push rows n))
+            (_ (trap)))))))))
 
 ; Groups only direct comparisons in the same conjunction and lexical scope.
 ; A different operator, call or binding always starts a new run.
@@ -27,21 +100,16 @@
         op (Primitive primitive (:array left {op (Int expected)}))}
         :when (and (text/= name primitive)
           (match (scalar-op/opcode name) ((Some code) (and (>= code 70) (<= code 79))) (_ false))
-          (match (get rhs value) ((Number _ _) true) (_ false))
-          (match (get left op)
-            ((Int _) (match (get lhs value) ((Number _ _) true) (_ false)))
-            ((:or (GlobalGet _) (Local _) (Call {op (Function _ _)} (:array))) true)
-            (_ false)))
+          (match (get rhs value) ((Number _ _) true) (_ false)))
         (let/* [
-          (constant (match (get left op) ((Int _) true) (_ false)))
+          (source (try/option (input left lhs)))
           (run (match prior
             ((Some item) :when (and (revision/same-written unit (get item operator) unit op)
-              (if constant (get item constant)
-                (and (! (get item constant)) (revision/same-written unit (get item left) unit lhs)))) item)
-            (_ (let item (new T form op lhs constant (vector/create) 0)
+              (compatible unit (get item input) unit source)) item)
+            (_ (let item (new T form op source (vector/create) 0)
               (do (map/put out (get form start) item) item)))))
           (rows (get run rows))]
-          (do (match (get left op) ((Int n) (vector/push rows n)) (_ ()))
+          (do (append rows source left)
             (vector/push rows expected)
             (set run count (+ 1 (get run count)))
             (variant _ Some run))))

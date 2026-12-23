@@ -2980,15 +2980,41 @@
           (_ false))))
     (_ false)))
 
-; The cursor points to a count followed by one or two i32 inputs per comparison.
+; The cursor starts at the count and advances by one fixed-width row on success.
+(struct/private Row [(cursor i32/T) (stride i32/T) (input check-run/Input)])
+
 (fn/private row-load [(out (vector/T i32/T)) (cursor i32/T) (offset i32/T)] unit/T
   (do (load out cursor) (vector/push out 40) (vector/push out 2) (binary/unsigned out offset)))
 
-(fn/private row-inputs [(state State) (cursor i32/T) (left body/Expr)] (result/T unit/T signature/Error)
-  (let out (get state out)
-    (match (get left op)
-      ((Int _) (do (row-load out cursor 4) (variant _ Ok (row-load out cursor 8))))
-      (_ (do (try/result (expression state left false)) (variant _ Ok (row-load out cursor 4)))))))
+; Bind just the written i32 payloads to fresh locals and use ordinary call emission.
+; Defaults, optional wrappers and the resolved specialization stay on the checked call.
+(fn/private row-call [(state State) (cursor i32/T) (expr body/Expr) (args (array/T body/Argument))]
+  (result/T unit/T signature/Error)
+  (match (get expr op)
+    ((Call callee _)
+      (let/* [
+        (slots ((vector/create Binding)))
+        (bind (lambda [(value body/Expr)]
+          (let token (get value form)
+            (do (row-load (get state out) cursor (* 4 (+ 1 (vector/length slots))))
+              (vector/push slots (new Binding token (save state (variant _ I32))))
+              (with value {op (variant _ Local token)})))))
+        (actual (array/map args (lambda [arg]
+          (if (get arg omitted) arg
+            (let value (get arg value)
+              (with arg {value (match (get value op)
+                ((Present inner) (with value {op (variant _ Present (bind inner))}))
+                (_ (bind value)))}))))))]
+        (expression (with state {:slots}) (with expr {op (variant _ Call callee actual)}) false)))
+    (_ (trap))))
+
+(fn/private row-inputs [(state State) (row Row) (left body/Expr)] (result/T unit/T signature/Error)
+  (let cursor (get row cursor)
+    (do (match (get row input)
+      ((Literal) (row-load (get state out) cursor 4))
+      ((Read _) (try/result (expression state left false)))
+      ((Invoke _ _ _ args) (try/result (row-call state cursor left args))))
+      (variant _ Ok (row-load (get state out) cursor (get row stride))))))
 
 ; A failed check leaves the loop immediately, including the original snapshot on equality failure.
 (fn/private compare-run [(state State) (arg body/Expr) (run check-run/T)]
@@ -3000,17 +3026,18 @@
     (cursor (save state (variant _ I32)))
     (_ (row-load out cursor 0))
     (remaining (save state (variant _ I32)))
+    (row (new Row cursor (* 4 (i32// (vector/length (get run rows)) (get run count))) (get run input)))
     (inner (nested state))]
     (do
       (vector/push out 3) (vector/push out 127)
       (match (get arg op)
-        ((TestEqual expr renderer) (try/result (compare-test inner expr renderer :cursor cursor)))
+        ((TestEqual expr renderer) (try/result (compare-test inner expr renderer :row row)))
         ((Primitive name (:array left _))
-          (do (try/result (row-inputs inner cursor left))
+          (do (try/result (row-inputs inner row left))
             (scalar-code inner (get arg form) (option/value-or (scalar-op/opcode name) -1))))
         (_ (trap)))
       (vector/push out 4) (vector/push out 127)
-      (load out cursor) (constant out (if (get run constant) 8 4)) (vector/push out 106)
+      (load out cursor) (constant out (get row stride)) (vector/push out 106)
       (binary/local-set out cursor)
       (load out remaining) (constant out 1) (vector/push out 107)
       (binary/local-set out remaining) (load out remaining)
@@ -3019,7 +3046,7 @@
       (vector/push out 11) (variant _ Ok (vector/push out 11)))))
 
 ; Save the two values in parameter order after evaluating arguments in source order.
-(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition)) (cursor i32/T :default -1)]
+(fn/private compare-test [(state State) (expr body/Expr) (renderer (option/T symbol/Definition)) (row (option/T Row) :optional)]
   (result/T unit/T signature/Error)
   (let/* [
     (plan (get state plan))
@@ -3036,10 +3063,11 @@
     (slot (binary/snapshot (get plan heap) (get plan globals) storage
       (text/= (get (concrete state input) name) "bool/T") text-op/common-prefix))
     (_ (match (get expr op)
-      ((Primitive _ (:array left _)) :when (>= cursor 0) (try/result (row-inputs state cursor left)))
       ((Primitive _ (:array left right))
-        (do (if (delayed-operand state left false) () (try/result (expression state left false)))
-          (if (delayed-operand state right false) () (try/result (expression state right false)))))
+        (match row
+          ((Some item) (try/result (row-inputs state item left)))
+          (_ (do (if (delayed-operand state left false) () (try/result (expression state left false)))
+            (if (delayed-operand state right false) () (try/result (expression state right false)))))))
       ((Call {type sig} args) (try/result (arguments state (get sig args) args)))
       (_ (trap))))
     (b (save state type))
