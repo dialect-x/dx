@@ -55,15 +55,13 @@
 (struct/private Rows [(files (vector/T Source)) (paths (set/T text/T)) (declarations (vector/T reader/Form))
   (calls (vector/T reader/Form)) (mut locals (option/T reader/Form))])
 
-(fn/private partition [(sources (map/T text/T text/T)) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
+(fn/private partition [(load (-> i32/T text/T (result/T text/T text/T))) (rows Rows) (row reader/Form)] (result/T unit/T text/T)
   (match (get row value)
     ((Group 40 (:array {value (Symbol "file")} key {value (Text path)} {value (Text revision)}))
       (let/* [
         (id (try/result (snapshot/number key)))
         (_ (if (set/insert (get rows paths) path) () (raise "duplicate source path")))
-        (code (match (map/get sources path)
-          ((Some value) value)
-          (_ (raise (text/format "missing source " path)))))
+        (code (try/result (load id path)))
         (_ (try/result (snapshot/verify code revision) :map-error (lambda [why] (text/format path ": " why))))]
         (variant _ Ok (vector/push (get rows files) (new Source (new File id path revision) code)))))
     ((Group 40 (:array {value (Symbol "decl")} :rest))
@@ -195,6 +193,14 @@
 ; Reads a version 1 report against caller-supplied text keyed by compiler paths.
 ; Verifies every source digest before associating comments with declarations.
 (fn try-parse [(sources (map/T text/T text/T)) (report text/T)] (result/T T text/T)
+  (try-load report (lambda [_ path]
+    (match (map/get sources path)
+      ((Some value) (variant _ Ok value))
+      (_ (variant _ Err (text/format "missing source " path)))))))
+
+; Checks every revision against text supplied by a caller-controlled source loader.
+; The loader receives the file ID and snapshot path and must enforce its own access policy.
+(fn try-load [(report text/T) (load (-> i32/T text/T (result/T text/T text/T)))] (result/T T text/T)
   (let/* [
     (input (try/result (reader/read-one report) :map-error (lambda [_] "invalid snapshot syntax")))
     (items (match input
@@ -202,7 +208,7 @@
       (_ (raise "expected a calls version 1 snapshot"))))
     (rows (new Rows (vector/create) (set/create) (vector/create) (vector/create) (variant _ None)))
     (_ (try/result (iter/try-for-each (iter/range 2 (array/length items))
-      (lambda [i] (partition sources rows (array/get items i))))))
+      (lambda [i] (partition load rows (array/get items i))))))
     (files ((map/create i32/T FileIndex)))
     (_ (try/result (array/try-for-each (array/of-vector (get rows files)) (lambda [file] (index-file files file)))))
     (entry (match (map/get files 0) ((Some file) file) (_ (raise "missing entry file"))))

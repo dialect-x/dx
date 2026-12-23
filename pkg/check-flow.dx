@@ -76,33 +76,59 @@
       (cli/println (text/format (diagnostic/name rule) " checked " (get group checked) ", unknown inputs " (get group unknown)
         ", exhausted inputs " (get group exhausted) ", indirect calls " (get group indirect))))))
 
-(struct/private Output [(explain bool/T) (sexp bool/T)])
+(struct/private Output [(explain bool/T) (sexp bool/T) (project bool/T) (deny bool/T)])
+
+(fn/private project-source [(_ i32/T) (path text/T)] (result/T text/T text/T)
+  (let/* [
+    (item (try/result (flow-source/project-path path)))
+    (directory (if (text/= path (get item path)) 3 4))]
+    (match (cli/read-file-text-at directory (get item path) :follow false)
+      ((Ok source) (variant _ Ok source))
+      (_ (raise (text/format "cannot read " path))))))
+
+(fn/private read [(paths (array/T text/T)) (project bool/T)] (result/T call/T text/T)
+  (let/* [
+    (sources ((map/create text/T text/T)))
+    (_ (if project
+      (if (= (array/length paths) 2) () (raise "expected a project entry and display path"))
+      (let files (try/result (flow-source/try-parse paths))
+        (try/result (array/try-for-each files (lambda [item] (load sources item)))))))
+    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))]
+    (if project (call/try-load input project-source) (call/try-parse sources input))))
 
 (fn/private run [(paths (array/T text/T)) (budget i32/T) (output Output) (rule (option/T diagnostic/Rule))]
   (result/T unit/T text/T)
   (let/* [
-    (files (try/result (flow-source/try-parse paths)))
-    (sources ((map/create text/T text/T)))
-    (_ (try/result (array/try-for-each files (lambda [item] (load sources item)))))
-    (input (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
-    (facts (try/result (call/try-parse sources input)))
+    (facts (try/result (read paths (get output project))))
+    (entry (get (get facts entry) path))
+    (label (if (get output project)
+      (if (text/= (array/get paths 0) entry) (array/get paths 1) (raise "unexpected project entry"))
+      entry))
     (state (try/result (flow/try-prepare facts flow-tag/try-read)))
-    (report (diagnostic/collect state budget rule))]
-    (variant _ Ok (if (get output sexp)
+    (report (diagnostic/collect state budget rule))
+    (_ (if (get output sexp)
       (cli/println (diagnostic/write report))
       (array/for-each (get report groups) (lambda [item]
-        (display (get (get facts entry) path) item (get output explain))))))))
+        (display label item (get output explain))))))]
+    (do
+      (if (and (get output deny) (array/any (get report groups) (lambda [group]
+        (array/any (get group findings) (lambda [item]
+          (text/= (diagnostic/severity (get item kind)) "warning"))))))
+        (cli/exit 3) ())
+      (variant _ Ok ()))))
 
-; Opens only explicitly listed files relative to the granted directory.
+; Checks explicit source mappings or a trusted compiler snapshot under project grants.
 (fn main [] unit/T
   (match (cli/parse-as "check-flow" "Check a dx calls snapshot from stdin."
     (command/combine4
       (command/rest "source" "Source PATH or NAME=PATH mapping from a snapshot name to a file under the granted directory." :required true)
       (command/integer-or "budget" (call/default-budget) :min 0 :help "Maximum expression visits per rule.")
-      (command/combine
+      (command/combine4
         (command/flag "explain" :help "Show why each incomplete check stopped.")
         (command/flag "sexp" :help "Write one versioned S-expression including all incomplete traces.")
-        (lambda [explain sexp] (new Output explain sexp)))
+        (command/flag "project" :help "Read a trusted snapshot under the project and standard library grants.")
+        (command/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
+        (lambda [explain sexp project deny] (new Output explain sexp project deny)))
       (command/choice "rule" (array/literal diagnostic/Rule (variant _ Unit) (variant _ Encoding)) diagnostic/name
         :help "Run one rule after validating all annotations.")
       run))

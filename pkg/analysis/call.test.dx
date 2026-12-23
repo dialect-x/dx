@@ -523,3 +523,21 @@
               ((:array {flows (:array {producer {id 9}}) unknown (None) exhausted true} :rest) true)
               (_ false)))))
       (_ false))))
+
+(test "a source loader verifies imported revisions and propagates refusals"
+  (and
+    (match (call/try-load (report) (lambda [id path]
+      (match path
+        ("example.dx" (if (= id 0) (variant _ Ok (entry)) (variant _ Err "wrong entry")))
+        ("time.dx" (if (= id 1) (variant _ Ok (dependency)) (variant _ Err "wrong import")))
+        (_ (variant _ Err "unexpected request")))))
+      ((Ok _) true)
+      (_ false))
+    (match (call/try-load (report) (lambda [id _]
+      (if (= id 0) (variant _ Ok (entry)) (variant _ Err "outside project"))))
+      ((Err "outside project") true)
+      (_ false))
+    (match (call/try-load (report) (lambda [id _]
+      (variant _ Ok (if (= id 0) (entry) (text/format (dependency) " ")))))
+      ((Err _) true)
+      (_ false))))

@@ -18,3 +18,14 @@
       (match (flow-source/try-parse (array/literal text/T arg))
         ((Err _) true)
         (_ false)))))
+
+(test "compiler names select the project or standard library without interpreting equals"
+  (and
+    (match (flow-source/project-path "lib/a=b.dx")
+      ((Ok {name "lib/a=b.dx" path "lib/a=b.dx"}) true)
+      (_ false))
+    (match (flow-source/project-path "std/cli.dx")
+      ((Ok {name "std/cli.dx" path "cli.dx"}) true)
+      (_ false))
+    (array/all (array/literal _ "" "/tmp/file" "a///b" "std/../file" "./app" "../app" "std/")
+      (lambda [path] (match (flow-source/project-path path) ((Err _) true) (_ false))))))

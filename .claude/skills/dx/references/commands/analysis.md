@@ -76,6 +76,10 @@ Warnings show half-open UTF-16 ranges on standard output and leave the exit stat
 Pass `--deny-warnings` to exit with status 3 after printing a report with warnings.
 An unread name can still have an initializer with effects.
 
+Run `./dx lint --rule unit FILE` or `./dx lint --rule encoding FILE` for [annotated calls](../../../../../pkg/README.md#running-the-flow-rules).
+For a workspace library use `./dx lint --workspace DIR --rule unit --sexp FILE`.
+Check the unknown and exhausted counts before treating an empty warning list as complete analysis.
+
 Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.
 The self-hosted compiler returns one S-expression and writes no snapshot if checking fails.
 For example, the expression `(fn f [(x i32/T)] i32/T x)` produces a declaration row `(bind 0 "x" 8 9)` and a use row `(read 0 24 25)`.

@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--sexp] [--deny-warnings] FILE") ;;
+    lint) forms=("$head [--rule {unused-local|unit|encoding}] [--sexp] [--deny-warnings] FILE") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1091,22 +1091,46 @@ if [[ $mode == lint ]]; then
     lint_workspace=(--workspace "$2")
     shift 2
   fi
-  while [[ ${1-} == --sexp || ${1-} == --deny-warnings ]]; do
-    [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
-    lint_flags+=("$1")
-    shift
+  lint_rule=
+  while (( $# > 1 )); do
+    case $1 in
+      --rule)
+        [[ -z $lint_rule ]] || inspection_usage 0
+        case $2 in unused-local|unit|encoding) lint_rule=$2 ;; *) inspection_usage 0 ;; esac
+        shift 2 ;;
+      --sexp|--deny-warnings)
+        [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
+        lint_flags+=("$1")
+        shift ;;
+      *) inspection_usage 0 ;;
+    esac
   done
   [[ $# == 1 && -n $1 && $1 != - && $1 != --* && $1 != -h ]] || inspection_usage 0
   stream_work
-  "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$1" > "$work/bindings"
-  # The reader checks this copy against the snapshot digest before reporting ranges.
-  cat < "$1" > "$work/source"
-  reader=$repo/lib/lint.wasm
-  if [[ -f $repo/tools/bootstrap.mjs ]]; then
-    reader=$work/lint.wasm
-    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/analysis/check.dx" -o "$reader"
+  if [[ ${lint_rule:-unused-local} == unused-local ]]; then
+    "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$1" > "$work/snapshot"
+    # The reader checks this copy against the snapshot digest before reporting ranges.
+    cat < "$1" > "$work/source"
+    helper=lint
+    implementation=analysis/check
+    grants=(--dir "$work::.")
+    inputs=(-- source "$1")
+  else
+    label=$1
+    compiler=${lint_compiler[1]-}
+    inspection_file "${lint_workspace[1]-}" --defer-heap || { echo "Cannot resolve lint source: $1" >&2; exit 1; }
+    "$repo/dx" calls ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} --bindings "$1" > "$work/snapshot"
+    helper=check-flow
+    implementation=check-flow
+    grants=(--dir "$dir::." --dir "$repo/std::std")
+    inputs=(--rule "$lint_rule" --project -- "${source[1]}" "$1")
   fi
-  "${plain_compiler[@]}" --dir "$work::." "$reader" ${lint_flags[@]+"${lint_flags[@]}"} -- source "$1" < "$work/bindings"
+  reader=$repo/lib/$helper.wasm
+  if [[ -f $repo/tools/bootstrap.mjs ]]; then
+    reader=$work/$helper.wasm
+    "$repo/dx" build ${lint_compiler[@]+"${lint_compiler[@]}"} "$repo/pkg/$implementation.dx" -o "$reader"
+  fi
+  "${plain_compiler[@]}" "${grants[@]}" "$reader" ${lint_flags[@]+"${lint_flags[@]}"} "${inputs[@]}" < "$work/snapshot"
   exit
 fi
 if [[ $mode == type || $mode == definition || $mode == references || $mode == rename || $mode == effects || $mode == bindings || $mode == calls ]]; then

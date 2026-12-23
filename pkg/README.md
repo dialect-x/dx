@@ -180,6 +180,13 @@ A parameter may have both `@param-unit` and `@encode`.
 
 ## Running the flow rules
 
+Use `./dx lint --rule unit FILE` to check units or `./dx lint --rule encoding FILE` to check repeated encoding.
+For a workspace library, put `--workspace DIR` before `--rule`.
+The launcher obtains one call and binding snapshot and supplies the project and standard library roots to the checker.
+Use `--sexp` for a [versioned flow report](analysis/README.md#reading-flow-diagnostics) or `--deny-warnings` to fail on warnings.
+An unknown input contributes to the summary but does not trigger a warning.
+
+The following instructions cover the lower-level `check-flow` pipeline.
 Run both rules together to share source validation, call indexing and tag parsing.
 Use `--rule unit` or `--rule encoding` to select one report.
 Either selection validates all recognized tags on referenced declarations.
@@ -200,13 +207,15 @@ For example, check the tool itself from the repository root.
     check-flow.dx=pkg/check-flow.dx flow-source.dx=pkg/flow-source.dx \
     analysis/diagnostic.dx=pkg/analysis/diagnostic.dx \
     analysis/flow.dx=pkg/analysis/flow.dx analysis/call.dx=pkg/analysis/call.dx \
-    std/map.dx std/cli.dx std/array.dx std/text.dx
+    std/map.dx std/cli.dx std/array.dx std/text.dx std/command.dx
 ```
 
 The report uses package-relative names for the entry and local imports while standard imports retain their `std/` prefix.
-The [command](check-flow.dx) opens only files named on its command line.
+By default the [command](check-flow.dx) opens only files named on its command line.
+The launcher reserves `--project` for a fresh snapshot from the selected compiler and supplies the expected entry name and display path.
+Use this mode only with trusted compiler output since it resolves paths under both directory grants.
 A missing source, changed revision or invalid recognized annotation on a referenced declaration stops the check with a nonzero status.
-Warnings leave the exit status at zero.
+Warnings leave the exit status at zero unless `--deny-warnings` is present.
 
 Add `--sexp` for a [versioned report](analysis/README.md#reading-flow-diagnostics) with all warnings and incomplete paths.
 The `--explain` flag affects only human-readable output.

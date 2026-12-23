@@ -25,3 +25,12 @@
             (raise (text/format "expected a file under the granted directory: " path)) ())
           (if (set/insert seen name) (variant _ Ok item)
             (raise (text/format "duplicate source: " name)))))))))
+
+; Maps a compiler path to the project grant or the separate standard library grant.
+; Rejects absolute paths, empty components and parent traversal before opening a file.
+(fn project-path [(path text/T)] (result/T T text/T)
+  (if (array/any (text/split path "/") (lambda [part]
+    (or (text/= part "") (text/= part ".") (text/= part ".."))))
+    (raise (text/format "invalid project source: " path))
+    (variant _ Ok (new T path (if (text/starts-with path "std/")
+      (text/slice-code-units path 4 (text/code-unit-length path)) path)))))

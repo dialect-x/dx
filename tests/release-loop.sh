@@ -53,10 +53,49 @@ DX
   chmod +x greet
 }
 
+# Exercise annotation changes across libraries without changing the consumer.
+check_lint_rules() (
+  cd "$1"
+  mkdir clock client
+  echo '(library "clock" (expose time))' > clock/dx.lib
+  echo '(library "client" (depend clock (path "../clock")))' > client/dx.lib
+  cat > client/units.dx <<'DX'
+(import clock/time)
+; @param-unit delay s
+(fn wait [(id i32/T) (delay i32/T)] i32/T delay)
+(fn demo [] i32/T (let elapsed (time/now) (wait :delay elapsed :id 0)))
+DX
+  printf '%s\n' '; @returns-unit ms' '(fn now [] i32/T 1000)' > clock/time.dx
+  if dx lint --workspace . --rule unit --sexp --deny-warnings client/units.dx > units; then exit 1
+  else [[ $? == 3 ]]; fi
+  grep -Fq '(file 1 "clock/time.dx" ' units
+  grep -Fq '(warning unit-mismatch (at 122 132) (input 133 160 1) (via (read 146 153 2)) "ms" "s")' units
+  printf '%s\n' '; @returns-unit s' '(fn now [] i32/T 1000)' >| clock/time.dx
+  expect 'unit checked 1, unknown inputs 0, exhausted inputs 0, indirect calls 0' \
+    dx lint --workspace . --rule unit --deny-warnings client/units.dx
+  echo '(fn now [] i32/T 1000)' >| clock/time.dx
+  expect 'unit checked 0, unknown inputs 1, exhausted inputs 0, indirect calls 0' \
+    dx lint --workspace . --rule unit --deny-warnings client/units.dx
+  cat > encoding.dx <<'DX'
+; @decode url
+(fn raw [] text/T "a b")
+; @encode value url
+(fn escape [(value text/T)] text/T value)
+; @decode url
+(fn undo [(value text/T)] text/T value)
+(fn show [(flag bool/T)] text/T
+  (let once (escape (raw))
+    (escape (if flag once (undo once)))))
+DX
+  dx lint --rule encoding encoding.dx > encoding
+  grep -Fq 'encoding.dx:199..213 warning [double-encoding]' encoding
+)
+
 # Check a generated program without writing source to the project.
 check_pipeline() {
   local output=$work/$1
   mkdir "$output"
+  check_lint_rules "$output"
   local file="$output/unread λ.dx"
   printf '%s\n' '(fn first [(x i32/T) (_ i32/T)] i32/T (let x 7 x))' > "$file"
   expect "$file:12..13 warning [unused-local] No read of 'x' in this snapshot." dx lint "$file"

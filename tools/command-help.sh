@@ -149,7 +149,7 @@ if [[ $1 == inspection ]]; then
   printf 'Usage: %s\n' "${forms[@]}"
   if [[ $2 == type ]]; then printf '%s\n' "$type_note"; fi
   if [[ $2 == lint ]]; then
-    printf '%s\n' 'Report unread names without executing the file.' 'Use --sexp for a versioned report with the source revision.' \
+    printf '%s\n' 'Check unread names or annotated data flow without running the file.' 'Use --rule unit or --rule encoding to check annotated calls.' 'Use --sexp for a versioned report with source revisions.' \
       'Use --deny-warnings to exit with status 3 after reporting warnings.'
     return
   fi
@@ -285,7 +285,9 @@ $type_note"
 describe definition 'Locate a declaration.' "$source_note"
 describe references 'Find uses of a binding.' "$source_note"
 describe rename 'Rename a binding and its references.' "$source_note"
-describe lint 'Report unread names without executing the file.' 'Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
+describe lint 'Check unread names or annotated data flow without running the file.' 'The default rule is unused-local.
+Use --rule unit or --rule encoding to check annotated calls and report incomplete inputs.
+Warnings use zero-based UTF-16 ranges and leave the exit status at zero by default.
 Use --deny-warnings to exit with status 3 after reporting warnings.
 Use --sexp for a versioned report with the source revision.'
 describe bindings 'List bindings in a source file.' "$source_note"

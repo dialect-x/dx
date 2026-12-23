@@ -206,11 +206,15 @@ The installed [dX rule](pkg/analysis/README.md#finding-unread-names) checks the 
 Use [`dx lint --sexp FILE`](pkg/analysis/README.md#finding-unread-names) for a versioned report with the source revision and half-open UTF-16 ranges.
 Add `--deny-warnings` to exit with status 3 after reporting warnings in either format.
 
+[Unit and encoding rules](pkg/README.md#running-the-flow-rules) check annotated calls with `dx lint --rule unit FILE` and `dx lint --rule encoding FILE`.
+Use `--workspace DIR` before `--rule` to follow declarations across local libraries.
+The checker validates source revisions and distinguishes incomplete inputs from warnings.
+
 ## Next small milestone
 
-Connect [unit and encoding rules](pkg/README.md#running-the-flow-rules) to the [v0.5.0 lint command](docs/spec/milestones.md#v050-release-milestone).
-Start with units in a single source file and use one checked call and binding snapshot for both rules.
-Compare the diagnostics with the existing pipeline before resolving imported source paths within workspace grants.
+Let scripts run both annotation rules against a single call and binding snapshot.
+Compare the combined human and machine reports with individual rule runs, including incomplete inputs and a warning in just one rule.
+Verify a real project through the [installed lint command](docs/spec/milestones.md#v050-release-milestone) without Node.
 
 ## Bootstrap details
 

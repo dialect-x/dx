@@ -75,6 +75,9 @@ The command opens only the caller-supplied file, never the path embedded in a re
 ## Linking nested results to parameters
 
 Import `call` through the same library and pass a map of source paths to text plus the output of `dx calls FILE` to `call/try-parse`.
+Alternatively, pass the report and a source loader to `call/try-load`.
+The loader receives a snapshot-local file ID and a compiler path and returns source text or an error.
+Validate paths against the intended source roots before reading and treat snapshot paths as untrusted input.
 Use the compiler paths from the report as keys, including the entry file and any referenced standard library files.
 Only populate this map from sources you intended to analyze.
 Every reported digest must match before the reader inspects documentation.
