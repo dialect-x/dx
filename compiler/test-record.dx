@@ -257,34 +257,48 @@
     (_ (if (text/= proof (hash (text/of-builder sums))) () (return (variant _ None))))]
     (variant _ Some module)))
 
+; A focused run can cache an empty selection, which needs the aggregate discovery diagnostic.
+(fn/private stage-suite [(fd i32/T) (slot text/T) (source byte-array/T) (module byte-array/T)] (option/T unit/T)
+  (let/* [
+    (_ (match (wasm/custom-sections module "dx.test-list")
+      ((Ok (:array listing)) :when (> (byte-array/length listing) 2) ())
+      (_ (return (variant _ None)))))
+    (_ (try/option (option/of-result (cli/replace-file-at fd (text/format slot "/source") source))))]
+    (option/of-result (cli/replace-file-at fd (text/format slot "/suite.wasm") module))))
+
 ; A miss leaves its numbered directory empty for the compiler worker.
-(fn/private restore-loose [(request Request) (stage i32/T) (item text/T) (i i32/T)] (option/T unit/T)
+(fn/private restore-local [(request Request) (stage i32/T) (item text/T) (i i32/T)] (option/T unit/T)
   (let/* [
     (_ (if (text/starts-with item "T") () (return (variant _ None))))
     (entry (path/resolve (get request cwd) (text/slice item 1 (text/code-unit-length item))))
     (local (try/option (map/get (get request roots) (path/parent entry))))
     (items (try/option (children local ".")))
-    (_ (if (map/contains items "dx.lib") (return (variant _ None)) ()))
-    (source (try/option (bytes (get local fd) (try/option (path/file-name entry)))))
+    (name (try/option (path/file-name entry)))
     (filter (get request filter))
+    (selection (if (text/= filter "") "" "selected"))
+    (_ (if (map/contains items "dx.lib")
+      (let/* [
+        (dir (path/parent entry))
+        (key (hash (text/format entry (nul) selection ":" dir)))
+        (data (try/option (bytes 3 (text/format key ".library"))))
+        ; Library records bind the digest without the path in the loose compiler checksum line.
+        (digest (text/slice (get request compiler) 0 64))]
+        (return (library-module dir name (get request std) digest filter data local (get request standard)
+          (text/format i) :stage-fd stage))) ()))
+    (source (try/option (bytes (get local fd) name)))
     (suite (new Suite "" entry (get request compiler) filter local (get request standard)))
-    (key (hash (text/format entry (nul) (if (text/= filter "") "" "selected"))))
+    (key (hash (text/format entry (nul) selection)))
     (module (try/option (match (verified-module suite key source false)
       ((None) :when (! (text/= filter "")) (verified-module suite (text/format key ".next") source false))
       ((Some data) (variant _ Some data))
-      (_ (variant _ None)))))
-    ; A focused run can cache an empty selection, which needs the aggregate discovery diagnostic.
-    (_ (match (wasm/custom-sections module "dx.test-list")
-      ((Ok (:array listing)) :when (> (byte-array/length listing) 2) ())
-      (_ (return (variant _ None)))))
-    (_ (try/option (option/of-result (cli/replace-file-at stage (text/format i "/source") source))))]
-    (option/of-result (cli/replace-file-at stage (text/format i "/suite.wasm") module))))
+      (_ (variant _ None)))))]
+    (stage-suite stage (text/format i) source module)))
 
 ; Interleave large neighboring suites while keeping each output in its original numbered directory.
 (fn/private restore-suites [(request Request) (stage i32/T) (items (array/T text/T)) (i i32/T) (step i32/T)] unit/T
   (if (>= i (array/length items)) ()
     (do
-      (restore-loose request stage (array/get items i) i)
+      (restore-local request stage (array/get items i) i)
       (if (>= step (- (array/length items) i)) ()
         (restore-suites request stage items (+ i step) step)))))
 
@@ -333,7 +347,7 @@
       (! (or (map/contains seen manifest) (map/contains seen lock)))))
     (_ (if (and verified layout) () (return (variant _ None))))
     (expected (try/option (map/get seen entry)))
-    (physical (try/option (option/of-result (cli/read-file-text-at 3 entry :follow false))))
+    (physical (try/option (option/of-result (cli/read-file-text-at (get local fd) entry :follow false))))
     (source (if (and examples (text/contains physical "@example"))
       (option/value-or (comment/maybe-example-source physical) physical) physical))]
     (match expected
@@ -386,7 +400,7 @@
 
 ; Verify the module and all inputs before staging any bytes for the batch host.
 (fn/private library-module [(workspace text/T) (entry text/T) (standard text/T) (compiler text/T) (filter text/T)
-  (data byte-array/T) (local Root) (std Root) (stage text/T)] (option/T unit/T)
+  (data byte-array/T) (local Root) (std Root) (stage text/T) (stage-fd i32/T :default 6)] (option/T unit/T)
   (let/* [
     (module (try/option (byte-array/slice data 64 (byte-array/length data))))
     (proof (library-proof workspace entry standard compiler filter module))
@@ -399,10 +413,7 @@
     (if (text/= stage "")
       (let snapshot (try/option (option/of-result (cli/read-file-text-at 5 "input" :follow false)))
         (if (text/= source snapshot) (variant _ Some (cli/write-bytes module)) (variant _ None)))
-      (let/* [
-        (encoded (try/option (option/of-result (utf8/encode source))))
-        (_ (try/option (option/of-result (cli/replace-file-at 6 (text/format stage "/source") encoded))))]
-        (option/of-result (cli/replace-file-at 6 (text/format stage "/suite.wasm") module))))))
+      (stage-suite stage-fd stage (try/option (option/of-result (utf8/encode source))) module))))
 
 (struct/private Libraries [(cwd text/T) (workspace text/T) (standard text/T) (compiler text/T) (filter text/T)
   (local Root) (std Root) (seen (map/T text/T bool/T))])
@@ -450,7 +461,7 @@
 ; Verifies discovery records, runs a saved suite or stages compiled tests for a Markdown page.
 (fn main [] unit/T
   (match (cli/args)
-    ((:array "--loose" index count cwd std compiler filter :rest names)
+    ((:array "--local-suites" index count cwd std compiler filter :rest names)
       (let/* [
         (start (match (text/parse-i32 index) ((Some n) n) (_ (trap))))
         (step (match (text/parse-i32 count) ((Some n) n) (_ (trap))))

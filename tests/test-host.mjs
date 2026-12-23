@@ -455,7 +455,7 @@ PATH="$ENGINE_PATH" exec mktemp "$@"
   writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" --selected "*) echo selection >> "$TRACE.plan" ;;
-  *" --loose "*) echo reader >> "$TRACE.reader" ;;
+  *" --local-suites "*) echo reader >> "$TRACE.reader" ;;
 esac
 PATH="$ENGINE_PATH" exec wasmtime "$@"
 `, {flag: 'wx', mode: 0o755})
@@ -593,12 +593,15 @@ function batchCompilation(project, files, trace, env, initial) {
   const edited = join(project, files[1])
   utimesSync(edited, 1, 1)
   const builds = (jobs = '3') => {
+    writeFileSync(trace + '.single', '')
     writeFileSync(trace + '.build', '')
     writeFileSync(trace + '.readers', '')
-    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', jobs, ...files, 'batch/sample.test.dx'],
+    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', jobs, ...files,
+      'batch/sample.test.dx', './batch/sample.test.dx'],
       {cwd: project, env, encoding: 'utf8'})
     assert.equal(got.status, 0, got.stdout + got.stderr)
     assert.match(got.stdout, /36 passed, 0 failed, 0 file errors/)
+    assert.match(got.stdout, /^ok \.\/batch\/sample\.test\.dx · library$/m)
     if (readFileSync(edited, 'utf8').includes('edits')) assert.match(got.stdout, /range 01\.test\.dx · edits/)
     return readFileSync(trace + '.build', 'utf8').trim().split('\n').filter(Boolean)
   }
@@ -624,6 +627,15 @@ function batchCompilation(project, files, trace, env, initial) {
   }
   assert.deepEqual(builds('1'), [])
   assert.deepEqual(readers(), ['0 1'])
+  assert.equal(readFileSync(trace + '.single', 'utf8'), '')
+  const modules = join(env.DX_CACHE_DIR, 'dx-test-v1')
+  const saved = join(modules, readdirSync(modules).find(name => name.endsWith('.library')))
+  const bytes = readFileSync(saved)
+  writeFileSync(saved, bytes.subarray(0, 63))
+  assert.equal(builds().length, 1)
+  assert.deepEqual(readFileSync(saved), bytes)
+  assert.deepEqual(builds(), [])
+  assert.equal(readFileSync(trace + '.single', 'utf8'), '')
 }
 
 // Count compiler requests separately from discovery and cache checks.
@@ -637,9 +649,10 @@ case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
   *" --test-block tests "*) echo "$*" >> "$TRACE.build" ;;
   *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
-  *" --loose "*)
+  *" --load-library "*) echo single >> "$TRACE.single" ;;
+  *" --local-suites "*)
     trace_reader() {
-      while test "$1" != --loose; do shift; done
+      while test "$1" != --local-suites; do shift; done
       echo "$2 $3" >> "$TRACE.readers"
       if test "$2" = 1 && test -f "$TRACE.reject"; then exit 1; fi
     }

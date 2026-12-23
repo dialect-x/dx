@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 the [dX test reader](compiler/test-record.dx) verifies large batches of cached loose suites in parallel.
-Each reader checks every nth suite and writes to the original position in the plan.
+On Linux amd64 the [dX test reader](compiler/test-record.dx) verifies loose files and local library suites together under their original directory grants.
+A complete set of verified modules lets mixed projects run without repeating discovery.
 
 ## Next small milestone
 
-Measure warm test preparation in external projects that mix loose files and local libraries on Linux amd64.
-Reuse verified library modules where the original directory grants suffice and test manifest changes, duplicate paths and damaged records.
+Extend [native evaluation](docs/spec/evaluator.md) to standard options of booleans on Linux amd64.
+Compare one-shot and piped displays for absent and present values, including false, with the general preview and check helper fallback.
 
 ## Bootstrap details
 

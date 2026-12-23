@@ -44,13 +44,14 @@ An explicit `--jobs` limit applies to both phases.
 After verification it counts the remaining suites that need individual preparation.
 When more than 16 remain and multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
 A single changed suite keeps its usual heap even in a large selection.
-For loose suites, each [reader](../../compiler/test-record.dx) shares import digests within each physical directory grant.
+Without a workspace, each [reader](../../compiler/test-record.dx) verifies loose files and local libraries together and shares import digests within each physical directory grant.
+When the source directory contains `dx.lib`, the reader checks the library record for that directory and reads the entry through the same grant as its imports.
 From 32 selected suites the launcher can start one reader per 16 suites up to the compiler worker limit.
 With three readers, the first checks positions 0, 3, 6 and so on while the others start at positions 1 and 2.
 Every reader uses the same directory grants and writes only to the original positions it checks.
 The launcher waits for all readers and falls back to individual verification if any reader fails.
-A changed source, damaged module or newly present manifest sends that suite through individual preparation.
-After the walker resolves duplicate paths, a verified nonempty module for every loose suite lets the host skip the separate test name lookup.
+A changed source, damaged module or missing record for the current layout sends that suite through individual preparation.
+After the walker resolves duplicate paths, a verified nonempty module for every selected file lets the host skip the separate test name lookup.
 On a partial hit the launcher reuses those modules only when the discovered plan has identical labels and positions.
 The host runs every selected test again with the requested seed and case count.
 When a loose suite needs compile-time evaluation, the host answers the compiler's binary requests before accepting a framed test module.

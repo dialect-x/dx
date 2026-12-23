@@ -2658,7 +2658,7 @@ restore_suites() {
     if [[ -n $local_seed ]]; then compiler=$standalone; fi
     local count=$((${#slots[@]} / 16)) index pid error=0
     local -a readers=() command=("${wasm_runner[@]}" --dir "$modules::modules" --dir "$repo/std::std"
-      "${grants[@]}" --dir "$stage::stage" "$reader" --loose)
+      "${grants[@]}" --dir "$stage::stage" "$reader" --local-suites)
     local -a inputs=("$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}")
     (( count <= limit )) || count=$limit
     if (( count < 2 )); then
