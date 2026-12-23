@@ -20,6 +20,7 @@ When testing merged `:or` bindings, pass a runtime choice into the match.
 A statically known constructor can select one alternative before the merge runs.
 Use `--model alternatives --mutate` to check the shared binding on both paths.
 Use `--model patterns --mutate` to check nested record selection and `--model mutable --mutate` for aliased writes.
+Before editing a shared fixture, use `./dx run verify/site.dx --models FILENAME` to [find its consumers](../../../../../verify/effects.md#select-models) and their case counts.
 Use `./dx run --read-dir compiler verify/site.dx --check` to [find stale mutation sites](../../../../../verify/mutations.md#find-mutation-sites) after a refactor.
 Update the verifier and replay the affected mutations to confirm they still produce executable counterexamples.
 After changing effect lookup keys, run `node verify/effect.mjs --model partial --model payloads --mutate`.

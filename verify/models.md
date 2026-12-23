@@ -3,6 +3,7 @@
 [Documentation](../docs/index.md) · [Verification](README.md) · [Glossary](../docs/glossary.md)
 
 Find a check by topic or search this page for a selector from the [model table](model.dx).
+Use `./dx run verify/site.dx --models TERM` to [find selectors by generator or fixture](effects.md#select-models).
 To start from checker code, [find mutation sites](mutations.md#find-mutation-sites) by compiler path or literal text.
 
 Run `node verify/effect.mjs --model nestedPropagation` from the repository root.

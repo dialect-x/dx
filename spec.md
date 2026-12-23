@@ -75,10 +75,13 @@ It compares both inferred signatures, the root’s effect report and the host ca
 The `importedRows` model checks both call orders for `read` and `tick`, including all four combinations of host grants.
 The `importedCaptures` model checks that skipping a callback still accounts for calls made while constructing its captures.
 
+Use `./dx run verify/site.dx --models TERM` to [find effect models](verify/effects.md#select-models) by selector, generator or fixture.
+The listing needs no directory grant and runs without Node on Linux amd64.
+
 ## Next small milestone
 
-Make the effect model registry searchable from dX without compiling generated programs or requiring a directory grant.
-Locate the generator, case count and fixture for a selector and check the command with Node blocked.
+Support top-level JSON settings containing arrays of homogeneous scalar arrays.
+Infer the inner type from the first nonempty row, preserve ragged and empty rows and report incompatible values at their source tokens.
 
 ## Bootstrap details
 

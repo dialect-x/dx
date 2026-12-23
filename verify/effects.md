@@ -30,6 +30,14 @@ The verifier still runs the selected command on the original programs before usi
 Every effect model generates its programs and predictions in dX.
 The [model table](model.dx) registers each generator with its predicted case count, execution mode and compiler edit.
 The selector follows the generator's exported name, so `generic-results` becomes `genericResults`.
+Use `./dx run verify/site.dx --models` to inspect the registry without loading any generator or granting directory access.
+Append a case-sensitive substring such as `importedCaptures`, `row.dx` or `transform-data.dx` to filter the listing.
+
+Each tab-separated line gives the selector, expected case count, generator path and exported function.
+Additional fields identify a source input as `fixture=PATH`, a generated library as `library=FUNCTION` or a copied fixture as `ALIAS.dx=PATH`.
+For example, `./dx run verify/site.dx --models imported-captures` locates `importedCaptures` in `verify/row.dx` and shows which file supplies its `data.dx` import.
+The command exits with status 1 when no line matches and status 2 when combined with `--check`.
+
 The host loads the selected generators before checking any program and reuses their output for mutations.
 For an empty effect bound, a `path` of function names lets the [writer](writer.dx) predict both the root report and the full rejection.
 The path ends at a read by default.

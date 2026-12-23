@@ -7,6 +7,22 @@
 (fn/private probe [(before text/T)] model/Site
   (new model/Site "sample" (new model/Edit "compiler/test.dx" before "replacement")))
 
+(test "model lookup lists the generator and fixture without independent mutation probes"
+  (let table (model/table)
+    (and
+      (= (array/length (site/models table "")) (array/length (get table models)))
+      (match (site/models table "imported-captures")
+        ((:array "importedCaptures\t128\tverify/row.dx\timported-captures\tdata.dx=tests/fixtures/transform-data.dx") true)
+        (_ false))
+      (match (site/models table "partial-collision.dx")
+        ((:array "partial\t17\tverify/record-call.dx\tpartial\tfixture=tests/fixtures/partial-collision.dx") true)
+        (_ false))
+      (match (site/models table "nested-hook")
+        ((:array "nestedOptions\t72\tverify/row.dx\tnested-options\tlibrary=nested-hook") true)
+        (_ false))
+      (= (array/length (site/models table "genericResults")) 1)
+      (= (array/length (site/models table "ImportedCaptures")) 0))))
+
 (test "site lookup includes independent probes with model names or matching text"
   (let table (model/table)
     (and

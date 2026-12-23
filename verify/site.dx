@@ -87,12 +87,35 @@
       ((Err (InvalidUtf8 at)) (fail (text/format file ": invalid UTF-8 at byte " at)))
       ((Ok source) source))))
 
-(fn/private run [(quiet bool/T) (term text/T)] unit/T
+(fn/private field [(label text/T) (value text/T)] text/T
+  (if (text/= value "") "" (text/format "\t" label "=" value)))
+
+; Lists matching generators and their inputs in registration order without reading any files.
+(fn models [(table model/Table) (term text/T)] (array/T text/T)
+  (array/filter-map (get table models) (lambda [item]
+    (let/* [
+      (support (match (get item support)
+        ((Some {file alias :fixture}) (text/format "\t" alias "=" fixture))
+        ((None) "")))
+      (line (text/format (get item name) "\t" (get item count) "\t" (get item module) "\t" (get item entry)
+        (field "fixture" (get item fixture)) (field "library" (get item library)) support))]
+      (if (text/contains line term) (variant _ Some line) (variant _ None))))))
+
+(fn/private list-models [(table model/Table) (term text/T)] unit/T
+  (let lines (models table term)
+    (if (= (array/length lines) 0)
+      (do (cli/eprintln (text/format "No models matching " (json/quote term))) (cli/exit 1))
+      (array/for-each lines (lambda [line] (cli/println line))))))
+
+(fn/private run [(quiet bool/T) (catalog bool/T) (term text/T)] unit/T
   (let/* [
     (table (model/table))
     (_ (match (model/check-names table)
       ((Err message) (return (do (cli/eprintln message) (cli/exit 2))))
       (_ ())))
+    (_ (if catalog
+      (return (if quiet (do (cli/eprintln "--models cannot be combined with --check") (cli/exit 2))
+        (list-models table term))) ()))
     (sites (matching table term))
     (ok (array/fold (check sites load) true (lambda [valid result]
       (match result
@@ -102,10 +125,11 @@
       (do (cli/eprintln (text/format "No mutation sites matching " (json/quote term))) (cli/exit 1))
       (if ok () (cli/exit 1)))))
 
-; Lists effect checker mutation sites under a read-only grant to compiler.
+; Lists effect models or checks mutation sites under a read-only grant to compiler.
 (fn main [] unit/T
-  (cli/parse-as "site" "Find effect mutation sites with --read-dir compiler."
-    (command/combine
+  (cli/parse-as "site" "List effect models or find mutation sites with --read-dir compiler."
+    (command/combine3
       (command/flag "check" "c" "Only report missing or ambiguous sites.")
-      (command/optional-or "term" "" "Literal substring of the model name, compiler path or original text.")
+      (command/flag "models" "m" "List selectors, case counts, generators and inputs without a directory grant.")
+      (command/optional-or "term" "" "Literal substring of a model listing or mutation site.")
       run)))
