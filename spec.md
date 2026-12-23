@@ -32,9 +32,9 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend Node-free one-shot text evaluation to `(Nullable text/T)` on Linux amd64.
-Distinguish a null reference from an empty string and the literal text `"null"`.
-Keep the general runtime available when the text helper is absent and compare trap diagnostics and exit status.
+Extend Node-free one-shot evaluation on Linux amd64 to packed byte arrays.
+Preserve the general evaluator's hexadecimal formatting, length limit and truncation message.
+Verify empty, exact-limit and truncated previews, traps and fallback with no helper installed.
 
 ## Bootstrap details
 
@@ -44,7 +44,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
-Packaged installations and bootstrapped checkouts also display `text/T` results through a small dX helper.
+Packaged installations and bootstrapped checkouts also display `text/T` and `(Nullable text/T)` results through dX helpers.
 The compiler checks the generated module for host imports before execution.
 Explicit standard imports grant only the compiler access to the bundled standard directory.
 Other one-shot previews without deadlines pass the checked module and its display description directly to the general runtime.

@@ -77,11 +77,15 @@
 
 ; Selects a runtime after compiling a complete expression once.
 (fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
-  (native-text bool/T :default false)]
+  (native-text bool/T :default false) (native-nullable-text bool/T :default false)]
   (result/T Execution text/T)
   (match (try/result (evaluate expression :imports imports))
-    ((Compiled (:as (:or "i32/T" "i64/T" "bool/T" "unit/T" "text/T") type) (Leaf name) module)
-      :when (and (text/= type name) (or native-text (! (text/= type "text/T"))))
+    ((Compiled type (Leaf name) module)
+      :when (match type
+        ("(Nullable text/T)" (and native-nullable-text (text/= name "text/T")))
+        ("text/T" (and native-text (text/= type name)))
+        ((:or "i32/T" "i64/T" "bool/T" "unit/T") (text/= type name))
+        (_ false))
       (match (wasm/imports (get module bytes))
         ((Ok (Empty)) (variant _ Ok (variant _ Scalar type (get module bytes))))
         (_ (raise "expression requires host access"))))

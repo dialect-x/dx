@@ -16,7 +16,10 @@ When `lib/eval-text.wasm` is available, the launcher sets `DX_EVAL_TEXT=1` for t
 For `text/T` the compiler then writes a `text` line and the checked module.
 Wasmtime preloads it as `expr` and the [dX helper](../../tools/eval-text.dx) calls `expr.value` once.
 It quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
-Without the helper the compiler returns the usual preview for text.
+The [nullable text helper](../../tools/eval-nullable-text.dx) imports a function returning `(Nullable text/T)`.
+The launcher advertises it independently with `DX_EVAL_NULLABLE_TEXT=1` and the compiler selects it with a `nullable-text` line.
+A null reference displays as `null`, an empty string as `""` and the word null as `"null"`.
+If the matching helper is absent, the compiler returns the usual preview for that type.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.

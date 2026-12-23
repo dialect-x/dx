@@ -4137,6 +4137,15 @@
     (text/= (evaluation/display-scalar "bool/T" (i64/literal "0")) "false : bool/T")
     (text/= (evaluation/display-scalar "i32/T" (i64/literal "-2147483648")) "-2147483648 : i32/T")))
 
+(test "nullable text requires its own helper even when ordinary text is native"
+  (and
+    (match (evaluation/execution "(ref/null text/T)" :native-text true)
+      ((Ok (Preview "(Nullable text/T)" (Leaf "text/T") _)) true)
+      (_ false))
+    (match (evaluation/execution "(ref/nullable \"null\")" :native-nullable-text true)
+      ((Ok (Scalar "(Nullable text/T)" data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      (_ false))))
+
 (test "expression type queries check the body without requiring a displayable result"
   (and
     (match (evaluation/evaluate "(let x 1 (lambda [(y i32/T)] (+ x y)))" :type-only true)

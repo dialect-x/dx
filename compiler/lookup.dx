@@ -1427,8 +1427,11 @@
     (cache (fresh-session entry (lambda [name] name)))
     (imports (try/result (evaluation-imports cache modules)))
     (native-text (match (cli/env "DX_EVAL_TEXT") ((Some "1") true) (_ false)))
-    (execution (try/result (evaluation/execution source :imports imports :native-text native-text)))]
+    (nullable (match (cli/env "DX_EVAL_NULLABLE_TEXT") ((Some "1") true) (_ false)))
+    (execution (try/result (evaluation/execution source :imports imports
+      :native-text native-text :native-nullable-text nullable)))]
     (variant _ Ok (match execution
+      ((Scalar "(Nullable text/T)" bytes) (do (cli/println "nullable-text") (cli/write-bytes bytes)))
       ((Scalar "text/T" bytes) (do (cli/println "text") (cli/write-bytes bytes)))
       ((Scalar type bytes)
         (do

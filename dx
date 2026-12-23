@@ -1525,10 +1525,10 @@ expression_once() {
   mkfifo "$work/reply" || return 0
   if "$@" <"$work/reply" 2>"$work/error" | (
     IFS= read -r size || exit 0
-    if [[ $size == text ]]; then
+    if [[ $size == text || $size == nullable-text ]]; then
       exec 3>&-
       cat >"$work/value.wasm" || exit 1
-      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-text.wasm" </dev/null 2>"$work/trap"; then
+      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$size.wasm" </dev/null 2>"$work/trap"; then
         scalar_trap >&2
         exit 1
       fi
@@ -1607,6 +1607,10 @@ expression_query() {
     query=eval-once
     if [[ -f $repo/lib/eval-text.wasm && ! -L $repo/lib/eval-text.wasm && -r $repo/lib/eval-text.wasm ]]; then
       grant+=(--env DX_EVAL_TEXT=1)
+    fi
+    local nullable=$repo/lib/eval-nullable-text.wasm
+    if [[ -f $nullable && ! -L $nullable && -r $nullable ]]; then
+      grant+=(--env DX_EVAL_NULLABLE_TEXT=1)
     fi
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
