@@ -9,6 +9,7 @@ f64-array
 f64-list
 i31
 i31-array
+i31-list
 i32-array
 i32-list
 i64-array
@@ -27,8 +28,10 @@ immutable-u16-array
 immutable-unit-array
 nullable-i31
 nullable-i31-array
+nullable-i31-list
 nullable-text
 nullable-text-array
+nullable-text-list
 option-bool
 option-f32
 option-f64

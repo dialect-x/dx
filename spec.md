@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 64-bit integers and single or double precision floats.
-Lists and arrays use the same numeric formatting and 16-item limit.
+On Linux amd64 [native evaluation](docs/spec/evaluator.md) displays standard lists of signed 31-bit references, nullable 31-bit references and nullable text.
+Null references display as `null` and the string `"null"` keeps its quotes.
 
 ## Next small milestone
 
-Extend native list evaluation to signed 31-bit references on Linux amd64.
-Check signed truncation boundaries and ensure nullable elements cannot select the non-null helper.
+Measure cold and warm Linux amd64 startup for one-shot and streamed native evaluation as the set of display helpers grows.
+Reduce repeated helper discovery work where measurable and preserve fallback when a helper is absent.
 
 ## Bootstrap details
 

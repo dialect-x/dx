@@ -1,6 +1,14 @@
 /** Signed inputs on both sides of the 31-bit truncation boundary. */
 export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
 
+const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
+const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
+const referenceInputs = [
+  ['i31/T', signed], ['(Nullable i31/T)', nullable],
+  ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
+    '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
+]
+
 const numericInputs = [
   ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
   ['f32/T', ['(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits -2147483648)', '(f32/from-bits -1)']],
@@ -11,7 +19,7 @@ const numericInputs = [
 export function listExpressions() {
   return ['((list/empty i32/T))', '((list/empty text/T))', '(list/prepend -1 (list/empty))',
     '((list/empty bool/T))', '((list/empty unit/T))', '(list/of-array (array/literal bool/T false true false))',
-    ...numericInputs.flatMap(([element, inputs]) => [0, 16, 17].map(length => {
+    ...[...numericInputs, ...referenceInputs].flatMap(([element, inputs]) => [0, 16, 17].map(length => {
       const values = Array.from({length}, (_, i) => inputs[i % inputs.length])
       return '(list/of-array (array/literal ' + element + ' ' + values.join(' ') + '))'
     })),
@@ -27,17 +35,13 @@ export function listExpressions() {
 /** Builds the array and vector cases shared by the one-shot and resident evaluators. */
 export function sequenceExpressions() {
   const expressions = []
-  const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
-  const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
   for (const type of ['array', 'immutable-array']) {
     for (const [element, inputs] of [
       ['unit/T', ['()']],
-      ['i31/T', signed], ['(Nullable i31/T)', nullable],
+      ...referenceInputs,
       ['i32/T', [-2147483648, -1, 0, 2147483647]],
       ...numericInputs,
       ['bool/T', ['true', 'false']],
-      ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
-        '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
       ['text/T', ['""', '"π🌱"', '"a\\nb"', '"' + 'x'.repeat(127) + '🌱"', '"' + 'x'.repeat(126) + '🌱"',
         '(ref/cast text/T (u16-array/literal 0 34 92 55296 97 56320))']],
     ]) {

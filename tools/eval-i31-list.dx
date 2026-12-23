@@ -1,0 +1,11 @@
+(import constructor-preview)
+(import std/list)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (list/T i31/T))
+
+; Displays signed 31-bit list elements.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (constructor-preview/linked preview (value) (lambda [n] (text/of-i32 (i32/from-i31 n)))))))

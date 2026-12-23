@@ -1,0 +1,13 @@
+(import constructor-preview)
+(import std/list)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (list/T (Nullable text/T)))
+
+; Quotes text elements and leaves null references unquoted.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (constructor-preview/linked preview (value) (lambda [item]
+      (match item
+        (null "null")
+        ((non-null n) (constructor-preview/quote preview n))))))))

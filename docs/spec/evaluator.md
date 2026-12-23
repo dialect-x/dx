@@ -161,6 +161,8 @@ The reported length counts appended elements and the shared display budget appli
 Each element shares the 16-slot budget with nested containers.
 The evaluator checks the next tag for truncation and omits the total length so it never scans the remaining tail.
 Native helpers handle top-level lists of [booleans](../../tools/eval-bool-list.dx), [unit values](../../tools/eval-unit-list.dx), [text](../../tools/eval-text-list.dx) and numeric values.
+Lists support [signed 31-bit references](../../tools/eval-i31-list.dx), [nullable 31-bit references](../../tools/eval-nullable-i31-list.dx) and [nullable text](../../tools/eval-nullable-text-list.dx).
+The compiler checks the declared element type because nullable and non-null references share a preview shape.
 Numeric lists display signed [32-bit](../../tools/eval-i32-list.dx) and [64-bit](../../tools/eval-i64-list.dx) integers and [single](../../tools/eval-f32-list.dx) and [double](../../tools/eval-f64-list.dx) precision floats with the same formatting as individual values.
 The compiler requires the standard declaration with `Empty` first and `Link` carrying the element and a list of that same element type.
 The [shared renderer](../../tools/constructor-preview.dx) marks a list as truncated if either an item is omitted or an individual string exceeds its UTF-16 limit.

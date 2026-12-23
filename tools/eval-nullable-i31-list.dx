@@ -1,0 +1,14 @@
+(import constructor-preview)
+(import std/list)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (list/T (Nullable i31/T)))
+
+; Displays signed 31-bit list elements and null references.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (constructor-preview/linked preview (value) (lambda [item]
+      (match item
+        (null "null")
+        ((non-null n) (text/of-i32 (i32/from-i31 n)))))))))

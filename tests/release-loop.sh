@@ -1238,6 +1238,11 @@ DX
         '(list/prepend (f32/literal "0.1") (list/empty))'
       printf '%s\n' '(list/of-array (array/literal f64/T (f64/literal -0.0) (f64/from-bits 2146435072 0)))' |
         expect '(list -0 Infinity) : (list/T f64/T)' dx eval --import std/list
+      expect '(list -1) : (list/T i31/T)' dx eval --import std/list '(list/prepend (i31/from-i32 2147483647) (list/empty))'
+      expect '(list null -1073741824) : (list/T (Nullable i31/T))' dx eval --import std/list \
+        '(list/of-array (array/literal (Nullable i31/T) (ref/null i31/T) (ref/nullable (i31/from-i32 1073741824))))'
+      printf '%s\n' '(list/of-array (array/literal (Nullable text/T) (ref/null text/T) (ref/nullable "null")))' |
+        expect '(list null "null") : (list/T (Nullable text/T))' dx eval --import std/list
       expect '(list false true) : (list/T bool/T)' dx eval --import std/list '(list/of-array (array/literal bool/T false true))'
       printf '(list/prepend () (list/empty))\n' | expect '(list ()) : (list/T unit/T)' dx eval --import std/list
       expect '(list -1 0 1) : (list/T i32/T)' dx eval --import std/list '(list/of-array (array/literal i32/T -1 0 1))'

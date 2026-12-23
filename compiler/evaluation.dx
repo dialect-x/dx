@@ -144,8 +144,12 @@
         (direct-result-item success) (direct-result-item failure)))
     (_ false)))
 
+(fn/private list-type [(type text/T) (item text/T)] bool/T
+  (or (text/= type (text/format "(list/T " item ")"))
+    (text/= type (text/format "(std/list/T " item ")"))))
+
 ; The linked helper matches tags and reads a recursive tail by position.
-(fn/private direct-list [(result signature/Type) (element text/T)] bool/T
+(fn/private direct-list [(result signature/Type) (element text/T) (nullable bool/T)] bool/T
   (match (signature/underlying result)
     ({head (Named {owner "std/list" form {value (Group 40 (:array
       {value (Symbol "enum")}
@@ -156,7 +160,11 @@
       args (:array item)}
       (and (text/= param head) (text/= param tail)
         (match (signature/underlying item)
-          ({head (Builtin) :name} (text/= name element))
+          ({head (Builtin) name "Nullable" args (:array inner)}
+            (and nullable (match (signature/underlying inner)
+              ({head (Builtin) :name} (text/= name element))
+              (_ false))))
+          ({head (Builtin) :name} (and (! nullable) (text/= name element)))
           (_ false))))
     (_ false)))
 
@@ -164,16 +172,22 @@
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
     ((Linked 0 (Leaf item))
-      :when (and (direct-list result item)
-        (or (text/= type (text/format "(list/T " item ")")) (text/= type (text/format "(std/list/T " item ")"))))
+      :when (and (list-type type item) (direct-list result item false))
       (match item
         ("bool/T" "bool-list")
         ("unit/T" "unit-list")
+        ("i31/T" "i31-list")
         ("i32/T" "i32-list")
         ("i64/T" "i64-list")
         ("f32/T" "f32-list")
         ("f64/T" "f64-list")
         ("text/T" "text-list")
+        (_ "")))
+    ((Linked 0 (Leaf item))
+      :when (and (list-type type (text/format "(Nullable " item ")")) (direct-list result item true))
+      (match item
+        ("i31/T" "nullable-i31-list")
+        ("text/T" "nullable-text-list")
         (_ "")))
     ((Pair 0 (Leaf "text/T") (Leaf "text/T"))
       :when (direct-text-pair (signature/underlying result))
@@ -273,6 +287,7 @@
 (fn constructor-helper [(name text/T)] bool/T
   (match name
     ((:or "bool-list" "unit-list" "i32-list" "i64-list" "f32-list" "f64-list" "text-list"
+      "i31-list" "nullable-i31-list" "nullable-text-list"
       "text-pair" "option-text" "option-text-pair" "option-unit"
       "option-bool" "option-i32" "option-i64" "option-f32" "option-f64"
       "result-text-i32" "result-i32-text") true)
