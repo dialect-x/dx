@@ -23,9 +23,9 @@
         (text/format "No read of '" (get local name) "' in this snapshot."))))))
 
 ; Writes the entry revision and all unread names in one versioned S-expression.
-(fn write [(facts binding/T) (label text/T)] text/T
-  (text/format "(lint 1 (file " (json/quote label) " " (json/quote (get facts revision)) ")"
-    (text/join (array/map (unused facts) (lambda [item]
+(fn write [(revision text/T) (label text/T) (findings (array/T Finding))] text/T
+  (text/format "(lint 1 (file " (json/quote label) " " (json/quote revision) ")"
+    (text/join (array/map findings (lambda [item]
       (let span (get item span)
         (text/format " (" (get item severity) " " (get item rule) " (at " (get span start) " "
           (get span end) ") " (json/quote (get item message)) ")")))) "") ")"))

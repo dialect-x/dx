@@ -18,6 +18,10 @@ For the source below, running the command in the source directory produces this 
 The file row preserves the supplied path and identifies the exact UTF-8 source including its final newline.
 Each warning names its rule and gives a half-open UTF-16 range and a message.
 A clean report contains only the file row.
+Use `./dx lint --deny-warnings FILE` for automation.
+The command prints the same report and exits with status 3 if there are warnings.
+Clean files return zero, and a failed source check reports an error on standard error.
+Combine the flag with `--sexp` in either order.
 
 The [command](check.dx) reads a snapshot from standard input and reads the source from a directory you grant.
 
@@ -44,7 +48,7 @@ For a repository file, use a directory relative to the checkout.
 ./dx bindings tools/find-files.dx | ./dx run --read-dir tools pkg/analysis/check.dx find-files.dx
 ```
 
-Warnings go to standard output and leave the exit status at zero.
+Warnings go to standard output and leave the exit status at zero by default.
 Invalid input produces a diagnostic on standard error and a nonzero exit status.
 An empty report of warnings means the rule found no unread names in the supplied facts.
 

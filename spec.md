@@ -204,12 +204,13 @@ If an entry changes during preparation, only that entry needs a focused retry.
 [`dx lint FILE`](docs/spec/bindings.md) reports unread parameters and local names without executing the program.
 The installed [dX rule](pkg/analysis/README.md#finding-unread-names) checks the source digest and ignores the placeholder `_`.
 Use [`dx lint --sexp FILE`](pkg/analysis/README.md#finding-unread-names) for a versioned report with the source revision and half-open UTF-16 ranges.
+Add `--deny-warnings` to exit with status 3 after reporting warnings in either format.
 
 ## Next small milestone
 
-Add an opt-in failing exit status for lint warnings in automation.
-Keep successful clean checks, findings and invalid requests distinguishable in human-readable and machine-readable modes.
-Then connect [unit and encoding rules](pkg/README.md#running-the-flow-rules) to the [v0.5.0 lint command](docs/spec/milestones.md#v050-release-milestone).
+Connect [unit and encoding rules](pkg/README.md#running-the-flow-rules) to the [v0.5.0 lint command](docs/spec/milestones.md#v050-release-milestone).
+Start with units in a single source file and use one checked call and binding snapshot for both rules.
+Compare the diagnostics with the existing pipeline before resolving imported source paths within workspace grants.
 
 ## Bootstrap details
 

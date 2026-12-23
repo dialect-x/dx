@@ -9,7 +9,7 @@ inspection_forms() {
   local head="dx $1 [--compiler FILE.wasm [--workspace DIR]]"
   case $1 in
     calls) forms=("$head [--bindings] (FILE | -)") ;;
-    lint) forms=("$head [--sexp] FILE") ;;
+    lint) forms=("$head [--sexp] [--deny-warnings] FILE") ;;
     bindings) forms=("$head (FILE | -)") ;;
     effects) forms=("$head (FILE | -) {NAME [NAME ...] | --select QUERY}") ;;
     type|definition)
@@ -1091,7 +1091,11 @@ if [[ $mode == lint ]]; then
     lint_workspace=(--workspace "$2")
     shift 2
   fi
-  if [[ ${1-} == --sexp ]]; then lint_flags=(--sexp); shift; fi
+  while [[ ${1-} == --sexp || ${1-} == --deny-warnings ]]; do
+    [[ ${lint_flags[0]-} != "$1" && ${lint_flags[1]-} != "$1" ]] || inspection_usage 0
+    lint_flags+=("$1")
+    shift
+  done
   [[ $# == 1 && -n $1 && $1 != - && $1 != --* && $1 != -h ]] || inspection_usage 0
   stream_work
   "$repo/dx" bindings ${lint_compiler[@]+"${lint_compiler[@]}"} ${lint_workspace[@]+"${lint_workspace[@]}"} "$1" > "$work/bindings"

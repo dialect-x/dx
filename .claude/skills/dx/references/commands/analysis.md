@@ -72,7 +72,8 @@ Pass `--sexp` to the checker and pipe its output to `./dx select --forms '(form 
 
 Run `./dx lint FILE` for [unread names](../../../../../pkg/analysis/README.md#finding-unread-names) without running the program.
 Use `./dx lint --sexp FILE` to read the rule ID, severity, source revision and ranges in one versioned report.
-Warnings show half-open UTF-16 ranges on standard output and leave the exit status at zero.
+Warnings show half-open UTF-16 ranges on standard output and leave the exit status at zero by default.
+Pass `--deny-warnings` to exit with status 3 after printing a report with warnings.
 An unread name can still have an initializer with effects.
 
 Run `./dx bindings FILE` to check the graph and inspect explicit local names in the entry file without executing it.

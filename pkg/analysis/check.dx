@@ -9,24 +9,27 @@
 (import std/result)
 (import std/text)
 
-(fn/private run [(file text/T) (label text/T) (sexp bool/T)] (result/T unit/T text/T)
+(fn/private run [(file text/T) (label text/T) (sexp bool/T)] (result/T bool/T text/T)
   (let/* [
     (source (try/result (cli/read-file-text file) :map-error (lambda [_] "cannot read source file")))
     (report (try/result (cli/read-stdin-text) :map-error (lambda [_] "cannot read snapshot")))
-    (facts (try/result (binding/try-parse source report)))]
-    (variant _ Ok (if sexp (cli/println (lint/write facts label))
-      (array/for-each (lint/unused facts) (lambda [item]
+    (facts (try/result (binding/try-parse source report)))
+    (findings (lint/unused facts))
+    (_ (if sexp (cli/println (lint/write (get facts revision) label findings))
+      (array/for-each findings (lambda [item]
         (let span (get item span)
           (cli/println (text/format label ":" (get span start) ".." (get span end) " "
-            (get item severity) " [" (get item rule) "] " (get item message))))))))))
+            (get item severity) " [" (get item rule) "] " (get item message))))))))]
+    (variant _ Ok (> (array/length findings) 0))))
 
 ; Reports unread names without executing the checked program.
 (fn main [] unit/T
   (let args (cli/parse "check" "Check a dx bindings snapshot from stdin."
     (array/literal _ (argument/flag "sexp" :help "Write a versioned lint report.")
+      (argument/flag "deny-warnings" :help "Exit with status 3 after reporting warnings.")
       (argument/required "file" "Source path under the granted directory.")
       (argument/optional "label" "Original path to display for a staged source.")))
     (let file (argument/expect-value args "file")
       (match (run file (match (argument/value args "label") ((Some name) name) (_ file)) (argument/has args "sexp"))
-        ((Ok _) ())
+        ((Ok warned) (if (and warned (argument/has args "deny-warnings")) (cli/exit 3) ()))
         ((Err why) (do (cli/eprintln why) (cli/exit 1)))))))

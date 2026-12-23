@@ -60,15 +60,25 @@ check_pipeline() {
   local file="$output/unread λ.dx"
   printf '%s\n' '(fn first [(x i32/T) (_ i32/T)] i32/T (let x 7 x))' > "$file"
   expect "$file:12..13 warning [unused-local] No read of 'x' in this snapshot." dx lint "$file"
+  local report
+  for report in human sexp; do
+    local -a flags=()
+    if [[ $report == sexp ]]; then flags=(--sexp); fi
+    dx lint ${flags[@]+"${flags[@]}"} "$file" > "$output/$report"
+    if dx lint --deny-warnings ${flags[@]+"${flags[@]}"} "$file" > "$output/strict-$report"; then exit 1
+    else [[ $? == 3 ]]; fi
+    cmp "$output/$report" "$output/strict-$report"
+  done
   printf '%s\n' '(fn first [(x i32/T)] i32/T true)' >| "$file"
-  if dx lint "$file" > "$output/lint-out" 2> "$output/lint-error"; then exit 1; fi
+  if dx lint --deny-warnings "$file" > "$output/lint-out" 2> "$output/lint-error"; then exit 1
+  else [[ $? != 3 ]]; fi
   [[ ! -s $output/lint-out && -s $output/lint-error ]]
   printf '%s\n' '(fn first [(x i32/T)] i32/T x)' >| "$file"
   expect '' dx lint "$file"
   (
     cd "$output"
     expect '(lint 1 (file "unread λ.dx" "sha256:de79400ead5db68d3c0c05e582f3beae94783f5cb5a0b1bf0c18d59184264503"))' \
-      dx lint --sexp 'unread λ.dx'
+      dx lint --sexp --deny-warnings 'unread λ.dx'
   )
   printf '%s\n' '(fn root [(x i32/T)] i32/T (+ x 1))' |
     dx fix - |
