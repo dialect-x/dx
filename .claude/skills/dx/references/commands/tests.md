@@ -70,7 +70,8 @@ Discovery still reports errors in files with no matching tests.
 When a selected suite requires host imports, the whole batch switches to the general runner before execution.
 
 The compiler can compile uncached files and Markdown blocks in parallel.
-The default uses up to twelve CPUs for compilation and budgets one GiB of available memory per worker with a minimum of one worker.
+The default uses up to 12 CPUs for compilation and budgets one GiB of available memory per worker with a minimum of one worker.
+On Linux amd64, preparing more than 16 uncached suites after discovery raises the default compiler limit to 24 under the same budget.
 On Linux amd64 the native runner can use up to 32 CPUs under the same memory budget to load and execute prepared batches.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
 Native discovery checks all selected modules before running tests and shares the execution limit across suites.

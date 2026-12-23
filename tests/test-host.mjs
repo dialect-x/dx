@@ -609,6 +609,7 @@ function batchCompilation(project, files, trace, env, initial) {
   const builds = (jobs = '3') => {
     writeFileSync(trace + '.single', '')
     writeFileSync(trace + '.build', '')
+    writeFileSync(trace + '.images', '')
     writeFileSync(trace + '.readers', '')
     const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', jobs, ...files,
       'batch/sample.test.dx', './batch/sample.test.dx'],
@@ -621,6 +622,12 @@ function batchCompilation(project, files, trace, env, initial) {
   }
   const compiled = builds()
   assert.equal(compiled.length, files.length + 1)
+  // Every loose compiler must read discovery's private image, including paths containing spaces.
+  const images = readFileSync(trace + '.images', 'utf8').trimEnd().split('\n')
+  assert.equal(images.length, files.length)
+  assert.equal(new Set(images).size, 1)
+  assert.notEqual(images[0], compiler)
+  assert.equal(existsSync(images[0]), false)
   const heap = line => line.match(/-O gc-heap-initial-size=(\d+)/)[1]
   const small = compiled.find(line => line.includes(files[1]))
   if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
@@ -661,7 +668,15 @@ function cachedDiscovery() {
   writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
-  *" --test-block tests "*) echo "$*" >> "$TRACE.build" ;;
+  *" --test-block tests "*)
+    echo "$*" >> "$TRACE.build"
+    case " $* " in
+      *" --library "*) ;;
+      *) for arg do
+           if test "$arg" = --std-preopen; then echo "$previous" >> "$TRACE.images"; break; fi
+           previous=$arg
+         done ;;
+    esac ;;
   *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
   *" --load-library "*) echo single >> "$TRACE.single" ;;
   *" --local-suites "*)

@@ -21,7 +21,10 @@ The [command tests](../../tests/dx-test.mjs) check that a matching run repairs a
 Run `./dx test` to discover `*.test.dx` files recursively from the working directory.
 Pass a file explicitly to run tests in any dX source or Markdown document.
 
-[Test compilation](../../bench/tests.md#test-runner-feedback) uses up to twelve workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+[Test compilation](../../bench/tests.md#test-runner-feedback) uses up to 12 workers by default, limited by available CPUs and a budget of one GiB of available memory per worker.
+After discovery, the [Linux amd64 launcher](../../tools/test-command.sh) can use up to 24 workers under that budget when more than 16 selected modules need individual preparation.
+Loose suites share the private compiler image and digest captured for discovery.
+Each worker still checks that the compiler on disk matches the image before staging its suite.
 Uncached loose suites in the same directory can share a compiler process with identical workspace grants.
 Each group contains at most four entries.
 Documentation blocks can share a batch with other blocks, including different examples from the same file.

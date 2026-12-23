@@ -195,7 +195,8 @@ Save this as `math.test.dx`.
 ./dx test --filter integer tests/argument.test.dx
 ```
 
-By default, `./dx test` uses up to twelve workers based on available CPUs and memory.
+On Linux amd64, `./dx test` uses up to 12 compiler workers by default and up to 24 when more than 16 selected suites need compilation.
+Available CPUs and memory can lower these limits.
 Spare workers can run independent tests from a large suite with no Wasm imports.
 Each case gets a fresh instance and results appear in discovery order.
 Use `./dx test --jobs 1` for serial compilation and execution.

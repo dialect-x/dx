@@ -29,6 +29,8 @@ Match `Begin copying collection` and `End copying collection` on stderr to reque
 For test runner changes, compare `./dx test --jobs 1` and the default on both cold and warm inputs.
 Use the [isolated benchmark](../../../../../bench/tests.md#test-runner-feedback) so a warm second run cannot masquerade as a parallel speedup.
 On Linux, use a fresh absolute `DX_CACHE_DIR` to isolate suite records and a separate fresh `XDG_CACHE_HOME` for the default Wasmtime code cache.
+For first-run comparisons, time discovery, execution and repeated discovery with both caches empty, then repeat with only the engine cache warm and finally with both warm.
+Compare complete ordered output and run the parser depth test before accepting changes to Wasmtime optimization or register allocation.
 For alternating warm runs with two compilers, give each its own absolute `DX_CACHE_DIR`.
 The test cache stores one compiler digest per entry, so sharing the directory can turn every switch into a rebuild.
 Alternate edited listings and execution with the previous suite records in place.

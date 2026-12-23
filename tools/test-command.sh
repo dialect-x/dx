@@ -293,6 +293,9 @@ run_focused_test() (
       snapshot=$page_snapshot
     elif [[ -n $page_stamp ]]; then
       image=$test_compiler snapshot=$page_stamp
+    # Discovery already hashed its private compiler copy or open descriptor.
+    elif [[ -n ${4-} && $session_image != "$standalone" ]]; then
+      image=$session_image snapshot="$4  $standalone"
     elif [[ -n $local_seed ]]; then
       prepare_checkout "$work/dx.wasm" --capture || exit $?
       local command_hash=${snapshot%% *}
@@ -994,7 +997,7 @@ test_batch_memory() {
 }
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
-  local stage=$work item k message failed=0 minimum_heap=0
+  local stage=$work item k message failed=0 minimum_heap=0 limit=$limit
   local -a items=() suites=() missing=()
   if [[ ${1-} == --verified-only ]]; then
     stage=$work/verified
@@ -1023,6 +1026,10 @@ run_plan() {
     if [[ ${1-} == --verified-only ]]; then return 2; fi
     missing+=("$k")
   done
+  # Preparing separate modules scales beyond the listing pool on broad misses.
+  if (( ! test_jobs && ${#missing[@]} > 16 && execution_limit > limit )); then
+    limit=$(( execution_limit < 24 ? execution_limit : 24 ))
+  fi
   # Match discovery on broad misses without changing the heap for a single edited suite.
   if (( ${#missing[@]} > 16 && limit > 1 )) && test_batch_memory; then minimum_heap=536870912; fi
   for k in "${missing[@]}"; do

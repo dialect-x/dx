@@ -193,11 +193,16 @@ The native stream distinguishes `(None)` from `(Some [])` and reports truncation
 The Linux amd64 v0.4.0 rehearsal passed with the published v0.3.0 seed and a live builder during upgrade.
 Independent builds reproduced the release files and the installed package ran all 5,680 tests without Node.
 
+On Linux amd64, uncached loose suites share the compiler image and digest captured during discovery.
+When more than 16 selected suites need preparation, the default compiler limit rises from 12 to 24 within the CPU and memory budget.
+Explicit `--jobs` settings still apply across all phases.
+
 ## Next small milestone
 
-Reduce first-run test latency on Linux amd64.
-Measure discovery and execution separately with independent dX and Wasmtime caches.
-Identify repeated compilation or setup work and verify the improvement against the same project with identical test order, output and failure diagnostics.
+Reduce repeated compiler startup during test preparation on Linux amd64.
+Measure how many compiler invocations rebuild uncached loose sibling suites with identical grants.
+Reuse a worker across eligible inputs while keeping source snapshots, cache proofs, diagnostics and fallback independent for each suite.
+Compare execution after discovery with fresh dX caches and both cold and warm Wasmtime caches.
 
 ## Bootstrap details
 

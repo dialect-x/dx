@@ -41,11 +41,12 @@ The reporter reads the same expanded source for failure excerpts.
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.
 An empty filter selects every test.
 The launcher prepares selected modules in parallel and reuses verified loose and library modules.
-On Linux amd64 the default allows up to twelve compiler processes and then up to 32 threads for loading and executing a batch.
+On Linux amd64 the default allows up to 12 compiler processes during discovery and up to 32 threads for loading and executing a batch.
 Both phases respect available CPUs and budget one GiB of available memory per worker.
 An explicit `--jobs` limit applies to both phases.
-After verification it counts the remaining suites that need individual preparation.
-When more than 16 remain and multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
+After verification the launcher counts the remaining suites that need individual preparation.
+It raises the default compiler limit from 12 to 24 for this phase when more than 16 remain.
+In that case, if multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
 A single changed suite keeps its usual heap even in a large selection.
 Without a workspace, each [reader](../../compiler/test-record.dx) verifies loose files and local libraries together and shares import digests within each physical directory grant.
 When the source directory contains `dx.lib`, the reader checks the library record for that directory and reads the entry through the same grant as its imports.
