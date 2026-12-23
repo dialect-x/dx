@@ -13,7 +13,7 @@ import {tmpdir} from 'node:os'
 import {basename, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
-import {bootstrapJobs, engineCache, linkEngineCache, runWorkerCheck} from './bootstrap-worker.mjs'
+import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 
 const [, , flag, seed, focus] = process.argv
 if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--evaluation', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
@@ -1354,16 +1354,42 @@ function checkExpressionTypes() {
   ])
 }
 
-function compareEvaluation(expression, path = env.PATH, flags = []) {
-  const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...flags, expression],
-    {cwd: app, env: {...env, PATH: path}, encoding: 'utf8', timeout: 15000})
-  assert.ok([0, 1].includes(reference.status), reference.stderr)
-  assert.equal(invoke(['eval', ...flags, expression], {status: reference.status, timeout: 15000}),
-    reference.status ? reference.stderr : reference.stdout, expression)
+// Keep failures from signals and timeouts distinct from a checked diagnostic.
+const launchEvaluation = promisify(execFile)
+async function evaluationOutput(command, args, environment) {
+  const pending = launchEvaluation(command, args, {cwd: app, env: environment, encoding: 'utf8', timeout: 15000})
+  pending.child.stdin.end()
+  try {
+    const {stdout, stderr} = await pending
+    return {status: 0, stdout, stderr}
+  } catch (error) {
+    if (error.code !== 1 || error.killed || error.signal) throw error
+    return {status: 1, stdout: error.stdout, stderr: error.stderr}
+  }
+}
+
+function checkEvaluationOutput(args, actual, status, expected) {
+  assert.equal(actual.status, status, args.join(' ') + '\n' + actual.stdout + actual.stderr)
+  assert.equal(actual.stdout, status ? '' : expected, args.at(-1))
+  assert.equal(actual.stderr, status ? expected : '', args.at(-1))
+}
+
+// Both processes see the same files and only the installed command sees the trace wrapper.
+async function compareEvaluation(expression, path, flags = []) {
+  const args = ['eval', ...flags, expression]
+  let reference, actual
+  await runPool([
+    async () => {
+      const hosted = [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...flags, expression]
+      reference = await evaluationOutput(process.execPath, hosted, {...env, PATH: path})
+    },
+    async () => { actual = await evaluationOutput(dx, args, env) },
+  ], Math.min(2, bootstrapJobs()), run => run())
+  checkEvaluationOutput(args, actual, reference.status, reference.status ? reference.stderr : reference.stdout)
 }
 
 // Count every compiler start, including any retry after the runtime reports a trap.
-function checkPreviewExecution() {
+async function checkPreviewExecution() {
   // The compiler itself imports WASI and must be rejected before instantiation.
   const denied = spawnSync(process.execPath, [join(checkout, 'tools/eval-runtime.mjs')], {
     cwd: app, env, encoding: 'utf8', input: JSON.stringify({wasm: readFileSync(compiler, 'base64')}),
@@ -1387,7 +1413,7 @@ function checkPreviewExecution() {
     for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
       '(array/literal _ (i32x4/splat 0))', '(immutable-array/literal _ (array/literal _ ()))',
       '(if true (trap) (array/literal _ (array/literal _ true)))']) {
-      compareEvaluation(expression, path)
+      await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     }
@@ -1396,7 +1422,7 @@ function checkPreviewExecution() {
       '(i32x4/splat 67305985)', '(if true (trap) (i32x4/splat 1))', '(if true (trap) (array/literal unit/T))',
       '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))',
       '(ref/nullable (i31/from-i32 0))', '(if true (trap) (array/literal i31/T))']) {
-      compareEvaluation(expression, path)
+      await compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
     }
@@ -1410,7 +1436,7 @@ function checkPreviewExecution() {
       [result, '(Ok Item) (Err E)', '(Err E) (Ok Item)', ok],
     ]) {
       const trap = '(if true (trap) ' + expression + ')'
-      compareEvaluation(trap, path, flags)
+      await compareEvaluation(trap, path, flags)
       assert.equal(readFileSync(trace, 'utf8'), 'xx')
       rmSync(trace)
       // A different constructor order must reach the general runtime before executing the expression.
@@ -1421,7 +1447,7 @@ function checkPreviewExecution() {
         assert.notEqual(changed, original)
         writeFileSync(module, changed)
         for (const input of [trap, expression]) {
-          compareEvaluation(input, path, flags)
+          await compareEvaluation(input, path, flags)
           assert.equal(readFileSync(trace, 'utf8'), 'x')
           rmSync(trace)
         }
@@ -1434,7 +1460,7 @@ function checkPreviewExecution() {
     const saved = readFileSync(list, 'utf8')
     try {
       writeFileSync(list, saved.replace(/^byte-array\n/m, ''))
-      compareEvaluation('(byte-array/literal 128)', path)
+      await compareEvaluation('(byte-array/literal 128)', path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
       rmSync(trace)
     } finally {
@@ -1464,7 +1490,7 @@ function checkPreviewExecution() {
       const helper = join(checkout, 'lib/eval-' + name + '.wasm')
       renameSync(helper, helper + '.saved')
       try {
-        compareEvaluation(expression, path, flags)
+        await compareEvaluation(expression, path, flags)
         assert.equal(readFileSync(trace, 'utf8'), 'x')
         rmSync(trace)
       } finally {
@@ -1492,7 +1518,7 @@ function checkPreviewExecution() {
 }
 
 // Share only the reference compiler while every installed command still starts with Node blocked.
-function compareEvaluationBatch(expressions, flags = []) {
+async function compareEvaluationBatch(expressions, flags = []) {
   for (const expression of expressions) assert.doesNotMatch(expression, /[\r\n]/)
   const reference = spawnSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler, ...flags, '--stdio'],
     {cwd: app, env, input: expressions.join('\n') + '\n', encoding: 'utf8', timeout: 15000})
@@ -1501,12 +1527,15 @@ function compareEvaluationBatch(expressions, flags = []) {
   const lines = reference.stdout.split('\n')
   assert.equal(lines.pop(), '')
   assert.equal(lines.length, expressions.length)
-  for (const [index, expression] of expressions.entries()) {
+  const jobs = Math.min(8, bootstrapJobs())
+  await runPool(Array.from(expressions.entries()), jobs, async ([index, expression]) => {
     const reply = JSON.parse(lines[index])
     assert.equal(typeof reply.ok, 'boolean', expression)
     const expected = reply.ok ? reply.value + ' : ' + reply.type : reply.diagnostic
-    assert.equal(invoke(['eval', ...flags, expression], {status: reply.ok ? 0 : 1, timeout: 15000}), expected + '\n', expression)
-  }
+    const args = ['eval', ...flags, expression]
+    const actual = await evaluationOutput(dx, args, env)
+    checkEvaluationOutput(args, actual, reply.ok ? 0 : 1, expected + '\n')
+  })
 }
 
 // Compare the packaged compiler with the hosted protocol, including both output streams.
@@ -1530,13 +1559,13 @@ function checkTypeInput() {
   }
 }
 
-function checkOneShotEvaluation() {
+async function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
   const tools = ['head', 'od', 'mkfifo']
   tools.forEach(tool => linkTool(tool))
   try {
-    checkPreviewExecution()
-    withScriptCache(blockNode => {
+    await checkPreviewExecution()
+    await withScriptCache(async blockNode => {
       blockNode()
       checkTypeInput()
       const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
@@ -1589,24 +1618,24 @@ function checkOneShotEvaluation() {
         '(i64/% (i64/literal "1") (i64/literal "0"))', '(i64// (i64/literal "-9223372036854775808") (i64/literal "-1"))',
         '(i32// 1 0)', '(i32/% 1 0)', '(i32// -2147483648 -1)', '(if true (trap) 42)',
         '(array/get (array/literal i32/T) 1)')
-      compareEvaluationBatch(expressions)
-      compareEvaluationBatch([
+      await compareEvaluationBatch(expressions)
+      await compareEvaluationBatch([
         '(path/maybe-relative "a" "b")', '(path/maybe-relative "/" "b")',
         '(text/parse-i32 "-2147483648")', '(text/parse-i32 "2147483647")', '(text/parse-i32 "not a number")',
       ], ['--import', 'std/path', '--import', 'std/text'])
-      compareEvaluationBatch([
+      await compareEvaluationBatch([
         '(variant (option/T text/T) None)', '(variant (option/T text/T) Some "")',
         '(variant (option/T text/T) Some (ref/cast text/T (u16-array/literal 0 92 55296)))',
         ...[126, 127, 128].map(n => '(variant (option/T text/T) Some "' + 'x'.repeat(n) + '🌱!")'),
         '(variant (option/T i32/T) Some 0)', '(variant (option/T i32/T) None)',
         '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
       ], ['--import', 'std/option'])
-      compareEvaluationBatch([
+      await compareEvaluationBatch([
         ...['', '0 34 92', '240 159 140 177', '65 255', '65 226 130', '192 128', '237 160 128', '244 144 128 128']
           .map(bytes => '(utf8/decode (byte-array/literal ' + bytes + '))'),
         '(utf8/decode (byte-array/repeat 65 65537))',
       ], ['--import', 'std/utf8'])
-      compareEvaluationBatch([
+      await compareEvaluationBatch([
         ...[126, 127, 128].map(n => '(variant (result/T text/T i32/T) Ok "' + 'x'.repeat(n) + '🌱!")'),
         '(variant (result/T text/T i32/T) Err -2147483648)',
         '(variant (result/T text/T i32/T) Err 2147483647)',
@@ -1750,14 +1779,19 @@ function withScriptCache(check) {
     rmSync(node)
     writeFileSync(node, '#!/bin/bash\necho "node fallback" >&2\nexit 91\n', {flag: 'wx', mode: 0o755})
   }
-  try {
-    check(blockNode, cache)
-  } finally {
+  function restore() {
     delete env.DX_CACHE_DIR
     rmSync(checksum)
     rmSync(node)
     symlinkSync(process.execPath, node)
   }
+  let result
+  try {
+    result = check(blockNode, cache)
+  } finally {
+    if (!(result instanceof Promise)) restore()
+  }
+  if (result instanceof Promise) return result.finally(restore)
 }
 
 function checkWarmInputs(mode) {
@@ -3526,7 +3560,7 @@ async function checkLauncher() {
     execFileSync('bash', ['-c', 'type -P sha256sum'])
     symlinkSync(process.execPath, join(bin, 'node'))
     prepareApplication()
-    checkOneShotEvaluation()
+    await checkOneShotEvaluation()
     console.log('Standalone one-shot evaluation checks passed')
     return
   }
@@ -3728,7 +3762,7 @@ async function checkSessions() {
   await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
-  if (!workerData?.separate) checkOneShotEvaluation()
+  if (!workerData?.separate) await checkOneShotEvaluation()
   checkEvaluation()
   checkEvaluationImports()
   if (!workerData?.split) await checkPreviews()
@@ -4374,7 +4408,7 @@ try {
     case 'sessions': await checkSessions(); break
     case 'evaluation':
       prepareApplication()
-      checkOneShotEvaluation()
+      await checkOneShotEvaluation()
       break
     case 'direct': await checkDirect(); break
     case undefined: await checkLauncher(); break

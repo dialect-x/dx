@@ -45,12 +45,15 @@ They check all bytes across short reads and partial blocks, including edits with
 One-shot [evaluation](docs/spec/evaluator.md) displays options of text and signed 32-bit integers and the text results of `utf8/decode` without Node on Linux amd64.
 The compiler checks each constructor and payload before selecting a helper and preserves the inferred type spelling.
 
+The [launcher checks](.claude/skills/dx-compiler/references/tooling/commands.md) run up to eight independent installed evaluations concurrently on Linux amd64.
+Each traced invocation finishes alongside its hosted reference before the next change to the installation.
+
 ## Next small milestone
 
-Reduce the time to verify one-shot evaluation on Linux amd64.
-Measure the focused launcher checks and identify repeated setup or independent commands that can run concurrently.
-Keep the same installed invocations, output comparisons, missing helpers, trap counts and Node restrictions.
-Compare focused and integration timings on linux.local and retain a serial path for diagnosis.
+Reduce the time to verify native test execution on Linux amd64.
+Profile the core and workspace groups in `tests/test-host.mjs` and identify repeated work in the runner or its checks.
+Preserve cold starts, cache invalidation, session recovery and parity with the general runner.
+Measure focused and integration timings on linux.local.
 
 ## Bootstrap details
 

@@ -76,7 +76,10 @@ Run `node tests/launcher.mjs --compiler FILE.wasm --builds` for direct publicati
 Run `node tests/launcher.mjs --compiler FILE.wasm --cache` for distribution cache changes.
 Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` on Linux amd64 with sha256sum for one-shot evaluation.
 Use the shared reference session for single-line expressions when the installation stays unchanged.
+Up to eight installed commands run concurrently with Node blocked, each compared with the reply at its input index.
+For a serial run on Linux, prefix the focused command with `taskset -c 0` or select another single available CPU.
 Keep helper removal and process tracing checks separate so each reference uses the intended files and executable path.
+Wait for every active child to exit before restoring helpers, the trace wrapper or the Node executable, including after a failed comparison.
 When changing the comparisons, check the arguments, exit status and both output streams for every installed invocation.
 The full launcher suite separates direct commands and cache checks into private copies.
 With at least six CPU and memory slots it also separates program checks.
