@@ -85,13 +85,15 @@
 ; Retains parsed documents from one successfully loaded graph.
 ; Plain files with the same owner can also share immutable namespaces.
 ; Custom resolvers run on every load.
-(struct/opaque Cache [(mut documents (map/T text/T Registered)) (mut reads i32/T)])
+(struct/opaque Cache [(mut documents (map/T text/T Registered)) (mut reads i32/T) (mut anchor (option/T Unit))])
 
 ; Starts a separate document cache for one source loader.
-(fn cache [] Cache (new Cache (map/create) 0))
+(fn cache [] Cache (new Cache (map/create) 0 (variant _ None)))
 
 ; Shares parsed documents until the preview or original loader publishes its next graph.
-(fn fork-cache [(original Cache)] Cache (new Cache (get original documents) 0))
+; @param anchor Supplies an earlier entry snapshot when an edit restores its length.
+(fn fork-cache [(original Cache) (anchor (option/T Unit) :default (variant _ None))] Cache
+  (new Cache (get original documents) 0 anchor))
 
 ; Counts parser calls during the most recent graph load, including failed reads.
 (fn parse-count [(cache Cache)] i32/T (get cache reads))
@@ -116,6 +118,18 @@
 
 ; The first registration is the entry and needs every written occurrence.
 ; A cached dependency can become the entry on a later load.
+; A length match only chooses the reader's starting point.
+; The reader compares the actual text before sharing any forms.
+(fn/private prior-snapshot [(cache Cache) (input Source) (saved (option/T Registered))] (option/T reader/Snapshot)
+  (let old (get (try/option saved) unit)
+    (match (get cache anchor)
+      ((Some {source base snapshot (Some snapshot)})
+        :when (and (text/= (get base path) (get input path))
+          (= (text/code-unit-length (get base text)) (text/code-unit-length (get input text)))
+          (!= (text/code-unit-length (get (get old source) text)) (text/code-unit-length (get input text))))
+        (variant _ Some snapshot))
+      (_ (get old snapshot)))))
+
 ; A new revision shares syntax only and collects its own namespaces.
 (fn/private parse [(state State) (input Source) (owner text/T) (saved (option/T Registered))] (result/T Registered Error)
   (let/* [
@@ -138,9 +152,9 @@
                 ((non-null _) (with input {rows (get settings rows)}))
                 (_ input)))]
               (collect resolver owner source (get settings document) (variant _ None))))))
-      ((Some _)
+      ((Some {cache cache})
         (let/* [
-          (prior (option/and-then saved (lambda [file] (get (get file unit) snapshot))))
+          (prior (prior-snapshot cache input saved))
           (fresh (try/result (reader/snapshot text :previous prior :share-symbols true) :map-error error))]
           (let doc (reader/document fresh)
             (collect resolver owner (if (text/starts-with owner "std/")
@@ -323,6 +337,7 @@
         (do
           (try/result (dependencies state root read owner first))
           (match revision
-            ((Some current) (set (get current cache) documents (get current next)))
+            ((Some current) (do (set (get current cache) documents (get current next))
+              (set (get current cache) anchor (variant _ None))))
             (_ ()))
           (variant _ Ok (new Program owner (array/of-vector (get state units)) (get first document) resolver)))))))

@@ -1422,6 +1422,13 @@ async function sessions() {
     await check(0)
     change(entry, '\n' + fail)
     await check(1)
+    // Restore the original width with a different result and current failure coordinates.
+    change(entry, fail)
+    await check(1)
+    change(entry, '\n' + pass)
+    await check(0)
+    change(entry, fail.replace('global/get count', 'global/get other'))
+    await check(1)
     // Move a failing selection and its helper without changing their spelling.
     const shifted = fail.replace('(test "ignore" false)', '').replace('(fn size', '(test "ignore" true)\n(fn size')
     change(entry, shifted)

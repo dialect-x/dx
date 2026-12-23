@@ -155,6 +155,38 @@
       (! (result/is-ok (build "(array/T (array/T c/Cell))" cell)))
       (equal/same expected (build "Buckets" cell)))))
 
+(test "a resident test edit recovers unchanged forms when a temporary prefix disappears"
+  (let/* [
+    (history (pipeline/history))
+    (load (lambda [(documents source/Cache) (prefix text/T) (body text/T)]
+      (let entry (text/format prefix "(import dep) (test \"first\" true) (test \"edit\" " body ") (test \"last\" false)")
+        (match (source/load-entry "suite.dx" (lambda [file]
+          (match file
+            ("suite.dx" (variant _ Ok entry))
+            ("dep.dx" (variant _ Ok "(fn answer [] i32/T 42)"))
+            (_ (variant _ Err file)))) false (variant _ None) (variant _ None) :reuse (variant _ Some documents))
+          ((Ok input) input)
+          (_ (trap))))))
+    (prepare (lambda [(input source/Program)]
+      (match (pipeline/prepare-edit history input "tests" "") ((Ok item) item) (_ (trap)))))
+    (check (lambda [(input source/Program)] (suite/prepared (prepare input) (variant _ None) "edit")))
+    (initial (source/cache))
+    (base (load initial "" "(= (dep/answer) 42)"))
+    (_ (match (check base) ((Ok _) ()) (_ (trap))))
+    (next (pipeline/test-documents history initial))
+    (moved (load next "; temporary\n" "(= (dep/answer) 42)"))
+    (_ (match (check moved) ((Ok _) ()) (_ (trap))))
+    (restored (load (pipeline/test-documents history next) "" "(= (dep/answer) 43)"))
+    (invalid (load (pipeline/test-documents history next) "" "(= (dep/absent) 42)"))
+    (root (lambda [(input source/Program) (i i32/T)] (array/get (get (get input document) roots) i)))]
+    (and
+      (! (ref/same (root base 1) (root moved 1)))
+      (ref/same (root base 1) (root restored 1))
+      (! (ref/same (root base 2) (root restored 2)))
+      (ref/same (root base 3) (root restored 3))
+      (result/is-ok (check restored))
+      (! (result/is-ok (check invalid))))))
+
 (test "saved suites reuse reads only for the same checked expression and folding mode"
   (let/* [
     (history (pipeline/history))

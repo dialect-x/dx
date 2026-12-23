@@ -712,7 +712,9 @@
           (_ (return (variant _ Ok previous)))))))
     (prior (get active current))
     (_ (set active current (variant _ None)))
-    (documents (source/fork-cache (get active documents)))
+    (documents (if (get cache examples)
+      (pipeline/test-documents (get active history) (get active documents))
+      (source/fork-cache (get active documents))))
     (files ((vector/create InputFile)))
     (edit (new Edit active changed false (map/create) (vector/create)))
     ; Watch the physical entry once and expose marked fences only in dedicated test sessions.

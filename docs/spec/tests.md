@@ -161,6 +161,11 @@ The [compiler worker](../../compiler/lookup.dx) checks the source snapshot on ea
 A resident test session watches the physical entry and uses [the comment parser](../../std/comment.dx) to expose its marked `@example` fences.
 The expanded entry preserves the coordinates of both documentation examples and ordinary tests.
 Other compiler sessions keep the unexpanded source.
+
+When a test edit restores the checked entry’s UTF-16 length after a change in size, the reader starts from the checked entry’s syntax if available.
+This lets an edit recover unchanged forms after removing a temporary prefix.
+The reader compares the new text before sharing forms and the loader resolves imports again.
+A length match alone never validates a test body or a source location.
 The first execution can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
 A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
 On a hit it reports fresh outcomes using the saved test locations and the verified entry text.

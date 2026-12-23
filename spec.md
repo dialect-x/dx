@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-The [native test host](docs/spec/tests.md) sends the test list from each verified module directly to the dX reporter.
-The reporter only needs the staged source for failures.
+A [resident test session](docs/spec/tests.md#resident-test-execution) can recover unchanged forms after removing a temporary prefix.
+Returning to the checked entry’s length selects a reader snapshot and the reader still compares the actual text.
 
 ## Next small milestone
 
-Investigate occasional slow `dx test --stdio` replies after repeated edits to a filtered compiler suite.
-Measure the compiler and host separately across a long edit sequence and check that moving a failing test still updates its diagnostic.
+Measure how much time a resident test session spends reading, checking and lowering a large suite when a leading comment shifts every test.
+Look for repeated work that can be avoided while keeping positions and failure excerpts current.
 
 ## Bootstrap details
 
