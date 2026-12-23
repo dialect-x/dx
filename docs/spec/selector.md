@@ -4,7 +4,7 @@
 
 The [dX selector](../../tools/select.dx) reads [JSON and CSV files](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files) and [Markdown](../../.claude/skills/dx/references/commands/markdown.md) as read-only S-expressions.
 Name the file directly or give its exact basename in a directory query.
-Both the launcher and the [live reader](../../compiler/span.dx) use the same UTF-8 byte budget in [`selector/try-data-view`](../../std/selector.dx).
+Both the launcher and the [live reader](../../tools/span.dx) use the same UTF-8 byte budget in [`selector/try-data-view`](../../std/selector.dx).
 
 The Markdown view nests sections under ATX headings and includes each block’s original opening line as a string.
 Paragraphs preserve inline code as a separate node and fences keep their bodies as quoted text.
@@ -39,7 +39,7 @@ The parser reads each range at its original UTF-16 offsets and the selector veri
 Dense matches, ambiguous fields and `with` groups that can depend on an enclosing pipeline use the ordinary filtered read.
 [Selector tests](../../tests/selector.test.dx) compare these queries with document scans and check invalid input after the final match.
 
-The [dX selector](../../tools/select.dx) and the [live reader](../../compiler/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
+The [dX selector](../../tools/select.dx) and the [live reader](../../tools/span.dx) use [`selector/required-token-groups`](../../std/selector.dx) to skip matching when a required literal is missing.
 Both use [`selector-input/try-prepare`](../../std/selector-input.dx) to render data views, validate skipped inputs and choose whether to retain a tree.
 Generated forms can contain names absent from the original bytes, so only plain source can use the host’s literal search on the original text.
 [Prepared input tests](../../tests/selector-input.test.dx) check the byte and code unit limits, later queries after a miss and positions after a patch preview.
@@ -63,8 +63,10 @@ A [mixed list](launcher.md) can share one dX process across regular files and di
 With an explicit compiler the launcher builds the same dX selector for directories, regular files and stdin, including mixed lists and single-input patch previews.
 The [cache checks](../../tests/search-cache.mjs) run each output mode with Node blocked and reject stale commands after compiler replacement.
 The [host reader](../../tools/select.mjs) still handles edits outside the Linux staging path.
-Its [dX reader](../../compiler/span.dx) checks the flags before parsing the query and validates the operation before opening any source file.
-It reads the option prefix and query through the UTF-16 transfer page and returns the argument positions of the workspace and first path.
+The [selector command parser](../../tools/selector-command.dx) checks flag combinations before parsing the query and validates the operation before reading source bytes.
+The launcher passes single read modes directly to the selector.
+For combined options and edits it requests a plan with fixed operation tags and argument positions for the workspace and first path.
+The [live reader](../../tools/span.dx) passes the option prefix and query through its UTF-16 transfer page to the same parser.
 The host keeps the file names and handles filesystem access.
 Both paths use the same [structural queries](../../std/selector.dx) and fail quietly when a pipe closes before the complete revised source is written.
 The [checkout tests](../../tests/local-compiler.mjs) check invalidation and the [launcher tests](../../tests/launcher.mjs) exercise edits without Node.
@@ -127,8 +129,8 @@ A bare colon always needs a name, while only keywords directly inside braces can
 The ordinary reader resolves ambiguous cases.
 Both paths report the first error at its original offset.
 The first query that could match a file builds its tree and subsequent queries reuse it until the contents change.
-The [reader module](../../compiler/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
-The [reader](../../compiler/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
+The [reader module](../../tools/span.dx) shares `selector/may-match` with the dX command and calls the host’s native substring search on the original string.
+The [reader](../../tools/span.dx) builds a line index for detailed hits and reuses it with the parsed tree.
 The [selector](../../std/selector.dx) indexes written atoms and decoded text on the second query that uses only indexable patterns against a document.
 Once that index exists, a resident reader can use it directly for one-step atom, exact text or headed form queries, including choices of up to three such patterns.
 An empty string is a valid index key for `(text "")`.
@@ -145,7 +147,7 @@ Requests for forms, spans or revised source use offsets alone.
 Larger scans still read and validate every selected file without displacing earlier entries.
 The [selector checks](../../tests/select.mjs) exercise both limits, same-length edits, malformed input and deleted files.
 
-The [reader](../../compiler/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
+The [reader](../../tools/span.dx) prepares read-only JSON documents without copying the rendered text back into the parser through JavaScript.
 [`sexp/json-view`](../../std/sexp.dx) writes a single S-expression directly from validated JSON, preserving duplicate keys, number spellings and the depth limit of the tagged tree.
 For JSON details, the renderer records both pairs of UTF-16 boundaries as each value closes.
 Field ranges begin at the opening quote of the key and end immediately after the value.
@@ -173,12 +175,12 @@ The [selector library](../../std/selector.dx) checks that every replacement has 
 Removals keep the surrounding comments and whitespace and reject token merges and newly exposed script headers.
 The [selector checks](../../tests/select.mjs) replay mixed edits through the CLI and JSON-RPC.
 
-The [structural reader](../../compiler/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
+The [structural reader](../../tools/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
 The host slices the original source at those offsets so overlapping forms retain their exact spelling.
 Source-only edits return the count and revised text without reporting individual ranges.
 [Projection tests](../../tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
 
-The [dX reader](../../compiler/span.dx) formats default selector rows and patch previews in batches.
+The [dX reader](../../tools/span.dx) formats default selector rows and patch previews in batches.
 Long overlapping matches use slices of the original source at UTF-16 offsets.
 JSON replies and resident queries retain their structured fields.
 The [selector tests](../../tests/select.mjs) check output across page boundaries, removals, read failures and closed pipes.

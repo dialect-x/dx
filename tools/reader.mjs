@@ -19,7 +19,7 @@ export function writePreview(source) {
  * @returns A source range provider shared by queries, files and replacement checks.
  */
 export function standaloneReader(compiler) {
-  const path = fileURLToPath(new URL('../compiler/span.dx', import.meta.url))
+  const path = fileURLToPath(new URL('./span.dx', import.meta.url))
   const module = toolModule(compiler, path)
   // Reuse each literal or replacement without retaining completed requests.
   const decoded = new WeakMap()

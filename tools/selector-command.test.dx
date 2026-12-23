@@ -1,11 +1,11 @@
-(import span)
+(import selector-command)
 (import std/array)
 (import std/result)
 (import std/text)
 
 ; The callback traps if the parser asks for a path after the query.
-(fn/private command [(prefix (array/T text/T)) (paths i32/T :default 1)] (result/T span/Command text/T)
-  (span/try-command (+ (array/length prefix) paths) (lambda [i] (array/get prefix i))))
+(fn/private command [(prefix (array/T text/T)) (paths i32/T :default 1)] (result/T selector-command/Command text/T)
+  (selector-command/try-command (+ (array/length prefix) paths) (lambda [i] (array/get prefix i))))
 
 (test "selector options preserve path indices without loading file names"
   (and
@@ -41,3 +41,18 @@
     (match (command (array/literal _ "--write" "(file)"))
       ((Err "--write requires a patch") true)
       (_ false))))
+
+(test "selector targets distinguish missing files from unsupported writes"
+  (match (command (array/literal _ "--write" "(remove (atom x))"))
+    ((Err _) false)
+    ((Ok parsed)
+      (and
+        (match (selector-command/try-target parsed "stream" "-")
+          ((Err "Cannot write a directory, link or stream") true)
+          (_ false))
+        (match (selector-command/try-target parsed "missing" "absent.dx")
+          ((Err "Cannot open select path: absent.dx") true)
+          (_ false))
+        (match (selector-command/try-target parsed "file" "file.dx")
+          ((Ok _) true)
+          (_ false))))))

@@ -41,7 +41,7 @@ try {
 
   // Retaining a document must prevent further writes through either input handle.
   {
-    const reader = toolModule(seed, resolve('compiler/span.dx'))
+    const reader = toolModule(seed, resolve('tools/span.dx'))
     const batches = []
     const api = new WebAssembly.Instance(reader, {reader: {
       ranges(count) { batches.push(count) }, hit() {}, contains() { assert.fail() }, argument() { assert.fail() },

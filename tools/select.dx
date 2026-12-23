@@ -1,6 +1,7 @@
 (import repository)
 (import repository-path)
 (import selector-cache :as cache)
+(import selector-command :as command)
 (import revision)
 (import source-batch)
 (import std/array)
@@ -212,23 +213,17 @@
 
 ; Resolve the mode and basename before reading a source stream.
 (fn/private run [(mode text/T) (label text/T) (request selector/Request) (roots (array/T text/T))] unit/T
-  (match (get request action)
-    ((:or (Files) (Replace _)) :when (text/= mode "spans")
-      (fail "--spans requires a read-only query over source forms"))
-    ((Replace _) :when (text/= mode "forms") (fail "--forms requires a read-only query"))
-    ((:or (Files) (Select _)) :when (text/= mode "source") (fail "--source requires a patch"))
-    (_
-      (let/* [
-        (groups (selector/required-token-groups (get request action) :single-use true))
-        (found (match label
-          (_ :when (= (array/length roots) 0) (select-file mode label request groups (variant _ None)))
-          ("directory" (repository/directories roots (walk mode request groups)))
-          (_ (source-batch/require
-            (repository/batch label (source-batch/read roots :frames (text/= label "frames"))
-              (lambda [file] (select-file mode (get file label) request groups (variant _ Some file)))
-              (walk mode request groups))))))]
-        ; Distinguish a staged miss from a failed stream that the host can retry.
-        (if found () (cli/exit (if (staged mode) 5 1)))))))
+  (let/* [
+    (groups (selector/required-token-groups (get request action) :single-use true))
+    (found (match label
+      (_ :when (= (array/length roots) 0) (select-file mode label request groups (variant _ None)))
+      ("directory" (repository/directories roots (walk mode request groups)))
+      (_ (source-batch/require
+        (repository/batch label (source-batch/read roots :frames (text/= label "frames"))
+          (lambda [file] (select-file mode (get file label) request groups (variant _ Some file)))
+          (walk mode request groups))))))]
+    ; Distinguish a staged miss from a failed stream that the host can retry.
+    (if found () (cli/exit (if (staged mode) 5 1)))))
 
 ; Buffer one reply until every path succeeds so a later error can discard earlier matches.
 (struct/private Reply [(pages (vector/T byte-array/T)) (mut tail text/Builder)])
@@ -361,9 +356,23 @@
           ((None) (trap)))
         (variant Target Named index path))))))
 
+; Return only indices and fixed tags so the launcher never reparses user-provided paths.
+(fn/private plan [(kind text/T) (args (array/T text/T))] unit/T
+  (match (command/try-command (array/length args) (lambda [index] (array/get args index)))
+    ((Err message) (fail message))
+    ((Ok (:as {:first :workspace :mode :write :check} parsed))
+      (match (command/try-target parsed kind (array/get args first))
+        ((Err message) (fail message))
+        ((Ok _)
+          (let/* [
+            (view (match mode ("details" "json") ("preview" "list") (_ mode)))
+            (action (if check (if write "apply" "check") (if write "write" "read")))]
+            (cli/println (text/format first " " workspace " " view " " action))))))))
+
 ; Lists matches and previews edits in directories or stages a patch for one source stream.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "plan" kind :rest args) (plan kind args))
     ((:array "session" "" :rest paths)
       (session (array/map (repository/require-session-roots "selector" paths)
         (lambda [root] (variant Target Granted root))) false))
@@ -371,13 +380,12 @@
     ((:array mode expr label :rest roots)
       (match (selector/try-parse-request expr)
         ((Err message) (fail message))
-        ; Keep the operation separate from its report format so patch errors precede source errors.
-        ((Ok request) :when (or (text/= mode "write") (text/= mode "stage-check"))
-          (match (get request action)
-            ((Replace _)
+        ((Ok request)
+          (match (command/try-validate request mode (text/= mode "write") (text/= mode "stage-check"))
+            ((Err message) (fail message))
+            ((Ok _) :when (or (text/= mode "write") (text/= mode "stage-check"))
               (match roots
                 ((:array "json") (run "write-json" label request (array/literal _)))
                 (_ (run "write" label request roots))))
-            (_ (fail (if (text/= mode "write") "--write requires a patch" "--check requires a patch")))))
-        ((Ok request) (run mode label request roots))))
+            ((Ok _) (run mode label request roots))))))
     (_ (fail "Expected a mode, query and source label"))))

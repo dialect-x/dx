@@ -395,7 +395,7 @@ A [source map](../.claude/skills/dx/references/commands/wasm.md) relates offsets
 
 ### Span
 
-A [source span](../compiler/span.dx) identifies a range by its start and end offsets in the source text.
+A [source span](../tools/span.dx) identifies a range by its start and end offsets in the source text.
 
 ### Specialization
 

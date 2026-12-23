@@ -641,7 +641,7 @@ function checkSource(pack, read) {
   }
 }
 
-const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'compiler/span.dx', 'compiler/adapter.dx', 'compiler/target-entry.dx', 'compiler/dependency-report.dx']
+const compilerEntries = ['compiler/lookup.dx', 'compiler/dependency.dx', 'compiler/range.dx', 'tools/span.dx', 'compiler/adapter.dx', 'compiler/target-entry.dx', 'compiler/dependency-report.dx']
 
 function checkGeneratedChecker(pack, read, host, sources) {
   const root = mkdtempSync(join(work, 'checker-'))
@@ -664,6 +664,11 @@ function checkGeneratedChecker(pack, read, host, sources) {
     const file = path.slice('compiler/'.length)
     writeFileSync(join(root, file), file === 'lookup.dx' ? source + adapter : source, {flag: 'wx'})
     const text = pack(source)
+    inventory.set(path, read(host.names(text)))
+    host.put(table, pack(path), text)
+  }
+  for (const path of ['tools/span.dx', 'tools/selector-command.dx']) {
+    const text = pack(readFile(path))
     inventory.set(path, read(host.names(text)))
     host.put(table, pack(path), text)
   }
@@ -4369,7 +4374,7 @@ function checkGraphCoverage(inventory, remaining) {
   const count = remaining.size
   for (const [file, entries] of inventory) {
     if (!entries) continue
-    const owner = file.slice('compiler/'.length, -3)
+    const owner = file.slice(file.indexOf('/') + 1, -3)
     const names = entries.split(' ')
     const expected = names.map(name => {
       const key = owner + '/' + name

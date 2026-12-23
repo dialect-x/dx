@@ -1156,7 +1156,6 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   const standard = join(root, 'std/fixture.dx')
   const program = '(import std/cli) (import message) (fn main [] unit/T (do (cli/eprintln (message/get)) (cli/exit 1)))'
   // Recover a broken compiler entry without rebuilding it first.
-  cpSync(join(repo, 'compiler/span.dx'), join(root, 'compiler/span.dx'), {errorOnExist: true, force: false})
   writeFileSync(entry, program.slice(0, -1), {flag: 'wx'})
   execFileSync(dx, ['fix', '--write', entry], {cwd: app, env})
   assert.equal(readFileSync(entry, 'utf8'), program)

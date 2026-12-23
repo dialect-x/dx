@@ -84,7 +84,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   source "$repo/tools/command-help.sh" help "$@"
   exit
 fi
-[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch ]] || { usage; exit 2; }
+[[ $# -ge 2 || ${1-} == eval || ${1-} == recover || ${1-} == test || ${1-} == deps || ${1-} == fetch || ${1-} == select ]] || { usage; exit 2; }
 if [[ -n ${DX_CACHE_DIR:-} && $DX_CACHE_DIR != /* ]]; then
   echo 'DX_CACHE_DIR must be an absolute path' >&2
   exit 2
@@ -766,20 +766,20 @@ fi
 if [[ $mode == select ]]; then
   request=("$@")
   selector_compiler=
-  if [[ $1 == --compiler && -n ${2-} && $# -gt 2 ]]; then
+  if [[ ${1-} == --compiler && -n ${2-} && $# -gt 2 ]]; then
     selector_compiler=$2
     shift 2
   fi
   select_stream() {
     local view=list
-    if [[ $1 == --stdio ]]; then
+    if [[ ${1-} == --stdio ]]; then
       shift
       load_stream_tools || { echo 'Missing tools/stream.sh for dx select --stdio.' >&2; exit 2; }
       query_session "$selector_compiler" "" "$@"
     fi
-    case $1 in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
+    case ${1-} in --forms|--spans|--json|--source) view=${1#--}; shift ;; esac
     [[ $# -ge 2 && $1 != --* ]] || return 0
-    if [[ $view == source && ( $# != 2 || ( $2 != - && ( -d $2 || -L $2 ) ) ) ]]; then return 0; fi
+    if [[ $view == source && ( $# != 2 || ( $2 != - && ( ! -f $2 || -L $2 ) ) ) ]]; then return 0; fi
     if [[ -z $selector_compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
       stream_tool select "$2" "$view" "$1" "$2"
     fi
@@ -787,9 +787,6 @@ if [[ $mode == select ]]; then
     query_inputs select "$selector_compiler" "$view" "$@"
   }
   select_stream "$@"
-  checked_edit=()
-  if [[ $1 == --check || $1 == --write || $1 == --json || $1 == --source ]] &&
-     load_stream_tools && declare -F select_edit >/dev/null; then select_edit "$@"; fi
 fi
 if [[ $mode == fmt ]]; then
   selected=
@@ -1047,8 +1044,8 @@ if [[ $mode == test && $listing != run ]]; then
   exec node "$repo/tools/test.mjs" "$@"
 fi
 if [[ $mode == select ]]; then
-  # Only checked edits need the inspection helpers above.
-  if (( ${#checked_edit[@]} )); then edit_file "${checked_edit[@]}"; fi
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx select.' >&2; exit 2; }
+  select_plan "$@"
   exec node "$repo/tools/select.mjs" "${request[@]}"
 fi
 if [[ $mode == lint ]]; then

@@ -1,0 +1,87 @@
+(import std/reader)
+(import std/result)
+(import std/selector)
+(import std/text)
+(import std/utf16)
+
+(struct/private Flags [(json bool/T :default false) (forms bool/T :default false) (spans bool/T :default false)
+  (source bool/T :default false) (write bool/T :default false) (check bool/T :default false)
+  (workspace i32/T :default -1)])
+
+; Holds a checked selector command with zero-based argument indices.
+; The workspace index is -1 when the command uses the default import roots.
+(struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (write bool/T) (check bool/T)])
+
+(fn/private usage [] text/T
+  "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...")
+
+; Rejects malformed host text before parsing the selector.
+(fn try-query [(expression text/T)] (result/T selector/Request text/T)
+  (match (utf16/scalar-count (ref/cast u16-array/T expression))
+    ((Ok _) (selector/try-parse-request expression))
+    ((Err at) (raise (reader/diagnostic "<selector>" expression at "unpaired UTF-16 surrogate")))))
+
+; Checks the operation before opening input, including direct stream requests.
+(fn try-validate [(request selector/Request) (mode text/T) (write bool/T) (check bool/T)] (result/T unit/T text/T)
+  (match (get request action)
+    ((:or (Files) (Replace _)) :when (text/= mode "spans") (raise "--spans requires a read-only query over source forms"))
+    ((Replace _) :when (text/= mode "forms") (raise "--forms requires a read-only query"))
+    ((:or (Files) (Select _)) :when check (raise "--check requires a patch"))
+    ((:or (Files) (Select _)) :when (text/= mode "source") (raise "--source requires a patch"))
+    ((:or (Files) (Select _)) :when write (raise "--write requires a patch"))
+    (_ (variant _ Ok ()))))
+
+; Checks the target kind after parsing options and the query.
+(fn try-target [(command Command) (kind text/T) (path text/T)] (result/T unit/T text/T)
+  (let {:check :write :mode} command
+    (match kind
+      ("file" (variant _ Ok ()))
+      ("missing" :when (or write check (text/= mode "source")) (raise (text/format "Cannot open select path: " path)))
+      (_ :when write (raise "Cannot write a directory, link or stream"))
+      ("stream" (variant _ Ok ()))
+      (_ :when (or check (text/= mode "source")) (raise "Expected one regular file or -"))
+      (_ (variant _ Ok ())))))
+
+; Resolve flag conflicts before parsing the query and check its operation before opening any input.
+(fn/private prepare [(flags Flags) (expression text/T) (first i32/T) (count i32/T)] (result/T Command text/T)
+  (let/* [
+    ({:json :forms :spans :source :write :check :workspace} flags)
+    (_ (if (or
+      (and (or write check source) (! (= (- count first) 1)))
+      (and (>= workspace 0) (! check))
+      (and source (or forms spans json write))
+      (and spans (or forms json write))) (raise (usage)) ()))
+    (_ (if (and forms json) (raise "--forms requires a read-only query without --json") ()))
+    (mode (match flags
+      ({source true} "source")
+      ({forms true} "forms")
+      ({spans true} "spans")
+      ({json true} "details")
+      (_ "preview")))
+    (request (try/result (try-query expression)))
+    (_ (try/result (try-validate request mode write check)))]
+    (variant _ Ok (new Command request mode first workspace write check))))
+
+(type/alias/private Argument (-> i32/T text/T))
+
+(fn/private options [(count i32/T) (arg Argument) (i i32/T) (flags Flags)] (result/T Command text/T)
+  (let next (+ i 1)
+    (if (>= next count) (raise (usage))
+      (let value (apply arg i)
+        (match value
+          ("--forms" (options count arg next (with flags {forms true})))
+          ("--json" (options count arg next (with flags {json true})))
+          ("--spans" (options count arg next (with flags {spans true})))
+          ("--source" (options count arg next (with flags {source true})))
+          ("--write" (options count arg next (with flags {write true})))
+          ("--check" (options count arg next (with flags {check true})))
+          ("--workspace" :when (< (get flags workspace) 0)
+            (let path (apply arg next)
+              (if (or (text/= path "") (text/starts-with path "--")) (raise (usage))
+                (options count arg (+ next 1) (with flags {workspace next})))))
+          (_ :when (text/starts-with value "--") (raise (usage)))
+          (_ (prepare flags value next count)))))))
+
+; Parses only the option prefix and query, leaving path strings with the host.
+(fn try-command [(count i32/T) (arg (-> i32/T text/T))] (result/T Command text/T)
+  (options count arg 0 (new Flags {})))

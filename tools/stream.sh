@@ -396,7 +396,7 @@ query_session() {
   if [[ $tool == select && ${2-} != -- ]]; then
     named=1
     if (( $# == 0 )); then
-      echo 'Usage: dx select [--compiler FILE.wasm] --stdio FILE...' >&2
+      select_plan
       exit 2
     fi
   fi
@@ -407,7 +407,7 @@ query_session() {
   stream_arguments "$@" || { echo "Expected UTF-8 $tool arguments." >&2; exit 2; }
   for path in "${roots[@]}"; do
     if [[ -n $named && ( $path == - || $path == --* ) ]]; then
-      echo 'Usage: dx select [--compiler FILE.wasm] --stdio FILE...' >&2
+      select_plan
       exit 2
     elif stream_directory "$path"; then
       kinds+=d
@@ -628,13 +628,9 @@ check_edit() {
   else
     inspection_file "$workspace" || return 1
   fi
-  # Reuse a private compiler from prepare_query_command when cache verification was unavailable.
   if [[ -z $selector_compiler && -f $repo/tools/bootstrap.mjs ]]; then
-    if [[ -f $work/lookup.wasm ]]; then compiler=$work/lookup.wasm
-    else
-      compiler=$work/dx.wasm
-      cached_checkout "$compiler" 2>/dev/null || return 1
-    fi
+    compiler=$work/dx.wasm
+    cached_checkout "$compiler" 2>/dev/null || return 1
   fi
   args=("${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$compiler" --std-preopen "${source[@]}" "$query")
   if "${args[@]}" -- --locations "$dir" "$repo" 3<&- < "$work/$2" >/dev/null 2>"$work/error"; then return 0; else status=$?; fi
@@ -701,12 +697,11 @@ stage_edit() {
   if [[ $mode == fmt ]]; then echo 'Invalid formatter response' >&2; exit 1; fi
 }
 edit_file() {
-  local work= run_module template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
+  local work= run_module=${6-} template= tool=preview failure=1 checked=${3-} detail=${4-} workspace=${5-}
   if [[ $mode == select && $1 == - && -n $checked ]]; then
     local root
     [[ $OSTYPE == linux* && ! -d /dev/stdin ]] && stream_arguments "$@" &&
       type -P wc >/dev/null && stdin_workspace "$workspace" || return 0
-    prepare_query_command select "$selector_compiler"
     stage_edit "$@" 3<&0
     echo 'Invalid selector response' >&2
     exit 2
@@ -721,8 +716,7 @@ edit_file() {
   fi
   stream_work "$template" || return 0
   if [[ $mode == fmt ]]; then prepare_formatter "" || exit 1
-  elif [[ $tool == select ]]; then prepare_query_command select "$selector_compiler"
-  elif ! prepare_stream_tool "$tool"; then release_stream_tool; return 0
+  elif [[ $tool != select ]] && ! prepare_stream_tool "$tool"; then release_stream_tool; return 0
   fi
   if { exec 3< "$1"; } 2>/dev/null; then
     stage_edit "$@"
@@ -730,31 +724,42 @@ edit_file() {
   fi
   release_stream_tool
 }
-# Only checked previews can use the staging protocol on standard input.
-select_edit() {
-  local action= workspace= detail= source= write=
-  while (( $# > 2 )); do
-    if [ "$1" = --json ]; then detail=json
-    elif [ "$1" = --source ]; then source=1
-    elif [ "$1" = --write ]; then write=1
-    elif [ "$1" = --check ]; then action=preview
-    elif [ "$1" = --workspace ] && [[ -z $workspace && -n $2 && $2 != --* && ! -L $repo/tools/select.mjs ]]; then
-      workspace=$2
-      shift
-    else return 0
-    fi
-    shift
-  done
-  [[ $# == 2 && $1 != --* && ( $2 != -* || ( $2 == - && -n $action && -z $write ) ) ]] || return 0
-  if [[ -n $action ]]; then
-    [[ ( $2 == *.dx || ${2##*/} != *.* ) && -d $repo/std && ! -L $repo/std ]] || return 0
-    if [[ -n $source ]]; then
-      [[ -z $detail$write ]] || return 0
-      action=source
-    elif [[ -n $write ]]; then action=write
-    fi
-    checked_edit=("$2" "$1" "$action" "$detail" "$workspace")
-  elif [[ -n $write && -z $source$workspace ]]; then
-    edit_file "$2" "$1" "" "$detail"
+# Keep argument bytes in the shell and let the selector decide which operation is valid.
+select_plan() {
+  local work= run_module kind=other target= plan first wi view action query workspace= checked= detail= status
+  local selector_compiler=$selector_compiler
+  local pattern='^([1-9][0-9]{0,7}) (-1|[1-9][0-9]{0,7}) (list|json|forms|spans|source) (read|check|write|apply)$'
+  if (( $# )); then target=${!#}; fi
+  if [[ $target == - ]]; then kind=stream
+  elif [[ -L $target ]]; then kind=other
+  elif [[ -f $target ]]; then kind=file
+  elif [[ ! -e $target ]]; then kind=missing
   fi
+  prepare_query_command select "$selector_compiler"
+  plan=$("${plain_compiler[@]}" "$run_module" plan "$kind" "$@" </dev/null) || exit 2
+  [[ $plan =~ $pattern ]] || { echo 'Invalid selector plan' >&2; exit 2; }
+  IFS=' ' read -r first wi view action <<< "$plan"
+  (( first < $# && wi < first - 1 )) || exit 2
+  query=${!first}
+  if (( wi >= 0 )); then wi=$((wi + 1)); workspace=${!wi}; fi
+  shift "$first"
+  case $action in
+    read)
+      release_stream_tool
+      query_inputs select "$selector_compiler" "$view" "$query" "$@"
+      return ;;
+    check) checked=preview; if [[ $view == source ]]; then checked=source; fi ;;
+    apply) checked=write ;;
+  esac
+  (( $# == 1 )) || exit 2
+  if [[ $view == json ]]; then detail=json; fi
+  if [[ -z $checked || ( ( $1 == *.dx || ${1##*/} != *.* ) && -d $repo/std && ! -L $repo/std ) ]]; then
+    if [[ -n $work && -f $work/lookup.wasm ]]; then selector_compiler=$work/lookup.wasm; fi
+    # Give staging its own cleanup trap while retaining the prepared selector for the edit.
+    if (edit_file "$1" "$query" "$checked" "$detail" "$workspace" "$run_module"; exit 4); then exit 0
+    else status=$?
+    fi
+    if [[ $status != 4 ]]; then exit "$status"; fi
+  fi
+  release_stream_tool
 }

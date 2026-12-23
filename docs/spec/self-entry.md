@@ -95,7 +95,7 @@ On failure they report integers, booleans and text directly and render other val
 A missing renderer leaves the test expression and source location intact.
 The standalone compiler checks explicit local annotations in `let` and `let/*` and passes the expected type into generic initializers.
 
-The [source range adapter](../../compiler/span.dx) reports written forms in closing order to the selector and bracket repair tool.
+The [source range adapter](../../tools/span.dx) reports written forms in closing order to the selector and bracket repair tool.
 It uses UTF-16 offsets so the host can slice the original source without translating byte offsets.
 The standalone reader passes ranges directly to structural editing tools.
 [Form output](../../.claude/skills/dx/references/commands/select.md) lets one query feed another or supply a batch of tagged records to `sexp/try-read-many`.

@@ -300,10 +300,14 @@ The launcher stages one requested regular file at a time and a later request can
 [Checked structural edits](docs/spec/launcher.md) on Linux amd64 use the selected compiler for both the selector and the staged revision.
 Workspace imports, JSON listings and stdin previews work without a bundled compiler or Node.
 
+[Selector options](docs/spec/selector.md) now share dX validation across the launcher and live reader.
+Invalid combinations and unsupported write targets leave stdin and source files untouched with Node blocked.
+
 ## Next small milestone
 
-Move selector option validation and usage diagnostics into shared dX code.
-Exercise invalid flag combinations, unsupported write targets and missing inputs with Node blocked, without consuming stdin or modifying a file on a usage error.
+Remove the JavaScript fallback for selector edits on Linux amd64.
+Exercise missing workspaces, unsupported sources, linked files and staging failures with Node blocked.
+Keep existing files intact on failure and preserve diagnostics for checked revisions.
 
 ## Bootstrap details
 

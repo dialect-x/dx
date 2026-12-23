@@ -18,7 +18,7 @@ out=$work/dx-tools
 mkdir -p "$out"/{compiler,lib,std,tools/operation}
 cp -- "$1" "$out/lib/dx.wasm"
 cp -- "$repo"/{dx,install.sh,LICENSE,unicode-license.txt,AUTHORS.md} "$out/"
-cp -- "$repo"/compiler/{span,test-output,test-record}.dx "$out/compiler/"
+cp -- "$repo"/compiler/{test-output,test-record}.dx "$out/compiler/"
 standard=()
 for file in "$repo"/std/*.dx; do
   [[ $file == *.test.dx || ! -f $file || -L $file ]] || standard+=("$file")
@@ -31,7 +31,7 @@ tools=(
   standalone-session.mjs standalone.mjs test-compiler.mjs test-discovery.mjs test-runtime.mjs test.mjs
   transfer.mjs type.mjs wasm-to-dx.mjs
   host-import.dx locate.dx provider.dx provider-report.dx wit.dx recover.dx recovery.dx repository.dx repository-path.dx
-  preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx source-batch.dx source-map.dx wasm-to-dx.dx
+  preview.dx repair.dx revision.dx search.dx select.dx selector-cache.dx selector-command.dx span.dx source-batch.dx source-map.dx wasm-to-dx.dx
   scalar-i32.wat scalar-i64.wat scalar-bool.wat scalar-text.wat scalar-host.h scalar-options.txt eval-helpers.txt
   test-files.dx test-host.c test-host.sh compiler-worker.h compile-host.sh
   build-host.c build-host.sh capability-host.c clock-host.h command-engine.h native-command.c process-host.h tcp-host.h

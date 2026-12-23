@@ -3433,6 +3433,38 @@ function checkTypedPatch() {
   const rows = name + ':2:5: answer => changed\n'
   write(name, input)
   write('checked-dep.dx', '(fn n [] i32/T 1)')
+  const inode = lstatSync(path).ino
+  const usage = /^Usage: dx select /
+  for (const [args, expected] of [
+    [[], usage],
+    [['--stdio', '-'], usage],
+    [['--check', query], usage],
+    [['--forms', '--json', '(', '-'], /^--forms requires/],
+    [['--check', '--source', '(atom x)', '-'], /^--check requires/],
+    [['--workspace', 'a', '--workspace', 'b', '--check', '(', '-'], usage],
+    [['--write', query, '-'], /^Cannot write a directory/],
+    [['--write', query, '.'], /^Cannot write a directory/],
+    [['--source', query, '.'], /^Expected one regular file/],
+    [['--write', query, 'missing.dx'], /^Cannot open select path: missing.dx/],
+    [['--check', '--write', query, name, name], usage],
+    [['--write', '--source', query, name], usage],
+  ]) {
+    const reader = openSync(path, 'r')
+    try {
+      const result = spawnSync(dx, ['select', ...args], {
+        cwd: app, env: {...env, DX_COMPILER: ''}, stdio: [reader, 'pipe', 'pipe'], encoding: 'utf8',
+      })
+      assert.equal(result.status, 2, args.join(' ') + result.stderr)
+      assert.equal(result.stdout, '')
+      assert.match(result.stderr, expected)
+      assert.equal(readFileSync(reader, 'utf8'), input)
+    } finally {
+      closeSync(reader)
+    }
+  }
+  assert.equal(lstatSync(path).ino, inode)
+  assert.equal(invoke(['select', '--json', '--json', query, name], {selected: ''}),
+    invoke(['select', '--json', query, name], {selected: ''}))
   assert.equal(apply([]), rows)
   // Neither stage may silently use the bundled compiler or selector.
   const selected = ['select', '--compiler', compiler, '--check']
@@ -3832,7 +3864,7 @@ async function checkLauncher() {
   }
   assert.deepEqual(readdirSync(operations).sort(), expected.sort())
   linkEngineCache(home)
-  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
+  assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['test-output.dx', 'test-record.dx'])
   const list = readFileSync(join(checkout, 'tools/eval-helpers.txt'), 'utf8')
   assert.equal(list, readFileSync(join(repo, 'tools/eval-helpers.txt'), 'utf8'))
   const helpers = list.trimEnd().split('\n').map(name => 'eval-' + name)

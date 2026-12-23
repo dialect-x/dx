@@ -244,7 +244,7 @@ async function checkModules(warm) {
   checkToolKey()
   assert.equal(execFileSync(process.execPath, seeded, warm), selected)
   // A small command replays a real reader build without another full compiler startup.
-  const report = compileStandalone(compiler, join(work, 'compiler/span.dx'), 'module-inputs')
+  const report = compileStandalone(compiler, join(work, 'tools/span.dx'), 'module-inputs')
   const replay = join(work, 'replay.dx')
   writeFileSync(replay, `(import std/cli) (fn main [] unit/T (cli/print ${JSON.stringify(report.toString())}))`, {flag: 'wx'})
   writeFileSync(seed, compileStandalone(compiler, replay, 'build'))
@@ -253,7 +253,7 @@ async function checkModules(warm) {
   assert.equal(execFileSync(process.execPath, select, warm), selected)
   assert.equal(execFileSync(process.execPath, seeded, warm), selected)
 
-  for (const file of ['compiler/span.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
+  for (const file of ['tools/span.dx', 'tools/selector-command.dx', 'std/reader.dx', 'std/selector.dx', 'std/selector-input.dx', 'std/sexp.dx']) {
     const input = join(work, file)
     const original = readFileSync(input)
     writeFileSync(input, Buffer.concat([original, Buffer.from('\n; changed\n')]))
@@ -278,8 +278,8 @@ function edit(file, before, after, check) {
 try {
   copyFileSync(join(root, 'dx'), dx, constants.COPYFILE_EXCL)
   copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'selector-input.dx', 'sexp.dx'])
-  copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository-path.dx'])
-  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx', 'pipeline.dx'])
+  copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository-path.dx', 'span.dx', 'selector-command.dx'])
+  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['pipeline.dx'])
   mkdirSync(join(work, 'tree'))
   for (const name of ['file', '.hidden', '_build']) writeFileSync(join(work, 'tree', name), 'needle')
   assert.equal(run(), expected)
