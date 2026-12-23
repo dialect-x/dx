@@ -223,7 +223,10 @@ Test the reverse order with a build as the sole request on the original program.
 After editing an import, compare the first check or position response with a fresh session.
 Include an invalid test body that the initial build did not check.
 Only retain a build after lowering because lazy standard bodies can add call target predictions.
-Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files.
+Limit this extra baseline to multi-unit programs with at most 1,048,576 UTF-16 code units across distinct files by default.
+Use the 4,194,304 limit for resident binary publication and test workers.
+Run `./dx test --filter "resident builds bound" compiler/revision.test.dx` to check both boundaries.
+Compare a body type error with a whole-file replacement at the same point in the edit sequence and record peak worker memory.
 Time the first edited request as well as warmed medians because retaining large graphs can force the engine to grow its heap.
 Check both the saved pass and its independent baseline for call target predictions before sharing a body with a fresh symbol table.
 Compare emitted bytes after an edit and a failed check with `tests/commands.sh build-session`.

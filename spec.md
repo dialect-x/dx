@@ -151,11 +151,13 @@ The publisher reuses validation for identical bytes while rechecking grants and 
 
 [Build sessions](docs/spec/sessions.md) can replay the last successful command or module after a failed edit when every watched input matches again.
 
+Resident binary builds can reuse checked dependencies across edits to the compiler itself.
+
 ## Next small milestone
 
-Profile resident self-builds after a valid dependency edit that changes the emitted compiler.
-Compare the costs of loading, checking and lowering with those of a clean build.
-Reduce the dominant repeated work while checking bytes and diagnostics against fresh compilations.
+Investigate slower resident self-build diagnostics when an edit replaces a dependency's declarations.
+Compare whole-file replacements with isolated type errors and measure time spent rechecking and collecting garbage.
+Check diagnostics and repaired output against fresh compilations.
 
 ## Bootstrap details
 

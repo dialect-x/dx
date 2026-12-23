@@ -136,12 +136,13 @@
     (_ (module-of input index items (variant _ Plain) dependencies))))
 
 ; Builds a command or plain module from an editor snapshot with a fresh symbol pass.
+; @param resident Keeps larger checked programs available for repeated edits.
 (fn prepared [(snapshot pipeline/Prepared) (plain bool/T)
-  (evaluator (option/T compile-request/Evaluator) :default (variant _ None))] (result/T byte-array/T text/T)
+  (evaluator (option/T compile-request/Evaluator) :default (variant _ None)) (resident bool/T :default false)] (result/T byte-array/T text/T)
   (pipeline/with-build snapshot plain (lambda [input index items entry dependencies]
     ; A successful lowering can retain this index as a baseline for subsequent edits.
     (let/* [
       (_ (symbol/set-evaluator index evaluator))
       (built (lower input index items entry dependencies))
       (_ (symbol/set-evaluator index (variant _ None)))]
-      built))))
+      built)) :resident resident))

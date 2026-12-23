@@ -201,13 +201,13 @@
 
 ; Checks a prepared build and retains a reusable baseline only after successful lowering.
 ; The lowering step can still record predictions while checking reachable standard bodies.
-; @param source-limit Caps the UTF-16 units of source retained for the next build.
+; @param resident Allows a build or test worker to retain one compiler-sized baseline.
 ; @param listing Leaves standard bodies needed only for emission unchecked.
 ; @param edits Retains a fully checked alternate when helper edits prevent baseline reuse.
 ; @param tests Receives ownership of fresh test declarations in source order before selecting exports.
 (fn with-build [(prepared Prepared) (plain bool/T)
   (lower (-> source/Program symbol/T graph/Checked (option/T Command) (option/T graph/Dependencies)
-    (result/T byte-array/T text/T))) (source-limit i32/T :default 1048576)
+    (result/T byte-array/T text/T))) (resident bool/T :default false)
   (listing bool/T :default false) (tests (option/T (array/T test-case/T)) :default (variant _ None))
   (edits (option/T TestHistory) :default (variant _ None))]
   (result/T byte-array/T text/T)
@@ -217,6 +217,7 @@
     (state (get prepared snapshot))
     (prior (get state saved))
     (owned (current prepared))
+    (source-limit (if resident 4194304 1048576))
     (cached (and owned (>= (array/length units) 2) (fits-build-cache units 0 source-limit)))
     ; Only a listing on this exact snapshot can be replaced by its first successful emission.
     (promote (and cached (get state list-only) (! listing)))

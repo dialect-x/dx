@@ -789,7 +789,8 @@
     (if plain (variant _ Plain) (variant _ Build)) "" (variant _ None)
     (lambda [prepared files]
       (let/* [
-        (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host)))))
+        (bytes (try/result (build/prepared prepared plain (compile-host/evaluator (get (get cache input) host))
+          :resident (and publish (! once)))))
         (present (array/filter files (lambda [file] (match (get file content) ((Some _) true) (_ false)))))
         (_ (if publish
           (let/* [

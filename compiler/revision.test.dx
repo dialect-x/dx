@@ -1177,6 +1177,35 @@
       (result/is-ok (verify "(test \"other\" (= 1 (run)))"))
       (result/is-ok (verify "")))))
 
+(test "resident builds bound checked dependencies across distinct source files"
+  (let/* [
+    (entry "(import dep) (fn answer [] i32/T (dep/value))")
+    (dep "(fn value [] i32/T 42) ;")
+    (fixed (+ (text/code-unit-length entry) (text/code-unit-length dep)))
+    (accepts (lambda [(size i32/T) (resident bool/T) (expected bool/T)]
+      (let/* [
+        (padding (ref/cast text/T (u16-array/repeat 32 (- size fixed))))
+        (input (match (source/load "app.dx" (lambda [path]
+          (variant _ Ok (match path
+            ("app.dx" entry)
+            ("dep.dx" (text/format dep padding))
+            (_ (trap))))))
+          ((Ok value) value)
+          (_ (trap))))
+        (prepared (match (pipeline/prepare-edit (pipeline/history) input "module" "")
+          ((Ok value) value)
+          (_ (trap))))]
+        (result/is-ok (pipeline/with-build prepared true (lambda [_ _ _ _ dependencies]
+          (if (equal/same (option/is-some dependencies) expected)
+            (variant _ Ok (byte-array/literal))
+            (variant _ Err "unexpected retention"))) :resident resident)))))]
+    (and
+      (accepts 1048576 false true)
+      (accepts 1048577 false false)
+      (accepts 1048577 true true)
+      (accepts 4194304 true true)
+      (accepts 4194305 true false))))
+
 (test "fresh builds use planned declarations before checking an edit"
   (let/* [
     (history (pipeline/history))

@@ -102,7 +102,10 @@ The first editor check or query after an edit can reuse those functions while ch
 The [revision planner](../../compiler/revision.dx) identifies unchanged declarations before the compiler reuses a checked body.
 The baseline includes standard functions reached during lowering.
 If checking or lowering records call target predictions, the next build checks those bodies again to reproduce their metadata.
-The compiler limits the extra build baseline to 1,048,576 UTF-16 code units across the loaded source files.
+The extra build baseline covers multi-unit programs with up to 1,048,576 UTF-16 code units by default.
+Resident command and module publication sessions and test workers allow up to 4,194,304 code units.
+Each distinct source file counts once.
+Larger programs still compile and skip this reuse.
 On a reply cache miss it checks exports and layout and emits a new binary.
 A repeated build of the same kind can reuse a successful reply after rechecking the inputs.
 

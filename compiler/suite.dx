@@ -151,17 +151,13 @@
     (target (if table (saved-pool items filter pool) (variant _ None)))]
     (assemble input index items (matching all filter) table (variant _ None) defer (variant _ None) target)))
 
-; A single suite can import most of the compiler.
-; Keep one larger baseline so listings and runs can reuse those checked dependencies.
-(fn/private source-limit [] i32/T 4194304)
-
 ; Checks every test in a saved revision before reporting its declarations without emission.
 (fn prepared-list [(snapshot pipeline/Prepared) (report (-> (array/T test-case/T) (result/T byte-array/T text/T)))]
   (result/T byte-array/T text/T)
   (let tests (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
     ; The reporter owns fresh source references and may update its array.
     (pipeline/with-build snapshot true (lambda [_ _ _ _ _] (report tests))
-      :source-limit (source-limit) :listing true :tests (variant _ Some (array/clone tests)))))
+      :resident true :listing true :tests (variant _ Some (array/clone tests)))))
 
 ; Save function names and an optional literal pool layout under the same input proof.
 (fn/private remember [(cache program/Dependencies) (layout text/T)] text/T
@@ -243,7 +239,7 @@
             (_ ()))
           (remember-tests host input selected index items dependencies)
           (variant _ Ok (byte-array/literal)))))
-      :source-limit (source-limit) :tests (variant _ Some tests))))]
+      :resident true :tests (variant _ Some tests))))]
     (variant _ Ok (listing (matching tests filter)))))
 
 ; A restored layout has no local executable bytes and supplies the new prefix and changed strings.
@@ -326,7 +322,7 @@
               (_ ())))
           (_ ())))
         (_ (symbol/set-evaluator index (variant _ None)))]
-        (result/map-error result signature/format-error))) :source-limit (source-limit) :tests (variant _ Some all)
+        (result/map-error result signature/format-error))) :resident true :tests (variant _ Some all)
       :edits (option/map host (lambda [state] (get state edits))))))
 
 (fn/private assemble [(input source/Program) (index symbol/T) (items program/Checked)

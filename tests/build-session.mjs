@@ -1067,7 +1067,16 @@ async function buildSessions() {
   try {
     assert.equal((await rebuild()).ok, false)
     assert.equal(answer(), 43)
-    writeFileSync(leaf, '(fn value [] i32/T 44)')
+    // Exercise dependency edits above the ordinary one-million-unit retention limit.
+    edit(entry, ';' + 'x'.repeat(1048576) + '\n(import leaf) (fn answer [] i32/T (leaf/value))')
+    edit(leaf, '(fn value [] i32/T 42)')
+    await verify(42)
+    edit(leaf, '(fn value [] i32/T 43)')
+    await verify(43)
+    edit(leaf, '(fn value [] i32/T true)')
+    assert.match((await rebuild()).diagnostic, /leaf\.dx:1:20: function result expects i32\/T, got bool\/T/)
+    assert.equal(answer(), 43)
+    edit(leaf, '(fn value [] i32/T 44)')
     await verify(44)
     writeFileSync(entry, '(import leaf) (fn answer [] i32/T (+ 1 (leaf/value)))')
     await verify(45)
