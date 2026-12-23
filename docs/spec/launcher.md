@@ -99,9 +99,11 @@ On Linux amd64 with wasm-tools and sha256sum, file and stdin inspections can bui
 Dependency queries and command target selection share this path.
 
 For warm `dx search` and `dx select` commands on Linux, the launcher copies the cached tool into a private directory.
+Queries using a checkout compiler make the same checks on the current build and can retry the previous build after an edit or undo.
 For large input lists it hashes two groups of source files concurrently while copying the tool and hashing the private copy and compiler seed.
 It verifies the digests in their original order and waits for both workers to succeed before starting the tool.
 A failed check leaves stdin untouched for a rebuild or fallback.
+When a build needs the verified input list to publish its own result, the launcher collects that list in one pass.
 
 For `dx deps` and `dx deps --json` the default Linux amd64 launcher uses a [dX reporter](../../compiler/dependency-report.dx) built with the compiler's [library loader](../../compiler/library-input.dx).
 The reporter receives only the workspace directory and reads the current manifests and lockfile on every request.

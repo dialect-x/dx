@@ -302,7 +302,7 @@ proof_directory() {
 }
 # Hash both halves of a checkout tool's dependencies while copying and hashing the module and seed.
 # Preserve the saved order and reject partial output even when a worker printed every digest.
-verify_stream_inputs() {
+verify_parallel_inputs() {
   local proof=$1 artifact=$2 module=$3
   shift 3
   local actual middle=$(($# / 2))
@@ -393,8 +393,8 @@ cached_inputs() {
     verify_inputs "$proof" "${files[@]}" <<< "$repo/std"
   else
     # Verify the private copy so a concurrent publication cannot change what executes.
-    if [[ ${1-} == --stream && -n $local_seed && ${#files[@]} -ge 64 ]]; then
-      verify_stream_inputs "$proof" "$artifact" "$run_module" "${files[@]}"
+    if [[ ${1-} == --parallel && ${2-} != --capture && ${#files[@]} -ge 64 ]]; then
+      verify_parallel_inputs "$proof" "$artifact" "$run_module" "${files[@]}"
       return
     fi
     cp -- "$artifact" "$run_module" || return 1
@@ -489,10 +489,10 @@ cached_checkout() {
   local mode=run local_seed= entry=$repo/compiler/lookup.dx run_module=$1 standalone=$repo/lib/dx.wasm
   [[ $OSTYPE == linux* && ! -L $repo/compiler ]] && type -P sha256sum >/dev/null || return 1
   # A save or undo can make every timestamp newer without changing any input bytes.
-  if cached_entry "" "${2-}"; then return 0; fi
+  if cached_entry --parallel "${2-}"; then return 0; fi
   local key
   key=$(printf '%s' "$entry" | sha256sum) || return 1
-  cached_inputs --key "${key%% *}.previous" "" "${2-}"
+  cached_inputs --key "${key%% *}.previous" --parallel "${2-}"
 }
 # Bash command substitution would discard NULs in a source diagnostic.
 # The assembler uses one final newline and a fallback for an empty message.
@@ -776,7 +776,7 @@ prepare_stream_tool() {
     local_seed=$standalone
     runner=("$repo/tools/local-compiler.mjs" --invoke)
   fi
-  if cached_entry --stream 2>/dev/null; then return 0; fi
+  if cached_entry --parallel 2>/dev/null; then return 0; fi
   [[ ${2-} != --reuse-only ]] || return 1
   # Build the tool before touching the input stream.
   # Verify the published proof again because the checkout can change during compilation.

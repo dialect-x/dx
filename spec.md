@@ -58,13 +58,14 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-Warm [search and selection](docs/spec/launcher.md) in a Linux checkout verify source files in parallel with the private module copy and compiler seed.
-The launcher still checks every input and rejects failures from either worker.
+In a Linux checkout, [warm queries](docs/spec/launcher.md) verify large source lists in parallel with the private module copy and compiler seed.
+This covers search, selection and queries using the current or previous compiler.
+Builds that need a record of the verified inputs still collect it in source order.
 
 ## Next small milestone
 
-Measure the cost of verifying the checkout compiler for repeated inspection and evaluation on Linux amd64.
-Reuse parallel verification where it helps and preserve the saved input order, previous compiler lookup and edit invalidation.
+Profile the time between launching Wasmtime and the first inspection or evaluation reply on Linux amd64.
+Reduce the largest avoidable startup cost and compare cold and warm commands with identical results, diagnostics and grants.
 
 ## Bootstrap details
 

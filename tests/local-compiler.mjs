@@ -1228,7 +1228,13 @@ async function checkCheckout(shim, jobs, separateCold = false) {
         (do (cli/eprintln (text/format "<stdin>:" (message/get) ":" input))
           (cli/exit 1))))
     (_ (trap))))`
-    writeFileSync(entry, piped)
+    // Exercise parallel verification of both current and previous compiler builds.
+    const imports = Array.from({length: 64}, (_, i) => {
+      const name = 'part-' + i
+      writeFileSync(join(root, 'compiler', name + '.dx'), '(fn value [] i32/T 0)', {flag: 'wx'})
+      return '(import ' + name + ')'
+    })
+    writeFileSync(entry, imports.join('\n') + '\n' + piped)
     const scratch = mkdtempSync(join(work, 'stdin cache '))
     let serial = 0
     const read = (expected, count, mode = 'check', cache = scratch, flags = {}) => {
