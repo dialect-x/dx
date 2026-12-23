@@ -32,6 +32,21 @@ function checkColdTools(entry, env) {
     assert.equal(result.status, 0, result.stderr)
     assert.equal(result.stdout, '-:' + number + ':' + input)
   }
+  const pipeline = join(work, 'compiler/pipeline.dx')
+  const source = readFileSync(pipeline, 'utf8')
+  utimesSync(pipeline, 1, 1)
+  line(1)
+  // A same-size edit late in the proof must invalidate the tool even with restored timestamps.
+  try {
+    assert.ok(source.startsWith('('))
+    writeFileSync(pipeline, ')' + source.slice(1))
+    utimesSync(pipeline, 1, 1)
+    const stale = cold(search, cache)
+    assert.equal(stale.status, 91, stale.stderr)
+    assert.equal(stale.stdout, input)
+  } finally {
+    writeFileSync(pipeline, source)
+  }
   line(1)
   const tool = join(work, 'tools/search.dx')
   const original = readFileSync(tool, 'utf8')
@@ -48,6 +63,21 @@ function checkColdTools(entry, env) {
     writeFileSync(tool, original)
   }
   line(1)
+  // A worker can print all the expected bytes and still report failure.
+  const bin = mkdtempSync(join(work, 'failed checksum '))
+  const sum = execFileSync('bash', ['-c', 'type -P sha256sum'], {encoding: 'utf8', env}).trim()
+  writeFileSync(join(bin, 'sha256sum'), `#!/bin/sh
+"$SUM" "$@" || exit 1
+for path do
+  if [ "$path" = "$FAIL_INPUT" ]; then exit 1; fi
+done
+`, {flag: 'wx', mode: 0o755})
+  for (const file of [tool, pipeline]) {
+    const failed = spawnSync(entry, search, {...options, input,
+      env: {...env, DX_CACHE_DIR: cache, PATH: bin + ':' + env.PATH, SUM: sum, FAIL_INPUT: file}})
+    assert.equal(failed.status, 91, failed.stderr)
+    assert.equal(failed.stdout, input)
+  }
   const result = cold(['select', '--forms', '(form fn needle)', '-'], mkdtempSync(join(work, 'cold select ')))
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, input)
@@ -164,7 +194,7 @@ try {
   copyFileSync(join(root, 'dx'), dx, constants.COPYFILE_EXCL)
   copyForEdits(join(root, 'std'), join(work, 'std'), ['text.dx', 'reader.dx', 'selector.dx', 'selector-input.dx', 'sexp.dx'])
   copyForEdits(join(root, 'tools'), join(work, 'tools'), ['search.dx', 'repository-path.dx'])
-  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx'])
+  copyForEdits(join(root, 'compiler'), join(work, 'compiler'), ['span.dx', 'pipeline.dx'])
   mkdirSync(join(work, 'tree'))
   for (const name of ['file', '.hidden', '_build']) writeFileSync(join(work, 'tree', name), 'needle')
   assert.equal(run(), expected)

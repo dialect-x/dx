@@ -58,10 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
+Warm [search and selection](docs/spec/launcher.md) in a Linux checkout verify source files in parallel with the private module copy and compiler seed.
+The launcher still checks every input and rejects failures from either worker.
+
 ## Next small milestone
 
-Measure warm checkout startup for `./dx search` and `./dx select` on Linux amd64 and reduce the largest avoidable cost.
-Compare results against a fresh checkout and check invalidation after a same-size source edit with restored timestamps.
+Measure the cost of verifying the checkout compiler for repeated inspection and evaluation on Linux amd64.
+Reuse parallel verification where it helps and preserve the saved input order, previous compiler lookup and edit invalidation.
 
 ## Bootstrap details
 
