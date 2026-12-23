@@ -310,11 +310,14 @@ The installed command no longer ships the JavaScript workspace helper.
 The launcher resolves [source diagnostics](docs/spec/launcher.md) from selected compilers without Node.
 Inspection, test discovery and build failures share the same path handling and preserve embedded NULs.
 
+[Module help](docs/spec/launcher.md) rejects invalid requests before preparing the reader.
+The [offline checks](tests/offline-help.sh) verify the exit status and both output streams with Node blocked.
+
 ## Next small milestone
 
-Handle invalid module help requests without Node.
-Keep the usage, missing file and unknown module diagnostics consistent in installed commands and seeded checkouts.
-Verify these cases with Node blocked.
+Remove the JavaScript help reader and example loader from installed packages.
+Use the bundled dX reader for declaration queries and check the installed examples directly.
+Keep checkout help available before the first seed download.
 
 ## Bootstrap details
 

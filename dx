@@ -76,7 +76,7 @@ if [[ ${1-} == help || ( $# == 1 && ( $1 == --help || $1 == -h ) ) ]]; then
   shift
   case ${1-} in
     std|std/*|--file|--search|--sexp)
-      if type -P wasmtime >/dev/null && stream_arguments "$@"; then
+      if stream_arguments "$@"; then
         source "$repo/tools/command-help.sh" module "$@"
       fi
       exec node "$repo/tools/help.mjs" "$@" ;;

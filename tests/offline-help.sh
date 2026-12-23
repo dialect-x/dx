@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euC -o pipefail
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
-root=${1:-$repo}
+root=$(cd -- "${1:-$repo}" && pwd)
 work=$(mktemp -d)
 trap 'wait; rm -rf -- "$work"' EXIT
 work=$(cd "$work" && pwd)
@@ -51,6 +51,14 @@ capture mixed help Run
 capture missing help missing
 capture extra help run extra
 capture extra-flag help --help extra
+capture bad-search help --search ''
+capture bad-module help std/array/get extra
+capture bad-format help --sexp
+capture bad-file help --file - ''
+capture missing-module help --sexp std/absent-module
+capture parent-module help std/../dx
+capture directory help --file .
+(cd "$work" && capture missing-file help --file 'absent file.dx')
 for command in type definition references rename effects calls bindings lint; do
   capture "usage-$command" "$command" --help
 done

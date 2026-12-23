@@ -70,11 +70,66 @@ if [[ $1 == usage ]]; then
   return
 fi
 
-# Only library queries that need every module receive directory grants.
+unknown_topic() {
+  printf '%s %s\n' 'Unknown help topic.' \
+    'Try dx help.' >&2
+  exit 2
+}
+
+# Reject invalid requests before building the reader or opening stdin.
 module_help() {
   local LC_ALL=C format=plain kind name symbol path i=0 status=0
   local -a examples=()
   local help_command=$repo/lib/help.wasm operations=$repo/tools/operation bundle
+  shopt -u nocasematch
+  if [[ $1 == --sexp ]]; then format=sexp; shift; fi
+  case ${1-} in
+    --search)
+      [[ $# == 2 && -n $2 ]] || unknown_topic
+      kind=library ;;
+    --file)
+      if [[ ! ( ( $# == 2 || ( $# == 3 && -n $3 ) ) && -n $2 ) ]]; then
+        echo 'Usage: dx help [--sexp] --file FILE [SYMBOL]' >&2
+        exit 2
+      fi
+      kind=file name=$2 path=$2 symbol=${3-}
+      if [[ $path != - ]]; then
+        if [[ -d $path ]]; then
+          printf '%s: Failed to read file %s: Is a directory (os error 21)\n' "$path" "$path" >&2
+          exit 2
+        fi
+        local parent=${path%/*}
+        if [[ $parent == "$path" ]]; then parent=.; fi
+        if [[ ! -e $path && ! -L $path && -d ${parent:-/} && -x ${parent:-/} ]]; then
+          printf '%s: Failed to read file %s: No such file or directory (os error 2)\n' "$path" "$path" >&2
+          exit 2
+        fi
+      fi ;;
+    std|std/*)
+      if [[ $1 == std && $# == 1 ]]; then
+        if [[ $format == sexp ]]; then kind=library; else kind=names; fi
+      else
+        if [[ $1 == std ]]; then
+          [[ $# -le 3 && -n $2 ]] || unknown_topic
+          name=$2 symbol=${3-}
+        elif [[ $1 =~ ^std/([^/]+)/(.+)$ ]]; then
+          [[ $# == 1 ]] || unknown_topic
+          name=${BASH_REMATCH[1]} symbol=${BASH_REMATCH[2]}
+        elif [[ $1 =~ ^std/([^/]+)$ && $# -le 2 ]]; then name=${1#std/} symbol=${2-}
+        else unknown_topic; fi
+        kind=module path=$repo/std/$name.dx
+        name=std/$name
+        if [[ $name == std/*/* || ( ! -e $path && ! -L $path ) ]]; then
+          printf 'Unknown module %s. Try dx help std.\n' "$name" >&2
+          exit 2
+        fi
+        [[ $name =~ ^std/[a-z][a-z0-9-]*$ ]] || return 0
+      fi ;;
+    *)
+      echo 'Usage: dx help --sexp {std[/MODULE[/SYMBOL]] | --search TERM | --file FILE [SYMBOL]}' >&2
+      exit 2 ;;
+  esac
+  type -P wasmtime >/dev/null || return 0
   if [[ ! -f $help_command ]]; then
     [[ -f $repo/tools/checkout-help.sh ]] || return 0
     source "$repo/tools/checkout-help.sh"
@@ -82,9 +137,7 @@ module_help() {
     help_command=$bundle/help.wasm
     operations=$bundle/operation
   fi
-  shopt -u nocasematch
-  if [[ $1 == --sexp ]]; then format=sexp; shift; fi
-  if [[ ( $# == 2 && $1 == --search && -n $2 ) || ( $# == 1 && $1 == std && $format == sexp ) ]]; then
+  if [[ $kind == library ]]; then
     [[ $repo != *::* && /$repo/ != */../* && ! -L $repo/tools ]] && stream_arguments "$repo" || return 0
     for path in "$repo/std" "$operations"; do
       [[ -d $path && ! -L $path && -r $path && -x $path ]] || return 0
@@ -94,7 +147,8 @@ module_help() {
     if [[ $status != 4 ]]; then exit "$status"; fi
     return 0
   fi
-  if [[ $# == 1 && $1 == std && $format == plain && $- != *f* ]]; then
+  if [[ $kind == names ]]; then
+    [[ $- != *f* ]] || return 0
     local GLOBIGNORE=
     shopt -u failglob nocaseglob
     shopt -s dotglob nullglob
@@ -105,33 +159,17 @@ module_help() {
     # Sort after dropping the suffix so byte precedes byte-array.
     exec "${plain_compiler[@]}" "$help_command" names "${files[@]%.dx}" </dev/null
   fi
-  case ${1-} in
-    --file)
-      [[ ( $# == 2 || ( $# == 3 && -n $3 ) ) && -n $2 ]] || return 0
-      kind=file name=$2 path=$2 symbol=${3-}
-      if [[ $path == - ]]; then
-        [[ ! -d /dev/stdin ]] || return 0
-        exec "${plain_compiler[@]}" "$help_command" "$format" file - "$symbol"
-      fi ;;
-    std|std/*)
-      if [[ $1 == std ]]; then
-        [[ $# == 2 || $# == 3 ]] || return 0
-        name=$2 symbol=${3-}
-      elif [[ $# == 1 && $1 =~ ^std/([^/]+)/([!-~]+)$ ]]; then
-        name=${BASH_REMATCH[1]} symbol=${BASH_REMATCH[2]}
-      elif (( $# <= 2 )); then name=${1#std/} symbol=${2-}
-      else return 0; fi
-      [[ $name =~ ^[a-z][a-z0-9-]*$ ]] || return 0
-      # Keep separate example modules in the order prepared by the distributor.
-      path=$operations/$name
-      while [[ -f $path-$i.dx ]]; do
-        examples[i]=$(<"$path-$i.dx") || return 0
-        i=$((i + 1))
-      done
-      path=$repo/std/$name.dx
-      kind=module name=std/$name ;;
-    *) return 0 ;;
-  esac
+  if [[ $kind == file && $path == - ]]; then
+    [[ ! -d /dev/stdin ]] || return 0
+    exec "${plain_compiler[@]}" "$help_command" "$format" file - "$symbol"
+  fi
+  if [[ $kind == module ]]; then
+    local example=$operations/${name#std/}
+    while [[ -f $example-$i.dx ]]; do
+      examples[i]=$(<"$example-$i.dx") || return 0
+      i=$((i + 1))
+    done
+  fi
   [[ -f $path && -r $path ]] && { exec 3<"$path"; } 2>/dev/null || return 0
   "${plain_compiler[@]}" "$help_command" "$format" "$kind" "$name" "$symbol" ${examples[@]+"${examples[@]}"} <&3 3<&- || status=$?
   exec 3<&-
@@ -190,11 +228,6 @@ fi
 shift
 
 # Use one summary per command for both the overview and the command page.
-unknown_topic() {
-  printf '%s %s\n' 'Unknown help topic.' \
-    'Try dx help.' >&2
-  exit 2
-}
 if [[ $# == 1 ]] && { [ "$1" = -h ] || [ "$1" = --help ]; }; then shift; fi
 topic=${1-}
 if [[ $# == 0 ]]; then

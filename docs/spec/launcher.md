@@ -70,6 +70,8 @@ The saved list identifies which paths to hash on the next request.
 Each hit verifies the reader and example bytes before use.
 An edit to a standard module outside those dependencies changes the live page without rebuilding the reader.
 Preparation leaves stdin untouched and ignores `DX_COMPILER`.
+The launcher checks module help syntax before starting the reader.
+Invalid requests, unknown modules, directories and missing files under accessible directories report status 2 without starting Node.
 
 With the reader ready, `dx help std` can list the current standard modules without Node or directory grants.
 The launcher passes names without their `.dx` suffix so a shorter name sorts before its extensions.
