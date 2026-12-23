@@ -1521,49 +1521,73 @@ scalar_trap() {
     *) cat "$work/trap" ;;
   esac
 }
-# A scalar module needs a reply for formatting.
-# Forward other checked previews directly to the runtime without starting another compiler.
-expression_once() {
+# Wait until the launcher has saved both pipe descriptors even for an immediate diagnostic.
+expression_compiler() {
+  IFS= read -r _ || return 1
+  exec "$@"
+}
+# Read the checked module from stdin and use descriptor 3 only for scalar replies.
+expression_reply() {
   local size value helper limit text_limit label
-  local -a statuses
-  mkfifo "$work/reply" || return 0
-  if "$@" <"$work/reply" 2>"$work/error" | (
-    IFS=' ' read -r size helper limit text_limit label || exit 0
-    if [[ $size == helper ]]; then
-      [[ -n $helper && " $helpers " == *" $helper "* && $limit =~ ^[1-9][0-9]*$ ]] || exit 1
-      [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || exit 1
-      exec 3>&-
-      cat >"$work/value.wasm" || exit 1
-      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" \
-          "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
-        scalar_trap >&2
-        exit 1
-      fi
-      exit 0
-    fi
-    if [[ $size == preview ]]; then
-      exec 3>&-
-      : >"$work/preview"
-      exec node "$repo/tools/eval-runtime.mjs"
-    fi
-    [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || exit 0
-    head -c "$size" >"$work/value.wasm" || exit 1
-    if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
-      scalar_trap >&2
-      exit 1
-    fi
-    printf %s "$value" >&3
+  IFS=' ' read -r size helper limit text_limit label || return 0
+  if [[ $size == helper ]]; then
+    [[ -n $helper && " $helpers " == *" $helper "* && $limit =~ ^[1-9][0-9]*$ ]] || return 1
+    [[ -z $text_limit || $text_limit =~ ^[1-9][0-9]*$ ]] || return 1
     exec 3>&-
-    cat
-  ) 3>"$work/reply"; then
-    statuses=("${PIPESTATUS[@]}")
-  else
-    statuses=("${PIPESTATUS[@]}")
+    cat >"$work/value.wasm" || return 1
+    if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" \
+        "$limit" ${text_limit:+"$text_limit"} ${label:+"$label"} </dev/null 2>"$work/trap"; then
+      scalar_trap >&2
+      return 1
+    fi
+    return 0
   fi
-  if [[ ${statuses[1]} != 0 ]]; then exit "${statuses[1]}"; fi
-  if [[ -e $work/value.wasm || -e $work/preview || ${statuses[0]} == 3 ]]; then
-    cat "$work/error" >&2
-    if [[ ${statuses[0]} == 0 ]]; then exit 0; fi
+  if [[ $size == preview ]]; then
+    exec 3>&-
+    : >"$work/preview"
+    node "$repo/tools/eval-runtime.mjs"
+    return $?
+  fi
+  [[ $size =~ ^[1-9][0-9]{0,8}$ ]] || return 0
+  head -c "$size" >"$work/value.wasm" || return 1
+  if ! value=$("${wasm_runner[@]}" --invoke value "$work/value.wasm" </dev/null 2>"$work/trap"); then
+    scalar_trap >&2
+    return 1
+  fi
+  printf %s "$value" >&3
+  exec 3>&-
+  cat
+}
+expression_once() {
+  local pid input output status=0 reply=0
+  local -a statuses
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    coproc expression_compiler "$@" 2>"$work/error"
+    pid=$COPROC_PID
+    input=${COPROC[1]}
+    output=${COPROC[0]}
+    # Own both ends before Bash can reclaim the coprocess descriptors on exit.
+    exec 3>&"$input" 4<&"$output"
+    exec {input}>&- {output}<&-
+    printf '\n' >&3
+    expression_reply <&4 4<&- || reply=$?
+    # Release both pipes before waiting even when the header is unsupported.
+    exec 3>&- 4<&-
+    wait "$pid" || status=$?
+  else
+    mkfifo "$work/reply" || return 0
+    if "$@" <"$work/reply" 2>"$work/error" | expression_reply 3>"$work/reply"; then
+      statuses=("${PIPESTATUS[@]}")
+    else
+      statuses=("${PIPESTATUS[@]}")
+    fi
+    status=${statuses[0]}
+    reply=${statuses[1]}
+  fi
+  if (( reply )); then exit "$reply"; fi
+  if [[ -e $work/value.wasm || -e $work/preview || $status == 3 ]]; then
+    if [[ -s $work/error ]]; then cat "$work/error" >&2; fi
+    if [[ $status == 0 ]]; then exit 0; fi
     exit 1
   fi
 }
@@ -1600,7 +1624,8 @@ expression_query() {
   [[ $# == 1 && $1 != -h ]] || return 0
   if [[ -z $type ]]; then
     [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $1 != --* ]] &&
-      type -P mkfifo head od >/dev/null || return 0
+      type -P head od >/dev/null || return 0
+    if (( BASH_VERSINFO[0] < 5 )); then type -P mkfifo >/dev/null || return 0; fi
   fi
   # Only the matching compiler can consume stdin without a version probe.
   [[ -n $lines || $1 != --* || ( $1 == --stdio && $compiler_choice == default && ! -d /dev/stdin ) ]] || return 0

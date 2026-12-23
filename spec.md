@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-Native [one-shot previews](docs/spec/evaluator.md) export only `value` and skip compiling accessors for results read directly by a helper.
-General previews still export their accessors and converted values retain their wrappers.
+On Linux amd64 with Bash 5 or newer [one-shot evaluation](docs/spec/evaluator.md) uses anonymous pipes for compiler replies.
+Earlier Bash versions retain the named reply pipe.
 
 ## Next small milestone
 
-Measure startup costs for warm one-shot evaluation on Linux amd64.
-Separate launcher overhead, compiler startup and expression execution for scalars and standard library calls.
-Target the largest repeatable cost while preserving isolation, diagnostic output and compatibility with installed compilers.
+Amortize compiler startup across repeated scalar evaluations on Linux amd64.
+Exercise a resident dX compiler with independent expression requests and fresh Wasm instances.
+Compare replies against `dx eval --stdio` for successful values, failed checks, traps and recovery before changing the public command.
 
 ## Bootstrap details
 

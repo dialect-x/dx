@@ -47,6 +47,8 @@ Unwrap `Nullable` when planning accessors without adding a level or changing the
 Check each payload declaration before linking a [typed enum helper](../../../../../docs/spec/evaluator.md).
 The preview shape can hide a nullable field or a display conversion.
 Run `node tests/launcher.mjs --compiler FILE.wasm --evaluation` to verify the installed helper and fallback paths.
+When editing the Bash coprocess, save its descriptors before releasing the startup barrier and close both ends before waiting.
+The launcher tests cover immediate diagnostics and unsupported replies larger than a pipe buffer.
 For a reachable text leaf, send the cached [reader](../../../../../compiler/text-op.dx) with each compiled reply so a replacement worker can read the next result after Ctrl-C.
 Reuse the reader instance only while its bytes match and instantiate the expression afresh for every evaluation.
 Use the [transfer bridge](../../../../../tools/transfer.mjs) to copy complete outer strings or a bounded prefix for a [nested preview](../../../dx/references/commands/previews.md#json-and-preview-limits).

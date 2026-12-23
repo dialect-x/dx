@@ -1571,12 +1571,29 @@ function checkTypeInput() {
 
 async function checkOneShotEvaluation() {
   if (process.platform !== 'linux' || process.arch !== 'x64') return
-  const tools = ['head', 'od', 'mkfifo']
+  const tools = ['head', 'od']
+  if (Number(execFileSync('bash', ['-c', 'echo "${BASH_VERSINFO[0]}"'])) < 5) tools.push('mkfifo')
   tools.forEach(tool => linkTool(tool))
   try {
     await checkPreviewExecution()
     await withScriptCache(async blockNode => {
       blockNode()
+      // An immediate diagnostic and a rejected header must both release the compiler pipes.
+      const stub = mkdtempSync(join(work, 'early compiler '))
+      writeFileSync(join(stub, 'wasmtime'), [
+        '#!/bin/bash',
+        'if [[ ${!#} == early ]]; then echo "early error" >&2; exit 3; fi',
+        'printf "unsupported\\n%200000s" " "',
+        'exit 2',
+      ].join('\n'), {flag: 'wx', mode: 0o755})
+      const original = env.PATH
+      env.PATH = stub + ':' + original
+      try {
+        assert.equal(invoke(['eval', 'early'], {status: 1, timeout: 5000}), 'early error\n')
+        assert.equal(invoke(['eval', 'older'], {status: 91, timeout: 5000}), 'node fallback\n')
+      } finally {
+        env.PATH = original
+      }
       checkTypeInput()
       const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
       const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]

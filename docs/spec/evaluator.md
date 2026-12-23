@@ -5,7 +5,11 @@ Explicit standard imports give the compiler read access to the bundled standard 
 The launcher gives the expression itself no directory grants.
 The [evaluator](../../compiler/evaluation.dx) checks the inferred type, preview shape and Wasm import section before releasing a module for direct evaluation.
 
-For integers, booleans and unit results the compiler uses a private pipe to format the result.
+On Bash 5 or newer the launcher starts a coprocess and saves both pipe descriptors before letting the compiler run.
+It closes both pipes before waiting for the compiler, even when an older compiler returns an unsupported header.
+Earlier Bash versions use a named reply pipe in the request's temporary directory.
+
+For integers, booleans and unit results the compiler uses the reply pipe to format the result.
 It writes the module length and bytes to stdout and waits for a signed integer.
 The launcher invokes `value` once with Wasmtime and returns the integer to the same compiler for display.
 Unit expressions return a Wasm integer that the compiler displays as `()` only after the call succeeds.
