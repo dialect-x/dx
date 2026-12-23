@@ -144,6 +144,7 @@ query_group() {
 # Reuse the verified formatter across groups without granting any source directories.
 stream_checks() {
   local work= run_module path sizes size status i=0 count=0 total=0 result=0
+  local maximum=524288
   local -a lengths=() files=() sources=() options=()
   stream_arguments "$@" && format_paths "$@" && type -P wasmtime >/dev/null || return 0
   stream_regular_files "$@" || return 0
@@ -158,11 +159,19 @@ stream_checks() {
   if [[ $OSTYPE == linux* && $# -ge 4 ]]; then
     sizes=$(stat -c %s -- "$@" 2>/dev/null) &&
       builtin mapfile -t lengths 2>/dev/null <<< "$sizes" && (( ${#lengths[@]} == $# )) || lengths=()
+  elif [[ $OSTYPE == darwin* && $# -ge 4 ]]; then
+    # Bash 3.2 reads large sources more slowly than a separate formatter process.
+    maximum=8192
+    # Apple's Bash lacks mapfile and BSD stat uses a different size format.
+    if sizes=$(stat -f %z -- "$@" 2>/dev/null); then
+      while IFS= read -r size; do lengths+=("$size"); done <<< "$sizes"
+      (( ${#lengths[@]} == $# )) || lengths=()
+    fi
   fi
   while (( $# )); do
     path=$1
     size=${lengths[i]-}
-    if [[ $size =~ ^(0|[1-9][0-9]{0,5})$ && $size -le 524288 ]]; then
+    if [[ $size =~ ^(0|[1-9][0-9]{0,5})$ && $size -le $maximum ]]; then
       if (( count == 64 || total + size > 524288 )); then check_stream_group; fi
       if capture_stream_file "$path" "$size" "$count"; then
         count=$((count + 1))

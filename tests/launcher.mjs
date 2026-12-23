@@ -2977,6 +2977,24 @@ async function checkSourcePreviews() {
     write('-bom.dx', fixed)
     const error = ': The encoded data was not valid for encoding utf-8\n'
     write('empty.dx', '')
+    if (process.platform === 'darwin') {
+      // Check that one formatter handles repeated paths and empty files in order.
+      const engine = join(bin, 'wasmtime')
+      env.REAL_ENGINE = realpathSync(engine)
+      rmSync(engine)
+      try {
+        writeFileSync(engine, '#!/bin/bash\necho run >> formatter.log\nexec "$REAL_ENGINE" "$@"\n',
+          {flag: 'wx', mode: 0o755})
+        assert.equal(invoke(['fmt', '--check', name, 'empty.dx', '-bom.dx', './' + name], invalid),
+          name + '\n./' + name + '\n')
+        assert.equal(readFileSync(join(app, 'formatter.log'), 'utf8'), 'run\n')
+      } finally {
+        rmSync(join(app, 'formatter.log'), {force: true})
+        rmSync(engine, {force: true})
+        symlinkSync(env.REAL_ENGINE, engine)
+        delete env.REAL_ENGINE
+      }
+    }
     if (process.platform === 'linux') {
       // Reach both read-only limits with repeated empty files and an input larger than 64 KiB.
       const suffix = '\n(fn wide [] i32/T 2)\n'
