@@ -1383,7 +1383,7 @@ async function checkCheckout(shim, jobs, separateCold = false) {
     const result = spawnSync(dx, args, {cwd: app, env, encoding: 'utf8'})
     assert.equal(result.status, args[0] === 'search' ? 2 : 1, result.stderr)
     assert.match(result.stderr, /first/)
-    if (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64') assert.equal(readFileSync(launches, 'utf8'), '')
+    if (args[0] === 'search' || (args[0] === 'fetch' && proofsAvailable && process.arch === 'x64')) assert.equal(readFileSync(launches, 'utf8'), '')
     else assert.match(readFileSync(launches, 'utf8'), /^[^\n]+\n$/)
   }
   if (proofsAvailable) {
@@ -1451,8 +1451,8 @@ async function checkCheckout(shim, jobs, separateCold = false) {
   const failing = [['test', 'app.dx'], ['deps'], ['fetch'], ['search', 'main', 'app.dx'], ['type', 'app.dx', '1', '5'],
     ['eval', '--stdio'], ['recover', local], ['recover', '--wat', '-'],
     ['check', '--stdio', 'app.dx'], ['build', '--stdio', 'app.dx']]
-  for (const result of await requests(failing.map(args => ({args})))) {
-    assert.equal(result.status, 1, result.stderr)
+  for (const [index, result] of (await requests(failing.map(args => ({args})))).entries()) {
+    assert.equal(result.status, failing[index][0] === 'search' ? 2 : 1, result.stderr)
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /^Could not rebuild.*\n.*lookup.dx:.*expects unit\/T, got bool\/T/)
   }

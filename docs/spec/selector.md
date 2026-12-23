@@ -102,7 +102,7 @@ It streams each explicit file without any grants and grants each directory separ
 On a failed directory read, the dX search command reports the failing path and exits with status 2.
 Rows published for earlier files remain on stdout.
 Only an explicit dash selects stdin, so a discovered file named `-` cannot consume input for a later argument.
-The [host module](../../tools/search.mjs) still supplies profiling and fallback searches.
+The [search benchmark](../../bench/search.dx) checks the output of the public command on each timed run.
 
 A [selector session](../../.claude/skills/dx/references/commands/selectors.md#selector-sessions) accepts one request per line and publishes matches only after every selected input succeeds.
 With `--stdio DIR -- PATH ...`, [the dX command](../../tools/select.dx) checks paths under one preopen with the [same traversal](../../tools/repository.dx) as literal search.

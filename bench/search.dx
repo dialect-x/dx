@@ -1,0 +1,84 @@
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/json)
+(import std/process)
+(import std/sha256)
+(import std/text)
+
+(struct/private Workload [(name text/T) (args (array/T text/T)) (command (array/T text/T))
+  (expected byte-array/T) (samples (array/T i64/T))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private capture [(dx text/T) (args (array/T text/T))] byte-array/T
+  (match (process/capture dx args 16777216)
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    ((Ok _) (do (fail (text/format "Command failed: " (text/join args " "))) (trap)))
+    ((Err (Denied)) (do (fail (text/format "Requires --allow-run " dx)) (trap)))
+    ((Err (OutputLimit)) (do (fail "Search output exceeds 16 MiB") (trap)))
+    ((Err _) (do (fail (text/format "Cannot run " dx)) (trap)))))
+
+(fn/private warm [(dx text/T) (compiler text/T) (name text/T) (args (array/T text/T))] Workload
+  (let/* [
+    (prefix (array/literal text/T "search" "--compiler" compiler))
+    (command (match (array/concat (array/literal _ prefix args)) ((Some items) items) (_ (trap))))]
+    (new Workload name args command (capture dx command) (array/repeat (i64/from-i32 0) 12))))
+
+; Alternates traversal order so the same workload does not always run first.
+(fn/private sample [(dx text/T) (jobs (array/T Workload)) (round i32/T) (index i32/T)] unit/T
+  (if (= round (array/length (get (array/get jobs 0) samples))) ()
+    (if (= index (array/length jobs)) (sample dx jobs (+ round 1) 0)
+      (let/* [
+        (at (if (= (i32/& round 1) 0) index (- (- (array/length jobs) 1) index)))
+        (job (array/get jobs at))
+        (start (clock/now))
+        (output (capture dx (get job command)))
+        (elapsed (duration/nanoseconds (clock/since start)))]
+        (if (equal/same output (get job expected))
+          (do
+            (array/set (get job samples) round elapsed)
+            (sample dx jobs round (+ index 1)))
+          (fail (text/format "Search output changed for " (get job name))))))))
+
+(fn/private rows [(data byte-array/T) (at i32/T) (count i32/T)] i32/T
+  (if (= at (byte-array/length data)) count
+    (rows data (+ at 1) (if (= (byte-array/get data at) 10) (+ count 1) count))))
+
+(fn/private milliseconds [(ns i64/T)] text/T
+  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
+
+(fn/private report [(job Workload)] text/T
+  (let/* [
+    (data (get job expected))
+    (args (get job args))
+    (samples (get job samples))
+    (ordered (array/sorted samples))
+    (half (i32/>>> (array/length ordered) 1))
+    (middle (i64/+ (array/get ordered (- half 1)) (array/get ordered half)))
+    (metric (if (text/= (array/get args 0) "-l") "paths" "rows"))]
+    (text/format "{\"name\":" (json/quote (get job name))
+      ",\"args\":[" (text/join (array/map args json/quote) ",") "],\"" metric "\":" (rows data 0 0)
+      ",\"bytes\":" (byte-array/length data) ",\"sha256\":" (json/quote (sha256/hex data))
+      ",\"medianMs\":" (text/of-f64 (f64// (f64/from-i64 middle) (f64/from-i32 2000000)))
+      ",\"samplesMs\":[" (text/join (array/map samples milliseconds) ",") "]}")))
+
+; Measures the public search command and verifies each result against its warmup.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx "--compiler" compiler)
+      (let/* [
+        (host (match (cli/env "HOSTNAME") ((Some value) value) (_ "unknown")))
+        (jobs (array/literal Workload
+          (warm dx compiler "single" (array/literal text/T "-l" "cli/println" "app/greet.dx"))
+          (warm dx compiler "repository" (array/literal text/T "-l" "(fn"))
+          (warm dx compiler "compiler-rows" (array/literal text/T "(fn" "compiler"))
+          (warm dx compiler "repository-rows" (array/literal text/T "(fn"))))]
+        (do
+          (sample dx jobs 0 0)
+          (cli/println (text/format "{\"host\":" (json/quote host) ",\"compiler\":" (json/quote compiler)
+            ",\"results\":[" (text/join (array/map jobs report) ",") "]}")))))
+    (_ (fail "Usage: search DX --compiler FILE.wasm"))))

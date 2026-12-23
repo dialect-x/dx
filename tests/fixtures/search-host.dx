@@ -1,0 +1,80 @@
+(import search)
+(import repository-path)
+(import std/array)
+(import std/cli)
+(import std/directory)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/u16-array :as units)
+(import std/vector)
+
+; Enumerates a directory during a search.
+; Asks the host to append entries to the supplied vector.
+(import/fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
+; Schedules a file for scanning.
+; Passes its path to the host.
+(import/fn visit "search" "visit" [text/T] unit/T)
+
+; Forwards a byte range to the host without its trailing newline.
+; A one-based line number selects the original bytes and zero marks complete formatted rows.
+(import/fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
+
+; Prepares a literal pattern for the callback fixture.
+(fn pattern [(size i32/T)] search/Pattern (search/pattern size))
+
+; Finds lines containing a prepared pattern.
+; Reports each matching line once and optionally stops after the first match.
+; For batched output, place the UTF-8 path and colon after the file and reserve one page after them.
+; @param width the prefix byte length, or zero for individual hits.
+; @returns the number of matching lines reported.
+(fn scan [(p search/Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
+  (search/scan-with p size first hit width))
+
+; Names travel as UTF-16 code units through the space after the pattern.
+; Finish copying a path before the host reuses this space for a file.
+
+(fn/private read-units [(base i32/T) (out units/T) (i i32/T)] text/T
+  (if (= i (units/length out)) (ref/cast text/T out)
+    (do
+      (units/set out i (memory/load-u16 cli/scratch (+ base (* i 2))))
+      (read-units base out (+ i 1)))))
+
+; Receives a path from the host.
+; Copies the specified number of UTF-16 units from the base byte offset into text.
+(fn path-text [(base i32/T) (size i32/T)] text/T
+  (read-units base (units/repeat 0 size) 0))
+
+; Sizes a path transfer.
+; @returns the number of UTF-16 code units in the path.
+(fn path-size [(path text/T)] i32/T (text/code-unit-length path))
+
+(fn/private write-units [(path text/T) (base i32/T) (i i32/T)] unit/T
+  (if (< i (text/code-unit-length path))
+    (do (memory/store-i16 cli/scratch (+ base (* i 2)) (text/code-unit-at path i))
+      (write-units path base (+ i 1))) ()))
+
+; Sends a path to the host.
+; Writes UTF-16 code units to scratch memory starting at the base byte offset.
+(fn write-path [(path text/T) (base i32/T)] unit/T
+  (write-units path base 0))
+
+; Assembles a directory listing from host callbacks.
+; Appends a file or directory with the given name.
+(fn add-entry [(items (vector/T directory/Entry)) (name text/T) (is-dir bool/T)] unit/T
+  (vector/push items (new directory/Entry name
+    (if is-dir (variant directory/Kind Directory) (variant directory/Kind File)))))
+
+(fn/private read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
+  (let items ((vector/create directory/Entry))
+    (do (list-dir path items)
+      (variant result/T Ok (array/of-vector items)))))
+
+; Discovers files under a search root.
+; Visits each eligible path through the host and traps on traversal errors.
+(fn walk [(root text/T)] unit/T
+  (iter/for-each (repository-path/files (repository-path/directory-label root) read)
+    (lambda [step]
+      (match step
+        ((Ok item) (visit (get item path)))
+        ((Err _) (trap))))))

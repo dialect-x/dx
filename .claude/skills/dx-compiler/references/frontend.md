@@ -116,7 +116,7 @@ Verify both the new name and absence of the old one.
 Use `tests/commands.sh search` for the matcher and launcher.
 For compiler startup changes, run `tests/commands.sh search-cache` in addition.
 It exercises real builds on an isolated copy, including failed builds, edits, reverts and concurrent cold starts.
-Compare visible compiler wait with serial execution via `node bench/search.mjs --profile`.
+Use the [cached search benchmark](../../../../bench/launch.md#cached-repository-search) to measure the public command and verify output across repeated runs.
 
 Use [structural selectors](../../dx/references/commands/select.md) for scoped edits.
 Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx`.

@@ -2,10 +2,10 @@
 
 [Documentation](../../../../../docs/index.md) · [Compiler inspection](../lookup.md) · [Glossary](../../../../../docs/glossary.md)
 
-To inspect the scanner with just one callback, run the following command.
+To inspect the scanner with a typed callback and no host imports, run the following command.
 
 ```sh
-./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan | wasm-tools print -
+./dx run --read-dir . compiler/lookup.dx --std --entry tools/search.dx emit pattern scan-with | wasm-tools print -
 ```
 
 Run `node tests/command-exports.mjs --compiler FILE.wasm scalar-memory` for all scalar access widths against host memory.
@@ -47,14 +47,15 @@ Use `memory/data-slot` for both array instructions and bulk memory instructions.
 When a strict operand exits, propagate that exit through enclosing operations before selecting a storage type.
 The nested `byte-array/length` case in `tests/array-data.mjs` checks this path.
 
-The module imports `search.hit` and exports the scratch memory.
-For `scan` or `scan-folded`, pass a final zero for individual hits or append the UTF-8 path and colon to the input and pass that prefix length in bytes.
+The [search fixture](../../../../../tests/fixtures/search-host.dx) wraps `scan-with` for the host interoperability checks.
+Its scanner module imports `search.hit` and exports the scratch memory.
+For `scan`, pass a final zero for individual hits or append the UTF-8 path and colon to the input and pass that prefix length in bytes.
 The latter mode needs one additional 64 KiB page after the prefix.
 A positive line number identifies the original byte range of a single hit, including an oversized row.
 Line zero carries complete formatted rows separated by LF.
 Both ranges exclude the final newline and expire when the host returns.
 Use the return value of the scan for the match count since one callback can carry many rows.
-Replace `pattern scan` with `walk add-entry` to check that only the traversal imports remain.
+The second fixture build exports `walk` and `add-entry` to check that only the traversal imports remain.
 Run `node tests/bootstrap.mjs lib/dx.wasm` to exercise both modules with the rebuilt compiler.
 Use `node tests/signatures.mjs --exports` to run a WASI byte echo through Wasmtime and test multiple memories.
 

@@ -107,7 +107,7 @@ frame_sources() {
 }
 # Stage only the later group so output and diagnostics stay in argument order.
 query_pair() {
-  local first=$1 pid first_status=0 last_status=0
+  local first=$1 pid first_status=0 last_status=0 parallel=
   shift
   (result=1; query_group "${@:first+1}"; exit "$result") >"$work/matches" 2>"$work/diagnostic" &
   pid=$!
@@ -139,8 +139,12 @@ query_group() {
     frame_sources "$@" || status=$?
     if [[ $status == 4 ]]; then
       half=$(($# / 2))
-      query_group "${@:1:half}"
-      query_group "${@:half+1}"
+      if [[ -n ${parallel-} ]] && { [[ -n $work ]] || stream_work; }; then
+        query_pair "$half" "$@"
+      else
+        query_group "${@:1:half}"
+        query_group "${@:half+1}"
+      fi
       return
     fi
   fi
@@ -303,17 +307,8 @@ stream_files() {
   (( $# >= 2 )) && stream_arguments "${options[@]}" "$@" || return 0
   if (( $# > 5 )) && can_frame_sources && stream_regular_files "$@"; then
     if type -P wasmtime >/dev/null && prepare_stream_tool "${tool[@]}"; then
-      local result=1
-      status=0
-      frame_sources "$@" || status=$?
-      if [[ $status != 4 ]]; then exit "$status"; fi
-      local half=$(($# / 2))
-      if [[ -n $work ]] || stream_work; then
-        query_pair "$half" "$@"
-      else
-        query_group "${@:1:half}"
-        query_group "${@:half+1}"
-      fi
+      local result=1 parallel=1
+      query_group "$@"
       exit "$result"
     fi
     release_stream_tool
@@ -396,32 +391,53 @@ prepare_query_command() {
   local tool=$1 selected=$2
   if prepare_stream_tool "$tool" --cached "$selected"; then return 0; fi
   [[ -n $work ]] || stream_work || exit 2
+  if [[ -z $selected ]]; then
+    # A missing proof still permits a fresh private build from the current sources.
+    selected=$work/lookup.wasm
+    "${plain_compiler[@]}" --dir "$repo/compiler::." --dir "$repo/std::std" "$repo/lib/dx.wasm" \
+      --std-preopen --entry lookup.dx build </dev/null > "$selected" 2>"$work/build-error" || {
+        echo 'Could not rebuild the dX compiler with lib/dx.wasm.' >&2
+        cat "$work/build-error" >&2
+        exit 2
+      }
+  fi
   run_module=$work/query.wasm
   "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "$selected" \
     --std-preopen --entry "$tool.dx" build </dev/null > "$run_module" || exit 2
 }
 # Preserve the original stdin across named files and stop at the first unreadable input.
 search_inputs() {
-  local selected=$1 work= run_module path status result=1 kinds= large= kind=directory
+  local selected=$1 work= run_module path status result=1 kinds= large= parallel=1 kind=directory
   local -a options=("$2" "$3") host=() files=() sources=() labels=() grants=()
   shift 3
-  if [[ -n $selected ]]; then prepare_query_command search "$selected"
-  elif ! prepare_stream_tool search --cached; then release_stream_tool; return 0
+  prepare_query_command search "$selected"
+  stream_arguments "$@" || { echo 'Expected UTF-8 search paths.' >&2; exit 2; }
+  # Wasmtime requires UTF-8 arguments, so decode malformed term bytes on a separate stream.
+  if ! stream_arguments "${options[1]}"; then
+    options[1]=$(builtin printf '%s' "${options[1]}" | "${plain_compiler[@]}" "$run_module" decode-term) || exit 2
   fi
   if (( $# == 0 )); then
     set -- .
     if [[ ! -L .claude ]] && stream_directory .claude/skills; then kind=skills; fi
   fi
-  if (( $# >= 4 )) && stream_regular_files "$@"; then
-    if (( $# > 5 )) && can_frame_sources; then
-      query_group "$@"
-      exit "$result"
-    fi
-    if (( $# <= 64 )) && read_stream_inputs 524288 524288 "" "$@"; then
-      for path in "$@"; do kinds+=f; done
+  if (( $# > 5 )) && can_frame_sources && stream_regular_files "$@"; then
+    query_group "$@"
+    exit "$result"
+  fi
+  if (( $# >= 2 && $# <= 64 )); then
+    for path in "$@"; do
+      if stream_directory "$path"; then
+        grants+=("--dir=$path::${#grants[@]}")
+        kinds+=d
+      elif [[ $path != - && -f $path && ! -L $path && -r $path ]]; then kinds+=f
+      else kinds=; break
+      fi
+    done
+    if [[ $kinds == *f* && ( $kinds == *d* || $# -ge 4 ) ]] &&
+       read_stream_inputs 524288 524288 "$kinds" "$@"; then
       status=0
       { LC_ALL=C; builtin printf '%s' "${sources[@]}"; } |
-        "${plain_compiler[@]}" "$run_module" "${options[@]}" "$kinds" "${files[@]}" || status=$?
+        "${plain_compiler[@]}" ${grants[@]+"${grants[@]}"} "$run_module" "${options[@]}" "$kinds" "${files[@]}" || status=$?
       if [[ $status != 4 ]]; then exit "$status"; fi
     fi
   fi
@@ -462,7 +478,7 @@ query_session() {
     fi
     grants+=("--dir=$path::${#grants[@]}")
   done
-  if [[ -n $compiler ]]; then
+  if [[ $tool == search || -n $compiler ]]; then
     prepare_query_command "$tool" "$compiler"
   elif ! prepare_stream_tool "$tool" --cached; then
     [[ -n $work ]] || stream_work || exit 2

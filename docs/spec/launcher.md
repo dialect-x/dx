@@ -32,7 +32,8 @@ The Linux [launcher](../../dx) reads each cache record in one pass and checks ev
 The [cache tests](../../tests/launcher.mjs) cover an unfinished last path, linked files and edits with unchanged timestamps.
 On Linux amd64 with wasm-tools, a first checkout search or selection builds its dX command through the checkout launcher without Node.
 The build reads from an empty stream and the launcher verifies the saved command against its inputs before reading the query.
-A failed build leaves stdin and diagnostics to the query fallback.
+If the cache cannot supply a verified search command, the launcher builds a private copy with the selected compiler or a fresh checkout compiler.
+A failed private build reports the compiler diagnostic and exits with status 2 without consuming stdin.
 
 Checkout checks, compiler lookups, searches, selections and previews can reuse their [entry path keys](../../tools/standalone-cache.mjs).
 A hint includes the full entry path so files with the same basename can safely share a slot.
@@ -207,7 +208,7 @@ On macOS the installed launcher groups adjacent files up to 8 KiB each when chec
 It checks larger files individually and preserves diagnostic order.
 
 On Linux the [launcher](../../dx) can send regular files to one dX command without a directory grant.
-With an explicit compiler, [literal search](../../.claude/skills/dx/references/commands/search.md) can alternate named files and stdin without Node.
+With either compiler, [literal search](../../.claude/skills/dx/references/commands/search.md) can alternate named files and stdin without Node.
 The launcher gives the compiler an empty stdin and supplies the original stream to the matcher at the requested position.
 The selected compiler and the checkout compiler use separate cache records.
 Search and selection sessions with an explicit compiler use the same command builder.

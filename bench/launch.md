@@ -43,9 +43,18 @@ The timestamp plays no role in validating dX sources or selecting the compiler.
 
 ## Cached repository search
 
-Run `node bench/search.mjs --profile` to compare `dx search` with direct invocation of the same search host.
+Run the [dX benchmark](search.dx) from the repository root with the clock and process hosts installed.
+Supply an absolute standalone compiler path in `DX_COMPILER` or use the pinned seed.
+
+```sh
+HOSTNAME="$HOSTNAME" ./dx run --allow-clock --allow-run "$PWD/dx" \
+  --env PATH --env HOME --env HOSTNAME --env TMPDIR --env DX_CACHE_DIR \
+  bench/search.dx "$PWD/dx" --compiler "${DX_COMPILER:-$PWD/lib/dx.wasm}"
+```
+
 The `single` and `repository` workloads list paths while `compiler-rows` and `repository-rows` print every matching line.
-All workloads use the same fixed compiler and compare every result with a warmup run.
-The report records output bytes and a digest alongside the path or row count.
-The profile reports startup, matcher loading, instantiation and scanning separately.
+The benchmark warms each workload once and alternates the order over twelve rounds.
+Each sample measures the complete `dx search` invocation through stdout capture.
+A failed command, output over 16 MiB or any byte difference from the warmup stops the run.
+The JSON report includes the host, compiler path, search arguments, output count, byte length, SHA-256 digest, median and individual timings in milliseconds.
 Avoid changing repository contents during measurement.

@@ -521,8 +521,7 @@ refresh_file() (
       if [[ $evaluator != binary ]]; then excluded='(compile'; fi
     fi
     if [[ -n $excluded && ${1-} != --bootstrap && -n $first_proof && $name != *.json && $name != *.csv ]]; then
-      # Search declares host imports for directory callbacks that its stream command drops.
-      [[ ${1-} == search ]] || file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
+      file_excludes "$excluded" "$entry" 2>/dev/null || exit 2
     fi
     if [[ $mode == run ]]; then
       # A newer build may already contain a command that needs a custom host.
@@ -636,7 +635,7 @@ refresh_file() (
     fi
     exit 1
   fi
-  [[ $status == 1 ]] || exit 2
+  [[ $status == 1 && ${1-} != search ]] || exit 2
   IFS= read -r -d '' message < "$work/error" || :
   if [[ ( $message == *.dx:* || $message == *.json:* || $message == *.csv:* ) && $message != "lookup: "* ]]; then
     node "$repo/tools/standalone.mjs" --source-error "$dir" "$name" "Standalone compiler exited with $status" < "$work/error"
@@ -687,7 +686,7 @@ release_stream_tool() {
 stream_tool() {
   local tool=$1 input=$2 status=0 work= run_module policy=
   shift 2
-  if [[ $tool == preview ]]; then policy=--cached; fi
+  if [[ $tool == preview || $tool == search ]]; then policy=--cached; fi
   if prepare_stream_tool "$tool" "$policy"; then
     if [[ -z $work ]]; then plain_compiler=(exec "${plain_compiler[@]}"); fi
     if [[ $input == - ]]; then "${plain_compiler[@]}" "$run_module" "$@" || status=$?
@@ -734,67 +733,39 @@ if [[ $mode == fix ]]; then
   if [[ $preview == stage-fix ]]; then repair_file "$selected" "$1"; fi
   repair_input "${selected:-$repo/lib/dx.wasm}" "$preview" "$1"
 fi
-# A file that changes under a running query may need the original host flags.
-if [[ $mode == search || $mode == select ]]; then request=("$@"); fi
 if [[ $mode == search ]]; then
-  # Resolve flags locally so a fallback can still receive the original arguments.
-  search_stream() {
-    local fold= list= compiler=
-    if [[ $1 == --compiler ]]; then
-      [[ -n ${2-} ]] || return 0
-      compiler=$2
-      shift 2
-    fi
-    while [[ $# != 0 ]]; do
-      case $1 in
-        -i|--ignore-case) fold=i ;;
-        -l) list=l ;;
-        --stdio)
-          shift
-          load_stream_tools || { echo 'Missing tools/stream.sh for dx search --stdio.' >&2; exit 2; }
-          query_session "$compiler" "$fold$list" "$@" ;;
-        --) shift; break ;;
-        *) break ;;
-      esac
-      shift
-    done
-    [[ ${DX_SEARCH_PROFILE-} != 1 ]] || return 0
-    [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || return 0
-    if [[ -n $compiler ]]; then
-      load_stream_tools || return 0
-      search_inputs "$compiler" "$fold$list" "$@"
-      return
-    fi
-    if (( $# > 2 )); then
-      load_stream_tools || return 0
-      stream_files "$fold$list" "$@"
-      stream_directories "$fold$list" "$1" directory "${@:2}"
-      search_inputs "" "$fold$list" "$@"
-      return
-    fi
-    stream_arguments "$1" "${2-}" || return 0
-    if [[ $# == 2 && ( ( $2 == - && ! -d /dev/stdin ) || ( $2 != - && -f $2 && ! -L $2 && -r $2 ) ) ]]; then
-      stream_tool search "$2" "$fold$list" "$1" "$2"
-      return
-    fi
-    load_stream_tools || return 0
-    if [[ $# == 1 ]]; then
-      # The implicit skills tree must stay inside the same directory grant.
-      stream_directory . && [[ ! -L .claude && ! -L .claude/skills ]] || return 0
-      if [[ ! -e .claude/skills ]]; then
-        stream_directories "$fold$list" "$1" directory .
-      elif stream_directory .claude/skills; then
-        stream_directories "$fold$list" "$1" skills .
-      fi
-    else
-      stream_directories "$fold$list" "$1" directory "$2"
-    fi
+  search_usage() {
+    echo 'Usage: dx search [--compiler FILE.wasm] [-i] [-l] [--] TERM [PATH ...]' >&2
+    exit 2
   }
-  after=
-  search_stream "$@"
-  exec node "$repo/tools/search.mjs" "$after" "${request[@]}"
+  fold= list= compiler=
+  if [[ $1 == --compiler ]]; then
+    [[ -n ${2-} ]] || search_usage
+    compiler=$2
+    shift 2
+  fi
+  while (( $# )); do
+    case $1 in
+      -i|--ignore-case) fold=i ;;
+      -l) list=l ;;
+      --stdio)
+        shift
+        load_stream_tools || { echo 'Missing tools/stream.sh for dx search --stdio.' >&2; exit 2; }
+        query_session "$compiler" "$fold$list" "$@" ;;
+      --) shift; break ;;
+      *) break ;;
+    esac
+    shift
+  done
+  [[ $# != 0 && -n $1 && $1 != *$'\r'* && $1 != *$'\n'* ]] || search_usage
+  if [[ -z $compiler && $# == 2 && ( $2 == - || ( -f $2 && ! -L $2 && -r $2 ) ) ]] && stream_arguments "$@"; then
+    stream_tool search "$2" "$fold$list" "$1" "$2"
+  fi
+  load_stream_tools || { echo 'Missing tools/stream.sh for dx search.' >&2; exit 2; }
+  search_inputs "$compiler" "$fold$list" "$@"
 fi
 if [[ $mode == select ]]; then
+  request=("$@")
   select_stream() {
     local view=list compiler=
     if [[ $1 == --compiler ]]; then

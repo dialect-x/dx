@@ -100,6 +100,7 @@ It uses UTF-16 offsets so the host can slice the original source without transla
 The standalone reader passes ranges directly to structural editing tools.
 [Form output](../../.claude/skills/dx/references/commands/select.md) lets one query feed another or supply a batch of tagged records to `sexp/try-read-many`.
 The same compiler builds the [repository search scanner](../../tools/search.dx) and compares its hits with `./dx search` on the scanner source.
+The [test fixture](../../tests/fixtures/search-host.dx) supplies the host callbacks for both modules.
 Only the hit callback survives when the host requests scanning and path transfer.
 A second module exercises directory traversal with a simulated directory tree.
 It imports the listing and visit callbacks and omits the scanner’s memory and hit callback.

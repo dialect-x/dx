@@ -1,7 +1,7 @@
 // Exercise real builds without mutating the working compiler or its cache.
 import assert from 'node:assert/strict'
 import {execFile, execFileSync, spawnSync} from 'node:child_process'
-import {constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
+import {closeSync, openSync, constants, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
@@ -27,6 +27,20 @@ function checkColdTools(entry, env) {
   const cold = (args, cache) => spawnSync(entry, args, {...options, input, env: {...env, DX_CACHE_DIR: cache}})
   const search = ['search', 'needle', '-']
   const cache = mkdtempSync(join(work, 'cold search '))
+  const stdin = join(cache, 'stdin')
+  writeFileSync(stdin, input, {flag: 'wx'})
+  function rejected(diagnostic) {
+    const fd = openSync(stdin, 'r')
+    try {
+      const result = spawnSync(entry, search, {...options, stdio: [fd, 'pipe', 'pipe'], env: {...env, DX_CACHE_DIR: cache}})
+      assert.equal(result.status, 2, result.stderr)
+      assert.match(result.stderr, diagnostic)
+      assert.equal(result.stdout, '')
+      assert.equal(readFileSync(fd, 'utf8'), input)
+    } finally {
+      closeSync(fd)
+    }
+  }
   function line(number) {
     const result = cold(search, cache)
     assert.equal(result.status, 0, result.stderr)
@@ -41,9 +55,7 @@ function checkColdTools(entry, env) {
     assert.ok(source.startsWith('('))
     writeFileSync(pipeline, ')' + source.slice(1))
     utimesSync(pipeline, 1, 1)
-    const stale = cold(search, cache)
-    assert.equal(stale.status, 91, stale.stderr)
-    assert.equal(stale.stdout, input)
+    rejected(/pipeline\.dx/)
   } finally {
     writeFileSync(pipeline, source)
   }
@@ -56,9 +68,7 @@ function checkColdTools(entry, env) {
     line(2)
     writeFileSync(tool, '(')
     utimesSync(tool, 1, 1)
-    const fallback = cold(search, cache)
-    assert.equal(fallback.status, 91, fallback.stderr)
-    assert.equal(fallback.stdout, input)
+    rejected(/search\.dx/)
   } finally {
     writeFileSync(tool, original)
   }
@@ -72,11 +82,19 @@ for path do
   if [ "$path" = "$FAIL_INPUT" ]; then exit 1; fi
 done
 `, {flag: 'wx', mode: 0o755})
+  const runtime = execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8', env}).trim()
+  writeFileSync(join(bin, 'wasmtime'), `#!/bin/sh
+case " $* " in
+  *" --entry lookup.dx build ") echo 'uncached build' >&2; exit 1 ;;
+esac
+exec "$RUNTIME" "$@"
+`, {flag: 'wx', mode: 0o755})
   for (const file of [join(work, 'lib/dx.wasm'), tool, pipeline]) {
     const failed = spawnSync(entry, search, {...options, input,
-      env: {...env, DX_CACHE_DIR: cache, PATH: bin + ':' + env.PATH, SUM: sum, FAIL_INPUT: file}})
-    assert.equal(failed.status, 91, failed.stderr)
-    assert.equal(failed.stdout, input)
+      env: {...env, DX_CACHE_DIR: cache, PATH: bin + ':' + env.PATH, SUM: sum, FAIL_INPUT: file, RUNTIME: runtime}})
+    assert.equal(failed.status, 2, failed.stderr)
+    assert.match(failed.stderr, /uncached build/)
+    assert.equal(failed.stdout, '')
   }
   // A warm formatter still executes Wasmtime but needs no host reader or compiler.
   const preview = mkdtempSync(join(work, 'cold format '))
@@ -90,7 +108,6 @@ case " $* " in
   *) echo 'unexpected compiler launch' >&2; exit 92 ;;
 esac
 `, {flag: 'wx', mode: 0o755})
-  const runtime = execFileSync('bash', ['-c', 'type -P wasmtime'], {encoding: 'utf8', env}).trim()
   const second = spawnSync(entry, format, {...options, input: '(do\n1)', env: {...env,
     DX_CACHE_DIR: preview, RUNTIME: runtime, PATH: engine + ':' + env.PATH}})
   assert.equal(second.status, 1, second.stderr)
@@ -130,7 +147,6 @@ function checkToolKey() {
   assert.match(saved, /^[0-9a-f]{64} /)
   const bin = mkdtempSync(join(work, 'no host '))
   writeFileSync(join(bin, 'node'), `#!/bin/sh
-case "$1" in */tools/search.mjs) cat ;; esac
 exit 91
 `, {flag: 'wx', mode: 0o755})
   env.PATH = bin + ':' + env.PATH

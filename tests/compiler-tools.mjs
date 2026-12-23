@@ -119,6 +119,7 @@ export function checkCompilerTools(command, adapter, standardLibrary, {sources} 
   const cases = conversionCases(flags)
   const path = 'tools/search.dx'
   const scanner = Object.fromEntries([path, 'tools/repository.dx', 'tools/repository-path.dx', 'tools/source-batch.dx'].map(name => [name, readFile(name)]))
+  scanner['tools/search-host.dx'] = readFile('tests/fixtures/search-host.dx')
   // The current compiler must supply exact source hashes even if the launcher can use an older seed.
   const {inputs} = JSON.parse(compileStandalone(command, path, 'check-inputs'))
   const files = new Map(inputs)

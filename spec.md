@@ -282,10 +282,13 @@ Search and selection sessions can also build directly with the supplied compiler
 [Directory searches](docs/spec/selector.md) with an explicit compiler now run through Wasmtime, including the implicit skills tree.
 The walker reads files named `-` literally and reports traversal errors without replaying earlier results.
 
+[Literal search](docs/spec/selector.md) now uses the dX command for every launcher path, including uncached builds and sessions.
+The [dX benchmark](bench/launch.md#cached-repository-search) verifies each timed run against the public command’s warm output.
+
 ## Next small milestone
 
-Retire the JavaScript literal search command and its host callbacks.
-Keep the dX scanner tests, migrate the benchmark to the public command and exercise checkout build failures with Node blocked.
+Run read-only `dx select --compiler FILE.wasm` queries over stdin and named files without Node.
+Keep the output modes, input order and error diagnostics covered by launcher tests.
 
 ## Bootstrap details
 

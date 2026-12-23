@@ -179,7 +179,8 @@ A directory entry named `-` is searched as a regular file.
 The command searches each file independently and skips files containing NUL bytes.
 It does not interpret ignore files or regular expressions.
 
-An installation can search stdin, several directories or the default repository directly in dX.
+Both the checkout and installed launcher run literal searches in dX through Wasmtime without Node.
+The launcher decodes invalid UTF-8 bytes in a search term with replacement characters before reading the input stream.
 On Linux a shell batch can combine 4 to 64 regular files or 2 to 64 mixed paths with up to 512 KiB of explicit file contents.
 With the Linux amd64 build host installed, search streams six or more regular files in groups of up to 8 MiB including four bytes per file.
 A larger file runs alone and results stay in argument order.

@@ -78,7 +78,8 @@ writeFileSync('json.wasm', command.bytes, {flag: 'wx'})
 
 // Compile the repository scanner without granting access to directory traversal.
 const searchPath = 'tools/search.dx'
-const search = rebuilt.compile(scanner, searchPath, ['pattern', 'scan', 'path-text', 'path-size', 'write-path'], true)
+const hostPath = 'tools/search-host.dx'
+const search = rebuilt.compile(scanner, hostPath, ['pattern', 'scan', 'path-text', 'path-size', 'write-path'], true)
 assert.ifError(search.error)
 const matcher = new WebAssembly.Module(search.bytes)
 assert.deepEqual(WebAssembly.Module.imports(matcher), [{module: 'search', name: 'hit', kind: 'function'}])
@@ -112,7 +113,7 @@ api['write-path'](value, 63)
 assert.equal(memory.toString('utf16le', 63, 63 + file.length * 2), file)
 
 // Add the directory exports and supply a deterministic host tree with no filesystem access.
-const traversal = rebuilt.compile(scanner, searchPath, ['walk', 'add-entry'], true)
+const traversal = rebuilt.compile(scanner, hostPath, ['walk', 'add-entry'], true)
 assert.ifError(traversal.error)
 const walk = new WebAssembly.Module(traversal.bytes)
 assert.deepEqual(WebAssembly.Module.imports(walk).map(i => i.name).sort(), ['list', 'visit'])

@@ -5,7 +5,6 @@ import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:f
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {fileURLToPath} from 'node:url'
-import {search} from '../tools/search.mjs'
 import {protocolLines} from '../tools/standalone-session.mjs'
 
 const dx = fileURLToPath(new URL('../dx', import.meta.url))
@@ -122,7 +121,6 @@ try {
   check(['-i', '𐐀i\u0307', '-'], 0, '-:2:x𐐨İ!\n', '🙂\nx𐐨İ!')
   const boundary = 'a'.repeat(65535) + 'K😀'
   check(['-i', 'ak😀', '-'], 0, '-:1:' + boundary + '\n', boundary)
-  assert.throws(() => search([...flags, '-i', '\udfff', '-']), /Unpaired UTF-16 surrogate in search term/)
   const broken = Buffer.from([65, 226, 130, 66, 13, 10, 237, 160, 128, 13, 240, 144, 128])
   check(['-i', '�', '-'], 0, '-:1:A�B\n-:2:���\n-:3:�\n', broken)
   check(['�', '-'], 1, '', broken)
@@ -186,9 +184,7 @@ try {
   check(['needle', './' + name], 0, output)
   check(['--stdio', '.', '--', './' + name], 0, reply(rows('./' + name)) + reply([]), 'needle\nabsent')
   check(['-i', 'NEEDLE', './' + name, 'absent'], 2, output)
-  const seen = []
-  assert.equal(search([...flags, 'needle', file], row => seen.push(row)), lines.length)
-  assert.deepEqual(seen, rows(file))
+  check(['needle', file], 0, rows(file).join('\n') + '\n')
   const closed = spawn(dx, ['search', ...flags, 'needle', name], {cwd})
   closed.stdout.destroy()
   const [status] = await once(closed, 'close')

@@ -12,21 +12,7 @@
 (import std/u16-array :as units)
 (import std/unicode)
 (import std/utf8)
-(import std/vector)
 
-; Enumerates a directory during a search.
-; Asks the host to append entries to the supplied vector.
-(import/fn list-dir "search" "list" [text/T (vector/T directory/Entry)] unit/T)
-; Schedules a file for scanning.
-; Passes its path to the host.
-(import/fn visit "search" "visit" [text/T] unit/T)
-
-; Forwards a byte range to the host without its trailing newline.
-; A one-based line number selects the original bytes and zero marks complete formatted rows.
-(import/fn hit "search" "hit" [i32/T i32/T i32/T] unit/T)
-
-; Both entry points use the memory exported by std/cli.
-; The module takes a host callback and the command writes directly to stdout.
 (type/alias/private Hit (-> i32/T i32/T i32/T unit/T))
 
 ; Reuses search preparation across files.
@@ -47,14 +33,15 @@
 (fn/private prepared [(start i32/T) (word text/T)] Pattern
   (prepare (new Pattern start word (array/new-default i32/T (text/code-unit-length word))) 1 0))
 
-(fn/private unpack [(base i32/T) (out units/T) (wide bool/T) (i i32/T)] text/T
+(fn/private unpack [(out units/T) (i i32/T)] text/T
   (if (= i (units/length out)) (ref/cast text/T out)
-    (do (units/set out i (if wide (memory/load-u16 cli/scratch (+ base (* i 2))) (memory/load-byte cli/scratch (+ base i))))
-      (unpack base out wide (+ i 1)))))
+    (do
+      (units/set out i (memory/load-byte cli/scratch i))
+      (unpack out (+ i 1)))))
 
 ; Builds the prefix table from the first size bytes of scratch memory.
 (fn pattern [(size i32/T)] Pattern
-  (prepared size (unpack 0 (units/repeat 0 size) false 0)))
+  (prepared size (unpack (units/repeat 0 size) 0)))
 
 (fn/private breaks [(bytes v128/T)] v128/T
   (v128/or (i8x16/= bytes (i8x16/splat 10)) (i8x16/= bytes (i8x16/splat 13))))
@@ -196,28 +183,12 @@
 ; Reports each matching line once to a dX callback during an exact search.
 ; With zero width the callback receives the one-based line number and a half-open byte range.
 ; The range covers the entire line without its terminator and uses absolute offsets in `cli/scratch`.
-; A nonzero prefix width enables batched rows with line number zero as in `scan`.
+; A nonzero prefix width enables batched rows with line number zero for complete formatted rows.
 ; @param first stops after the first matching line when true.
 ; @returns the number of matching lines reported.
 (fn scan-with [(p Pattern) (size i32/T) (first bool/T) (emit (-> i32/T i32/T i32/T unit/T))
   (width i32/T :default 0)] i32/T
   (run p size first width emit lines))
-
-; Finds lines containing a prepared pattern.
-; Reports each matching line once and optionally stops after the first match.
-; For batched output, place the UTF-8 path and colon after the file and reserve one page after them.
-; @param width the prefix byte length, or zero for individual hits.
-; @returns the number of matching lines reported.
-(fn scan [(p Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
-  (scan-with p size first hit width))
-
-; Names travel as UTF-16 code units through the space after the pattern.
-; Finish copying a path before the host reuses this space for a file.
-
-; Receives a path from the host.
-; Copies the specified number of UTF-16 units from the base byte offset into text.
-(fn path-text [(base i32/T) (size i32/T)] text/T
-  (unpack base (units/repeat 0 size) true 0))
 
 (fn/private load [(base i32/T) (bytes byte-array/T) (i i32/T)] byte-array/T
   (if (= i (byte-array/length bytes)) bytes
@@ -226,10 +197,6 @@
 
 (fn/private folded [(start i32/T) (end i32/T)] text/T
   (unicode/fold-case (utf8/decode-lossy (load start (byte-array/repeat 0 (- end start)) 0))))
-
-; Folds the UTF-8 pattern once and reuses its prefix table across lines.
-(fn folded-pattern [(size i32/T)] Pattern
-  (prepared size (folded 0 size)))
 
 (fn/private contains [(p Pattern) (s text/T) (at i32/T) (matched i32/T)] bool/T
   (if (= matched (text/code-unit-length (get p word))) true
@@ -253,47 +220,6 @@
         (if (< next 0) () (folded-lines p end out next next (+ line 1) 0)))
       (let unit (if (i32/less-unsigned (- byte 65) 26) (+ byte 32) byte)
         (folded-lines p end out (+ at 1) start line (advance p matched unit))))))
-
-; Matches case-folded text and reports lines from the original UTF-8 input.
-; For batched output, place the UTF-8 path and colon after the file and reserve one page after them.
-; @param width the prefix byte length, or zero for individual hits.
-; @returns the number of matching lines reported.
-(fn scan-folded [(p Pattern) (size i32/T) (first bool/T) (width i32/T :default 0)] i32/T
-  (run p size first width hit folded-lines))
-
-; Sizes a path transfer.
-; @returns the number of UTF-16 code units in the path.
-(fn path-size [(path text/T)] i32/T (text/code-unit-length path))
-
-(fn/private write-units [(path text/T) (base i32/T) (i i32/T)] unit/T
-  (if (< i (text/code-unit-length path))
-    (do (memory/store-i16 cli/scratch (+ base (* i 2)) (text/code-unit-at path i))
-      (write-units path base (+ i 1))) ()))
-
-; Sends a path to the host.
-; Writes UTF-16 code units to scratch memory starting at the base byte offset.
-(fn write-path [(path text/T) (base i32/T)] unit/T
-  (write-units path base 0))
-
-; Assembles a directory listing from host callbacks.
-; Appends a file or directory with the given name.
-(fn add-entry [(items (vector/T directory/Entry)) (name text/T) (is-dir bool/T)] unit/T
-  (vector/push items (new directory/Entry name
-    (if is-dir (variant directory/Kind Directory) (variant directory/Kind File)))))
-
-(fn/private read [(path text/T)] (result/T (array/T directory/Entry) directory/Error)
-  (let items ((vector/create directory/Entry))
-    (do (list-dir path items)
-      (variant result/T Ok (array/of-vector items)))))
-
-; Discovers files under a search root.
-; Visits each eligible path through the host and traps on traversal errors.
-(fn walk [(root text/T)] unit/T
-  (iter/for-each (repository-path/files (repository-path/directory-label root) read)
-    (lambda [step]
-      (match step
-        ((Ok item) (visit (get item path)))
-        ((Err _) (trap))))))
 
 ; The command leaves all pages used by cli/args free for further CLI calls.
 ; Keep input and batched rows beyond them while the matcher runs.
@@ -643,6 +569,10 @@
 ; Searches streams, file batches or granted directories and answers repeated queries.
 (fn main [] unit/T
   (match (cli/args)
+    ((:array "decode-term")
+      (match (cli/read-stdin-bytes 2147483647)
+        ((Ok raw) (cli/print (utf8/decode-lossy raw)))
+        ((Err cause) (stop (read-error cause "search term")))))
     ((:array "session" flags :rest args) (session flags (session-roots args)))
     ((:array flags term label :rest roots) :when (bool/! (text/= term ""))
       (search flags term label roots))
