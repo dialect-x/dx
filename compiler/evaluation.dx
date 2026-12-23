@@ -96,6 +96,7 @@
       (match type ("i31/T" "i31") ("(Nullable i31/T)" "nullable-i31") (_ "")))
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
+    ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "v128")
     ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
       (match type
         ("byte-array/T" "byte-array")
@@ -105,6 +106,7 @@
         (_ "")))
     ((Sequence "array" 0 (Leaf name))
       (match name
+        ("unit/T" (array-helper type name "unit-array"))
         ("bool/T" (array-helper type name "bool-array"))
         ("f32/T" (array-helper type name "f32-array"))
         ("f64/T" (array-helper type name "f64-array"))

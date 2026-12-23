@@ -19,6 +19,7 @@ immutable-nullable-i31-array
 immutable-nullable-text-array
 immutable-text-array
 immutable-u16-array
+immutable-unit-array
 nullable-i31
 nullable-i31-array
 nullable-text
@@ -26,3 +27,5 @@ nullable-text-array
 text
 text-array
 u16-array
+unit-array
+v128

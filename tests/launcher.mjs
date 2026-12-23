@@ -1365,6 +1365,7 @@ function checkPreviewExecution() {
   env.PATH = monitor + ':' + path
   try {
     for (const expression of ['(array/literal _ (array/literal _ (ref/null text/T)))',
+      '(array/literal _ (i32x4/splat 0))', '(immutable-array/literal _ (array/literal _ ()))',
       '(if true (trap) (array/literal _ (array/literal _ true)))']) {
       compareEvaluation(expression, path)
       assert.equal(readFileSync(trace, 'utf8'), 'x')
@@ -1372,6 +1373,7 @@ function checkPreviewExecution() {
     }
     for (const expression of ['(array/literal _ "a" "b")', '(if true (trap) (immutable-array/literal text/T))',
       '(array/literal _ (ref/null text/T))', '(if true (trap) (immutable-array/literal (Nullable text/T)))',
+      '(i32x4/splat 67305985)', '(if true (trap) (i32x4/splat 1))', '(if true (trap) (array/literal unit/T))',
       '(f32/from-bits 1)', '(if true (trap) (f64/literal 0.0))',
       '(ref/nullable (i31/from-i32 0))', '(if true (trap) (array/literal i31/T))']) {
       compareEvaluation(expression, path)
@@ -1393,6 +1395,8 @@ function checkPreviewExecution() {
     }
     for (const [name, expression] of [
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
+      ['v128', '(i32x4/splat 67305985)'],
+      ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
       ['i31', '(i31/from-i32 -1)'], ['nullable-i31', '(ref/null i31/T)'],
       ['i31-array', '(array/literal i31/T)'], ['immutable-i31-array', '(immutable-array/literal i31/T)'],
       ['nullable-i31-array', '(array/literal _ (ref/null i31/T))'],
@@ -1468,6 +1472,7 @@ function checkOneShotEvaluation() {
       const expressions = [...signed, ...nullable, '(if true (trap) (i31/from-i32 0))', '(if true (trap) (ref/null i31/T))']
       for (const type of ['array', 'immutable-array']) {
         for (const [element, inputs] of [
+          ['unit/T', ['()']],
           ['i31/T', signed], ['(Nullable i31/T)', nullable],
           ['i32/T', [-2147483648, -1, 0, 2147483647]],
           ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],
@@ -1495,6 +1500,9 @@ function checkOneShotEvaluation() {
         expressions.push('(if true (trap) (' + type + '/literal))')
       }
       expressions.push('(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
+        '(v128/literal [255 1 128 3 4 0 6 7 8 11 10 9 12 13 14 254])',
+        '(i32x4/splat 67305985)', '(f32x4/splat (f32/literal "-0.0"))', '(if true (trap) (i32x4/splat 1))',
+        '(array/literal unit/T ' + '() '.repeat(16) + '(if true (trap) ()))',
         '(f32/literal "0.1")', '(f32/from-bits 1)', '(f32/from-bits 2139095039)', '(f32/from-bits -2147483648)',
         '(f32/from-bits -1)', '(f32/from-bits 2139095040)', '(f32/from-bits -8388608)', '(if true (trap) (f32/from-bits 0))',
         '(f64/literal -0.0)', '(f64/from-bits 0 1)', '(f64/from-bits 2146435071 -1)', '(f64/from-bits -1 -1)',

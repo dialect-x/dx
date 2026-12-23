@@ -41,6 +41,8 @@ Arrays of `i31/T`, `i32/T` and `i64/T` display signed decimal values at full pre
 Both [mutable](../../tools/eval-nullable-i31-array.dx) and [immutable](../../tools/eval-immutable-nullable-i31-array.dx) arrays of `(Nullable i31/T)` display absent elements as `null`.
 Arrays of `f32/T` and `f64/T` use the same precision and special values as scalar results.
 Arrays of `bool/T` display `true` and `false`.
+The [mutable](../../tools/eval-unit-array.dx) and [immutable](../../tools/eval-immutable-unit-array.dx) unit array helpers use the result length to display `()` for each visible slot.
+The expression still evaluates every element, including any trap beyond the display limit.
 The [mutable](../../tools/eval-text-array.dx) and [immutable](../../tools/eval-immutable-text-array.dx) text array helpers quote each visible element independently.
 A value longer than 128 UTF-16 units ends at the last complete character within the limit with an ellipsis after the closing quote.
 An isolated surrogate is escaped even at the boundary.
@@ -164,6 +166,7 @@ An absent array has no length and the compiler still checks whether its element 
 
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays `v128/T` as 16 hexadecimal bytes in lane order.
 The generated Wasm binds each vector once and packs its bytes before returning to the host.
+For a top-level vector the [vector helper](../../tools/eval-v128.dx) reads that packed byte array and displays the original `v128/T` type.
 Vectors nested in arrays use the same 16-slot preview budget as packed byte arrays.
 
 `dx eval` displays unsigned hexadecimal elements for mutable and immutable byte and 16-bit arrays.

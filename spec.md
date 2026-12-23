@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Display `v128/T` results and arrays of `unit/T` in one-shot `dx eval` without Node on Linux amd64.
-Keep vector bytes in lane order and preserve the preview limit for mutable and immutable unit arrays.
-Verify traps, missing helpers and installed output with Node blocked.
-Keep nested previews on the general runtime.
+Build the evaluation helpers in one compiler invocation during the Node-free bootstrap on Linux amd64.
+Reuse the existing batch protocol and validate every result before publishing the output directory.
+Compare the helper binaries with individual builds and the packaged distribution.
+Measure clean bootstrap time and verify malformed frames and failed builds leave no partial installation.
 
 ## Bootstrap details
 

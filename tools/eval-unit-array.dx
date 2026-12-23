@@ -1,0 +1,8 @@
+(import array-preview)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (array/T unit/T))
+
+; Displays one unit per visible slot using only the length of the result.
+(fn main [] unit/T
+  (array-preview/display "(array/T unit/T)" (array/length (value)) (lambda [_] "()")))

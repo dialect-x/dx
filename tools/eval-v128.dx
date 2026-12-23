@@ -1,0 +1,10 @@
+(import array-preview)
+
+; Reads the vector bytes packed by the compiler's preview wrapper.
+(import/fn value "expr" "value" [] byte-array/T)
+
+; Displays the lanes in byte order under the original vector type.
+(fn main [] unit/T
+  (let lanes (value)
+    (array-preview/display "v128/T" (byte-array/length lanes)
+      (lambda [i] (array-preview/hexadecimal (byte-array/get lanes i) 2)))))
