@@ -16,6 +16,17 @@
       (text/= (constructor-preview/format render 16 2 "T" true 1) "true 1 (map [\"a\"… \"ab\"]) : T")
       (text/= (constructor-preview/format render 16 3 "T" false 1) "(map [\"a🌱\" \"ab\"]) : T"))))
 
+(test "a nested map keeps clipped values separate from unvisited entries"
+  (let/* [
+    (key (new constructor-preview/Member 0 (i64/from-i32 7) (f64/literal 0.0) (ref/null eq/T)))
+    (fields (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref key)) (ref/null eq/T)))
+    (items (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref fields))))
+    (table (new constructor-preview/Row 3 1 (eq/of-ref items) (eq/of-ref "map")))
+    (outer (array/literal (Nullable eq/T) (ref/nullable (eq/of-ref table))))
+    (row (new constructor-preview/Row 1 1 (eq/of-ref outer) (eq/of-ref "")))]
+    (text/= (constructor-preview/format (lambda [p] (constructor-preview/tree p row)) 2 128 "T" true 1)
+      "true 1 [(map [7 …] … 2 more)] : T")))
+
 (test "set preview keeps the original length while clipping one text member"
   (let/* [
     (member (new constructor-preview/Member 0 (i64/from-i32 0) (f64/literal 0.0) (ref/nullable (eq/of-ref "a🌱"))))

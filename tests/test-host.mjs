@@ -1,4 +1,4 @@
-import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, nestedMembers, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, nestedEntries, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {bootstrapJobs, runPool, runWorker} from './bootstrap-worker.mjs'
 import {workerData} from 'node:worker_threads'
 import {parseArgs} from 'node:util'
@@ -2521,9 +2521,11 @@ async function scalarStream() {
     linked: {input: linkedExpressions.join('\n'), extra: ['std/json']},
     recursive: {input: recursiveExpressions.join('\n'), extra: ['std/json', 'std/reader']},
     trees: {input: treeExpressions.join('\n')},
+    nestedEntries: {input: nestedEntries.join('\n'), extra: [...orderedImports, 'std/map', 'std/set']},
     ordered: {input: orderedExpressions.join('\n'), extra: orderedImports},
     nestedSequences: {input: nestedSequences.join('\n'), extra: [...indexedImports, 'std/vector', 'std/iter']},
     indexed: {input: indexedExpressions.join('\n'), extra: indexedImports},
+    nestedMembers: {input: nestedMembers.join('\n'), extra: [...memberImports, 'std/set']},
     members: {input: memberExpressions.join('\n'), extra: memberImports},
     sets: {input: setExpressions.join('\n'), extra: ['std/set', 'std/iter']},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
@@ -2720,6 +2722,33 @@ async function scalarStream() {
   assert.equal(indexed[4].value, '(bag' + ' 4'.repeat(16) + ' … 2147483631 more)')
   assert.equal(indexed[6].value, '(sorted-array 3 1 2 4)')
   assert.equal(indexed.at(-1).diagnostic, 'unreachable')
+  const memberRows = repliesFor('nestedMembers')
+  assert.deepEqual(memberRows.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
+  assert.equal(memberRows[0].value, '[(set) (set … 1 more)]')
+  assert.equal(memberRows[1].value, '[(bitset … 1 more) (bitset 2047 … 1 more)]')
+  assert.equal(memberRows[2].length, 65)
+  assert.equal(memberRows[2].value, '(digraph … 65 more)')
+  assert.equal(memberRows[3].value, '[(radix-trie) (radix-trie "' + 'x'.repeat(127) + '"…)]')
+  assert.ok(memberRows[4].value.endsWith(' … 1 more)]'))
+  assert.equal(memberRows[5].value, '['.repeat(16) + '(digraph … 2 more)' + ']'.repeat(16))
+  assert.equal(memberRows[6].value, 'null')
+  assert.equal(memberRows[7].value, 'null')
+  assert.equal(memberRows[8].value, '[null (bitset … 1 more)]')
+  assert.equal(memberRows[10].value, '(set "λ🙂")')
+  assert.equal(memberRows[11].value, '(digraph (Some 4))')
+  const entryRows = repliesFor('nestedEntries')
+  assert.deepEqual(entryRows.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
+  assert.ok(entryRows[0].value.endsWith(' … 4 more)])'))
+  assert.ok(entryRows[1].value.endsWith('[7 …] … 2 more)]'))
+  assert.equal(entryRows[2].value, '[(map … 1 more)]')
+  assert.ok(entryRows[3].value.endsWith('[1 …] … 2147483639 more)]'))
+  assert.ok(entryRows[4].value.endsWith('(range 14 …) … 2 more)]'))
+  assert.ok(entryRows[5].value.endsWith('(range 8 9 …) … 1 more)]]'))
+  assert.equal(entryRows[6].value, '(range-map (range 1 2 [7 8]))')
+  assert.equal(entryRows[7].value, '(rb-tree [1 [9]])')
+  assert.equal(entryRows[8].value, 'null')
+  assert.equal(entryRows[9].value, '['.repeat(15) + '(map [2 …])' + ']'.repeat(15))
+  assert.equal(entryRows[11].value, '(rb-tree [2 null])')
   const members = repliesFor('members')
   assert.ok(members.slice(0, -1).every(reply => reply.ok))
   assert.deepEqual(members.slice(0, -1).map(reply => [reply.length, reply.truncated]),
@@ -2874,6 +2903,9 @@ const batches = [
   {sessions},
   {poolEdits},
   {scalarStream},
+  {nativePreviews() {
+    execFileSync(process.execPath, [join(root, 'tests/launcher.mjs'), '--compiler', compiler, '--previews', host], {env})
+  }},
   {workspace: workspaceSessions},
   {mixed: mixedInputs},
   {examples: sourceExamples, unsaved},

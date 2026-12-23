@@ -180,19 +180,40 @@
       (add state (text/format "count" id) (text/format input "] i32/T (array/length a)"))
       input)))
 
+; Returns the public field names of a multi-column entry in display order.
+(fn entry-names [(kind text/T)] (array/T text/T)
+  (match kind
+    ((:or "rb-tree" "map") (array/literal _ "first" "second"))
+    ("range-set" (array/literal _ "start" "end"))
+    ("range-map" (array/literal _ "start" "end" "value"))
+    (_ (array/literal text/T))))
+
+; Returns the checked type of each entry field, including implicit keys and both range endpoints.
+(fn entry-types [(layer signature/Type) (kind text/T)] (array/T signature/Type)
+  (let args (get layer args)
+    (match kind
+      ("bitset" (array/literal _ (builtin-item layer "i32/T")))
+      ("radix-trie" (array/literal _ (builtin-item layer "text/T")))
+      ((:or "range-map" "range-set")
+        (array/map (entry-names kind) (lambda [name] (array/get args (if (text/= name "value") 1 0)))))
+      (_ args))))
+
+; Identifies collections that expose a bounded scan instead of positional access.
+(fn scanned [(kind text/T)] bool/T
+  (match kind ((:or "map" "set" "digraph" "bitset" "radix-trie") true) (_ false)))
+
 ; Reads one public field at a time because a nested field can exhaust the remaining slots.
-(fn/private indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)
-  (names (array/T text/T)) (types (array/T signature/Type))] (result/T Shape text/T)
+(fn/private indexed [(state State) (layer signature/Type) (depth i32/T) (kind text/T)] (result/T Shape text/T)
   (let/* [
+    (names (entry-names kind))
+    (types (entry-types layer kind))
     (id (group state))
     (name (get layer name))
     (prefix (text/slice name 0 (- (text/code-unit-length name) 1)))
     (arg (if (<= depth (limit)) (text/format "[(a " (signature/render-type layer) ")") ""))
     (_ (if (<= depth (limit))
       (add state (text/format "size" id) (text/format arg "] i32/T (" prefix (if (text/= kind "bitset") "count" "size") " a)")) ()))
-    (source (match kind
-      ((:or "map" "set" "digraph" "bitset" "radix-trie") :when (< depth (limit)) (snapshot state id prefix arg types))
-      (_ arg)))
+    (source (if (and (scanned kind) (< depth (limit))) (snapshot state id prefix arg types) arg))
     (fields (try/result (array/try-init (array/length types) (lambda [(i i32/T)] (result/T Shape text/T)
       (let/* [
         (at (+ depth i))
@@ -201,7 +222,7 @@
         (if (>= at (limit)) (variant _ Ok (variant _ Cut))
           (let read (match kind
             ("map" (text/format "(get (array/get a i) " (array/get names i) ")"))
-            ((:or "set" "digraph" "bitset" "radix-trie") "(array/get a i)")
+            (_ :when (scanned kind) "(array/get a i)")
             (_ (text/format "(match (" prefix "maybe-at a i) ((Some v) (get v " (array/get names i) ")) ((None) (trap)))")))
             (do
               (add state (text/format "entry" id "-" i)
@@ -285,22 +306,22 @@
                   (text/format arg type " (match a ((Link _ rest) rest) (_ (trap)))"))) ())
             (variant _ Ok (variant _ Linked id (if (< depth (limit)) child (variant _ Cut)))))))
       ({head (Named {owner "std/bitset" token {value (Symbol "T")}})}
-        (indexed state layer depth "bitset" (array/literal text/T) (array/literal _ (builtin-item layer "i32/T"))))
+        (indexed state layer depth "bitset"))
       ({head (Named {owner "std/radix-trie" token {value (Symbol "T")} private false
         form {value (Group 40 (:array {value (Symbol "struct/opaque")} :rest))}}) args (:array)}
-        (indexed state layer depth "radix-trie" (array/literal text/T) (array/literal _ (builtin-item layer "text/T"))))
-      ({head (Named {owner "std/digraph" token {value (Symbol "T")}}) args (:array item)}
-        (indexed state layer depth "digraph" (array/literal text/T) (array/literal _ item)))
-      ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array item)}
-        (indexed state layer depth "set" (array/literal text/T) (array/literal _ item)))
-      ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array key value)}
-        (indexed state layer depth "map" (array/literal _ "first" "second") (array/literal _ key value)))
-      ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) args (:array key value)}
-        (indexed state layer depth "rb-tree" (array/literal _ "first" "second") (array/literal _ key value)))
-      ({head (Named {owner "std/range-set" token {value (Symbol "T")}}) args (:array key)}
-        (indexed state layer depth "range-set" (array/literal _ "start" "end") (array/literal _ key key)))
-      ({head (Named {owner "std/range-map" token {value (Symbol "T")}}) args (:array key value)}
-        (indexed state layer depth "range-map" (array/literal _ "start" "end" "value") (array/literal _ key key value)))
+        (indexed state layer depth "radix-trie"))
+      ({head (Named {owner "std/digraph" token {value (Symbol "T")}}) args (:array _)}
+        (indexed state layer depth "digraph"))
+      ({head (Named {owner "std/set" token {value (Symbol "T")}}) args (:array _)}
+        (indexed state layer depth "set"))
+      ({head (Named {owner "std/map" token {value (Symbol "T")}}) args (:array _ _)}
+        (indexed state layer depth "map"))
+      ({head (Named {owner "std/rb-tree" token {value (Symbol "T")}}) args (:array _ _)}
+        (indexed state layer depth "rb-tree"))
+      ({head (Named {owner "std/range-set" token {value (Symbol "T")}}) args (:array _)}
+        (indexed state layer depth "range-set"))
+      ({head (Named {owner "std/range-map" token {value (Symbol "T")}}) args (:array _ _)}
+        (indexed state layer depth "range-map"))
       ({head (Named {owner "std/pair" token {value (Symbol "T")}}) args (:array first second)}
         (let/* [
           (id (group state))

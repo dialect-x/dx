@@ -183,6 +183,22 @@ export const memberExpressions = [
   '(if true (trap) (radix-trie/create))',
 ]
 
+/** Checks empty scans, clipping and recovery for nested member snapshots. */
+export const nestedMembers = [
+  '(array/literal _ ' + setExpressions[0] + ' ' + setExpressions[4] + ')',
+  '(array/literal _ ' + memberExpressions[0] + ' ' + memberExpressions[1] + ')',
+  '(ref/nullable ' + memberExpressions[3] + ')',
+  '(array/literal _ ' + memberExpressions[5] + ' ' + memberExpressions[7] + ')',
+  '(array/literal _ ' + setExpressions[2] + ')',
+  '(array/literal _ '.repeat(16) + memberExpressions[2] + ')'.repeat(16),
+  '(ref/null (digraph/T (array/T i32/T)))',
+  '(ref/null radix-trie/T)',
+  '(array/literal _ (ref/null bitset/T) (ref/nullable ' + memberExpressions[0] + '))',
+  '(array/literal _ ' + setExpressions[6] + ')',
+  '(ref/nullable ' + setExpressions[1] + ')',
+  '(let g ((digraph/create (option/T i32/T))) (do (digraph/add-node g (variant _ Some 4)) g))',
+]
+
 /** Traps if either callback runs after the sorted array has been built. */
 export const lockedSortedArray = '(let done (array/literal _ false) (let s (sorted-array/of-array-with (array/literal _ 2 3 4 1) ' +
     '(lambda [x] (if (array/get done 0) (trap) (i32/& x 1))) ' +
@@ -238,6 +254,22 @@ export const orderedExpressions = [
   ...[5, 6, 100].map(n => '(iter/fold (iter/range 0 ' + n + ') ((range-map/empty i32/T i32/T)) ' +
     '(lambda [m i] (range-map/put m (* 2 i) (+ 1 (* 2 i)) i)))'),
   '(if true (trap) ((range-set/empty i32/T)))',
+]
+
+/** Tests partial entries, nested collections and exact unvisited counts. */
+export const nestedEntries = [
+  '(let m ((map/create text/T (set/T i32/T))) (do (map/put m "k" (set/of-iter (iter/range 0 18))) m))',
+  '(array/literal _ ' + mapExpressions[2] + ')',
+  '(array/literal _ ' + mapExpressions[3] + ')',
+  '(array/literal _ ' + orderedExpressions[2] + ')',
+  '(array/literal _ ' + orderedExpressions[4] + ')',
+  '(array/literal _ '.repeat(2) + orderedExpressions[7] + '))',
+  '(range-map/put ((range-map/empty i32/T (array/T i32/T))) 1 2 (array/literal _ 7 8))',
+  '(rb-tree/put ((rb-tree/empty i32/T (array/T i32/T))) 1 (array/literal _ 9))',
+  '(ref/null (map/T text/T i32/T))',
+  '(array/literal _ '.repeat(15) + mapExpressions[1] + ')'.repeat(15),
+  '(if true (trap) (ref/null (range-set/T i32/T)))',
+  '(ref/nullable ' + orderedExpressions[1] + ')',
 ]
 
 /** Checks nested unsigned widths, SIMD byte order and the last visible lane. */

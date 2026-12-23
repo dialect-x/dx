@@ -1,4 +1,4 @@
-import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
+import {lockedSortedArray, i31Inputs, byteOptions, inferredByteOptions, byteResults, packedVariants, listExpressions, mapExpressions, memberExpressions, memberImports, nestedMembers, indexedExpressions, indexedImports, nestedSequences, orderedExpressions, orderedImports, nestedEntries, treeExpressions, aggregateExpressions, aggregateImports, recursiveExpressions, linkedExpressions, packedRows, nullableRoots, nullableTrees, setExpressions, nullablePairs, nullableResults, referenceOptions, sequenceExpressions} from './evaluation-sequences.mjs'
 import {checkCallbackEdits, checkImportEdits} from './session-edits.mjs'
 import {builtins} from '../tools/builtin-help.mjs'
 import {execute} from '../tools/eval-runtime.mjs'
@@ -17,9 +17,10 @@ import {fileURLToPath} from 'node:url'
 import {workerData} from 'node:worker_threads'
 import {bootstrapJobs, engineCache, linkEngineCache, runPool, runWorkerCheck} from './bootstrap-worker.mjs'
 
-const [, , flag, seed, focus] = process.argv
-if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--evaluation', '--previews', '--listings'].includes(focus) || process.argv.length > 5) {
-  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--builds | --cache | --evaluation | --previews | --listings]')
+const [, , flag, seed, focus, previewHost] = process.argv
+if (flag !== '--compiler' || !seed || ![undefined, '--builds', '--cache', '--evaluation', '--previews', '--listings'].includes(focus) ||
+    process.argv.length > (focus === '--previews' ? 6 : 5)) {
+  throw new Error('Usage: node tests/launcher.mjs --compiler FILE.wasm [--builds | --cache | --evaluation | --previews [TEST_HOST] | --listings]')
 }
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const home = workerData?.home ?? mkdtempSync(join(realpathSync(tmpdir()), 'dx launcher '))
@@ -1644,6 +1645,7 @@ async function checkPreviewExecution() {
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
       ['vector', '(vector/single 42)', vectorFlags],
       ['map', mapExpressions[1], ['--import', 'std/map']],
+      ['tree-array', nestedMembers[0], ['--import', 'std/set', '--import', 'std/iter']],
       ['members', setExpressions[1], ['--import', 'std/set']],
       ['tree', recursiveExpressions[0], ['--import', 'std/json']],
       ['formatted', '(text/builder)', ['--import', 'std/text']],
@@ -1855,9 +1857,11 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(linkedExpressions, ['std/list', 'std/pair', 'std/json', 'std/option'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(recursiveExpressions, ['--import', 'std/json', '--import', 'std/reader'])
       await compareEvaluationBatch(aggregateExpressions, aggregateImports.flatMap(path => ['--import', path]))
+      await compareEvaluationBatch(nestedEntries, [...orderedImports, 'std/map', 'std/set'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(orderedExpressions, orderedImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(nestedSequences, [...indexedImports, 'std/vector', 'std/iter'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(indexedExpressions, indexedImports.flatMap(path => ['--import', path]))
+      await compareEvaluationBatch(nestedMembers, [...memberImports, 'std/set', 'std/option'].flatMap(path => ['--import', path]))
       await compareEvaluationBatch(memberExpressions, memberImports.flatMap(path => ['--import', path]))
       await compareEvaluationBatch(setExpressions, ['--import', 'std/set', '--import', 'std/iter'])
       await compareEvaluationBatch(byteOptions, ['--import', 'std/option'])
@@ -4119,6 +4123,16 @@ async function checkLauncher() {
   writeFileSync(compiler, readFileSync(seed), {flag: 'wx'})
   assert.ok(lstatSync(compiler).isFile())
   for (const tool of ['bash', 'cat', 'chmod', 'cmp', 'cp', 'git', 'ln', 'mktemp', 'mv', 'rm', 'sleep', 'stat', 'wasmtime', 'wc']) linkTool(tool)
+  if (focus === '--previews') {
+    if (previewHost) {
+      // Leave Node out of the launcher's PATH for every value and stream.
+      for (const tool of ['head', 'od', 'sha256sum', 'mkfifo']) linkTool(tool)
+      cpSync(previewHost, join(checkout, 'lib/test-host'), {force: false, errorOnExist: true})
+    } else symlinkSync(process.execPath, join(bin, 'node'))
+    await checkPreviews()
+    console.log('Standalone launcher preview checks passed')
+    return
+  }
   if (focus === '--evaluation') {
     assert.ok(process.platform === 'linux' && process.arch === 'x64', 'One-shot evaluation checks require Linux amd64')
     execFileSync('bash', ['-c', 'type -P sha256sum'])
@@ -4286,11 +4300,6 @@ async function checkDirect() {
   checkDirectoryParents()
   checkSearchDash()
   checkDirectoryFailure()
-  if (focus === '--previews') {
-    await checkPreviews()
-    console.log('Standalone launcher preview checks passed')
-    return
-  }
   checkCatalog()
   if (focus === '--cache') return checkCommands()
   if (!workerData?.separate) await checkSessions()

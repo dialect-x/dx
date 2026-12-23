@@ -3988,7 +3988,8 @@
       (match file
         ("std/demo.dx" (variant _ Ok (text/format
           "(import std/digraph :as g) (type/alias Network (g/T text/T)) "
-          "(fn get [] (Nullable Network) (ref/null Network))")))
+          "(fn get [] (Nullable Network) (ref/null Network)) "
+          "(fn rows [] (g/T (array/T i32/T)) (trap))")))
         ("std/digraph.dx" (variant _ Ok (text/format
           "(struct/opaque (T K) [(hidden i32/T)]) "
           "(fn (size K) [(a (T K))] i32/T 0) "
@@ -3996,9 +3997,19 @@
         (_ (trap)))))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
-    (match (evaluation/evaluate "(demo/get)" :imports imports)
-      ((Ok (Compiled _ (Indexed "digraph" 0 (:array (Leaf "text/T"))) {strings true})) true)
-      (_ false))))
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled _ (Indexed "digraph" 0 (:array (Leaf "text/T"))) {strings true})) true)
+        (_ false))
+      (match (evaluation/execution "(array/literal _ (demo/get))" :imports imports :helpers "tree-array")
+        ((Ok (Helper "tree-array" _ _)) true)
+        (_ false))
+      (match (evaluation/execution "(demo/rows)" :imports imports :helpers "tree-array")
+        ((Ok (Helper "tree-array" _ _)) true)
+        (_ false))
+      (match (evaluation/execution "(demo/rows)" :imports imports :helpers "members")
+        ((Ok (Preview _ (Indexed "digraph" 0 (:array (Sequence "array" _ _))) _)) true)
+        (_ false)))))
 
 (test "radix trie snapshots expose text keys through aliases and reject opaque lookalikes"
   (let/* [
@@ -4060,10 +4071,14 @@
         (_ (trap)))))
     (imports (variant (option/T evaluation/Imports) Some
       (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))]
-    (match (evaluation/evaluate "(demo/get)" :imports imports)
-      ((Ok (Compiled "(std/map/T text/T (std/set/T i32/T))"
-        (Indexed "map" 0 (:array (Leaf "text/T") (Indexed "set" 1 (:array (Leaf "i32/T"))))) _)) true)
-      (_ false))))
+    (and
+      (match (evaluation/evaluate "(demo/get)" :imports imports)
+        ((Ok (Compiled "(std/map/T text/T (std/set/T i32/T))"
+          (Indexed "map" 0 (:array (Leaf "text/T") (Indexed "set" 1 (:array (Leaf "i32/T"))))) _)) true)
+        (_ false))
+      (match (evaluation/execution "(demo/get)" :imports imports :helpers "map tree-array")
+        ((Ok (Helper "tree-array" _ _)) true)
+        (_ false)))))
 
 (test "ordered tree previews resolve an aliased transitive namespace through public operations"
   (let/* [

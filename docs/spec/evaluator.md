@@ -183,6 +183,18 @@ The native [member renderer](../../tools/eval-members.dx) handles sets, bitsets,
 The compiler supplies the collection name, the original size and up to sixteen members.
 Each collection determines how far its bounded scan can go.
 
+Native recursive previews use the same bounded scans for nested or nullable maps, sets, directed graphs, bitsets and radix tries.
+The wrapper records the full size before reading the snapshot and iterates only over the returned prefix.
+For a map it requests half the remaining slot count rounded up, so a final key can fit without its value.
+A sparse scan that returns no members still displays the full omitted count.
+At the depth limit the wrapper reads only the size.
+
+Ordered trees, range sets and range maps use positional access in recursive previews.
+Each entry costs one slot per field and has no separate charge for the entry itself.
+A field can contain another collection that exhausts the budget before the remaining fields are read.
+Each clipped field displays as `…` and only later entries contribute to the omitted count.
+For example, a map with three entries and one slot left can display as `(map [7 …] … 2 more)`.
+
 A [directed graph](../../std/digraph.dx) uses the same bounded snapshot protocol to show node keys only.
 Each key consumes a slot before its contents and the evaluator never follows edges.
 The total counts distinct nodes, including isolated nodes and keys beyond the first 64 buckets.

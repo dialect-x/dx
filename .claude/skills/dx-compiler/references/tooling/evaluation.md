@@ -151,7 +151,8 @@ For sorted arrays, qualify the cached key type and its arguments in generated si
 Guard both callbacks in tests so a projection or comparison during display would trap.
 Qualify both generated calls and types when the collection namespace is a transitive dependency.
 Keep the `vector` shape distinct from the packed byte array used for SIMD values.
-For bitsets, hash maps, hash sets and directed graphs, read the total with `sizeN` and generate `previewN` and `countN` only when a slot remains.
+Use `preview/scanned` to distinguish bounded scans from direct positional reads in both planners.
+For bitsets, radix tries, hash maps, hash sets and directed graphs, read the total with `sizeN` and generate `previewN` and `countN` only when a slot remains.
 Use the public bounded snapshot for `entryN-I` accessors and count omitted entries against the original total.
 A sparse table may exhaust the bucket budget before the slot budget.
 In a native snapshot wrapper, bind the expression once and read both the total and the snapshot from that binding.
@@ -163,7 +164,9 @@ For recursive helpers alternate a null root, an empty array and a clipped array 
 Check that only the null reply omits both metadata fields.
 For ordered trees, range sets and range maps, use `size` and `maybe-at` to read a bounded prefix without materializing all entries.
 Generate a separate `entryN-I` accessor for each reachable field at position `I` in collection `N` because an earlier field can exhaust the budget.
-Keep the provider's field names in display order and validate even the fields beyond the slot limit.
+Use `preview/entry-names` and `preview/entry-types` to keep the public field order consistent across general accessors and native snapshots.
+Validate even the fields beyond the slot limit.
+In recursive rows, charge each field through `tree-field` and count a partially visible entry once without charging another slot.
 For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
 At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
 Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.
@@ -203,7 +206,9 @@ Use `std/zoned/format-prefix` for a nested zoned timestamp with two extra units 
 Restrict this conversion to the selected opaque declarations because a general `Display` method can run arbitrary work.
 Return nullable text for a nullable value and request the text reader only when the leaf is reachable.
 Generate a length accessor at the budget boundary so an empty child is distinguishable from an omitted suffix.
-Run `node tests/launcher.mjs --compiler FILE.wasm --previews` to exercise all preview shapes with the distributed launcher.
+Run `node tests/launcher.mjs --compiler FILE.wasm --previews` for focused checks of the portable distribution.
+On Linux amd64 run `DX_COMPILER=/absolute/path/to/compiler.wasm node tests/test-host.mjs nativePreviews` to exercise the same examples with the native host and no Node in the launcher's search path.
+Pass an existing native host path after `--previews` to reuse it during iteration.
 The launcher tests check exported accessors and supply modules that trap on a second evaluation or a read beyond either array boundary.
 Prefer testing evaluator emission through the existing standalone session to avoid pulling the entire emitter into an editor test binary.
 Run `tests/commands.sh --compiler FILE.wasm launcher command-exports` with a compiler built from the current sources.

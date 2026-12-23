@@ -273,6 +273,8 @@
             (tree-ready (array/get (get pair args) 0) first)
             (tree-ready (array/get (get pair args) 1) second))))
       ((Sequence "line-index" _ _) true)
+      ((Indexed kind _ fields)
+        (tree-payloads (preview/entry-types (signature/underlying type) kind) fields 0))
       ((Sequence (:or "vector" "bag" "sorted-array") _ child)
         (tree-ready (array/get (get (signature/underlying type) args) 0) child))
       ((Sequence "array" _ child)
@@ -412,12 +414,34 @@
           (text/format "(match " read " " (text/join arms " ") ")")))
       (_ (trap)))))
 
+; Charge fields in display order and keep a placeholder for every clipped column.
+(fn/private tree-entry [(state Tree) (layer signature/Type) (shape preview/Shape) (depth i32/T)
+  (element text/T)] text/T
+  (match shape
+    ((Indexed kind _ fields)
+      (let/* [
+        (names (preview/entry-names kind))
+        (types (preview/entry-types layer kind))
+        (item (text/format "entry" depth))
+        (columns (array/init (array/length names) (lambda [i]
+          (let name (array/get names i)
+            (if (>= (+ depth i) (preview/limit)) "(ref/null eq/T)"
+              (tree-field state (array/get types i) (array/get fields i) (+ depth (+ i 1))
+                (text/format "(get " item " " name ")")))))))]
+        (text/format "(let " item " " element " (eq/of-ref (array/literal (Nullable eq/T) " (text/join columns " ") ")))")))
+    (_ (trap))))
+
 ; Every visible element spends a slot before a child row can read its own elements.
 (fn/private sequence-row [(state Tree) (type signature/Type) (shape preview/Shape) (depth i32/T) (read text/T)] text/T
   (let/* [
     (layer (signature/underlying type))
     (name (get layer name))
-    (label (match shape ((Sequence "array" _ _) "") ((Sequence kind _ _) kind) (_ (trap))))
+    (scanned (match shape ((Indexed kind _ _) (preview/scanned kind)) (_ false)))
+    (entry (match shape ((Indexed _ _ fields) (> (array/length fields) 1)) (_ false)))
+    (label (match shape
+      ((Sequence "array" _ _) "")
+      ((:or (Sequence kind _ _) (Indexed kind _ _)) kind)
+      (_ (trap))))
     (collection (! (text/= label "")))
     (_ (if collection (vector/push (get state modules) label) ()))
     (storage (if collection (text/format "std/" label) (match name
@@ -425,31 +449,46 @@
       ((:or "array/T" "immutable-array/T") "array")
       (_ (text/slice name 0 (- (text/code-unit-length name) 2))))))
     (prefix (get state prefix))
-    (child-shape (match shape ((Sequence _ _ inner) inner) (_ (variant preview/Shape Cut))))
+    (child-shape (match shape
+      ((:or (Sequence _ _ inner) (Indexed _ _ (:array inner))) inner)
+      ((Indexed _ _ _) (variant _ Cut))
+      (_ (trap))))
     (a (text/format "a" depth))
     (out (text/format "out" depth))
     (cursor (text/format "cursor" depth))
     (at (text/format "(array/get " cursor " 0)"))
     (length (text/format "length" depth))
-    (size (text/format "(" storage (match label ((:or "" "vector") "/length ") (_ "/size ")) a ")"))
-    (element (if collection
-      (text/format "(match (" storage (if (text/= label "vector") "/maybe-get " "/maybe-at ") a " " at
-        ") ((Some v) v) ((None) (trap)))")
-      (text/format "(" storage "/get " a " " at ")")))
+    (size (text/format "(" storage (match label
+      ((:or "" "vector") "/length ") ("bitset" "/count ") (_ "/size ")) a ")"))
     (remaining "(array/get budget 0)")
+    (snapshot (text/format "snapshot" depth))
+    ; A sparse scan can stop before filling the requested prefix.
+    (requested (if (text/= label "map") (text/format "(i32// (+ " remaining " 1) 2)") remaining))
+    (scan (if (and scanned (< depth (preview/limit)))
+      (text/format "(" snapshot " (" storage "/preview " a " " requested ")) ") ""))
+    (available (if (text/= scan "") length (text/format "(array/length " snapshot ")")))
+    (element (match label
+      ("" (text/format "(" storage "/get " a " " at ")"))
+      (_ :when scanned (text/format "(array/get " snapshot " " at ")"))
+      (_ (text/format "(match (" storage (if (text/= label "vector") "/maybe-get " "/maybe-at ") a " " at
+        ") ((Some v) v) ((None) (trap)))"))))
     (loop (if (= depth (preview/limit)) ""
       (let child (match label
+        (_ :when entry (tree-entry state layer shape depth element))
         ("line-index" (text/format "(eq/of-ref (new " prefix "field " (field-payload "i32/T" element) "))"))
+        (_ :when scanned
+          (tree-reference state (array/get (preview/entry-types layer label) 0) child-shape (+ depth 1) element))
         ("" :when (! (text/= storage "array"))
           (text/format "(eq/of-ref (new " prefix "field " (if (text/ends-with storage "u16-array") 9 8)
             " (i64/from-i32 " element ") (f64/literal 0.0) (ref/null eq/T)))"))
         (_ (tree-reference state (array/get (get layer args) 0) child-shape (+ depth 1) element)))
-        (text/format "(while (and (< " at " " length ") (> " remaining " 0)) (do "
-          "(array/set budget 0 (- " remaining " 1)) "
+        (text/format "(while (and (< " at " " available ") (> " remaining " 0)) (do "
+          (if entry "" (text/format "(array/set budget 0 (- " remaining " 1)) "))
           "(array/set " out " " at " (ref/nullable " child ")) "
           " (array/set " cursor " 0 (+ " at " 1)))) "))))]
     (text/format "(let/* [(" a " " (if (text/= name "v128/T") (preview/vector-bytes read) read) ") "
-      "(" length " " size ") (" out " (array/new-default (Nullable eq/T) (if (< " length " " remaining ") " length " " remaining "))) "
+      "(" length " " size ") " scan
+      "(" out " (array/new-default (Nullable eq/T) (if (< " available " " remaining ") " available " " remaining "))) "
       "(" cursor " (array/literal i32/T 0))] (do " loop
       "(new " prefix "row " length " " at " (eq/of-ref " out ") (eq/of-ref " (json/quote label) "))))")))
 
@@ -457,7 +496,7 @@
   (let/* [
     (state (new Tree prefix (vector/create) (vector/create)))
     (shape (get plan shape))
-    (output (text/format prefix (match shape ((Sequence _ _ _) "row") (_ "node"))))
+    (output (text/format prefix (match shape ((:or (Sequence _ _ _) (Indexed _ _ _)) "row") (_ "node"))))
     (read (text/format "(" prefix "value)"))
     (body (match (signature/underlying result)
       ({head (Builtin) name "Nullable" args (:array inner)}
@@ -493,11 +532,7 @@
   (let/* [
     (args (get (signature/underlying result) args))
     (module (match (get plan shape) ((Indexed kind 0 _) kind) ((Sequence kind 0 _) kind) (_ (trap))))
-    (names (match module
-      ("rb-tree" (array/literal _ "first" "second"))
-      ("range-set" (array/literal _ "start" "end"))
-      ("range-map" (array/literal _ "start" "end" "value"))
-      (_ (array/literal text/T))))
+    (names (if (text/= module "map") (array/literal text/T) (preview/entry-names module)))
     (width (array/length names))
     (ranked (or (> width 0) (match (get plan shape) ((Sequence _ _ _) true) (_ false))))
     (key (match module
@@ -671,6 +706,7 @@
         (and (direct-field key) (direct-field item)))
       (_ false))
       "map")
+    ((Indexed _ 0 _) :when (tree-ready result shape) "tree-array")
     ((Record 0 fields)
       :when (and (match (get (signature/underlying result) head) ((Named _) true) (_ false))
         (array/all fields (lambda [slot] (direct-field (get slot type)))))

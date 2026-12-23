@@ -124,7 +124,7 @@
   (let/* [
     (parts (array/map (ref/cast (array/T (Nullable eq/T)) item) (lambda [slot]
       (match slot
-        ((non-null value) (member preview value))
+        ((non-null value) (tree-item preview value))
         (null (do (set preview truncated true) "…"))))))
     (body (text/join parts " "))]
     (if tree (text/format "[" body "]") (text/format "(range " body ")"))))
@@ -186,13 +186,17 @@
 ; Displays nested rows and marks every omitted suffix.
 (fn tree [(preview Preview) (row Row)] text/T
   (let/* [
+    (label (ref/cast text/T (get row label)))
     (items (ref/cast (array/T (Nullable eq/T)) (get row items)))
     (parts (array/init (get row count) (lambda [i]
       (match (array/get items i)
-        ((non-null item) (tree-item preview item))
+        ((non-null item)
+          (match label
+            ((:or "map" "rb-tree") (ordered preview item true))
+            ((:or "range-map" "range-set") (ordered preview item false))
+            (_ (tree-item preview item))))
         (null (trap))))))
     (missing (- (get row length) (get row count)))
-    (label (ref/cast text/T (get row label)))
     (body (text/format (text/join parts " ")
       (if (> missing 0) (text/format (if (> (get row count) 0) " " "") "… " missing " more") "")))]
     (do
