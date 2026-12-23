@@ -191,6 +191,14 @@ Recursive values reuse the enclosing type’s accessors, including nested JSON v
 Generated accessors share the 16-slot budget with nested containers.
 Opaque record and enum layouts remain hidden.
 
+The [native record helper](../../tools/eval-record.dx) displays a non-null public record when every field has one of the scalar types supported by the mixed pair helper.
+For example, `dx eval --import std/line-index '(new line-index/Position 3 7)'` prints `{:line 3 :column 7} : line-index/Position`.
+The compiler checks the storage type of every field, including fields beyond the 16-slot limit.
+The wrapper evaluates the expression once, reads at most 16 fields in declaration order and appends a null marker for any omitted suffix.
+Each visible text field has its own 128-code-unit limit.
+Clipping either a field or the record sets `truncated`.
+Nested records and nullable outer records use the general evaluator.
+
 The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans, unit values, text and nullable text.
 It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
 Each visible string gets up to 128 UTF-16 code units and clipping any string sets `truncated` even when every element fits.

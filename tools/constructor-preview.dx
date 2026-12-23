@@ -15,7 +15,7 @@
       (if (> (text/code-unit-length value) limit) (set preview truncated true) ())
       (array-preview/quote value limit))))
 
-; Formats one widened pair or result field without rounding integers through floating point.
+; Formats one widened scalar field without rounding integers through floating point.
 ; Kinds 4 and 5 carry nullable text and signed 31-bit references respectively.
 (fn field [(preview Preview) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] text/T
   (match reference
@@ -28,6 +28,16 @@
       (3 "()")
       ((:or 4 5) "null")
       (_ (trap))))))
+
+; Formats a record prefix and marks omitted fields without reading past the slot budget.
+(fn record [(preview Preview) (length i32/T) (render (-> i32/T text/T))] text/T
+  (let/* [
+    (clipped (> length (get preview slots)))
+    (count (if clipped (get preview slots) length))
+    (fields (array/init count render))]
+    (do
+      (if clipped (set preview truncated true) ())
+      (text/format "{" (text/join fields " ") (if clipped " …}" "}")))))
 
 ; Matches the two widened fields returned by the checked pair wrapper.
 (struct PairFields [(kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))

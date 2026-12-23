@@ -10,6 +10,7 @@
 (import trait)
 (import std/array)
 (import std/byte-array)
+(import std/json)
 (import std/option)
 (import std/reader)
 (import std/result)
@@ -152,13 +153,7 @@
     (_ false)))
 
 (fn/private direct-field [(item signature/Type)] bool/T
-  (match (signature/underlying item)
-    ({head (Builtin) name "Nullable" args (:array inner)}
-      (match (signature/underlying inner)
-        ({head (Builtin) name (:or "text/T" "i31/T")} true)
-        (_ false)))
-    ({head (Builtin) name (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
-    (_ false)))
+  (! (text/= (preview/scalar-field item) "")))
 
 (fn/private direct-payloads [(result signature/Type)] bool/T
   (match (signature/underlying result)
@@ -285,6 +280,28 @@
         (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
     (_ (trap))))
 
+; Capture the value once and leave any fields outside the display budget unread.
+(fn/private record-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+  (match (get plan shape)
+    ((Record 0 fields)
+      (let/* [
+        (field (text/format prefix "field"))
+        (count (array/length fields))
+        (limit (preview/limit))
+        (items (array/init (if (> count limit) (+ limit 1) count) (lambda [i]
+          (if (= i limit) "(ref/null eq/T)"
+            (let/* [
+              (slot (array/get fields i))
+              (name (get slot name))
+              (value (field-payload (get slot scalar) (text/format "(get item " name ")")))]
+              (text/format "(ref/nullable (eq/of-ref (new " field " (eq/of-ref " (json/quote name) ") " value ")))"))))))
+        (source (text/format "(struct " field
+          " [(label eq/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)\n"
+          "(fn " prefix "preview [] eq/T (let item (" prefix "value) "
+          "(eq/of-ref (array/literal (Nullable eq/T) " (text/join items " ") "))))"))]
+        (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+    (_ (trap))))
+
 ; The vector helper casts the opaque record only when its backing fields match.
 (fn/private direct-vector [(result signature/Type)] bool/T
   (match (signature/underlying result)
@@ -301,6 +318,10 @@
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
+    ((Record 0 fields)
+      :when (and (match (get (signature/underlying result) head) ((Named _) true) (_ false))
+        (array/all fields (lambda [slot] (! (text/= (get slot scalar) "")))))
+      "record")
     ((Linked 0 (Leaf item))
       :when (and (list-type type item) (direct-list result item false))
       (match item
@@ -448,7 +469,7 @@
       "text-pair" "pair-values" "option-text" "option-pair-values" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "result-text-i32" "result-i32-text" "result-values") true)
+      "record" "result-text-i32" "result-i32-text" "result-values") true)
     (_ false)))
 
 ; Checks whether a selected helper reports the original sequence length.
@@ -575,6 +596,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix (get sig result))))) ()))
     (_ (if (and (text/= selected "result-values") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix (get sig result))))) ()))
+    (_ (if (and (text/= selected "record") (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available pooled (variant _ Some (record-plan plan prefix)))) ()))
     ; Give the shared sequence helpers one exact import signature across element types.
     (_ (if (and (or (text/= selected "vector") (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
       (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")

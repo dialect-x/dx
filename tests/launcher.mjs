@@ -1526,6 +1526,7 @@ async function checkPreviewExecution() {
       ['nullable-text-list', '((list/empty (Nullable text/T)))', listFlags],
       ['i32-list', '((list/empty i32/T))', listFlags],
       ['text-list', '((list/empty text/T))', listFlags],
+      ['record', '(new line-index/Position 3 7)', ['--import', 'std/line-index']],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
       ['result-values', '(variant (result/T i32/T i64/T) Ok 42)', result],
@@ -1736,6 +1737,32 @@ async function checkOneShotEvaluation() {
       await compareEvaluationBatch(listExpressions(), ['--import', 'std/list'])
       await compareEvaluationBatch(nullablePairs, ['--import', 'std/pair', '--import', 'std/option'])
       // Reading the two fields must not evaluate the factory twice.
+      const recordSource = join(checkout, 'std/preview-record.dx')
+      const fields = Array.from({length: 17}, (_, i) => `(f${i} i32/T)`)
+      writeFileSync(recordSource, `
+(struct Empty [])
+(struct Full [${fields.slice(0, 16).join(' ')}])
+(struct Extra [${fields.join(' ')}])
+(struct Mixed [(mut name text/T) (n i64/T) (a f32/T) (b f64/T) (u unit/T) (v i31/T)])
+(global (mut calls) i32/T 0)
+(fn counted [] Mixed
+  (do (global/set calls (+ (global/get calls) 1))
+    (if (= (global/get calls) 1)
+      (new Mixed "π" (i64/literal "-9223372036854775808") (f32/from-bits 1) (f64/literal -0.0) () (i31/from-i32 -1))
+      (trap))))
+`, {flag: 'wx'})
+      try {
+        const flags = ['--import', 'std/preview-record']
+        const numbers = fields.map((_, i) => i)
+        await compareEvaluationBatch([
+          '(new preview-record/Empty)', '(if true (trap) (new preview-record/Empty))',
+          `(new preview-record/Full ${numbers.slice(0, 16).join(' ')})`,
+          `(new preview-record/Extra ${numbers.join(' ')})`, '(preview-record/counted)',
+        ], flags)
+        assert.match(invoke(['eval', ...flags, '(preview-record/counted)']), /^\{:name "π" :n -9223372036854775808 /)
+      } finally {
+        rmSync(recordSource)
+      }
       const pairSource = join(checkout, 'std/pair.dx')
       const originalPair = readFileSync(pairSource, 'utf8')
       try {

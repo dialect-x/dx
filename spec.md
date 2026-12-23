@@ -166,11 +166,14 @@ One-shot and piped requests distinguish `(None)`, `(Some (Pair null null))` and 
 The [native result helper](docs/spec/evaluator.md) displays nullable text and signed 31-bit references in either constructor.
 The compiler checks both payload types before choosing the helper.
 
+On Linux amd64, the [native record helper](docs/spec/evaluator.md) displays flat public records of scalar fields without Node.
+One-shot and piped requests preserve field order, inferred types and the shared preview limits.
+
 ## Next small milestone
 
-Display flat public records of scalar fields in native evaluation on Linux amd64.
-Use the checked preview plan and shared dX field formatter to preserve field labels, order, limits and inferred type spelling.
-Compare one-shot and piped requests with the general evaluator and keep unsupported shapes on the existing fallback path.
+Display public enums with scalar payloads in native evaluation on Linux amd64.
+Check all constructors before selecting the helper and read only the active constructor's payloads.
+Compare nullary constructors, nullable fields, truncation and traps with the general evaluator.
 
 ## Bootstrap details
 

@@ -47,6 +47,7 @@ option-text
 option-text-pair
 option-unit
 pair-values
+record
 result-i32-text
 result-text-i32
 result-values

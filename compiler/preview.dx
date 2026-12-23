@@ -25,8 +25,8 @@
 ; Associates a public constructor with its positional payload shapes.
 (struct Constructor [(name text/T) (items (array/T Shape))])
 
-; Associates a public field label with its preview shape.
-(struct Member [(name text/T) (shape Shape)])
+; Keeps the checked scalar storage alongside the more general public display shape.
+(struct Member [(name text/T) (shape Shape) (scalar text/T)])
 
 ; Encodes the bounded shape for the evaluation host.
 (fn encode [(shape Shape)] text/T
@@ -339,6 +339,17 @@
     (shape (if (variant/is-enum type) (enum-shape state type depth id) (record-shape state type depth id)))]
     (do (set state active active) shape)))
 
+; Returns the concrete storage name accepted by the shared field formatter, or an empty string for other types.
+(fn scalar-field [(item signature/Type)] text/T
+  (match (signature/underlying item)
+    ({head (Builtin) name "Nullable" args (:array inner)}
+      (match (signature/underlying inner)
+        ({head (Builtin) name "text/T"} "(Nullable text/T)")
+        ({head (Builtin) name "i31/T"} "(Nullable i31/T)")
+        (_ "")))
+    ({head (Builtin) name (:as (:or "text/T" "bool/T" "unit/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T") name)} name)
+    (_ "")))
+
 (fn/private record-shape [(state State) (type signature/Type) (depth i32/T) (id i32/T)] (result/T Shape text/T)
   (let/* [
     (ctx (get state ctx))
@@ -358,7 +369,7 @@
           (if (< at (limit))
             (add state (text/format "field" id "-" index)
               (text/format arg (payload item (text/format "(get a " name ")")))) ())
-          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut))))))))))]
+          (variant _ Ok (new Member name (if (< at (limit)) child (variant _ Cut)) (scalar-field item)))))))))]
     (variant _ Ok (variant _ Record id fields))))
 
 ; A negative position discards every payload for the tag query.

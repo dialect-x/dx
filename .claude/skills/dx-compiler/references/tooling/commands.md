@@ -175,7 +175,7 @@ The same command accepts `core`, `scalarStream`, `unsaved`, `checks`, `mixed`, `
 Use `core` for all three single-file groups or choose `focused` for one-shot tests, `sessions` for resident edits and undo or `poolEdits` for pooled data and host changes.
 Each group keeps the edits in order and checks them against fresh general runner processes.
 Use `scalarStream` after changing evaluation helpers to compare the native session with the hosted evaluator, including traps and missing helpers.
-The nine independent streams use up to eight processes in total for native and hosted evaluation.
+The independent streams use up to eight processes in total for native and hosted evaluation.
 Wait for all readers to finish before modifying the shared helpers.
 When checking the parallel run against a serial trace, compare inputs and replies per stream because completion order varies.
 The native host checks use up to ten batches with independent scratch directories and cold dX caches.

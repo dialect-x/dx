@@ -133,6 +133,10 @@ Keep the provider's field names in display order and validate even the fields be
 For list ID `N`, use `emptyN` to check the tag before spending a slot on `headN` and advancing through `tailN`.
 At the depth limit generate only the tag check so the runtime can distinguish an empty list from a truncated suffix.
 Resolve public record fields with `record/fields` in the evaluation context and retain their labels in declaration order.
+For the [native record helper](../../../../../tools/eval-record.dx), use the checked scalar storage on each member and exclude nullable outer records before generating the wrapper.
+The host signature cannot expose an array of named records directly.
+Pass the array as `eq/T`, cast it to `(array/T (Nullable eq/T))` and cast each visible entry to the matching structural field type.
+Check the boundary with 16 and 17 fields in the installed launcher.
 For record ID `N` and zero-based field index `I`, generate `fieldN-I` only when the minimum cost of preceding fields leaves a slot.
 Validate every field and guard against growing layouts because preview planning precedes the final program check.
 Keep the standard containers ahead of general record handling.

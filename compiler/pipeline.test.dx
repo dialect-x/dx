@@ -4182,6 +4182,28 @@
         ((Ok (Compiled _ (Sequence "array" 0 (Linked 1 (Leaf "i32/T"))) _)) true)
         (_ false)))))
 
+(test "native record previews require a public non-null record with scalar storage and an installed helper"
+  (let/* [
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (variant _ Ok "(struct (Box A) [(mut value A)])")))
+    (imports (variant (option/T evaluation/Imports) Some
+      (new evaluation/Imports (array/literal _ "std/demo") load (evaluation/cache))))
+    (run (lambda [expr] (evaluation/execution expr :imports imports :helpers "record")))
+    (scalar "(new demo/Box (ref/null text/T))")]
+    (and
+      (match (run scalar)
+        ((Ok (Helper "record" "(demo/Box (Nullable text/T))" data))
+          (match (wasm/exports data) ((Ok (Link {name "value"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (evaluation/execution scalar :imports imports)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(ref/null (demo/Box i32/T))")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(new demo/Box (new demo/Box 1))")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(new demo/Box (array/literal _ 1))")
+        ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "record previews resolve transitive and recursive fields and reject opaque records"
   (let/* [
     (load (lambda [(file text/T)] (result/T text/T text/T)

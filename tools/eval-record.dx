@@ -1,0 +1,19 @@
+(import constructor-preview)
+(import std/text)
+
+; Matches a checked record field with its original label and widened value.
+(struct Field [(label eq/T) (kind i32/T) (integer i64/T) (real f64/T) (reference (Nullable eq/T))] :wasm/structural)
+
+; Reads the visible fields and a null marker when the remaining fields were omitted.
+(import/fn value "expr" "value" [] eq/T)
+
+; Renders the checked expression once in declaration order.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [preview]
+    (let items (ref/cast (array/T (Nullable eq/T)) (value))
+      (constructor-preview/record preview (array/length items) (lambda [i]
+        (match (array/get items i)
+          ((non-null raw) (let item (ref/cast Field raw)
+            (text/format ":" (ref/cast text/T (get item label)) " "
+              (constructor-preview/field preview (get item kind) (get item integer) (get item real) (get item reference)))))
+          (null (trap)))))))))

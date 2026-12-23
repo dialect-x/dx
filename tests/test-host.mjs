@@ -2341,8 +2341,21 @@ async function scalarStream() {
   const repliesFor = await compareStreams(native, evaluate, options, {
     enums: {input: enums}, optionalPairs: {input: optionalPairs}, sequences: {input: sequences},
     edits: {input: edits}, lists: {input: lists}, arrays: {input: arrays}, mixed: {input: mixed},
+    records: {extra: ['std/line-index', 'std/shrink'], input: [
+      '(new line-index/Position 3 7)', '(if true (trap) (new line-index/Position 3 7))',
+      '(new (shrink/Report (Nullable text/T)) (ref/null text/T) (ref/nullable "null") true 2)',
+      '(new shrink/Report (ref/nullable (i31/from-i32 -1073741824)) (ref/null i31/T) false 0)',
+      ...[128, 129].map(n => `(new shrink/Report "${'a'.repeat(n)}" "π" false 1)`),
+    ].join('\n')},
     vectors: {input: vectors, extra: ['std/vector', 'std/iter']}, bitEdits: {input: bitEdits},
   })
+  const records = repliesFor('records')
+  assert.equal(records[0].type, 'line-index/Position')
+  assert.equal(records[0].value, '{:line 3 :column 7}')
+  assert.equal(records[1].diagnostic, 'unreachable')
+  assert.equal(records[2].value, '{:original null :value "null" :passed true :attempts 2}')
+  assert.equal(records[3].value, '{:original -1073741824 :value null :passed false :attempts 0}')
+  assert.deepEqual(records.slice(4).map(reply => reply.truncated), [false, true])
   assert.deepEqual(repliesFor('bitEdits').map(reply => reply.value),
     [...bits32.map(String), ...bits64.map(([hi, lo]) => String((BigInt(hi) << 32n) | BigInt(lo >>> 0)))])
   const listReplies = repliesFor('lists')
