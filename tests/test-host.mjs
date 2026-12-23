@@ -2278,6 +2278,21 @@ async function scalarStream() {
   assert.equal(replies[5].truncated, false)
   assert.ok(replies.some(reply => reply.truncated))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: enums}), expected)
+  const vectors = ['((vector/create i32/T))', '(vector/with-capacity 32 99)',
+    '(let v (vector/with-capacity 32 99) (do (vector/push v 7) v))',
+    '(vector/of-iter (iter/range 0 16))', '(vector/of-iter (iter/range 0 19))',
+    ...['true', '()', '(i31/from-i32 -1073741824)', '(ref/null i31/T)', '(ref/nullable (i31/from-i32 3))',
+      '(i64/literal "-9223372036854775808")', '(f32/from-bits -2147483648)', '(f64/from-bits -1 -1)',
+      '1', '2', '(i32// 1 0)', '3'].map(value => '(vector/single ' + value + ')')].join('\n')
+  const vectorOutput = execFileSync(process.execPath, [join(checkout, 'tools/eval.mjs'), '--compiler', compiler,
+    '--import', 'std/vector', '--import', 'std/iter', '--stdio'], {...options, input: vectors})
+  const rows = vectorOutput.trimEnd().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(rows.filter(row => !row.ok).map(row => row.diagnostic), ['divide by zero'])
+  assert.deepEqual(rows.slice(0, 5).map(row => row.length), [0, 0, 1, 16, 19])
+  assert.equal(rows[2].value, '(vector 7)')
+  assert.equal(rows.at(-1).value, '(vector 3)')
+  assert.equal(execFileSync(host, [...native, 'std/vector', 'std/iter'],
+    {...options, env: blocked, input: vectors}), vectorOutput)
   const sequences = [...sequenceExpressions(), '(array/literal _ "literal …" "a\\nb")',
     '(immutable-array/literal text/T "' + 'x'.repeat(126) + '🌱")',
     '(array/literal text/T "' + 'x'.repeat(127) + '🌱")', '42'].join('\n')

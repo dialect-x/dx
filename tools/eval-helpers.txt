@@ -58,3 +58,4 @@ u16-array
 unit-array
 unit-list
 v128
+vector

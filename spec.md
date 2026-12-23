@@ -140,11 +140,13 @@ Selecting the same compiler bytes with the same Wasmtime executable can skip a s
 Linux amd64 evaluation streams can reuse compiled [display helpers](docs/spec/evaluator.md) through Wasmtime’s cache.
 The host loads only requested helpers and keeps expression modules in memory for the session.
 
+Native [vector previews](docs/spec/evaluator.md) display up to 16 appended scalar elements and report the logical length independently of spare capacity.
+
 ## Next small milestone
 
-Display `std/vector` values with scalar elements in native `dx eval` on Linux amd64.
-Reuse the checked element formatters and preserve the logical length, preview limit and truncation flag.
-Compare empty vectors, spare capacity, literal edits and trap recovery against the general evaluator.
+Extend native growable vector previews to text and nullable text.
+Reuse the array formatter’s quoting and UTF-16 limits and report truncation for clipped strings even in short vectors.
+Compare surrogate boundaries, absent elements, pooled literal edits and trap recovery against the general evaluator.
 
 ## Bootstrap details
 

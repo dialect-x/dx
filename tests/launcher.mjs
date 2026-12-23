@@ -1441,6 +1441,12 @@ async function checkPreviewExecution() {
     const option = ['--import', 'std/option']
     const result = ['--import', 'std/result']
     const pair = ['--import', 'std/pair', ...option]
+    const vectorFlags = ['--import', 'std/vector']
+    for (const expression of ['(vector/single 42)', '(if true (trap) (vector/single false))']) {
+      await compareEvaluation(expression, path, vectorFlags)
+      assert.equal(readFileSync(trace, 'utf8'), 'xx')
+      rmSync(trace)
+    }
     const listFlags = ['--import', 'std/list']
     const somePair = '(variant (option/T (pair/T text/T text/T)) Some (pair/make "left" "right"))'
     const ok = '(variant (result/T text/T i32/T) Ok "ready")'
@@ -1528,6 +1534,7 @@ async function checkPreviewExecution() {
       ['text-array', '(array/literal _ "a" "b")'], ['immutable-text-array', '(immutable-array/literal text/T)'],
       ['bool-array', '(array/literal _ false)'], ['immutable-bool-array', '(immutable-array/literal _ true)'],
       ['i64-array', '(array/literal i64/T)'], ['immutable-i64-array', '(immutable-array/literal i64/T)'],
+      ['vector', '(vector/single 42)', vectorFlags],
       ['nested-array', '(array/literal (array/T i32/T))'],
       ['nested-text-array', '(array/literal (array/T text/T))'],
       ['i32-array', '(array/literal _ -1)'], ['immutable-i32-array', '(immutable-array/literal _ -1)'],

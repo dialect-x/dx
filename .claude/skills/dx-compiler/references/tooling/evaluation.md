@@ -110,7 +110,10 @@ Each leaf names its display type and each container carries a unique accessor ID
 A cut child is encoded as JSON `null` and has no accessor.
 Recognize `std/map/T`, `std/set/T`, `std/range-set/T`, `std/range-map/T`, `std/rb-tree/T`, `std/bag/T`, `std/sorted-array/T`, `std/line-index/T`, `std/vector/T`, `std/list/T` and `std/pair/T` by their defining namespaces and declarations, independent of visible aliases.
 Keep any generated import alias private to preview helpers and report the original inferred type.
-For growable vectors, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
+For native growable vectors, check the opaque field order, mutability and element parameter before casting the shared reference.
+The reader prefixes bracketed fields with a `list` symbol in `Group 91`.
+Test both a matching declaration and a reordered one in `compiler/pipeline.test.dx`.
+For general growable vector previews, use the public `length` and `maybe-get` functions to generate `sizeN` and `itemN`.
 For line indexes, use `size` and `maybe-at` to read UTF-16 line starts as `i32/T` without a text reader.
 For ordered bags and sorted arrays, use `size` and `maybe-at` so each occurrence costs one slot.
 For sorted arrays, qualify the cached key type and its arguments in generated signatures but plan a display shape only for the item.

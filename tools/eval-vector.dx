@@ -1,0 +1,26 @@
+(import array-preview)
+(import std/text)
+(import std/vector)
+
+; Reads the checked vector through the common reference type.
+(import/fn value "expr" "value" [] eq/T)
+
+(fn/private (row A) [(items (vector/T A)) (render (-> A text/T))] array-preview/Row
+  (new array-preview/Row (vector/length items) (lambda [i] (render (vector/get items i)))))
+
+(fn/private load [(items eq/T) (type text/T)] array-preview/Row
+  (match type
+    ("(vector/T unit/T)" (row (ref/cast (vector/T unit/T) items) (lambda [_] "()")))
+    ("(vector/T bool/T)" (row (ref/cast (vector/T bool/T) items) array-preview/boolean))
+    ("(vector/T i31/T)" (row (ref/cast (vector/T i31/T) items) array-preview/signed))
+    ("(vector/T (Nullable i31/T))" (row (ref/cast (vector/T (Nullable i31/T)) items) array-preview/nullable-signed))
+    ("(vector/T i32/T)" (row (ref/cast (vector/T i32/T) items) text/of-i32))
+    ("(vector/T i64/T)" (row (ref/cast (vector/T i64/T) items) text/of-i64))
+    ("(vector/T f32/T)" (row (ref/cast (vector/T f32/T) items) array-preview/single))
+    ("(vector/T f64/T)" (row (ref/cast (vector/T f64/T) items) text/of-f64))
+    (_ (trap))))
+
+; Evaluates the expression once and reads only visible elements.
+(fn main [] unit/T
+  (let items (value)
+    (array-preview/display-vector (lambda [type] (load items type)))))

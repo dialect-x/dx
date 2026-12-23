@@ -4377,9 +4377,35 @@
       (! (native "(array/literal (array/T immutable-u16-array/T))" "nested-text-array"))
       (! (native "(array/literal (array/T (array/T text/T)))" "nested-text-array")))))
 
+(test "native vector previews require the checked storage layout and an installed helper"
+  (let/* [
+    (run (lambda [(fields text/T) (item text/T) (helpers text/T)]
+      (let imports (new evaluation/Imports (array/literal _ "std/vector")
+        (lambda [file] (variant _ Ok (if (text/= file "std/option.dx") "(enum (T A) (None) (Some A))"
+          (text/format "(import std/option) (struct/opaque (T A) [" fields "]) "
+            "(fn (empty A) [] (T A) (trap)) (fn (length A) [(v (T A))] i32/T 0) "
+            "(fn (maybe-get A) [(v (T A)) (i i32/T)] (option/T A) (variant _ None))")))) (evaluation/cache))
+        (evaluation/execution (text/format "((vector/empty " item "))")
+          :imports (variant _ Some imports) :helpers helpers))))
+    (layout "(mut items (array/T A)) (mut size i32/T)")]
+    (and
+      (match (run layout "i32/T" "i32-array")
+        ((Ok (Preview _ _ _)) true)
+        (_ false))
+      (match (run "(mut size i32/T) (mut items (array/T A))" "i32/T" "vector")
+        ((Ok (Preview _ _ _)) true)
+        (_ false))
+      (match (run layout "i32/T" "vector")
+        ((Ok (Helper "vector" "(vector/T i32/T)" _)) true)
+        (_ false))
+      (match (run layout "(Nullable i31/T)" "vector")
+        ((Ok (Helper "vector" _ _)) true)
+        (_ false)))))
+
 (test "evaluation helpers distinguish sequence lengths from constructor metadata"
   (and
     (evaluation/sequence-helper "v128")
+    (evaluation/sequence-helper "vector")
     (evaluation/sequence-helper "immutable-nullable-text-array")
     (evaluation/sequence-helper "byte-array")
     (! (evaluation/sequence-helper "text"))

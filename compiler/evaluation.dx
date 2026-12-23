@@ -260,6 +260,19 @@
         (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
     (_ (trap))))
 
+; The vector helper casts the opaque record only when its backing fields match.
+(fn/private direct-vector [(result signature/Type)] bool/T
+  (match (signature/underlying result)
+    ({head (Named {owner "std/vector" form {value (Group 40 (:array
+      {value (Symbol "struct/opaque")}
+      {value (Group 40 (:array {value (Symbol "T")} {value (Symbol param)}))}
+      {value (Group 91 (:array {value (Symbol "list")}
+        {value (Group 40 (:array {value (Symbol "mut")} {value (Symbol "items")}
+          {value (Group 40 (:array {value (Symbol "array/T")} {value (Symbol item)}))}))}
+        {value (Group 40 (:array {value (Symbol "mut")} {value (Symbol "size")} {value (Symbol "i32/T")}))}))}))}})}
+      (text/= param item))
+    (_ false)))
+
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
@@ -324,6 +337,10 @@
       (match type ("i31/T" "i31") ("(Nullable i31/T)" "nullable-i31") (_ "")))
     ((Leaf "text/T")
       (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
+    ((Sequence "vector" 0 (Leaf (:as (:or "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T") item)))
+      :when (and (or (text/= type (text/format "(vector/T " item ")"))
+        (and (text/= item "i31/T") (text/= type "(vector/T (Nullable i31/T))"))) (direct-vector result))
+      "vector")
     ((Sequence "array" 0 (Leaf "byte-array/T")) :when (text/= type "v128/T") "v128")
     ((Sequence "array" 0 (Sequence "array" 1 (Leaf (:as (:or "unit/T" "bool/T" "i31/T" "i32/T" "i64/T" "f32/T" "f64/T" "text/T") item))))
       (let/* [
@@ -412,7 +429,7 @@
 
 ; Checks whether a selected helper reports the original sequence length.
 (fn sequence-helper [(name text/T)] bool/T
-  (or (text/= name "v128") (text/ends-with name "-array")))
+  (or (text/= name "v128") (text/= name "vector") (text/ends-with name "-array")))
 
 ; Removes the checked type label from a one-line display helper result.
 (fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
@@ -534,8 +551,8 @@
       (return (compile-expression expression imports declarations available pooled (variant _ Some (pair-plan plan prefix)))) ()))
     (_ (if (and (text/= selected "result-scalars") (! (get plan wrapped)))
       (return (compile-expression expression imports declarations available pooled (variant _ Some (result-plan plan prefix)))) ()))
-    ; Give the shared nested array helper one exact import signature across element types.
-    (_ (if (and (or (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
+    ; Give the shared sequence helpers one exact import signature across element types.
+    (_ (if (and (or (text/= selected "vector") (text/= selected "nested-array") (text/= selected "nested-text-array")) (! (get plan wrapped)))
       (let wrapper (text/format "(fn " prefix "preview [] eq/T (eq/of-ref (" prefix "value)))")
         (return (compile-expression expression imports declarations available pooled
           (variant _ Some (with plan {wrapped true source wrapper names (array/literal text/T)}))))) ()))

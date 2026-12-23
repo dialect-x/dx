@@ -68,9 +68,25 @@
 
 ; Selects the checked layout before displaying nested scalar arrays.
 (fn display-nested [(load (-> text/T Rows))] unit/T
-  (let write (lambda [(type text/T) (count text/T) (stream bool/T)]
+  (display-checked (lambda [type count stream]
     (let items (load type)
-      (cli/println (format-nested type (get items length) (get items read) (positive count) stream))))
+      (format-nested type (get items length) (get items read) count stream)))))
+
+; Displays a vector using its logical length and the shared sequence limit.
+(fn display-vector [(load (-> text/T Row))] unit/T
+  (display-checked (lambda [type limit stream]
+    (let/* [
+      (row (load type))
+      (length (get row length))
+      (size (if (< length limit) length limit))
+      (items (array/init size (get row render)))
+      (value (text/format "(vector" (if (= size 0) "" " ") (text/join items " ")
+        (omitted length size) ") : " type))]
+      (if stream (reply length (> length limit) value) value)))))
+
+(fn/private display-checked [(render (-> text/T i32/T bool/T text/T))] unit/T
+  (let write (lambda [(type text/T) (count text/T) (stream bool/T)]
+    (cli/println (render type (positive count) stream)))
     (match (cli/args)
       ((:array count _ type) (write type count false))
       ((:array "--stream" count _ type) (write type count true))
@@ -136,3 +152,16 @@
       (let count (positive arg)
         (cli/println (reply length (> length count) (format type length render count)))))
     (_ (trap))))
+
+; Displays a signed 31-bit reference.
+(fn signed [(n i31/T)] text/T (text/of-i32 (i32/from-i31 n)))
+
+; Displays a nullable signed reference.
+(fn nullable-signed [(n (Nullable i31/T))] text/T
+  (match n (null "null") ((non-null value) (signed value))))
+
+; Displays a boolean independently of its integer representation.
+(fn boolean [(value bool/T)] text/T (if value "true" "false"))
+
+; Displays the exact widened single-precision value.
+(fn single [(value f32/T)] text/T (text/of-f64 (f64/from-f32 value)))

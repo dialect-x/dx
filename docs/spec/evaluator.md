@@ -21,8 +21,8 @@ Both bootstrap and packaging compile each `tools/eval-NAME.dx` into `lib/eval-NA
 The launcher advertises only listed, readable regular files in `DX_EVAL_HELPERS` and skips symbolic links.
 The native bootstrap test compares each helper with its packaged binary and checks the `expr.value` import.
 For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
-For text arrays, nested arrays, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
-For nested arrays, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
+For text arrays, nested arrays, growable vectors, lists, pairs, options and results the compiler appends a second limit in UTF-16 code units.
+For nested arrays, growable vectors, lists, pairs, options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
 The compiler selects an advertised helper after checking the result type and planning its display.
@@ -182,7 +182,10 @@ Recursive values reuse the enclosing type’s accessors, including nested JSON v
 Generated accessors share the 16-slot budget with nested containers.
 Opaque record and enum layouts remain hidden.
 
-`dx eval` previews growable vectors using `vector/length` and `vector/maybe-get`.
+The [native vector helper](../../tools/eval-vector.dx) displays top-level growable vectors of signed integers, nullable 31-bit references, floating-point values, booleans and unit values.
+It evaluates the vector once and uses `vector/length` and `vector/get` to read at most 16 appended elements.
+The compiler checks the opaque storage declaration before passing the vector as `eq/T` and supplies the checked type to distinguish booleans from integers.
+Other vector previews use `vector/length` and `vector/maybe-get`.
 The reported length counts appended elements and the shared display budget applies to nested vector elements.
 
 [`dx eval`](../../.claude/skills/dx/references/commands/previews.md) displays standard lists in order as `(list item ...)`.
@@ -286,7 +289,7 @@ The [constructor renderer](../../tools/constructor-preview.dx) prefixes its stre
 The compiler checks that flag and includes it as the JSON boolean `truncated`.
 Both halves of a text pair have the full nested text allowance and either can cause truncation.
 The [array renderer](../../tools/array-preview.dx) reports truncation when elements were omitted or visible text was shortened.
-It includes the original length in decimal after the flag, including 16 for a vector.
+It includes the original length in decimal after the flag, including 16 for a SIMD value and the logical length for a growable vector.
 The compiler checks the length against the preview limit and returns it in the JSON `length` field.
 Rendering visits only visible indices after the entire expression has run, so a trap in an omitted element still fails the request.
 The compiler removes only the final checked type label and quotes the displayed value for the JSON reply.
