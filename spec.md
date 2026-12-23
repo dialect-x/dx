@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-On Linux amd64 [native test discovery](docs/spec/tests.md#native-test-discovery) gives large suites independent workers on broad cache misses.
-Single suites and batches can reuse the same Wasmtime compilation while recording the heap for each focused build.
+On Linux amd64 [native tests](docs/spec/tests.md#native-test-discovery) can reuse the compiled Wasmtime code from discovery while preparing loose and library suites.
+The launcher counts missing modules after cache verification so an isolated edit keeps the focused heap.
 
 ## Next small milestone
 
-Profile the first installed test run after listing an external project on Linux amd64.
-Reduce time spent preparing modules and compare ordered names, failures, property counts and repeat execution with Node blocked.
+Profile repeat execution of installed test suites on Linux amd64 with both caches warm.
+Separate verification, module loading and test execution costs and improve the dominant step while preserving ordered results and failure diagnostics.
 
 ## Bootstrap details
 

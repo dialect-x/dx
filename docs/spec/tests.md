@@ -38,6 +38,9 @@ The reporter reads the same expanded source for failure excerpts.
 For execution, discovery returns each file containing selected tests and all file diagnostics in order.
 An empty filter selects every test.
 The launcher prepares selected modules in parallel and reuses verified loose and library modules.
+After verification it counts the remaining suites that need individual preparation.
+When more than 16 remain and multiple workers have at least 1 GiB each, loose and library compilers use at least the 512 MiB discovery heap.
+A single changed suite keeps its usual heap even in a large selection.
 For loose suites, one reader checks the selected modules and shares import digests within each physical directory grant.
 A changed source, damaged module or newly present manifest sends that suite through individual preparation.
 After the walker resolves duplicate paths, a verified nonempty module for every loose suite lets the host skip the separate test name lookup.

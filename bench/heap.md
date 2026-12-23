@@ -9,6 +9,9 @@ The launcher normally starts the Wasmtime compiler with a 128 MiB GC heap for on
 Listing batches use 512 MiB when at least 1 GiB is available per worker.
 For more than 16 misses with multiple workers, the launcher warms the batch setting once and applies it to individual suites with smaller heaps too.
 Each listing still records the heap chosen for a focused build of that suite.
+If more than 16 suites need preparation after verification, parallel workers with the same memory allowance also use the 512 MiB setting for loose and library builds.
+This lets the compiler reuse the Wasmtime cache entry from discovery even for a small entry with many imports.
+Larger checkout compiler heaps still take precedence.
 For a project entry of at least 32 KiB on a host with at least 1 GiB of available memory, the [standalone helper](../tools/standalone.mjs) uses 256 MiB for checks, inspections and builds.
 A single setting lets Wasmtime reuse compiled code across these operations.
 The direct shell path for simple inspections can match the larger heap on Linux.

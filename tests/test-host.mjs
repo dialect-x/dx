@@ -584,6 +584,34 @@ async function filteredDiscovery() {
   assert.match(mixed.stderr, /b\.test\.dx[\s\S]*FAIL pick seed[\s\S]*case 2 of 3, replay with --seed 8 --cases 1/)
 }
 
+// Broad compilation can reuse the discovery heap while an isolated edit keeps its focused heap.
+function batchCompilation(project, files, trace, env, initial) {
+  const library = join(project, 'batch')
+  mkdirSync(library)
+  writeFileSync(join(library, 'dx.lib'), '(library "batch")', {flag: 'wx'})
+  writeFileSync(join(library, 'sample.test.dx'), '(test "library" true)', {flag: 'wx'})
+  const builds = () => {
+    writeFileSync(trace + '.build', '')
+    const got = spawnSync(launcher, ['test', '--compiler', compiler, '--jobs', '3', ...files, 'batch/sample.test.dx'],
+      {cwd: project, env, encoding: 'utf8'})
+    assert.equal(got.status, 0, got.stdout + got.stderr)
+    assert.match(got.stdout, /36 passed, 0 failed, 0 file errors/)
+    return readFileSync(trace + '.build', 'utf8').trim().split('\n')
+  }
+  const compiled = builds()
+  assert.equal(compiled.length, files.length + 1)
+  const heap = line => line.match(/-O gc-heap-initial-size=(\d+)/)[1]
+  const small = compiled.find(line => line.includes(files[1]))
+  if (Number(execFileSync('nproc', {encoding: 'utf8'})) > 1) {
+    assert.equal(heap(small), heap(compiled.find(line => line.includes('--library'))))
+    assert.equal(heap(small), heap(initial.calls.split('\n').find(line => line.includes(files[1]))))
+  }
+  writeFileSync(join(project, files[1]), '(test "edited" true)')
+  const rebuilds = builds()
+  assert.equal(rebuilds.length, 1)
+  assert.equal(heap(rebuilds[0]), '134217728')
+}
+
 // Count compiler requests separately from discovery and cache checks.
 function cachedDiscovery() {
   const project = mkdtempSync(join(cwd, 'cached project '))
@@ -593,6 +621,7 @@ function cachedDiscovery() {
   writeFileSync(join(project, 'wasmtime'), `#!/bin/sh
 case " $* " in
   *" test-list "*) echo "$*" >> "$TRACE" ;;
+  *" --test-block tests "*) echo "$*" >> "$TRACE.build" ;;
   *"/test-files.wasm "*) echo walk >> "$TRACE.walk" ;;
   *"/test-record.wasm "*)
     if test -f "$TRACE.fail"; then
@@ -709,6 +738,7 @@ PATH="$ENGINE_PATH" exec wasmtime "$@"
   }
   assert.equal(failed.stdout, partial.stdout)
   assert.match(failed.calls, /range 17/)
+  batchCompilation(project, files, trace, env, initial)
   // A workspace listing verifies the nested manifest and imports before skipping the compiler.
   const nested = join(project, 'nested')
   mkdirSync(nested)

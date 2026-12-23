@@ -1034,6 +1034,7 @@ inspection_file() {
 }
 inspection_heap() {
   if large_inspection "$entry" "$1" 2>/dev/null; then
+    if (( heap < ${2:-0} )); then heap=$2; fi
     plain_compiler=("${wasm_runner[@]}" -O gc-heap-initial-size="$heap")
   fi
 }
@@ -2291,11 +2292,11 @@ run_focused_test() (
   local filter_hint=
   if cached_test; then :
   elif (( ${#source[@]} != 2 )); then
-    inspection_heap --saved-test
+    inspection_heap --saved-test "${6-}"
     prepare_library_suite "${4-}" || exit $?
   else
     if [[ -z $target && -z $page_block ]]; then inspection_heap --focused-test
-    else inspection_heap --saved-test
+    else inspection_heap --saved-test "${6-}"
     fi
     local image=$work/dx.wasm
     if [[ -n $page_snapshot ]]; then
@@ -2657,10 +2658,15 @@ restore_suites() {
       "$reader" --loose "$PWD" "$repo/std" "$digest  $compiler" "$filter" "${roots[@]}" <"$stage/plan" >/dev/null 2>/dev/null
   fi
 }
+# Check for one GiB per worker before sharing the larger Wasmtime heap setting.
+test_batch_memory() {
+  local value
+  available_memory 2>/dev/null && (( value / 1048576 >= limit ))
+}
 # Prepare every module before tests start so a later host requirement can redirect the whole request.
 run_plan() {
-  local stage=$work item k message failed=0
-  local -a items=() suites=()
+  local stage=$work item k message failed=0 minimum_heap=0
+  local -a items=() suites=() missing=()
   if [[ ${1-} == --verified-only ]]; then
     stage=$work/verified
     mkdir -- "$stage" && printf 'T%s\0' "${files[@]:1}" >"$stage/list" || return 2
@@ -2686,10 +2692,15 @@ run_plan() {
     suites+=("$stage/$k")
     if (( restored )) && [[ -s $stage/$k/suite.wasm && -f $stage/$k/source ]]; then continue; fi
     if [[ ${1-} == --verified-only ]]; then return 2; fi
+    missing+=("$k")
+  done
+  # Match discovery on broad misses without changing the heap for a single edited suite.
+  if (( ${#missing[@]} > 16 && limit > 1 )) && test_batch_memory; then minimum_heap=536870912; fi
+  for k in "${missing[@]}"; do
     (
-      label=${item:1}
+      label=${items[k]:1}
       if [[ -n $local_seed ]]; then test_compiler=$standalone; local_seed=; fi
-      if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace"; then exit 0
+      if run_focused_test "$stage/$k" "" "" "$digest" "$discovery_workspace" "$minimum_heap"; then exit 0
       elif [[ $? == 1 && -s $stage/$k.compile ]]; then
         mv -- "$stage/$k.compile" "$stage/$k/error" || exit 2
         exit 3
@@ -2767,7 +2778,7 @@ list_discovered() (
     if [[ -z ${files[index]} ]]; then (( ++index )); else pending+=("${files[index]}"); fi
   done
   # Give shared imports room to survive collection within the worker memory budget.
-  if (( ${#pending[@]} > 1 )) && available_memory 2>/dev/null && (( value / 1048576 >= limit )); then
+  if (( ${#pending[@]} > 1 )) && test_batch_memory; then
     group_heap=536870912
   fi
   if (( ${#pending[@]} > 16 && limit > 1 )); then

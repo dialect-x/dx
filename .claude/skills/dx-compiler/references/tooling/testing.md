@@ -15,6 +15,7 @@ When a compiler suite slows down sharply, compare [heap sizes](../../../../../be
 Compare the emitted bytes and measure a cold run because cached test modules skip compilation.
 For discovery, measure an empty dX cache with both fresh and populated Wasmtime caches.
 Include an external project because the checkout launcher recognizes its own compiler directory.
+Trace both loose and library compilation after discovery because a different heap for either path can force another Wasmtime compilation.
 For a checkout heap change, time a compiler edit followed by `./dx check` and a filtered `./dx test` in the same Wasmtime cache.
 A heap size that saves memory for a single check can force the next command to compile the same compiler again.
 For resident sessions, compare edits on both sides of a size threshold and repeat startup after a smaller session with the same explicit `--compiler`.
