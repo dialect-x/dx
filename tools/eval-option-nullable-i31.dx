@@ -1,0 +1,14 @@
+(import constructor-preview)
+(import std/option)
+(import std/text)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] (option/T (Nullable i31/T)))
+
+; Distinguishes absence and null from a signed 31-bit value.
+(fn main [] unit/T
+  (constructor-preview/display (lambda [_]
+    (match (value)
+      ((None) "(None)")
+      ((Some null) "(Some null)")
+      ((Some (non-null item)) (text/format "(Some " (i32/from-i31 item) ")"))))))

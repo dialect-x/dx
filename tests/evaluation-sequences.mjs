@@ -2,16 +2,18 @@
 export const i31Inputs = [-2147483648, -1073741825, -1073741824, -1, 0, 1073741823, 1073741824, 2147483647]
 
 const signed = i31Inputs.map(n => '(i31/from-i32 ' + n + ')')
-/** Exercises both option tags and signed 31-bit truncation. */
-export const i31Options = ['(variant (option/T i31/T) None)',
-  ...signed.map(expr => '(variant (option/T i31/T) Some ' + expr + ')')]
-
 const nullable = ['(ref/null i31/T)', ...signed.map(expr => '(ref/nullable ' + expr + ')')]
 const referenceInputs = [
   ['i31/T', signed], ['(Nullable i31/T)', nullable],
   ['(Nullable text/T)', ['(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
     '(ref/nullable "' + 'x'.repeat(127) + '🌱")', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))']],
 ]
+
+/** Exercises both option tags, null references, text limits and signed truncation. */
+export const referenceOptions = referenceInputs.flatMap(([type, items]) => [
+  '(variant (option/T ' + type + ') None)',
+  ...items.map(expr => '(variant (option/T ' + type + ') Some ' + expr + ')'),
+])
 
 const numericInputs = [
   ['i64/T', ['(i64/literal "-9223372036854775808")', '(i64/literal "9223372036854775807")']],

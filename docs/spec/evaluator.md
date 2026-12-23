@@ -34,6 +34,8 @@ Both paths check the expression's effects before emission.
 The option helpers require the standard `None` and `Some` constructors in declaration order.
 They display [unit](../../tools/eval-option-unit.dx), [booleans](../../tools/eval-option-bool.dx), [text](../../tools/eval-option-text.dx), [signed 31-bit references](../../tools/eval-option-i31.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).
 The compiler follows generic substitutions when checking option and result payloads, including those inferred by `array/maybe-get` and `result/map`.
+The [nullable text](../../tools/eval-option-nullable-text.dx) and [nullable 31-bit](../../tools/eval-option-nullable-i31.dx) helpers match the option constructor before inspecting its payload.
+A missing option displays as `(None)` and a present null reference displays as `(Some null)`.
 A unit option displays `(Some ())` or `(None)` according to its tag.
 A numeric payload uses the same signed integer or floating-point display as a standalone value.
 

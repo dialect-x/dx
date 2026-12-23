@@ -4257,6 +4257,26 @@
       (match (run "(variant (option/T bool/T) None)" "option-unit")
         ((Ok (Preview _ _ _)) true) (_ false)))))
 
+(test "nullable option helpers preserve the payload type for either constructor"
+  (let/* [
+    (imports (new evaluation/Imports (array/literal _ "std/option")
+      (lambda [_] (variant _ Ok "(enum (T A) (None) (Some A))")) (evaluation/cache)))
+    (run (lambda [(expr text/T) (names text/T)]
+      (evaluation/execution expr :imports (variant _ Some imports) :helpers names)))
+    (helpers "option-nullable-text option-nullable-i31")
+    (both (text/format helpers " option-text option-i31"))
+    (none "(variant (option/T (Nullable text/T)) None)")
+    (some "(variant (option/T (Nullable i31/T)) Some (ref/null i31/T))")]
+    (and
+      (match (run none both)
+        ((Ok (Helper "option-nullable-text" "(option/T (Nullable text/T))" _)) true) (_ false))
+      (match (run some both)
+        ((Ok (Helper "option-nullable-i31" "(option/T (Nullable i31/T))" _)) true) (_ false))
+      (match (run none "option-text") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run some "option-i31") ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (option/T text/T) None)" helpers) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(variant (option/T i31/T) None)" helpers) ((Ok (Preview _ _ _)) true) (_ false)))))
+
 (test "numeric option helpers require the exact advertised payload type"
   (let/* [
     (imports (new evaluation/Imports (array/literal _ "std/option")

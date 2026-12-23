@@ -12,6 +12,8 @@ Text and 31-bit references can be nullable as individual results or as array ele
 For example, `./dx eval '(array/literal _ (ref/null text/T) (ref/nullable "null"))'` prints `[null "null"] : (array/T (Nullable text/T))`.
 One-shot evaluation also displays `Some` and `None` for standard options containing `unit/T`, `bool/T`, `text/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T` or `f64/T`.
 For example, `./dx eval --import std/text '(text/parse-i32 "42")'` prints `(Some 42) : (std/option/T i32/T)`.
+Options of `(Nullable i31/T)` or `(Nullable text/T)` distinguish `(None)` from `(Some null)`.
+A present string containing the word null displays as `(Some "null")`.
 Text pairs from `pair/make` and optional pairs from `text/split-once` also display without Node.
 Each text fragment has its own preview limit.
 Standard lists of `bool/T`, `unit/T`, `i31/T`, `i32/T`, `i64/T`, `f32/T`, `f64/T` or `text/T` display up to 16 items without Node.
