@@ -40,7 +40,8 @@ The checkout also builds the streaming formatter and repair command with its see
 This lets Wasmtime reuse the code it compiled for the seed.
 A changed compiler command, an explicit compiler and an installed command keep their ordinary project settings.
 On that larger tier, resident checks and public builds of regular files of at least 64 KiB in this checkout’s compiler directory share the bootstrap heap.
-The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of this threshold.
+On the same tier, native `dx test --stdio --filter TEXT` sessions for regular `.test.dx` files of at least 64 KiB also use the bootstrap heap when the filter is nonempty.
+The [launcher checks](../../tests/local-compiler.mjs) exercise both sides of the file and memory thresholds.
 For `--stdin-file FILE.test.dx` the test runner checks the resolved parent directory to identify a compiler suite, even before the file exists.
 It uses the bootstrap heap for these suites when at least 1 GiB is available per requested worker.
 Below 1 GiB per requested worker, saved compiler tests use 512 MiB and unsaved tests keep the ordinary 32 MiB setting.

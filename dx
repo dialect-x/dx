@@ -487,8 +487,9 @@ large_inspection() {
   elif [[ ${1%/*} -ef $repo/compiler ]]; then
     if (( value >= 33554432 )); then heap=1610612736; else heap=536870912; fi
   elif [[ ${2-} == --focused-test ]] && (( value >= 4194304 )); then
-    # Only a single large suite gets this budget, never parallel discovery workers.
+    # A filtered resident suite can share the bootstrap heap across edits.
     heap=536870912
+    if [[ ${resident-} == 1 && -n ${filter-} ]] && (( value >= 33554432 )); then heap=1610612736; fi
   fi
   return 0
 }

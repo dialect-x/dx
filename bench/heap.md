@@ -47,7 +47,12 @@ The direct Linux launcher for unsaved listings follows the inspection thresholds
 Builds, checks and sessions on this checkout’s `compiler/lookup.dx` and `compiler/adapter.dx` share the bootstrap heap.
 On hosts eligible for the 1.5 GiB setting, `check --stdio` and `build --stdio` also use it for a saved regular file of at least 64 KiB in this checkout’s compiler directory.
 This can save an engine warmup after a compiler rebuild, while switching from a smaller session can require another warmup.
+On the same tier a native `dx test --stdio` session for a regular `.test.dx` file of at least 64 KiB uses the bootstrap heap when it has a nonempty filter.
+This applies to installed tools as well as a checkout.
+Outside the compiler directory, unfiltered sessions and single runs for files that large keep 512 MiB when at least 4 GiB is available and the visible cgroups are unlimited.
 Each active session can retain the full heap across edits.
+Compare startup and the first edit after both a fresh save and a restore.
+Record peak resident memory and the slowest later edits because a larger heap can lengthen individual pauses.
 With at least 1 GiB available, other one-shot checks and inspection queries in the same compiler directory can share it too.
 This includes source overlays and stdin with an explicit `--workspace compiler`.
 Wasmtime caches each initial heap size separately, so a subsequent compiler test can reuse the code compiled for the inspection.

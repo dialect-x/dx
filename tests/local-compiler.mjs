@@ -377,13 +377,13 @@ function checkExplicit() {
     const host = join(root, 'lib/test-host')
     const reporter = join(root, 'lib/test-output.wasm')
     const suite = join(app, 'focused.test.dx')
-    function focused(mib, size = 65536) {
+    function focused(mib, size = 65536, ...options) {
       if (process.arch !== 'x64') return
       writeFileSync(host, '#!/bin/bash\nprintf "%s\\n" "$@"\n', {mode: 0o755, flag: 'wx'})
       writeFileSync(reporter, '', {flag: 'wx'})
       writeFileSync(suite, '(test "focused" true)'.padEnd(size), {flag: 'wx'})
       try {
-        const args = execFileSync(probe, ['test', '--compiler', resolve(seed), '--stdio', suite],
+        const args = execFileSync(probe, ['test', '--compiler', resolve(seed), '--stdio', ...options, suite],
           {env, input: '', encoding: 'utf8'}).split('\n')
         assert.equal(args[0], '--stdio')
         assert.deepEqual(args.filter(arg => arg.startsWith('gc-heap-initial-size=')),
@@ -423,9 +423,14 @@ function checkExplicit() {
     focused(128, 65535)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554431 kB\n')
     inspect(512, compilerFile)
+    focused(512, 65536, '--filter', 'focus')
     heaps(512, 64, available - 1)
     writeFileSync(join(proc, 'meminfo'), 'MemAvailable: 33554432 kB\n')
     inspect(1536, compilerFile)
+    focused(1536, 65536, '--filter', 'focus')
+    focused(128, 65535, '--filter', 'focus')
+    focused(512, 65536, '--filter', '')
+    focused(512)
     listing(1536)
     listing(128, compilerFile)
     listing(128, join(app, 'missing.test.dx'))
@@ -436,6 +441,7 @@ function checkExplicit() {
     writeFileSync(entry, full)
     writeFileSync(join(groups, 'parent/memory.high'), '536870912\n')
     focused(128)
+    focused(128, 65536, '--filter', 'focus')
     inspect(128)
     inspect(128, compilerFile)
     heaps(512, 64)

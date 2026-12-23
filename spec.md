@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-A [resident test session](docs/spec/tests.md#resident-test-execution) can save large filtered suites with a literal pool on the first execution.
-The host verifies the complete saved module and reuses its executable prefix when an edit changes only the data.
+On Linux hosts with at least 32 GiB available and unlimited visible cgroups, [filtered test sessions](bench/heap.md#compiler-heap-sizing) for regular `.test.dx` files of at least 64 KiB can share the bootstrap heap.
+The larger heap reduces first-edit latency on compiler suites and can retain more memory during long sessions.
 
 ## Next small milestone
 
-Profile the compiler work on the first selected literal edit after restoring a large test suite.
-Look for reusable work that can be recovered without depending on stale source locations or delaying the first reply.
+Rehearse the v0.4.0 Linux amd64 release with the latest installed package and the pinned v0.3.0 command.
+Check upgrades, resident replies, emitted modules and the current discovery inventory against the release criteria.
 
 ## Bootstrap details
 
