@@ -138,11 +138,21 @@ if [[ $mode == locate ]]; then
   fi
 fi
 if [[ $mode == test ]]; then source "$repo/tools/test-command.sh"; fi
+runtime_features() {
+  # Wasmtime 48 rejects stack switching on Apple Silicon even for ordinary commands.
+  features=gc=y,function-references=y,tail-call=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y
+  case $MACHTYPE in
+    arm64-apple-*|aarch64-apple-*) ;;
+    *) features+=,stack-switching=y ;;
+  esac
+}
 # wasm-tools also validates text and components, so check the core binary prefix first.
 core_binary() {
   local LC_ALL=C prefix
   IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
-    IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]]
+    IFS= read -r -n 5 -d '' prefix && [[ $prefix == $'asm\1' ]] &&
+    IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]] &&
+    IFS= read -r -n 1 -d '' prefix && [[ -z $prefix ]]
 }
 validate_core() {
   core_binary < "$1" &&
@@ -2018,7 +2028,7 @@ if [[ $mode == build && $format == wasm && $entry != - &&
   fi
 fi
 stream=0
-if [[ $entry == - && $format != native ]] && type -P wasm-tools >/dev/null &&
+if [[ $entry == - && $format != native ]] && { [[ $format == wasm ]] || type -P wasm-tools >/dev/null; } &&
    check_destination && prepare_stdin; then
   stream=1
 else
@@ -2272,8 +2282,12 @@ if (( stream )); then
   query=build
   if (( ${#module_flags[@]} )); then query=module; fi
   query_stdin "$query" "$run_module"
-  # Older validators can lack a feature flag, so retry only the staged binary.
-  validate_core "$run_module" || node "$repo/tools/standalone.mjs" --validate "$run_module" </dev/null
+  # Retry only the private binary if wasm-tools is absent or lacks a feature flag.
+  if ! validate_core "$run_module"; then
+    core_binary < "$run_module" || { echo 'Invalid standalone Wasm output' >&2; exit 1; }
+    runtime_features
+    wasmtime compile -O opt-level=0 -W "$features,exceptions=y" -o "$work/validated.cwasm" "$run_module" </dev/null
+  fi
   if [[ $format == wat ]]; then "${print_wat[@]}" </dev/null; fi
   imports='false false false'
 elif [[ $mode == run && ${#map_flags[@]} != 0 ]] && mapped_run; then
@@ -2367,12 +2381,7 @@ run_embedded() {
   exit $?
 }
 if [[ $mode == run && -z $grant_dir && ${#host_flags[@]} == 0 ]]; then
-  # Wasmtime 48 rejects stack switching on Apple Silicon even for ordinary commands.
-  features=gc=y,function-references=y,tail-call=y,wide-arithmetic=y,custom-page-sizes=y,threads=y,shared-memory=y
-  case $MACHTYPE in
-    arm64-apple-*|aarch64-apple-*) ;;
-    *) features+=,stack-switching=y ;;
-  esac
+  runtime_features
   # Start plain scripts with an 8 MiB GC heap to avoid repeated growth while processing input.
   runtime=(wasmtime run -W "$features" -O gc-heap-initial-size=8388608 ${wasmtime_env[@]+"${wasmtime_env[@]}"})
   if (( ${#map_flags[@]} )); then

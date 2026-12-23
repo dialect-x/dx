@@ -1118,8 +1118,46 @@ function checkMappedLibrary(workspace) {
   }
 }
 
+// Compile the staged bytes without starting the guest, even when wasm-tools is absent.
+function checkStreamValidation() {
+  const output = join(app, 'validated output.wasm')
+  const temp = mkdtempSync(join(work, 'validation '))
+  const args = ['build', '-', '-o', output]
+  try {
+    invoke(args, {input: '(fn main [] unit/T (trap))'})
+    const saved = readFileSync(output)
+    assert.ok(WebAssembly.validate(saved))
+    const module = execFileSync(dx, ['build', '--module', '-'], {cwd: app, env, input: '(fn answer [] i32/T 42)'})
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(module)).exports.answer(), 42)
+    // An older validator can reject the feature flags before inspecting the module.
+    writeFileSync(join(temp, 'wasm-tools'), '#!/bin/bash\nexit 2\n', {flag: 'wx', mode: 0o755})
+    const path = temp + ':' + bin
+    assert.deepEqual(execFileSync(dx, ['build', '-'], {cwd: app, env: {...env, PATH: path},
+      input: '(fn main [] unit/T (trap))'}), saved)
+    const fake = join(temp, 'fake')
+    writeFileSync(join(temp, 'wasmtime'), '#!/bin/bash\n' +
+      'if [[ $1 == compile ]]; then exec "$REAL" "$@"; fi\ncat "$FAKE"\n', {flag: 'wx', mode: 0o755})
+    const child = {...env, PATH: path, REAL: join(bin, 'wasmtime'), FAKE: fake}
+    for (const bytes of [Buffer.from('(module)'), saved.subarray(0, 6), saved.subarray(0, 7),
+      Buffer.from([0, 97, 115, 109, 13, 0, 1, 0]), Buffer.concat([saved.subarray(0, 8), Buffer.from([1])])]) {
+      writeFileSync(fake, bytes, {flag: 'wx'})
+      const failed = spawnSync(dx, args, {cwd: app, env: child, input: '', encoding: 'utf8'})
+      assert.equal(failed.status, 1, failed.stderr)
+      assert.equal(failed.stdout, '')
+      if (bytes.length <= 8) assert.equal(failed.stderr, 'Invalid standalone Wasm output\n')
+      else assert.match(failed.stderr, /[Ee]rror/)
+      assert.deepEqual(readFileSync(output), saved)
+      rmSync(fake)
+    }
+  } finally {
+    rmSync(temp, {recursive: true, force: true})
+    rmSync(output, {force: true})
+  }
+}
+
 // Test a distribution before the Node executable is available.
 function checkDirectBuilds() {
+  checkStreamValidation()
   const validator = spawnSync('bash', ['-c', 'type -P wasm-tools'], {encoding: 'utf8'})
   if (focus === '--builds') assert.equal(validator.status, 0, 'Direct build checks require wasm-tools')
   if (validator.status !== 0) return
@@ -4595,22 +4633,6 @@ function checkRecovery() {
     assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(bare)), [{name: '_start', kind: 'function'}])
     // An unused host import must not add a command dependency.
     assert.deepEqual(execFileSync(dx, [...command, '-o', '-'], {cwd: app, env, input: '(import std/cli) ' + main}), bare)
-    // A validator missing a feature flag must not cause a second read of stdin.
-    const old = join(bin, 'wasm-tools')
-    writeFileSync(old, '#!/bin/bash\nexit 2\n', {flag: 'wx', mode: 0o755})
-    try {
-      assert.deepEqual(execFileSync(dx, command, {cwd: app, env, input: main}), bare)
-      const invalid = mkdtempSync(join(work, 'bad build '))
-      writeFileSync(join(invalid, 'wasmtime'), '#!/bin/bash\nprintf "(module)"\n', {flag: 'wx', mode: 0o755})
-      const failed = spawnSync(dx, [...command, '-o', 'stream.wasm'], {cwd: app, input: main, encoding: 'utf8',
-        env: {...env, PATH: invalid + ':' + env.PATH}})
-      assert.equal(failed.status, 1)
-      assert.equal(failed.stdout, '')
-      assert.equal(failed.stderr, 'Invalid standalone Wasm output\n')
-      assert.deepEqual(readFileSync(join(app, 'stream.wasm')), streamed)
-    } finally {
-      rmSync(old)
-    }
     const imported = '(import original) (fn main [] unit/T (if (= (original/answer) 42) () (trap)))'
     assert.match(invoke(command, {input: imported, status: 1}), /^<stdin>:1:1: original\.dx: not found/)
     invoke(['build', '--workspace', '.', '-', '-o', 'imported.wasm'], {input: imported})

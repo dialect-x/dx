@@ -2,10 +2,11 @@
 
 [Specification](../../spec.md) · [Iteration and execution](index.md#iteration-and-execution) · [Glossary](../glossary.md)
 
-The [launcher](../../dx) passes one-shot command and library streams directly to a selected Wasmtime compiler when wasm-tools is available.
-It validates the staged binary before writing an output and [retries validation](../../tools/standalone.mjs) without rereading stdin.
-
-The [launcher](../../dx) accepts command source on stdin with `dx build -`.
+The [launcher](../../dx) passes source on stdin directly to a selected Wasmtime compiler for `dx build -` and `dx build --module -`.
+Before publishing output it checks all eight bytes of the core Wasm header and validates the private binary with wasm-tools.
+If wasm-tools is unavailable or validation fails, `wasmtime compile` checks the same binary without running the guest or reading stdin again.
+The launcher discards the native artifact and publishes only the original bytes on success.
+WAT output still requires wasm-tools for printing.
 [Command tests](../../tests/launcher.mjs) check the entry point, local import grants, unused host imports and output preservation.
 
 The [launcher](../../dx) runs single-source previews before reading the helper functions for project inspection.

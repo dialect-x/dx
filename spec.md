@@ -321,11 +321,14 @@ The package omits the JavaScript help reader and example loader.
 Use `-` for unsaved edits and `--sexp` for signatures with original source locations.
 Search ignores the filename and never loads imports.
 
+[Stdin builds](docs/spec/launcher.md) validate the full core Wasm header and can use Wasmtime without Node or wasm-tools.
+The fallback compiles the staged bytes without running the guest or rereading stdin.
+
 ## Next small milestone
 
-Validate standalone stdin builds without Node when wasm-tools is missing or lacks the requested features.
-Check the complete core binary header and validate the staged bytes with Wasmtime without running the guest.
-Cover invalid compiler output and preserve existing destinations on failure.
+Run one-shot `dx eval --timeout MS EXPR` through Wasmtime without Node on Linux amd64.
+Apply the deadline only to guest execution and preserve timeout diagnostics, ordinary traps and successful results.
+Test a nonterminating guest with an independent outer deadline.
 
 ## Bootstrap details
 
