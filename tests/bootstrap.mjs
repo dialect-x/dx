@@ -186,6 +186,25 @@ async function verify() {
   if (direct) {
     assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
     assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
+    // Exercise the same decoder without rebuilding both compilers for each bad frame.
+    const unpack = join(work, 'unpack.wasm')
+    const scratch = join(work, 'incomplete helpers')
+    mkdirSync(scratch)
+    const flags = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y', '--dir', '.']
+    writeFileSync(unpack, execFileSync('wasmtime', [...flags, compiler, '--std', '--entry',
+      'tools/unpack-builds.dx', 'build'], {cwd, env}), {flag: 'wx'})
+    const good = Buffer.from('8\n\0asm\x01\0\0\0')
+    for (const [input, error] of [
+      ['', /Invalid build frame/], ['08\n', /Invalid build frame/], ['-0\n', /Invalid build frame/],
+      ['9999999999\n', /Invalid build frame/], ['9\nshort', /Truncated build/],
+      ['1\nx', /Invalid Wasm/], ['-6\nfailed', /failed/],
+      [Buffer.concat([good, good]), /Trailing build data/],
+    ]) {
+      const bad = spawnSync('wasmtime', [...flags, unpack, 'first.wasm', 'second.wasm'],
+        {cwd: scratch, env, input: Buffer.concat([good, Buffer.from(input)]), encoding: 'utf8'})
+      assert.equal(bad.status, 1, bad.stderr)
+      assert.match(bad.stderr, error)
+    }
     const packaged = join(work, 'packaged helpers')
     run('node', 'tools/distribute.mjs', compiler, packaged)
     const list = readFileSync(join(cwd, 'tools/eval-helpers.txt'), 'utf8').trimEnd().split('\n')

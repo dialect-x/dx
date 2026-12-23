@@ -22,7 +22,8 @@ Run these commands from the repository root with Bash, Node.js and Wasmtime avai
 On Linux amd64, run `tools/bootstrap.sh` from a fresh checkout with Bash, GNU coreutils, curl and Wasmtime 48.
 It downloads the [pinned seed](../../tools/seed.txt), verifies its SHA-256 digest and creates a new `lib` directory containing `dx.wasm`, `adapter.wasm` and the helpers for [text](../../tools/eval-text.dx), [nullable text](../../tools/eval-nullable-text.dx) and [array](../../tools/array-preview.dx) evaluation.
 The command rebuilds itself and the [dX driver](../../tools/bootstrap.dx) passes the same source snapshot to the in-memory compiler.
-Both outputs must match byte for byte before the directory appears.
+The compiler builds the evaluation helpers in one batch and the [dX decoder](../../tools/unpack-builds.dx) checks each frame and its Wasm section boundaries.
+The directory appears only after every helper succeeds and both compiler outputs match byte for byte.
 This bootstrap runs without Node.
 For an offline build, pass a new directory and a trusted WASI compiler command.
 

@@ -1,0 +1,45 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private save [(path text/T) (data byte-array/T)] unit/T
+  (match (wasm/sections data)
+    ((Ok _)
+      (match (cli/write-file path data)
+        ((Ok _) ())
+        (_ (fail (text/format "Cannot write " path)))))
+    (_ (fail (text/format "Invalid Wasm for " path)))))
+
+; The input cap keeps nine decimal digits and the payload offset within i32 range.
+(fn/private frame [(bytes byte-array/T) (path text/T) (at i32/T) (size i32/T) (digits i32/T) (error bool/T)] i32/T
+  (match (byte-array/maybe-get bytes at)
+    ((Some 45) :when (and (= digits 0) (! error))
+      (frame bytes path (+ at 1) 0 0 true))
+    ((Some c) :when (and (>= c 48) (<= c 57) (< digits 9) (or (> digits 0) (!= c 48)))
+      (frame bytes path (+ at 1) (+ (* 10 size) (- c 48)) (+ digits 1) error))
+    ((Some 10) :when (> digits 0)
+      (let/* [
+        (start (+ at 1))
+        (end (+ start size))]
+        (do
+          (match (byte-array/slice bytes start end)
+            ((Some data) :when error
+              (fail (match (utf8/decode data) ((Ok msg) msg) (_ "Invalid build diagnostic"))))
+            ((Some data) (save path data))
+            (_ (fail (text/format "Truncated build for " path))))
+          end)))
+    (_ (do (fail (text/format "Invalid build frame for " path)) at))))
+
+; Writes one successful compiler frame per destination in the private bootstrap directory.
+(fn main [] unit/T
+  (match (cli/read-stdin-bytes 67108864)
+    ((Ok bytes)
+      (let end (array/fold (cli/args) 0 (lambda [at path] (frame bytes path at 0 0 false)))
+        (if (= end (byte-array/length bytes)) () (fail "Trailing build data"))))
+    (_ (fail "Cannot read compiler batch within 64 MiB"))))

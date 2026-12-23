@@ -30,12 +30,15 @@ The [external project checks](tests/release.sh) run an extensionless script thro
 Keep the [milestone workflow](.github/workflows/compiler-release.yml) as the gate for a tagged release.
 The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers the everyday dX development loop without Node.
 
+The Node-free bootstrap builds the driver and evaluation helpers in one compiler invocation.
+The [batch decoder](tools/unpack-builds.dx) checks each signed length and Wasm section layout before the bootstrap publishes the directory.
+
 ## Next small milestone
 
-Build the evaluation helpers in one compiler invocation during the Node-free bootstrap on Linux amd64.
-Reuse the existing batch protocol and validate every result before publishing the output directory.
-Compare the helper binaries with individual builds and the packaged distribution.
-Measure clean bootstrap time and verify malformed frames and failed builds leave no partial installation.
+Run `dx eval --type --stdio` without Node on Linux amd64.
+Keep one compiler alive across requests and reuse the selected standard imports.
+Compare JSON replies with the general evaluator for successful types, incomplete input and recovery after an error.
+Check that the first reply arrives before EOF and measure repeated queries on linux.local.
 
 ## Bootstrap details
 
