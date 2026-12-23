@@ -165,14 +165,25 @@
           (array/literal _ "root" "data/through" "change" "read")))
         (variant _ None)))))
 
-; The expression starts after two spaces on the seventh line.
-(fn/private transform-query [(body text/T) (target text/T) (type text/T) (invoke bool/T)] (array/T text/T)
+(fn/private transform-source [(type text/T) (change text/T) (local text/T) (parameter text/T)
+  (bound text/T) (body text/T)] text/T
+  (text/format "(import data)\n"
+    "(import/fn read \"env\" \"read\" [] i32/T)\n"
+    "(fn/private change [(x " type ")] " type " " change ")\n"
+    "(fn/private local [(x " type ")] " type " " local ")\n"
+    "(fn/private use [(k (-> " type " (-> " type " " type ") " type " :effects [(row 1)])) (x "
+    type ") (f (-> " type " " type "))] " type " :effects [(call f)] (k x f))\n"
+    "(fn root [" parameter "] i32/T" bound "\n  " body ")"))
+
+; Each queried line starts with two spaces before the supplied expression.
+(fn/private transform-query [(body text/T) (target text/T) (type text/T) (invoke bool/T)
+  (line i32/T :default 7)] (array/T text/T)
   (let/* [
     (start (match (text/index-of body target) ((Some i) (+ i 3)) (_ (trap))))
     (row (if invoke " :effects [(row 1)]" ""))
     (signature (text/format "(-> " type " (-> " type " " type row ") " type
       (if invoke row " :effects []") ")"))]
-    (array/literal _ (text/format "7 " start) signature)))
+    (array/literal _ (text/format line " " start) signature)))
 
 ; Each helper form occupies 16 entries with invocation, host target, setup and grant as independent choices.
 (fn/private transform [(sample Transform) (i i32/T)] Case
@@ -191,13 +202,7 @@
     (call (text/format "(" (if relay "use " "") target " " initial " "
       (if setup (text/format "(do (read) " arg ")") arg) ")"))
     (body (extract call))
-    (source (text/format "(import data)\n"
-      "(import/fn read \"env\" \"read\" [] i32/T)\n"
-      "(fn/private change [(x " type ")] " type " " change ")\n"
-      "(fn/private local [(x " type ")] " type " " local ")\n"
-      "(fn/private use [(k (-> " type " (-> " type " " type ") " type " :effects [(row 1)])) (x "
-      type ") (f (-> " type " " type "))] " type " :effects [(call f)] (k x f))\n"
-      "(fn root [" parameter "] i32/T" bound "\n  " body ")"))
+    (source (transform-source type change local parameter bound body))
     (unbounded (text/replace source bound ""))
     (changed (and host invoke))
     (path (transform-path setup host inline relay invoke))
@@ -212,6 +217,33 @@
 (fn/private transformations [(items (array/T Transform))] (array/T Case)
   (array/of-iter (iter/flat-map (iter/of-array items) (lambda [item]
     (iter/map (iter/range 0 (if (get item inline) 48 32)) (lambda [i] (transform item i)))))))
+
+; Checks two independent substitutions of the same imported transform at one concrete type.
+(fn repeated-rows [] (array/T Case)
+  (array/init 48 (lambda [i]
+    (let/* [
+      (left (bit i 0))
+      (right (bit i 1))
+      (allow (bit i 2))
+      (relay (bit i 3))
+      (first (< i 32))
+      (second (or (< i 16) (>= i 32)))
+      (target "data/through")
+      (call (lambda [(live bool/T) (host bool/T)]
+        (text/format "(if " live " (" (if relay "use " "") target " n " (if host "change" "local") ") 0)")))
+      (a (text/format "(+ (* 10 " (call first left) ")"))
+      (b (text/format (call second right) ")"))
+      (bound (if allow " :effects [read]" " :effects []"))
+      (source (transform-source "i32/T" "(+ x (read))" "(+ x 1)" "(n i32/T)" bound (text/format a "\n  " b)))
+      (unbounded (text/replace source bound ""))
+      (calls (+ (if (and first left) 1 0) (if (and second right) 1 0)))
+      (denied (and (> calls 0) (! allow)))
+      (runs (array/map (array/literal i32/T 0 1) (lambda [n]
+        (new Run n calls (+ (if first (* 10 (+ n (if left 7 1))) 0) (if second (+ n (if right 7 1)) 0))))))
+      (queries (array/literal _ (transform-query a target "i32/T" true)
+        (transform-query b target "i32/T" true :line 8)))]
+      (new Case source (transform-path false (> calls 0) false relay true) denied unbounded
+        (if denied unbounded source) runs 0 queries)))))
 
 ; Reads the first code unit or packed element after applying or skipping a transform.
 (fn packed-rows [] (array/T Case)

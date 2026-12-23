@@ -93,6 +93,19 @@ Read the original mutable array after the call to distinguish an in-place update
 Compare host reads during argument evaluation and callback invocation even when the helper ignores its callback.
 Dropping the callback row must expose a forbidden read.
 
+## Independent calls across a library boundary
+
+Run `node verify/effect.mjs --model repeatedRows --mutate` for 48 programs and 96 executions.
+Every root calls the same unannotated [imported transform](../tests/fixtures/transform-data.dx) twice at `i32/T`, directly or through a receiver with a written row.
+At each site the inferred arrow shares `(row 1)` between the callback and the transform.
+Each callback independently adds one or adds the result of the host import `read`.
+The first result has weight ten and the second has weight one so swapping the callbacks changes the result when their effects differ.
+
+Both calls can run or a constant condition can disable either one.
+Check the root’s reported path, its bound with and without `read`, the two inferred signatures and the number of host calls.
+The 14 denied roots run without their bounds to confirm that the forbidden call executes.
+Dropping the substituted effects must admit a forbidden read.
+
 ## Numeric and packed transforms
 
 Run `node verify/effect.mjs --model numericRows --mutate` for 64 programs using vectors and tagged integers.

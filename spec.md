@@ -70,10 +70,13 @@ Use `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with 
 The [Linux amd64 release rehearsal](docs/spec/milestones.md#v040-release-milestone) at `5782c2dc` passed the upgrade and reproduced both compilers.
 The installed package ran all 5,625 tests without Node and improved median first replies by 27% to 37% over v0.3.0.
 
+The [repeatedRows model](verify/helper-rows.md#independent-calls-across-a-library-boundary) checks two independent uses of an imported helper at the same concrete type.
+It compares both inferred signatures, the root’s effect report and the host calls made by the compiled program.
+
 ## Next small milestone
 
-Check the [row-polymorphic host effect milestone](docs/spec/milestones.md#feature-milestones) across a library boundary.
-Exercise a helper with two independent callback choices at successive call sites and compare inferred effects with observed host calls.
+Check independent substitution when two calls to an imported helper use different host operations.
+Vary the grant for each operation and verify both call orders and the diagnostic for a missing grant.
 
 ## Bootstrap details
 

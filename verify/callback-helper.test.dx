@@ -102,6 +102,20 @@
             (= (array/length (text/split type " :effects [(row 1)]")) 3)))
         (_ false)))))
 
+(test "two uses of one imported helper keep their own callback and reachability"
+  (let cases (sample/repeated-rows)
+    (and
+      (matrix cases 48 14 20 witness)
+      (match (array/get cases 1)
+        ({queries (:array (:array _ a) (:array _ b)) runs (:array {result 71} {result 82})}
+          (and (text/= a b) (text/ends-with a " :effects [(row 1)])")))
+        (_ false))
+      (match (array/get cases 2)
+        ({runs (:array {result 17} {result 28})} true)
+        (_ false))
+      (silent (array/get cases 18))
+      (silent (array/get cases 33)))))
+
 (test "each generic transform checks setup and invocation under both root grants"
   (and
     (matrix (sample/packed-rows) 160 50 60 transformed)
