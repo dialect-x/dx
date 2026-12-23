@@ -21,7 +21,11 @@ For text arrays, options and results the compiler appends a second limit in UTF-
 For options and results it also appends the inferred type, which the launcher passes as one argument after the limits.
 The launcher accepts only advertised names.
 Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
-When a matching helper is absent, the compiler returns the usual preview for that type.
+The compiler selects an advertised helper after checking the result type and planning its display.
+A direct helper needs only the `value` export, so the compiler skips the second pass that compiles accessors.
+A converted result such as `v128/T` still needs its wrapper as `value`.
+When a matching helper is absent, the compiler builds the complete set of accessors for the general runtime.
+Both paths check the expression's effects before emission.
 
 The option helpers require the standard `None` and `Some` constructors in declaration order.
 They display [text](../../tools/eval-option-text.dx), [32-bit integers](../../tools/eval-option-i32.dx), [64-bit integers](../../tools/eval-option-i64.dx), [single precision floats](../../tools/eval-option-f32.dx) and [double precision floats](../../tools/eval-option-f64.dx).

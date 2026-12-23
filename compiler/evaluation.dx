@@ -16,8 +16,8 @@
 (import std/vector)
 (import std/wasm)
 
-; Holds a compiled expression and identifies its text reader and direct enum payloads.
-(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (direct-payloads bool/T)])
+; Holds a checked expression and the selected native helper or an empty name for ordinary evaluation.
+(struct ExpressionModule [(bytes byte-array/T) (strings bool/T) (helper text/T)])
 
 ; Distinguishes unfinished input, checked types and compiled expressions.
 (enum T (Empty) (Incomplete text/T) (Typed text/T) (Compiled text/T preview/Shape ExpressionModule))
@@ -55,11 +55,15 @@
 ; Checks one isolated expression and returns its inferred type or a module that computes its value.
 (fn evaluate [(expression text/T) (type-only bool/T :default false)
   (imports (option/T Imports) :default (variant _ None))] (result/T T text/T)
+  (evaluate-with expression type-only imports ""))
+
+(fn/private evaluate-with [(expression text/T) (type-only bool/T) (imports (option/T Imports)) (available text/T)]
+  (result/T T text/T)
   (match (reader/read-one expression)
     ((Ok (None)) (variant _ Ok (variant _ Empty)))
     ((Ok (Some _))
       (let header (match imports ((Some sources) (try/result (import-header sources))) (_ ""))
-        (compile-expression expression imports header :type-only type-only)))
+        (compile-expression expression imports header available :type-only type-only)))
     ((Err (:as (Unclosed _ _) error))
       (variant _ Ok (variant _ Incomplete (reader/format-error "<eval>" expression error))))
     ((Err error) (raise (reader/format-error "<eval>" expression error)))))
@@ -128,10 +132,10 @@
     (_ false)))
 
 ; Only exact top-level shapes can use a typed helper.
-(fn/private helper [(type text/T) (shape preview/Shape) (module ExpressionModule)] text/T
+(fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
   (match shape
     ((Enum 0 (:array {name "None" items (:array)} {name "Some" items (:array (Leaf item))}))
-      :when (get module direct-payloads)
+      :when (direct-payloads result)
       (match type
         ((:or "(option/T text/T)" "(std/option/T text/T)") :when (text/= item "text/T") "option-text")
         ((:or "(option/T i32/T)" "(std/option/T i32/T)") :when (text/= item "i32/T") "option-i32")
@@ -141,13 +145,13 @@
         (_ "")))
     ((Enum 0 (:array {name "None" items (:array)}
       {name "Some" items (:array (Pair _ (Leaf "text/T") (Leaf "text/T")))}))
-      :when (get module direct-payloads)
+      :when (direct-payloads result)
       (match type
         ((:or "(option/T (pair/T text/T text/T))" "(std/option/T (std/pair/T text/T text/T))"
           "(option/T (std/pair/T text/T text/T))" "(std/option/T (pair/T text/T text/T))") "option-text-pair")
         (_ "")))
     ((Enum 0 (:array {name "Ok" items (:array (Leaf ok))} {name "Err" items (:array (Leaf err))}))
-      :when (get module direct-payloads)
+      :when (direct-payloads result)
       (match type
         ((:or "(result/T text/T i32/T)" "(std/result/T text/T i32/T)")
           :when (and (text/= ok "text/T") (text/= err "i32/T")) "result-text-i32")
@@ -181,18 +185,24 @@
         (_ "")))
     (_ "")))
 
-; Selects a runtime after compiling a complete expression once.
+(fn/private select-helper [(available text/T) (plan preview/Plan) (result signature/Type)] text/T
+  (if (text/= available "") ""
+    (let name (helper (get plan type) (get plan shape) result)
+      (if (and (! (text/= name "")) (text/contains (text/format " " available " ") (text/format " " name " ")))
+        name ""))))
+
+; Compiles a complete expression for the selected runtime.
 (fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
   (helpers text/T :default "")]
   (result/T Execution text/T)
-  (match (try/result (evaluate expression :imports imports))
+  (match (try/result (evaluate-with expression false imports helpers))
     ((Compiled type shape module)
       (let/* [
         (scalar (match shape
           ((Leaf (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") name)) (text/= type name))
           (_ false)))
-        (name (helper type shape module))]
-        (if (or scalar (and (! (text/= name "")) (text/contains (text/format " " helpers " ") (text/format " " name " "))))
+        (name (get module helper))]
+        (if (or scalar (! (text/= name "")))
           (match (wasm/imports (get module bytes))
             ((Ok (Empty)) (variant _ Ok (if scalar
               (variant _ Scalar type (get module bytes))
@@ -255,7 +265,7 @@
       (variant _ Ok prepared))))
 
 ; Only request accessors for the checked result and keep ordinary numbers on a single pass.
-(fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T)
+(fn/private compile-expression [(expression text/T) (imports (option/T Imports)) (declarations text/T) (available text/T)
   (planned (option/T preview/Plan) :default (variant _ None)) (type-only bool/T :default false)] (result/T T text/T)
   (let/* [
     (prefix (fresh-prefix expression (fresh-prefix declarations "dx-eval-")))
@@ -300,21 +310,25 @@
     (plan (match planned
       ((Some ready) ready)
       (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
-    (_ (if (and (text/= helpers "") (! (text/= (get plan source) "")))
-      (return (compile-expression expression imports declarations (variant _ Some plan))) ()))
+    (selected (select-helper available plan (get sig result)))
+    ; Native helpers read the value directly but converted values still need the wrapper.
+    (general (text/= selected ""))
+    (_ (if (and (or general (get plan wrapped)) (text/= helpers "") (! (text/= (get plan source) "")))
+      (return (compile-expression expression imports declarations available (variant _ Some plan))) ()))
     (type (get plan type))
     (checked (try/result (check) :map-error report))
     (exports ((vector/create graph/Export)))]
     (do
       (vector/push exports (new graph/Export "value"
         (if (get plan wrapped) (try/result (pipeline/export-target index owner (text/format prefix "preview"))) target) false))
-      (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
-        (variant _ Ok (vector/push exports (new graph/Export label
-          (try/result (pipeline/export-target index owner (text/format prefix label))) false))))))
+      (if general
+        (try/result (array/try-for-each (get plan names) (lambda [(label text/T)] (result/T unit/T text/T)
+          (variant _ Ok (vector/push exports (new graph/Export label
+            (try/result (pipeline/export-target index owner (text/format prefix label))) false)))))) ())
       ; Read checked library bodies without retaining new expressions or local demand analyses.
       (let/* [
         (reuse (match dependencies
           ((Some _) (variant _ Some (graph/dependency-cache dependencies)))
           (_ dependencies)))
         (bytes (try/result (emit/module owner index checked (array/of-vector exports) :dependencies reuse) :map-error report))]
-        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) (direct-payloads (get sig result)))))))))
+        (variant _ Ok (variant _ Compiled type (get plan shape) (new ExpressionModule bytes (get plan strings) selected)))))))

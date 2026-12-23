@@ -35,7 +35,9 @@ Keep mutable compiler, engine, application and library inputs separate and wait 
 Infer the result type before generating typed accessors in [the preview planner](../../../../../compiler/preview.dx).
 For `eval --type`, finish `graph/check` before returning `Typed` and skip display validation, emission and execution.
 Check that the compiler session itself returns only `ok` and `type` so a launcher that merely hides the Wasm cannot pass.
-Generate helpers only for supported concrete types and check them together with the expression before emission.
+For one-shot evaluation select the advertised helper before compiling accessors.
+Check that a native helper receives only the `value` export and that an absent helper leaves the general runtime its accessors.
+Keep the conversion wrapper for `v128/T` and run the expression's effect and host import checks even when accessors are omitted.
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
 Use the original library location for imported code and anchor generated helper errors at the start of the expression.
 Test a short expression against a longer broken import and send a valid request in the same session afterward.

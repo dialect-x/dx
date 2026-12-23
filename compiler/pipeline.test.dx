@@ -4222,7 +4222,8 @@
     (and
       (match (run standard helper)
         ((Ok (Helper "option-text-pair" "(option/T (pair/T text/T text/T))" bytes))
-          (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false)))
+          (and (match (wasm/imports bytes) ((Ok (Empty)) true) (_ false))
+            (match (wasm/exports bytes) ((Ok (Link {name "value"} (Empty))) true) (_ false))))
         (_ false))
       (match (run standard "option-text") ((Ok (Preview _ _ _)) true) (_ false))
       (array/all (array/literal text/T "(second B) (first A)" "(first B) (second A)"
@@ -4278,10 +4279,29 @@
       ((Ok (Helper "result-i32-text" "(std/result/T i32/T text/T)" _)) true)
       (_ false))))
 
+(test "only advertised native helpers can omit the general preview accessors"
+  (let/* [
+    (expr "(array/literal _ 1 2)")
+    (complete (lambda [(module evaluation/ExpressionModule)]
+      (match (wasm/exports (get module bytes))
+        ((Ok (Link {name "value"} (Link {name "size0"} (Link {name "item0"} (Empty))))) true)
+        (_ false))))]
+    (and
+      (match (evaluation/execution expr :helpers "i32-array")
+        ((Ok (Helper "i32-array" _ bytes))
+          (match (wasm/exports bytes) ((Ok (Link {name "value"} (Empty))) true) (_ false)))
+        (_ false))
+      (match (evaluation/execution expr :helpers "immutable-i32-array")
+        ((Ok (Preview _ _ module)) (complete module)) (_ false))
+      (match (evaluation/evaluate expr)
+        ((Ok (Compiled _ _ module)) (complete module)) (_ false)))))
+
 (test "vector helpers require the packed preview and keep the original type"
   (and
     (match (evaluation/execution "(i32x4/splat 67305985)" :helpers "byte-array v128")
-      ((Ok (Helper "v128" _ data)) (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+      ((Ok (Helper "v128" _ data))
+        (and (match (wasm/imports data) ((Ok (Empty)) true) (_ false))
+          (match (wasm/exports data) ((Ok (Link {name "value"} (Empty))) true) (_ false))))
       (_ false))
     (match (evaluation/execution "(i32x4/splat 0)" :helpers "byte-array")
       ((Ok (Preview "v128/T" (Sequence "array" 0 (Leaf "byte-array/T")) _)) true) (_ false))

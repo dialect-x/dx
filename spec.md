@@ -54,14 +54,14 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-On Linux amd64 `dx eval` displays the optional text pair returned by `text/split-once` without Node.
-The compiler checks the pair layout and the [native helper](tools/eval-option-text-pair.dx) limits each fragment separately.
+Native [one-shot previews](docs/spec/evaluator.md) export only `value` and skip compiling accessors for results read directly by a helper.
+General previews still export their accessors and converted values retain their wrappers.
 
 ## Next small milestone
 
-Avoid compiling unused preview accessors when a native one-shot helper reads the result directly.
-Keep wrappers for converted values and preserve general previews, effect checks and host import checks.
-Measure expression module size and warm evaluation time for arrays, options and results on linux.local.
+Measure startup costs for warm one-shot evaluation on Linux amd64.
+Separate launcher overhead, compiler startup and expression execution for scalars and standard library calls.
+Target the largest repeatable cost while preserving isolation, diagnostic output and compatibility with installed compilers.
 
 ## Bootstrap details
 
