@@ -257,10 +257,13 @@ The installed command and whole-checkout checks work with Node blocked.
 [Recursive formatting](docs/spec/formatting.md) validates all selected directories before changing any file.
 Run `./dx fmt .` to format the checkout without Node.
 
+[Explicit formatter builds](docs/spec/formatting.md) handle stdin and named checks with Node blocked.
+The installed command builds the editing module before reading the input stream.
+
 ## Next small milestone
 
-Route explicit compiler selection for named formatting checks and stdin through the same dX formatter as directory checks.
-Cover the installed command with Node blocked and keep diagnostics in argument order.
+Support `dx fmt --compiler FILE.wasm FILE...` through the Linux formatter with Node blocked.
+Reuse the descriptor checks for ordinary file writes and verify that a bad later input leaves every file untouched.
 
 ## Bootstrap details
 

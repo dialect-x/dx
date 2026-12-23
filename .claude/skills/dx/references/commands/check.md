@@ -44,6 +44,8 @@ Without the host, Bash 4.4 or newer can combine up to sixteen files of at most 6
 The launcher verifies the output lengths and compares each source snapshot with its open file before writing through the original descriptors.
 Larger batches, symlinks and unsupported extensions can fall back to the Node host.
 Use `./dx fmt --compiler FILE.wasm --check FILE` to supply another trusted compiler.
+With Wasmtime, this also works without Node for lists of files, directories and stdin.
+Run `./dx fmt --compiler FILE.wasm -` to format stdin with that compiler.
 Formatting ignores `DX_COMPILER`, so pass `--compiler` when the checkout has no seed.
 The formatter can run while the compiler under development fails to build.
 An unexpected, mismatched or unclosed delimiter or an unterminated string in dX source prevents all writes.

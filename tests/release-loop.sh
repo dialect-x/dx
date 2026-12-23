@@ -1214,8 +1214,16 @@ OUT
   [[ ! -s stdout && $(<"$unusual") == $'(do\n1)' ]]
   if dx fmt --compiler "$1" --check src 'file name.dx' last 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
   cmp expected actual
+  if dx fmt --compiler "$1" --check src/error.dx src/invalid.dx 'file name.dx' 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  grep -E '^src/(error|invalid)\.dx:' expected > errors
+  { cat errors; echo 'file name.dx'; } > named
+  cmp named actual
+  dx fmt --compiler "$1" - < 'file name.dx' > formatted
+  [[ $(<formatted) == $'(do\n  1)' ]]
+  dx fmt --compiler "$1" --check - < formatted
+  if dx fmt --compiler "$1" --check - < 'file name.dx' 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
+  [[ $(<actual) == '<stdin>' ]]
   if dx fmt last src >| stdout 2>| actual; then exit 1; else [[ $? == 1 ]]; fi
-  sed -n '3,4p' expected > errors
   cmp errors actual
   [[ ! -s stdout && $(<last/end.dx) == $'(do\n1)' ]]
   rm src/error.dx src/invalid.dx

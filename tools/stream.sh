@@ -143,7 +143,7 @@ query_group() {
 }
 # Use a directory grant only for an explicitly requested tree.
 # Keep named files on stdin so siblings outside the requested tree stay private.
-format_trees() {
+format_inputs() {
   local selected=$1 operation=$2 work= run_module path status result=0
   local -a grants=() labels=()
   shift 2
@@ -151,7 +151,7 @@ format_trees() {
     while [[ $path == */ && $path != / ]]; do path=${path%/}; done
     if [[ -d $path && -L $path ]]; then echo "Refusing to format a directory link: $path" >&2; exit 1; fi
   done
-  if [[ $operation == format-trees ]]; then
+  if [[ $operation == format-trees && $1 != - ]]; then
     for path in "$@"; do
       grants+=("--dir=$path::${#grants[@]}")
       stream_directory "$path" || { echo "Expected a directory for recursive formatting: $path" >&2; exit 1; }
@@ -162,6 +162,12 @@ format_trees() {
     run_module=$work/format.wasm
     "${plain_compiler[@]}" --dir "$repo/tools::." --dir "$repo/std::std" "${selected:-$repo/lib/dx.wasm}" \
       --std-preopen --entry preview.dx build </dev/null > "$run_module" || exit $?
+  fi
+  if [[ $1 == - ]]; then
+    local action=fmt
+    if [[ $operation == check-trees ]]; then action=check; fi
+    "${plain_compiler[@]}" "$run_module" "$action" '<stdin>' || exit $?
+    exit 0
   fi
   if [[ $operation == format-trees ]]; then
     "${plain_compiler[@]}" "${grants[@]}" "$run_module" format-trees "$@" </dev/null || exit $?
@@ -183,6 +189,9 @@ format_trees() {
       shift
       if [[ -f $path ]]; then
         "${plain_compiler[@]}" "$run_module" check "$path" < "$path" || status=$?
+      elif [[ ! -e $path ]]; then
+        echo "$path: cannot open file (ENOENT)" >&2
+        status=1
       else
         echo "Cannot open formatting path: $path" >&2
         status=1

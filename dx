@@ -835,11 +835,15 @@ if [[ $mode == fmt ]]; then
   for path in "$@"; do
     if [[ -d $path ]]; then
       load_stream_tools
-      format_trees "${flags[1]-}" "$operation" "$@"
+      format_inputs "${flags[1]-}" "$operation" "$@"
     fi
   done
-  if [[ $operation == check-trees ]]; then
-    if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then stream_checks "$@"; fi
+  if [[ -n ${flags[1]-} && ( $operation == check-trees || $1 == - ) ]] &&
+     type -P wasmtime >/dev/null && load_stream_tools; then
+    format_inputs "${flags[1]}" "$operation" "$@"
+  fi
+  if [[ ${flags[0]-} == --check && $# -gt 1 ]] && load_stream_tools; then
+    stream_checks "$@"
   fi
   if [[ -z ${flags[0]-} ]] && load_stream_tools; then
     if [[ $# == 1 ]]; then edit_file "$1"

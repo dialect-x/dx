@@ -28,6 +28,8 @@ An individual file over 512 KiB or containing a NUL can be checked separately be
 Diagnostics retain the original order and a later clean file cannot cancel an earlier failure.
 An installation without Wasmtime can still format files and stdin through Node with the bundled dX catalog.
 An explicit `--compiler FILE.wasm` selects the editing module built with that compiler.
+With Wasmtime, the launcher builds this module once before reading stdin or checking any named inputs.
+Stdin uses the diagnostic label `<stdin>` and each named file keeps its original spelling.
 [`std/markdown`](../../std/markdown.dx) locates the closed fences that [`formatter/format-examples`](../../std/formatter.dx) can edit.
 A `.md` extension selects Markdown formatting regardless of case.
 Stdin and delimiter repair always use the dX reader.
@@ -45,8 +47,8 @@ A failed write retries the full revision through that descriptor.
 The `std/wasm` declaration functions keep their compact output.
 `dx fmt` checks every input before writing changes.
 
-The repository formatting check and the Node fallback reuse one Wasm reader for both Markdown and dX files.
-In a checkout the first decoded input selects the documentation reader for Markdown or the source reader for dX.
+The remaining Node fallback reuses one Wasm reader for both Markdown and dX files.
+In a checkout its first decoded input selects the documentation reader for Markdown or the source reader for dX.
 An installation uses the bundled documentation reader unless `--compiler` selects a compiler to build the source reader.
 
 For checks on up to sixteen regular dX and Markdown files, the installed launcher can run the bundled formatter separately for each file when the batch reader and Node are unavailable.
