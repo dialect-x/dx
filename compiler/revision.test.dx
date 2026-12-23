@@ -155,6 +155,27 @@
       (! (result/is-ok (build "(array/T (array/T c/Cell))" cell)))
       (equal/same expected (build "Buckets" cell)))))
 
+(test "relocating a checked suite requires every written test and the same resolved dependencies"
+  (let/* [
+    (documents (source/cache))
+    (load (lambda [(prefix text/T) (other text/T) (value text/T)]
+      (match (source/load-entry "suite.dx" (lambda [path]
+        (match path
+          ("suite.dx" (variant _ Ok (text/format prefix "(import dep) (test \"focus\" (dep/value)) (test \"other\" " other ")")))
+          ("dep.dx" (variant _ Ok (text/format "(fn value [] bool/T " value ")")))
+          (_ (variant _ Err path)))) false (variant _ None) (variant _ None)
+        :reuse (variant _ Some (if (= (source/parse-count documents) 0) documents (source/fork-cache documents))))
+        ((Ok input) input)
+        (_ (trap)))))
+    (base (load "" "true" "false"))
+    (moved (load "; 🌱\r\n" "true" "false"))
+    (changed (load "; 🌱\r\n" "none" "false"))]
+    (and
+      (revision/same-suite base moved :include-tests true)
+      (revision/same-suite base changed)
+      (! (revision/same-suite base changed :include-tests true))
+      (! (revision/same-suite base (load "; 🌱\r\n" "true" "true") :include-tests true)))))
+
 (test "a resident test edit recovers unchanged forms when a temporary prefix disappears"
   (let/* [
     (history (pipeline/history))

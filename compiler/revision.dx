@@ -172,9 +172,10 @@
     (_ false)))
 
 ; Checks the bindings of a saved suite and optionally verifies edits within function bodies.
-; The caller separately compares the selected tests and validates all bodies on the new graph.
+; By default the caller validates every body and compares the selected tests separately.
+; @param include-tests Requires the exact spelling of unselected tests as well as selected ones.
 (fn same-suite [(before source/Program) (after source/Program)
-  (body (option/T (-> reader/Form reader/Form bool/T)) :optional)] bool/T
+  (body (option/T (-> reader/Form reader/Form bool/T)) :optional) (include-tests bool/T :default false)] bool/T
   (let/* [
     (left (get before units))
     (right (get after units))
@@ -190,7 +191,7 @@
       (iter/all (iter/range 0 (array/length x)) (lambda [i]
         (let l (array/get x i)
           (let r (array/get y i)
-            (or (and (test-form l) (test-form r)) (same-written a l b r)
+            (or (and (! include-tests) (test-form l) (test-form r)) (same-written a l b r)
               (match body
                 ((Some check) (same-function l (get (get a source) text) r (get (get b source) text) check))
                 (_ false))))))))))

@@ -166,6 +166,7 @@ When a test edit restores the checked entry’s UTF-16 length after a change in 
 This lets an edit recover unchanged forms after removing a temporary prefix.
 The reader compares the new text before sharing forms and the loader resolves imports again.
 A length match alone never validates a test body or a source location.
+
 The first execution can reuse a suite saved under `dx-resident-v1` for the same import root, entry, standard library root and filter.
 A single run can use [the dX verifier](../../compiler/test-record.dx) to check the saved input hashes and lockfile presence before starting the compiler.
 On a hit it reports fresh outcomes using the saved test locations and the verified entry text.
@@ -173,7 +174,14 @@ A miss starts the normal compiler worker.
 The host checks the compiler and module by content and the worker compares the ordered input hashes before skipping emission.
 The worker rebuilds the checked baseline and source ranges so subsequent edits can reuse checked functions.
 An unchanged suite sends only a [reuse frame](../../.claude/skills/dx-compiler/references/lookup/sessions.md#native-test-sessions).
-After an edit outside the selection, the worker checks every test before comparing selected declarations in order.
+
+When only comments or separators between top-level forms change, the worker can skip body checking and lowering for a previously validated suite.
+It compares every written form in order, including unselected tests, and requires the same ordered selection, resolved imports and dependency units.
+The saved check must have no compile-time computations or predictions.
+The worker uses the new test declarations to report current lines, columns and excerpts.
+The host runs the tests again.
+
+After an edit to an unselected test, the worker checks every test before comparing selected declarations in order.
 The worker can skip lowering when the selected declarations retain their identities and there are no compile-time computations or predictions.
 If offsets shift, the worker can also compare the exact spelling of selected tests and all other top-level forms except unselected tests.
 This comparison requires original reader snapshots, corresponding test slots, identical resolved imports and the same dependency units in order.

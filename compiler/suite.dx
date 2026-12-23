@@ -246,6 +246,22 @@
       (do (set target bytes data)
         (variant _ Some (byte-array/clone (get old bytes)))))))
 
+; Reuse the host module only when all roots still match, including tests outside the selection.
+; Build fresh locations without attaching old checked bodies to the new graph.
+(fn/private relocated [(host (option/T Retained)) (input source/Program) (all (array/T test-case/T)) (filter text/T)]
+  (option/T (array/T test-case/T))
+  (let/* [
+    (state (try/option host))
+    (before (try/option (get state input)))
+    (_ (if (revision/same-suite before input :include-tests true) () (return (variant _ None))))
+    (tests (matching all filter))
+    (prior (get state tests))]
+    (if (and (= (array/length tests) (array/length prior))
+      (iter/all (iter/range 0 (array/length tests)) (lambda [i]
+        (text/= (get (array/get tests i) name) (get (array/get prior i) name)))))
+      (variant _ Some tests)
+      (variant _ None))))
+
 ; Validates every test and emits the requested roots from a saved file.
 ; @param filter Selects labels containing this text after validating the entire suite.
 ; @param defer Receives the test section separately so the returned module omits it.
@@ -256,7 +272,15 @@
   (defer (option/T Metadata) :optional) (save bool/T :default false) (host (option/T Retained) :optional)
   (pool (option/T emit/Pool) :default (variant _ None))]
   (result/T byte-array/T text/T)
-  (let all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error)
+  (let/* [
+    (all (try/result (test-case/declarations (get snapshot graph)) :map-error signature/format-error))
+    (_ (if (and (! save) (option/is-some defer))
+      (match (relocated host (get snapshot graph) all filter)
+        ((Some tests)
+          (do
+            (reset-pool pool)
+            (return (variant _ Ok (finish (byte-array/literal) tests true defer)))))
+        (_ ())) ()))]
     (pipeline/with-build snapshot true (lambda [input index items _ dependencies]
       (let/* [
         (_ (symbol/set-evaluator index evaluator))
@@ -297,11 +321,15 @@
       ((Some prior) prior)
       (_ (try/result (emit/module (get input entry) index items
         (array/map tests (lambda [test] (new program/Export (get test name) (get test target) false)))
-        (variant _ Suite compact pool) :dependencies dependencies)))))
+        (variant _ Suite compact pool) :dependencies dependencies)))))]
+    (variant _ Ok (finish bytes tests table defer))))
+
+(fn/private finish [(bytes byte-array/T) (tests (array/T test-case/T)) (table bool/T) (defer (option/T Metadata))] byte-array/T
+  (let/* [
     (name (if table "dx.test-list" "dx.tests"))
     (payload (if table
       (match (utf8/encode (listing tests)) ((Ok data) data) (_ (trap)))
       (ranges tests)))]
-    (variant _ Ok (match defer
+    (match defer
       ((Some out) (do (set out name name) (set out payload payload) bytes))
-      ((None) (binary/with-custom bytes name payload))))))
+      ((None) (binary/with-custom bytes name payload)))))

@@ -95,13 +95,13 @@ The [dX generator](tools/operation-example.dx) expands operation examples once f
 [Checkout help](docs/spec/launcher.md) on Linux amd64 now uses the seed to prepare the native documentation command and built-in examples without Node.
 The examples and reader share one verified cache entry.
 
-A [resident test session](docs/spec/tests.md#resident-test-execution) can recover unchanged forms after removing a temporary prefix.
-Returning to the checked entry’s length selects a reader snapshot and the reader still compares the actual text.
+A [resident test session](docs/spec/tests.md#resident-test-execution) can reuse a checked suite when comments or separators move its declarations.
+The compiler compares every written form and rebuilds failure locations from the new source.
 
 ## Next small milestone
 
-Measure how much time a resident test session spends reading, checking and lowering a large suite when a leading comment shifts every test.
-Look for repeated work that can be avoided while keeping positions and failure excerpts current.
+Measure the first selected literal edit in a large filtered test session separately from subsequent edits.
+Investigate whether the first execution can use the same module layout as later edits while keeping saved modules verifiable.
 
 ## Bootstrap details
 

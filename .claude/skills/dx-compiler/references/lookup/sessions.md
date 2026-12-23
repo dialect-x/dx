@@ -167,7 +167,8 @@ When optimizing text-dependent emission, check [pool reuse](../../../../../compi
 Count shared uses from patterns and dependencies and compare code, pool bytes and source locations with a fresh build in the [pipeline suite](../../../../../compiler/pipeline.test.dx).
 A filtered session can send zero after edits to unselected tests once the [suite checker](../../../../../compiler/suite.dx) verifies every body and confirms the same ordered selection.
 Exercise an edit before a helper that shifts a failing test and compare the new locations with a fresh run.
-The [revision check](../../../../../compiler/revision.dx) can establish unchanged module inputs after a shift even when checked declarations cannot be shared.
+Before skipping body checks for a shift, require [the full comparison](../../../../../compiler/revision.dx) with `:include-tests true` and verify the ordered export names.
+Test an invalid change in a filtered-out body, a filter swap with equal counts and a moved failure after a supplementary scalar and CRLF.
 Keep the retained selection tied to the module the host actually loaded, including on restore, failed checks and listing requests.
 For [large filtered edits](../../../../../docs/spec/tests.md#resident-test-execution), keep each compiled module with its own engine and restore only on a complete byte match.
 Run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs core` to compare edits, undo and refreshed diagnostics with the general runner.

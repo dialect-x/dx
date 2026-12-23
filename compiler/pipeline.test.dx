@@ -424,6 +424,9 @@
         (_ -1))))]
     (and
       (> (run "true" "42" "focus") 0)
+      ; Equal counts do not prove that the same exports were selected.
+      (> (run "true" "42" "other") 0)
+      (> (run "true" "42" "focus") 0)
       (= (run "false" "42" "focus") 0)
       (match (suite/prepared (prepare "true" "42") (variant _ None) "focus" :defer table :host host :save true)
         ((Ok bytes) (> (byte-array/length bytes) 0))
