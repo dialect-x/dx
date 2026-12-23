@@ -3377,14 +3377,25 @@ async function checkLauncher() {
     return directory
   }
   // Copy the direct commands before Node becomes available on the private path.
-  const sessions = copy('sessions')
+  const direct = copy('direct')
   symlinkSync(process.execPath, join(bin, 'node'))
   checkInstalledTestDiscovery()
-  // On a small CPU budget another worker slows concurrent compiler rebuilds.
-  const split = bootstrapJobs() >= 6
-  await runWorkerCheck(import.meta.url, {home, work: sessions, split}, () =>
-    split ? runWorkerCheck(import.meta.url, {home, work: copy('programs'), programs: true}, () => checkCommands(true))
-      : checkCommands())
+  // Reserve capacity for the compilers and Wasmtime processes started by each worker.
+  const jobs = bootstrapJobs()
+  const split = jobs >= 6
+  const separate = jobs >= 10
+  const groups = ['direct']
+  if (split) groups.push('programs')
+  if (separate) groups.push('sessions', 'evaluation')
+
+  // Start each worker with its own files before the command checks change the original.
+  function start(index) {
+    if (index === groups.length) return checkCommands(split)
+    const group = groups[index]
+    const work = group === 'direct' ? direct : copy(group)
+    return runWorkerCheck(import.meta.url, {home, work, group, split, separate}, () => start(index + 1))
+  }
+  await start(0)
   console.log('Standalone distribution passed with automatic and explicit compiler selection')
 }
 
@@ -3520,7 +3531,7 @@ async function checkDirect() {
   }
   checkCatalog()
   if (focus === '--cache') return checkCommands()
-  await checkSessions()
+  if (!workerData?.separate) await checkSessions()
 }
 
 function prepareApplication() {
@@ -3553,7 +3564,7 @@ async function checkSessions() {
   await checkProtocolLines()
   await checkExecutionLimits()
   checkShebang()
-  checkOneShotEvaluation()
+  if (!workerData?.separate) checkOneShotEvaluation()
   checkEvaluation()
   checkEvaluationImports()
   if (!workerData?.split) await checkPreviews()
@@ -4189,13 +4200,22 @@ function checkDependencies() {
 }
 
 try {
-  if (workerData?.programs) {
-    prepareApplication()
-    checkRecovery()
-    checkHostPrograms()
-    await checkPreviews()
-  } else if (workerData) await checkDirect()
-  else await checkLauncher()
+  switch (workerData?.group) {
+    case 'programs':
+      prepareApplication()
+      checkRecovery()
+      checkHostPrograms()
+      await checkPreviews()
+      break
+    case 'sessions': await checkSessions(); break
+    case 'evaluation':
+      prepareApplication()
+      checkOneShotEvaluation()
+      break
+    case 'direct': await checkDirect(); break
+    case undefined: await checkLauncher(); break
+    default: throw new Error('Unknown launcher group')
+  }
 } finally {
   if (!workerData) rmSync(work, {force: true, recursive: true})
 }

@@ -32,10 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Shorten the installed launcher checks on Linux amd64.
-Measure the independent groups, isolate slow checks and use spare workers where they reduce elapsed time.
-Keep low-concurrency runs working and preserve all fallback, diagnostic and compiler selection assertions.
-Compare focused launcher time and full native integration time with a matching seed and clean caches.
+Shorten the native build-session checks on Linux amd64.
+Profile the checks in isolation and alongside the other command groups before changing scheduling or setup.
+Keep publication, failed edits, cache invalidation and process lifetime assertions intact.
+Compare focused and full command runs with separate clean caches and the same compiler.
 
 ## Bootstrap details
 
