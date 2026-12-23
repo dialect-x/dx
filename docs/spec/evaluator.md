@@ -12,14 +12,19 @@ Unit expressions return a Wasm integer that the compiler displays as `()` only a
 A trap closes the pipe without a value and the launcher reports the failure.
 The launcher consults the faulting instruction to distinguish division from remainder by zero.
 
-When `lib/eval-text.wasm` is available, the launcher sets `DX_EVAL_TEXT=1` for the compiler.
-For `text/T` the compiler then writes a `text` line and the checked module.
-Wasmtime preloads it as `expr` and the [dX helper](../../tools/eval-text.dx) calls `expr.value` once.
-It quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
+The launcher lists the installed helper names in `DX_EVAL_HELPERS` for the compiler.
+For a matching top-level type and preview shape the compiler writes a `helper NAME LIMIT` line and the checked module.
+The launcher accepts only advertised names and passes the preview limit to the helper.
+Wasmtime preloads the module as `expr` and the helper calls `expr.value` once.
+When a matching helper is absent, the compiler returns the usual preview for that type.
+
+The [text helper](../../tools/eval-text.dx) quotes the result with `json/quote`, preserving unmatched UTF-16 surrogates as escapes.
 The [nullable text helper](../../tools/eval-nullable-text.dx) imports a function returning `(Nullable text/T)`.
-The launcher advertises it independently with `DX_EVAL_NULLABLE_TEXT=1` and the compiler selects it with a `nullable-text` line.
 A null reference displays as `null`, an empty string as `""` and the word null as `"null"`.
-If the matching helper is absent, the compiler returns the usual preview for that type.
+
+Mutable and immutable byte and 16-bit arrays have distinct Wasm signatures.
+Their helpers share a [packed array formatter](../../tools/packed-preview.dx) that reads at most the visible elements.
+It displays unsigned values with two or four lowercase hexadecimal digits and appends the count of omitted elements.
 
 For other shapes the compiler writes a `preview` line and the same JSON record used in a resident session.
 The [preview runtime](../../tools/eval-runtime.mjs) reads that record directly, rejects imports in the module and any text reader and displays the result without starting another compiler.

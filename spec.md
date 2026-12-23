@@ -32,9 +32,10 @@ The [v0.4.0 milestone](docs/spec/milestones.md#v040-release-milestone) covers th
 
 ## Next small milestone
 
-Extend Node-free one-shot evaluation on Linux amd64 to packed byte arrays.
-Preserve the general evaluator's hexadecimal formatting, length limit and truncation message.
-Verify empty, exact-limit and truncated previews, traps and fallback with no helper installed.
+Reduce the cost of adding Node-free one-shot previews on Linux amd64.
+Use a single list of typed helpers for the launcher, bootstrap and packaged installation.
+Check that every listed helper is present, has the expected import and produces the same bytes through both build paths.
+Preserve per-helper fallback and measure launcher startup before and after.
 
 ## Bootstrap details
 
@@ -44,7 +45,7 @@ Loose-file runs, checks, builds, inspections, dependency queries, search and sel
 A small dX reporter uses the compiler's library loader for `dx deps` and `dx deps --json` on local and workspace libraries.
 Checks, builds and inspections also accept stdin.
 [One-shot evaluation](docs/spec/evaluator.md) runs `i32/T`, `i64/T`, `bool/T` and `unit/T` expressions without Node on Linux amd64.
-Packaged installations and bootstrapped checkouts also display `text/T` and `(Nullable text/T)` results through dX helpers.
+Packaged installations and bootstrapped checkouts also display text, nullable text and packed byte and 16-bit arrays through dX helpers.
 The compiler checks the generated module for host imports before execution.
 Explicit standard imports grant only the compiler access to the bundled standard directory.
 Other one-shot previews without deadlines pass the checked module and its display description directly to the general runtime.

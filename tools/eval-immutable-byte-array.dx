@@ -1,0 +1,10 @@
+(import packed-preview)
+
+; Evaluates the checked expression supplied by the launcher.
+(import/fn value "expr" "value" [] immutable-byte-array/T)
+
+; Displays the packed result of a single expression call.
+(fn main [] unit/T
+  (let items (value)
+    (packed-preview/display "immutable-byte-array/T" 2 (immutable-byte-array/length items)
+      (lambda [i] (immutable-byte-array/get items i)))))

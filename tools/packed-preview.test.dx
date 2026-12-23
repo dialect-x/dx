@@ -1,0 +1,10 @@
+(import packed-preview)
+(import std/text)
+
+(test "packed preview reads only visible items and preserves unsigned width"
+  (and
+    (text/= (packed-preview/format "byte-array/T" 2 0 (lambda [_] (trap)) 2) "[] : byte-array/T")
+    (text/= (packed-preview/format "byte-array/T" 2 4
+      (lambda [i] (match i (0 10) (1 255) (_ (trap)))) 2) "[0x0a 0xff … 2 more] : byte-array/T")
+    (text/= (packed-preview/format "u16-array/T" 4 2 (lambda [i] (if (= i 0) 0 65535)) 2)
+      "[0x0000 0xffff] : u16-array/T")))

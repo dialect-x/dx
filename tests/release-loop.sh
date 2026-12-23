@@ -1220,6 +1220,8 @@ DX
       expect '42 : i32/T' dx eval '(+ 20 22)'
       expect 'false : bool/T' dx eval '(= 20 22)'
       expect '() : unit/T' dx eval '()'
+      expect '[0x00 0x0a 0xff] : byte-array/T' dx eval '(byte-array/literal 0 10 255)'
+      expect '[0xffff] : immutable-u16-array/T' dx eval '(immutable-u16-array/literal 65535)'
       expect 'null : (Nullable text/T)' dx eval '(ref/null text/T)'
       expect '"" : (Nullable text/T)' dx eval '(ref/nullable "")'
       expect '"null" : (Nullable text/T)' dx eval '(ref/nullable "null")'

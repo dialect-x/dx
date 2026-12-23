@@ -186,7 +186,7 @@ async function verify() {
   if (direct) {
     assert.deepEqual(readFileSync(join(verified, 'dx.wasm')), readFileSync(compiler))
     assert.deepEqual(readFileSync(join(verified, 'adapter.wasm')), readFileSync(adapter))
-    for (const name of ['eval-text.wasm', 'eval-nullable-text.wasm']) {
+    for (const name of ['eval-text.wasm', 'eval-nullable-text.wasm', 'eval-byte-array.wasm', 'eval-immutable-byte-array.wasm', 'eval-u16-array.wasm', 'eval-immutable-u16-array.wasm']) {
       const helper = new WebAssembly.Module(readFileSync(join(verified, name)))
       assert.deepEqual(WebAssembly.Module.imports(helper).filter(entry => entry.module !== 'wasi_snapshot_preview1'),
         [{module: 'expr', name: 'value', kind: 'function'}])

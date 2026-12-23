@@ -4,7 +4,7 @@
 
 Run `./dx eval EXPR` with a current standalone compiler to print a value and its inferred type.
 On Linux amd64 a single expression returning `i32/T`, `i64/T`, `bool/T` or `unit/T` can run through Wasmtime without Node when it has no deadline.
-Packaged installations and checkouts built with `tools/bootstrap.sh` also display `text/T` and `(Nullable text/T)` results without Node.
+Packaged installations and checkouts built with `tools/bootstrap.sh` also display text, nullable text and mutable or immutable packed byte and 16-bit arrays without Node.
 Use `--import` to include standard modules in these expressions.
 The compiler reads the bundled library and the expression runs without host access.
 Other value previews, deadlines and interactive evaluation still use Node.

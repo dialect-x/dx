@@ -73,25 +73,42 @@
     ((Compiled _ _ _) (trap))))
 
 ; Preserves the checked module and the display information needed by its runtime.
-(enum Execution (Scalar text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
+(enum Execution (Scalar text/T byte-array/T) (Helper text/T byte-array/T) (Preview text/T preview/Shape ExpressionModule))
+
+; Only exact top-level shapes can use a typed helper.
+(fn/private helper [(type text/T) (shape preview/Shape)] text/T
+  (match shape
+    ((Leaf "text/T")
+      (match type ("text/T" "text") ("(Nullable text/T)" "nullable-text") (_ "")))
+    ((Sequence "array" 0 (Leaf name)) :when (text/= type name)
+      (match type
+        ("byte-array/T" "byte-array")
+        ("immutable-byte-array/T" "immutable-byte-array")
+        ("u16-array/T" "u16-array")
+        ("immutable-u16-array/T" "immutable-u16-array")
+        (_ "")))
+    (_ "")))
 
 ; Selects a runtime after compiling a complete expression once.
 (fn execution [(expression text/T) (imports (option/T Imports) :default (variant _ None))
-  (native-text bool/T :default false) (native-nullable-text bool/T :default false)]
+  (helpers text/T :default "")]
   (result/T Execution text/T)
   (match (try/result (evaluate expression :imports imports))
-    ((Compiled type (Leaf name) module)
-      :when (match type
-        ("(Nullable text/T)" (and native-nullable-text (text/= name "text/T")))
-        ("text/T" (and native-text (text/= type name)))
-        ((:or "i32/T" "i64/T" "bool/T" "unit/T") (text/= type name))
-        (_ false))
-      (match (wasm/imports (get module bytes))
-        ((Ok (Empty)) (variant _ Ok (variant _ Scalar type (get module bytes))))
-        (_ (raise "expression requires host access"))))
+    ((Compiled type shape module)
+      (let/* [
+        (scalar (match shape
+          ((Leaf (:as (:or "i32/T" "i64/T" "bool/T" "unit/T") name)) (text/= type name))
+          (_ false)))
+        (name (helper type shape))]
+        (if (or scalar (and (! (text/= name "")) (text/contains (text/format " " helpers " ") (text/format " " name " "))))
+          (match (wasm/imports (get module bytes))
+            ((Ok (Empty)) (variant _ Ok (if scalar
+              (variant _ Scalar type (get module bytes))
+              (variant _ Helper name (get module bytes)))))
+            (_ (raise "expression requires host access")))
+          (variant _ Ok (variant _ Preview type shape module)))))
     ((Empty) (raise "expected one expression"))
     ((Incomplete message) (raise message))
-    ((Compiled type shape module) (variant _ Ok (variant _ Preview type shape module)))
     ((Typed _) (trap))))
 
 ; Formats the signed result of a successful Wasm call using the original dX type.

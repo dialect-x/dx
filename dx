@@ -1520,15 +1520,16 @@ scalar_trap() {
 # A scalar module needs a reply for formatting.
 # Forward other checked previews directly to the runtime without starting another compiler.
 expression_once() {
-  local size value
+  local size value helper limit
   local -a statuses
   mkfifo "$work/reply" || return 0
   if "$@" <"$work/reply" 2>"$work/error" | (
-    IFS= read -r size || exit 0
-    if [[ $size == text || $size == nullable-text ]]; then
+    IFS=' ' read -r size helper limit || exit 0
+    if [[ $size == helper ]]; then
+      [[ -n $helper && " $helpers " == *" $helper "* && $limit =~ ^[1-9][0-9]*$ ]] || exit 1
       exec 3>&-
       cat >"$work/value.wasm" || exit 1
-      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$size.wasm" </dev/null 2>"$work/trap"; then
+      if ! "${wasm_runner[@]}" --preload "expr=$work/value.wasm" "$repo/lib/eval-$helper.wasm" "$limit" </dev/null 2>"$work/trap"; then
         scalar_trap >&2
         exit 1
       fi
@@ -1605,13 +1606,12 @@ expression_query() {
   local query=eval-type
   if [[ -z $type ]]; then
     query=eval-once
-    if [[ -f $repo/lib/eval-text.wasm && ! -L $repo/lib/eval-text.wasm && -r $repo/lib/eval-text.wasm ]]; then
-      grant+=(--env DX_EVAL_TEXT=1)
-    fi
-    local nullable=$repo/lib/eval-nullable-text.wasm
-    if [[ -f $nullable && ! -L $nullable && -r $nullable ]]; then
-      grant+=(--env DX_EVAL_NULLABLE_TEXT=1)
-    fi
+    local name path helpers=
+    for name in text nullable-text byte-array immutable-byte-array u16-array immutable-u16-array; do
+      path=$repo/lib/eval-$name.wasm
+      if [[ -f $path && ! -L $path && -r $path ]]; then helpers+=${helpers:+" "}$name; fi
+    done
+    if [[ -n $helpers ]]; then grant+=(--env "DX_EVAL_HELPERS=$helpers"); fi
   fi
   local -a run=("${wasm_runner[@]}" -O gc-heap-initial-size=33554432 ${grant[@]+"${grant[@]}"} "$compiler" \
     ${standard[@]+"${standard[@]}"} "$query" -- "$1" ${imports[@]+"${imports[@]}"})

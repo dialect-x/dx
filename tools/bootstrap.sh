@@ -26,7 +26,8 @@ fi
 mkdir "$work"/{output,source,source/compiler,source/std,source/tools}
 cp -- "$repo"/compiler/*.dx "$work/source/compiler/"
 cp -- "$repo"/std/*.dx "$work/source/std/"
-cp -- "$repo/tools/bootstrap.dx" "$repo/tools/eval-text.dx" "$repo/tools/eval-nullable-text.dx" "$work/source/tools/"
+cp -- "$repo/tools/bootstrap.dx" "$repo/tools/eval-text.dx" "$repo/tools/eval-nullable-text.dx" \
+  "$repo/tools/packed-preview.dx" "$repo"/tools/eval-*array.dx "$work/source/tools/"
 cd "$work/source"
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=536870912 --dir .)
 command_build() {
@@ -38,8 +39,10 @@ command_build ../first.wasm compiler/lookup.dx build ../output/dx.wasm
 command_build ../output/dx.wasm compiler/lookup.dx build ../next.wasm
 cmp ../output/dx.wasm ../next.wasm
 command_build ../output/dx.wasm compiler/adapter.dx module ../output/adapter.wasm
-command_build ../output/dx.wasm tools/eval-nullable-text.dx build ../output/eval-nullable-text.wasm
-command_build ../output/dx.wasm tools/eval-text.dx build ../output/eval-text.wasm
+for helper in tools/eval-*.dx; do
+  name=${helper##*/}
+  command_build ../output/dx.wasm "$helper" build "../output/${name%.dx}.wasm"
+done
 command_build ../output/dx.wasm tools/bootstrap.dx build ../driver.wasm
 # The import-free adapter receives all sources from the dX driver through WasmGC arrays.
 for entry in adapter lookup; do

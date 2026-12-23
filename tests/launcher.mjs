@@ -1370,6 +1370,15 @@ function checkPreviewExecution() {
     }
     const args = ['eval', '--import', 'std/path', '--import', 'std/text']
     const resolved = '(path/resolve "lib" "../main.dx")'
+    const packed = join(checkout, 'lib/eval-byte-array.wasm')
+    renameSync(packed, packed + '.saved')
+    try {
+      compareEvaluation('(byte-array/literal 128)', path)
+      assert.equal(readFileSync(trace, 'utf8'), 'x')
+      rmSync(trace)
+    } finally {
+      renameSync(packed + '.saved', packed)
+    }
     const nullable = join(checkout, 'lib/eval-nullable-text.wasm')
     renameSync(nullable, nullable + '.saved')
     try {
@@ -1407,6 +1416,13 @@ function checkOneShotEvaluation() {
     checkPreviewExecution()
     withScriptCache(blockNode => {
       blockNode()
+      for (const type of ['byte-array', 'immutable-byte-array', 'u16-array', 'immutable-u16-array']) {
+        for (const length of [0, 16, 17, 40]) {
+          const values = Array.from({length}, (_, i) => [0, 10, 128, 255, 511, 65535][i % 6])
+          compareEvaluation('(' + type + '/literal ' + values.join(' ') + ')')
+        }
+        compareEvaluation('(if true (trap) (' + type + '/literal))')
+      }
       for (const expression of ['(+ 20 22)', '-2147483648', '(= 1 2)', 'true', '', '(', '(+ 1 false)',
         '(ref/null text/T)', '(ref/nullable "")', '(ref/nullable "null")', '(ref/nullable "π🌱")',
         '(if true (trap) (ref/null text/T))', '(ref/nullable (ref/cast text/T (u16-array/literal 55296)))',
@@ -3272,7 +3288,7 @@ async function checkLauncher() {
   execFileSync(process.execPath, [distribute, resolve(seed), checkout])
   linkEngineCache(home)
   assert.deepEqual(readdirSync(join(checkout, 'compiler')).sort(), ['span.dx', 'test-output.dx', 'test-record.dx'])
-  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm', 'eval-nullable-text.wasm', 'eval-text.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
+  assert.deepEqual(readdirSync(join(checkout, 'lib')).sort(), ['catalog.wasm', 'dependency-report.wasm', 'dx.wasm', 'eval-byte-array.wasm', 'eval-immutable-byte-array.wasm', 'eval-immutable-u16-array.wasm', 'eval-nullable-text.wasm', 'eval-text.wasm', 'eval-u16-array.wasm', 'help.wasm', 'mapped.wasm', 'preview.wasm', 'search.wasm', 'select.wasm', 'target-entry.wasm', 'test-discovery.wasm', 'trace.wasm'])
   assert.ok(!readdirSync(join(checkout, 'tools')).includes('checkout-catalog.mjs'))
   const walker = new WebAssembly.Module(readFileSync(join(checkout, 'lib/test-discovery.wasm')),
     {builtins: ['js-string']})
