@@ -1626,7 +1626,7 @@ async function checkScalarStream() {
     assert.equal(buffer.length, 0)
     assert.ok((await chunks.next()).done)
     assert.deepEqual(await closed, [3, null])
-    assert.equal(diagnostic, 'missing scalar reply\n')
+    assert.equal(diagnostic, 'missing evaluation reply\n')
   } finally {
     child.kill()
     await closed

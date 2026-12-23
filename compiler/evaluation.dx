@@ -217,6 +217,15 @@
 (fn display-scalar [(type text/T) (value i64/T)] text/T
   (text/format (scalar-value type value) " : " type))
 
+; Removes the checked type label from a one-line display helper result.
+(fn helper-value [(type text/T) (line text/T)] (result/T text/T text/T)
+  (let/* [
+    (suffix (text/format " : " type))
+    (end (- (text/code-unit-length line) (text/code-unit-length suffix)))]
+    (if (and (> end 0) (text/ends-with line suffix))
+      (variant _ Ok (text/slice-code-units line 0 end))
+      (raise "invalid display helper result"))))
+
 ; Renders a signed scalar reply without its type label.
 (fn scalar-value [(type text/T) (value i64/T)] text/T
   (match type

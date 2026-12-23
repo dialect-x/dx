@@ -32,6 +32,8 @@ For the [internal scalar stream](../../../../../docs/spec/evaluator.md), alterna
 Use one line iterator for both so a buffered read cannot lose a reply.
 The launcher checks compare the JSON lines with `dx eval --stdio` and instantiate a fresh module for every scalar.
 On Linux amd64 run `DX_COMPILER="$PWD/lib/dx.wasm" node tests/test-host.mjs scalarStream` with a current command to check native replies, fresh mutable globals and import rejection.
+Pair the host's `--text lib/eval-text.wasm` with the compiler's `--env DX_EVAL_HELPERS=text` and test a multiline escaped value larger than a pipe buffer.
+Keep output private until the helper finishes so a trap can still return one complete reply.
 Measure repeated, alternating and distinct expressions separately so the last compiled module cannot hide compilation costs.
 Run `tests/commands.sh --compiler FILE.wasm launcher` to check the installed layout and workspace shadowing.
 The launcher group gives session edits and command checks separate copies of the installed distribution.

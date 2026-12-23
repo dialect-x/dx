@@ -54,15 +54,15 @@ The reference can run alongside the installed command while the default and expl
 For [single-file tests](docs/spec/tests.md#native-focused-tests) on Linux amd64 the launcher remembers where it found the full and filtered builds.
 It still verifies the module, filter, compiler and current source bytes before running the tests.
 
-On Linux amd64 the internal [evaluation stream](docs/spec/evaluator.md) shares a dX compiler and a Wasmtime engine across scalar requests.
-Each expression gets a fresh store without imports, even when the host reuses identical compiled code.
+On Linux amd64 the internal [evaluation stream](docs/spec/evaluator.md) handles mixed scalar and text requests with one compiler and one Wasmtime engine.
+The dX text helper formats each checked text value in a fresh store without directory grants.
 The public `dx eval --stdio` command still uses its hosted runtime.
 
 ## Next small milestone
 
-Run text results through the existing dX display helper in the native evaluation stream on Linux amd64.
-Preserve the preview record for unsupported values and compare mixed scalar and text replies against `dx eval --stdio`.
-Check escaping, isolated surrogates, traps and recovery before measuring repeated and changing expressions.
+Share the native stream protocol across the existing dX helpers for text, nullable text, floating point and integer references on Linux amd64.
+Load only the requested helpers and preserve preview records for unavailable ones.
+Compare mixed replies with `dx eval --stdio` for nulls, signed zero, special floats, reference truncation and traps.
 
 ## Bootstrap details
 

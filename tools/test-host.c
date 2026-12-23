@@ -474,8 +474,41 @@ static const char *eval_trap(wasm_trap_t *trap, struct compiled *m) {
   }
 }
 
+// Collect the whole display line before sending a result so traps cannot leave a partial reply.
+static ptrdiff_t eval_write(void *file, const unsigned char *bytes, size_t size) {
+  return fwrite(bytes, 1, size, file) == size ? (ptrdiff_t)size : -EIO;
+}
+
+// The expression has already been instantiated without imports.
+// Only the trusted display command receives WASI and its stdout is private to this request.
+static bool eval_display(struct worker w, wasm_engine_t *engine, wasmtime_context_t *context,
+                         wasmtime_instance_t *instance, wasmtime_module_t *helper, wasm_trap_t **trap) {
+  char *data = NULL;
+  size_t size = 0;
+  FILE *file = open_memstream(&data, &size);
+  if (!file) return false;
+  wasmtime_linker_t *linker = wasmtime_linker_new(engine);
+  wasi_config_t *wasi = wasi_config_new();
+  wasi_config_set_stdout_custom(wasi, eval_write, file, NULL);
+  wasmtime_error_t *error = wasmtime_context_set_wasi(context, wasi);
+  if (!error) error = wasmtime_linker_define_wasi(linker);
+  if (!error) error = wasmtime_linker_define_instance(linker, context, "expr", 4, instance);
+  wasmtime_instance_t display;
+  if (!error) error = wasmtime_linker_instantiate(linker, context, helper, &display, trap);
+  if (!error && !*trap) error = call_start(context, &display, trap);
+  wasmtime_linker_delete(linker);
+  int status;
+  bool ok = !error || (wasmtime_error_exit_status(error, &status) && !status);
+  if (error) wasmtime_error_delete(error);
+  if (fclose(file) || *trap || !size || data[size-1] != '\n' || memchr(data, '\n', size-1)) ok = false;
+  if (ok) ok = fputs("display ", w.send) >= 0 && fwrite(data, 1, size, w.send) == size;
+  free(data);
+  return ok;
+}
+
 // Only compiled code survives a request, even when consecutive expressions are identical.
-static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size) {
+static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *m, size_t size,
+                       wasmtime_module_t *helper) {
   uint8_t *bytes = malloc(size);
   if (!bytes || fread(bytes, 1, size, w.receive) != size) {
     free(bytes);
@@ -500,6 +533,10 @@ static bool eval_value(struct worker w, wasm_engine_t *engine, struct compiled *
   bool ok = false;
   if (error) goto done;
   wasmtime_val_t result;
+  if (!trap && helper) {
+    ok = eval_display(w, engine, context, &instance, helper, &trap);
+    if (!trap) goto done;
+  }
   if (!trap) {
     wasmtime_extern_t value;
     if (!wasmtime_instance_export_get(context, &instance, "value", 5, &value)) goto done;
@@ -526,8 +563,15 @@ done:
 
 static int eval_stream(char **args) {
   signal(SIGPIPE, SIG_IGN);
+  const char *path = NULL;
+  if (!strcmp(args[0], "--text")) {
+    if (!args[1] || !args[2]) return 2;
+    path = args[1];
+    args += 2;
+  }
   struct worker w = start(args, false);
   wasm_engine_t *engine = test_engine(true);
+  wasmtime_module_t *helper = NULL;
   struct compiled m = {0};
   char *line = NULL;
   size_t cap = 0, size;
@@ -538,8 +582,14 @@ static int eval_stream(char **args) {
     if (fwrite(line, 1, n, w.send) != (size_t)n ||
         (line[n-1] != '\n' && putc('\n', w.send) == EOF) || fflush(w.send)) goto done;
     n = getline(&line, &cap, w.receive);
-    if (frame_size("scalar ", line, n, &size)) {
-      if (size < 8 || !eval_value(w, engine, &m, size)) goto done;
+    bool text = frame_size("text ", line, n, &size);
+    if (text && !helper) {
+      FILE *file = path ? fopen(path, "rb") : NULL;
+      if (!file) goto done;
+      helper = read_command(engine, file);
+    }
+    if (text || frame_size("scalar ", line, n, &size)) {
+      if (size < 8 || !eval_value(w, engine, &m, size, text ? helper : NULL)) goto done;
       n = getline(&line, &cap, w.receive);
     }
     if (n < 2 || line[n-1] != '\n' || (line[0] != '{' && strncmp(line, "preview ", 8)) ||
@@ -549,6 +599,7 @@ static int eval_stream(char **args) {
 done:
   free(line);
   release_module(&m);
+  if (helper) wasmtime_module_delete(helper);
   if (engine) wasm_engine_delete(engine);
   fclose(w.send);
   fclose(w.receive);

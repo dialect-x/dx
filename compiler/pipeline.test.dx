@@ -4151,6 +4151,13 @@
       ((Ok "(-> text/T)") true)
       (_ false))))
 
+(test "evaluation helper removes only its checked trailing type label"
+  (and
+    (match (evaluation/helper-value "text/T" "\"🌱 : text/T\" : text/T")
+      ((Ok "\"🌱 : text/T\"") true) (_ false))
+    (match (evaluation/helper-value "text/T" "\"\" : i32/T") ((Err _) true) (_ false))
+    (match (evaluation/helper-value "text/T" " : text/T") ((Err _) true) (_ false))))
+
 (test "scalar evaluation accepts import-free integers, booleans and unit"
   (and
     (match (evaluation/execution "(i32// 1 0)")

@@ -1451,42 +1451,46 @@
           (cli/println "preview")
           (cli/write-bytes (preview-reply cache type shape module))))))))
 
-; The host sends one scalar result or trap before submitting another expression.
-(fn/private scalar-reply [(type text/T) (line text/T)] (result/T text/T text/T)
+(fn/private stream-value [(type text/T) (value text/T)] text/T
+  (text/format "{\"ok\":true,\"type\":" (json/quote type) ",\"value\":" (json/quote value) "}"))
+
+; The host sends one result or trap before submitting another expression.
+(fn/private stream-reply [(type text/T) (line text/T)] (result/T text/T text/T)
   (match (text/split-once line " ")
     ((Some {first "trap" second message}) :when (! (text/= message ""))
       (variant _ Ok (session-failure message)))
-    ((Some {first "value" second number})
+    ((Some {first "display" second display}) :when (text/= type "text/T")
+      (variant _ Ok (stream-value type (try/result (evaluation/helper-value type display)))))
+    ((Some {first "value" second number}) :when (! (text/= type "text/T"))
       (match (text/parse-i64 number)
-        ((Some n) (variant _ Ok (text/format "{\"ok\":true,\"type\":" (json/quote type)
-          ",\"value\":" (json/quote (evaluation/scalar-value type n)) "}")))
+        ((Some n) (variant _ Ok (stream-value type (evaluation/scalar-value type n))))
         (_ (raise "invalid scalar value"))))
-    (_ (raise "expected a scalar value or trap"))))
+    (_ (raise "expected an evaluation result or trap"))))
 
 ; Only the compiler reads standard sources and the host instantiates each checked module afresh.
 (fn/private expression-stream [(entry Input) (modules (array/T text/T))] (result/T unit/T text/T)
   (let/* [
     (cache (fresh-session entry (lambda [name] name)))
+    (helpers (match (cli/env "DX_EVAL_HELPERS") ((Some "text") "text") (_ "")))
     (lines (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)))]
     (iter/try-fold lines () (lambda [_ row] (result/T unit/T text/T)
       (let/* [
         (source (try/result row :map-error (lambda [_] "cannot read evaluation input")))
         (imports (try/result (evaluation-imports cache modules)))]
-        (variant _ Ok (match (evaluation/execution source :imports imports)
+        (variant _ Ok (match (evaluation/execution source :imports imports :helpers helpers)
           ((Err message) (cli/println (session-failure message)))
-          ((Ok (Scalar type bytes))
+          ((Ok (:or (Scalar type bytes) (Helper _ type bytes)))
             (do
-              (cli/println (text/format "scalar " (byte-array/length bytes)))
+              (cli/println (text/format (if (text/= type "text/T") "text " "scalar ") (byte-array/length bytes)))
               (cli/write-bytes bytes)
               (match (iter/next lines)
-                ((Some (Ok answer)) (cli/println (try/result (scalar-reply type answer))))
-                (_ (raise "missing scalar reply")))))
+                ((Some (Ok answer)) (cli/println (try/result (stream-reply type answer))))
+                (_ (raise "missing evaluation reply")))))
           ((Ok (Preview type shape module))
             (do
               (cli/print "preview ")
               (cli/write-bytes (preview-reply cache type shape module))
-              (cli/println "")))
-          ((Ok (Helper _ _ _)) (trap)))))))))
+              (cli/println ""))))))))))
 
 ; A fresh loader validates each standard file before the expression reuses checked imports.
 (fn/private expression-type [(cache SessionCache) (modules (array/T text/T)) (source text/T)] (result/T text/T text/T)

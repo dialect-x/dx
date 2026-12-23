@@ -216,10 +216,16 @@ A failed check returns one JSON diagnostic and a general value returns `preview 
 For a scalar the compiler sends `scalar N` on a line followed by exactly N bytes of import-free Wasm.
 The host runs `value` once in a fresh instance and returns a line containing `value INTEGER` or `trap MESSAGE`.
 The compiler formats the signed integer using the checked type or quotes the trap diagnostic and returns one JSON line.
-A malformed or missing scalar reply terminates the stream with status 3.
+With `DX_EVAL_HELPERS=text` the compiler sends `text N` and N bytes for a checked top-level `text/T` expression.
+The host returns `display ` followed by the [text helper](../../tools/eval-text.dx) output or the same trap reply as for scalars.
+The compiler removes only the final checked type label and quotes the displayed value for the JSON reply.
+A missing reply, wrong reply kind or mismatched type label terminates the stream with status 3.
 
 On Linux amd64 the internal [native host](../../tools/test-host.c) accepts `--eval-stream COMMAND ...` with the compiler invocation as its argument list.
-It forwards diagnostics and preview records unchanged and executes scalar modules without a linker or imports.
+Pass `--text FILE` before the compiler invocation when advertising the text helper to the compiler.
+The host loads that helper on the first text request and collects its complete output before replying.
+It forwards diagnostics and preview records unchanged and instantiates each expression without a linker or imports.
+Only the display helper receives WASI with a private output stream and no directory grants.
 It reuses the last compiled module only on an exact byte match and creates a fresh Wasmtime store and instance for each expression.
 The trap handler checks the faulting opcode to distinguish division from remainder by zero.
 The public `dx eval --stdio` command continues to use the hosted session.

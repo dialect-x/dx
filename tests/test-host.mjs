@@ -1653,11 +1653,36 @@ function scalarStream() {
     '(if true (trap) 42)', '(array/get (array/literal i32/T) 1)', '(+ 1 true)',
     '(cli/println "blocked")', '42'].join('\n')
   const options = {cwd, env: {...env, DX_COMPILER: compiler}, input, encoding: 'utf8', timeout: 15000}
-  const expected = execFileSync(launcher, ['eval', '--import', 'std/text', '--import', 'std/cli', '--stdio'], options)
-  const args = ['--eval-stream', 'wasmtime', 'run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y',
-    '--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream', 'std/text', 'std/cli']
-  assert.equal(execFileSync(host, args, {...options, env: blocked}), expected)
+  const reference = input => execFileSync(launcher,
+    ['eval', '--import', 'std/text', '--import', 'std/cli', '--stdio'], {...options, input})
+  const runtime = ['run', '-W', 'gc=y,function-references=y,tail-call=y,exceptions=y']
+  const stream = ['--dir', join(checkout, 'std') + '::std', compiler, '--std', 'eval-once', '--', '--stream',
+    'std/text', 'std/cli']
+  const args = ['--eval-stream', 'wasmtime', ...runtime, ...stream]
+  assert.equal(execFileSync(host, args, {...options, env: blocked}), reference(input))
   assert.match(execFileSync(host, args, {...options, input: '"hello"'}), /^preview /)
+
+  const helper = join(cwd, 'eval-text.wasm')
+  const build = [...runtime, '--dir', join(checkout, 'tools') + '::.', '--dir', join(checkout, 'std') + '::std',
+    compiler, '--std-preopen', '--entry', 'eval-text.dx', 'build']
+  writeFileSync(helper, execFileSync('wasmtime', build, {cwd, env: blocked, input: ''}), {flag: 'wx'})
+  const mixed = ['""', '"a🌱 : text/T"', '42', '(text/format "a" "b")',
+    '(ref/cast text/T (u16-array/literal 55296 61 56320 34 92 10 0))',
+    '(if true (trap) "hidden")', '(if (= (i32/% 1 0) 0) "a" "b")',
+    '"recovered"', '"recovered"', '(cli/println "blocked")',
+    JSON.stringify('π🌱\n'.repeat(12000)), 'false'].join('\n')
+  const native = ['--eval-stream', '--text', helper, 'wasmtime', ...runtime,
+    '--env', 'DX_EVAL_HELPERS=text', ...stream]
+  assert.equal(execFileSync(host, native, {...options, env: blocked, input: mixed}), reference(mixed))
+  assert.match(execFileSync(host, native, {...options, input: '(text/split-once "a=b" "=")'}), /^preview /)
+
+  for (const reply of ['display "wrong" : i32/T', 'value 42']) {
+    const bad = spawnSync('wasmtime', [...runtime, '--env', 'DX_EVAL_HELPERS=text', ...stream],
+      {...options, input: '"text"\n' + reply + '\n'})
+    assert.equal(bad.status, 3)
+    assert.match(bad.stdout, /^text [1-9][0-9]*\n/)
+    assert.match(bad.stderr, /invalid display helper result|expected an evaluation result or trap/)
+  }
 
   // The exported function increments a mutable global before returning it.
   // Reusing an instance would make the second answer 2.
