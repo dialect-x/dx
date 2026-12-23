@@ -1,0 +1,47 @@
+(import git-blob)
+(import std/array)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(fn/private id [] text/T "0123456789abcdef0123456789abcdef01234567")
+
+(fn/private entry [(name text/T)] text/T
+  (text/format "{\"path\":\"" name "\",\"id\":\"" (id) "\"}"))
+
+(fn/private bytes [(input text/T)] byte-array/T
+  (match (utf8/encode input) ((Ok data) data) (_ (trap))))
+
+(fn/private single [(response text/T)] byte-array/T
+  (bytes (text/format "[" (entry "dx.lib") "]\n" (id) " " response)))
+
+(test "Git batch offsets count payload bytes including embedded newlines and NUL"
+  (let/* [
+    (data (bytes (text/format "[" (entry "dx.lib") "," (entry "🌱.dx") "]\n"
+      (id) " blob 0\n\n" (id) " blob 6\n🙂\n\u0000\n")))]
+    (match (git-blob/frames data)
+      ((Ok (:array {path "dx.lib" start a end b} {path "🌱.dx" start c end d}))
+        (and (= a b) (= (- d c) 6) (= d (- (byte-array/length data) 1))))
+      (_ false))))
+
+(test "Git batch lengths must be canonical bounded decimals with exact framing"
+  (array/all (array/literal text/T "commit 0\n\n" "blob -1\n\n" "blob 01\nx\n" "blob 2147483647\n\n"
+    "blob 2147483648\n\n" "blob 1\n" "blob 0\nx" "blob 0\n\ntrailing" "blob 1\nx" "blob 1")
+    (lambda [response] (result/is-err (git-blob/frames (single response))))))
+
+(test "Git batches reject invalid UTF-8 inside the payload"
+  (let data (single "blob 1\nx\n")
+    (do (byte-array/set data (- (byte-array/length data) 2) 255)
+      (match (git-blob/frames data)
+        ((Err why) (text/contains why "Invalid Git UTF-8"))
+        (_ false)))))
+
+(test "Git batches check requested paths and IDs before staging"
+  (let/* [
+    (record (text/format (id) " blob 0\n\n"))
+    (rejects (lambda [names body]
+      (result/is-err (git-blob/frames (bytes (text/format "[" names "]\n" body))))))]
+    (and
+      (rejects (entry "../api.dx") record)
+      (rejects (text/format (entry "api.dx") "," (entry "api.dx")) (text/format record record))
+      (rejects (entry "api.dx") "ffffffffffffffffffffffffffffffffffffffff blob 0\n\n"))))

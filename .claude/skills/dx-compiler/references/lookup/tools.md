@@ -83,6 +83,11 @@ For `fetch-tree` pass a JSON line containing `commit` and `files` followed by th
 An empty file list selects the root manifest and dX sources in tree order.
 A list of data paths selects those blobs in request order.
 Run `./dx test compiler/git-tree.test.dx` to check path handling, both object formats and malformed records.
+For `fetch-blobs` grant only the private staging directory and create its parent directories for the selected paths first.
+Pass the JSON array from `fetch-tree`, a newline and the raw response from `git cat-file --batch`.
+The reader validates the whole batch before creating any files.
+Discard the private snapshot after a write failure because earlier files in the batch can already exist.
+Run `./dx test compiler/git-blob.test.dx` to check malformed batches independently of Git.
 The adapter supplies an origin to `fetch-plan`, a JSON array of staged relative paths to `fetch-inventory` and candidate lockfile text to `check-lock` on stdin.
 Compare the returned file order and digest against a version 2 fixture before changing the inventory algorithm.
 The compiler sorts new inventories but must reject disordered lists in existing locks.

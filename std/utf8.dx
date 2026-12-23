@@ -119,6 +119,16 @@
           (if (< scalar 0) (variant _ Err at)
             (decoded-size data (+ at (width scalar)) length (+ total (if utf16 (unit-count scalar) 1)) utf16)))))))
 
+(fn/private range-size [(data byte-array/T) (start i32/T) (end i32/T) (utf16 bool/T)] (result/T i32/T i32/T)
+  (if (i32/greater-unsigned start (byte-array/length data)) (raise start)
+    (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (raise end)
+      (decoded-size data start end 0 utf16))))
+
+; Counts Unicode scalars in a half-open byte range without allocating text.
+; Reports an invalid bound or malformed sequence at its offset in the original buffer.
+(fn scalar-count-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T i32/T i32/T)
+  (range-size data start end false))
+
 ; Counts Unicode scalars without allocating decoded text.
 ; @returns the count or the byte offset of the first malformed sequence.
 (fn scalar-count [(data byte-array/T)] (result/T i32/T i32/T)
@@ -146,10 +156,8 @@
 ; Reads a bounded UTF-8 field.
 ; Decodes the half-open byte range or reports an invalid offset in the original buffer.
 (fn decode-range [(data byte-array/T) (start i32/T) (end i32/T)] (result/T text/T i32/T)
-  (if (i32/greater-unsigned start (byte-array/length data)) (variant (result/T text/T i32/T) Err start)
-    (if (or (< end start) (i32/greater-unsigned end (byte-array/length data))) (variant (result/T text/T i32/T) Err end)
-      (let n (try/result (decoded-size data start end 0 true))
-        (variant (result/T text/T i32/T) Ok (decode-valid data start end n))))))
+  (let n (try/result (range-size data start end true))
+    (variant (result/T text/T i32/T) Ok (decode-valid data start end n))))
 
 ; Converts a complete UTF-8 buffer into text.
 ; Checks every sequence and reports the byte offset of a malformed sequence.

@@ -1052,9 +1052,28 @@ DX
   [[ $(<app/dx.lock) == untouched && ! -e app/_build && ! -e bin/called ]]
 )
 
+# Reject malformed batches before writing and never replace an existing snapshot entry.
+check_fetch_blobs() (
+  mkdir "$work/blob stage"
+  cd "$work/blob stage"
+  local id=0123456789abcdef0123456789abcdef01234567
+  local -a stage=(wasmtime run --dir "$PWD::." "$1" --entry . fetch-blobs)
+  printf '[{"path":"dx.lib","id":"%s"},{"path":"api.dx","id":"%s"}]\n%s blob 2\nok\n%s blob 1\n\377\n' \
+    "$id" "$id" "$id" "$id" > malformed
+  if "${stage[@]}" < malformed 2> error; then exit 1; fi
+  [[ $(<error) == *'Invalid Git UTF-8'* && ! -e dx.lib && ! -e api.dx ]]
+  printf '[{"path":"api.dx","id":"%s"}]\n%s blob 4\n\360\237\231\202\n' "$id" "$id" > batch
+  "${stage[@]}" < batch
+  [[ $(<api.dx) == '🙂' ]]
+  echo untouched >| api.dx
+  if "${stage[@]}" < batch 2>| error; then exit 1; fi
+  [[ $(<error) == *'Cannot stage api.dx'* && $(<api.dx) == untouched ]]
+)
+
 # The caller supplies the compiler path for its installation layout.
 check_release_loop() {
   check_fetch_plan "$1"
+  check_fetch_blobs "$1"
   check_listing_slots
   check_suite_slots
   check_listing_imports

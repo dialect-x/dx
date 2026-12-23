@@ -194,6 +194,8 @@ The byte count can exceed the signed i32 length of a single packed array.
 `(utf8/encode value)` returns `(result/T byte-array/T i32/T)` and traps if the byte count exceeds the signed i32 range.
 `(utf8/decode data)` returns `(result/T text/T i32/T)`.
 `(utf8/scalar-count data)` validates the same bytes and returns `(result/T i32/T i32/T)` without building text.
+Use `(utf8/scalar-count-range data start end)` for a half-open byte range.
+It reports an invalid bound or the original byte offset of a malformed sequence, even when the range starts in the middle of the buffer.
 For example, the UTF-8 encoding of `"a🙂"` contains five bytes and two Unicode scalars.
 
 ```dx

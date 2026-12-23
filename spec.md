@@ -235,11 +235,14 @@ A locked fetch validates the complete graph without staging a replacement lockfi
 The [Git tree reader](compiler/git-tree.dx) selects source and data blobs in dX from NUL-delimited tree output.
 It checks full object IDs, file modes and paths before the host requests the selected contents.
 
+The [Git batch reader](compiler/git-blob.dx) checks object IDs, payload boundaries and UTF-8 before creating snapshot files exclusively.
+[`utf8/scalar-count-range`](.claude/skills/dx/references/standard-library/encoding.md) validates a byte range without copying or decoding it into a string.
+
 ## Next small milestone
 
-Move Git batch blob decoding into dX.
-Check object IDs, byte lengths, UTF-8 and frame boundaries before writing the selected files with exclusive creation.
-Keep the Git host responsible for process execution and directory setup and test malformed batches independently of Git.
+Add directory creation under a WASI grant to [the command library](std/cli.dx).
+Cover nested paths, existing directories, file conflicts and failed grants through native scripts.
+Use the API to prepare Git snapshot subdirectories in dX and remove the corresponding host loop.
 
 ## Bootstrap details
 

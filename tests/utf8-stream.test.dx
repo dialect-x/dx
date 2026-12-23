@@ -44,6 +44,17 @@
       (match (measure (units/literal 233 56319 55296 56320)) ((Err 1) true) (_ false))
       (match (measure (units/literal 55296 56320 57343 66)) ((Err 2) true) (_ false)))))
 
+(test "UTF-8 range counts exclude surrounding bytes and report original offsets"
+  (let bytes (byte-array/literal 255 65 240 159 153 130 255)
+    (and
+      (match (utf8/scalar-count-range bytes 1 6) ((Ok 2) true) (_ false))
+      (match (utf8/scalar-count-range bytes 6 6) ((Ok 0) true) (_ false))
+      (match (utf8/scalar-count-range bytes 1 5) ((Err 2) true) (_ false))
+      (match (utf8/scalar-count-range bytes 1 7) ((Err 6) true) (_ false))
+      (match (utf8/scalar-count-range bytes -1 4) ((Err -1) true) (_ false))
+      (match (utf8/scalar-count-range bytes 3 2) ((Err 2) true) (_ false))
+      (match (utf8/scalar-count-range bytes 0 8) ((Err 8) true) (_ false)))))
+
 (test "UTF-8 ranges preserve mixed scalars and stay independent of the input"
   (let/* [
     (bytes (byte-array/literal 255 65 194 162 226 130 172 240 159 153 130 90 255))

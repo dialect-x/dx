@@ -1,0 +1,69 @@
+(import git-tree)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/json)
+(import std/option)
+(import std/result)
+(import std/set)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+; Locates the exact payload bytes of a checked Git blob in the original batch.
+(struct Frame [(path text/T) (start i32/T) (end i32/T)])
+
+(fn/private newline [(bytes byte-array/T) (at i32/T)] (result/T i32/T text/T)
+  (if (>= at (byte-array/length bytes)) (raise "Truncated Git batch header")
+    (if (= 10 (byte-array/get bytes at)) (variant _ Ok at) (newline bytes (+ at 1)))))
+
+(fn/private decode [(bytes byte-array/T) (start i32/T) (end i32/T)] (result/T text/T text/T)
+  (result/map-error (utf8/decode-range bytes start end) (lambda [at] (text/format "Invalid Git UTF-8 at byte " at))))
+
+(fn/private frame [(bytes byte-array/T) (at i32/T) (blob git-tree/Blob)] (result/T Frame text/T)
+  (let/* [
+    (line (try/result (newline bytes at)))
+    (header (try/result (decode bytes at line)))
+    (size (match (text/split header " ")
+      ((:array id "blob" count) :when (text/= id (get blob id))
+        (match (text/parse-i32 count)
+          ((Some n) :when (and (>= n 0) (text/= count (text/format n))) n)
+          (_ (raise "Invalid Git blob size"))))
+      (_ (raise "Unexpected Git blob header"))))
+    (start (+ line 1))
+    (_ (if (< size (- (byte-array/length bytes) start)) () (raise "Truncated Git blob")))
+    (end (+ start size))
+    (_ (if (= 10 (byte-array/get bytes end)) () (raise "Missing Git blob terminator")))
+    (_ (try/result (utf8/scalar-count-range bytes start end)
+      :map-error (lambda [offset] (text/format "Invalid Git UTF-8 at byte " offset))))]
+    (variant _ Ok (new Frame (get blob path) start end))))
+
+; Checks a JSON selection line and its complete git cat-file --batch response before any file is created.
+(fn frames [(bytes byte-array/T)] (result/T (array/T Frame) text/T)
+  (let/* [
+    (line (try/result (newline bytes 0)))
+    (header (try/result (decode bytes 0 line)))
+    (blobs (try/result ((json/read-as (array/T git-tree/Blob)) header) :map-error (lambda [_] "Invalid Git blob selection")))
+    (width (if (= (array/length blobs) 0) (raise "Empty Git blob selection")
+      (text/code-unit-length (get (array/get blobs 0) id))))
+    (seen ((set/create text/T)))
+    (out ((vector/create Frame)))
+    (end (try/result (array/try-fold blobs (+ line 1) (lambda [(at i32/T) (blob git-tree/Blob)] (result/T i32/T text/T)
+      (let/* [
+        (path (get blob path))
+        (_ (if (and (git-tree/valid-blob path (get blob id) width) (set/insert seen path)) ()
+          (raise (text/format "Invalid Git blob selection for " (json/quote path)))))
+        (item (try/result (frame bytes at blob)))]
+        (do (vector/push out item) (variant _ Ok (+ (get item end) 1))))))))]
+    (if (= end (byte-array/length bytes)) (variant _ Ok (array/of-vector out))
+      (raise "Unexpected trailing Git batch data"))))
+
+; Creates checked files exclusively under the granted snapshot directory.
+(fn stage [(bytes byte-array/T)] (result/T unit/T text/T)
+  (let items (try/result (frames bytes))
+    (array/try-for-each items (lambda [(item Frame)] (result/T unit/T text/T)
+      (let data (match (byte-array/slice bytes (get item start) (get item end))
+        ((Some body) body)
+        (_ (raise "Invalid Git blob range")))
+        (result/map-error (cli/with-create-new (get item path) (lambda [writer] (cli/write-chunk writer data)))
+          (lambda [code] (text/format "Cannot stage " (get item path) " (errno " code ")"))))))))

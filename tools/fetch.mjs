@@ -28,7 +28,6 @@ const project = resolve(args[0] ?? '.')
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const cache = join(project, '_build', 'dx-deps')
 const lock = join(project, 'dx.lock')
-const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true})
 const options = {cwd: repo, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 128 * 1024 * 1024}
 
 // Pass repository origins, trees, file lists and candidate locks as data, outside the CLI option grammar.
@@ -73,19 +72,8 @@ function readGit(pin, work) {
     const blobs = JSON.parse(driver('--fetch-tree', work, input))
     const ids = blobs.map(blob => blob.id)
     const data = git(['cat-file', '--batch'], ids.join('\n') + '\n')
-    let pos = 0
-    for (const [i, {path: file}] of blobs.entries()) {
-      const end = data.indexOf(10, pos)
-      const [id, type, size] = data.toString('ascii', pos, end).split(' ')
-      const next = end + 1 + Number(size)
-      if (end < pos || id !== ids[i] || type !== 'blob' || data[next] !== 10) throw new Error('Invalid Git blob stream')
-      const bytes = data.subarray(end + 1, next)
-      decoder.decode(bytes)
-      const path = join(snapshot, file)
-      mkdirSync(dirname(path), {recursive: true})
-      writeFileSync(path, bytes, {flag: 'wx'})
-      pos = next + 1
-    }
+    for (const {path} of blobs) mkdirSync(dirname(join(snapshot, path)), {recursive: true})
+    driver('--fetch-blobs', snapshot, Buffer.concat([Buffer.from(JSON.stringify(blobs) + '\n'), data]))
     return blobs.map(blob => blob.path)
   }
   const sources = stage([])
