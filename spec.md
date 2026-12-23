@@ -58,13 +58,13 @@ On Linux amd64 the default [piped `dx eval` session](docs/spec/evaluator.md) wit
 It starts Node only for general previews and reuses that process across requests.
 Explicit compiler selections and execution deadlines keep using the hosted value stream.
 
-Native [evaluation](docs/spec/evaluator.md) displays standard lists of signed 32-bit integers and text.
-It checks the declaration layout and stops after testing the first omitted link, so a clipped preview never counts the remaining tail.
+On Linux amd64 [native single-file tests](docs/spec/tests.md) schedule independent cases by test count and available CPUs regardless of module size.
+Warm loose checkout runs can verify the filter, seed, suite and a large source list in parallel.
 
 ## Next small milestone
 
-Measure repeated single-file `dx test` runs on Linux amd64, including filtered tests and edits.
-Reduce the largest avoidable cost while preserving discovery, failure reports and same-size edit invalidation.
+Measure the cost of capturing verified compiler inputs during focused test edits and loose builds on Linux amd64.
+Share parallel verification where it helps and compare recorded hashes, emitted bytes and diagnostics through edits and undo.
 
 ## Bootstrap details
 

@@ -300,7 +300,7 @@ proof_directory() {
   [[ ! $1 -ef $repo/std ]] && return 0
   [ "$1" = "$repo/std" ] && [ "${entry##*.}" = dx ] && [[ $mode == check ]]
 }
-# Hash both halves of a checkout tool's dependencies while copying and hashing the module and seed.
+# Hash both halves of the checkout dependencies while copying and hashing the module and seed.
 # Preserve the saved order and reject partial output even when a worker printed every digest.
 verify_parallel_inputs() {
   local proof=$1 artifact=$2 module=$3
@@ -310,6 +310,7 @@ verify_parallel_inputs() {
     local first second failed= part=$module.$BASHPID
     sha256sum "${@:2:middle}" > "$part.first" & first=$!
     sha256sum "${@:middle+2}" > "$part.second" & second=$!
+    if [[ $mode == test ]]; then printf 'dx-test-v1 %s\n' "$filter" || failed=1; fi
     cp -- "$artifact" "$module" && core_binary < "$module" &&
       sha256sum - "$1" < "$module" || failed=1
     wait "$first" || failed=1
@@ -2233,7 +2234,9 @@ test_slot() {
 # Only the canonical key may receive a new build after a miss.
 cached_test() {
   # Keep full suites separate from filtered selections.
-  local selection=${filter:+selected} hint= tried=
+  local selection=${filter:+selected} hint= tried= verify=
+  # Page proofs replace the entry or compiler digest with a saved snapshot.
+  if [[ -n $local_seed && -z $target && -z $page_block && -z $page_stamp ]]; then verify=--parallel; fi
   if [[ -n $page_snapshot ]]; then selection+=.${target##*/}; fi
   # Give nested libraries a separate module slot for each import grant.
   if [[ ${source[2]-} == --library ]]; then selection+=":$dir"; fi
@@ -2243,7 +2246,7 @@ cached_test() {
   fi
   if [[ -n $hint ]] && entry_hint; then
     if [[ -n $filter_hint ]]; then test_slot; fi
-    cached_inputs --key "$key" 2>/dev/null && return 0
+    cached_inputs --key "$key" "$verify" 2>/dev/null && return 0
     tried=$key
   fi
   key=$(printf '%s\0%s' "$entry" "$selection" | sha256sum) || exit 2
@@ -2252,7 +2255,7 @@ cached_test() {
   base=$cache/$key${local_seed:+.local}
   [[ $tried != "$key" && ${#source[@]} == 2 && -z $page_snapshot ]] || return 1
   if [[ -n $hint ]]; then save_entry_hint "$base" "${selection:+.selected}"; fi
-  cached_inputs --key "$key" 2>/dev/null
+  cached_inputs --key "$key" "$verify" 2>/dev/null
 }
 # Cache code and its input hashes, never test outcomes.
 run_focused_test() (

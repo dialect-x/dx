@@ -73,11 +73,13 @@ The compiler can compile uncached files and Markdown blocks in parallel.
 The default uses up to twelve available CPUs and budgets one GiB of available memory per worker with a minimum of one worker.
 Use `--jobs 1` for serial compilation and execution or `--jobs N` for a positive limit.
 Native discovery checks all selected modules before running tests and shares the execution limit across suites.
+On Linux amd64 the native single-file runner can execute independent tests concurrently even in a small module.
+It keeps every seed of a property on the same thread.
 The general runner prepares at most 32 suites at a time.
 Up to four uncached loose files in one directory can share a compiler invocation.
 A serial run compiles each file independently.
 Spare workers can run independent tests from several ready suites without Wasm imports.
-A small selection runs on the main thread.
+The general runner keeps small selections on the main thread.
 Suites with imports, including WASI, execute in discovery order.
 Each property checks seeds in order and stops at its first failure.
 If a worker exhausts its smaller stack, the main thread retries from the affected seed.

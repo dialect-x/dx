@@ -295,8 +295,9 @@ static bool report(FILE *out, struct batch *b) {
 }
 
 static bool execute(FILE *out, wasm_engine_t *engine, wasmtime_module_t *module,
-                    int32_t seed, int32_t cases, size_t bytes, struct pool pool) {
-  struct batch batch = {engine, module, seed, cases, bytes > 256 * 1024 ? slots(module) : 0, 0, NULL};
+                    int32_t seed, int32_t cases, struct pool pool) {
+  // Even a small module can contain several expensive tests.
+  struct batch batch = {engine, module, seed, cases, slots(module), 0, NULL};
   batch.pool = pool;
   schedule(&batch, 1, 12);
   bool ok = report(out, &batch);
@@ -831,7 +832,7 @@ static enum reply test(struct session *s, struct worker w, const char *request, 
     result = FAILED;
     struct timespec start, end;
     bool timed = s->focused && edit_size(s->active.size + s->pool.size) && !clock_gettime(CLOCK_MONOTONIC, &start);
-    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->active.size, s->pool)) goto done;
+    if (!execute(w.send, s->active.engine, s->active.module, s->seed, s->cases, s->pool)) goto done;
     s->quick = timed && !clock_gettime(CLOCK_MONOTONIC, &end) &&
         (end.tv_sec - start.tv_sec) * 1000000000L + end.tv_nsec - start.tv_nsec < 10000000L;
     free(line);
@@ -967,7 +968,7 @@ static size_t executable_size(const uint8_t *data, size_t size, struct pool *poo
 
 // Compile from the same private snapshot for single suites and batches.
 static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **module,
-                         size_t *bytes, struct pool *pool, wasmtime_error_t **error) {
+                         struct pool *pool, wasmtime_error_t **error) {
   struct stat info;
   if (fstat(fileno(in), &info) || info.st_size <= 0) {
     fclose(in);
@@ -977,7 +978,6 @@ static int compile_suite(wasm_engine_t *engine, FILE *in, wasmtime_module_t **mo
   void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fileno(in), 0);
   fclose(in);
   if (data == MAP_FAILED) return 1;
-  if (bytes) *bytes = size;
   *error = wasmtime_module_new(engine, data, executable_size(data, size, pool), module);
   munmap(data, size);
   return 0;
@@ -991,7 +991,7 @@ static int load_suite(struct session *s, struct batch *suite, const char *dir, b
   free(path);
   if (!in) return 1;
   wasmtime_error_t *error;
-  if (compile_suite(s->engine, in, &suite->module, NULL, &suite->pool, &error)) return 1;
+  if (compile_suite(s->engine, in, &suite->module, &suite->pool, &error)) return 1;
   suite->engine = s->engine;
   suite->seed = s->seed;
   suite->cases = s->cases;
@@ -1120,11 +1120,10 @@ int main(int argc, char **argv) {
   else if (argc == 4) {
     FILE *input = fopen(argv[1], "rb");
     if (!input) { perror(argv[1]); return 1; }
-    size_t bytes;
     wasmtime_error_t *error;
-    if (compile_suite(s.engine, input, &s.active.module, &bytes, &s.pool, &error)) return 1;
+    if (compile_suite(s.engine, input, &s.active.module, &s.pool, &error)) return 1;
     check(error, NULL);
-    if (test_imports(s.active.module, s.pool.size != 0)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, bytes, s.pool) ? 0 : 1;
+    if (test_imports(s.active.module, s.pool.size != 0)) status = execute(out, s.engine, s.active.module, s.seed, s.cases, s.pool) ? 0 : 1;
   }
   clear(&s);
   if (reporter) {

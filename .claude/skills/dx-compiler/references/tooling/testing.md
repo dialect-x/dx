@@ -44,6 +44,8 @@ Run `node tests/local-compiler.mjs --compiler FILE.wasm --explicit` to check the
 Isolate the cache when an earlier probe could populate a record whose first compiler call the test measures.
 Check failing output order with `tests/commands.sh dx-test doc-test`.
 For execution workers, measure wall time, CPU time and peak memory on a warm full run and a single filtered test.
+Include [the list suite](../../../../../tests/list.test.dx) because its small module contains several allocation-heavy tests.
+Compare the complete output with a single-worker batch and check a same-size edit with restored timestamps.
 Keep imported suites on the main thread and finish queued results before moving to the next validation batch.
 Keep the import digest map local to one synchronous validation batch.
 The [batch tests](../../../../../tests/dx-test.mjs) change a shared import between batches and present conflicting digests within one batch.

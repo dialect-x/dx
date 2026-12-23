@@ -103,6 +103,9 @@ A missing or rejected hint leads back to the canonical key derived from the path
 Only the canonical key and its second filtered slot can receive new builds.
 The quoted filter in the first line of the input record only helps locate a candidate.
 Verification uses the actual requested filter, module bytes and current inputs before running any tests.
+For a single loose checkout suite with a large input list, two workers hash the dependencies while the launcher copies the module and hashes the private copy and compiler seed.
+The launcher waits for both workers to succeed.
+It verifies the filter first, followed by the module digest, the seed digest and the source digests in their original order.
 Markdown fences and expanded examples retain a single filtered build.
 If a focused test requires compile-time evaluation, the host exchanges binary requests with the compiler and verifies the saved inputs again before execution.
 An evaluation error returns the same source diagnostic as the general runner.
@@ -192,8 +195,9 @@ Editing the manifest in place keeps the same directory grant.
 A changed directory grant, adding or removing the manifest or a selected test with host imports can redirect the session to the general runner.
 The native host makes that decision before starting a case so a fallback cannot run it twice.
 
-Both native modes can run separate tests concurrently in modules larger than 256 KiB.
-They use up to twelve threads within the process CPU affinity and report in declaration order.
+Both native modes schedule independent tests concurrently, including tests in small modules.
+The host uses the selected table size to limit work and reports in declaration order.
+It uses at most twelve threads within the process CPU affinity and runs a single test on the calling thread.
 The same thread runs all seeds of a property until the first failure or the end of the requested range.
 
 ## Worker setup

@@ -1517,7 +1517,7 @@ async function core() {
 (test "wrap" [seed] (= seed 2147483647))`
   writeFileSync(entry, source, {flag: 'wx'})
   await compare(1, '--cases', '3', '--seed', '2147483647')
-  // An unnamed custom section with a 256 KiB payload exercises the large suite scheduler.
+  // Extra metadata must leave scheduling results and declaration order unchanged.
   const cacheDir = join(cache, 'dx-test-v1')
   const full = join(cacheDir, readdirSync(cacheDir).find(name => name.endsWith('.wasm')))
   const padded = join(cwd, 'large.wasm')
@@ -1579,7 +1579,8 @@ async function core() {
   }
   // Cross a suite boundary with properties, seed wraparound, traps and a mix of module sizes.
   writeFileSync(join(stages[1], 'suite.wasm'), readFileSync(padded))
-  const expected = rows(full)
+  const expected = execFileSync(host, ['--batch', '2147483647', '3', '1', stages[0]], {env: blocked})
+  assert.deepEqual(rows(full), expected)
   for (const jobs of ['1', '2', '12']) {
     const results = execFileSync(host, ['--batch', '2147483647', '3', jobs, ...stages], {env: blocked})
     assert.deepEqual(results, Buffer.concat([expected, expected]))
