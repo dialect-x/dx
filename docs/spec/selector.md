@@ -138,6 +138,12 @@ The [prepared input](../../std/selector-input.dx) looks up a generated range by 
 This keeps repeated values distinct and excludes generated tags.
 Both the native selector and the reader bridge use this index for [structured results](../../.claude/skills/dx/references/commands/search.md#inspecting-data-files).
 
+For CSV, [`csv/visit-rows`](../../std/csv.dx) delivers one located record at a time.
+The renderer indexes the entire input for the `csv` form, each record without its line terminator for `row` and each field with its original quoting for a text match.
+A range with both offsets equal to zero can identify a blank first record, an empty first field or an empty file.
+The reader bridge uses negative offsets for an absent range.
+Both formats remain read-only.
+
 The 64 MiB budget includes a final newline.
 Near that boundary [`utf8/encoded-length`](../../std/utf8.dx) counts the bytes in an i64 without allocating a byte array.
 The [distribution tests](../../tests/launcher.mjs) check exact number spellings and diagnostic offsets outside the checkout.

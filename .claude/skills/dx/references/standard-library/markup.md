@@ -53,6 +53,10 @@ Use `(csv/read input)` for a complete document.
 It returns `(result/T (array/T csv/LocatedRow) i32/T)` and treats every record alike, including a header if present.
 A syntax error returns the zero-based UTF-16 offset of the first invalid code unit or the input length for an unterminated quote.
 
+Use `(csv/visit-rows input send)` to receive one located record at a time without collecting the rows.
+Pass `:limit count` to stop calling `send` after that many records while validating the rest.
+A later syntax error leaves earlier calls to `send` in effect.
+
 Use `(csv/read-prefix input count)` to keep at most the first `count` records with their ranges.
 A nonpositive count keeps none.
 This checks the entire document for syntax errors, including records after the prefix.

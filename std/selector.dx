@@ -256,15 +256,15 @@
 ; Produces a read-only S-expression for a path ending in lowercase .json, .csv or .md.
 ; Reports errors against the original label and returns the view without the trailing newline.
 ; @param limit Maximum UTF-8 byte count including one final newline.
-; @param locate-json Receives JSON ranges in the order described by `sexp/json-view`.
+; @param locate-original Receives JSON and CSV ranges in increasing order of generated end offset.
 (fn try-data-view [(label text/T) (source text/T) (limit i32/T :default 67108864)
-  (locate-json (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
+  (locate-original (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))] (result/T text/T text/T)
   (match (data-format label)
     ((Some kind)
       (limited label (format-name kind)
         (match kind
-          ((Json) (sexp/json-view source :locate locate-json))
-          ((Csv) (sexp/csv-view source))
+          ((Json) (sexp/json-view source :locate locate-original))
+          ((Csv) (sexp/csv-view source :locate locate-original))
           ((Markdown) (variant _ Ok (sexp/markdown-view source)))) limit))
     (_ (raise (text/format label ": expected a .json, .csv or .md file")))))
 

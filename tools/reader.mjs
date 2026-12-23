@@ -42,7 +42,7 @@ export function standaloneReader(compiler) {
           node.head = source.slice(h, he)
           node.name = ne ? source.slice(n, ne) : undefined
         }
-        if (hi) node.original = {path: path.slice(0, -'#sexp'.length), start: lo, end: hi}
+        if (hi >= 0) node.original = {path: path.slice(0, -'#sexp'.length), start: lo, end: hi}
         if (replacement !== null) node.replacement = decoded.getOrInsertComputed(replacement, decode)
         hits.push(node)
       },

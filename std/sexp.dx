@@ -199,17 +199,39 @@
       (do (text/append out " ") (text/append out (json/quote value)))))
     (text/append out ")")))
 
+(fn/private append-located-row [(out text/Builder) (row csv/LocatedRow)
+  (send (-> i32/T i32/T i32/T i32/T unit/T))] unit/T
+  (let lo (+ 1 (text/builder-length out))
+    (do
+      (text/append out " (row")
+      (array/for-each (get row fields) (lambda [field]
+        (let at (+ 1 (text/builder-length out))
+          (do
+            (text/append out " ")
+            (text/append out (json/quote (get field value)))
+            (send at (text/builder-length out) (get field start) (get field end))))))
+      (text/append out ")")
+      (send lo (text/builder-length out) (get row start) (get row end)))))
+
 ; Renders CSV as one S-expression with a row per record and quoted text per field.
 ; Preserves blank rows and unequal widths and reports syntax errors at UTF-16 offsets.
-(fn csv-view [(source text/T)] (result/T text/T text/T)
+; @param locate Receives generated and original UTF-16 ranges for fields, rows and the whole document in closing order.
+; Earlier rows can arrive before a later syntax error.
+(fn csv-view [(source text/T) (locate (option/T (-> i32/T i32/T i32/T i32/T unit/T)) :default (variant _ None))]
+  (result/T text/T text/T)
   (let/* [
-    (rows (csv/rows (iter/of-array (array/literal _ source))))
     (out (text/builder))
     (_ (text/append out "(csv"))
-    (_ (try/result (iter/try-for-each rows (lambda [record]
-      (result/map record (lambda [fields] (append-row out fields)))))
+    (_ (try/result (match locate
+      ((Some send) (csv/visit-rows source (lambda [row] (append-located-row out row send))))
+      (_ (let rows (csv/rows (iter/of-array (array/literal _ source)))
+        (result/map-error (iter/try-for-each rows (lambda [record]
+          (result/map record (lambda [fields] (append-row out fields))))) (lambda [at] (i64/low-bits at))))))
       :map-error (lambda [at] (text/format "invalid CSV at UTF-16 offset " at))))
-    (_ (text/append out ")"))]
+    (_ (text/append out ")"))
+    (_ (match locate
+      ((Some send) (send 0 (text/builder-length out) 0 (text/code-unit-length source)))
+      (_ ())))]
     (variant _ Ok (text/of-builder out))))
 
 (struct/private Section [(level i32/T) (parent (Nullable Section))])

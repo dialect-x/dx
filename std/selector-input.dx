@@ -62,8 +62,8 @@
         (_ :when (= (get entry lo) (get form start)) (variant _ Some (get entry original)))
         (_ (variant _ None))))))
 
-; Returns the original range of a JSON value, field, key or scalar payload selected from this input.
-; Generated tags and inputs prepared without JSON locations have no original range.
+; Returns the original range of a JSON value, field, key or scalar payload or a CSV document, row or field.
+; Generated tags and inputs prepared without original locations have no original range.
 (fn original-range [(input T) (form reader/Form)] (option/T Range)
   (match (get input origins)
     ((Some entries) (find-range entries form 0 (vector/length entries)))
@@ -84,21 +84,21 @@
 ; Pass a negative value for a single query without retention.
 ; @param limit Maximum generated UTF-8 bytes including the final newline.
 ; @param contains Optional substring test on the raw text, ignored for generated views.
-; @param locate-json Indexes original JSON ranges for `original-range`.
+; @param locate-original Indexes original JSON and CSV ranges for `original-range`.
 (fn try-prepare [(path text/T) (raw text/T)
   (groups (option/T (array/T (array/T text/T))) :optional)
   (room i32/T :default 2147483647) (limit i32/T :default 67108864)
   (contains (option/T (-> text/T bool/T)) :optional)
-  (locate-json bool/T :default false)] (result/T Prepared text/T)
+  (locate-original bool/T :default false)] (result/T Prepared text/T)
   (let/* [
     (view (option/is-some (selector/view-kind path)))
     (label (if view (text/format path "#sexp") path))
-    (origins (if (and locate-json (text/ends-with path ".json"))
+    (origins (if (and locate-original (or (text/ends-with path ".json") (text/ends-with path ".csv")))
       (variant option/T Some ((vector/create Entry))) (variant _ None)))
     (locate (option/map origins (lambda [entries]
       (lambda [(lo i32/T) (hi i32/T) (start i32/T) (end i32/T)]
         (vector/push entries (new Entry lo hi (new Range start end)))))))
-    (body (if view (try/result (selector/try-data-view path raw :limit limit :locate-json locate)) raw))
+    (body (if view (try/result (selector/try-data-view path raw :limit limit :locate-original locate)) raw))
     (units (cost raw body view room))
     (skip (match groups
       ((None) false)

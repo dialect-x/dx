@@ -79,7 +79,7 @@ Selection and preview can still report syntax errors when the input did not fit.
 Read match offsets against `input/source` and use `input/position` for one-based lines and scalar columns.
 A lowercase `.json`, `.csv` or `.md` suffix selects a read-only rendering.
 Its `input/label` ends in `#sexp` and `input/path` keeps the original name.
-Pass `:locate-json true` to `input/try-prepare` to index original JSON positions.
+Pass `:locate-original true` to `input/try-prepare` to index original JSON and CSV positions.
 For a selected form, `(input/original-range input form)` returns an optional half-open UTF-16 range in the raw text.
 Generated tags have no original range.
 

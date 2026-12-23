@@ -17,7 +17,7 @@
 
 ; Reports the matched range, optional head and name ranges, replacement and one-based source position.
 ; A null replacement selects the form and empty text removes it.
-; The final two offsets identify the original JSON range or both equal zero.
+; The final two offsets identify the original range or both equal minus one.
 (import/fn hit "reader" "hit" [i32/T i32/T i32/T i32/T i32/T i32/T (Nullable text/T) i32/T i32/T i32/T i32/T] unit/T)
 
 ; Uses the host's native substring search over its current source text.
@@ -180,9 +180,9 @@
   (groups (Nullable Groups)) (room i32/T) (limit i32/T)] (result/T input/Prepared text/T)
   (let {:label :source} (try/result (file data name :views true))
     (match groups
-      (null (input/try-prepare label source :room room :limit limit :locate-json true))
+      (null (input/try-prepare label source :room room :limit limit :locate-original true))
       ((non-null words)
-        (input/try-prepare label source :groups words :room room :limit limit :locate-json true
+        (input/try-prepare label source :groups words :room room :limit limit :locate-original true
           :contains (lambda [word] (contains original word)))))))
 
 (fn/private document [(data transfer/TextInput) (name transfer/TextInput) (original extern/T)
@@ -304,8 +304,8 @@
     (line (get point line))
     (column (get point column))
     (original (input/original-range doc form))
-    (lo (match original ((Some {:start}) start) (_ 0)))
-    (hi (match original ((Some {:end}) end) (_ 0)))]
+    (lo (match original ((Some {:start}) start) (_ -1)))
+    (hi (match original ((Some {:end}) end) (_ -1)))]
     (match (selector/maybe-head form)
       ((Some head)
         (match (selector/maybe-name form)

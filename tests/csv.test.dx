@@ -152,3 +152,10 @@
         ((Err offset)
           (match (csv/read source) ((Err at) (i64/= (i64/from-i32 at) offset)) (_ false)))
         (_ false))))))
+
+(test "located CSV visitors validate beyond the requested rows"
+  (let/* [
+    (seen (array/literal i32/T 0))
+    (status (csv/visit-rows "x\r\ny\n\"bad" (lambda [row]
+      (array/set seen 0 (+ (array/get seen 0) (get row end)))) :limit 1))]
+    (and (= 1 (array/get seen 0)) (match status ((Err 9) true) (_ false)))))

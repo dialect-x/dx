@@ -737,6 +737,28 @@ async function checkSession() {
     assert.equal((await compare(fields)).ok, false)
     rmSync(data)
     assert.deepEqual((await compare(fields)).matches, [])
+    const csv = join(dir, 'item.csv')
+    const records = '(inside (file "item.csv") (form row))'
+    const raw = '\r\n,🍋,"a""b\r\nc",\n""'
+    writeFileSync(csv, raw, {flag: 'wx'})
+    const ranges = async query => {
+      const reply = await compare(query)
+      assert.ok(reply.ok, reply.diagnostic)
+      return reply.matches.map(hit => {
+        assert.equal(hit.original.path, 'item.csv')
+        return [hit.original.start, hit.original.end]
+      })
+    }
+    assert.deepEqual(await ranges(records), [[0, 0], [2, 16], [17, 19]])
+    assert.deepEqual(await ranges('(inside (file "item.csv") (text ""))'), [[2, 2], [16, 16], [17, 19]])
+    assert.deepEqual(await ranges('(inside (file "item.csv") (nth (form row) 3))'), [[6, 15]])
+    writeFileSync(csv, raw.replace('\r\n', '\n'))
+    assert.deepEqual(await ranges(records), [[0, 0], [1, 15], [16, 18]])
+    writeFileSync(csv, raw + '"')
+    assert.equal((await compare(records)).ok, false)
+    writeFileSync(csv, '')
+    assert.deepEqual(await ranges('(inside (file "item.csv") (form csv))'), [[0, 0]])
+    rmSync(csv)
     // A late syntax error must discard all buffered rows, including those on earlier pages.
     writeFileSync(path, '(read 1)\n'.repeat(1500))
     writeFileSync(extra, '(missing')
@@ -938,6 +960,7 @@ try {
     const [cell] = select(query)
     assert.equal(cell.text, '"a,b"')
     assert.equal(cell.path, file + '#sexp')
+    assert.deepEqual(cell.original, {path: file, start: 14, end: 19})
     assert.equal(cell.start, view.indexOf('"a,b"'))
     assert.equal(cell.end, cell.start + 5)
     const [hit] = select('(form row "0012")')

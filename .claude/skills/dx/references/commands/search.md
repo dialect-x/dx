@@ -82,8 +82,8 @@ JSON keys remain data even when they contain syntax.
 The generated view may occupy up to 64 MiB of UTF-8 including its final newline.
 Use the [JSON adapter](../../../../../tools/json-sexp.dx) directly to inspect the same rendering in a checkout.
 
-For JSON files, `--json` and `--stdio` also return an `original` object with the file path and half-open UTF-16 offsets `start` and `end`.
-These ranges cover whole values, fields, keys and scalar payloads.
+For JSON and CSV files, `--json` and `--stdio` also return an `original` object with the file path and half-open UTF-16 offsets `start` and `end`.
+For JSON these ranges cover whole values, fields, keys and scalar payloads.
 A generated tag such as the atom `array` has no original range.
 Use the outer match offsets with the generated view and the nested offsets with the file.
 
@@ -97,6 +97,9 @@ The CSV view is `(csv (row "code" "label") (row "0012" "Lemon"))` for a header a
 All fields are text, including numbers and literal dX syntax.
 A blank record becomes `(row)` and a quoted empty field becomes `(row "")`.
 The view preserves unequal row lengths and treats the first row like any other.
+The original range covers the entire file for `(form csv)` and excludes the record terminator for `(form row)`.
+A field range includes any outer and doubled quotes.
+An empty unquoted field or a blank record has equal start and end offsets.
 For named getters and checks on the header and row widths, [import the table](../../../../../docs/spec/csv-imports.md) instead.
 
 ```sh

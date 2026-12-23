@@ -206,25 +206,34 @@
       (= (text/code-unit-at input (+ end 1)) 10))
       (+ end 2) (+ end 1))))
 
-(fn/private collect [(input text/T) (source (Cursor i64/T i64/T))
-  (start i32/T) (out (vector/T LocatedRow)) (keep i32/T)] (result/T (array/T LocatedRow) i32/T)
+(fn/private visit [(input text/T) (source (Cursor i64/T i64/T))
+  (start i32/T) (send (-> LocatedRow unit/T)) (keep i32/T)] (result/T unit/T i32/T)
   (match (next-row source)
-    ((None) (variant _ Ok (array/of-vector out)))
+    ((None) (variant _ Ok ()))
     ; A single input string bounds every streaming offset by its i32 length.
     ((Some (Err at)) (variant _ Err (i64/low-bits at)))
     ((Some (Ok row))
       ; The cursor reports absolute syntax offsets even after we stop locating rows.
-      (if (<= keep 0) (collect input source start out 0)
+      (if (<= keep 0) (visit input source start send 0)
         (let item (locate-row input start row)
-          (do (vector/push out item)
-            (collect input source (after-row input (get item end)) out (- keep 1))))))))
+          (do (send item)
+            (visit input source (after-row input (get item end)) send (- keep 1))))))))
+
+; Visits located records in order without retaining earlier rows.
+; Reports a syntax error at its zero-based UTF-16 offset after delivering any preceding records.
+; @param limit Maximum records delivered before switching to validation only.
+(fn visit-rows [(input text/T) (send (-> LocatedRow unit/T)) (limit i32/T :default 2147483647)] (result/T unit/T i32/T)
+  (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
+    (visit input (cursor chunks offset offset) 0 send limit)))
 
 ; Validates a complete CSV document and keeps at most the first `count` records with their source ranges.
 ; A nonpositive count retains no records.
 ; A syntax error anywhere in the input returns its zero-based UTF-16 offset.
 (fn read-prefix [(input text/T) (count i32/T)] (result/T (array/T LocatedRow) i32/T)
-  (let chunks (iter/of-array (array/literal (result/T text/T i64/T) (variant _ Ok input)))
-    (collect input (cursor chunks offset offset) 0 (vector/create) count)))
+  (let/* [
+    (out ((vector/create LocatedRow)))
+    (_ (try/result (visit-rows input (lambda [row] (vector/push out row)) :limit count)))]
+    (variant _ Ok (array/of-vector out))))
 
 ; Reads a complete CSV document with source ranges for each record and field.
 ; Reports the first syntax error's zero-based UTF-16 offset, using the input length for an unterminated quote.

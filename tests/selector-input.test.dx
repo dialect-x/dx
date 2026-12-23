@@ -105,7 +105,7 @@
 
 (test "JSON selectors locate original nested rows, fields and escaped tokens"
   (let raw " \r\n{ \"🍋\" : [ [ ], [ \"\\u0061\", -1.00e2, false, null ] ], \"z\" : {} } "
-    (match (input/try-prepare "x.json" raw :locate-json true :groups (groups "(atom absent)"))
+    (match (input/try-prepare "x.json" raw :locate-original true :groups (groups "(atom absent)"))
       ((Ok {:input skip true})
         (and
           (original input raw "(nth (form field \"🍋\") 2 1)" "[ ]")
@@ -124,3 +124,33 @@
   (match (input/try-prepare "x.json" " true " :room -1)
     ((Ok {:input}) (original input " true " "(form bool)" ""))
     (_ false)))
+
+(fn/private located [(doc input/T) (expr text/T) (lo i32/T) (hi i32/T)] bool/T
+  (match (input/try-select-forms doc (parse expr))
+    ((Ok (:array form))
+      (match (input/original-range doc form)
+        ((Some {:start :end}) (and (= lo start) (= hi end)))
+        (_ false)))
+    (_ false)))
+
+(test "CSV selectors distinguish empty fields, quoted text and blank records"
+  (let raw "\r\n,🍋,\"a\"\"b\r\nc\",\n\"\""
+    (match (input/try-prepare "a.csv" raw :locate-original true :room -1)
+      ((Ok {:input})
+        (and
+          (located input "(form csv)" 0 (text/code-unit-length raw))
+          (located input "(nth (form csv) 1)" 0 0)
+          (located input "(nth (form csv) 2 1)" 2 2)
+          (located input "(nth (form csv) 2 2)" 3 5)
+          (original input raw "(nth (form csv) 2 3)" "\"a\"\"b\r\nc\"")
+          (located input "(nth (form csv) 2 4)" 16 16)
+          (located input "(nth (form csv) 3 1)" 17 19)
+          (original input raw "(atom csv)" "")))
+      (_ false))))
+
+(test "CSV selectors keep original spelling through header filters"
+  (let raw "id,name\r\n7,lemon\n8,\"🍋\"\n"
+    (match (input/try-prepare "x.csv" raw :locate-original true :groups (groups "(atom absent)"))
+      ((Ok {:input skip true})
+        (original input raw "(column (where (rows csv) id \"8\") name)" "\"🍋\""))
+      (_ false))))
