@@ -129,7 +129,7 @@
 
 (fn/private direct-result-item [(item signature/Type)] bool/T
   (match (signature/underlying item)
-    ({head (Builtin) name (:or "text/T" "i32/T")} true)
+    ({head (Builtin) name (:or "text/T" "i32/T" "i64/T" "f32/T" "f64/T")} true)
     (_ false)))
 
 (fn/private direct-payloads [(result signature/Type)] bool/T
@@ -171,6 +171,28 @@
           ({head (Builtin) :name} (and (! nullable) (text/= name element)))
           (_ false))))
     (_ false)))
+
+(fn/private numeric-payload [(type text/T)] text/T
+  (match type
+    ("i32/T" "(variant _ Ok (i64/from-i32 n))")
+    ("i64/T" "(variant _ Ok n)")
+    ("f32/T" "(variant _ Err (f64/from-f32 n))")
+    ("f64/T" "(variant _ Err n)")
+    (_ "")))
+
+; Keep the outer constructor and distinguish exact integers from doubles with an inner result.
+(fn/private numeric-plan [(plan preview/Plan) (prefix text/T)] preview/Plan
+  (match (get plan shape)
+    ((Enum 0 (:array {items (:array (Leaf ok))} {items (:array (Leaf err))}))
+      (let/* [
+        (alias (text/format prefix "result"))
+        (number (text/format "(" alias "/T i64/T f64/T)"))
+        (source (text/format "(import std/result :as " alias ")\n"
+          "(fn " prefix "preview [] (" alias "/T " number " " number ") "
+          "(match (" prefix "value) ((Ok n) (variant _ Ok " (numeric-payload ok) ")) "
+          "((Err n) (variant _ Err " (numeric-payload err) "))))"))]
+        (new preview/Plan (get plan type) (get plan shape) false true (array/literal text/T) source)))
+    (_ (trap))))
 
 ; Only exact top-level shapes can use a typed helper.
 (fn/private helper [(type text/T) (shape preview/Shape) (result signature/Type)] text/T
@@ -228,6 +250,9 @@
           :when (and (text/= ok "text/T") (text/= err "i32/T")) "result-text-i32")
         ((:or "(result/T i32/T text/T)" "(std/result/T i32/T text/T)")
           :when (and (text/= ok "i32/T") (text/= err "text/T")) "result-i32-text")
+        (_ :when (and (! (text/= (numeric-payload ok) "")) (! (text/= (numeric-payload err) ""))
+          (or (text/= type (text/format "(result/T " ok " " err ")"))
+            (text/= type (text/format "(std/result/T " ok " " err ")")))) "result-number")
         (_ "")))
     ((Leaf "f32/T") :when (text/= type "f32/T") "f32")
     ((Leaf "f64/T") :when (text/= type "f64/T") "f64")
@@ -300,7 +325,7 @@
       "text-pair" "option-text" "option-text-pair" "option-unit"
       "option-nullable-text" "option-nullable-i31"
       "option-bool" "option-i31" "option-i32" "option-i64" "option-f32" "option-f64"
-      "result-text-i32" "result-i32-text") true)
+      "result-text-i32" "result-i32-text" "result-number") true)
     (_ false)))
 
 ; Checks whether a selected helper reports the original sequence length.
@@ -413,6 +438,8 @@
       ((Some ready) ready)
       (_ (try/result (preview/plan (signature/context index target owner) (get sig result) prefix)))))
     (selected (select-helper available plan (get sig result)))
+    (_ (if (and (text/= selected "result-number") (! (get plan wrapped)))
+      (return (compile-expression expression imports declarations available (variant _ Some (numeric-plan plan prefix)))) ()))
     ; Native helpers read the value directly but converted values still need the wrapper.
     (general (text/= selected ""))
     (_ (if (and (or general (get plan wrapped)) (text/= helpers "") (! (text/= (get plan source) "")))

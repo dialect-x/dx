@@ -44,6 +44,7 @@ option-text
 option-text-pair
 option-unit
 result-i32-text
+result-number
 result-text-i32
 text
 text-array

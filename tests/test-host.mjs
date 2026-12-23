@@ -1897,6 +1897,13 @@ async function scalarStream() {
   assert.deepEqual(listReplies.filter(reply => !reply.ok).map(reply => reply.diagnostic), ['unreachable'])
   assert.ok(listReplies.every(reply => !('length' in reply)))
   assert.equal(execFileSync(host, native, {...options, env: blocked, input: lists}), listOutput)
+  const numbers = [
+    ['i32/T', '-2147483648'], ['i64/T', '(i64/literal "9223372036854775807")'],
+    ['f32/T', '(f32/from-bits 1)'], ['f64/T', '(f64/literal -0.0)'],
+  ]
+  const numericResults = numbers.flatMap(([a, x]) => numbers.flatMap(([b, y]) => [
+    `(variant (result/T ${a} ${b}) Ok ${x})`, `(variant (result/T ${a} ${b}) Err ${y})`,
+  ]))
   const enums = ['(variant (option/T i32/T) Some -2147483648)', '(variant (option/T i32/T) None)',
     '(variant (option/T i64/T) Some (i64/literal "-9223372036854775808"))',
     '(variant (option/T f32/T) Some (f32/literal "0.1"))',
@@ -1911,6 +1918,10 @@ async function scalarStream() {
     '(variant (option/T unit/T) Some ())', '(variant (option/T unit/T) None)',
     '(result/of-option (variant (option/T i32/T) None) "missing")',
     '(variant (option/T i32/T) Some (i32// 1 0))', '(if true (trap) (variant (option/T text/T) None))',
+    ...numericResults,
+    '(variant (result/T i64/T f32/T) Err (f32/from-bits -1))',
+    '(variant (result/T f32/T i32/T) Ok (f32/from-bits 2139095040))',
+    '(result/map (variant (result/T i32/T f32/T) Ok 42) (lambda [(n i32/T)] (i64/from-i32 n)))',
     ...referenceOptions, ...boundary, '42'].join('\n')
   const expected = reference(enums)
   const replies = expected.trimEnd().split('\n').map(line => JSON.parse(line))

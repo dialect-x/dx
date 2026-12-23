@@ -4388,12 +4388,22 @@
     (number "(variant (result/T i32/T text/T) Ok -2147483648)")
     (message "(variant (result/T i32/T text/T) Err \"missing\")")
     (generic (text/format normal " (fn (wrap A B) [(a A) (b B)] (T A B) (variant _ Ok a))"))
+    (numeric "(variant (result/T i32/T i64/T) Ok 42)")
     (reverse "result-i32-text")
     (helper "result-text-i32")]
     (and
       (match (run generic "(result/wrap 42 \"missing\")" reverse)
         ((Ok (Helper "result-i32-text" "(result/T i32/T text/T)" _)) true) (_ false))
       (match (run generic "(result/wrap (ref/null text/T) 1)" helper)
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run normal numeric "result-number")
+        ((Ok (Helper "result-number" "(result/T i32/T i64/T)" data))
+          (match (wasm/imports data) ((Ok (Empty)) true) (_ false)))
+        (_ false))
+      (match (run normal numeric reverse) ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A B) (Err B) (Ok A))" numeric "result-number")
+        ((Ok (Preview _ _ _)) true) (_ false))
+      (match (run "(enum (T A B) (Ok i32/T) (Err B))" numeric "result-number")
         ((Ok (Preview _ _ _)) true) (_ false))
       (match (run normal ok helper)
         ((Ok (Helper "result-text-i32" "(result/T text/T i32/T)" data))
@@ -4422,13 +4432,17 @@
   (let imports (new evaluation/Imports (array/literal _ "std/example")
     (lambda [file]
       (match file
-        ("std/example.dx" (variant _ Ok "(import std/result) (fn read [] (result/T i32/T text/T) (variant _ Ok 7))"))
+        ("std/example.dx" (variant _ Ok "(import std/result) (fn read [] (result/T i32/T text/T) (variant _ Ok 7)) (fn number [] (result/T i32/T i64/T) (variant _ Ok 7))"))
         ("std/result.dx" (variant _ Ok "(enum (T A B) (Ok A) (Err B))"))
         (_ (variant _ Err "not found"))))
     (evaluation/cache))
-    (match (evaluation/execution "(example/read)" :imports (variant _ Some imports) :helpers "result-i32-text")
-      ((Ok (Helper "result-i32-text" "(std/result/T i32/T text/T)" _)) true)
-      (_ false))))
+    (and
+      (match (evaluation/execution "(example/read)" :imports (variant _ Some imports) :helpers "result-i32-text")
+        ((Ok (Helper "result-i32-text" "(std/result/T i32/T text/T)" _)) true)
+        (_ false))
+      (match (evaluation/execution "(example/number)" :imports (variant _ Some imports) :helpers "result-number")
+        ((Ok (Helper "result-number" "(std/result/T i32/T i64/T)" _)) true)
+        (_ false)))))
 
 (test "only advertised native helpers can omit the general preview accessors"
   (let/* [

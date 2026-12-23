@@ -1500,6 +1500,7 @@ async function checkPreviewExecution() {
       ['text-list', '((list/empty text/T))', listFlags],
       ['result-text-i32', ok, result],
       ['result-i32-text', err, result],
+      ['result-number', '(variant (result/T i32/T i64/T) Ok 42)', result],
       ['byte-array', '(byte-array/literal 128)'], ['nullable-text', '(ref/nullable "null")'],
       ['v128', '(i32x4/splat 67305985)'],
       ['unit-array', '(array/literal _ ())'], ['immutable-unit-array', '(immutable-array/literal unit/T)'],
@@ -1751,6 +1752,9 @@ async function checkOneShotEvaluation() {
       ], ['--import', 'std/utf8'])
       await compareEvaluationBatch([
         ...[126, 127, 128].map(n => '(variant (result/T text/T i32/T) Ok "' + 'x'.repeat(n) + '🌱!")'),
+        '(variant (result/T f64/T i64/T) Err (i64/literal "9223372036854775807"))',
+        '(variant (result/T i32/T f32/T) Err (f32/from-bits 1))',
+        '(variant (result/T i32/T f64/T) Ok (i32// 1 0))',
         '(variant (result/T text/T i32/T) Err -2147483648)',
         '(variant (result/T text/T i32/T) Err 2147483647)',
         '(variant (result/T text/T i32/T) Err (i32// 1 0))',
