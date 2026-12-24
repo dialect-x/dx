@@ -181,6 +181,7 @@ The [selector checks](../../tests/select.mjs) replay mixed edits through the CLI
 The [structural reader](../../tools/span.dx) prints span records in packed batches and sends raw form offsets one page at a time.
 The host slices the original source at those offsets so overlapping forms retain their exact spelling.
 Source-only edits return the count and revised text without reporting individual ranges.
+The [source output checks](../../tests/commands/select-source.sh) verify line endings, workspace imports and empty stdout on rejected edits.
 [Projection tests](../../tests/select.mjs) check quoted file names, ordered output, partial failures and closed pipes.
 
 The [dX reader](../../tools/span.dx) formats default selector rows and patch previews in batches.

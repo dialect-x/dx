@@ -123,4 +123,4 @@ Use [structural selectors](../../dx/references/commands/select.md) for scoped ed
 Preview with `./dx select '(replace (inside (form fn main) (atom cli/println)) cli/eprintln)' app/hello.dx`.
 Inspect scope and shadowing before adding `--write`.
 For malformed files, preview `./dx fix FILE` and check the proposed boundaries.
-Run `tests/commands.sh select` for selector or repair changes.
+Run `tests/commands.sh select-source select` for selector or repair changes.
