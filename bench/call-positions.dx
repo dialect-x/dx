@@ -1,0 +1,116 @@
+(import position-check :as check)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/equal)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Tools [(runtime text/T) (validator text/T) (root text/T) (work text/T)])
+(struct/private MapFile [(version i32/T) (file text/T) (sources (array/T text/T))
+  (names (array/T text/T)) (mappings text/T)] :derive [json/Decode])
+(struct/private Job [(args (array/T text/T)) (samples (array/T i64/T))])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private output [(reply (result/T process/Output process/Error)) (label text/T)] byte-array/T
+  (match reply
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    (_ (do (fail (text/format "Failed to run " label)) (trap)))))
+
+(fn/private newline [(data byte-array/T) (at i32/T)] i32/T
+  (match (byte-array/maybe-get data at)
+    ((Some 10) at)
+    ((Some _) (newline data (+ at 1)))
+    (_ (do (fail "Missing frame delimiter") (trap)))))
+
+(fn/private line [(data byte-array/T) (end i32/T)] text/T
+  (match (utf8/decode-range data 0 end) ((Ok s) s) (_ (trap))))
+
+; Renders the compiler frames outside the timer and decodes the resulting source map.
+(fn/private verify [(tools Tools) (frames byte-array/T) (count i32/T)] unit/T
+  (let/* [
+    (work (get tools work))
+    (name (text/format count ".wasm"))
+    (args (array/literal _ "run" "-W" "gc=y,function-references=y,tail-call=y,exceptions=y"
+      (text/format work "/mapped.wasm") work (get tools root) work name))
+    (reply (output (process/capture-input (get tools runtime) args frames 16777216) "mapped"))
+    (end (newline reply 0))
+    (map (match ((json/read-as MapFile) (line reply end))
+      ((Ok value) value)
+      (_ (do (fail "Invalid source map") (trap)))))
+    (header (newline frames 0))
+    (start (+ 1 header))
+    (size (match (text/parse-i32 (line frames header)) ((Some n) n) (_ (trap))))
+    (wasm (match (byte-array/slice frames start (+ start size))
+      ((Some bytes) bytes)
+      (_ (trap))))]
+    (do
+      (output (process/capture-input (get tools validator) (array/literal _ "validate" "-") wasm 4096) "wasm-tools validate")
+      (if (and (= (get map version) 3) (text/= (get map file) name)
+        (= (array/length (get map names)) 0)
+        (equal/same (get map sources) (array/literal _ (text/format count ".dx")))
+        (check/valid (get map mappings) size count)) ()
+        (fail (text/format "Unexpected call mappings for " count " sites"))))))
+
+(fn/private milliseconds [(ns i64/T)] text/T
+  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
+
+(fn/private row [(tools Tools) (samples i32/T) (width i32/T) (count i32/T)] text/T
+  (let/* [
+    (work (get tools work))
+    (file (text/format count ".dx"))
+    (source (match (utf8/encode (check/program count)) ((Ok bytes) bytes) (_ (trap))))
+    (_ (match (cli/with-create-new file (lambda [writer] (cli/write-chunk writer source)))
+      ((Ok _) ()) (_ (fail (text/format "Cannot create " file)))))
+    (heap (if (< (byte-array/length source) 32768) "134217728" "268435456"))
+    (jobs (array/init width (lambda [i]
+      (new Job (array/literal _ "run" "-W" "gc=y,function-references=y,tail-call=y,exceptions=y"
+        "-O" (text/format "gc-heap-initial-size=" heap) "--env" "DX_SCALAR_HOST=once"
+        "--dir" (text/format work "::.") "--dir" (text/format (get tools root) "/std::std")
+        (text/format work "/" i ".wasm") "--std-preopen" "--entry" file "mapped-build")
+        (array/repeat (i64/from-i32 0) samples)))))
+    (request (lambda [(job Job)] (output (process/capture (get tools runtime) (get job args) 16777216) "mapped-build")))
+    (expected (request (array/get jobs 0)))]
+    (do
+      (verify tools expected count)
+      (iter/for-each (iter/range 0 (+ samples 1)) (lambda [round]
+        (iter/for-each (iter/range (if (= round 0) 1 0) width) (lambda [index]
+          (let/* [
+            (i (if (= (i32/& round 1) 0) index (- (- width 1) index)))
+            (job (array/get jobs i))
+            (start (clock/now))
+            (bytes (request job))
+            (elapsed (duration/nanoseconds (clock/since start)))]
+            (do
+              (if (equal/same bytes expected) () (fail (text/format "Mapped output changed for " count " sites")))
+              (if (> round 0) (array/set (get job samples) (- round 1) elapsed) ())))))))
+      (let/* [
+        (medians (array/map jobs (lambda [job]
+          (milliseconds (array/get (array/sorted (get job samples)) (i32/>>> samples 1))))))
+        (timings (array/map jobs (lambda [job]
+          (text/format "[" (text/join (array/map (get job samples) milliseconds) ",") "]"))))]
+        (text/format "{\"count\":" count ",\"medianMs\":[" (text/join medians ",")
+          "],\"timings\":[" (text/join timings ",") "]}")))))
+
+; Reports raw timings and medians only after all compiler outputs and mappings agree.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array runtime validator root work n :rest compilers)
+      (let/* [
+        (tools (new Tools runtime validator root work))
+        (samples (match (text/parse-i32 n)
+          ((Some value) :when (and (> value 0) (< value 2147483647) (= (i32/& value 1) 1)) value)
+          (_ (do (cli/eprintln "Expected a positive odd sample count") (cli/exit 2) (trap)))))
+        (rows (array/map (array/literal _ 500 2000 8000 16000)
+          (lambda [count] (row tools samples (array/length compilers) count))))]
+        (cli/println (text/format "{\"samples\":" samples ",\"compilers\":["
+          (text/join (array/map compilers json/quote) ",") "],\"rows\":[" (text/join rows ",") "]}"))))
+    (_ (cli/exit 2))))

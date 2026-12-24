@@ -4,9 +4,13 @@
 
 ## Repeated call positions
 
-Run `node bench/call-positions.mjs 7` to time mapped command builds with 500 to 16,000 call sites.
+Run `bench/call-positions.sh 7` to time mapped command builds with 500 to 16,000 call sites.
 Pass an optional saved compiler command after the sample count to alternate builds against a previous revision.
-The benchmark validates the generated Wasm, checks that every call maps to its written line and compares the full mapped output byte for byte.
+The [dX runner](call-positions.dx) snapshots both commands and checks each complete mapped build byte for byte, including the source names and markers.
+Each compiler gets one untimed warmup per fixture.
+The JSON report lists raw samples and median milliseconds in compiler argument order with the current checkout last.
+The timer covers starting Wasmtime, compiling the fixture and collecting the reply.
+Outside the timer, wasm-tools validates the module and the [position check](position-check.dx) independently decodes the generated map to check every call against its written line and column.
 Use paired runs only when both compilers should emit identical code and locations.
 
 ## Wasm source recovery

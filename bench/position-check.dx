@@ -1,0 +1,32 @@
+(import std/array)
+(import std/iter)
+(import std/option)
+(import std/source-map :as sm)
+(import std/text)
+
+; Generates one call at column four on each line after the three-line header.
+(fn program [(count i32/T)] text/T
+  (text/format "(fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n"
+    (text/join (array/repeat "    (divide 1)\n" count) "") "    ()))"))
+
+; Keeps only the last segment at a repeated offset, as a lookup at that byte does.
+(fn/private call [(group (array/T sm/Segment))] (option/T sm/Segment)
+  (let last (array/get group (- (array/length group) 1))
+    (match (get last location)
+      ((Some {column 4}) (variant _ Some last))
+      (_ (variant _ None)))))
+
+; Checks every mapped call against the expected zero-based source line and module extent.
+(fn valid [(mappings text/T) (size i32/T) (count i32/T)] bool/T
+  (match (sm/try-decode mappings)
+    ((Err _) false)
+    ((Ok index)
+      (let/* [
+        (groups (iter/runs-by (sm/segments index) (lambda [s] (get s offset))))
+        (calls (iter/filter-map groups call))
+        (lines (iter/range 3 (+ 3 count)))]
+        (iter/all (iter/zip-longest calls lines) (lambda [row]
+          (match row
+            ([(Some {:offset location (Some {source 0 :line})}) (Some expected)]
+              (and (< offset size) (= line expected)))
+            (_ false))))))))

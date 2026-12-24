@@ -59,14 +59,15 @@ Run the [prefix benchmark](bench/workloads.md#stored-prefix-lookup) with `./dx r
 Use `iter/zip-longest` to [align unequal streams](.claude/skills/dx/references/standard-library/lookahead.md) without losing trailing items.
 Use [paste](docs/guide/filters.md#join-two-inputs-by-line) to pair lines with `cli/file-lines` and `iter/try-zip-longest`.
 Use [option/transpose and result/transpose](.claude/skills/dx/references/standard-library/results.md#transposing-nested-options-and-results) to exchange nested wrappers while preserving errors.
+Use `source-map/segments` to [inspect mapped call positions](bench/emission.md#repeated-call-positions) with `bench/call-positions.sh`.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [mapped call position benchmark](bench/emission.md) to dX.
-Keep the independent source map check for every call, byte comparisons across compiler builds and alternating measurement order.
+Move the [direct binary emission benchmark](bench/emission.md#direct-binary-emission-for-fixtures) into dX.
+Validate every emitted module and check that unused declarations leave the empty command unchanged.
 
 ## Bootstrap details
 

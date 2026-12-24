@@ -1,5 +1,26 @@
+(import std/array)
+(import std/iter)
 (import std/result)
 (import std/source-map :as sm)
+
+(test "segment cursors preserve repeated offsets and explicit gaps independently"
+  (match (sm/try-decode "AAAA,A,AACA,C")
+    ((Ok index)
+      (let cursor (sm/segments index)
+        (and
+          (match (iter/next cursor) ((Some {offset 0 location (Some {line 0})}) true) (_ false))
+          (match (array/of-iter (sm/segments index))
+            ((:array {offset 0 location (Some {line 0})} {offset 0 location (None)}
+              {offset 0 location (Some {line 1})} {offset 1 location (None)}) true)
+            (_ false))
+          (match (iter/next cursor) ((Some {offset 0 location (None)}) true) (_ false))
+          (match (sm/maybe-lookup index 0) ((Some {line 1}) true) (_ false)))))
+    (_ false)))
+
+(test "an empty source map yields no segments"
+  (match (sm/try-decode "")
+    ((Ok index) (match (iter/next (sm/segments index)) ((None) true) (_ false)))
+    (_ false)))
 
 (test "source changes and unmapped offsets retain the previous original position"
   (let m (sm/create)

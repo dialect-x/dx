@@ -1,0 +1,22 @@
+(import position-check :as check)
+(import std/text)
+
+(test "the generated call starts at column four on the fourth line"
+  (text/= (check/program 1)
+    "(fn divide [(x i32/T)] i32/T (i32// 42 x))\n(fn main [] unit/T\n  (do\n    (divide 1)\n    ()))"))
+
+(test "call mappings must cover exactly the written lines in the same source"
+  (and
+    (check/valid "AAGI,CACA" 2 2)
+    (! (check/valid "AAGI,CACA" 2 1))
+    (! (check/valid "AAGI" 2 2))
+    (! (check/valid "AAGI,CAEA" 2 2))
+    (! (check/valid "ACGI" 2 1))
+    (! (check/valid "AAGI,CACA" 1 2))
+    (! (check/valid "?" 2 1))))
+
+(test "a later gap or mapping at the same byte replaces the earlier one"
+  (and
+    (check/valid "AAGI,A,CAAA" 2 1)
+    (! (check/valid "AAGI,A" 2 1))
+    (check/valid "AACI,AAEA" 1 1)))
