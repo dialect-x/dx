@@ -1,0 +1,28 @@
+; Declares a tag with no payload.
+(tag unused [])
+; Carries a failure code.
+(tag problem [i32/T])
+; Supplies the base for both exception paths.
+(global base i32/T 40)
+; Throws the imported failure.
+(fn fail [] i32/T (throw problem 2))
+; Adds one before the client initializes the table.
+(fn next [(x i32/T)] i32/T (+ x 1))
+; Shares typed callbacks with the client.
+(table slots (FnRef i32/T i32/T) 2 3 :init (ref/func next))
+; Provides a table with an incompatible element type.
+(table spare funcref 1)
+; Starts the command.
+(fn main [] unit/T ())
+; Exposes the failing operation.
+(export "fail" fail)
+; Shares the base value.
+(export "base" (global base))
+; Exposes the empty tag.
+(export "unused" (tag unused))
+; Shares the failure tag.
+(export "problem" (tag problem))
+; Exposes the typed table.
+(export "slots" (table slots))
+; Exposes the erased table.
+(export "spare" (table spare))

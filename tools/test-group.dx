@@ -38,6 +38,7 @@
       (new Row "indirect-calls" (variant Area Wasm) "Indirect result signatures, tail dispatch and callback identity")
       (new Row "table-limits" (variant Area Wasm) "Unsigned table limits")
       (new Row "active-elements" (variant Area Wasm) "Active elements and table initialization")
+      (new Row "bindings" (variant Area Wasm) "Shared tables and forwarded tags")
       (new Row "passive-elements" (variant Area Wasm) "Shared passive elements in tables and arrays")
       (new Row "array-data" (variant Area Wasm) "Passive array segments and trapping initialization")
       (new Row "literals" (variant Area Wasm) "Scalar folding, UTF-16 guards and traps")

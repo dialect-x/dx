@@ -1,0 +1,7 @@
+(assert_return (invoke $consumer "caught") (i32.const 42))
+(assert_return (invoke $checks "tags") (i32.const 1))
+(assert_return (invoke $reader "read") (i32.const 40))
+(assert_return (invoke $consumer "read") (i32.const 40))
+(assert_return (invoke $checks "replace") (i32.const 23))
+(assert_return (invoke $reader "read") (i32.const 23))
+(assert_return (invoke $consumer "read") (i32.const 23))

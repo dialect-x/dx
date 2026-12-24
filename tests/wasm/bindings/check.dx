@@ -1,0 +1,34 @@
+; Names the native callback shared by the two instances.
+(type/alias Step (FnRef i32/T i32/T))
+
+; Imports the original failure tag.
+(import/tag original "env" "problem" [i32/T])
+; Imports the same tag from the client.
+(import/tag forwarded "client" "forward" [i32/T])
+; Imports a distinct tag with the same signature.
+(import/tag local "client" "local" [i32/T])
+; Raises the original tag.
+(import/fn send "client" "send" [] unit/T :wasm/type (FnRef unit/T))
+; Raises the local tag.
+(import/fn other "client" "other" [] unit/T :wasm/type (FnRef unit/T))
+; Reads the replacement callback.
+(import/table own "client" "own" Step 1)
+; Writes through the re-exported table.
+(import/table shared "client" "shared" Step 2 3)
+
+; Catches the same payload through the original and forwarded names.
+(fn tags [] bool/T
+  (and
+    (try (do (send) false)
+      (catch local [_] false)
+      (catch original [n] (= n 40)))
+    (try (do (send) false)
+      (catch forwarded [n] (= n 40)))
+    (try (do (other) false)
+      (catch forwarded [_] false)
+      (catch local [n] (= n 7)))))
+
+; Installs a callback through the client alias and returns its result.
+(fn replace [] i32/T
+  (let f (table/get own 0)
+    (do (table/set shared 1 f) (apply f 20))))

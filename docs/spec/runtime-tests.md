@@ -51,6 +51,7 @@ The [diagnostic tests](../../compiler/diagnostic.test.dx) distinguish native res
 The [propagation tests](../../tests/propagation.test.dx) exercise generic recovery with a new error type while [compiler checks](../../tests/propagation.mjs) reject changed success types and invalid raises in unused generic functions.
 The [table tests](../../tests/standalone/table.test.dx) exercise overlapping copies, widening, dropped segments and growth.
 The [host checks](../../tests/wasm/active-elements/copy.wast) verify forward exports, imported table identity and unchanged entries after failed copies.
+Run `tests/run-wasm.sh bindings binding-command` to [check forwarded tags](../../tests/wasm/bindings/check.dx), shared table updates and link failures for incompatible imports.
 
 The [Wasm reader tests](../../tests/standalone/wasm.test.dx) check reference-call offsets and signature indices along with active, passive and declarative element contents.
 The [text tests](../../tests/text.test.dx) compose field operations and the [decimal tests](../../tests/decimal.test.dx) cover both signed integer widths.

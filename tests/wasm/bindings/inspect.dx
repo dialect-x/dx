@@ -1,0 +1,23 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+; Checks all six imports regardless of declaration order, including the unused tag and table.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "consumer.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/imports bytes) ((Ok imports) imports) (_ (trap))))
+    (has (lambda [(name text/T) (kind text/T)]
+      (list/any items (lambda [item]
+        (and (text/= (get item module) "env") (text/= (get item name) name)
+          (text/= kind (match (get item descriptor)
+            ((Function _) "function")
+            ((Table _ _) "table")
+            ((Tag _) "tag")
+            ((Global _ _) "global")
+            (_ ""))))))))]
+    (if (and (= (list/length items) 6)
+      (has "base" "global") (has "fail" "function")
+      (has "problem" "tag") (has "unused" "tag")
+      (has "slots" "table") (has "spare" "table"))
+      () (do (cli/eprintln "Unexpected binding imports") (trap)))))

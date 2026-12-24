@@ -1,0 +1,15 @@
+; Names the imported payload type.
+(type/alias Code i32/T)
+; Names the table element type.
+(type/alias Step (FnRef i32/T i32/T))
+; Imports an unused tag.
+(import/tag unused "env" "unused" [])
+; Imports an unused table.
+(import/table spare "env" "spare" funcref 1)
+; Imports the shared callbacks.
+(import/table slots "env" "slots" Step 2 3)
+; Imports a tag with an aliased payload.
+(import/tag problem "env" "problem" [Code])
+(fn/private twice [(n i32/T)] i32/T (+ n n))
+; Replaces the second callback at instantiation.
+(elements slots 1 [twice])

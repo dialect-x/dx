@@ -1,0 +1,37 @@
+(import binding :as b)
+; Declares a distinct tag with the same payload.
+(tag local [i32/T])
+; Adds three after replacing the shared slot.
+(fn add [(n i32/T)] i32/T (+ n 3))
+; Stores the replacement callback.
+(table own (FnRef i32/T i32/T) 1 :init (ref/func add))
+; Reads the shared base.
+(import/global base "env" "base" i32/T)
+; Calls the throwing provider.
+(import/fn fail "env" "fail" [] i32/T)
+; Catches the imported failure and adds the base.
+(fn caught [] i32/T (try (fail) (catch b/problem [code] (+ code (global/get base)))))
+; Throws the imported tag.
+(fn send [] unit/T (throw b/problem (global/get base)))
+; Throws the local tag.
+(fn other [] unit/T (throw local 7))
+; Invokes the shared callback.
+(fn read [] i32/T (apply (table/get b/slots 1) 20))
+; Starts the command.
+(fn main [] unit/T ())
+; Exposes the caught result.
+(export "caught" caught)
+; Exposes the forwarded exception.
+(export "send" send)
+; Exposes the table read.
+(export "read" read)
+; Exposes the local exception.
+(export "other" other)
+; Exposes the local tag.
+(export "local" (tag local))
+; Re-exports the imported tag.
+(export "forward" (tag b/problem))
+; Exposes the replacement table.
+(export "own" (table own))
+; Re-exports the imported table.
+(export "shared" (table b/slots))
