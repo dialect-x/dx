@@ -51,8 +51,6 @@ async function request(path, mode, line, column) {
   const reply = JSON.parse(value)
   assert.equal(reply.ok, true, value)
   if (mode.includes('--sexp')) return reply.forms
-  if (mode === 'type --with-definition' || line === '--select') return reply.matches
-  if (line === '--offsets') return reply[mode + 's']
   assert.ok(reply[mode] === null || typeof reply[mode] === 'string', value)
   return reply[mode] ?? ''
 }
@@ -164,106 +162,6 @@ try {
     [3, 48, 2, 14], [3, 53, 3, 41], [5, 8, 3, 13], [5, 16, 4, 6],
     [6, 41, 6, 36], [7, 52, 7, 30],
   ]) assert.equal(await definitionAt(line, column), join(cwd, file) + ':' + row + ':' + col, line + ':' + column)
-  const calls = join(cwd, 'calls.dx')
-  const helper = join(cwd, 'helper.dx')
-  const local = '(fn/private value [] i32/T 1)'
-  const invoke = '(fn use [] i32/T (let _ "😀" (+ (value) (h/value))))'
-  writeFileSync(helper, '(fn value [] i32/T 2)', {flag: 'wx'})
-  writeFileSync(calls, [
-    '(import helper :as h)', local, invoke,
-    '(fn shadow [(value (-> i32/T))] i32/T (value))',
-  ].join('\r\n'), {flag: 'wx'})
-  const callColumn = name => [...invoke.slice(0, invoke.indexOf(name))].length + 1
-  const imported = callColumn('h/value')
-  {
-    const args = ['--compiler', standalone]
-    const hit = JSON.parse(run(0, 'select', ...args, '--json', '(atom h/value)', calls).stdout)
-    assert.equal(hit.start, readFileSync(calls, 'utf8').indexOf('h/value'))
-    const selector = '(atom value)'
-    const spans = run(0, 'select', ...args, '--json', selector, calls).stdout.trim().split('\n').map(line => JSON.parse(line))
-    assert.equal(spans.length, 4)
-    for (const mode of ['type', 'definition']) {
-      const expected = run(0, mode, ...args, calls, '3', String(imported)).stdout
-      assert.equal(run(0, mode, ...args, calls, '--offset', String(hit.start)).stdout, expected)
-      const batch = run(0, mode, ...args, calls, '--offsets', String(hit.start + 1), '0', String(hit.start),
-        ...spans.map(s => String(s.start)))
-      const [inside, miss, first, ...answers] = JSON.parse(batch.stdout)
-      assert.equal(answers.length, spans.length)
-      assert.deepEqual([inside, miss, first], [expected.trimEnd(), null, expected.trimEnd()])
-      const selected = JSON.parse(run(0, mode, ...args, calls, '--select', selector).stdout)
-      assert.deepEqual(selected, spans.map(({start, end}, i) => ({start, end, [mode]: answers[i]})))
-      const alternatives = '(any (atom value) (atom h/value) (atom value))'
-      const combined = [...selected, {start: hit.start, end: hit.end, [mode]: expected.trimEnd()}]
-      assert.deepEqual(await request(calls, mode, '--select', alternatives),
-        combined.sort((a, b) => a.start - b.start))
-      const scoped = '(inside (form fn use) (atom h/value))'
-      assert.deepEqual(await request(calls, mode, '--select', scoped),
-        [{start: hit.start, end: hit.end, [mode]: expected.trimEnd()}])
-    }
-    assert.equal(run(0, 'type', ...args, calls, '--select', '(atom missing)').stdout, '[]\n')
-    assert.match(run(1, 'type', ...args, calls, '--select', '(form missing)').stderr, /returns atoms/)
-    assert.match(run(1, 'type', ...args, calls, '--select', '(any (atom value) (form missing))').stderr, /returns atoms/)
-    assert.match(run(2, 'definition', ...args, calls, '--select').stderr, /Usage: dx definition/)
-    const references = (...anchor) => JSON.parse(run(0, 'references', ...args, calls, ...anchor).stdout)
-    const definitions = []
-    for (const {start, end, line, column} of spans) {
-      definitions.push({start, end, definition: await request(calls, 'definition', line, column)})
-    }
-    assert.deepEqual(references('2', '13'), definitions.slice(0, 2))
-    assert.deepEqual(references('--offset', String(spans[3].start + 1)), definitions.slice(2))
-    assert.deepEqual(references('--select', '(inside (form fn use) (atom h/value))'),
-      [{start: hit.start, end: hit.end, definition: helper + ':1:5'}])
-    for (const name of ['missing', 'value']) {
-      assert.match(run(1, 'references', ...args, calls, '--select', '(atom ' + name + ')').stderr, /exactly one/)
-    }
-    assert.match(run(2, 'references', ...args, calls, '--offsets', '1', '2').stderr, /Usage: dx references/)
-    const saved = readFileSync(calls, 'utf8')
-    const preview = saved.slice(0, spans[2].start) + saved.slice(spans[2].start).replaceAll('value', 'action')
-    for (const anchor of [['4', '14'], ['--offset', String(spans[3].start)], ['--select', '(inside (form value ->) (atom value))']]) {
-      assert.equal(run(0, 'rename', ...args, calls, ...anchor, 'action').stdout, preview)
-    }
-    assert.match(run(1, 'rename', ...args, calls, '--select', selector, 'action').stderr, /exactly one/)
-    assert.match(run(1, 'rename', ...args, calls, '2', '13', 'action').stderr, /explicit local binding/)
-    assert.match(run(2, 'rename', ...args, calls, '4', '14').stderr, /Usage: dx rename/)
-    assert.equal(readFileSync(calls, 'utf8'), saved)
-    const split = readFileSync(calls, 'utf8').indexOf('😀') + 1
-    const both = ['type', ...args, '--with-definition', calls]
-    const hole = readFileSync(join(cwd, file), 'utf8').indexOf('_')
-    assert.deepEqual(JSON.parse(run(0, 'type', ...args, '--with-definition', file, '--select', '(atom _)').stdout),
-      [{start: hole, end: hole + 1, type: 'i32/T', definition: null}])
-    for (const query of [
-      ['--offsets', String(hit.start), '0', String(spans[3].start), String(hit.start)],
-      ['--select', '(any (atom value) (atom h/value))'],
-    ]) {
-      const positions = query.slice(1).join(' ')
-      const types = await request(calls, 'type', query[0], positions)
-      const paths = await request(calls, 'definition', query[0], positions)
-      const expected = types.map((type, i) => query[0] === '--offsets'
-        ? {type, definition: paths[i]} : {...type, ...paths[i]})
-      assert.deepEqual(JSON.parse(run(0, ...both, ...query).stdout), expected)
-      assert.deepEqual(await request(calls, 'type --with-definition', query[0], positions), expected)
-    }
-    assert.match(run(1, ...both, '--offsets', '0', String(split)).stderr, /splits a surrogate pair/)
-    assert.match(run(2, ...both, '1', '1').stderr, /--with-definition/)
-    assert.deepEqual(JSON.parse(run(0, ...both, '--select', '(atom missing)').stdout), [])
-    assert.match(run(1, 'type', ...args, calls, '--offset', String(split)).stderr, /splits a surrogate pair/)
-    assert.match(run(1, 'type', ...args, calls, '--offsets', String(hit.start), String(split)).stderr, /splits a surrogate pair/)
-    assert.match(run(2, 'type', ...args, calls, '--offsets').stderr, /Usage: dx type/)
-    assert.match(run(1, 'definition', ...args, calls, '--offset', '0').stderr, /no definition/)
-    assert.match(run(1, 'type', ...args, calls, '--offset', '2147483647').stderr, /outside source/)
-    for (const value of ['-1', '1.5', '2147483648']) {
-      assert.match(run(2, 'type', ...args, calls, '--offset', value).stderr, /Usage: dx type/)
-    }
-  }
-  assert.equal(run(0, 'definition', 'calls.dx', '3', String(imported)).stdout, helper + ':1:5\n')
-  assert.equal(await position(calls, 'definition', 3, callColumn('value')), calls + ':2:13')
-  assert.equal(await position(calls, 'definition', 3, imported), helper + ':1:5')
-  writeFileSync(helper, '\n  (fn value [] i32/T 2)')
-  assert.equal(await position(calls, 'definition', 3, imported), helper + ':2:7')
-  assert.equal(run(0, 'definition', 'calls.dx', '4', '41').stdout, calls + ':4:14\n')
-  assert.match(run(1, 'definition', 'calls.dx', '3', '1').stderr, /no definition at this position/)
-  assert.match(run(2, 'definition', 'calls.dx', '0', '1').stderr, /Usage: dx definition/)
-  assert.match(run(0, 'definition', '--help').stdout, /Usage: dx definition/)
   const pair = join(repo, 'std/pair.dx')
   const pairLine = readFileSync(pair, 'utf8').split('\n').findIndex(line => line.startsWith('(fn (make ')) + 1
   assert.equal(run(0, 'definition', file, '4', '13').stdout, pair + ':' + pairLine + ':6\n')

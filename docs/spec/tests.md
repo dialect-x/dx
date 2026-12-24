@@ -514,6 +514,11 @@ An edit to the dependency must produce the source diagnostic and no partial snap
 The [binding fixture](../../tests/fixtures/snapshot/bindings.dx) checks each read against the declaration selected through shadowing, record shorthand and closure capture.
 The combined `dx calls --bindings` report must contain the exact standalone reports joined into one expression.
 
+Run `tests/commands.sh position-queries` for [selector, offset and reference checks](../../tests/commands/position-queries.sh) without Node.
+The [dX fixture](../../tests/fixtures/position-queries.dx) specifies the expected spans and declarations for a function, an import and a parameter with the same name.
+Rename previews must preserve CRLF separators and leave the file unchanged.
+One checker stays open through the edit that moves the imported function.
+
 Run `tests/commands.sh repository-queries` to compare batched UTF-16 offsets with one-based line and scalar column requests without Node.
 The [dX fixture](../../tests/fixtures/repository-queries.dx) finds each unique source fragment and resolves the token on the same line.
 It checks 20 types and definitions in `tools/find-files.dx`, `std/map.dx`, `std/fold.dx` and `std/lookup.dx`.

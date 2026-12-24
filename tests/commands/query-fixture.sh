@@ -1,4 +1,5 @@
 # Shares checker sessions between the local and repository query groups.
+query_dx=$PWD/dx
 pid=
 cleanup() {
   if [[ $pid ]]; then
@@ -21,7 +22,7 @@ standalone() {
 }
 # Keep one process alive until all requests for this path have replies.
 start_checker() {
-  ./dx check --compiler "$compiler" --stdio "$entry" <"$work/input" >"$work/output" &
+  "$query_dx" check --compiler "$compiler" --stdio "$entry" <"$work/input" >"$work/output" &
   pid=$!
   exec 3>"$work/input" 4<"$work/output"
 }

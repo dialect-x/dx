@@ -60,7 +60,7 @@ tests/commands/callback-fixture.sh callback-results callback-fields callback-par
 tests/commands/depth-fixture.sh expression-depth constructor-depth
 tests/commands/edit-fixture.sh fix select-directory select-output select-source select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
-tests/commands/query-fixture.sh local-definitions repository-queries
+tests/commands/query-fixture.sh local-definitions position-queries repository-queries
 tests/commands/tool-checkout.sh cold-tools search-reuse
 tests/comment.test.dx guide-examples
 tests/component-string.c component-string
@@ -102,6 +102,7 @@ tests/fixtures/packed-method/tuple.dx packed-view
 tests/fixtures/packed-method/view.dx packed-view
 tests/fixtures/packed-view.dx packed-view
 tests/fixtures/persistent-cursor.dx packed-view
+tests/fixtures/position-queries.dx position-queries
 tests/fixtures/reachability/check.dx command-references
 tests/fixtures/reachability/host.wast command-references
 tests/fixtures/reachability/metadata.dx command-references

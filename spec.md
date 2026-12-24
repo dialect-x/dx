@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh snapshots` to check [call](tests/fixtures/snapshot/calls.dx) and [binding](tests/fixtures/snapshot/bindings.dx) snapshots with the dX analysis library without Node.
-The combined report must preserve both standalone snapshots, including the exact source revisions.
+Run `tests/commands.sh position-queries` for [offset, selector, reference and rename checks](tests/commands/position-queries.sh) without Node.
+The checker stays open while an edit moves the imported declaration to another line.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move [offset and selector queries](tests/type-query.mjs) for local, imported and shadowed names to dX.
-Keep the same checker alive across the dependency edit and verify repeated offsets, missing answers, references, replacements and invalid UTF-16 positions.
+Move [S-expression type reports](tests/type-query.mjs) to dX.
+Compare standalone output with resident replies, preserve stdin bytes and verify the effect rows on record callbacks and returned functions.
 
 ## Bootstrap details
 

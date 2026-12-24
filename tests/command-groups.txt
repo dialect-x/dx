@@ -61,6 +61,7 @@ all local-inference script tests/commands/local-inference.sh --compiler
 all expression-depth script tests/commands/expression-depth.sh --compiler
 all constructor-depth script tests/commands/constructor-depth.sh --compiler
 all script script tests/commands/script.sh --compiler
+all position-queries script tests/commands/position-queries.sh --compiler
 all repository-queries script tests/commands/repository-queries.sh --compiler
 all snapshots script tests/commands/snapshots.sh --compiler
 all type-query wasi tests/type-query.mjs --compiler @compiler

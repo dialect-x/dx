@@ -83,7 +83,7 @@ The [command tests](../../tests/wasm/aggregates/run.sh) compare binaries and exe
 
 [Named record patterns](../../.claude/skills/dx/references/types/fields.md) can bind fields directly from fresh constructors and copies.
 The compiler preserves evaluation order, delayed reads of nested mutable fields, packed storage conversions and visibility.
-[Type queries](../../tests/type-query.mjs) cover shorthand, labels and renamed bindings.
+[Type queries](../../tests/fixtures/local-definitions.dx) cover shorthand, labels and renamed bindings.
 
 ## Diagnostics for literals and nullable patterns
 
