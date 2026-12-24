@@ -41,37 +41,6 @@ const compiled = source => invoke(['build', '--module', '-'], source)
 try {
   const entry = save('value "α".dx', many)
   const bytes = invoke(['build', '--module', entry, '-o', '-'])
-  assert.deepEqual(compiled(many), bytes)
-  const value = module(bytes)
-  assert.equal(value.answer(), 6765)
-  assert.equal(value.large(), -9007199254740993n)
-  assert.equal(value.flag(), 1)
-  assert.deepEqual(compiled(forms), compiled('(fn answer [] i32/T 6765)'))
-  assert.match(String(invoke(['test', '--stdin-file', entry], many)), /1 passed/)
-  assert.match(String(invoke(['test', '-'], many)), /1 passed/)
-  const first = save('first.dx', '(test "first" true)')
-  const last = save('last.dx', '(test "last" true)')
-  assert.match(String(invoke(['test', '--jobs', '2', first, entry, last])), /3 passed/)
-
-  // Substitution uses the ordinary literal pool and leaves no runtime helper or host dependency.
-  const message = value => '(global/private label text/T ' + value + ') (fn label-text [] text/T (global/get label))'
-  const badge = '(import std/text) (fn/private badge [(n i32/T)] text/T (text/format "🌍" n)) '
-  assert.deepEqual(compiled(badge + message('(compile (badge (compile (+ 40 2))))')), compiled(message('"🌍42"')))
-  const oversized = '(fn/private skipped [] text/T (compile (ref/cast text/T (u16-array/repeat 65 129))))'
-  invoke(['check', '-'], oversized)
-  assert.match(invoke(['build', '--module', '-'], oversized + forms, 1),
-    /^<stdin>:1:\d+: expected at most 128 compile-time UTF-16 code units/)
-
-  const defaults = compiled('(import std/default)\n' +
-    '(fn zero [] i32/T (compile (default/value)))\n' +
-    '(fn wide [] i64/T (compile (default/value)))\n' +
-    '(fn flag [] bool/T (compile (default/value)))\n' +
-    '(fn blank [] text/T (compile (default/value)))\n' +
-    '(fn empty [] bool/T (ref/same (blank) ""))')
-  const standard = module(defaults)
-  assert.deepEqual([standard.zero(), standard.wide(), standard.flag()], [0, 0n, 0])
-  assert.equal(standard.empty(), 1)
-
   const main = save('main.dx', '(fn answer [] i32/T 7)' + command)
   const output = file('output.wasm')
   assert.equal(String(invoke(['run', main])), '7\n')

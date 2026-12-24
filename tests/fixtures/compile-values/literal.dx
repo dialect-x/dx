@@ -1,0 +1,3 @@
+(global/private label text/T "🌍42")
+; Returns the pooled label.
+(fn label-text [] text/T (global/get label))

@@ -1,0 +1,5 @@
+(import std/text)
+(fn/private badge [(n i32/T)] text/T (text/format "🌍" n))
+(global/private label text/T (compile (badge (compile (+ 40 2)))))
+; Returns the pooled label.
+(fn label-text [] text/T (global/get label))

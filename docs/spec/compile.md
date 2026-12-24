@@ -102,7 +102,7 @@ Intermediate strings are subject to the ordinary [evaluation limits](#evaluation
 ```
 
 The emitted module uses the same literal pool as a handwritten string.
-The [module checks](../../tests/compile-transport.mjs) compare the Wasm bytes with the literal version after removing a helper used only during the build.
+The [module checks](../../tests/commands/compile-values.sh) compare the Wasm bytes with the literal version after removing a helper used only during the build.
 The evaluator preserves [all code units](../../tests/compile.test.dx), including zeros and isolated surrogates from packed arrays.
 An operation inside the computation can still reject ill-formed text according to its own contract.
 
@@ -158,4 +158,5 @@ A timeout, exhausted limit or trap fails the build.
 
 An [embedding host](../guide/embedding.md#evaluate-build-time-values) supplies its own evaluator explicitly.
 The [adapter](../../compiler/adapter.dx) itself stays import-free.
+Run `tests/commands.sh compile-values` to check scalar results, literal substitution, test discovery and the UTF-16 limit without Node.
 For the implementation checks, see the [language tests](../../compiler/compile-expression.test.dx), [exchange tests](../../compiler/compile-exchange.test.dx), [command tests](../../tests/compile-transport.mjs) and [host limits](../../tests/compile-evaluator.mjs).

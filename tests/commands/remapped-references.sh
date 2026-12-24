@@ -4,6 +4,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+source "$repo/tests/commands/binary.sh"
 export DX_CACHE_DIR=$work/cache
 fixture=$repo/tests/fixtures/remapped
 # Exercise the native launcher even when the mixed test runner has Node installed.
@@ -26,12 +27,6 @@ if compgen -G "$DX_CACHE_DIR/dx-*trace-v1/*.frames" >/dev/null; then
 fi
 "$repo/dx" build "$fixture/check.dx" -o check.wasm
 wasmtime run -W gc=y,function-references=y,tail-call=y --dir . check.wasm
-binary() {
-  local name=$1
-  echo "(module \$$name binary"
-  od -An -v -tx1 "$name.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
-  echo ')'
-}
 aliases=(applied direct generic-alias generic chain shadow same closure)
 for name in "${aliases[@]}"; do
   "$repo/dx" build "$name.dx" -o "$name.wasm"
@@ -43,19 +38,19 @@ done
 cmp generic.stripped generic-alias.stripped
 for name in globals cycles capture; do
   "$repo/dx" build "$fixture/$name.dx" -o "$name.wasm"
-  binary "$name" >"$name.binary"
+  binary_module "$name" "\$$name" >"$name.binary"
 done
 {
   cat "$fixture/host.wast"
   for name in local imports; do
-    binary "$name"
+    binary_module "$name" "\$$name"
   done
   cat "$fixture/check.wast"
   for name in globals cycles capture; do
     sed "/^;; COMMAND$/r $name.binary" "$fixture/$name.wast"
   done
   for name in "${aliases[@]}"; do
-    binary "$name"
+    binary_module "$name" "\$$name"
     echo "(assert_return (invoke \$$name \"answer\") (i32.const 42))"
   done
 } >remapped.wast

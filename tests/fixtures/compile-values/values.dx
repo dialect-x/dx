@@ -1,0 +1,9 @@
+(fn/private fib [(n i32/T)] i32/T (if (< n 2) n (+ (fib (- n 1)) (fib (- n 2)))))
+; Returns the compile-time Fibonacci result.
+(fn answer [] i32/T (compile (fib 20)))
+; Returns an integer beyond exact double precision.
+(fn large [] i64/T (compile (i64/literal "-9007199254740993")))
+(global/private enabled bool/T (compile (> 21 5)))
+; Returns the compiled flag.
+(fn flag [] bool/T (global/get enabled))
+(test "values" (and (flag) (= 6765 (answer)) (i64/= (large) (i64/literal "-9007199254740993"))))

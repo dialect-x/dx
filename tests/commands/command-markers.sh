@@ -5,6 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+source "$repo/tests/commands/binary.sh"
 export DX_CACHE_DIR=$work/cache
 fixture=$repo/tests/fixtures/markers
 features=gc=y,function-references=y,tail-call=y
@@ -32,13 +33,8 @@ for name in node flags {text,byte-array}-{send,receive}; do
   cmp "$name-first.wasm" "$name-other.wasm"
 done
 
-binary() {
-  echo "(module ${2-} binary"
-  od -An -v -tx1 "$1.wasm" | sed 's/ /\\/g;s/^/"/;s/$/"/'
-  echo ')'
-}
 run() {
-  binary "$1"
+  binary_module "$1"
   echo '(assert_return (invoke "_start"))'
   echo "(assert_return (get \$sink \"count\") (i32.const $(($# - 1))))"
   if (( $# == 3 )); then
@@ -50,34 +46,34 @@ run() {
 {
   cat "$fixture/report.wast"
   run local 41 42
-  binary library
+  binary_module library
   echo '(register "host")'
-  binary exported
+  binary_module exported
   echo '(register "command")'
-  binary bridge
+  binary_module bridge
   echo '(assert_return (invoke "test") (i32.const 41))'
   run made 41
   run classified 42
-  binary collision
+  binary_module collision
   echo '(assert_return (invoke "inspect" (i32.const 0)) (i32.const 0))'
   echo '(assert_return (invoke "inspect" (i32.const 1)) (i32.const 1))'
-  binary node-first
+  binary_module node-first
   echo '(assert_return (invoke "answer" (i32.const 42)) (i32.const 42))'
-  binary flags-first
+  binary_module flags-first
   echo '(assert_return (invoke "test" (i32.const 0)) (i32.const 0))'
   echo '(assert_return (invoke "again" (i32.const 1)) (i32.const 1))'
   echo '(assert_return (invoke "verify") (i32.const 0))'
 
-  binary provider-input
+  binary_module provider-input
   echo '(register "host")'
   run read 41
   run next 42
   run deep 43
-  binary provider-rival
+  binary_module provider-rival
   echo '(register "host")'
   for name in read next deep; do
     echo '(assert_unlinkable'
-    binary "$name"
+    binary_module "$name"
     echo '"incompatible import type")'
   done
 } >markers.wast
@@ -86,9 +82,9 @@ for kind in text byte-array; do
   width=i16
   if [[ $kind == byte-array ]]; then width=i8; fi
   {
-    binary "$kind-send-first"
+    binary_module "$kind-send-first"
     echo '(register "host")'
-    binary "$kind-receive-other" '$receiver'
+    binary_module "$kind-receive-other" '$receiver'
     echo '(register "client")'
     sed "s/(mut i16)/(mut $width)/" "$fixture/packed.wast"
   } >"$kind.wast"

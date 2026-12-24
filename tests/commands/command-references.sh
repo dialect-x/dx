@@ -5,6 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+source "$repo/tests/commands/binary.sh"
 export DX_CACHE_DIR=$work/cache LC_ALL=C
 fixture=$repo/tests/fixtures/reachability
 features=gc=y,function-references=y,tail-call=y
@@ -26,9 +27,7 @@ cmp before.wasm numbers.wasm
 build procedure --module
 {
   cat "$fixture/host.wast"
-  echo '(module binary'
-  od -An -v -tx1 procedure.wasm | sed 's/ /\\/g;s/^/"/;s/$/"/'
-  echo ')'
+  binary_module procedure
   cat "$fixture/procedure.wast"
 } >procedure.wast
 wasmtime wast -W "$features" procedure.wast

@@ -1,0 +1,11 @@
+(import std/default)
+; Returns the default integer.
+(fn zero [] i32/T (compile (default/value)))
+; Returns the default wide integer.
+(fn wide [] i64/T (compile (default/value)))
+; Returns the compiled flag.
+(fn flag [] bool/T (compile (default/value)))
+; Returns the default text.
+(fn blank [] text/T (compile (default/value)))
+; Checks that the empty literal shares the default value.
+(fn empty [] bool/T (ref/same (blank) ""))
