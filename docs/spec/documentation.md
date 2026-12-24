@@ -96,6 +96,7 @@ Keep rendering pure and allow a future interactive host to supply events and eff
 The [documentation package](../../pkg/documentation) identifies Markdown fences and tags and maps runnable examples back to source lines.
 Use `tests/commands.sh doc-test` to check those positions against the test runner.
 
+Run `tests/commands.sh manual` for [HTML rendering, Markdown section searches and extraction](../../tests/commands/manual.sh).
 Run `./dx run pkg/manual.dx std/comment < std/comment.dx > comment.html` for a [single-module HTML reference](../../pkg/README.md#generating-an-api-page).
 The command consumes the documentation and HTML libraries through a [local manifest](../../pkg/dx.lib).
 It renders paragraphs, headings, inline code and fenced examples and links diagnostics to the affected sections.

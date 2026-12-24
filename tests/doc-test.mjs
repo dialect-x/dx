@@ -130,68 +130,6 @@ try {
       ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
   assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)
 
-  // Exercise the packaged command through stdin without granting access to a source directory.
-  const manual = input => spawnSync(join(repo, 'dx'), ['run', join(repo, 'pkg/manual.dx'), 'sample'], {
-    cwd, input, encoding: 'utf8',
-  })
-  const page = manual(overview)
-  assert.equal(page.status, 0, page.stderr)
-  assert.match(page.stdout, /<title>sample<\/title>/)
-  assert.match(page.stdout, /<h2>twice<\/h2>/)
-  assert.doesNotMatch(page.stdout, /detached|\(\+ x x\)/)
-  const invalidInput = manual(Buffer.from([0xff]))
-  assert.equal(invalidInput.status, 1)
-  assert.equal(invalidInput.stdout, '')
-  assert.match(invalidInput.stderr, /cannot read UTF-8/)
-
-  const outline = '🙂\r\n# A\r\n~~~\n# Fake\n~~~\r\n  ## A\nlast'
-  const section = (input, ...args) => spawnSync(join(repo, 'dx'), ['run', join(repo, 'pkg/section.dx'), ...args], {
-    cwd, input, encoding: 'utf8',
-  })
-  const headings = section(outline)
-  assert.equal(headings.status, 0, headings.stderr)
-  assert.equal(headings.stdout, '2\t1\t#a\tA\n6\t2\t#a-1\tA\n')
-  for (const [fragment, expected] of [['a', outline.slice(4)], ['#a-1', '  ## A\nlast']]) {
-    const part = section(outline, fragment)
-    assert.equal(part.status, 0, part.stderr)
-    assert.equal(part.stdout, expected)
-  }
-  for (const flag of ['--search=', '--contains=']) {
-    const scopedHeadings = section(outline, '#a-1', flag)
-    assert.equal(scopedHeadings.status, 0, scopedHeadings.stderr)
-    assert.equal(scopedHeadings.stdout, '6\t2\t#a-1\tA\n')
-  }
-  const sectionHelp = section(Buffer.from([0xff]), '--help')
-  assert.equal(sectionHelp.status, 0, sectionHelp.stderr)
-  assert.equal(sectionHelp.stdout.match(/\(default: ""\)/g)?.length, 2)
-  const hits = section('# Straße\n## STRASSE\n# Straße\n', '--search', 'STRASSE')
-  assert.equal(hits.status, 0, hits.stderr)
-  assert.equal(hits.stdout, '1\t1\t#straße\tStraße\n2\t2\t#strasse\tSTRASSE\n3\t1\t#straße-1\tStraße\n')
-  const scoped = section(outline, '--search', 'a', '#a-1')
-  assert.equal(scoped.status, 0, scoped.stderr)
-  assert.equal(scoped.stdout, '6\t2\t#a-1\tA\n')
-  const noHeading = section(outline, '--search', 'fake')
-  assert.equal(noHeading.status, 0, noHeading.stderr)
-  assert.equal(noHeading.stdout, '')
-  const fencedMatch = section(outline, '--contains', 'fake')
-  assert.equal(fencedMatch.status, 0, fencedMatch.stderr)
-  assert.equal(fencedMatch.stdout, '2\t1\t#a\tA\n')
-  const mentions = section(outline, '--search', 'a-1', '--contains', 'LAST', '#a')
-  assert.equal(mentions.status, 0, mentions.stderr)
-  assert.equal(mentions.stdout, '6\t2\t#a-1\tA\n')
-  const noScope = section(outline, '--search', 'a', '#fake')
-  assert.equal(noScope.status, 1)
-  assert.equal(noScope.stdout, '')
-  assert.equal(noScope.stderr, 'section: unknown heading #fake\n')
-  const missingHeading = section(outline, 'fake')
-  assert.equal(missingHeading.status, 1)
-  assert.equal(missingHeading.stdout, '')
-  assert.equal(missingHeading.stderr, 'section: unknown heading #fake\n')
-  const invalidSection = section(Buffer.from([0xff]))
-  assert.equal(invalidSection.status, 1)
-  assert.equal(invalidSection.stdout, '')
-  assert.match(invalidSection.stderr, /cannot read UTF-8/)
-
   // Follow the public catalog to the example a plugin user receives.
   const marketplace = JSON.parse(readFileSync(join(repo, '.claude-plugin/marketplace.json'), 'utf8'))
   assert.equal(marketplace.name, 'dialect-x')
