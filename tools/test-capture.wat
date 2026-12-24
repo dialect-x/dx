@@ -26,6 +26,17 @@
     (i32.store8 $private offset=1 (local.get $at)
       (i32.load8_u $private offset=16 (i32.and (local.get $byte) (i32.const 15)))))
 
+  ;; Keep the table index and property seed out of the guest's argument vector.
+  (data $program "dx-test\00")
+  (func (export "args_sizes_get") (param $count i32) (param $size i32) (result i32)
+    (i32.store $guest (local.get $count) (i32.const 1))
+    (i32.store $guest (local.get $size) (i32.const 8))
+    (i32.const 0))
+  (func (export "args_get") (param $argv i32) (param $buffer i32) (result i32)
+    (i32.store $guest (local.get $argv) (local.get $buffer))
+    (memory.init $guest $program (local.get $buffer) (i32.const 0) (i32.const 8))
+    (i32.const 0))
+
   ;; Writes the exit code in big-endian order and interrupts only the current case.
   (func (export "proc_exit") (param $status i32)
     (i32.store8 $private (i32.const 32) (i32.const 88))

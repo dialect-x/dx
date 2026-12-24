@@ -33,9 +33,14 @@ open_session() {
     if [[ -n $workspace ]]; then root_fd=$grant; fi
   fi
   [[ $dir -ef /proc/self/fd/$root_fd ]] || return 1
+  local -a request_args=("$operation" "$dir" "$repo")
+  if [[ $mode == test ]]; then
+    request_args=(-- tests "$test_label" "$filter" "$first_seed" "$cases")
+    table_plan=
+  fi
   coproc WORKER {
     exec "${plain_compiler[@]}" "${extra[@]}" --dir "/proc/self/fd/$root_fd::." --dir "/proc/self/fd/$standard::std" \
-      "/proc/self/fd/$image" --std-preopen "${source[@]}" session "$operation" "$dir" "$repo"
+      "/proc/self/fd/$image" --std-preopen "${source[@]}" session "${request_args[@]}"
   }
   # Keep both pipe ends until the outstanding reply has been read, even on worker exit.
   worker=$WORKER_PID input=${WORKER[1]} output=${WORKER[0]}
@@ -47,9 +52,12 @@ open_session() {
 session_loop() {
   local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/dx.lib
   local worker= project= standard= grant= library= request reply send receive
+  local table_plan=
   trap '' PIPE
   while IFS= read -r request; do
-    if [[ $mode == build && $request != build ]]; then
+    if [[ $mode == test ]]; then
+      session_test_request "$request"
+    elif [[ $mode == build && $request != build ]]; then
       printf '%s\n' '{"ok":false,"diagnostic":"expected build"}'
     elif ! same_session && ! open_session 2>/dev/null; then
       close_session
@@ -73,11 +81,14 @@ session_loop() {
 portable_session() {
   local image label=$entry compiler=$standalone dir heap operation=inspect tools=$repo/tools
   local -a source=() extra=() options=()
-  if [[ $mode == build ]]; then
-    type -P mkdir env timeout head wc od mv chmod stat >/dev/null || return 0
+  if [[ $mode == build || $mode == test ]]; then
+    type -P mkdir env timeout head wc od >/dev/null || return 0
     source "$tools/scalar-exchange.sh" || return 0
-    source "$tools/publish-module.sh"
-    operation=publish
+    if [[ $mode == build ]]; then
+      type -P mv chmod stat >/dev/null || return 0
+      source "$tools/publish-module.sh"
+      operation=publish
+    fi
     extra=(--env DX_SCALAR_HOST=binary)
   fi
   # Leave unsupported layouts to the general launcher before reading the first request.
@@ -86,6 +97,7 @@ portable_session() {
   cp -- "$standalone" "$work/dx.wasm"
   exec {image}<"$work/dx.wasm"
   if [[ $mode == check ]]; then release_stream_tool; fi
+  if [[ $mode == test ]]; then mkdir -- "$work/table" || exit 1; fi
   set -o pipefail
   "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | session_loop
   exit

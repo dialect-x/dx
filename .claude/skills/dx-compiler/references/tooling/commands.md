@@ -75,7 +75,7 @@ Change a diagnostic in the isolated compiler to distinguish a successful rebuild
 
 Run `tests/commands.sh --native check-session` for resident checks of loose files, compiler sources, the standard library and local and workspace libraries.
 The native checker boots an isolated checkout with Node blocked.
-Before installing a native build host, run `bash tests/portable-check.sh BUNDLE` on Linux amd64 to exercise the [portable sessions](../../../../../tools/portable-session.sh) across directory replacement, manifest changes and failed builds.
+Before installing a native build host, run `bash tests/portable-check.sh BUNDLE` on Linux amd64 to exercise the [portable sessions](../../../../../tools/portable-session.sh) across directory replacement, manifest changes, failed builds and repeated tests.
 Run `node tests/build-session.mjs --compiler BUNDLE/lib/dx.wasm --launcher BUNDLE/dx` before installing the native host to exercise portable publication and invalid worker replies.
 When adding a packaged helper, update the expected library inventory in [the launcher test](../../../../../tests/launcher.mjs) and run `tests/commands.sh launcher`.
 Each check comparison starts a fresh dX checker while the native session stays open across edits.

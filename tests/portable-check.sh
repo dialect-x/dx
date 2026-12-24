@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises the installed checker and builder across live edits and changes to their directory grants.
+# Exercises the installed checker, builder and test runner across live edits and changes to their directory grants.
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 root=$(cd -- "$1" && pwd -P)
@@ -97,3 +97,49 @@ reply "$ok"
 finish_session
 cmp saved.wasm result.wasm
 [[ $(stat -c %a result.wasm) == 640 ]]
+
+# Verify reuse independently of the responses and keep the compiler pinned through edits.
+engine=$(type -P wasmtime)
+{
+  echo '#!/usr/bin/env bash'
+  echo 'case " $* " in *" session -- tests "*) echo worker >> workers ;; esac'
+  printf 'exec %q "$@"\n' "$engine"
+} > bin/wasmtime
+chmod +x bin/wasmtime
+printf '%s\n' '(import leaf)' '(test "answer" [seed] (= (leaf/value) 42))' '(test "hidden" true)' > project/live.test.dx
+cp "$root/lib/dx.wasm" selected.wasm
+start_session test --compiler "$work/selected.wasm" --filter answer --seed 3 --cases 2 --stdio project/live.test.dx
+listed='{"status":0,"stdout":"project/live.test.dx:2:23 answer\n","stderr":""}'
+passed='{"status":0,"stdout":"ok project/live.test.dx · answer (2 cases)\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
+printf 'list\r' >&3
+reply "$listed"
+printf 'invalid' >| selected.wasm
+printf '\ntest\ntest\ntest\0007\n' >&3
+reply "$passed"
+reply "$passed"
+reply '{"status":2,"stdout":"","stderr":"expected test or list\n"}'
+printf '%s\n' '(fn value [] i32/T true)' >| project/leaf.dx
+printf 'test\n' >&3
+reply '{"status":1,"stdout":"","stderr":"project/live.test.dx:'
+printf '%s\n' '(fn value [] i32/T 43)' >| project/leaf.dx
+printf 'test\n' >&3
+reply '{"status":1,"stdout":"0 passed, 1 failed, 0 file errors\n","stderr":"project/live.test.dx:2:23: FAIL answer'
+cp saved.dx project/leaf.dx
+printf 'list\ntest' >&3
+exec 3>&-
+reply "$listed"
+reply "$passed"
+finish_session
+[[ $(<workers) == worker ]]
+
+# Only a library may resolve a sibling dependency through the workspace.
+printf '%s\n' '(import dep/api)' '(test "dependency" (= (compile (api/value)) 42))' > project/library.test.dx
+printf '%s\n' '(library "app" (depend dep (path "../dependency")))' > project/dx.lib
+start_session test --workspace . --stdio project/library.test.dx
+printf 'test\n' >&3
+reply '{"status":0,"stdout":"ok project/library.test.dx · dependency\n1 passed, 0 failed, 0 file errors\n","stderr":""}'
+rm project/dx.lib
+printf 'test\n' >&3
+exec 3>&-
+reply '{"status":1,"stdout":"","stderr":"project/library.test.dx:'
+finish_session

@@ -7,10 +7,15 @@
 (import std/vector)
 (import std/wasm)
 
+; Wasmtime supplies empty stdin and environment, but its invocation arguments belong to the adapter.
+(fn/private needs-memory [(item wasm/Import)] bool/T
+  (match (get item name) ((:or "fd_write" "args_sizes_get" "args_get") true) (_ false)))
+
 (fn/private supported [(item wasm/Import)] bool/T
   (match (get item descriptor)
     ((Function _) (and (text/= (get item module) "wasi_snapshot_preview1")
-      (match (get item name) ((:or "fd_write" "proc_exit") true) (_ false))))
+      (or (needs-memory item)
+        (match (get item name) ((:or "proc_exit" "fd_read" "environ_sizes_get" "environ_get") true) (_ false)))))
     (_ false)))
 
 (fn/private name [(s text/T)] byte-array/T
@@ -20,14 +25,15 @@
 (fn/private imports [(items (list/T wasm/Import)) (memory bool/T)] (option/T byte-array/T)
   (let/* [
     (parts ((vector/create byte-array/T)))
-    (owner (name "capture"))]
+    (owner (name "capture"))
+    (wasi (name "wasi_snapshot_preview1"))]
     (do
       (vector/push parts (leb128/encode-u32 (+ (list/length items) (if memory 1 0))))
       (list/for-each items (lambda [item]
         (match (get item descriptor)
           ((Function index)
             (do
-              (vector/push parts owner)
+              (vector/push parts (if (or (needs-memory item) (text/= (get item name) "proc_exit")) owner wasi))
               (vector/push parts (name (get item name)))
               (vector/push parts (byte-array/literal 0))
               (vector/push parts (leb128/encode-u32 index))))
@@ -55,14 +61,14 @@
     ((Ok sections) :when (list/all items supported)
       (let/* [
         (original (try/option (list/find sections (lambda [s] (= (get s id) 2)))))
-        (writes (list/any items (lambda [item] (text/= (get item name) "fd_write"))))
-        (memory (if writes (try/option (list/find sections (lambda [s] (= (get s id) 5)))) original))]
-        (if (or (! writes) (scratch bytes memory))
+        (redirect (list/any items needs-memory))
+        (memory (if redirect (try/option (list/find sections (lambda [s] (= (get s id) 5)))) original))]
+        (if (or (! redirect) (scratch bytes memory))
           (let/* [
-            (payload (try/option (imports items writes)))
+            (payload (try/option (imports items redirect)))
             (before (try/option (byte-array/slice bytes 0 (get original header-offset))))
             (between (try/option (byte-array/slice bytes (end original)
-              (if writes (get memory header-offset) (end original)))))
+              (if redirect (get memory header-offset) (end original)))))
             (after (try/option (byte-array/slice bytes (end memory) (byte-array/length bytes))))]
             (byte-array/concat (array/literal byte-array/T before (byte-array/literal 2)
               (leb128/encode-u32 (byte-array/length payload)) payload between after)))

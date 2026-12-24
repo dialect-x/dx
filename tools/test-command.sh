@@ -79,8 +79,7 @@ test_request() {
     [[ -f $repo/lib/test-output.wasm && ! -L $repo/lib/test-output.wasm ]] || return 1
     if [[ ! -x $repo/lib/test-host || -L $repo/lib/test-host ]]; then
       [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && $BASH_VERSINFO -ge 5 &&
-         ! -e $repo/lib/test-host && ! -e $repo/tools/bootstrap.sh && -f $repo/lib/test-wrapper.wasm &&
-         $resident == 0 ]] &&
+         ! -e $repo/lib/test-host && ! -e $repo/tools/bootstrap.sh && -f $repo/lib/test-wrapper.wasm ]] &&
          type -P wasmtime sha256sum bash mkdir mkfifo env timeout head wc od >/dev/null || return 1
       source "$repo/tools/test-portable.sh"
       portable_tests=1
@@ -392,13 +391,18 @@ run_focused_test() (
 )
 # Keep the compiler worker on the same verified checkout generation as the fallback.
 session_test() {
-  (( ! portable_tests )) || return 2
   local session_image=$test_compiler compiler=$test_compiler heap dir entry
   local -a source=() helper=() host=("$repo/lib/test-host")
   [[ ! -L $repo/std && ! -L $repo/tools ]] && inspection_file "$test_workspace" --focused-test || return 2
   if [[ -n $local_seed ]]; then
     session_image=
     session_compiler
+  fi
+  if (( portable_tests )); then
+    (( resident )) || return 2
+    local standalone=$test_compiler workspace=$test_workspace test_label=$label
+    try_portable_session
+    return 2
   fi
   if (( resident )); then
     host+=(--stdio)

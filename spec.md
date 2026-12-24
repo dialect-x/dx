@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable test runner](docs/spec/tests.md#portable-test-execution) handles Markdown examples on Linux amd64 with Bash 5.
-The [package checks](tests/guest-output.sh) compare portable and native output for single fences, filtered pages and mixed directory requests.
-Several broken examples in one page produce separate source diagnostics and count as one file error.
+The [portable test runner](docs/spec/tests.md#portable-test-execution) keeps a compiler worker open for `dx test --stdio` on Linux amd64 with Bash 5 and procfs.
+The [live edit checks](tests/portable-check.sh) verify worker reuse, filtered listings and recovery after an invalid edit.
+The [package checks](tests/guest-output.sh) compare portable and native session replies, including guest startup output and a bounds trap between passing cases.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run `dx test --stdio FILE` for loose suites without Node or a native test host in Linux amd64 packages.
-Use the compiler's resident test protocol and keep guest output separate from the request stream.
-Check live edits, filtered listings, seeded properties and recovery from compile errors and traps with Node blocked.
+Report missing test host imports directly from dX in portable Linux amd64 packages.
+Preserve filtering, file labels and the import kind, module and name.
+Check one-shot and resident requests with Node blocked and verify that later supported tests still run.
 
 ## Bootstrap details
 

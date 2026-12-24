@@ -40,9 +40,11 @@
     (local $ai32 i32) (local $bi32 i32) (local $ai64 i64) (local $bi64 i64)
     (local $af32 f32) (local $bf32 f32) (local $af64 f64) (local $bf64 f64)
     (local $abool i32) (local $bbool i32) (local $atext (ref null $text)) (local $btext (ref null $text))
-    ;; Send the arity before calling a test that may trap.
+    ;; Send arity in bit zero and the last slot in bit one before a possible trap.
     (local.set $prop (ref.test (ref $property) (table.get (local.get $index))))
-    (i32.store8 (i32.const 32) (i32.add (local.get $prop) (i32.const 48)))
+    (i32.store8 (i32.const 32) (i32.add (local.get $prop)
+      (select (i32.const 50) (i32.const 48)
+        (i32.eq (i32.add (local.get $index) (i32.const 1)) (table.size)))))
     (call $line (i32.const 1))
     (if (if (result i32) (local.get $prop)
           (then (call_indirect (type $property) (local.get $seed) (local.get $index)))

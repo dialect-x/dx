@@ -68,6 +68,32 @@ check stdin '<stdin>' -
 check labeled other.test.dx --stdin-file other.test.dx
 check discovered output.test.dx .
 
+# Startup output precedes the arity marker and must survive a middle case trapping.
+if [[ $mode == portable ]]; then
+  cat > resident.dx <<'DX'
+(import std/cli)
+(import std/text)
+(fn boot [] unit/T (do (cli/print "start:") (cli/eprint "err:")))
+(start boot)
+(test "first" true)
+(test "bounds" (= (array/get (array/literal i32/T 1) 2) 0))
+(test "last" (and
+  (match (cli/read-stdin-text) ((Ok value) (text/= value "")) (_ false))
+  (= (array/length (cli/args)) 0)
+  (match (cli/env "PATH") ((None) true) (_ false))))
+DX
+fi
+for file in output.test.dx resident.dx; do
+  printf 'list\r\ntest\ntest\nlist\rtest' |
+    "$root/dx" test --cases 3 --stdio "$file" > "$mode-$file.out" 2> "$mode-$file.err"
+  [[ ! -s $mode-$file.err && $(wc -l < "$mode-$file.out") == 5 ]]
+  if [[ $mode == native ]]; then cmp "portable-$file.out" "native-$file.out"; fi
+done
+[[ $(grep -Fc 'case 2 of 3, replay with --seed 1 --cases 1' "$mode-output.test.dx.out") == 3 ]]
+[[ $(grep -Fc 'start:ok resident.dx · first\nstart:start:ok resident.dx · last' "$mode-resident.dx.out") == 3 ]]
+[[ $(grep -Fc '2 passed, 1 failed, 0 file errors' "$mode-resident.dx.out") == 3 ]]
+[[ $(grep -Fc 'FAIL bounds (array element access out of bounds)' "$mode-resident.dx.out") == 3 ]]
+
 cd ../pages
 # The reporter reserves each fence's error file for compiler diagnostics.
 if [[ $mode == portable ]]; then

@@ -114,20 +114,30 @@ An anonymous input has no sibling imports without a workspace.
 With `--stdin-file`, the compiler resolves imports relative to the supplied path and leaves the saved file unchanged.
 A single saved library file uses the discovery path so it gets the same import roots as a directory request.
 
-The [adapter generator](../../tools/test-wrapper.dx) reads the compiler's `dx.test-list` section and the exported table name from each suite.
+The [adapter generator](../../tools/test-wrapper.dx) reads the exported table name and the `dx.test-list` section for a one-shot suite.
 It escapes the name byte by byte and adds only the comparison readers present in that module to the [Wasmtime wrapper](../../tools/test-case.wat).
 Each property case gets a fresh Wasmtime process and the reporter receives the original source positions, operand bits and UTF-16 code units.
 A failure stops the current property at its first failing seed.
 The launcher stages all results before printing so it can redirect an unsupported suite to the general runner without duplicating output.
 The runner sends Markdown fences to the reporter in source order alongside tests from directories and modules.
 It keeps Wasmtime warnings in `case.stderr` because the reporter reserves each fence's `error` file for compilation failures.
-Resident tests and unsupported imports still use the general runner when the native host is absent.
+Unsupported imports still use the general runner when the native host is absent.
 
-For suites using only WASI Preview 1 `fd_write` and `proc_exit`, the [dX adapter](../../tools/test-capture.dx) redirects function imports to a [capture module](../../tools/test-capture.wat).
+For `dx test --stdio FILE`, the [portable session](../../tools/portable-session.sh) pins the compiler image and opens the project and standard library by directory descriptor.
+The compiler retains source locations and sends a counted `DXTEST1` module for a new revision.
+A zero byte count asks the host to rerun the previous module with fresh instances.
+Before invoking a case, the wrapper records its arity in bit zero and whether it occupies the last table slot in bit one.
+The host can return the correct number of rows even when the last test traps.
+The [live edit checks](../../tests/portable-check.sh) verify that one worker handles a sequence of requests, including a broken import and recovery.
+
+The [dX adapter](../../tools/test-capture.dx) redirects WASI Preview 1 writes, exits and argument access to a [capture module](../../tools/test-capture.wat).
+Guests see the program name `dx-test` and no user arguments.
+Wasmtime handles reads from empty stdin and supplies an empty environment.
+Neither the next session request nor the property seed is visible through those interfaces.
 The capture module supplies the standard one-page scratch memory for writes and keeps its output buffer in a separate memory.
 It returns the length of the first nonempty vector and sends bounded hexadecimal records so arbitrary guest bytes cannot become test results.
 The runner accumulates both streams across seeds, including partial lines before a trap or exit.
-The [guest output checks](../../tests/guest-output.sh) compare portable and native stdout, stderr and status for discovery, saved tests, Markdown pages and both forms of stdin.
+The [guest output checks](../../tests/guest-output.sh) compare portable and native stdout, stderr and status for discovery, saved tests, Markdown pages, resident requests and both forms of stdin.
 
 The [package regression](../../tests/portable-test.sh) exercises discovery, typed comparisons, mixed file errors and seed wraparound with Node blocked by the [external project check](../../tests/release-project.sh).
 

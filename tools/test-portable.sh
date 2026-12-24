@@ -1,7 +1,7 @@
 # Runs test tables with an isolated Wasmtime instance per case.
 portable_case() {
   local index=$1 seed=$first_seed step=0 property=false reason= kind= actual= expected= code
-  local out= err= frame at status exit_code
+  local out= err= frame header at status exit_code
   local -a row=() kinds=('' '' i32 i64 f32 f64 bool text validation)
   while :; do
     status=0
@@ -10,10 +10,12 @@ portable_case() {
     mapfile -t row < case.stdout || return 2
     # Guest streams span property cases and precede the result, even on a trap.
     if (( capture )); then
-      at=1
+      # A module start function can write before the wrapper sends its header.
+      at=0 header=
       while (( at < ${#row[@]} )); do
         frame=${row[at]}
         case $frame in
+          [0-3]) [[ -z $header ]] || break; header=$frame ;;
           [OE]*)
             [[ ${frame:1} =~ ^[0-9a-f]+$ ]] && (( ${#frame} % 2 == 1 )) || return 2
             if [[ $frame == O* ]]; then out+=${frame:1}; else err+=${frame:1}; fi ;;
@@ -26,7 +28,7 @@ portable_case() {
         esac
         at=$((at + 1))
       done
-      row=("${row[0]-}" "${row[@]:at}")
+      row=("$header" "${row[@]:at}")
     fi
     if (( ! status )); then
       [[ ${#row[@]} == 4 || ${#row[@]} == 6 ]] || return 2
@@ -36,17 +38,25 @@ portable_case() {
       [[ ${#row[@]} == 1 ]] || return 2
       if [[ -z $reason ]]; then
         case $(<case.stderr) in
-          *unreachable*) reason=unreachable ;;
+          *'wasm trap: '*unreachable*) reason=unreachable ;;
           *'integer divide by zero'*) reason='divide by zero' ;;
           *'integer overflow'*) reason='divide result unrepresentable' ;;
           *'call stack exhausted'*) reason='Maximum call stack size exceeded' ;;
+          *'invalid conversion to integer'*) reason='float unrepresentable in integer range' ;;
+          *'out of bounds memory access'*) reason='memory access out of bounds' ;;
+          *'out of bounds array access'*) reason='array element access out of bounds' ;;
+          *'out of bounds table access'*) reason='table index is out of bounds' ;;
+          *'null reference'*) reason='dereferencing a null pointer' ;;
+          *'cast failure'*) reason='illegal cast' ;;
+          *'wasm trap: '*) reason='WebAssembly trap' ;;
           *) return 2 ;;
         esac
       fi
       code=1
     fi
-    [[ ${row[0]} == 0 || ${row[0]} == 1 ]] || return 2
-    if [[ ${row[0]} == 1 ]]; then property=true; fi
+    [[ ${row[0]} =~ ^[0-3]$ ]] || return 2
+    last=$((row[0] >> 1))
+    if (( row[0] & 1 )); then property=true; fi
     if (( code )); then
       reason=${reason:-returned false}
       kind=${kinds[code]}
@@ -72,32 +82,97 @@ portable_case() {
   printf ']'
 }
 
-portable_suite() (
-  local count i capture=0
+prepare_table() (
+  cd -- "$1" || exit 2
+  shift
+  "${wasm_runner[@]}" --dir .::. "$repo/lib/test-wrapper.wasm" "$@" < "$repo/tools/test-case.wat" 2>/dev/null
+)
+
+# A resident table has no listing and signals its last slot in the case header.
+portable_rows() (
+  local count=$2 i=0 capture=0 last=0
   local -a preload=(--preload suite=suite.wasm)
   cd -- "$1" || exit 2
-  count=$("${wasm_runner[@]}" --dir .::. "$repo/lib/test-wrapper.wasm" < "$repo/tools/test-case.wat" 2>/dev/null) || exit 2
   if [[ $count == *" capture" ]]; then
     capture=1 count=${count% capture}
     preload=(--preload "capture=$repo/tools/test-capture.wat" --preload suite=adapted.wasm)
   fi
-  [[ $count =~ ^[0-9]+$ ]] || exit 2
-  cat listing || exit 2
-  printf '\n['
-  for ((i=0; i<count; i++)); do
+  if [[ $count != -1 ]]; then
+    [[ $count =~ ^[0-9]+$ ]] || exit 2
+    cat listing || exit 2
+    printf '\n'
+  fi
+  printf '['
+  while (( ! last && i != count )); do
     if (( i )); then printf ','; fi
     portable_case "$i" || exit 2
+    i=$((i + 1))
   done
+  (( count == -1 || (i == count && (last || ! count)) )) || exit 2
   printf ']\n'
 )
 
+# The worker retains locations and consumes only the ordered rows for this revision.
+test_worker_reply() {
+  local query=$1 line size count=0 snapshot= seen= table=$work/table
+  printf '%s\n' "$query" >&"$send" || return 1
+  while IFS= read -r line <&"$receive"; do
+    case $line in
+      '{"status":'*)
+        same_session || return 1
+        printf '%s\n' "$line"
+        return 0 ;;
+      'DXSCALAR2 '*) scalar_reply "$line" <&"$receive" >&"$send" || return 1 ;;
+      *) break ;;
+    esac
+  done
+  [[ $query == test && $line =~ ^DXTEST1\ (0|[1-9][0-9]{0,7})$ ]] || return 2
+  size=${BASH_REMATCH[1]}
+  if (( size )); then
+    (( size <= 67108864 )) || return 2
+    head -c "$size" <&"$receive" >| "$table/suite.wasm" &&
+      [[ $(wc -c < "$table/suite.wasm") == "$size" ]] || return 1
+    table_plan=$(prepare_table "$table" --session) || return 2
+  fi
+  # Zero reuses the last prepared module, never its results.
+  [[ -n $table_plan ]] && same_session || return 1
+  portable_rows "$table" "$table_plan" >| "$work/rows" || return 1
+  cat "$work/rows" >&"$send" && IFS= read -r line <&"$receive" &&
+    [[ $line == '{"status":'* ]] && same_session || return 1
+  printf '%s\n' "$line"
+}
+
+session_test_request() {
+  local query=$1 status reply
+  if [[ $query != test && $query != list ]]; then
+    printf '%s\n' '{"status":2,"stdout":"","stderr":"expected test or list\n"}'
+    return
+  fi
+  if ! same_session && ! open_session 2>/dev/null; then
+    close_session
+    printf '%s\n' '{"status":1,"stdout":"","stderr":"Cannot open test session inputs\n"}'
+    return
+  fi
+  if test_worker_reply "$query"; then return; else status=$?; fi
+  close_session
+  # Only an unsupported module or protocol before execution can redirect this request.
+  local -a test_args=(--compiler "$work/dx.wasm" ${test_workspace:+--workspace "$test_workspace"}
+    --filter "$filter" --seed "$first_seed" --cases "$cases" --stdio "$test_label")
+  if (( status == 2 )) && [[ -f $repo/tools/test.mjs ]] &&
+     reply=$(printf '%s\n' "$query" | test_fallback) && [[ $reply == '{"status":'* ]]; then
+    printf '%s\n' "$reply"
+  else
+    printf '%s\n' '{"status":1,"stdout":"","stderr":"Test worker failed\n"}'
+  fi
+}
+
 # Stage all rows before reporting so an unsupported module can redirect the entire request.
 portable_report() {
-  local suite
+  local suite plan
   if [[ $1 == --batch || $1 == --page ]]; then shift 4; else set -- "$stage"; fi
   : >| "$stage/rows" || return 2
   for suite in "$@"; do
-    portable_suite "$suite" >> "$stage/rows" || return 2
+    plan=$(prepare_table "$suite") && portable_rows "$suite" "$plan" >> "$stage/rows" || return 2
   done
   "${wasm_runner[@]}" --dir "$stage::." "$repo/lib/test-output.wasm" "${report[@]}" < "$stage/rows"
 }

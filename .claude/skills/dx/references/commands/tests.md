@@ -176,7 +176,8 @@ Exit status is 0 on success, 1 on test or file errors or no matches and 2 for in
 
 On Linux amd64, dX compiles and runs tests with Wasmtime on native installations.
 With Bash 5, the [portable runner](../../../../../docs/spec/tests.md#portable-test-execution) also handles saved tests, stdin and Markdown pages, including tests that print or exit through `std/cli`.
-Portable installations still use Node for resident test sessions and suites that need other host imports.
+With procfs available, portable Linux amd64 packages can also keep a compiler worker open for `dx test --stdio`.
+Portable installations still use Node for suites that require unsupported host imports.
 Each test gets a fresh module instance, including fresh globals and memory.
 A module start function runs on each instantiation.
 A function called `main` is not invoked automatically.
@@ -231,8 +232,8 @@ Restart it to select a new checkout compiler after changing compiler sources.
 The compiler watches the local library manifest and lockfile for changes, including creation or removal of the lockfile.
 Restart a native session after adding or removing the manifest or replacing a granted directory.
 Under memory pressure the runner can use a separate compiler process for each cache miss.
-The native host gives WASI tests empty stdin so a guest cannot consume the next session request.
-It captures output separately for each test and includes both streams in the JSON reply.
+Both Wasmtime hosts give WASI tests empty stdin so a guest cannot consume the next session request.
+Each host captures output separately for each test and includes both streams in the JSON reply.
 The Node session runner uses a child process for selections that retain WASI imports.
 
 ## Testing source examples

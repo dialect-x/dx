@@ -60,14 +60,25 @@
       (text/replace (text/replace (text/replace template "dx.test:" name)
         ";; Readers." (text/of-builder imports)) ";; Comparisons." (text/of-builder body)))))
 
-; Prepares a Wasmtime adapter and the reporter's original source locations for a test suite.
+; The resident compiler retains its own locations and sends only a nonempty table.
+(fn/private locations [(bytes byte-array/T)] i32/T
+  (match (cli/args)
+    ((:array "--session") -1)
+    ((:array)
+      (match (require (wasm/custom-sections bytes "dx.test-list"))
+        ((:array data)
+          (do
+            (require (cli/write-file "listing" data))
+            (match (require (json/read (require (utf8/decode data))))
+              ((Array rows) (array/length rows)) (_ (trap)))))
+        (_ (trap))))
+    (_ (trap))))
+
+; Prepares a Wasmtime adapter and any source locations needed by the reporter.
 (fn main [] unit/T
   (let/* [
     (bytes (require (cli/read-file-bytes "suite.wasm" 67108864)))
-    (listing (match (require (wasm/custom-sections bytes "dx.test-list"))
-      ((:array data) data) (_ (trap))))
-    (count (match (require (json/read (require (utf8/decode listing))))
-      ((Array rows) (array/length rows)) (_ (trap))))
+    (count (locations bytes))
     (items (require (wasm/imports bytes)))
     (mode (match items
       ((Empty) "")
@@ -76,7 +87,6 @@
           ((Some adapted) (do (require (cli/write-file "adapted.wasm" adapted)) " capture"))
           (_ (do (cli/exit 2) ""))))))]
     (do
-      (require (cli/write-file "listing" listing))
       (if (= count 0) ()
         (let wat (wrapper (require (cli/read-stdin-text)) (require (wasm/exports bytes)))
           (require (cli/write-file "case.wat" (require (utf8/encode wat))))))
