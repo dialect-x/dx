@@ -8,6 +8,7 @@ Run `tools/check-docs.sh --links` in a complete checkout or pass specific pages 
 The [documentation index](../../docs/index.md) links to short language and compiler guides.
 The [glossary](../../docs/glossary.md) connects terms to examples and implementation files.
 The [bootstrap checks](../../tests/bootstrap.mjs) use `dx test --markdown` to discover guide examples in nested directories.
+The [checker tests](../../tests/check-session.mjs) also use the [guide reader](../../tools/guide-example.dx) to check every closed dX fence containing `:effects [`, including examples without named tests.
 
 [Checked dX examples](../../tools/builtin) supply the built-in calls, signatures and documentation in [standard module help](../../pkg/catalog.dx).
 The [operation verifier](../../verify/help-operation.dx) compares the source spans between corresponding namespace prefixes in each template and installed example.

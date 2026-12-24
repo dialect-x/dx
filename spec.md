@@ -43,17 +43,17 @@ For compiler development, see [resident sessions](docs/spec/sessions.md), [the l
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
-Add `--list` to inspect their names and locations.
-The option selects Markdown pages for directory arguments while explicit dX files still run.
-Without it, directory discovery continues to select `*.test.dx` files.
+The [guide reader](tools/guide-example.dx) also finds examples without named tests.
+Run `./dx run --read-dir .claude/skills/dx/references/language tools/guide-example.dx ':effects ['` to inspect the sources checked by the [annotation tests](tests/check-session.mjs).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Use dX to find closed code examples by content across a Markdown guide tree.
-Keep the source path and original opening line so [the checker tests](tests/check-session.mjs) can verify examples without named tests and retire the [JavaScript guide walker](tests/guide.mjs).
+Support unsaved Markdown pages with `dx test --stdin-file guide.md`.
+Use the supplied path for sibling imports and source locations.
+Check listing, filtering and execution without writing the page or reusing saved results for different content.
 
 ## Bootstrap details
 

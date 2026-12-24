@@ -137,4 +137,14 @@ For a recursive search by filename, run `./dx run --read-dir . tools/find-files.
 For a [path pattern](../../.claude/skills/dx/references/standard-library/paths.md#path-patterns), try `./dx run --read-dir . tools/find-files.dx --glob 'std/**/g*.dx' std`.
 Quote the pattern so the shell passes it through unchanged.
 Add `--first` to stop after the first matching file.
-The [finder](../../tools/find-files.dx) uses [directory traversal](../../.claude/skills/dx/references/commands/directories.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules`, and `_build`.
+The [finder](../../tools/find-files.dx) uses [directory traversal](../../.claude/skills/dx/references/commands/directories.md#walking-a-directory) and skips symlinks, hidden entries, `node_modules` and `_build`.
+
+To find dX code examples without requiring a named test, run the [guide reader](../../tools/guide-example.dx) from the checkout.
+
+```sh
+./dx run --read-dir .claude/skills/dx/references/language tools/guide-example.dx ':effects ['
+```
+
+Each JSON line reports the relative path, fence index, opening line and original source.
+The reader numbers closed dX fences from one within each page before applying the literal filter.
+Use an empty string to include every closed dX fence.

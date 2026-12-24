@@ -28,7 +28,7 @@
       (if (text/ends-with label "/")
         (let steps (repository-path/files "." (lambda [name] (cli/read-directory-at directory name))
           :suffixes (if markdown
-            (array/literal text/T ".md" ".MD" ".Md" ".mD")
+            (repository-path/markdown-suffixes)
             (array/literal text/T ".test.dx")))
           (do
             (iter/for-each steps (lambda [step]

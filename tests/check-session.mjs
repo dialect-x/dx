@@ -1,6 +1,6 @@
 import {checkCallbackEdits, checkImportEdits, standaloneEditGroups} from './session-edits.mjs'
 import assert from 'node:assert/strict'
-import {spawn, spawnSync} from 'node:child_process'
+import {execFileSync, spawn, spawnSync} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -9,11 +9,8 @@ import {fileURLToPath} from 'node:url'
 import {parseArgs} from 'node:util'
 
 import {commandResult} from './fixture.mjs'
-import {guidePages} from './guide.mjs'
 import {sourceDiagnostic, sourceLayout, standard} from '../tools/standalone.mjs'
 import {displaySessionReply, protocolLines} from '../tools/standalone-session.mjs'
-import {documentationReader} from '../tools/documentation.mjs'
-import {localCompiler} from '../tools/local-compiler.mjs'
 
 const {values: options} = parseArgs({options: {
   compiler: {type: 'string'},
@@ -2781,18 +2778,17 @@ async function checkAnnotations() {
   {
     // Check every host bound, including examples without named documentation tests.
     const guides = fileURLToPath(new URL('../.claude/skills/dx/references/language/', import.meta.url))
-    let checked = 0
-    const reader = documentationReader(options.compiler ?? localCompiler())
-    for (const page of guidePages(guides)) {
-      const source = readFileSync(join(guides, page), 'utf8')
-      for (const [, line, start, end] of reader.examples(source, ':effects [')) {
-        writeFileSync(file, source.slice(start, end))
-        const reply = await request()
-        assert.equal(reply.ok, true, `language/${page}:${line}: ${reply.diagnostic}`)
-        checked++
-      }
+    const entry = fileURLToPath(new URL('../tools/guide-example.dx', import.meta.url))
+    const reader = join(dir, 'guide-example.wasm')
+    execFileSync(dx, ['build', ...selected, entry, '-o', reader])
+    const rows = execFileSync('wasmtime', ['run', '--dir', guides + '::.', reader, ':effects ['], {encoding: 'utf8'})
+    assert.ok(rows.length, 'expected host-access examples in the language guide')
+    for (const row of rows.trimEnd().split('\n')) {
+      const {path, line, source} = JSON.parse(row)
+      writeFileSync(file, source)
+      const reply = await request()
+      assert.equal(reply.ok, true, `language/${path}:${line}: ${reply.diagnostic}`)
     }
-    assert.ok(checked > 0, 'expected host-access examples in the language guide')
 
     // Recheck the nested element even when the imported alias keeps its name.
     writeFileSync(file, `(import dep :as api)

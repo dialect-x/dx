@@ -41,3 +41,12 @@ for mode in run list; do
   [[ $status == 1 && ! -s out ]]
   printf 'No tests found\n' | cmp - err
 done
+
+# Guide extraction also finds examples without a named test.
+if (( ! $# )); then
+  printf '%s\r\n' '🙂' '~~~dx' '(skip)' '~~~' '~~~text' 'match' '~~~' '~~~dx' \
+    '(match "🙂")' '~~~' '~~~dx' '(match)' > 'nested/with space.MD'
+  "$dx" build "$root/tools/guide-example.dx" -o guide.wasm
+  wasmtime run --dir .::. guide.wasm match > examples
+  printf '%s\n' '{"path":"nested/with space.MD","index":2,"line":8,"source":"(match \"🙂\")\r\n"}' | cmp - examples
+fi

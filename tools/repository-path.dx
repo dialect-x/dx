@@ -23,6 +23,10 @@
     (if (text/ends-with name (array/get items i)) true
       (matches name items (+ i 1)))))
 
+; Lists the accepted spellings of the Markdown filename extension.
+(fn markdown-suffixes [] (array/T text/T)
+  (array/literal text/T ".md" ".MD" ".Md" ".mD"))
+
 ; Shares file selection across repository tools.
 ; Streams visible files matching the optional suffixes and retains traversal errors.
 ; @param checkout Includes hidden files and descends into .claude for repository formatting.

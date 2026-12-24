@@ -1,0 +1,33 @@
+; @module
+; Finds closed dX examples by content in a directory of Markdown guides.
+
+(import repository-path)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/markdown)
+(import std/text)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private page [(path text/T) (term text/T)] unit/T
+  (match (cli/read-file-text path :follow false)
+    ((Err _) (fail (text/format "Cannot read guide: " path)))
+    ((Ok source)
+      (markdown/for-each-code-block source "dx" (lambda [index block]
+        (cli/println (text/format "{\"path\":" (json/quote path) ",\"index\":" index
+          ",\"line\":" (get block line) ",\"source\":"
+          (json/quote (text/slice source (get block start) (get block end))) "}"))) :containing term))))
+
+; Prints one JSON object per matching fence in directory and source order.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array term)
+      (let pages (repository-path/files "." cli/read-directory
+        :suffixes (repository-path/markdown-suffixes))
+        (iter/for-each pages (lambda [step]
+          (match step
+            ((Ok item) (page (get item path) term))
+            ((Err problem) (fail (text/format "Cannot list directory: " (get problem path)))))))))
+    (_ (do (cli/eprintln "Usage: dx run --read-dir DIR tools/guide-example.dx TERM") (cli/exit 2)))))
