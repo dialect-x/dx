@@ -1,0 +1,15 @@
+(import std/pair)
+; Names an ordinary pair.
+(type/alias Reply (pair/T i32/T i32/T))
+; Creates an existing pair for both calling conventions.
+(fn make [] Reply (pair/make 19 23))
+; Preserves the identity of its argument.
+(fn keep [(reply Reply)] Reply reply)
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Exposes `make` to the host.
+(export "make" make)
+; Exposes `keep` to the host.
+(export "keep" keep)
+; Exposes `parts` to the host.
+(export/values "parts" keep)

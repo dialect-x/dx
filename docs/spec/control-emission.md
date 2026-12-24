@@ -39,7 +39,7 @@ It evaluates changed arguments in source order before replacing any parameters.
 
 ## Tail position in blocks
 
-The [block exit tests](../../tests/command-exports.mjs) exercise 100,000 calls through labeled blocks with scalar and mixed-width results.
+The [block exit tests](../../tests/wasm/block-tails/results.wast) exercise 100,000 calls through labeled blocks with scalar and mixed-width results.
 The tests check the following paths after independent Wasm validation.
 
 | dX expression in a final block | Expected Wasm behavior |

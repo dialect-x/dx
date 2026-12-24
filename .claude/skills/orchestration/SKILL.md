@@ -26,6 +26,8 @@ If a model is unavailable, use the primary agent or another permitted worker wit
 Give each worker the relevant revision, input paths, exact output boundary, acceptance checks and exclusions.
 Provide only the context needed for that assignment.
 Use a private checkout and cache for each writer and share verified compiler artifacts read-only.
+For Node-free resident builds on Linux amd64, copy the matching `lib/build-host` executable into the private checkout as a regular file.
+The launcher skips symlinks on this path, so run a command companion with Node blocked to verify the setup.
 Have workers return their changes, verification results and unresolved assumptions to the primary agent.
 
 Review each change against the original behavior and correct omissions before integration.

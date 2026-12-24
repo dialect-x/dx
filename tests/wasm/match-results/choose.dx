@@ -1,0 +1,30 @@
+(import std/pair)
+; Records the operand and returns it unchanged.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Pairs a saved buffer with two numeric results.
+(type/alias Reply (pair/T byte-array/T (pair/T i64/T i32/T)))
+; Allocates a byte to track identity across branches.
+(fn buffer [] byte-array/T (byte-array/literal 0))
+; Returns the original buffer through each control path.
+(fn choose [(data byte-array/T) (n i32/T)] Reply
+  (let [x saved]
+    (if/likely (> (mark n) 0)
+      (pair/make (mark 2) data)
+      (if/unlikely (= n 0)
+        (return (pair/make data (pair/make (i64/literal "7") (mark 8))))
+        (new pair/T (mark 3) data)))
+    (pair/make saved (pair/make (i64/from-i32 x) (mark 4)))))
+; Selects a pair using a dense integer dispatch.
+(fn dense [(n i32/T)] (pair/T i32/T i32/T)
+  (match (mark n)
+    ((:or 0 -2) (pair/make 10 11))
+    (1 (pair/make 12 13))
+    (_ (pair/make 14 15))))
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Exposes `buffer` to the host.
+(export "buffer" buffer)
+; Exposes `choose` to the host.
+(export/values "choose" choose)
+; Exposes `dense` to the host.
+(export/values "dense" dense)

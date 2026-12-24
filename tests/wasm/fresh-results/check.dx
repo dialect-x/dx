@@ -1,0 +1,31 @@
+(import std/pair)
+
+; Names the boxed value passed through the ordinary interface.
+(type/alias Reply (pair/T i32/T i32/T))
+; Allocates the pair for the identity check.
+(import/fn make "ordinary" "make" [] Reply)
+; Returns the pair without unpacking it.
+(import/fn keep "ordinary" "keep" [Reply] Reply)
+; Returns both fields as native results.
+(import/values parts "ordinary" "parts" [Reply] Reply)
+; Checks and clears the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks object identity and the order of the unpacked fields.
+(fn ordinary [] bool/T
+  (let/* [
+    (value (make))
+    (same (ref/same value (keep value)))
+    ([a b] (parts value))]
+    (and same (= a 19) (= b 23))))
+
+; Checks a positive input through each dispatch path.
+(fn positive [] bool/T (matches (array/literal _ 1 2 3 4)))
+; Checks the division path.
+(fn negative [] bool/T (matches (array/literal _ 1 5 6)))
+; Checks that the trap prevented evaluation of the final operand.
+(fn trapped [] bool/T (matches (array/literal _ 1 5)))
+; Checks that the early return skipped the second operand.
+(fn stopped [] bool/T (matches (array/literal _ 7)))
+; Checks both operands on fallthrough.
+(fn continued [] bool/T (matches (array/literal _ 7 10)))

@@ -43,6 +43,9 @@ indirect-calls module indirect-command
 result-inference module results-command
 closures module closure-command
 aggregates module aggregate-command
+block-tails module block-tail-command
+fresh-results module fresh-command
+match-results module match-command
 known-branches module branch-command
 known-selection module selection-command
 known-propagation module propagation-command

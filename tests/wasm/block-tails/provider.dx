@@ -1,0 +1,62 @@
+(import std/pair)
+
+; Holds the two native results.
+(type/alias Reply (pair/T i32/T i64/T))
+
+; Leaves a scalar block after recursing.
+(fn scalar [(n i32/T)] i32/T
+  (block :done i32/T
+    (if (= n 0) 42 (+ 1 (leave :done (scalar (- n 1)))))))
+
+; Returns native results through a direct recursive call.
+(fn direct [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (leave :done (pair/make 7 (i64/from-i32 42))) (direct (- n 1)))))
+
+; Holds the native recursive function.
+(table slots funcref 1 :init (ref/values indirect))
+
+; Leaves a block through a recursive table call.
+(fn indirect [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (pair/make 7 (i64/from-i32 42))
+      (leave :done (table/call-values slots 0 [i32/T] Reply (- n 1))))))
+
+; Exposes the scalar result.
+(export "scalar" scalar)
+; Exposes the direct result.
+(export/values "direct" direct)
+; Exposes the indirect result.
+(export/values "indirect" indirect)
+
+; Leaves a block through a recursive reference call.
+(fn reference [(n i32/T)] Reply
+  (block :done Reply
+    (if (= n 0) (pair/make 7 (i64/from-i32 42))
+      (leave :done (apply (ref/values reference) (- n 1))))))
+
+; Carries the value caught by the protected block.
+(tag stop [i32/T])
+
+; Throws the value consumed by the handler.
+(fn fail [] i32/T (throw stop 41))
+
+; Catches an exception thrown while evaluating the leave value.
+(fn protected [] i32/T
+  (block :done i32/T
+    (try (leave :done (fail))
+      (catch stop [n] (+ n 1)))))
+
+; Adds one after resuming outside the block.
+(fn resume [] i32/T
+  (+ 1 (block :done i32/T (leave :done (scalar 0)))))
+
+; Provides a command entry point.
+(fn main [] unit/T ())
+
+; Exposes the reference result.
+(export/values "reference" reference)
+; Exposes the protected result.
+(export "protected" protected)
+; Exposes the resume result.
+(export "resume" resume)

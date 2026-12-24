@@ -1,0 +1,22 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Function) index i}) i)
+    (_ (trap))))
+
+; Checks that the factory returns the exported function itself, accounting for host imports.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "supply.wasm" 1048576) ((Ok b) b) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (imports (match (wasm/imports bytes) ((Ok items) items) (_ (trap))))
+    (functions (list/filter imports (lambda [item]
+      (match (get item descriptor) ((Function _) true) (_ false)))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (body (array/get bodies (- (index exports "factory") (list/length functions))))]
+    (match (wasm/body-instructions bytes body)
+      ((Ok (Link (RefFunc target) (Link (End) (Empty)))) :when (= target (index exports "supply")) ())
+      (_ (do (cli/eprintln "Factory did not return supply") (trap))))))

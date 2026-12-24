@@ -1,0 +1,39 @@
+(import std/pair)
+; Records the operand and returns it unchanged.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Names three results of mixed widths.
+(type/alias Reply (pair/T i32/T (pair/T i64/T i32/T)))
+; Builds results in evaluation order and traps on division by zero.
+(fn supply [(n i32/T)] Reply
+  (let first (mark 1)
+    (if/likely (> n 0)
+      (pair/make (mark 2)
+        (let middle (mark 3)
+          (new pair/T (i64/from-i32 middle) (mark 4))))
+      (new pair/T first
+        (pair/make (i64/from-i32 (i32// (mark 5) n)) (mark 6))))))
+; Returns before evaluating the last operand when requested.
+(fn early [(stop bool/T)] (pair/T i32/T i32/T)
+  (pair/make (mark 7)
+    (if stop (return (new pair/T 8 9)) (mark 10))))
+; Returns the native result function.
+(fn factory [] (FnRef i32/T [i32/T i64/T i32/T]) (ref/values supply))
+; Holds the same function for indirect calls.
+(table slots funcref 1 :init (ref/values supply))
+; Forwards the results through a table.
+(fn dispatch [(n i32/T)] Reply
+  (table/call-values slots 0 [i32/T] Reply n))
+; Forwards the results through a typed reference.
+(fn forward [(n i32/T)] Reply (apply (factory) n))
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Exposes `dispatch` to the host.
+(export/values "dispatch" dispatch)
+; Exposes `forward` to the host.
+(export/values "forward" forward)
+; Exposes `supply` to the host.
+(export/values "supply" supply)
+; Exposes `early` to the host.
+(export/values "early" early)
+; Exposes `factory` to the host.
+(export "factory" factory)

@@ -1,0 +1,18 @@
+(import std/pair)
+; Records the operand and returns it unchanged.
+(import/fn mark "host" "mark" [i32/T] i32/T)
+; Names the saved pair.
+(type/alias Reply (pair/T i32/T i32/T))
+; Creates the pair passed to both guards.
+(fn make [] Reply (pair/make 20 22))
+; Preserves the pair when the guard succeeds or falls through.
+(fn keep [(n i32/T) (pair Reply)] (pair/T Reply i32/T)
+  (match (if (> n 0) (pair/make 1 pair) (pair/make 0 pair))
+    ([x rest] :when (> (mark x) 0) (pair/make rest 5))
+    ([_ rest] (pair/make rest 6))))
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Exposes `make` to the host.
+(export "make" make)
+; Exposes `keep` to the host.
+(export/values "keep" keep)

@@ -1,0 +1,38 @@
+(import std/pair)
+
+; Names the boxed pair saved by the match.
+(type/alias Saved (pair/T i32/T i32/T))
+; Checks the exact operand trace before clearing it.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+; Allocates the buffer used on all three paths.
+(import/fn buffer "choices" "buffer" [] byte-array/T)
+; Returns the original buffer and two integer results.
+(import/values choose "choices" "choose" [byte-array/T i32/T] (pair/T byte-array/T (pair/T i64/T i32/T)))
+; Creates the saved pair.
+(import/fn make "guarded" "make" [] Saved)
+; Returns the saved pair and the selected arm.
+(import/values keep "guarded" "keep" [i32/T Saved] (pair/T Saved i32/T))
+
+(fn/private path [(data byte-array/T) (n i32/T) (a i32/T) (b i32/T) (trace (array/T i32/T))] bool/T
+  (let [saved [wide last]] (choose data n)
+    (and (ref/same saved data) (i64/= wide (i64/from-i32 a)) (= last b) (matches trace))))
+
+; Checks buffer identity, result order and effects on both branches and the early exit.
+(fn branches [] bool/T
+  (let data (buffer)
+    (and
+      (path data 1 2 4 (array/literal _ 1 2 4))
+      (path data -1 3 4 (array/literal _ -1 3 4))
+      (path data 0 7 8 (array/literal _ 0 8)))))
+
+; Checks that each dense match evaluated its subject exactly once.
+(fn subjects [] bool/T (matches (array/literal _ 0 1 -1 -2 2)))
+
+(fn/private guard [(value Saved) (n i32/T) (expected i32/T)] bool/T
+  (let [saved arm] (keep n value)
+    (and (ref/same saved value) (= arm expected) (matches (array/literal _ n)))))
+
+; Checks the same pair on guard success and fallthrough.
+(fn guards [] bool/T
+  (let value (make)
+    (and (guard value 1 5) (guard value 0 6))))

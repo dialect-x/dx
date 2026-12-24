@@ -26,7 +26,9 @@ The [array emission checks](../../tests/signatures.mjs) compare inferred and exp
 
 The [pattern tests](../../tests/standalone/pattern.test.dx) exercise gaps, captured enum payloads and adjacent i64 intervals beyond binary64 precision.
 The [emission checks](../../tests/signatures.mjs) verify branch tables at both i32 limits, preserve tail calls and compare inferred nested callbacks with annotated ones.
-The [command checks](../../tests/command-exports.mjs) observe one subject evaluation per call while the selected arm returns two native results.
+Run `tests/run-wasm.sh match-results match-command` to [check one subject evaluation per call](../../tests/wasm/match-results/check.dx) and reference identity across guarded arms.
+Use `fresh-results fresh-command` to [check mixed-width results](../../tests/wasm/fresh-results/check.wast) and the exact effects before a trap or early return.
+The [block exit checks](../../tests/wasm/block-tails/check.dx) inspect direct, indirect and reference tail calls in `block-tails` and `block-tail-command`.
 
 The [emission tests](../../tests/signatures.mjs) compare inferred constructors and callbacks with their fully specialized forms byte for byte.
 They check the bits of a signaling NaN and negative zero before comparing annotated global initializers with the same literals.

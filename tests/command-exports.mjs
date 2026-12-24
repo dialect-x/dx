@@ -1,7 +1,7 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
-import {execFileSync, spawnSync} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {dirname, join, resolve} from 'node:path'
@@ -258,188 +258,6 @@ function checkErrors() {
   }
 }
 
-function checkMatchResults() {
-  writeFileSync(entry, `(import std/pair)
-(import/fn mark "host" "mark" [i32/T] i32/T)
-(type/alias Reply (pair/T byte-array/T (pair/T i64/T i32/T)))
-(fn buffer [] byte-array/T (byte-array/literal 0))
-(fn choose [(data byte-array/T) (n i32/T)] Reply
-  (let [x saved]
-    (if/likely (> (mark n) 0)
-      (pair/make (mark 2) data)
-      (if/unlikely (= n 0)
-        (return (pair/make data (pair/make (i64/literal "7") (mark 8))))
-        (new pair/T (mark 3) data)))
-    (pair/make saved (pair/make (i64/from-i32 x) (mark 4)))))
-(fn dense [(n i32/T)] (pair/T i32/T i32/T)
-  (match (mark n)
-    ((:or 0 -2) (pair/make 10 11))
-    (1 (pair/make 12 13))
-    (_ (pair/make 14 15))))
-(fn main [] unit/T ())
-(export "buffer" buffer)
-(export/values "choose" choose)
-(export/values "dense" dense)`)
-  const bytes = emit()
-  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-  assert.doesNotMatch(wat, /\(struct\b|struct\.(new|get)/)
-  assert.match(wat, /br_table/)
-  assert.deepEqual([...wat.matchAll(/@metadata\.code\.branch_hint "(.*?)"\)\s+if\b/g)].map(m => m[1]), ['\\01', '\\00'])
-  const events = []
-  const host = {mark(n) { events.push(n); return n }}
-  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
-  const data = api.buffer()
-  for (const [n, expected, trace] of [[1, [2n, 4], [1, 2, 4]], [-1, [3n, 4], [-1, 3, 4]], [0, [7n, 8], [0, 8]]]) {
-    const [saved, ...values] = api.choose(data, n)
-    assert.equal(saved, data)
-    assert.deepEqual(values, expected)
-    assert.deepEqual(events.splice(0), trace)
-  }
-  assert.deepEqual(api.dense(0), [10, 11])
-  assert.deepEqual(api.dense(1), [12, 13])
-  assert.deepEqual(api.dense(-1), [14, 15])
-  assert.deepEqual(api.dense(-2), [10, 11])
-  assert.deepEqual(api.dense(2), [14, 15])
-  assert.deepEqual(events.splice(0), [0, 1, -1, -2, 2])
-
-  writeFileSync(entry, `(import std/pair)
-(import/fn mark "host" "mark" [i32/T] i32/T)
-(type/alias Reply (pair/T i32/T i32/T))
-(fn make [] Reply (pair/make 20 22))
-(fn keep [(n i32/T) (pair Reply)] (pair/T Reply i32/T)
-  (match (if (> n 0) (pair/make 1 pair) (pair/make 0 pair))
-    ([x rest] :when (> (mark x) 0) (pair/make rest 5))
-    ([_ rest] (pair/make rest 6))))
-(fn main [] unit/T ())
-(export "make" make)
-(export/values "keep" keep)`)
-  const guarded = new WebAssembly.Instance(new WebAssembly.Module(emit()), {host}).exports
-  const pair = guarded.make()
-  for (const n of [1, 0]) {
-    const [saved, value] = guarded.keep(n, pair)
-    assert.equal(saved, pair)
-    assert.equal(value, n ? 5 : 6)
-    assert.deepEqual(events.splice(0), [n])
-  }
-}
-
-function checkBlockTails() {
-  writeFileSync(entry, `(import std/pair)
-(type/alias Reply (pair/T i32/T i64/T))
-(fn scalar [(n i32/T)] i32/T
-  (block :done i32/T
-    (if (= n 0) 42 (+ 1 (leave :done (scalar (- n 1)))))))
-(fn direct [(n i32/T)] Reply
-  (block :done Reply
-    (if (= n 0) (leave :done (pair/make 7 (i64/from-i32 42))) (direct (- n 1)))))
-(table slots funcref 1 :init (ref/values indirect))
-(fn indirect [(n i32/T)] Reply
-  (block :done Reply
-    (if (= n 0) (pair/make 7 (i64/from-i32 42))
-      (leave :done (table/call-values slots 0 [i32/T] Reply (- n 1))))))
-(export "scalar" scalar)
-(export/values "direct" direct)
-(export/values "indirect" indirect)
-(fn reference [(n i32/T)] Reply
-  (block :done Reply
-    (if (= n 0) (pair/make 7 (i64/from-i32 42))
-      (leave :done (apply (ref/values reference) (- n 1))))))
-(tag stop [i32/T])
-(fn fail [] i32/T (throw stop 41))
-(fn protected [] i32/T
-  (block :done i32/T
-    (try (leave :done (fail))
-      (catch stop [n] (+ n 1)))))
-(fn resume [] i32/T
-  (+ 1 (block :done i32/T (leave :done (scalar 0)))))
-(fn main [] unit/T ())
-(export/values "reference" reference)
-(export "protected" protected)
-(export "resume" resume)`)
-  const bytes = build(selected, 'block-tails.wasm')
-  execFileSync('wasm-tools', ['validate'], {input: bytes})
-  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-  assert.match(wat, /return_call /)
-  assert.match(wat, /return_call_indirect/)
-  assert.match(wat, /return_call_ref/)
-  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
-  assert.equal(api.scalar(100000), 42)
-  for (const run of [api.direct, api.indirect, api.reference]) {
-    assert.deepEqual(run(100000), [7, 42n])
-  }
-  assert.equal(api.protected(), 42)
-  assert.equal(api.resume(), 43)
-
-  writeFileSync(entry, '(fn bad [] i32/T (block :out i32/T (leave :out false)))')
-  const bad = spawnSync(dx, ['check', ...selected, entry], {cwd, encoding: 'utf8'})
-  assert.equal(bad.status, 1)
-  assert.match(bad.stderr, /:1:48: leave :out expects i32\/T, got bool\/T/)
-}
-
-function checkFreshResults() {
-  checkBlockTails()
-  writeFileSync(entry, `(import std/pair)
-(import/fn mark "host" "mark" [i32/T] i32/T)
-(type/alias Reply (pair/T i32/T (pair/T i64/T i32/T)))
-(fn supply [(n i32/T)] Reply
-  (let first (mark 1)
-    (if/likely (> n 0)
-      (pair/make (mark 2)
-        (let middle (mark 3)
-          (new pair/T (i64/from-i32 middle) (mark 4))))
-      (new pair/T first
-        (pair/make (i64/from-i32 (i32// (mark 5) n)) (mark 6))))))
-(fn early [(stop bool/T)] (pair/T i32/T i32/T)
-  (pair/make (mark 7)
-    (if stop (return (new pair/T 8 9)) (mark 10))))
-(fn factory [] (FnRef i32/T [i32/T i64/T i32/T]) (ref/values supply))
-(table slots funcref 1 :init (ref/values supply))
-(fn dispatch [(n i32/T)] Reply
-  (table/call-values slots 0 [i32/T] Reply n))
-(fn forward [(n i32/T)] Reply (apply (factory) n))
-(fn main [] unit/T ())
-(export/values "dispatch" dispatch)
-(export/values "forward" forward)
-(export/values "supply" supply)
-(export/values "early" early)
-(export "factory" factory)`)
-  const bytes = emit()
-  const wat = execFileSync('wasm-tools', ['print'], {input: bytes, encoding: 'utf8'})
-  assert.doesNotMatch(wat, /struct\.(new|get)/)
-  const events = []
-  const host = {mark(n) { events.push(n); return n }}
-  const api = new WebAssembly.Instance(new WebAssembly.Module(bytes), {host}).exports
-  assert.equal(api.factory(), api.supply)
-  assert.match(wat, /return_call_indirect/)
-  assert.match(wat, /return_call_ref/)
-  for (const run of [api.supply, api.dispatch, api.forward]) {
-    assert.deepEqual(run(1), [2, 3n, 4])
-    assert.deepEqual(events.splice(0), [1, 2, 3, 4])
-  }
-  assert.deepEqual(api.supply(-1), [1, -5n, 6])
-  assert.deepEqual(events.splice(0), [1, 5, 6])
-  assert.throws(() => api.supply(0), WebAssembly.RuntimeError)
-  assert.deepEqual(events.splice(0), [1, 5])
-  assert.deepEqual(api.early(1), [8, 9])
-  assert.deepEqual(events.splice(0), [7])
-  assert.deepEqual(api.early(0), [7, 10])
-  assert.deepEqual(events.splice(0), [7, 10])
-
-  writeFileSync(entry, `(import std/pair)
-(type/alias Reply (pair/T i32/T i32/T))
-(fn make [] Reply (pair/make 19 23))
-(fn keep [(reply Reply)] Reply reply)
-(fn main [] unit/T ())
-(export "make" make)
-(export "keep" keep)
-(export/values "parts" keep)`)
-  const saved = emit()
-  const ordinary = new WebAssembly.Instance(new WebAssembly.Module(saved)).exports
-  const pair = ordinary.make()
-  assert.equal(ordinary.keep(pair), pair)
-  assert.deepEqual(ordinary.parts(pair), [19, 23])
-}
-
 function checkNativeBindings() {
   for (const [output, expected] of [
     ['x y', [7, 8]],
@@ -563,8 +381,8 @@ const checks = new Map([
   ['integer-data', 'integer-command'],
   ['array-data', 'array-data-command'],
   ['indirect', 'indirect-command'],
-  ['match-results', checkMatchResults],
-  ['fresh-results', checkFreshResults],
+  ['match-results', 'match-command'],
+  ['fresh-results', ['block-tail-command', 'fresh-command']],
   ['native-bindings', checkNativeBindings],
   ['table-bindings', () => checkHostBindings(true)],
   ['import-bindings', () => checkHostBindings(false)],

@@ -1,0 +1,33 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(struct/private TailCalls [(mut direct bool/T) (mut indirect bool/T) (mut reference bool/T)])
+
+(fn/private scan [(calls TailCalls) (ops (list/T wasm/Instruction))] unit/T
+  (list/for-each ops (lambda [op]
+    (match op
+      ((ReturnCall _ _) (set calls direct true))
+      ((ReturnCallIndirect _ _ _) (set calls indirect true))
+      ((ReturnCallRef _ _) (set calls reference true))
+      ((:or (Block _ body) (Loop _ _ body) (TryTable _ _ body)) (scan calls body))
+      ((If _ _ yes no)
+        (do
+          (scan calls yes)
+          (match no ((Some body) (scan calls body)) (_ ()))))
+      (_ ())))))
+
+; Checks that all three tail-call instructions occur in the emitted function bodies.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (calls (new TailCalls false false false))]
+    (do
+      (array/for-each bodies (lambda [body]
+        (match (wasm/body-instructions bytes body)
+          ((Ok ops) (scan calls ops))
+          (_ (do (cli/eprintln "Cannot decode emitted instructions") (trap))))))
+      (if (and (get calls direct) (get calls indirect) (get calls reference)) ()
+        (do (cli/eprintln "Expected direct, indirect and reference tail calls") (trap))))))

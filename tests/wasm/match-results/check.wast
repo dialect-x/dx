@@ -1,0 +1,8 @@
+(assert_return (invoke $checks "branches") (i32.const 1))
+(assert_return (invoke $choices "dense" (i32.const 0)) (i32.const 10) (i32.const 11))
+(assert_return (invoke $choices "dense" (i32.const 1)) (i32.const 12) (i32.const 13))
+(assert_return (invoke $choices "dense" (i32.const -1)) (i32.const 14) (i32.const 15))
+(assert_return (invoke $choices "dense" (i32.const -2)) (i32.const 10) (i32.const 11))
+(assert_return (invoke $choices "dense" (i32.const 2)) (i32.const 14) (i32.const 15))
+(assert_return (invoke $checks "subjects") (i32.const 1))
+(assert_return (invoke $checks "guards") (i32.const 1))

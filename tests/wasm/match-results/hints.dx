@@ -1,0 +1,15 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Checks that the likely and unlikely hints immediately precede their respective branches.
+(fn main [] unit/T
+  (let/* [
+    (wat (match (cli/read-file-text "choose.wat") ((Ok value) value) (_ (trap))))
+    (tokens (array/map (array/of-iter (text/words wat)) (lambda [word] (get word value))))
+    (parts (text/split (text/join tokens " ") "(@metadata.code.branch_hint "))]
+    (match parts
+      ((:array _ first second) :when (and
+        (text/starts-with first "\"\\01\") if ")
+        (text/starts-with second "\"\\00\") if ")) ())
+      (_ (do (cli/eprintln "Expected likely then unlikely branches") (trap))))))

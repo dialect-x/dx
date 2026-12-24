@@ -1,0 +1,6 @@
+(assert_return (invoke "scalar" (i32.const 100000)) (i32.const 42))
+(assert_return (invoke "direct" (i32.const 100000)) (i32.const 7) (i64.const 42))
+(assert_return (invoke "indirect" (i32.const 100000)) (i32.const 7) (i64.const 42))
+(assert_return (invoke "reference" (i32.const 100000)) (i32.const 7) (i64.const 42))
+(assert_return (invoke "protected") (i32.const 42))
+(assert_return (invoke "resume") (i32.const 43))
