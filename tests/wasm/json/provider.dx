@@ -1,0 +1,89 @@
+(import std/json :as j)
+
+; Stores fields for the derived encoder.
+(struct (Record A) [(label text/T) (values (array/T A)) (ready bool/T)] :derive [j/Encode])
+
+; Encodes a generic record with a signed integer and a derived flag.
+(fn encoded [(s text/T) (n i32/T)] j/T
+  (j/of (new Record s (array/literal i32/T n 0) (< n 0))))
+
+; Quotes arbitrary UTF-16 input.
+(fn quote [(s text/T)] text/T (j/quote s))
+
+; Reads a valid string.
+(fn read [(s text/T)] text/T
+  (match (j/read-string s) ((Ok value) value) ((Err _) (trap))))
+
+; Returns the first string error offset or minus one.
+(fn error [(s text/T)] i32/T
+  (match (j/read-string s) ((Ok _) -1) ((Err at) at)))
+
+; Reads a valid number token without rounding.
+(fn number [(s text/T)] text/T
+  (match (j/read-number s) ((Ok value) value) ((Err _) (trap))))
+
+; Returns the first number error offset or minus one.
+(fn number-error [(s text/T)] i32/T
+  (match (j/read-number s) ((Ok _) -1) ((Err at) at)))
+
+; Parses a complete JSON value.
+(fn value [(s text/T)] j/T (match (j/read s) ((Ok v) v) ((Err _) (trap))))
+
+; Returns the first document error offset or minus one.
+(fn value-error [(s text/T)] i32/T (match (j/read s) ((Err at) at) ((Ok _) -1)))
+
+; Looks up the first member with the requested key.
+(fn lookup [(v j/T) (key text/T)] (Nullable j/T)
+  (match (j/field v key) ((None) (ref/null j/T)) ((Some value) (ref/nullable value))))
+
+; Writes a compact JSON representation.
+(fn compact [(v j/T)] text/T (match (j/write v) ((Ok s) s) ((Err _) (trap))))
+
+; Distinguishes invalid number offsets from cycles and successful writes.
+(fn write-error [(v j/T)] i32/T
+  (match (j/write v) ((Err (InvalidNumber at)) at) ((Err (Cycle)) -2) ((Ok _) -1)))
+
+; Wraps an unchecked number token.
+(fn number-value [(token text/T)] j/T (variant j/T Number token))
+
+; Wraps raw UTF-16 text.
+(fn string-value [(s text/T)] j/T (variant j/T String s))
+
+; Shares a child between two array slots.
+(fn repeated [(v j/T)] j/T (variant j/T Array (array/literal j/T v v)))
+
+; Creates an array that refers to itself through an object member.
+(fn cycle [] j/T
+  (let/* [
+    (items (array/literal j/T (variant j/T Null)))
+    (wrapper (variant j/T Array items))
+    (member (new j/Member "back" wrapper))]
+    (do (array/set items 0 (variant j/T Object (array/literal j/Member member))) wrapper)))
+
+; Distinguishes every JSON variant and both boolean values.
+(fn kind [(v j/T)] i32/T
+  (match v ((Null) 0) ((Bool b) (if b 1 2)) ((String _) 3) ((Number _) 4) ((Array _) 5) ((Object _) 6)))
+
+; Reads a string or the original spelling of a number.
+(fn payload [(v j/T)] text/T (match v ((String s) s) ((Number n) n) (_ (trap))))
+
+; Returns an object member by position.
+(fn member [(v j/T) (i i32/T)] j/Member (match v ((Object xs) (array/get xs i)) (_ (trap))))
+
+; Returns a member name.
+(fn key [(m j/Member)] text/T (get m key))
+
+; Returns a member value.
+(fn field [(m j/Member)] j/T (get m value))
+
+; Counts elements or object members.
+(fn size [(v j/T)] i32/T (match v ((Array xs) (array/length xs)) ((Object xs) (array/length xs)) (_ (trap))))
+
+; Reads an array element.
+(fn item [(v j/T) (i i32/T)] j/T (match v ((Array xs) (array/get xs i)) (_ (trap))))
+
+; Counts UTF-16 units.
+(fn length [(s text/T)] i32/T (text/code-unit-length s))
+
+; Reads one UTF-16 unit.
+(fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))

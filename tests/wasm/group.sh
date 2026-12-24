@@ -133,15 +133,17 @@ if [[ $group == bytes ]]; then
   wasmtime wast -W gc=y,function-references=y,tail-call=y "$work/field.wast"
   exit 0
 fi
-if [[ $group == trees || $group == args ]]; then
-  shared=()
-  if [[ $group == trees ]]; then shared+=(counter.dx); fi
-  build_checker "${shared[@]}"
+run_provider() {
+  build_checker "$@"
   cp "tests/wasm/$group/provider.dx" "$work/"
-  compile_fixture provider.dx "${shared[@]}" std/*.dx >"$work/$group.wasm"
+  compile_fixture provider.dx "$@" std/*.dx >"$work/$group.wasm"
   "${engine[@]}" --dir "$work::." --preload "$group=$work/$group.wasm" "$work/check.wasm"
-  exit 0
-fi
+}
+case $group in
+  args) run_provider; exit 0 ;;
+  trees) run_provider counter.dx; exit 0 ;;
+  json) run_provider api.dx string.dx; exit 0 ;;
+esac
 if [[ $group == csv ]]; then
   build_checker
   cp tests/csv-fixture.dx "$work/"

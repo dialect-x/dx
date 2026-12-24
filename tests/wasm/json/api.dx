@@ -1,0 +1,57 @@
+(import std/json :as j)
+(import std/iter)
+(import std/text)
+
+; Encodes a generic record with a signed integer and a derived flag.
+(import/fn encoded "json" "encoded" [text/T i32/T] j/T)
+; Quotes arbitrary UTF-16 input.
+(import/fn quote "json" "quote" [text/T] text/T)
+; Reads a valid string.
+(import/fn read "json" "read" [text/T] text/T)
+; Returns the first string error offset or minus one.
+(import/fn error "json" "error" [text/T] i32/T)
+; Reads a valid number token without rounding.
+(import/fn number "json" "number" [text/T] text/T)
+; Returns the first number error offset or minus one.
+(import/fn number-error "json" "number-error" [text/T] i32/T)
+; Parses a complete JSON value.
+(import/fn value "json" "value" [text/T] j/T)
+; Returns the first document error offset or minus one.
+(import/fn value-error "json" "value-error" [text/T] i32/T)
+; Looks up the first member with the requested key.
+(import/fn lookup "json" "lookup" [j/T text/T] (Nullable j/T))
+; Writes a compact JSON representation.
+(import/fn compact "json" "compact" [j/T] text/T)
+; Distinguishes invalid number offsets from cycles and successful writes.
+(import/fn write-error "json" "write-error" [j/T] i32/T)
+; Wraps an unchecked number token.
+(import/fn number-value "json" "number-value" [text/T] j/T)
+; Wraps raw UTF-16 text.
+(import/fn string-value "json" "string-value" [text/T] j/T)
+; Shares a child between two array slots.
+(import/fn repeated "json" "repeated" [j/T] j/T)
+; Creates an array that refers to itself through an object member.
+(import/fn cycle "json" "cycle" [] j/T)
+; Distinguishes every JSON variant and both boolean values.
+(import/fn kind "json" "kind" [j/T] i32/T)
+; Reads a string or the original spelling of a number.
+(import/fn payload "json" "payload" [j/T] text/T)
+; Returns an object member by position.
+(import/fn member "json" "member" [j/T i32/T] j/Member)
+; Returns a member name.
+(import/fn key "json" "key" [j/Member] text/T)
+; Returns a member value.
+(import/fn field "json" "field" [j/Member] j/T)
+; Counts elements or object members.
+(import/fn size "json" "size" [j/T] i32/T)
+; Reads an array element.
+(import/fn item "json" "item" [j/T i32/T] j/T)
+; Counts UTF-16 units.
+(import/fn length "json" "length" [text/T] i32/T)
+; Reads one UTF-16 unit.
+(import/fn unit "json" "unit" [text/T i32/T] i32/T)
+
+; Compares the provider's length and every stored code unit with the expected text.
+(fn same [(actual text/T) (expected text/T)] bool/T
+  (and (= (length actual) (text/code-unit-length expected))
+    (iter/all (iter/range 0 (length actual)) (lambda [i] (= (unit actual i) (text/code-unit-at expected i))))))

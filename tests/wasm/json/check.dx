@@ -1,0 +1,207 @@
+(import api)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json :as j)
+(import std/text)
+(import string)
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln (text/format "JSON check failed for " label)) (cli/exit 1))))
+
+; Compares provider accessors with a tree constructed independently in this module.
+(fn/private matches [(v j/T) (expected j/T)] bool/T
+  (let tag (api/kind v)
+    (match expected
+      ((Null) (= tag 0))
+      ((Bool b) (= tag (if b 1 2)))
+      ((String s) (and (= tag 3) (api/same (api/payload v) s)))
+      ((Number n) (and (= tag 4) (api/same (api/payload v) n)))
+      ((Array items)
+        (and (= tag 5) (= (api/size v) (array/length items))
+          (iter/all (iter/range 0 (api/size v)) (lambda [i]
+            (matches (api/item v i) (array/get items i))))))
+      ((Object fields)
+        (and (= tag 6) (= (api/size v) (array/length fields))
+          (iter/all (iter/range 0 (api/size v)) (lambda [i]
+            (let/* [
+              (m (api/member v i))
+              (e (array/get fields i))]
+              (and (api/same (api/key m) (get e key)) (matches (api/field m) (get e value)))))))))))
+
+(fn/private record [(label text/T) (n i32/T) (spelling text/T) (ready bool/T) (compact text/T)] unit/T
+  (let/* [
+    (v (api/encoded label n))
+    (expected (variant j/T Object (array/literal _
+      (new j/Member "label" (variant _ String label))
+      (new j/Member "values" (variant _ Array (array/literal _ (variant _ Number spelling) (variant _ Number "0"))))
+      (new j/Member "ready" (variant _ Bool ready)))))]
+    (expect compact (and (matches v expected) (api/same (api/compact v) compact)))))
+
+(fn/private records [] unit/T
+  (do
+    (record "" 0 "0" false "{\"label\":\"\",\"values\":[0,0],\"ready\":false}")
+    (record "quote \"\n\u0000" -1 "-1" true "{\"label\":\"quote \\\"\\n\\u0000\",\"values\":[-1,0],\"ready\":true}")
+    (record "🙂" 2147483647 "2147483647" false "{\"label\":\"🙂\",\"values\":[2147483647,0],\"ready\":false}")
+    (record "Ω" -2147483648 "-2147483648" true "{\"label\":\"Ω\",\"values\":[-2147483648,0],\"ready\":true}")))
+
+(fn/private document [(source text/T) (expected j/T)] unit/T
+  (expect source (matches (api/value source) expected)))
+
+(fn/private documents [] unit/T
+  (do
+    (document "null" (variant _ Null))
+    (document " true " (variant _ Bool true))
+    (document "false" (variant _ Bool false))
+    (document "{}" (variant _ Object (array/literal _)))
+    (document "{ \"x\" : [{\"🙂\": null}], \"__proto__\": 4 }"
+      (variant _ Object (array/literal _
+        (new j/Member "x" (variant _ Array (array/literal _
+          (variant _ Object (array/literal _ (new j/Member "🙂" (variant _ Null)))))))
+        (new j/Member "__proto__" (variant _ Number "4")))))
+    (document " [ ] " (variant _ Array (array/literal _)))
+    (document "123" (variant _ Number "123"))
+    (document "\"hi\"" (variant _ String "hi"))
+    (document "[null, true, [false, [], 0, [1, 2]], \"a🙂\", \"\\u0042\"]"
+      (variant _ Array (array/literal _
+        (variant _ Null) (variant _ Bool true)
+        (variant _ Array (array/literal _
+          (variant _ Bool false) (variant _ Array (array/literal _)) (variant _ Number "0")
+          (variant _ Array (array/literal _ (variant _ Number "1") (variant _ Number "2")))))
+        (variant _ String "a🙂") (variant _ String "B"))))))
+
+(fn/private members [] unit/T
+  (let/* [
+    (v (api/value "{\"a\":1,\"\\u0061\":2}"))
+    (fields (api/value "{\"x\":false,\"🙂\":null}"))
+    (exact (api/value "[-0.0000E+9999,9007199254740993]"))]
+    (do
+      (expect "first duplicate" (and (= (api/size v) 2)
+        (ref/same (api/lookup v "a") (ref/nullable (api/field (api/member v 0))))
+        (ref/is-null (api/lookup v "A"))))
+      (expect "null field" (= (api/kind (ref/require-non-null (api/lookup fields "🙂"))) 0))
+      (array/for-each (array/literal _ "null" "false" "42" "\"x\"" "[]" "{}") (lambda [s]
+        (expect s (ref/is-null (api/lookup (api/value s) "x")))))
+      (iter/for-each (iter/range 0 2) (lambda [i]
+        (let m (api/member v i)
+          (expect "member order" (and (api/same (api/key m) "a")
+            (api/same (api/payload (api/field m)) (if (= i 0) "1" "2")))))))
+      (expect "exact numbers" (and (api/same (api/payload (api/item exact 0)) "-0.0000E+9999")
+        (api/same (api/payload (api/item exact 1)) "9007199254740993"))))))
+
+(fn/private offset [(source text/T) (expected i32/T) (actual i32/T)] unit/T
+  (expect (text/format source " expected offset " expected " got " actual) (= expected actual)))
+
+(fn/private value-errors [] unit/T
+  (let verify (lambda [(s text/T) (at i32/T)] (offset s at (api/value-error s)))
+    (do
+      (verify "" 0)
+      (verify "t" 1)
+      (verify "truX" 3)
+      (verify "nul " 3)
+      (verify "false!" 5)
+      (verify "[" 1)
+      (verify "[1, ]" 4)
+      (verify "[,]" 1)
+      (verify "[1  2]" 4)
+      (verify "[[1]" 4)
+      (verify "[]]" 2)
+      (verify "[null,,false]" 6)
+      (verify "[1.e2]" 3)
+      (verify "[\"🙂\",x]" 6)
+      (verify "{x:1}" 1)
+      (verify "{\"x\" 1}" 5)
+      (verify "{\"x\":}" 5)
+      (verify "{\"x\":1,}" 7)
+      (verify "{\"x\":1 \"y\":2}" 7)
+      (verify "{\"x\":[]" 7)
+      (verify "[{\"x\":1],2]" 7))))
+
+(fn/private write-errors [] unit/T
+  (let verify (lambda [(s text/T) (at i32/T)] (offset s at (api/write-error (api/repeated (api/number-value s)))))
+    (do
+      (verify "" 0)
+      (verify " 1" 0)
+      (verify "1 " 1)
+      (verify "01" 1)
+      (verify "2e+" 3)
+      (verify "3,4" 1))))
+
+(fn/private number-errors [] unit/T
+  (let verify (lambda [(s text/T) (at i32/T)] (offset s at (api/number-error s)))
+    (do
+      (verify "" 0)
+      (verify "   " 3)
+      (verify "-" 1)
+      (verify "+1" 0)
+      (verify ".5" 0)
+      (verify "00" 1)
+      (verify " -01" 3)
+      (verify "1." 2)
+      (verify "1.e3" 2)
+      (verify "1e" 2)
+      (verify "1E+" 3)
+      (verify "1e--1" 3)
+      (verify "0x10" 1)
+      (verify "1  2" 3)
+      (verify "1\u00a0" 1)
+      (verify "\t١" 1)
+      (verify "1🙂" 1)
+      (verify "Infinity" 0)
+      (verify "NaN" 0))))
+
+(fn/private stable [(source text/T) (expected text/T)] unit/T
+  (let out (api/compact (api/value source))
+    (expect "compact output" (and (api/same out expected) (api/same (api/compact (api/value out)) expected)))))
+
+(fn/private compact [] unit/T
+  (do
+    (stable " null " "null")
+    (stable "[ true, false, [], {} ]" "[true,false,[],{}]")
+    (stable " { \"x\": 1.00, \"\\u0078\" : [-0E+03,9007199254740993] }" "{\"x\":1.00,\"x\":[-0E+03,9007199254740993]}")
+    (stable "{\"\\\"\":\"\\t\\uD83D\\uDE42\"}" "{\"\\\"\":\"\\t🙂\"}")))
+
+(fn/private repeat [(s text/T) (count i32/T)] text/T
+  (text/join (array/repeat s count) ""))
+
+(fn/private large [] unit/T
+  (let/* [
+    (n 12000)
+    (nested (text/format (repeat "[" n) "true" (repeat "]" n)))
+    (object (text/format (repeat "{\"k\":" n) "false" (repeat "}" n)))
+    (wide (text/format "[" (repeat "null," n) "null]"))
+    (objects (text/format (repeat "{\"x\":" n) "null" (repeat "}" n)))
+    (numbers (text/format "[" (repeat "0," n) "-0]"))]
+    (do
+      (expect "nested arrays" (= (api/kind (iter/fold (iter/range 0 n) (api/value nested)
+        (lambda [v _] (api/item v 0)))) 1))
+      (expect "nested objects" (= (api/kind (iter/fold (iter/range 0 n) (api/value object)
+        (lambda [v _] (api/field (api/member v 0))))) 2))
+      (expect "wide array" (= (api/size (api/value wide)) (+ n 1)))
+      (stable nested nested)
+      (stable objects objects)
+      (stable numbers numbers))))
+
+(fn/private numbers [] unit/T
+  (array/for-each (array/literal _ "0" "-0" "7" "-307" "0.00" "-0.0100" "1E+003" "9e-0009"
+    "9007199254740993" "1e9999" (repeat "1" 50000))
+    (lambda [token]
+      (expect "preserved number token" (and (api/same (api/number token) token)
+        (api/same (api/number (text/format " \t" token "\r\n")) token))))))
+
+; Verifies derived values, field identity, exact tokens and reader and writer failures.
+(fn main [] unit/T
+  (do
+    (records)
+    (documents)
+    (members)
+    (value-errors)
+    (compact)
+    (large)
+    (write-errors)
+    (expect "cycle" (= (api/write-error (api/cycle)) -2))
+    (expect "shared value" (api/same (api/compact (api/repeated (api/value "[0]"))) "[[0],[0]]"))
+    (expect "lone surrogate" (api/same (api/compact (api/string-value (ref/cast text/T (u16-array/literal 55296)))) "\"\\ud800\""))
+    (string/check)
+    (numbers)
+    (number-errors)))

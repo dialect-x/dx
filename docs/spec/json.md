@@ -2,6 +2,9 @@
 
 [Specification](../../spec.md) · [Standard library](index.md#standard-library) · [Glossary](../glossary.md)
 
+Run `tests/run-wasm.sh json` to check the [compiled provider](../../tests/wasm/json/provider.dx) against [independently constructed trees](../../tests/wasm/json/check.dx).
+The [string checks](../../tests/wasm/json/string.dx) compare UTF-16 code units directly so an unpaired surrogate stays distinguishable from a replacement character.
+
 The [compact JSON writer](../../std/json.dx) batches adjacent punctuation, string runs and escapes.
 [Encoding tests](../../tests/json-encode.test.dx) check long runs on both sides of an escape, duplicate members and exact error offsets in number tokens.
 

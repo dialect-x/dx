@@ -106,14 +106,15 @@ The [argument checks](docs/spec/compiler-tests.md) exercise optional calls, Unic
 The [iterator checks](docs/spec/compiler-tests.md) observe cursor sharing, identity and vector state after traps without Node.
 The [text driver](docs/spec/ordered.md) checks malformed UTF-16 and scalar edits while the [decimal driver](docs/spec/decimal.md) verifies 17,122 reference cases without Node.
 The [UTF-8 checks](docs/spec/codecs.md) verify strict streaming errors, lossy chunk boundaries and every Unicode scalar in both directions between Wasm instances without Node.
+The [JSON checks](docs/spec/json.md) verify duplicate member identity, exact number tokens, derived encoders and malformed UTF-16 without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the JSON execution checks to dX on both compiler interfaces without Node.
-Keep independent values for string escaping, malformed input, number tokens and derived encoders.
+Move the JSON-RPC execution checks to dX on both compiler interfaces without Node.
+Verify provider imports, reply encoding and pending request identity.
 
 ## Bootstrap details
 
