@@ -1,0 +1,18 @@
+(assert_return (invoke $immediate "answer") (i32.const 42))
+(assert_return (invoke $bound "answer") (i32.const 42))
+(assert_return (invoke $inferred "invoke" (i32.const 0)) (i32.const 0))
+(assert_return (invoke $inferred "invoke" (i32.const 7)) (i32.const 1))
+
+(register "inferred" $inferred)
+(register "escaped" $escaped)
+(module $caller
+  (rec (type $flag (func (param i32) (result i32))) (type (func (param i64 i64))))
+  (rec (type $score (func (param i32) (result i32))) (type (func (param i64 i32))))
+  (import "inferred" "address" (func $identity (result (ref $flag))))
+  (import "escaped" "address" (func $live (result (ref $score))))
+  (func (export "identity") (param i32) (result i32) local.get 0 call $identity call_ref $flag)
+  (func (export "live") (param i32) (result i32) local.get 0 call $live call_ref $score))
+(assert_return (invoke $caller "identity" (i32.const 0)) (i32.const 0))
+(assert_return (invoke $caller "identity" (i32.const 7)) (i32.const 1))
+(assert_return (invoke $caller "live" (i32.const 2)) (i32.const 42))
+(assert_return (invoke $caller "live" (i32.const 0)) (i32.const 0))

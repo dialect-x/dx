@@ -1,0 +1,73 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes)
+      (match (cli/write-file (text/format name ".dx") bytes)
+        ((Ok _) ())
+        (_ (trap))))
+    (_ (trap))))
+
+; Each row names the fixture, its byte comparison and the invocation to check.
+(fn/private program [(name text/T) (reference text/T) (call text/T) (forms text/T)] unit/T
+  (do
+    (save name (text/format forms "\n"))
+    (cli/println (text/format name " " reference " " call))))
+
+(fn/private variants [(name text/T) (prefix text/T) (bodies (array/T text/T))] unit/T
+  (iter/for-each (iter/range 0 (array/length bodies)) (lambda [i]
+    (program (text/format name "-" i) (if (= i 0) "-" (text/format name "-0")) "answer - 42"
+      (text/format prefix "(fn answer [] i32/T " (array/get bodies i) ")")))))
+
+; A later call changes the target seen by right after both forwarders have seen bump.
+(fn/private forwarders [] unit/T
+  (let prefix "(fn/private bump [(x i32/T)] i32/T (+ x 1))\n(fn/private twice [(x i32/T) (f (-> i32/T i32/T))] i32/T (f (f x)))\n"
+    (do
+      (program "repeated" "-" "run 10 25" (text/format prefix
+        "(fn run [(x i32/T)] i32/T (+ (twice x bump) (twice :f bump :x (+ x 1))))"))
+      (program "divergent" "-" "run 10 32" (text/format prefix
+        "(fn/private dec [(x i32/T)] i32/T (- x 1))\n"
+        "(fn/private left [(x i32/T) (f (-> i32/T i32/T))] i32/T (twice x f))\n"
+        "(fn/private right [(x i32/T) (f (-> i32/T i32/T))] i32/T (let alias f (twice :f alias :x x)))\n"
+        "(fn/private late [(x i32/T)] i32/T (right x dec))\n"
+        "(fn/private later [(x i32/T)] i32/T (late x))\n"
+        "(fn run [(x i32/T)] i32/T (+ (+ (left x bump) (right x bump)) (later x)))\n")))))
+
+; Generates equivalent closure expressions and their expected results.
+(fn main [] unit/T
+  (do
+    (variants "logged"
+      "(import/fn log \"host\" \"log\" [i32/T] unit/T)\n(fn inc [(n i32/T)] i32/T (+ n 1))\n"
+      (array/literal text/T
+        "(do (log 1) (inc 41))"
+        "(let f (do (log 1) inc) (f 41))"
+        "(let f (let g inc (do (log 1) g)) (apply f 41))"
+        "(apply (do (log 1) inc) 41)"
+        "(apply (lambda [f] (f 41)) (do (log 1) inc))"))
+    (variants "local" ""
+      (array/literal text/T
+        "(let x 41 (+ x 1))"
+        "(apply (lambda [x] (+ x 1)) 41)"
+        "(apply (as (-> _ i32/T) (lambda [x] (+ x 1))) 41)"
+        "(let (add (-> _ i32/T)) (lambda [x] (+ x 1)) (add 41))"
+        "(let (add (-> _ _)) (lambda [x] (+ x 1)) (apply add 41))"
+        "(let add (lambda [x] (+ x 1)) (add 41))"
+        "(let/* [ (add (lambda [x] (+ x 1))) (run add)] (run 41))"
+        "(let/* [ (add (lambda [x] (+ x 1))) ((run (-> _ _)) add)] (run 41))"
+        "(let/* [ (add (lambda [x] (+ x 1))) ((pass (-> _ i32/T)) add) ((run (-> i32/T _)) pass)] (apply run 41))"
+        "(let/* [ (add (lambda [(x i32/T)] (+ x 1))) (pass add) (run pass)] (apply run 41))"
+        "(let/* [ ((add (-> _ _)) (lambda [x] (+ x 1))) (pass add) (run pass)] (apply run 41))"
+        "(let add (lambda [(x _)] (+ x 1)) (apply add 41))"
+        "(let add (lambda [(x i32/T)] (+ x 1)) (add 41))"
+        "(let (add (-> i32/T i32/T)) (lambda [x] (+ x 1)) (apply add 41))"))
+    (program "named" "-" "answer - 42"
+      "(fn answer [] i32/T (inc (inc 40)))\n(fn inc [(x i32/T)] i32/T (+ x 1))")
+    (program "shared" "named" "answer - 42" "(fn answer [] i32/T\n  (let inc (lambda [(x i32/T)] (+ x 1)) (inc (apply inc 40))))\n")
+    (program "lifted" "-" "answer 1 42"
+      "(fn answer [(offset i32/T)] i32/T (add offset (add offset 40)))\n(fn add [(offset i32/T) (x i32/T)] i32/T (+ x offset))")
+    (program "captured" "lifted" "answer 1 42" "(fn answer [(offset i32/T)] i32/T\n  (let add (lambda [(x i32/T)] (+ x offset)) (add (add 40))))\n")
+    (forwarders)))

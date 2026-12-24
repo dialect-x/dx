@@ -1,0 +1,34 @@
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file (text/format "native-" name ".dx") bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+(fn/private choice [(name text/T) (body text/T)] unit/T
+  (save name (text/format
+    "(enum (Choice A) (Left A) (Empty))\n"
+    "(fn answer [] i32/T (match " body " ((Left n) n) ((Empty) 0)))\n")))
+
+(fn/private identity [(name text/T) (target text/T)] unit/T
+  (save name (text/format
+    "(fn (identity A) [(x A)] A x)\n"
+    "(fn invoke [(b bool/T)] bool/T (apply " target " b))\n"
+    "(fn address [] (FnRef bool/T bool/T) (ref/func identity))\n")))
+
+; Writes equivalent constructor calls and function references with different escape behavior.
+(fn main [] unit/T
+  (let/* [
+    (direct "(fn live [(x bool/T)] i32/T (if x 42 0))\n")
+    (taken (text/format direct "(fn address [] (FnRef bool/T i32/T) (ref/func live))\n"))]
+    (do
+      (choice "direct" "(variant Choice Left 42)")
+      (choice "immediate" "(apply (variant/fn Choice Left) 42)")
+      (choice "bound" "(let left (variant/fn (Choice i32/T) Left) (left 42))")
+      (identity "inferred" "(ref/func identity)")
+      (identity "explicit" "(as (FnRef bool/T bool/T) (ref/func identity))")
+      (save "escaped" taken)
+      (save "live" direct)
+      (save "dead" taken))))

@@ -4,7 +4,6 @@ import {checkDerivations} from './derivation.mjs'
 import {checkDiscard, checkDiscardedCalls, checkTraitReachability} from './discard.mjs'
 import {checkKnownBranches} from './known-branch.mjs'
 import {checkAggregates} from './aggregate.mjs'
-import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -1232,7 +1231,7 @@ const checks = new Map([
   ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
   ['command-results', 'results-command'],
   ['aggregates', () => residentBuilds(build => checkAggregates(build))],
-  ['closures', () => residentBuilds(checkClosures)],
+  ['closures', 'closure-command'],
   ['literal', 'literal-command'],
   ['literal-arrays', 'literal-array-command'],
   ['derivations', () => residentBuilds(checkDerivations)],

@@ -51,7 +51,9 @@ compile_batch() {
   local mode=module
   local -a inputs=("${@/%/.dx}") outputs=("${@/%/.wasm}")
   if [[ $group != "$suite" ]]; then mode=build; fi
-  "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build >"$work/unpack.wasm"
+  if [[ ! -f $work/unpack.wasm ]]; then
+    "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build >"$work/unpack.wasm"
+  fi
   "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "${inputs[0]}" "$mode" -- --batch "${inputs[@]:1}" |
     "${engine[@]}" --dir "$work::." "$work/unpack.wasm" "${outputs[@]}"
 }

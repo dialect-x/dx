@@ -1,0 +1,65 @@
+; Checks and clears the argument trace.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+
+; Checks that the initializer runs once before either call.
+(fn repeated [] bool/T (matches (array/literal _ 1 2 3 40)))
+
+; Checks the chosen branch and argument order for each flag.
+(fn selected [] bool/T (matches (array/literal _ 4 5 41 4 6 41)))
+
+; Checks that return and trap both stop before the argument.
+(fn stopped [] bool/T (matches (array/literal _ 7 7)))
+
+; Checks argument evaluation on the surviving path.
+(fn resumed [] bool/T (matches (array/literal _ 7 0)))
+
+; Checks that the target runs before the argument returns.
+(fn leave-now [] bool/T (matches (array/literal _ 8 42)))
+
+; Checks the calls before and after the function escapes.
+(fn escaped [] bool/T (matches (array/literal _ 9 11 41)))
+
+; Checks that both fresh closures run their target.
+(fn named [] bool/T (matches (array/literal _ 42 42)))
+
+; Checks written argument order around a captured callback.
+(fn reordered [] bool/T (matches (array/literal _ 2 39 41 2 39 41)))
+
+; Checks both calls with each fresh offset.
+(fn advance [] bool/T (matches (array/literal _ 1 10 11 12 16 10 26 42)))
+
+; Checks the callbacks reached directly and through an alias.
+(fn callbacks [] bool/T (matches (array/literal _ 11 12 20 30)))
+
+; Checks construction of both environments for each choice.
+(fn distinct [] bool/T (matches (array/literal _ 2 5 2 5)))
+
+; Checks the captured values before and after rebinding.
+(fn shadow [] bool/T (matches (array/literal _ 5 4 39 1)))
+
+; Checks nested calls and the argument skipped on early return.
+(fn nested [] bool/T (matches (array/literal _ 2 1 2 10)))
+
+; Checks both direct and indirect calls before nested arguments.
+(fn ordered [] bool/T (matches (array/literal _ 40 41 1 2 39)))
+
+; Checks argument order and the inferred return value.
+(fn inferred [] bool/T (matches (array/literal _ 1 2 39 42)))
+
+; Checks that arguments run before the local return.
+(fn effects [] bool/T (matches (array/literal _ 1 40 41)))
+
+; Checks labeled arguments before the callback body.
+(fn via-callback [] bool/T (matches (array/literal _ 39 2 1 2 41)))
+
+; Checks both aliases retain the original capture.
+(fn via-alias [] bool/T (matches (array/literal _ 40 2 2 42)))
+
+; Checks the inferred closure and the exit before invocation.
+(fn inferred-delay [] bool/T (matches (array/literal _ 10 30 31 41 42)))
+
+; Checks delayed capture, early exit, replacement and repeated calls.
+(fn delayed [] bool/T (matches (array/literal _ 10 30 31 41 42 2 1 41 42)))
+
+; Checks that a trapping argument prevents the final argument and body.
+(fn immediate [] bool/T (matches (array/literal _ 1 42 3 42 4)))

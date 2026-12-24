@@ -70,7 +70,8 @@ The [host procedure regression](../../tests/fixtures/aggregate-sequence.dx) chec
 Run `tests/run-wasm.sh result-inference results-command` to compare inferred and explicit annotations byte for byte.
 Each variant must still return 42, and the host checks exercise both an arithmetic trap and a tagged exception with a payload.
 They compare inferred signatures with explicit annotations for direct calls, generic closures and partially annotated types.
-[Closure checks](../../tests/closure.mjs) exercise capture order, local returns, escaping function references and deep tail recursion.
+[Closure checks](../../tests/wasm/closures/run.sh) exercise capture order, local returns, escaping function references and deep tail recursion.
+Run `tests/run-wasm.sh closures closure-command` to exercise implicit module exports and stripped commands.
 Both suites compare the bytes of inlined closures with equivalent direct calls.
 
 [Propagation checks](../../tests/known-branch.mjs) exercise the resident command compiler.
