@@ -71,10 +71,16 @@ The [launcher checks](../tests/launcher.mjs) pass a record and a table between m
 
 ## Scalar array identity
 
-The check compiles producers and consumers independently for seven scalar element types.
-It exercises all 49 typed links and casts, mutates arrays through narrowed bindings and checks how Binaryen optimization affects boolean, integer and unit arrays.
-On the three i32-storage fixtures, the type section occupies 29 bytes for integers, 34 for booleans and 35 for unit.
-The binaries occupy 121, 126 and 127 bytes respectively.
+Run `verify/scalar-arrays.sh --compiler FILE.wasm` to exercise all seven scalar element types without Node.
+The [dX generator](scalar-array.dx) builds independent factories, nullable callbacks and consumers.
+For each of 49 pairs, a [Wasmtime client](scalar-array/pair.wast) tests the reference and checks that a cast preserves identity or traps.
+Each of the 42 mismatches must also reject the wrong factory and the wrong callback separately.
+The [matching client](scalar-array/client.wast) checks nullable arguments and the array returned after a write.
+The [classifier](scalar-array/classify.dx) checks mutation through narrowed bindings and distinguishes arrays from a nominal record.
+Pass `--optimized` to check all four combinations of raw and optimized providers and consumers.
+Each run reports type section and binary sizes for the three arrays with i32 storage.
+Their type sections occupy 29 bytes for integers, 34 for booleans and 35 for unit.
+The binaries occupy 98, 103 and 104 bytes respectively.
 The extra types add no storage to array instances.
 
 

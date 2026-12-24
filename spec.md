@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [module checks](docs/spec/emission.md) now run without Node on Linux amd64 with a checkout seed or an explicit compiler.
-A [dX client generator](tests/fixtures/module-client.dx) binds the Wasmtime reference tests to the suite's exact recursive types.
-The [bootstrap checks](tests/bootstrap-command.sh) exercise the module runner with no Node executable on PATH.
+The [scalar array ABI verifier](verify/abi.md#scalar-array-identity) runs without Node and checks all seven element types.
+Run `verify/scalar-arrays.sh --compiler FILE.wasm --optimized` to exercise all four combinations of raw and optimized modules.
+The [bootstrap checks](tests/bootstrap-command.sh) include the unoptimized matrix with Node absent.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Move scalar array ABI verification from JavaScript to dX and Wasmtime.
-Preserve the seven element types, positive and negative links, casts, mutations and section size reports.
-Check all four provider and consumer combinations with and without Binaryen optimization.
+Move nominal enum ABI verification to dX and Wasmtime and share the fixture runner with scalar arrays.
+Preserve independent compilation under different aliases, recursive records, nullable casts, returned callbacks, fieldless variants and phantom arguments.
+Compare optimized and unoptimized links and type section sizes with the existing verifier.
 
 ## Bootstrap details
 

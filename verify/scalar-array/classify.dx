@@ -1,0 +1,41 @@
+(import app/geometry :as geo)
+(import/fn ints "ints" "make" [] (array/T i32/T))
+(import/fn flags "flags" "make" [] (array/T bool/T))
+(import/fn units "units" "make" [] (array/T unit/T))
+
+(enum/private Envelope (Item (Nullable eq/T)))
+
+(fn/private classify [(v (Nullable eq/T))] i32/T
+  (match v
+    ((:is geo/Point p) (+ (get p x) (get p y)))
+    ((:is (array/T i32/T) xs) (array/length xs))
+    (null -1)
+    (_ 0)))
+
+(fn/private change [(v eq/T)] i32/T
+  (match (variant Envelope Item (ref/nullable v))
+    ((Item (:is (array/T bool/T) xs)) :when (array/get xs 0)
+      (do (array/set xs 0 false) 1))
+    ((Item (:is (array/T i32/T) xs))
+      (do (array/set xs 0 (+ 1 (array/get xs 0))) (array/get xs 0)))
+    ((Item (:is (array/T bool/T) _)) 2)
+    ((Item (array _)) 3)
+    (_ 4)))
+
+; Checks nullable and guarded matches while retaining each array across mutations.
+(fn run [] bool/T
+  (let/* [
+    (p (eq/of-ref (new geo/Point 30 12)))
+    (xs (eq/of-ref (ints)))
+    (bs (eq/of-ref (flags)))]
+    (and
+      (= (classify (ref/nullable p)) 42)
+      (= (classify (ref/nullable xs)) 1)
+      (= (classify (ref/nullable bs)) 0)
+      (= (classify (ref/null eq/T)) -1)
+      (= (change xs) 43)
+      (= (change xs) 44)
+      (= (change bs) 1)
+      (= (change bs) 2)
+      (= (change (eq/of-ref (units))) 3)
+      (= (change p) 4))))

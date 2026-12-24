@@ -114,7 +114,7 @@ async function verify() {
         (path === 'tools' && /\.(mjs|sh|wat|txt)$/.test(file)) ||
         (includeNative && path === 'wit' && file.endsWith('.wit')) ||
         (includeNative && path === 'host' && (/\.(rs|wgsl|html|mjs|json)$/.test(file) || ['Cargo.toml', 'dx.lib'].includes(basename(file)))) ||
-        (includeNative && path === 'tests' && file.endsWith('.wast')) ||
+        (includeNative && ['tests', 'verify'].includes(path) && file.endsWith('.wast')) ||
         (includeNative && (path === 'tools' || path === 'tests') && /\.(bash|fish|zsh)$/.test(file)) ||
         (includeNative && ['tools', 'app', 'host', 'tests'].includes(path) && /\.(c|h)$/.test(file)) ||
         (includeNative && (path === 'tests' || path === 'verify') && /\.(mjs|sh)$/.test(file)),

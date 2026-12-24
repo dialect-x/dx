@@ -1,0 +1,156 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/hex)
+(import std/list)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+(struct/private Sample [(name text/T) (value text/T)])
+
+(fn/private samples [] (array/T Sample)
+  (array/literal Sample
+    (new Sample "i32" "42")
+    (new Sample "bool" "true")
+    (new Sample "unit" "()")
+    (new Sample "i64" "(i64/literal \"42\")")
+    (new Sample "f32" "(f32/literal \"1\")")
+    (new Sample "f64" "(f64/literal 1.5)")
+    (new Sample "v128" "(i32x4/splat 42)")))
+
+(fn/private (require A E) [(input (result/T A E)) (path text/T)] A
+  (match input
+    ((Ok value) value)
+    (_ (do (cli/eprintln (text/format "Cannot process " path)) (cli/exit 1) (trap)))))
+
+(fn/private save [(name text/T) (source text/T)] unit/T
+  (let path (text/format name ".dx")
+    (do
+      (require (cli/write-file path (require (utf8/encode source) path)) path)
+      (cli/println name))))
+
+; Separate the two imports so a link check can mismatch just one of them.
+(fn/private generate [(sample Sample)] unit/T
+  (let/* [
+    (name (get sample name))
+    (type (text/format name "/T"))
+    (xs (text/format "(array/T " type ")"))
+    (maybe (text/format "(Nullable " xs ")"))
+    (value (get sample value))]
+    (do
+      (save (text/format "make-" name) (text/format
+        "(fn make [] " xs " (array/literal " type " " value "))\n"
+        "(fn check [(v eq/T)] bool/T (ref/test " xs " v))\n"
+        "(fn cast [(v eq/T)] " xs " (ref/cast " xs " v))\n"))
+      (save (text/format "echo-" name) (text/format "(fn echo [(xs " maybe ")] " maybe " xs)\n"))
+      (save (text/format "use-" name) (text/format
+        "(import/fn make \"p\" \"make\" [] " xs ")\n"
+        "(import/fn echo \"a\" \"echo\" [" maybe "] " maybe ")\n"
+        "(fn optional [(v (Nullable eq/T))] bool/T (ref/test " maybe " v))\n"
+        "(fn absent [] bool/T (ref/is-null (echo (ref/null " xs "))))\n"
+        "(fn run [] " xs "\n"
+        "  (let xs (ref/require-non-null (echo (ref/nullable (make))))\n"
+        "    (do (array/set xs 0 " value ") xs)))\n")))))
+
+; Spell out the three distinct i32-storage groups in the independent Wasm client.
+(fn/private layout [(id text/T) (name text/T)] text/T
+  (match name
+    ("bool" (text/format "(rec (type $" id " (array (mut i32))) (type (func)))"))
+    ("unit" (text/format "(rec (type $" id " (array (mut i32))) (type (func (param i32))))"))
+    (_ (text/format "(type $" id " (array (mut " name ")))"))))
+
+(fn/private read [(name text/T)] byte-array/T
+  (require (cli/read-file-bytes (text/format name ".wasm") 1048576) name))
+
+(fn/private escape [(out text/Builder) (digits text/T) (at i32/T)] text/T
+  (if (= at (text/code-unit-length digits)) (text/of-builder out)
+    (do
+      (text/append out "\\")
+      (text/append out (text/slice digits at (+ at 2)))
+      (escape out digits (+ at 2)))))
+
+(fn/private binary [(name text/T) (named bool/T)] text/T
+  (text/format "(module " (if named (text/format "$" name " ") "")
+    "binary \"" (escape (text/builder) (hex/encode (read name)) 0) "\")"))
+
+(fn/private register [(key text/T) (name text/T)] unit/T
+  (cli/println (text/format "(register \"" key "\" $" name ")")))
+
+(fn/private reject [(consumer text/T) (field text/T)] unit/T
+  (cli/println (text/format "(assert_unlinkable " consumer " \"incompatible import type for \u0060" field "\u0060\")")))
+
+(fn/private pair [(provider text/T) (expected text/T) (actual text/T) (consumer text/T) (client text/T) (casts text/T)] unit/T
+  (do
+    (register "p" (text/format provider "make-" actual))
+    (register "a" (text/format provider "echo-" expected))
+    (cli/println (text/replace casts "@actual@" (layout "actual" actual)))
+    (if (text/= expected actual)
+      (do
+        (cli/println "(assert_return (invoke \"matches\") (i32.const 1))")
+        (cli/println "(assert_return (invoke \"identity\") (i32.const 1))")
+        (cli/println consumer)
+        (cli/println "(register \"consumer\")")
+        (cli/println "(assert_return (invoke \"absent\") (i32.const 1))")
+        (cli/println client))
+      (do
+        (cli/println "(assert_return (invoke \"matches\") (i32.const 0))")
+        (cli/println "(assert_trap (invoke \"identity\") \"cast failure\")")
+        (reject consumer "p::make")
+        (register "p" (text/format provider "make-" expected))
+        (register "a" (text/format provider "echo-" actual))
+        (reject consumer "a::echo")))))
+
+; Check a consumer against each provider build, including all mismatched element types.
+(fn/private check-consumer [(target text/T) (name text/T) (variants (array/T text/T))
+  (all (array/T Sample)) (client text/T) (casts text/T)] unit/T
+  (let/* [
+    (type (layout "expected" name))
+    (consumer (binary (text/format target "use-" name) false))
+    (matching (text/replace client "@expected@" type))
+    (probe (text/replace casts "@expected@" type))]
+    (do
+      (register "observer" (text/format target "make-" name))
+      (array/for-each variants (lambda [provider]
+        (array/for-each all (lambda [factory]
+          (pair provider name (get factory name) consumer matching probe))))))))
+
+(fn/private matrix [(variants (array/T text/T))] unit/T
+  (let/* [
+    (all (samples))
+    (client (require (cli/read-file-text "client.wast") "client.wast"))
+    (casts (require (cli/read-file-text "pair.wast") "pair.wast"))]
+    (do
+      (array/for-each variants (lambda [prefix]
+        (array/for-each all (lambda [sample]
+          (do
+            (cli/println (binary (text/format prefix "make-" (get sample name)) true))
+            (cli/println (binary (text/format prefix "echo-" (get sample name)) true)))))))
+      (array/for-each variants (lambda [target]
+        (array/for-each all (lambda [sample]
+          (check-consumer target (get sample name) variants all client casts)))))
+      (register "ints" "make-i32")
+      (register "flags" "make-bool")
+      (register "units" "make-unit")
+      (cli/println (binary "classify" false))
+      (cli/println "(assert_return (invoke \"run\") (i32.const 1))"))))
+
+(fn/private report [(name text/T)] unit/T
+  (let/* [
+    (bytes (read (text/format "make-" name)))
+    (sections (require (wasm/sections bytes) name))]
+    (match (list/find sections (lambda [s] (= (get s id) 1)))
+      ((Some section)
+        (cli/println (text/format name "/T array fixture: type section " (get section length)
+          " bytes, binary " (byte-array/length bytes) " bytes")))
+      (_ (trap)))))
+
+; Generates independent scalar array modules and checks every producer and consumer pairing.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "sources") (array/for-each (samples) generate))
+    ((:array "script") (matrix (array/literal text/T "")))
+    ((:array "script" "--optimized") (matrix (array/literal text/T "" "opt-")))
+    ((:array "report") (array/for-each (array/literal text/T "i32" "bool" "unit") report))
+    (_ (cli/exit 2))))

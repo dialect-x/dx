@@ -1,0 +1,2 @@
+; Supplies a nominal record for the non-array match arm.
+(struct Point [(x i32/T) (y i32/T)])

@@ -86,6 +86,8 @@ For byte literal changes, run `node bench/byte-size.mjs`.
 Compare constant reads with the expected integer command for both signed and unsigned access.
 Comparing two literal reads can hide a redundant conversion shared by both.
 
+For scalar array identity, run `verify/scalar-arrays.sh --compiler FILE.wasm` and repeat with `--optimized` to check links in both directions.
+The [independent array layouts](../../../../../verify/abi.md#scalar-array-identity) must distinguish integer, boolean and unit arrays even though each stores i32 values.
 When changing record identity, run `node verify/nominal-records.mjs --compiler FILE.wasm`.
 The explicit path also works in an archive without a checkout seed.
 Check both direct casts and nested array or callback targets.
