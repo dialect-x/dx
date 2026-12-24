@@ -1,7 +1,10 @@
+app/checksum.dx compression
 app/csv-columns.dx formats
 app/csv-json.dx csv-json
 app/csv-row.dx formats
+app/deflate.dx compression
 app/file-summary.dx directory
+app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
 app/list-directory.dx directory
