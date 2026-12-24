@@ -24,6 +24,8 @@ The [column filter](../../app/csv-columns.dx) and [tape reader](../../pkg/techni
 The [complete CSV reader](../../.claude/skills/dx/references/standard-library/markup.md#csv-source-ranges) returns decoded fields with half-open UTF-16 ranges for each field and record.
 It uses the streaming parser for syntax and keeps blank records distinct from empty fields.
 The [CSV tests](../../tests/csv.test.dx) compare field values and error offsets with the stream and recover the original field spellings.
+Run `./dx test tests/csv.test.dx` to check scalar boundaries, lazy reads, terminal errors and writer round trips.
+Run `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` to check the [same corpus](../../tests/csv-fixture.dx) against Python’s CSV writer and strict reader without Node.
 
 The [streaming benchmark](../../bench/launch.md#streaming-selectors) checks the [CSV column selector](../../app/csv-columns.dx) and [JSON Lines field selector](../../app/json-field.dx) on 1,024 records each.
 The [format checks](../../tests/commands/formats.sh) cover empty input, split UTF-8 sequences and partial output before an error in both script and compiled modes.

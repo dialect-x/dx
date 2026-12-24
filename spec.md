@@ -44,17 +44,18 @@ The [specification index](docs/spec/index.md) links to the detailed rules for ea
 
 Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide examples](.claude/skills/dx/references/commands/tests.md#testing-markdown).
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
-Run `bash tests/calendar.sh` to check the [calendar commands](docs/spec/calendar.md) against a reproducible TZif file with Node blocked.
 Use `--resolve compatible` with the [zone command](app/zone.dx) or pass `(variant zoned/Policy Compatible)` to [zoned operations](std/zoned.dx) to move forward through gaps and select the first occurrence of repeated times.
 The library still rejects both by default.
+Run `./dx test tests/csv.test.dx` for the [CSV stream checks](docs/spec/xml.md) and `./dx run tests/csv-output.dx | python3 tests/csv-reference.py` for an independent writer comparison without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [CSV reader checks](tests/csv.mjs) for chunk boundaries, lazy input and terminal errors into [named dX tests](tests/csv.test.dx).
-Keep the independent Python comparison for writer output and the host checks for malformed foreign text.
+Let the [CSV column filter](app/csv-columns.dx) select fields by header name as an alternative to numeric indices.
+Resolve names once from the first record, diagnose missing or ambiguous names and preserve requested order and nulls for short rows.
+Keep numeric selection streaming from the first record.
 
 ## Bootstrap details
 

@@ -1,0 +1,53 @@
+(import std/array)
+(import std/csv)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/vector)
+
+(fn/private rows [] (array/T csv/Row)
+  (let/* [
+    (values (array/literal text/T "" " " "a" "🙂" "," "\"" "a\"b" "\r" "\n" "\r\n" "a\u0000b" "x,\"y\"\nz"))
+    (out ((vector/create csv/Row)))]
+    (do
+      (vector/push out (array/literal text/T))
+      (array/for-each values (lambda [a] (vector/push out (array/literal _ a))))
+      (array/for-each values (lambda [a]
+        (array/for-each values (lambda [b] (vector/push out (array/literal _ a b))))))
+      (vector/push out (array/literal _ "" "x" "" "\"" ""))
+      (vector/push out (array/literal _
+        (text/format (text/join (array/repeat "a" 80000) "") "\"")
+        (text/join (array/repeat "b" 80000) "")))
+      (array/of-vector out))))
+
+(fn/private same [(a csv/Row) (b csv/Row)] bool/T
+  (and
+    (= (array/length a) (array/length b))
+    (iter/all (iter/range 0 (array/length a)) (lambda [i] (text/= (array/get a i) (array/get b i))))))
+
+; Encodes the corpus with a CRLF after every record, including the empty one.
+(fn encoded [] text/T
+  (text/join (array/map (rows) (lambda [row] (text/format (csv/write-row row) "\r\n"))) ""))
+
+; Checks every field and requires the reader to stay exhausted.
+(fn round-trip [] bool/T
+  (let stream (csv/rows (iter/of-array (array/literal _ (encoded))))
+    (and
+      (array/all (rows) (lambda [row]
+        (match (iter/next stream) ((Some (Ok got)) (same row got)) (_ false))))
+      (match (iter/next stream) ((None) true) (_ false))
+      (match (iter/next stream) ((None) true) (_ false)))))
+
+; Checks malformed UTF-16 supplied across the host boundary or by a native test.
+(fn malformed [(prefix text/T) (low text/T) (quoted text/T)] bool/T
+  (let/* [
+    (a (csv/rows (iter/of-array (array/literal _ "ok\n" prefix low))))
+    (b (csv/rows (iter/of-array (array/literal _ quoted))))]
+    (and
+      (match (iter/next a) ((Some (Ok (:array "ok"))) true) (_ false))
+      (match (iter/next a) ((Some (Err at)) (i64/= at (i64/from-i32 4))) (_ false))
+      (match (iter/next b) ((Some (Err at)) (i64/= at (i64/from-i32 2))) (_ false))
+      (iter/all (iter/range 0 2) (lambda [_]
+        (and
+          (match (iter/next a) ((None) true) (_ false))
+          (match (iter/next b) ((None) true) (_ false))))))))

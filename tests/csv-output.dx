@@ -1,0 +1,5 @@
+(import csv-fixture)
+(import std/cli)
+
+; Emits the same CSV corpus used by the in-memory compiler checks.
+(fn main [] unit/T (cli/print (csv-fixture/encoded)))

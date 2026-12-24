@@ -1,3 +1,4 @@
+(import csv-fixture)
 (import std/array)
 (import std/byte-array)
 (import std/csv)
@@ -5,6 +6,83 @@
 (import std/result)
 (import std/text)
 (import std/utf8)
+
+(test "CSV writer round-trips empty, quoted, paired and long fields"
+  (csv-fixture/round-trip))
+
+(test "CSV rows reject lone surrogates even when the next chunk starts with a low surrogate"
+  (csv-fixture/malformed
+    (ref/cast text/T (u16-array/literal 120 55296))
+    (ref/cast text/T (u16-array/literal 56320))
+    (ref/cast text/T (u16-array/literal 34 97 56320 34))))
+
+(type/alias/private Rows (array/T (result/T csv/Row i64/T)))
+
+(fn/private check-stream [(chunks (array/T text/T)) (accept (-> Rows bool/T))] bool/T
+  (let rows (csv/rows (iter/of-array chunks))
+    (and
+      (accept (array/of-iter rows))
+      (match (iter/next rows) ((None) true) (_ false))
+      (match (iter/next rows) ((None) true) (_ false)))))
+
+(fn/private check-splits [(s text/T) (accept (-> Rows bool/T))] bool/T
+  (let end (text/code-unit-length s)
+    (and
+      (check-stream (text/split s "") accept)
+      (iter/all (iter/range 0 (+ end 1)) (lambda [i]
+        (if (and (< i end) (match (text/scalar-at s i) ((None) true) (_ false))) true
+          (check-stream (array/literal _ (text/slice s 0 i) "" (text/slice s i end)) accept)))))))
+
+(test "CSV rows preserve blank records and trailing fields at every scalar split"
+  (and
+    (check-splits "" (lambda [rows] (match rows ((:array) true) (_ false))))
+    (check-splits "\r\n\n\r" (lambda [rows]
+      (match rows ((:array (Ok (:array)) (Ok (:array)) (Ok (:array))) true) (_ false))))
+    (check-splits "a,b," (lambda [rows]
+      (match rows ((:array (Ok (:array "a" "b" ""))) true) (_ false))))
+    (check-splits "\"\"" (lambda [rows]
+      (match rows ((:array (Ok (:array ""))) true) (_ false))))
+    (check-splits ",\r\n," (lambda [rows]
+      (match rows ((:array (Ok (:array "" "")) (Ok (:array "" ""))) true) (_ false))))
+    (check-splits "🙂,\"b\r\nc\",\"d\"\"e\"\r\n\"f\"\rg" (lambda [rows]
+      (match rows ((:array (Ok (:array "🙂" "b\r\nc" "d\"e")) (Ok (:array "f")) (Ok (:array "g"))) true) (_ false))))))
+
+(fn/private fails-at [(s text/T) (offset i32/T)] bool/T
+  (check-splits s (lambda [rows]
+    (match rows ((:array (Err at)) (i64/= at (i64/from-i32 offset))) (_ false)))))
+
+(test "CSV rows report the same terminal UTF-16 offset at every scalar split"
+  (and
+    (fails-at "a\"b" 1)
+    (fails-at "\"x\" " 3)
+    (fails-at "\"x" 2)
+    (fails-at "\"\"\"" 3)
+    (check-splits "good\r\n🙂,\"bad" (lambda [rows]
+      (match rows ((:array (Ok (:array "good")) (Err at)) (i64/= at (i64/from-i32 13))) (_ false))))))
+
+(test "one CSV field can span twenty thousand chunks"
+  (let chunks (array/repeat "a" 20000)
+    (check-stream chunks (lambda [rows]
+      (match rows ((:array (Ok (:array s))) (text/= s (text/join chunks ""))) (_ false))))))
+
+(struct/private Counter [(mut pulls i32/T)])
+
+(test "CSV rows pull only through the next record and stop at the first error"
+  (let/* [
+    (count (new Counter 0))
+    (chunks (iter/of-array (array/literal _ "first\r" "\nsecond\n" "a\"b" "untouched")))
+    (rows (csv/rows (iter/map chunks (lambda [s]
+      (do (set count pulls (+ 1 (get count pulls))) s)))))]
+    (and
+      (= (get count pulls) 0)
+      (match (iter/next rows) ((Some (Ok (:array "first"))) true) (_ false))
+      (= (get count pulls) 1)
+      (match (iter/next rows) ((Some (Ok (:array "second"))) true) (_ false))
+      (= (get count pulls) 2)
+      (match (iter/next rows) ((Some (Err at)) (i64/= at (i64/from-i32 15))) (_ false))
+      (match (iter/next rows) ((None) true) (_ false))
+      (= (get count pulls) 3)
+      (match (iter/next chunks) ((Some "untouched") true) (_ false)))))
 
 (fn/private parse [(chunks (array/T text/T))] (array/T (result/T csv/Row (csv/ReadError unit/T)))
   (array/of-iter (csv/try-rows (iter/map (iter/of-array chunks) (variant/fn (result/T text/T unit/T) Ok)))))
