@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run [`tests/commands.sh compression`](tests/commands/compression.sh) without Node to compare the checksum, inflate and deflate commands with Python’s zlib and gzip libraries.
-Edits to any of the three applications select this group through `tests/commands.sh --changed`.
+Run `tests/commands.sh codec json-directory` for [stream and directory validation](docs/spec/compiler-tests.md) without Node.
+Edits to `app/check-config.dx` select both groups through `tests/commands.sh --changed`.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [codec command checks](tests/codec.mjs) off Node.
-Keep independent query serialization examples, exact diagnostic offsets and file replacement checks.
+Move the [HTTP command checks](tests/http.mjs) off Node.
+Verify that a complete request returns with the input pipe open and compare response bytes in summary, echo and replay modes.
 
 ## Bootstrap details
 

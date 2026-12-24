@@ -18,6 +18,9 @@ Run `tests/commands.sh offline-help completion packaging` to exercise the help c
 Add `--native` to include the native executable in the packaging check.
 Run `tests/commands.sh directory environment` to check directory listings, file summaries and WASI argument and environment reads without Node.
 The [empty vector checks](../../tests/fixtures/environment/empty.wast) supply zero or one entry for each vector and trap if the program tries to read data for an empty vector.
+Run [`tests/commands.sh codec`](../../tests/commands/codec.sh) for query strings, UUIDs, configuration reports and event streams.
+The [`json-directory` group](../../tests/commands/json-directory.sh) checks recursive validation, progress reports and staged JSON writes.
+Edits to `app/check-config.dx` select both groups because the directory validator imports the same checks.
 Run [`tests/commands.sh compression`](../../tests/commands/compression.sh) to compare checksums, raw DEFLATE, gzip and zlib streams with Python’s standard library without Node.
 Run [`tests/commands.sh proposals`](../../tests/commands/proposals.sh) without Node to exercise continuations, custom page sizes and wide arithmetic on Wasmtime.
 Add `--native` to check native builds and the expected stack switching diagnostic.

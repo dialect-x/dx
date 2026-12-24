@@ -59,7 +59,8 @@ all select node tests/select.mjs --compiler @compiler
 all deps node tests/deps.mjs --compiler @compiler
 all git-graph node tests/git-graph.mjs --compiler @compiler
 all git-libraries node tests/git-libraries.mjs --compiler @compiler
-all codec node tests/codec.mjs
+all codec script tests/commands/codec.sh
+all json-directory script tests/commands/json-directory.sh
 all command-runner node tests/command-runner.mjs
 all compression script tests/commands/compression.sh
 all http node tests/http.mjs

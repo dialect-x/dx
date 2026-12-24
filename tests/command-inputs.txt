@@ -1,18 +1,25 @@
+app/check-config.dx codec json-directory
+app/check-directory.dx json-directory
 app/checksum.dx compression
 app/csv-columns.dx formats
 app/csv-json.dx csv-json
 app/csv-row.dx formats
 app/deflate.dx compression
 app/file-summary.dx directory
+app/format-json.dx json-directory formats
 app/inflate.dx compression
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
+app/latest-event.dx codec
 app/list-directory.dx directory
 app/median.dx median
 app/number-lines.dx lines
+app/query.dx codec
 app/reindent.dx lines
 app/repeat.dx integer-options decimal-options
 app/shared/csv-input.dx formats csv-json
+app/shared/json-file.dx json-directory formats
+app/uuid.dx codec
 pkg/analysis/batch.dx lint
 pkg/analysis/batch.test.dx lint
 pkg/analysis/binding.dx lint
