@@ -11,7 +11,7 @@ source tests/commands/query-fixture.sh
 cd "$work"
 wasmtime run -W gc=y,function-references=y,tail-call=y --dir . expect.wasm
 cp mixed code.dx
-start_session select --compiler "$compiler" --stdio code.dx
+start_session "$query_dx" select --compiler "$compiler" --stdio code.dx
 ask matches atoms '(atom x)'
 ask matches at '(at 3)'
 check preview select --compiler "$compiler" --json '(replace (atom x) longer)' code.dx

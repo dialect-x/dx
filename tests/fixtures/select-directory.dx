@@ -1,0 +1,28 @@
+(import std/cli)
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private row [(path text/T) (name text/T)] text/T
+  (text/format "{\"path\":" (json/quote path)
+    ",\"line\":1,\"column\":1,\"start\":0,\"end\":10,\"text\":\"(read " name
+    ")\",\"head\":\"read\",\"name\":\"" name "\"}"))
+
+; Writes the expected rows for two directory roots with the second root repeated.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array first second)
+      (let/* [
+        (one (row first "one"))
+        (two (row second "two"))
+        (updated (row first "new"))
+        (restored (row second "end"))
+        (message (text/format first ":1:1: unclosed delimiter, expected )"))]
+        (do
+          (file/line "initial" (text/format "[" two "," one "," two "]"))
+          (file/line "broken" (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}"))
+          (file/line "recovered" (text/format "[" two "," updated "," two "]"))
+          (file/line "remaining" (text/format "[" updated "]"))
+          (file/line "empty" "[]")
+          (file/line "restored" (text/format "[" restored "," restored "]")))))
+    (_ (cli/exit 2))))

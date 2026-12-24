@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-session` to check [live file edits](tests/commands/select-session.sh) across a split UTF-8 character without Node.
-The [typed selector checks](tests/commands/select-typed.sh) also verify that parsing and replacement fit an empty effect bound.
+Run `tests/commands.sh select-directory select-session` for resident selector edits without Node or Python.
+The [directory fixture](tests/fixtures/select-directory.dx) checks repeated roots through a parse error, deletion and recreation.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Reuse the resident session helper for [directory selection](tests/commands/select-directory.sh).
-Preserve ordered duplicate roots, parse error recovery, removal and recreation while replacing the Python driver.
+Keep [affected command selection](docs/spec/compiler-tests.md) focused when a test changes helpers.
+Check both mapping orders and retain full coverage for an unexplained removal.
 
 ## Bootstrap details
 

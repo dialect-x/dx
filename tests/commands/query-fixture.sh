@@ -22,10 +22,10 @@ standalone() {
 }
 # Keep one process alive until all requests for this path have replies.
 start_checker() {
-  start_session check --compiler "$compiler" --stdio "$entry"
+  start_session "$query_dx" check --compiler "$compiler" --stdio "$entry"
 }
 start_session() {
-  "$query_dx" "$@" <"$work/input" >"$work/output" &
+  "$@" <"$work/input" >"$work/output" &
   pid=$!
   exec 3>"$work/input" 4<"$work/output"
 }
