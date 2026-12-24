@@ -9,7 +9,6 @@ import {checkExternReferences} from './extern-references.mjs'
 import {checkProjectedArrays} from './projected-arrays.mjs'
 import {checkReferenceArrays} from './reference-arrays.mjs'
 import {checkBase64} from './base64.mjs'
-import {checkStreamingUtf8} from './utf8.mjs'
 import {checkDirectory} from './directory.mjs'
 import {checkStdinLines} from './stdin-lines.mjs'
 import {checkJsonRpc} from './jsonrpc.mjs'
@@ -52,18 +51,18 @@ export const moduleGroups = {
     checkReferenceArrays(compile)
   },
   base64: (work, compile) => checkBase64(compile),
-  utf8: (work, compile) => checkStreamingUtf8(compile),
+  utf8: dxGroup('utf8'),
   directory: (work, compile) => checkDirectory(compile),
   'scoped-file': (work, compile) => checkScopedFile(compile),
   stdin: (work, compile) => checkStdinLines(compile),
   csv: dxGroup('csv'),
-  jsonrpc: (work, compile) => checkJsonRpc(compile, work),
-  websocket: (work, compile) => checkWebSocket(compile, work),
-  json: (work, compile) => checkJson(compile, work),
+  jsonrpc: (work, compile) => checkJsonRpc(compile),
+  websocket: (work, compile) => checkWebSocket(compile),
+  json: (work, compile) => checkJson(compile),
   text: dxGroup('text'),
   iterators: dxGroup('iterators'),
   trees: dxGroup('trees'),
-  process: (work, compile) => checkProcess(compile, work),
+  process: (work, compile) => checkProcess(compile),
   args: dxGroup('args'),
   random: (work, compile) => checkRandom(compile),
 }

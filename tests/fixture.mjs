@@ -1,8 +1,20 @@
+import {execFileSync} from 'node:child_process'
 import {closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {dirname, join} from 'node:path'
 import {compileStandalone, sourceLayout, standard} from '../tools/standalone.mjs'
 import {createCompiler} from '../tools/in-memory.mjs'
 import {moduleSnapshot} from '../tools/check-source.mjs'
+
+/** Packs raw UTF-16 units for host tests that supply malformed text. */
+export function foreignText() {
+  const wasm = execFileSync('wasm-tools', ['parse', 'tests/fixtures/foreign-text.wat'])
+  const api = new WebAssembly.Instance(new WebAssembly.Module(wasm)).exports
+  return s => {
+    const value = api.make(s.length)
+    for (let i = 0; i < s.length; i++) api.put(value, i, s.charCodeAt(i))
+    return value
+  }
+}
 
 function modulePath(name) {
   if (name.split('/').some(part => !part || part === '.' || part === '..')) throw new Error('Invalid fixture path ' + name)

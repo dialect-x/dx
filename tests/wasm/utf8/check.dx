@@ -1,0 +1,179 @@
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/iter)
+(import std/pair)
+(import std/text)
+(import std/utf8)
+
+; Allocates the provider's packed input.
+(import/fn buffer "provider" "bytes-of" [i32/T] byte-array/T)
+; Writes a byte across the Wasm boundary.
+(import/fn put "provider" "put-byte" [byte-array/T i32/T i32/T] unit/T :wasm/type (FnRef byte-array/T i32/T i32/T unit/T))
+; Creates a decoder whose position starts at zero.
+(import/fn make "provider" "make" [] utf8/Decoder)
+; Returns the absolute error position and decoded prefix.
+(import/values feed "provider" "feed" [utf8/Decoder byte-array/T] (pair/T i64/T text/T))
+; Reports any failure at end of input.
+(import/fn finish "provider" "finish" [utf8/Decoder] i64/T)
+; Decodes the entire input with replacement.
+(import/fn lossy "provider" "lossy" [byte-array/T] text/T)
+; Decodes two nonempty chunks with replacement.
+(import/fn split "provider" "split" [byte-array/T byte-array/T] text/T)
+; Counts returned UTF-16 units.
+(import/fn length "provider" "length-of" [text/T] i32/T)
+; Reads one returned UTF-16 unit.
+(import/fn unit "provider" "unit-at" [text/T i32/T] i32/T)
+
+(fn/private same [(s text/T) (expected text/T)] bool/T
+  (and (= (length s) (text/code-unit-length expected))
+    (iter/all (iter/range 0 (length s)) (lambda [i] (= (unit s i) (text/code-unit-at expected i))))))
+
+(fn/private expect [(label text/T) (raw byte-array/T) (ok bool/T)] unit/T
+  (if ok () (do
+    (cli/eprintln (text/format "UTF-8 " label " failed for " (array/init (byte-array/length raw) (lambda [i] (byte-array/get raw i)))))
+    (cli/exit 1))))
+
+(fn/private pack [(raw byte-array/T) (a i32/T) (b i32/T)] byte-array/T
+  (let out (buffer (- b a))
+    (do
+      (iter/for-each (iter/range a b) (lambda [i] (put out (- i a) (byte-array/get raw i))))
+      out)))
+
+(fn/private replacements [(raw byte-array/T) (expected text/T)] unit/T
+  (let n (byte-array/length raw)
+    (do
+      (expect "replacement" raw (same (lossy (pack raw 0 n)) expected))
+      (iter/for-each (iter/range 1 n) (lambda [i]
+        (expect "split replacement" raw (same (split (pack raw 0 i) (pack raw i n)) expected)))))))
+
+; The expected text is built from code units without a UTF-8 encoder or decoder.
+(fn/private scalar [(n i32/T)] text/T
+  (if (< n 65536) (ref/cast text/T (u16-array/literal n))
+    (let rest (- n 65536)
+      (ref/cast text/T (u16-array/literal (+ 55296 (i32// rest 1024)) (+ 56320 (i32/% rest 1024)))))))
+
+(fn/private single [(b i32/T)] text/T
+  (if (< b 128) (scalar b) "�"))
+
+(fn/private prefix [(raw byte-array/T) (valid bool/T) (decoded text/T) (replacement text/T)] unit/T
+  (let/* [
+    (state (make))
+    ([status part] (feed state (pack raw 0 (byte-array/length raw))))]
+    (do
+      (replacements raw replacement)
+      (expect "prefix" raw (and (i64/= status (i64/from-i32 (if valid -1 0))) (same part decoded)))
+      (expect "finish" raw (i64/= (finish state) (i64/from-i32 (if (text/= decoded "") 0 -1)))))))
+
+; These four lead bytes narrow the legal range of the second byte.
+(fn/private second [(lead i32/T) (b i32/T)] unit/T
+  (let/* [
+    (raw (byte-array/literal lead b))
+    (low (match lead (224 160) (240 144) (_ 128)))
+    (high (match lead (237 159) (244 143) (_ 191)))]
+    (if (or (< b low) (> b high)) (prefix raw false "" (text/format "�" (single b)))
+      (if (< lead 224)
+        (let s (scalar (+ (* 64 (- lead 192)) (- b 128))) (prefix raw true s s))
+        (prefix raw true "" "�")))))
+
+; A trailing ASCII byte must survive both an incomplete sequence and a bad continuation.
+(fn/private continuation [(head byte-array/T) (base i32/T)] unit/T
+  (let n (byte-array/length head)
+    (iter/for-each (iter/range 0 256) (lambda [b]
+      (let/* [
+        (joined (match (byte-array/concat (array/literal _ head (byte-array/literal b 65)))
+          ((Some bytes) bytes) (_ (trap))))
+        (s (if (or (< b 128) (> b 191)) (text/format "�" (single b))
+          (if (< base 0) "�" (scalar (+ base (- b 128))))))]
+        (replacements joined (text/format s "A")))))))
+
+(fn/private prefixes [] unit/T
+  (do
+    (iter/for-each (iter/range 0 256) (lambda [b]
+      (let multibyte (and (>= b 194) (<= b 244))
+        (do
+          (prefix (byte-array/literal b) (or (< b 128) multibyte) (if (< b 128) (scalar b) "") (single b))
+          (if multibyte (iter/for-each (iter/range 0 256) (lambda [next] (second b next))) ())))))
+    (continuation (byte-array/literal 224 160) 2048)
+    (continuation (byte-array/literal 237 159) 55232)
+    (continuation (byte-array/literal 240 144) -1)
+    (continuation (byte-array/literal 244 143) -1)
+    (continuation (byte-array/literal 240 144 128) 65536)
+    (continuation (byte-array/literal 244 143 191) 1114048)))
+
+(fn/private chunk [(state utf8/Decoder) (raw byte-array/T) (offset i32/T) (expected text/T)] unit/T
+  (let [status part] (feed state raw)
+    (expect "chunk" raw (and (i64/= status (i64/from-i32 offset)) (same part expected)))))
+
+; Each bit selects a possible cut before the end of the scalar.
+(fn/private partitions [(raw byte-array/T) (expected text/T)] unit/T
+  (let n (byte-array/length raw)
+    (iter/for-each (iter/range 0 (i32/<< 1 (- n 1))) (lambda [mask]
+      (let state (make)
+        (do
+          (iter/fold (iter/range 1 (+ n 1)) 0 (lambda [start end]
+            (if (or (= end n) (!= 0 (i32/& mask (i32/<< 1 (- end 1)))))
+              (let input (pack raw start end)
+                (do
+                  (chunk state input -1 (if (= end n) expected ""))
+                  (put input 0 255)
+                  (chunk state (buffer 0) -1 "")
+                  end))
+              start)))
+          (expect "partition" raw (i64/= (finish state) (i64/from-i32 -1)))))))))
+
+(fn/private damaged [] unit/T
+  (let/* [
+    (raw (byte-array/literal 97 240 159 153 130 231 181 130 255 98))
+    (d (make))]
+    (do
+      (chunk d (byte-array/literal 97 240 159) -1 "a")
+      (chunk d (byte-array/literal 153 130 98) -1 "🙂b")
+      (iter/for-each (iter/range 0 9) (lambda [i]
+        (let/* [
+          (state (make))
+          ([first head] (feed state (pack raw 0 i)))
+          ([offset tail] (feed state (pack raw i 10)))]
+          (do
+            (expect "invalid suffix" raw (and (i64/= first (i64/from-i32 -1)) (i64/= offset (i64/from-i32 8))
+              (text/= (text/format head tail) "a🙂終")))
+            (chunk state (byte-array/literal 65) 8 ""))))))))
+
+(fn/private invalid [(raw byte-array/T)] unit/T
+  (let/* [
+    (state (make))
+    (n (byte-array/length raw))]
+    (do
+      (chunk state (byte-array/literal 97 240 159 153 130) -1 "a🙂")
+      (iter/for-each (iter/range 0 n) (lambda [i]
+        (chunk state (pack raw i (+ i 1)) (if (= (+ i 1) n) 5 -1) "")))
+      (chunk state (byte-array/literal 65) 5 "")
+      (expect "failed decoder" raw (i64/= (finish state) (i64/from-i32 5))))))
+
+(fn/private truncated [(raw byte-array/T)] unit/T
+  (let state (make)
+    (do
+      (chunk state raw -1 "a")
+      (expect "truncated" raw (and (i64/= (finish state) (i64/from-i32 1)) (i64/= (finish state) (i64/from-i32 1))))
+      (chunk state (byte-array/literal 128) 1 ""))))
+
+; Checks strict rejection timing, replacement boundaries and consumption after failure.
+(fn main [] unit/T
+  (do
+    (prefixes)
+    (partitions (byte-array/literal 0) "\u0000")
+    (partitions (byte-array/literal 194 162) "¢")
+    (partitions (byte-array/literal 226 130 172) "€")
+    (partitions (byte-array/literal 240 159 153 130) "🙂")
+    (partitions (byte-array/literal 224 160 128) "\u0800")
+    (partitions (byte-array/literal 237 159 191) "\ud7ff")
+    (partitions (byte-array/literal 238 128 128) "\ue000")
+    (partitions (byte-array/literal 244 143 191 191) (scalar 1114111))
+    (damaged)
+    (array/for-each (array/literal _
+      (byte-array/literal 255) (byte-array/literal 192) (byte-array/literal 245)
+      (byte-array/literal 224 128) (byte-array/literal 237 160) (byte-array/literal 244 144)
+      (byte-array/literal 240 143) (byte-array/literal 226 65) (byte-array/literal 241 128 65)) invalid)
+    (array/for-each (array/literal _
+      (byte-array/literal 97 194) (byte-array/literal 97 226) (byte-array/literal 97 226 130)
+      (byte-array/literal 97 240 159 153)) truncated)))

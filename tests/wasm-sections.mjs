@@ -1,5 +1,5 @@
 import {checkCallbackRecovery} from './callback-recovery.mjs'
-import {foreignText} from './utf8.mjs'
+import {foreignText} from './fixture.mjs'
 import {checkIntegerData} from './integer-data.mjs'
 import {checkScalarMemory} from './scalar-memory.mjs'
 import {bulkFunctions, checkBulkMemory} from './bulk-memory.mjs'
@@ -843,7 +843,7 @@ export function checkWasmSections(compile, work) {
     assert.deepEqual(rewriteProducers(generated), [...generated.subarray(header.length)])
     assert.deepEqual(rewriteProducers([...prefix, ...repeated, ...custom, ...repeated]),
       producers([2, ...wasmName('sdk'), 2, ...tool, ...tool, ...wasmName('sdk'), 2, ...tool, ...tool]))
-    assert.equal(api.badVersion(foreignText(work)('A\ud800')), 1)
+    assert.equal(api.badVersion(foreignText()('A\ud800')), 1)
     // A malformed later section must fail before publishing any earlier fields.
     const before = [...header, ...repeated]
     const start = before.length + producers([]).length
@@ -880,7 +880,7 @@ export function checkWasmSections(compile, work) {
     const combined = [...prefix, ...part, ...custom, ...featureSection([0]), ...part]
     assert.deepEqual(targetFeatures(combined), [...features, ...features])
     assert.deepEqual(rewriteFeatures(combined), featureSection([...unsignedLeb(features.length * 2), ...data, ...data]))
-    assert.equal(api.badFeature(foreignText(work)('A\ud800')), 1)
+    assert.equal(api.badFeature(foreignText()('A\ud800')), 1)
     assert.deepEqual(targetFeatures([...annotated, 0, 2, 1, 255], [9, annotated.length + 3]), [])
     // A declared length cannot borrow bytes from a later custom section.
     const payloadAt = annotated.length + featureSection([]).length

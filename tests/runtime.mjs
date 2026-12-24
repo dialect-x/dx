@@ -10,7 +10,6 @@ import {takeCompiler} from '../tools/standalone.mjs'
 import {checkSimdArithmetic, checkSimdComparisons, checkSimdShifts, checkSimdBits, checkBytePermutations, checkRelaxedLaneSelect, checkSaturatingArithmetic, checkNarrowVectorLoads, checkVectorMemoryLanes, checkVectorWidening, checkVectorNarrowing, checkVectorPairSums, checkFloatUnary, checkFloatMinMax, checkRelaxedMultiplyAdd, checkIntegerUnary, checkVectorConversions, checkRelaxedTruncation, checkRelaxedProducts} from './simd-arithmetic.mjs'
 import {checkFunctionInterface, checkFunctionSections, checkTypeSection, checkWasmSections} from './wasm-sections.mjs'
 import {checkBinaryEmission} from './binary-emission.mjs'
-import {checkUtf8} from './utf8.mjs'
 import {checkModuleOperators} from './wide.mjs'
 import {checkElementSegments} from './wasm-elements.mjs'
 
@@ -4455,8 +4454,4 @@ if (!core) checkFunctionInterface(compile, work)
 checkBinaryEmission(compile, command, work, memory?.buildCommand)
 checkElementSegments(compile)
 checkModuleOperators(compile)
-checkUtf8(source => {
-  const module = new WebAssembly.Module(compile(source))
-  return [new WebAssembly.Instance(module).exports, new WebAssembly.Instance(module).exports]
-}, work)
 console.log((adapter ? 'In-memory' : 'Standalone') + ' WasmGC runtime checks passed')

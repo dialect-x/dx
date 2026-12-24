@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
-import {foreignText} from './utf8.mjs'
+import {foreignText} from './fixture.mjs'
 
-export function checkProcess(compile, work) {
-  const pack = foreignText(work)
+export function checkProcess(compile) {
+  const pack = foreignText()
   const mod = new WebAssembly.Module(compile(`
 (import std/process)
 (import std/result)

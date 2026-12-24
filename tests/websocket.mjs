@@ -1,7 +1,7 @@
-import {foreignText} from './utf8.mjs'
+import {foreignText} from './fixture.mjs'
 import assert from 'node:assert/strict'
 
-export function checkWebSocket(compile, work) {
+export function checkWebSocket(compile) {
   const mod = new WebAssembly.Module(compile(`
 (import std/websocket :as ws)
 (import std/byte-array)
@@ -429,7 +429,7 @@ export function checkWebSocket(compile, work) {
       assert.equal(decoded, reason)
     }
   }
-  const pack = foreignText(work)
+  const pack = foreignText()
   const writeClose = (code, reason) => api['close-write'](code, pack(reason))
   const readClose = bytes => api['close-read'](input(bytes))
   function validClose(code, reason) {

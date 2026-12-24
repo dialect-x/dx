@@ -51,7 +51,9 @@ The [stream tests](../../tests/base64.test.dx) check that reusing the input buff
 [Streaming UTF-8](../../.claude/skills/dx/references/standard-library/encoding.md#streaming-utf-8) accepts a synchronous read callback or a fallible byte iterator.
 The CLI supplies the descriptor read and owns file cleanup.
 The decoder preserves source errors and reports an invalid sequence once after any valid prefix.
-The [UTF-8 tests](../../tests/utf8.mjs) compare every first byte and every second byte after a legal multibyte lead with a strict streaming decoder.
+Run `tests/run-wasm.sh utf8` to check the [streaming decoder](../../tests/wasm/utf8/check.dx) without Node.
+The driver checks every first byte and every second byte after a legal multibyte lead against independent byte ranges.
+The [exchange checks](../../tests/wasm/utf8/exchange.dx) pass every Unicode scalar between two instances in both directions and compare UTF-8 and UTF-16 digits independently.
 A malformed prefix fails immediately even when it is shorter than the indicated sequence length.
 
 [Base64](../../.claude/skills/dx/references/standard-library/encoding.md) supports canonical padded encoding and strict decoding in one call or incrementally.

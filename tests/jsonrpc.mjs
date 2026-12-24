@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import {foreignText} from './utf8.mjs'
+import {foreignText} from './fixture.mjs'
 
-export function checkJsonRpc(compile, work) {
+export function checkJsonRpc(compile) {
   const mod = new WebAssembly.Module(compile(`
 (import std/json)
 (import std/jsonrpc :as rpc)
@@ -120,7 +120,7 @@ export function checkJsonRpc(compile, work) {
 (fn unit [(s text/T) (index i32/T)] i32/T (text/code-unit-at s index))`))
   assert.deepEqual(WebAssembly.Module.imports(mod), [])
   const api = new WebAssembly.Instance(mod).exports
-  const pack = foreignText(work)
+  const pack = foreignText()
   const unpack = s => Array.from({length: api.size(s)}, (_, i) => String.fromCharCode(api.unit(s, i))).join('')
   const parse = s => api.parse(pack(s))
   const header = '"jsonrpc":"2.0","id":null'

@@ -1,0 +1,116 @@
+(import std/result)
+(import std/utf8)
+(import std/url)
+(import std/iter)
+(import std/option)
+(import std/text)
+(import std/pair)
+
+; Streams the input scalar array.
+(fn from-array [(xs (array/T i32/T))] (iter/T i32/T) (iter/of-array xs))
+
+; Reports the first invalid scalar position.
+(fn collect-error [(it (iter/T i32/T))] i32/T (error-at (text/of-iter it)))
+
+; Rebuilds the input from its scalars.
+(fn round-trip [(s text/T)] bool/T
+  (match (text/of-iter (iter/of-text s)) ((Ok rebuilt) (text/= rebuilt s)) ((Err _) false)))
+
+; Yields scalar values from a string.
+(fn scalars [(s text/T)] (iter/T i32/T) (iter/of-text s))
+
+; Advances the cursor or returns the exhaustion sentinel.
+(fn pull [(it (iter/T i32/T))] i32/T (option/value-or (iter/next it) -1))
+
+; Looks up a scalar by position.
+(fn scalar-at [(s text/T) (at i32/T)] i32/T (option/value-or (text/scalar-at s at) -1))
+
+; Creates a UTF-16 input buffer.
+(fn units [(n i32/T)] (array/T i32/T) (array/repeat 0 n))
+
+; Sets one code unit.
+(fn put-unit [(a (array/T i32/T)) (i i32/T) (v i32/T)] unit/T (array/set a i v))
+
+; Checks and packs the supplied code units.
+(fn text-of [(a (array/T i32/T))] text/T (text/from-code-units a 0 (array/length a)))
+
+; Counts the stored units.
+(fn length-of [(s text/T)] i32/T (text/code-unit-length s))
+
+; Reads one UTF-16 unit.
+(fn unit-at [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))
+
+; Allocates packed bytes.
+(fn bytes-of [(n i32/T)] byte-array/T (byte-array/repeat 0 n))
+
+; Initializes a byte or overwrites a consumed chunk.
+(fn put-byte [(a byte-array/T) (i i32/T) (v i32/T)] unit/T (byte-array/set a i v))
+
+; Reads one encoded byte.
+(fn byte-at [(a byte-array/T) (i i32/T)] i32/T (byte-array/get a i))
+
+; Returns the packed byte length.
+(fn byte-count [(a byte-array/T)] i32/T (byte-array/length a))
+
+; Maps successful results to the sentinel and failures to the offset.
+(fn (error-at T) [(r (result/T T i32/T))] i32/T (match r ((Ok _) -1) ((Err at) at)))
+
+; Returns the first encoding error.
+(fn encode-error [(s text/T)] i32/T (error-at (utf8/encode s)))
+
+; Returns the encoded length or a negative error position.
+(fn encoded-length [(s text/T)] i64/T
+  (match (utf8/encoded-length s) ((Ok n) n) ((Err at) (i64/from-i32 (- -1 at)))))
+
+; Checks a query for malformed text.
+(fn query-error [(s text/T)] i32/T
+  (match (url/read-query s) ((Err (InvalidText at)) at) (_ -1)))
+
+; Checks a query field value for malformed text.
+(fn query-value-error [(s text/T)] i32/T
+  (match (url/write-query (array/literal url/Field (new url/Field "x" s)))
+    ((Err (InvalidValue 0 at)) at) (_ -1)))
+
+; Decodes a subrange and reports its error position.
+(fn range-error [(b byte-array/T) (start i32/T) (end i32/T)] i32/T (error-at (utf8/decode-range b start end)))
+
+; Counts scalars or returns a negative error position.
+(fn scalar-count [(b byte-array/T)] i32/T
+  (match (utf8/scalar-count b) ((Ok count) count) ((Err at) (- -1 at))))
+
+; Returns the first decoding error.
+(fn decode-error [(b byte-array/T)] i32/T (error-at (utf8/decode b)))
+
+; Encodes a valid string.
+(fn encoded [(s text/T)] byte-array/T (result/value-or (utf8/encode s) (byte-array/repeat 0 0)))
+
+; Decodes a valid byte array.
+(fn decoded [(b byte-array/T)] text/T (result/value-or (utf8/decode b) ""))
+
+; Creates a fresh streaming decoder.
+(fn make [] utf8/Decoder (utf8/decoder))
+
+; Replaces malformed subsequences.
+(fn lossy [(b byte-array/T)] text/T (utf8/decode-lossy b))
+
+; Decodes two chunks with replacement at invalid boundaries.
+(fn split [(head byte-array/T) (tail byte-array/T)] text/T
+  (let/* [
+    (parts (iter/of-array (array/literal byte-array/T head tail)))
+    (eof (byte-array/repeat 0 0))
+    (chunks (utf8/read-lossy-chunks (lambda [] (result/T byte-array/T i32/T)
+      (variant _ Ok (option/value-or (iter/next parts) eof)))))]
+    (match (iter/fold-results chunks "" (lambda [out part] (text/format out part)))
+      ((Ok s) s)
+      (_ (trap)))))
+
+(fn/private feed [(d utf8/Decoder) (b byte-array/T)] (pair/T i64/T text/T)
+  (match (utf8/decode-chunk d b)
+    ((Ok s) (pair/make (i64/from-i32 -1) s))
+    ((Err problem) (pair/make (get problem offset) (get problem prefix)))))
+; Returns the absolute error position and the decoded prefix.
+(export/values "feed" feed)
+
+; Finishes the strict decoder and reports the first error.
+(fn finish [(d utf8/Decoder)] i64/T
+  (match (utf8/finish d) ((Ok _) (i64/from-i32 -1)) ((Err at) at)))

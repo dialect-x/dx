@@ -58,7 +58,7 @@ $ ./dx eval --import std/text '(text/prefix-code-units "A🙂b" 2)'
 ```
 
 To exercise malformed host text directly in dX, use a fresh packed buffer such as `(ref/cast text/T (u16-array/literal 55296))` in a [reader test](../../../../../tests/reader.test.dx).
-For host integration tests, pass an unpaired surrogate through `foreignText(work)` from [the UTF-8 tests](../../../../../tests/utf8.mjs).
+For host integration tests, pass an unpaired surrogate from a [separate dX module](../../../../../tests/wasm/utf8/exchange.dx) with `(ref/cast text/T (u16-array/literal 55296))`.
 
 Commands can compute a literal's length, an in-bounds read with a literal index and equality between two literals during compilation.
 This also works through immutable local aliases and captures.

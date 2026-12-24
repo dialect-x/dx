@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import {foreignText} from './utf8.mjs'
+import {foreignText} from './fixture.mjs'
 
-export function checkJson(compile, work) {
+export function checkJson(compile) {
   const api = new WebAssembly.Instance(new WebAssembly.Module(compile(`
 (import std/json :as j)
 (struct (Record A) [(label text/T) (values (array/T A)) (ready bool/T)] :derive [j/Encode])
@@ -41,7 +41,7 @@ export function checkJson(compile, work) {
 (fn item [(v j/T) (i i32/T)] j/T (match v ((Array xs) (array/get xs i)) (_ (trap))))
 (fn length [(s text/T)] i32/T (text/code-unit-length s))
 (fn unit [(s text/T) (i i32/T)] i32/T (text/code-unit-at s i))`))).exports
-  const makeText = foreignText(work)
+  const makeText = foreignText()
   const unpack = text => Array.from({length: api.length(text)}, (_, i) => String.fromCharCode(api.unit(text, i))).join('')
   function unpackValue(value) {
     switch (api.kind(value)) {
