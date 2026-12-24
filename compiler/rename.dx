@@ -63,11 +63,14 @@
       (match (map/get files path)
         ((Some content) (variant _ Ok content))
         (_ (raise "dependency outside rename snapshot")))))
+    (reuse (option/map (get input documents) (lambda [documents] (source/fork-cache documents))))
     (revised (try/result (if stream
       (let source (source/create entry code)
-        (if standard (source/single source :read load) (source/single source)))
-      (source/load-entry entry load standard (variant _ None) (get input resolver))) :map-error source/format-error))
-    (after (try/result (pipeline/prepare revised "function" "")))
+        (if standard (source/single source :read load :reuse reuse) (source/single source :reuse reuse)))
+      (source/load-entry entry load standard (variant _ None) (get input resolver) :reuse reuse)) :map-error source/format-error))
+    (after (try/result (match reuse
+      ((Some _) (pipeline/prepare-preview before revised))
+      (_ (pipeline/prepare revised "function" "")))))
     (actual (try/result (pipeline/local-binders after (array/map starts shift))))
     (changed (array/filter-indexed starts (lambda [i _] (!= (shift (array/get original i)) (array/get actual i)))))]
     (match (array/maybe-get changed 0)

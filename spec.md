@@ -73,14 +73,15 @@ Use [dx size](.claude/skills/dx/references/commands/wasm.md#measuring-wasm-secti
 Use `dx size --functions` to [list core function sizes](docs/spec/sections.md) with type indices and debug names.
 Use the adapter’s [prepare-queries callback](docs/guide/compiler.md) to [measure definition batches](bench/locations.md#batched-definition-locations) in dX.
 Use `prepare-renames` to [preview local replacements](docs/guide/compiler.md) on one immutable snapshot and [measure repeated requests](bench/locations.md#renaming-and-type-queries) in dX.
+Cached [rename previews](docs/spec/positions.md) reuse the original parsed dependencies and check each replacement in a private revision.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Reuse parsed dependencies during local rename previews and measure the effect on repeated requests.
-Keep the binding and capture checks on both revisions and compare the resulting sources and diagnostics.
+Add `dx rename --edits` for editor integrations that need individual UTF-16 replacements instead of the full revised source.
+Verify that applying those edits produces the normal preview and rejects the same capture errors.
 
 ## Bootstrap details
 

@@ -1,4 +1,5 @@
 (import pipeline)
+(import std/array)
 (import rename)
 (import source)
 (import std/result)
@@ -7,6 +8,45 @@
 (fn/private preview [(code text/T) (column i32/T) (name text/T)] (result/T text/T text/T)
   (rename/preview "sample.dx" (lambda [_] (variant _ Ok code)) false (variant _ None)
     (variant _ Coordinates 1 column) name))
+
+(test "rename previews reuse the original dependencies after another load and agree with fresh capture checks"
+  (let/* [
+    (entry "sample.dx")
+    (code "(import dep)\n(fn f [(y i32/T)] i32/T (let x 2 (+ x (dep/id y))))")
+    (load (lambda [(file text/T)] (result/T text/T text/T)
+      (if (text/= file entry) (variant _ Ok code) (variant _ Ok "(fn id [(n i32/T)] i32/T n)"))))
+    (cache (source/cache))
+    (open (lambda [(cache source/Cache) (text text/T)]
+      (match (source/load-entry entry load false (variant _ None) (variant _ None)
+        :reuse (variant _ Some cache) :overlay (variant _ Some text))
+        ((Ok graph) graph) (_ (trap)))))
+    (input (open cache code))
+    (before (match (pipeline/prepare-edit (pipeline/history) input "function" "")
+      ((Ok prepared) prepared) (_ (trap))))
+    (_ (open cache "(fn other [] i32/T 1)"))
+    (saved (match (get input documents) ((Some c) c) (_ (trap))))
+    (fork (source/fork-cache saved))
+    (revised (open fork (text/format code "\n")))
+    (same (lambda [(column i32/T) (name text/T) (capture bool/T)]
+      (let/* [
+        (anchor (variant pipeline/Anchor Coordinates 2 column))
+        (fresh (rename/preview entry load false (variant _ None) anchor name))
+        (reused (rename/preview-prepared before entry false anchor name))]
+        (match fresh
+          ((Ok expected) (match reused ((Ok found) (and (! capture) (text/= found expected))) (_ false)))
+          ((Err expected) (match reused
+            ((Err found) (and capture (text/= found expected) (text/contains found "would change the binding")))
+            (_ false)))))))]
+    (and
+      (= (source/parse-count fork) 1)
+      (ref/same (array/get (get input units) 1) (array/get (get revised units) 1))
+      (same 9 "longer" false)
+      (same 30 "y" true)
+      (same 9 "x" true)
+      (same 30 "new-x" false)
+      (same 9 "longer" false)
+      (= (source/parse-count saved) 0)
+      (= (source/parse-count cache) 1))))
 
 (test "stream rename rechecks against the original import snapshot"
   (let/* [

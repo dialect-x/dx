@@ -47,6 +47,8 @@ Decode the source string before tokenizing the query so spaces and escapes insid
 Key cached answers by the query within the validated snapshot, excluding the source payload.
 Use an atom selector for rename anchors or pass the UTF-16 offset directly with `--offset`.
 Compare rename previews with the one-shot command and invalidate them when an import, manifest or lockfile changes.
+Run `./dx test compiler/rename.test.dx compiler/adapter.test.dx` after changing preview reuse.
+Compare [rename timings](../../../../../bench/locations.md#renaming-and-type-queries) in both adapter orders and separate the first request from repeated previews.
 A structural patch can introduce imports that the original snapshot does not watch.
 Reuse validated text through the preview loader and bypass the answer cache on any extra read.
 Test a dependency moving into and back out of the original graph with an identical request.
