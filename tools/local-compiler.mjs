@@ -73,9 +73,9 @@ function invoke({compiler, checkout}, destination, args) {
       }
     }
   }
-  const [workspace, entry, output, format, option] = args
+  const [workspace, entry, output, format, ...options] = args
   if (entry === '-' || format === 'run' || format === 'module' || (!output && format === 'check')) saveCompiler(checkout)
-  return runStandalone(compiler, destination, workspace, entry, output, format, option, checkout)
+  return runStandalone(compiler, destination, workspace, entry, output, format, options, checkout)
 }
 
 if (import.meta.main) {

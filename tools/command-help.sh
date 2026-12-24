@@ -27,7 +27,7 @@ command_forms() {
     'dx {check|build|run} [--compiler FILE.wasm [--workspace DIR]] --target NAME [ARG ...]'
     'dx run [--compiler FILE.wasm [--workspace DIR]] [--source-map] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] FILE [ARG ...]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --module --target NAME [-o OUTPUT]'
-    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat]'
+    'dx build [--compiler FILE.wasm [--workspace DIR]] --module ([--stdio] FILE | -) [-o OUTPUT] [--format wasm|wat] [--source-map]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] --stdio FILE [-o OUTPUT] [--format wasm|wat]'
     'dx build [--compiler FILE.wasm [--workspace DIR]] [--allow-clock] [--allow-connect 127.0.0.1:PORT] [--allow-listen 127.0.0.1:PORT] [--allow-run /PATH]... [--env NAME]... [--read-dir DIR | --write-dir DIR] (FILE | -) [-o OUTPUT] [--format wasm|wat|native] [--source-map]'
   )

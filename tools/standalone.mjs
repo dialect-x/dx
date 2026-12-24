@@ -157,7 +157,7 @@ export function testHeap(entry, block, {lowMemory, largeTests}) {
 const inspections = new Set(['inspect', 'check', 'check-inputs', 'check-source', 'type-at', 'definition-at',
   'references', 'rename', 'bindings', 'calls', 'calls-with-bindings', 'effects'])
 
-const builds = new Set(['build', 'build-inputs', 'mapped-build', 'module', 'module-inputs', 'emit', 'emit-inputs', 'component-inputs'])
+const builds = new Set(['build', 'build-inputs', 'mapped-build', 'mapped-module', 'module', 'module-inputs', 'emit', 'emit-inputs', 'component-inputs'])
 
 const largeProjectBytes = 32 * 1024
 
@@ -207,7 +207,7 @@ export function compilerArgs(compiler, layout, query, names = [], options = {}) 
   checkGrants(root)
   const entry = entryPath(layout)
   const bootstrap = bootstrapEntries.has(entry) &&
-    (query === 'check-source' || query === 'session' || query === 'mapped-build' ||
+    (query === 'check-source' || query === 'session' || query === 'mapped-build' || query === 'mapped-module' ||
       /^(?:build|check|module)(?:-inputs)?$/.test(query))
   const tests = query === 'tests' || query === 'test-list'
   const bootstrapSize = lowMemory ? baseBootstrapHeap : bootstrapHeap
@@ -419,7 +419,7 @@ async function mapCommand(compiler, layout, binary, paths, markers, destination,
 }
 
 /** Checks or builds one entry with the already selected compiler. */
-export async function runStandalone(compiler, destination, workspace, entry, output, format, option, checkout) {
+export async function runStandalone(compiler, destination, workspace, entry, output, format, options, checkout) {
   let layout
   try {
     // Builds already have a private empty directory until the compiler returns.
@@ -435,7 +435,7 @@ export async function runStandalone(compiler, destination, workspace, entry, out
   }
   async function run(source) {
     layout = source
-    const mapped = option === '--source-map'
+    const mapped = options.includes('--source-map')
     if (!output) {
       if (!layout.stdin) {
         try {
@@ -451,11 +451,11 @@ export async function runStandalone(compiler, destination, workspace, entry, out
       compileStandalone(compiler, entry, 'check', {layout})
       return
     }
-    const query = option === '--module' ? 'module' : 'build'
+    const query = options.includes('--module') ? 'module' : 'build'
     const snapshot = !layout.stdin && !mapped && cached(compiler, entry, layout, query, [],
-      {checkout, streamTool: option === '--stream-tool'})
+      {checkout, streamTool: options.includes('--stream-tool')})
     const [command, names, markers] = mapped
-      ? compilerFrames(compileStandalone(compiler, entry, 'mapped-build', {layout}), 3, 'mapped build')
+      ? compilerFrames(compileStandalone(compiler, entry, 'mapped-' + query, {layout}), 3, 'mapped build')
       : []
     const bytes = layout.stdin ? compileStandalone(compiler, entry, query, {layout}) : mapped ? command : snapshot.bytes
     writeFileSync(output, bytes, {flag: 'wx'})
@@ -503,5 +503,5 @@ if (import.meta.main) {
       console.error(sourceDiagnostic(error.message, layout))
       process.exitCode = 1
     }
-  } else await runStandalone(...args)
+  } else await runStandalone(...args.slice(0, 6), args.slice(6))
 }

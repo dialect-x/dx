@@ -33,9 +33,11 @@
     (result/map-error (emit/module (get input entry) index items exports) signature/format-error)))
 
 ; Emits a plain module with implicit functions and explicit exports.
-(fn plain [(input source/Program) (index symbol/T)] (result/T byte-array/T text/T)
+; @param mapping Collects source positions and enables Wasm function names.
+(fn plain [(input source/Program) (index symbol/T)
+  (mapping (option/T line-map/T) :default (variant _ None))] (result/T byte-array/T text/T)
   (let items (try/result (graph/check input index) :map-error signature/format-error)
-    (module-of input index items (variant _ Plain))))
+    (module-of input index items (variant _ Plain) :mapping mapping)))
 
 ; Pairs the adapted core module with its host declarations in import order.
 (struct Component [(bytes byte-array/T) (hosts (array/T emit/HostFunction))])
@@ -88,7 +90,8 @@
       (variant _ Ok bytes))))
 
 (fn/private module-of [(input source/Program) (index symbol/T) (items graph/Checked) (mode emit/Mode)
-  (dependencies (option/T graph/Dependencies) :default (variant _ None))]
+  (dependencies (option/T graph/Dependencies) :default (variant _ None))
+  (mapping (option/T line-map/T) :default (variant _ None))]
   (result/T byte-array/T text/T)
   (let/* [
     (start (get input entry))
@@ -107,7 +110,7 @@
                 (_ (variant _ Ok ())))))))))
       (vector/append exports (get declared functions))
       (result/map-error (emit/module start index items (array/of-vector exports)
-        mode (get declared externals) :dependencies dependencies)
+        mode (get declared externals) mapping dependencies)
         signature/format-error))))
 
 (fn/private command-of [(input source/Program) (index symbol/T) (items graph/Checked) (entry pipeline/Command)

@@ -1181,10 +1181,10 @@ function checkDirectBuilds() {
         writeFileSync(path, program, {flag: 'wx'})
         // Exercise the independent map writer at the same physical output path.
         const pair = [output, output + '.map']
-        const referencePair = entry => {
+        const referencePair = (entry, ...flags) => {
           const binary = join(cache, 'reference.wasm')
           execFileSync(process.execPath, [join(checkout, 'tools/standalone.mjs'), compiler, output,
-            '', entry, binary, 'wasm', '--source-map'], {cwd: app, env: {...env, PATH: process.env.PATH}})
+            '', entry, binary, 'wasm', '--source-map', ...flags], {cwd: app, env: {...env, PATH: process.env.PATH}})
           rmSync(binary)
           return pair.map(file => readFileSync(file))
         }
@@ -1211,6 +1211,15 @@ function checkDirectBuilds() {
         for (const report of [selectedTrap, trap]) {
           assert.ok(report.endsWith('dX source locations\n  0: ' + location + '\n'), report)
         }
+        // A module built from the same file must bypass the cached command and keep its own exports.
+        const library = referencePair(path, '--module')
+        for (const file of pair) rmSync(file)
+        assert.equal(invoke(['build', '--module', path, '--source-map', '-o', output], {selected: ''}), '')
+        assert.deepEqual(pair.map(file => readFileSync(file)), library)
+        const exports = WebAssembly.Module.exports(new WebAssembly.Module(library[0]))
+        assert.deepEqual(exports.map(item => item.name), ['main'])
+        assert.equal(invoke(args, {selected: ''}), '')
+        assert.deepEqual(pair.map(file => readFileSync(file)), reference)
         // The script and its same-named import must retain distinct source labels.
         const script = join(app, 'constant')
         const build = ['build', '--source-map', script, '-o', output]

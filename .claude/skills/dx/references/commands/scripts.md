@@ -124,7 +124,8 @@ Add `(module/exports explicit)` to expose only the declared exports.
 An entry expression exports a function named `main`.
 The compiler adds no `_start` wrapper.
 Use `-o OUTPUT` to choose a destination or `--format wat` to inspect the module.
-Native builds and source maps require command mode.
+Use `--source-map` with a file and Wasm output to keep function names and write a [source map](wasm.md#source-maps).
+Native builds require command mode.
 For a workspace library, use `dx build --workspace . --module app/api.dx -o api.wasm`.
 On Linux amd64 the [native publisher](check.md) can build library commands and modules without Node and verify saved Wasm before reuse.
 The general runner keeps plain modules in `_build/dx-modules-v2/` separately from commands.
