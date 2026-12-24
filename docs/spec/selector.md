@@ -189,6 +189,7 @@ Source-only edits return the count and revised text without reporting individual
 The [source output checks](../../tests/commands/select-source.sh) verify line endings, workspace imports and empty stdout on rejected edits.
 [Projection tests](../../tests/commands/select-output.sh) check quoted file names, ordered output, partial failures and closed pipes.
 Run `tests/commands.sh select-output` to check large source files, JSON and CSV projections and a query split inside a surrogate pair without Node.
+The same group checks the JSON path and point results inside a supplementary character and rejects invalid offsets before producing output.
 Both the handbook file and its containing directory must yield the same fence under the selected heading.
 A simultaneous swap must print identical JSON for its preview and write, with both replacements referring to the original source.
 The [dX fixture](../../tests/fixtures/select-output.dx) computes expected UTF-16 spans for 8,193 forms and distinguishes scalar columns from code unit offsets.

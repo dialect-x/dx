@@ -16,6 +16,26 @@ success() {
   [[ ! -s err ]] || { cat err >&2; exit 1; }
 }
 success "$(<atom)" --json --json "$(<argument)" "$work/code.dx"
+success "$(<parents)"$'\n'"$(<point)" --json '(path 6)' code.dx
+success "$(<atom)" --json '(atom x)' "$work/code.dx"
+for flag in --json --forms --write; do
+  invoke 2 '' /dev/null "${query[@]}" --spans "$flag" '(path 6)' code.dx
+  grep -q '^Usage: dx select ' err
+done
+for expression in '(file "code.dx")' '(replace (at 6) name)'; do
+  invoke 2 '' /dev/null "${query[@]}" --spans "$expression" code.dx
+  grep -Fq -- '--spans requires a read-only query over source forms' err
+done
+invalid_position() {
+  invoke 2 '' /dev/null "${query[@]}" --json "$1" code.dx
+  printf 'Expected a nonnegative decimal i32 offset\n' | cmp - err
+}
+invalid_position '(path -1)'
+success "$(<point)" --json '(at 6)' code.dx
+for offset in -1 -0 1.2 2147483648 '"2"'; do
+  invalid_position "(at $offset)"
+done
+
 success $'(span "code.dx" 1 11)\n(span "code.dx" 4 10)\n(span "code.dx" 5 7)' --spans '(path 6)' code.dx
 success '(span "value.json#sexp" 19 46)' --spans '(form number)' value.json
 success 'value.json:1:20: (number "9007199254740993")' '(form number)' value.json
@@ -33,6 +53,10 @@ printf 'x y' >code.dx
 success "$(<swap)" --json "$swap" code.dx
 printf 'x y' | cmp - code.dx
 success "$(<swap)" --write --json "$swap" code.dx
+for flag in --forms --spans; do
+  invoke 2 '' /dev/null "${query[@]}" "$flag" "$swap" code.dx
+  grep -Fq -- "$flag requires a read-only query" err
+done
 printf 'y x' | cmp - code.dx
 
 cp nested code.dx

@@ -398,20 +398,6 @@ try {
   checkViewCache()
   await checkSession()
   await checkFileSession()
-  writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
-  assert.deepEqual(query('(path 6)').map(m => m.text), ['(f [🙂 x])', '[🙂 x]', '🙂'])
-  assert.deepEqual(query('(atom x)')[0], {path, line: 1, column: 8, start: 8, end: 9, text: 'x'})
-  for (const arg of ['--json', '--forms', '--write']) {
-    assert.throws(() => run(['--spans', arg, '(path 6)', path], session), /Usage/)
-  }
-  for (const expr of ['(file "code.dx")', '(replace (at 6) name)']) {
-    assert.throws(() => run(['--spans', expr, path], session), /read-only/)
-  }
-  assert.throws(() => query('(path -1)'), /nonnegative decimal/)
-  assert.deepEqual(query('(at 6)').map(({start, end}) => [start, end]), [[5, 7]])
-  for (const arg of ['-1', '-0', '1.2', '2147483648', '"2"']) {
-    assert.throws(() => query('(at ' + arg + ')'), /nonnegative decimal/)
-  }
   writeFileSync(path, '(new Box {:field}) (with box {:field}) {:field} [01] (f "\\u0061") (f "a")')
   assert.deepEqual(query('(exact {:field})').map(row => row.text), Array(3).fill('{:field}'))
   writeFileSync(path, '(f [g]) (f {k 1}) (f ("text")) (f ((nested))) (f []) (f "g") (f (🙂))')
@@ -454,11 +440,6 @@ try {
     assert.equal(select(alternatives)[0].text, '(bool "true")')
     assert.equal(select('(form bool)')[0].text, '(bool "true")')
     assert.equal(conversions, 5)
-  }
-  const swap = '(patch (replace (atom y) x) (replace (atom x) y))'
-  writeFileSync(path, 'y x')
-  for (const flag of ['--forms', '--spans']) {
-    assert.throws(() => run([flag, swap, path], session), /read-only/)
   }
   const src = [
     '; (fn f (g x))',
