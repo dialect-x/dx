@@ -88,7 +88,7 @@ if (values.native) {
   groups.set('process-host', ['bash', 'tests/process-host.sh'])
   groups.set('capabilities', ['bash', 'tests/capabilities.sh'])
 }
-for (const name of ['packaging', 'clock', 'paths', 'proposals', 'display', 'files', 'directory', 'lines', 'environment']) {
+for (const name of ['packaging', 'clock', 'proposals', 'directory', 'environment']) {
   groups.set(name, ['bash', `tests/commands/${name}.sh`, ...(values.native ? ['--native'] : [])])
 }
 

@@ -4,6 +4,10 @@ markdown-discovery tests/markdown-discovery.sh
 format-errors tests/format-errors.sh
 median tests/median.sh
 script-runner tests/script-runner.sh
+paths tests/commands/paths.sh --native
+display tests/commands/display.sh --native
+files tests/commands/files.sh --native
+lines tests/commands/lines.sh --native
 arguments tests/commands/arguments.sh --native
 option-reachability tests/commands/option-reachability.sh --native
 integer-options tests/commands/integer-options.sh --native

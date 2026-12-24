@@ -104,6 +104,7 @@ Use `--list` without a seed to see the default groups.
 Pass `--compiler FILE.wasm` to select a particular build.
 
 Run `tests/commands.sh calendar formats` to check the two groups together without Node.
+Run `tests/commands.sh --native --timings paths display files lines` to include native file and line commands and report how long each group takes.
 The shell runner handles requests containing only [standalone scripts](../../tests/command-scripts.txt) with optional `--compiler`, `--native`, `--jobs` and `--timings` arguments.
 It runs each group once and waits for the remaining groups after a failure.
 By default it reports results in request order.
