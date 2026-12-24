@@ -46,7 +46,8 @@ Use `./dx test --markdown .claude/skills/dx/references` to [run nested guide exa
 Pipe a draft page to `./dx test --stdin-file guide.md` to check it without saving.
 Use [command/validate](.claude/skills/dx/references/commands/supplied-arguments.md#validate-combinations) to report invalid combinations before running a command.
 The [CSV column filter](app/csv-columns.dx) checks for exactly one of `--column` and `--name` before reading stdin.
-Run `tests/commands.sh calendar formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
+The [decimal filter](app/in-range.dx) builds a predicate from ordered bounds and the [JSON formatter](app/format-json.dx) selects one mode before scanning files.
+Run `tests/commands.sh decimal-options formats` for [focused command checks](docs/spec/test-discovery.md) without Node.
 The [script inventory](tests/command-scripts.txt) also includes Markdown tests, argument parsers and the [runner checks](tests/script-runner.sh).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -54,9 +55,9 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Use validated options in [in-range](app/in-range.dx) and [format-json](app/format-json.dx).
-Reject inverted decimal bounds and conflicting formatter modes before accessing stdin or scanning files.
-Check diagnostics and help through the normal command entry points.
+Support `--timings` for [standalone command groups](tests/command-scripts.txt) without Node.
+Report elapsed seconds for each group on completion and the total on stderr.
+Keep ordinary output in request order and test a slow first group, a fast second group and a silent failure.
 
 ## Bootstrap details
 

@@ -69,6 +69,9 @@ For example, the following command prints `-1.20` and `.125` on separate lines.
 printf '%s\n' -2 -1.20 .125 5e2 | ./dx run app/in-range.dx --min -1.2 --max=1.25e-1
 ```
 
+The [range filter](../../../../../app/in-range.dx) uses [command/validate](supplied-arguments.md#validate-combinations) to turn the bounds into a predicate.
+Equal bounds accept one value and inverted bounds exit with status 2 before the filter reads stdin.
+
 Use `decimal-or` for a named option or `optional-decimal-or` for a positional argument with a finite binary64 default.
 Help shows its shortest round-trip spelling, preserving `-0`.
 NaN and infinite defaults produce `BadSpec` even if the caller supplies a valid override.

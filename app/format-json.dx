@@ -30,16 +30,22 @@
     (variant _ Ok (if (text/= source output) ()
       (vector/push changes (new Change path (if check "" output)))))))
 
-(fn/private run [(write bool/T) (check bool/T) (settings json-file/Options) (root text/T)] unit/T
-  (if (and write check)
-    (do (cli/eprintln "--check and --write cannot be combined") (cli/exit 2))
-    (let/* [
-      (changes ((vector/create Change)))
-      (valid (json-file/scan settings "scan" root (lambda [path] (gather changes check path))))
-      (items (iter/of-vector changes))]
-      (if (! valid) (cli/exit 1)
-        (if write
-          (if (json-file/report settings "write" (iter/map items save) :stop true) () (cli/exit 1))
+(enum/private Mode (Preview) (Check) (Write))
+
+(fn/private mode [(write bool/T) (check bool/T)] (result/T Mode text/T)
+  (if (and write check) (raise "--check and --write cannot be combined")
+    (variant _ Ok (if write (variant _ Write) (if check (variant _ Check) (variant _ Preview))))))
+
+(fn/private run [(action Mode) (settings json-file/Options) (root text/T)] unit/T
+  (let/* [
+    (check (match action ((Check) true) (_ false)))
+    (changes ((vector/create Change)))
+    (valid (json-file/scan settings "scan" root (lambda [path] (gather changes check path))))
+    (items (iter/of-vector changes))]
+    (if (! valid) (cli/exit 1)
+      (match action
+        ((Write) (if (json-file/report settings "write" (iter/map items save) :stop true) () (cli/exit 1)))
+        (_
           (do
             (iter/for-each items (lambda [item]
               (do
@@ -50,9 +56,11 @@
 ; Previews whitespace changes to visible JSON files and writes only on request.
 (fn main [] unit/T
   (cli/parse-as "format-json" "Format JSON files under a trusted directory. Preview changes by default."
-    (command/combine4
-      (command/flag "write" "w" "Replace changed files with new inodes and default permissions.")
-      (command/flag "check" :help "List changed paths and exit 1 if formatting is needed.")
+    (command/combine3
+      (command/validate (command/combine
+        (command/flag "write" "w" "Replace changed files with new inodes and default permissions.")
+        (command/flag "check" :help "List changed paths and exit 1 if formatting is needed.")
+        mode))
       (json-file/options)
       (command/optional-or "root" "." "Directory relative to the granted root.")
       run)))

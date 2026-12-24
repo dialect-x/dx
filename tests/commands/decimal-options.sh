@@ -36,7 +36,10 @@ check_range() {
   status=0
   "$@" -m1 -M0 < input > out 2> err || status=$?
   [[ $status == 2 && ! -s out ]]
-  grep -Fxq 'in-range: --max must be at least --min' err
+  printf "%s\n" 'in-range: --max must be at least --min' "Try 'in-range --help' for usage." | cmp - err
+  "$@" -m2 -M1 --help | cmp - help
+  printf '1\n2\n3\n' | "$@" -m2 -M2 > out
+  printf '2\n' | cmp - out
   status=0
   printf '1\noops\n2\n' | "$@" -m0 > out 2> err || status=$?
   [[ $status == 1 && $(cat out) == 1 ]]

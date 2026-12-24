@@ -3,6 +3,7 @@
 (import std/f64)
 (import std/iter)
 (import std/option)
+(import std/result)
 
 ; Checks both inclusive bounds.
 ; @param high Omit the upper bound with `None`.
@@ -15,26 +16,26 @@
   (and (f64/>= value low)
     (match high ((None) true) ((Some limit) (f64/<= value limit)))))
 
-(fn/private run [(low f64/T) (high (option/T f64/T))] unit/T
-  (do
-    (match high
-      ((Some limit) :when (f64/< limit low)
-        (do (cli/eprintln "in-range: --max must be at least --min") (cli/exit 2)))
-      (_ ()))
-    (iter/for-each (cli/stdin-lines)
-      (lambda [line]
-        (match line
-          ((Err _) (do (cli/eprintln "in-range: could not read UTF-8 input") (cli/exit 1)))
-          ((Ok raw)
-            (match (f64/of-text raw)
-              ((None) (do (cli/eprintln "in-range: expected one finite decimal per line") (cli/exit 1)))
-              ((Some n) (if (within n low high) (cli/println raw) ())))))))))
+(fn/private bounds [(low f64/T) (high (option/T f64/T))] (result/T (-> f64/T bool/T) text/T)
+  (match high
+    ((Some limit) :when (f64/< limit low) (raise "--max must be at least --min"))
+    (_ (variant _ Ok (lambda [value] (within value low high))))))
+
+(fn/private run [(keep (-> f64/T bool/T))] unit/T
+  (iter/for-each (cli/stdin-lines)
+    (lambda [line]
+      (match line
+        ((Err _) (do (cli/eprintln "in-range: could not read UTF-8 input") (cli/exit 1)))
+        ((Ok raw)
+          (match (f64/of-text raw)
+            ((None) (do (cli/eprintln "in-range: expected one finite decimal per line") (cli/exit 1)))
+            ((Some n) (if (keep n) (cli/println raw) ()))))))))
 
 ; Filters decimal measurements from stdin.
 ; Keeps lines within the inclusive bounds.
 (fn main [] unit/T
-  (cli/parse-as "in-range" "Keep decimal lines within inclusive bounds."
-    (command/combine
+  (run (cli/parse-as "in-range" "Keep decimal lines within inclusive bounds."
+    (command/validate (command/combine
       (command/required-decimal-option "min" "m" :help "Lower bound.")
       (command/decimal "max" "M" :help "Upper bound.")
-      run)))
+      bounds)))))

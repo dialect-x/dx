@@ -92,6 +92,19 @@ check_csv_columns "$repo/dx" run "$csv_script"
 "$repo/dx" build "$csv_script" -o csv-columns.wasm
 check_csv_columns wasmtime run -W gc=y,function-references=y,tail-call=y csv-columns.wasm
 
+check_format_modes() {
+  local status=0
+  "$@" --help > help
+  "$@" --write --check --help | cmp - help
+  "$@" --check --write --progress missing > out 2> err || status=$?
+  [[ $status == 2 && ! -s out ]]
+  printf "%s\n" 'format-json: --check and --write cannot be combined' "Try 'format-json --help' for usage." | cmp - err
+}
+format_script="$repo/app/format-json.dx"
+check_format_modes "$repo/dx" run "$format_script"
+"$repo/dx" build "$format_script" -o format-json.wasm
+check_format_modes wasmtime run format-json.wasm
+
 cat > rpc-input <<'RPC'
 {"jsonrpc":"2.0","method":"echo"}
 [{"jsonrpc":"2.0","method":"echo","id":9007199254740993,"params":{"word":"🙂"}},{"jsonrpc":"2.0","method":"missing"}]

@@ -30,7 +30,7 @@ const commands = {
   'in-range': [
     [['--min=0.5', '--max=2'], 0, '0.5\n1.5\n2\n', '', '0.25\n0.5\n1.5\n2\n2.1\n'],
     [['--min=1'], 1, '2\n', 'in-range: expected one finite decimal per line\n', '2\ninvalid\n'],
-    [['--min=2', '--max=1'], 2, '', 'in-range: --max must be at least --min\n'],
+    [['--min=2', '--max=1'], 2, '', "in-range: --max must be at least --min\nTry 'in-range --help' for usage.\n"],
   ],
   'json-total': [
     [[], 0, '17\n', '', '{"payments":[{"paid":true,"cents":17},{"paid":false,"cents":9}]}\n'],

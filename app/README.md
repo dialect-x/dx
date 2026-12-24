@@ -238,6 +238,7 @@ Each formatted file ends in one LF.
 ```
 
 Use `--check` in CI to list changed paths without their contents and exit 1 if formatting is needed.
+Combining `--check` and `--write` exits with status 2 before scanning the directory.
 The command checks all selected files before printing a preview or starting replacements.
 A listing, reading or JSON syntax error leaves every file untouched.
 Check mode retains just the changed paths between files.
