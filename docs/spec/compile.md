@@ -140,7 +140,7 @@ The compiler evaluates dependencies before the computations that need them.
 Independent computations in the same initializer or function follow source order, including named record fields.
 
 A build accepts up to 128 distinct computations.
-The [command evaluator](../../tools/compile-evaluator.mjs), [native publisher](../../tools/scalar-host.h) and [portable stdin relay](../../tools/scalar-stream.sh) use a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
+The [command evaluator](../../tools/compile-evaluator.mjs), [native publisher](../../tools/scalar-host.h) and [portable evaluator shared by stdin builds and build sessions](../../tools/scalar-exchange.sh) use a separate Wasmtime process for each one, with no guest arguments, environment, preopened directories or host imports.
 All three use the same [engine options](../../tools/scalar-options.txt) and typed wrappers.
 The [native response reader](../../compiler/scalar-response.dx) checks the request identity and source snapshot before accepting the result.
 On Linux amd64, `tools/build-host.sh` enables native evaluation for loose files with `dx run`, `dx build` and `dx build --module`.

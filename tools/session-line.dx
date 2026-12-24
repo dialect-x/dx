@@ -1,5 +1,6 @@
 (import std/cli)
 (import std/iter)
+(import std/json)
 (import std/text)
 (import std/utf8)
 
@@ -8,9 +9,23 @@
 (fn escape [(line text/T)] text/T
   (text/replace (text/replace line "\\" "\\\\") "\u0000" "\\0000"))
 
-; Delivers a request at CR without waiting for a possible LF in the next chunk.
-(fn main [] unit/T
+; Deliver a request at CR without waiting for a possible LF in the next chunk.
+(fn/private requests [] unit/T
   (iter/for-each (text/try-lines (utf8/read-lossy-chunks cli/read-bytes)) (lambda [request]
     (match request
       ((Ok line) (cli/println (escape line)))
       (_ (cli/exit 1))))))
+
+(fn/private failure [(message text/T)] unit/T
+  (cli/println (text/format "{\"ok\":false,\"diagnostic\":" (json/quote message) "}")))
+
+; Frames public requests or quotes one publication error for a JSON reply.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array) (requests))
+    ((:array "error" message) (failure message))
+    ((:array "error")
+      (match (cli/read-stdin-text)
+        ((Ok message) (failure (text/trim message)))
+        (_ (failure "wasm-tools failed"))))
+    (_ (cli/exit 2))))

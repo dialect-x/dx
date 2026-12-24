@@ -681,6 +681,7 @@ case " $* " in
   *) PATH="$REAL_PATH" exec wasmtime "$@" ;;
 esac
 `, {flag: 'wx', mode: 0o755})
+  const environment = {...process.env, REAL_PATH: process.env.PATH, PATH: bin + ':' + process.env.PATH}
   const saved = readFileSync(output)
   const names = Buffer.from(entry)
   const invalid = Buffer.from([0, 97, 115, 109, 1, 0, 0, 0, 255, 0])
@@ -688,7 +689,7 @@ esac
     const header = Buffer.from('DXBUILD1 ' + names.length + ' 10\n')
     writeFileSync(join(cwd, 'frame'), Buffer.concat([header, names, bytes, Buffer.from('\n')]), {flag: index ? 'w' : 'wx'})
     const reply = execFileSync(dx, ['build', '--stdio', entry, '-o', output],
-      {cwd, input: 'build\n', env: {...process.env, PATH: bin + ':' + process.env.PATH}})
+      {cwd, input: 'build\n', env: environment})
     assert.deepEqual(JSON.parse(reply), {ok: false, diagnostic: index ? 'Build worker failed' : 'Invalid standalone Wasm output'})
     assert.deepEqual(readFileSync(output), saved)
   }
@@ -701,7 +702,7 @@ esac
   writeFileSync(join(cwd, 'frame'), Buffer.concat([header, names, saved, Buffer.from('\n')]))
   writeFileSync(join(cwd, 'rejected'), Buffer.concat([header, names, corrupt, Buffer.from('\n')]), {flag: 'wx'})
   const replies = execFileSync(dx, ['build', '--stdio', entry, '-o', output],
-    {cwd, input: 'build\n'.repeat(5), encoding: 'utf8', env: {...process.env, PATH: bin + ':' + process.env.PATH}})
+    {cwd, input: 'build\n'.repeat(5), encoding: 'utf8', env: environment})
   const rejected = {ok: false, diagnostic: 'Invalid standalone Wasm output'}
   assert.deepEqual(replies.trimEnd().split('\n').map(line => JSON.parse(line)),
     [{ok: true}, {ok: true}, rejected, rejected, {ok: true}])
@@ -709,11 +710,10 @@ esac
   // A truncated or overlong frame must retry with the original stdin bytes.
   writeFileSync(join(cwd, 'calls'), '', {flag: 'wx'})
   const wasm = invalid.subarray(0, 8)
-  const environment = {...process.env, REAL_PATH: process.env.PATH, PATH: bin + ':' + process.env.PATH}
   for (const size of ['9', '7', '08']) {
     writeFileSync(join(cwd, 'frame'), Buffer.concat([Buffer.from('DXWASM1 ' + size + '\n'), wasm]))
     const bytes = execFileSync(dx, ['build', '--module', '-'],
-      {cwd, input: '(fn answer [] i32/T 42)', env: environment, timeout: 30000})
+      {cwd, input: '(import std/text)\n(fn answer [] i32/T 42)', env: environment, timeout: 30000})
     assert.equal(new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports.answer(), 42)
   }
   assert.equal(readFileSync(join(cwd, 'calls'), 'utf8'), 'stream\n'.repeat(3))

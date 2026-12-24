@@ -1,6 +1,6 @@
-# Runs the installed checker with one Wasmtime process per stable set of directory grants.
+# Runs the installed compiler with one Wasmtime process per stable set of directory grants.
 # Loaded by the Linux launcher after native session selection.
-close_checker() {
+close_session() {
   if [[ -n $worker ]]; then
     exec {send}>&- {receive}<&-
     wait "$worker" || :
@@ -11,17 +11,17 @@ close_checker() {
   if [[ -n $grant ]]; then exec {grant}<&-; grant=; fi
 }
 
-same_checker() {
+same_session() {
   [[ -n $worker && $directory -ef /proc/self/fd/$project &&
      $repo/std -ef /proc/self/fd/$standard && ! -L $manifest &&
      ( -z $workspace || $workspace -ef /proc/self/fd/$grant ) ]] || return 1
   if [[ $library == yes ]]; then [[ -f $manifest ]]; else [[ ! -e $manifest ]]; fi
 }
 
-open_checker() {
+open_session() {
   local label=$entry compiler=$standalone dir heap root_fd input output
   local -a source=()
-  close_checker
+  close_session
   inspection_file "$workspace" --skip-size || return 1
   exec {project}<"$directory" || return 1
   exec {standard}<"$repo/std" || return 1
@@ -33,46 +33,60 @@ open_checker() {
     if [[ -n $workspace ]]; then root_fd=$grant; fi
   fi
   [[ $dir -ef /proc/self/fd/$root_fd ]] || return 1
-  coproc CHECKER {
-    exec "${plain_compiler[@]}" --dir "/proc/self/fd/$root_fd::." --dir "/proc/self/fd/$standard::std" \
-      "/proc/self/fd/$image" --std-preopen "${source[@]}" session inspect "$dir" "$repo"
+  coproc WORKER {
+    exec "${plain_compiler[@]}" "${extra[@]}" --dir "/proc/self/fd/$root_fd::." --dir "/proc/self/fd/$standard::std" \
+      "/proc/self/fd/$image" --std-preopen "${source[@]}" session "$operation" "$dir" "$repo"
   }
   # Keep both pipe ends until the outstanding reply has been read, even on worker exit.
-  worker=$CHECKER_PID input=${CHECKER[1]} output=${CHECKER[0]}
+  worker=$WORKER_PID input=${WORKER[1]} output=${WORKER[0]}
   exec {send}>&"$input" {receive}<&"$output"
   exec {input}>&- {output}<&-
-  same_checker
+  same_session
 }
 
-checker_loop() {
+session_loop() {
   local LC_ALL=C directory=${entry%/*} manifest=${entry%/*}/dx.lib
   local worker= project= standard= grant= library= request reply send receive
   trap '' PIPE
   while IFS= read -r request; do
-    if ! same_checker && ! open_checker 2>/dev/null; then
-      close_checker
-      printf '%s\n' '{"ok":false,"diagnostic":"Cannot open check session inputs"}'
+    if [[ $mode == build && $request != build ]]; then
+      printf '%s\n' '{"ok":false,"diagnostic":"expected build"}'
+    elif ! same_session && ! open_session 2>/dev/null; then
+      close_session
+      printf '{"ok":false,"diagnostic":"Cannot open %s session inputs"}\n' "$mode"
+    elif [[ $mode == build ]]; then
+      if ! build_reply; then
+        close_session
+        printf '%s\n' '{"ok":false,"diagnostic":"Build worker failed"}'
+      fi
     elif builtin printf '%b\n' "$request" 2>/dev/null >&"$send" &&
          IFS= read -r reply <&"$receive" && [[ $reply == '{"ok":'* ]]; then
       builtin printf '%s\n' "$reply"
     else
-      close_checker
+      close_session
       printf '%s\n' '{"ok":false,"diagnostic":"Check worker failed"}'
     fi
   done
-  close_checker
+  close_session
 }
 
-portable_checker() {
-  local image work= label=$entry compiler=$standalone dir heap
-  local -a source=()
-  # Leave unsupported layouts to the general checker before reading the first request.
+portable_session() {
+  local image label=$entry compiler=$standalone dir heap operation=inspect tools=$repo/tools
+  local -a source=() extra=() options=()
+  if [[ $mode == build ]]; then
+    type -P mkdir env timeout head wc od mv chmod stat >/dev/null || return 0
+    source "$tools/scalar-exchange.sh" || return 0
+    source "$tools/publish-module.sh"
+    operation=publish
+    extra=(--env DX_SCALAR_HOST=binary)
+  fi
+  # Leave unsupported layouts to the general launcher before reading the first request.
   inspection_file "$workspace" --skip-size || return 0
   stream_work || exit 1
   cp -- "$standalone" "$work/dx.wasm"
   exec {image}<"$work/dx.wasm"
-  release_stream_tool
+  if [[ $mode == check ]]; then release_stream_tool; fi
   set -o pipefail
-  "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | checker_loop
+  "${wasm_runner[@]}" "$repo/lib/session-line.wasm" | session_loop
   exit
 }

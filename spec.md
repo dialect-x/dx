@@ -42,17 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [portable checker](docs/spec/sessions.md) runs `dx check --stdio FILE` without Node or a native build host in Linux amd64 packages with Bash 5 and procfs.
-A dX line reader handles pipelined edits while the launcher checks directory identity before each request.
-The [package test](tests/portable-check.sh) replaces a project directory and changes the manifest while keeping the originally selected compiler.
+The [portable sessions](docs/spec/sessions.md) run `dx check --stdio FILE` and `dx build --stdio FILE` without Node or a native build host in Linux amd64 packages with Bash 5 and procfs.
+The [publisher](tools/publish-module.sh) validates command and module output before replacing Wasm or WAT files.
+The [package test](tests/portable-check.sh) checks repeated builds after a trapped computation and a change to the output path.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Run `dx build --module --stdio FILE` for loose modules without Node or the native build host in Linux amd64 packages.
-Reuse the portable checker's line framing and preserve the compiler's publication checks.
-Validate the module before atomic replacement and reject aliases of the compiler or any input even on a repeated build.
+Run `dx test` for loose project suites without Node or the native test host in Linux amd64 packages.
+Cover discovery, filtering, failures and status reporting with Node blocked.
+Trace the [external project checks](tests/release-project.sh) to verify that the portable loop starts no Node processes.
 
 ## Bootstrap details
 
