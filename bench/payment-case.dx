@@ -1,0 +1,27 @@
+(import std/array)
+(import std/iter)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+; Builds the multilingual JSON batch in the same field order for every revision.
+(fn input [] byte-array/T
+  (let rows (array/init 512 (lambda [i]
+    (text/format "{\"paid\":" (! (= (i32/% i 3) 0)) ",\"cents\":" (+ i 1)
+      ",\"city\":\"" (if (= (i32/& i 1) 1) "Zürich" "東京🙂") "\"}")))
+    (match (utf8/encode (text/format "{\"payments\":[" (text/join rows ",") "]}"))
+      ((Ok bytes) bytes)
+      (_ (trap)))))
+
+; Counts cents directly without parsing the fixture or calling the compiled predicate.
+; In each group of six consecutive amounts only the second and sixth qualify.
+(fn expected [(minimum i32/T)] i32/T
+  (iter/fold (iter/range 1 513) 0 (lambda [sum cents]
+    (if (and (>= cents minimum) (match (i32/% cents 6) ((:or 0 2) true) (_ false)))
+      (+ sum cents) sum))))
+
+; Changes only the initial threshold in the imported rule.
+(fn rule [(source text/T) (minimum i32/T)] (result/T text/T text/T)
+  (match (text/split source "(fn minimum [] i32/T 100)")
+    ((:array before after) (variant _ Ok (text/format before "(fn minimum [] i32/T " minimum ")" after)))
+    (_ (raise "Expected one payment threshold"))))

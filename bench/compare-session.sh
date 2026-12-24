@@ -12,7 +12,7 @@ session_worker() {
   local name=$1 compiler=$2 status=0
   case $operation in
     check) ./dx check --compiler "$compiler" --stdio "$dir/$entry" || status=$? ;;
-    build) ./dx build --compiler "$compiler" "${flags[@]}" --stdio "$dir/main.dx" -o "$dir/$name.wasm" || status=$? ;;
+    build) ./dx build --compiler "$compiler" "${flags[@]}" --stdio "$dir/$entry" -o "$dir/$name.wasm" || status=$? ;;
     query) "$runtime" "${engine[@]}" "$compiler" --std-preopen --entry lookup.dx session || status=$? ;;
   esac
   # Wake the driver if a worker exits without replying while its peer still owns the pipe.
@@ -34,6 +34,7 @@ relay() {
   fi
   while read -r target request; do
     case $target in
+      sample) sample_worker "$request" </dev/null 3>&- || { status=1; break; } ;;
       session) printf '%s\n' "$request" >&3 || { status=1; break; } ;;
       baseline) printf '%s\n' "$request" >&5 || { status=1; break; } ;;
       *) status=1; break ;;

@@ -18,7 +18,8 @@ The driver alternates order and reports ten samples per mode after two warmup pa
 
 ## Structured text and dependency edits
 
-Run `node bench/payment.mjs` with the self-hosted compiler and a warm compiler cache.
+Run `bench/payment.sh` with Wasmtime and a warm compiler cache.
+The [dX driver](payment-build.dx) uses `DX_COMPILER` when set and builds the checkout command otherwise.
 The [payment module](payment.dx) reads 512 payments from 22,861 bytes of UTF-8 JSON.
 It decodes typed records and totals qualifying payments for Zürich while skipping unpaid items and other cities.
 The driver computes the expected answer independently and checks invalid UTF-8, truncated JSON, a type error and an out-of-bounds length.
@@ -27,8 +28,9 @@ Each revision changes the [minimum](payment-rule.dx) in a temporary copy of an i
 The driver alternates build order and compares every output byte before running it.
 Build medians cover seven edits after two warmups.
 The first resident build is reported separately and includes process launch.
-Every revision starts a fresh Node process for execution.
-Startup measures Wasm compilation and instantiation from memory.
+Every revision starts a fresh Wasmtime process with its compilation cache disabled.
+Startup runs from the launch request to the [call driver](payment-call.dx) signaling readiness before it loads the fixture.
+It includes process launch, compilation and instantiation of both modules, so it cannot be compared directly with the earlier in-memory Node startup measurements.
 The first call includes the initial execution of the decoder.
 Warm results use the median of the last eleven calls per revision.
 Each call copies bytes from linear memory, decodes UTF-8, parses JSON and traverses the batch.

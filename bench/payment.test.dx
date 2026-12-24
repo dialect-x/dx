@@ -1,0 +1,20 @@
+(import payment-case :as cases)
+(import std/array)
+(import std/byte-array)
+(import std/text)
+
+(test "payment batch keeps its UTF-8 byte length and totals for all nine revisions"
+  (and
+    (= (byte-array/length (cases/input)) 22861)
+    (match (array/init 9 (lambda [i] (cases/expected (+ 100 (* i 20)))))
+      ((:array 42366 41712 40812 39766 38752 37432 35966 34592 32852) true)
+      (_ false))))
+
+(test "payment revision changes only the threshold and rejects ambiguous rules"
+  (let rule "(fn minimum [] i32/T 100)"
+    (and
+      (match (cases/rule (text/format "; 100\n" rule "\n") 240)
+        ((Ok s) (text/= s "; 100\n(fn minimum [] i32/T 240)\n"))
+        (_ false))
+      (match (cases/rule "" 120) ((Err _) true) (_ false))
+      (match (cases/rule (text/format rule "\n" rule) 120) ((Err _) true) (_ false)))))

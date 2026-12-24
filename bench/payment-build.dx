@@ -1,0 +1,118 @@
+(import build-session :as build)
+(import payment-case :as cases)
+(import sample)
+(import std/array)
+(import std/byte-array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/result)
+(import std/text)
+(import std/utf8)
+
+(struct/private Job [(dx text/T) (args (array/T text/T)) (lines (iter/T (result/T text/T cli/TextReadError)))])
+(struct/private Row [(key text/T) (values (array/T i64/T))])
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+(fn/private write [(path text/T) (bytes byte-array/T)] unit/T
+  (match (cli/write-file path bytes)
+    ((Ok _) ())
+    (_ (fail (text/format "Cannot write " path)))))
+
+(fn/private save [(name text/T) (s text/T)] unit/T
+  (match (utf8/encode s) ((Ok bytes) (write name bytes)) (_ (trap))))
+
+(fn/private receive [(job Job)] text/T
+  (match (iter/next (get job lines))
+    ((Some (Ok line)) :when (! (text/= line "")) line)
+    (_ (do (fail "Worker stopped before replying") (trap)))))
+
+(fn/private time [(job Job)] i64/T
+  (match (text/parse-i64 (receive job))
+    ((Some ns) :when (i64/>= ns (i64/from-i32 0)) ns)
+    (_ (do (fail "Invalid call timing") (trap)))))
+
+(fn/private record [(rows (array/T Row)) (index i32/T) (round i32/T) (ns i64/T)] unit/T
+  (if (< round 2) ()
+    (array/set (get (array/get rows index) values) (- round 2) ns)))
+
+(fn/private compile-one [(job Job) (index i32/T)] i64/T
+  (let start (clock/now)
+    (do
+      (if (= index 0)
+        (match (process/run (get job dx) (get job args))
+          ((Ok (Exited 0)) ())
+          (_ (fail "Fresh payment build failed")))
+        (do
+          (cli/println "session build")
+          (let s (receive job)
+            (if (build/accepted s) () (fail (text/format "Resident payment build failed " s))))))
+      (duration/nanoseconds (clock/since start)))))
+
+(fn/private verify [] i32/T
+  (match (cli/read-file-bytes "fresh.wasm" 16777216)
+    ((Ok bytes)
+      (match (cli/file-equals-at 3 "session.wasm" bytes)
+        ((Ok true) (byte-array/length bytes))
+        (_ (do (fail "Payment module differs from fresh build") (trap)))))
+    (_ (do (fail "Cannot read fresh module") (trap)))))
+
+(fn/private execute [(job Job) (rows (array/T Row)) (round i32/T) (minimum i32/T)] unit/T
+  (let/* [
+    (request (text/format "sample " (cases/expected minimum)))
+    (start (clock/now))
+    (_ (cli/println request))
+    (status (receive job))
+    (startup (duration/nanoseconds (clock/since start)))]
+    (do
+      (if (text/= status "ready") () (fail "Expected payment worker readiness"))
+      (record rows 2 round startup)
+      (record rows 3 round (time job))
+      (record rows 4 round (time job)))))
+
+(fn/private report [(rows (array/T Row)) (input i32/T) (size i32/T) (first i64/T)] unit/T
+  (let/* [
+    (medians (array/map rows (lambda [row]
+      (text/format (json/quote (get row key)) ":" (sample/milliseconds (array/get (array/sorted (get row values)) 3))))))
+    (samples (array/map rows (lambda [row]
+      (text/format (json/quote (get row key)) ":[" (text/join (array/map (get row values) sample/milliseconds) ",") "]"))))]
+    (save "report" (text/format "{\"inputBytes\":" input ",\"wasmBytes\":" size
+      ",\"firstBuildMs\":" (sample/milliseconds first) ",\"medians_ms\":{" (text/join medians ",")
+      "},\"samples_ms\":{" (text/join samples ",") "}}\n"))))
+
+; Alternates fresh and resident builds and validates every threshold in a new Wasmtime process.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx dir)
+      (let/* [
+        (args (array/literal _ "build" "--module" (text/format dir "/payment.dx") "-o" (text/format dir "/fresh.wasm")))
+        (job (new Job dx args (cli/stdin-lines)))
+        (rule (match (cli/read-file-text "payment-rule.dx") ((Ok s) s) (_ (trap))))
+        (input (cases/input))
+        (_ (write "payments.json" input))
+        (names (array/literal _ "freshBuild" "residentBuild" "startup" "firstCall" "warm"))
+        (rows (array/map names (lambda [name] (new Row name (array/repeat (i64/from-i32 0) 7)))))
+        (start (clock/now))
+        (_ (cli/println "start"))
+        (_ (compile-one job 1))
+        (first (duration/nanoseconds (clock/since start)))
+        (_ (compile-one job 0))
+        (_ (verify))
+        (_ (execute job rows 0 100))
+        (last-size (iter/fold (iter/range 1 9) 0 (lambda [_ round]
+          (let/* [
+            (minimum (+ 100 (* 20 round)))
+            (source (match (cases/rule rule minimum) ((Ok s) s) ((Err why) (do (fail why) (trap)))))
+            (_ (save "payment-rule.dx" source))
+            (index (build/index 2 round 0))
+            (_ (record rows index round (compile-one job index)))
+            (_ (record rows (- 1 index) round (compile-one job (- 1 index))))
+            (size (verify))]
+            (do (execute job rows round minimum) size)))))]
+        (report rows (byte-array/length input) last-size first)))
+    (_ (cli/exit 2))))

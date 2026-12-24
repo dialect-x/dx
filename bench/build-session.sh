@@ -5,6 +5,7 @@ if (( $# > 1 )) || [[ ! ${1-7} =~ ^[1-9][0-9]*$ || ! ${1-7} =~ [13579]$ ]]; then
   echo 'Usage: bench/build-session.sh [ODD_ROUNDS]' >&2
   exit 2
 fi
+entry=main.dx
 operation=build
 source "$(dirname -- "$0")/compare-session.sh"
 for mode in command module; do
