@@ -77,14 +77,15 @@ Cached [rename previews](docs/spec/positions.md) reuse the original parsed depen
 Use [dx rename --edits](.claude/skills/dx/references/commands/types.md) for checked UTF-16 replacements in files, stdin and resident editor sessions.
 Use [prepare-edits](docs/guide/compiler.md) to check sequential in-memory edits and [measure revisions](bench/edits.md#in-memory-document-edits) without Node.
 The [command edit benchmark](bench/builds.md#editing-one-imported-function) compares fresh builds with edits to a cached command and verifies the emitted bytes without Node.
+Run the [expression benchmark](bench/workloads.md#expression-evaluation) to compare fresh and resident evaluation in dX with checked values, types and timeouts.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Port the [expression evaluation benchmark](bench/workloads.md#expression-evaluation) to dX.
-Keep per-request validation and measure fresh processes separately from resident replies.
+Move the [resident query benchmark](bench/queries.md) to dX.
+Verify saved and unsaved source positions, rename previews and checked edits against independent expectations.
 
 ## Bootstrap details
 

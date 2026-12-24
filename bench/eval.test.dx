@@ -1,0 +1,15 @@
+(import eval :as driver)
+
+(test "resident evaluation checks type and printed value in any field order"
+  (and
+    (driver/valid "{\"value\":\"\\\"src/main1.dx\\\"\",\"type\":\"text/T\",\"ok\":true}" "text/T" "\"src/main1.dx\"" false)
+    (! (driver/valid "{\"ok\":true,\"type\":\"i32/T\",\"value\":\"2\"}" "i32/T" "1" false))
+    (! (driver/valid "{\"ok\":true,\"type\":\"text/T\",\"value\":\"1\"}" "i32/T" "1" false))
+    (! (driver/valid "{\"ok\":true,\"type\":\"i32/T\"}" "i32/T" "1" false))))
+
+(test "type-only evaluation rejects malformed, unsuccessful and extra fields"
+  (and
+    (driver/valid "{\"ok\":true,\"type\":\"i32/T\"}" "i32/T" "1" true)
+    (! (driver/valid "{\"ok\":false,\"type\":\"i32/T\"}" "i32/T" "1" true))
+    (! (driver/valid "{\"ok\":true,\"type\":\"i32/T\",\"value\":\"1\"}" "i32/T" "1" true))
+    (! (driver/valid "{\"ok\":true,\"type\":" "i32/T" "1" true))))

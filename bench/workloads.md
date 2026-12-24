@@ -27,15 +27,16 @@ Compare results on the same machine under similar load.
 
 ## Expression evaluation
 
-Run `node bench/eval.mjs` with a current standalone compiler.
-Repeat with `node bench/eval.mjs --timeout 100` to include the per-call deadline in both modes.
-Use `node bench/eval.mjs --type` to check the same expressions without emitting or running their modules.
+Run `bench/eval.sh` with a current standalone compiler.
+Repeat with `bench/eval.sh --timeout 100` to include the per-call deadline in both modes.
+Use `bench/eval.sh --type` to check the same expressions without emitting or running their modules.
 The resident check requires exactly the success flag and inferred type.
-Use `node bench/eval.mjs --import std/path` for path resolution and append `--type` for type queries over the same calls.
+Use `bench/eval.sh --import std/path` for path resolution and append `--type` for type queries over the same calls.
 Alternate runs on the same host to account for load and engine cache variation.
-Set `DX_COMPILER` to its absolute path to skip checkout rebuild checks.
+The driver builds the compiler once before measurement unless `DX_COMPILER` selects an existing command.
 The benchmark checks 12 different expressions in separate launcher processes and runs 251 in one resident session starting with those same expressions.
 It reports the mean fresh process time including shutdown, the first resident reply including startup and the mean and 95th percentile of the 250 subsequent round trips.
+The [dX driver](eval.dx) starts the resident evaluator after validating all fresh results and publishes timings only after a successful exit.
 The engine may cache compiler code between processes.
 
 ## Stored prefix lookup

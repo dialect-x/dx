@@ -1,0 +1,93 @@
+(import std/array)
+(import std/cli)
+(import std/clock)
+(import std/duration)
+(import std/iter)
+(import std/json)
+(import std/process)
+(import std/text)
+(import std/utf8)
+
+(struct/private Case [(source text/T) (kind text/T) (value text/T)])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private expression [(imported bool/T) (i i32/T)] Case
+  (if imported
+    (new Case (text/format "(path/resolve \"src/lib\" \"../main" i ".dx\")")
+      "text/T" (text/format "\"src/main" i ".dx\""))
+    (new Case (text/format "(let x " i " (+ 1 (* x x)))") "i32/T" (text/of-i32 (+ 1 (* i i))))))
+
+; Checks the complete resident reply independently of JSON field order.
+(fn valid [(line text/T) (kind text/T) (value text/T) (type-only bool/T)] bool/T
+  (match (json/read line)
+    ((Ok reply)
+      (and
+        (match reply ((Object fields) (= (array/length fields) (if type-only 2 3))) (_ false))
+        (match (json/field reply "ok") ((Some (Bool true)) true) (_ false))
+        (match (json/field reply "type") ((Some (String name)) (text/= kind name)) (_ false))
+        (or type-only (match (json/field reply "value") ((Some (String s)) (text/= s value)) (_ false)))))
+    (_ false)))
+
+(fn/private fresh [(dx text/T) (options (array/T text/T)) (item Case) (type-only bool/T)] unit/T
+  (let/* [
+    (last (+ (array/length options) 1))
+    (args (array/init (+ last 1) (lambda [i]
+      (if (= i 0) "eval" (if (= i last) (get item source) (array/get options (- i 1)))))))
+    (expected (text/format (if type-only "" (text/format (get item value) " : ")) (get item kind) "\n"))]
+    (match (process/capture dx args 4096)
+      ((Ok {status (Exited 0) :stdout})
+        (match (utf8/decode stdout)
+          ((Ok s) :when (text/= expected s) ())
+          (_ (fail (text/format "Unexpected fresh reply for " (get item source))))))
+      (_ (fail (text/format "Fresh evaluation failed for " (get item source)))))))
+
+(fn/private elapsed [(start clock/T)] i64/T
+  (duration/nanoseconds (clock/since start)))
+
+(fn/private ms [(total i64/T) (count i32/T)] text/T
+  (let/* [
+    (scale (i64/from-i32 (* count 10000)))
+    (ticks (i64// (i64/+ total (i64// scale (i64/from-i32 2))) scale))
+    (hundred (i64/from-i32 100))
+    (fraction (text/of-i64 (i64/+ hundred (i64/% ticks hundred))))]
+    (text/format (text/of-i64 (i64// ticks hundred)) "." (text/slice-code-units fraction 1 3))))
+
+(fn/private report [(cold i64/T) (first i64/T) (times (array/T i64/T))] unit/T
+  (let/* [
+    (warm (array/fold times (i64/from-i32 0) (lambda [a b] (i64/+ a b))))
+    (p95 (array/get (array/sorted times) 237))
+    (summary (text/format "Mean fresh process " (ms cold 12) " ms, first reply " (ms first 1)
+      " ms, mean resident round trip " (ms warm 250) " ms (p95 " (ms p95 1) " ms)\n"))]
+    (match (utf8/encode summary)
+      ((Ok bytes) (match (cli/with-create-new "report" (lambda [writer] (cli/write-chunk writer bytes)))
+        ((Ok _) ())
+        (_ (fail "Cannot save timings"))))
+      (_ (trap)))))
+
+; Measures process startup and repeated requests while checking every type and value.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array dx :rest options)
+      (let/* [
+        (imported (match options ((:array "--import" "std/path" :rest _) true) (_ false)))
+        (type-only (array/any options (lambda [s] (text/= s "--type"))))
+        (cases (array/init 251 (lambda [i] (expression imported i))))
+        (start (clock/now))
+        (_ (iter/for-each (iter/range 0 12) (lambda [i] (fresh dx options (array/get cases i) type-only))))
+        (cold (elapsed start))
+        (lines (cli/stdin-lines))
+        (query (lambda [(i i32/T)]
+          (let/* [
+            (item (array/get cases i))
+            (sent (clock/now))
+            (_ (if (= i 0) (cli/println "start") ()))
+            (_ (cli/println (get item source)))]
+            (match (iter/next lines)
+              ((Some (Ok line)) :when (valid line (get item kind) (get item value) type-only) (elapsed sent))
+              (_ (do (fail (text/format "Unexpected resident reply for " (get item source))) (trap)))))))
+        (first (query 0))
+        (times (array/init 250 (lambda [i] (query (+ i 1)))))]
+        (report cold first times)))
+    (_ (cli/exit 2))))

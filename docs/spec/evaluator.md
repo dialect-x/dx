@@ -540,7 +540,7 @@ It evaluates the expression once and uses [specialized accessors](../../.claude/
 
 [`dx eval --timeout MS`](../../.claude/skills/dx/references/commands/evaluate.md#execution-deadlines) bounds execution independently for each expression.
 The [launcher tests](../../tests/launcher.mjs) verify that deadlines and terminal interrupts leave the next request usable.
-The [benchmark](../../bench/eval.mjs) accepts the same timeout flag.
+The [benchmark](../../bench/eval.sh) accepts the same timeout flag.
 
 For one-shot integer, boolean and unit results the launcher applies the Wasmtime timeout to the guest invocation.
 For display helpers the [native host](../../tools/test-host.c) instantiates the expression without WASI and links the helper to a timed import of `expr.value`.

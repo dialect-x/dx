@@ -48,7 +48,7 @@ Cache local reads only for the exact body already retained under its definition 
 Check both fresh expressions at the same offset and unchanged requests in [the revision tests](../../../../../compiler/revision.test.dx).
 Discard the snapshot whenever a check records call target predictions, including in type queries and failed checks.
 Compare the emitted Wasm across requests because missing hints can leave the displayed value unchanged.
-Measure resident type and value costs separately with `node bench/eval.mjs --import std/path --type` and `node bench/eval.mjs --import std/path`.
+Measure resident type and value costs separately with `bench/eval.sh --import std/path --type` and `bench/eval.sh --import std/path`.
 Keep the default session free of directory grants.
 For the [native evaluation stream](../../../../../docs/spec/evaluator.md), alternate expression requests and runtime replies on the same input.
 Use the default compiler to measure the public Linux amd64 path and select the same command explicitly for a hosted comparison.
@@ -125,7 +125,7 @@ Passing an old compiler to the current distribution script still packages the cu
 Check which source owns a diagnostic before subtracting a generated wrapper’s header length.
 Use the original library location for imported code and anchor generated helper errors at the start of the expression.
 Test a short expression against a longer broken import and send a valid request in the same session afterward.
-Compare short scalar requests against the previous compiler with `node bench/eval.mjs` because checking extra declarations on every request can dominate their cost.
+Compare short scalar requests against the previous compiler with `bench/eval.sh` because checking extra declarations on every request can dominate their cost.
 Validate every leaf even when its branch is inactive or too deep to display.
 Unwrap `Nullable` when planning accessors without adding a level or changing the inferred type.
 Check each payload declaration before linking a [typed enum helper](../../../../../docs/spec/evaluator.md).
