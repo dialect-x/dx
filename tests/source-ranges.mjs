@@ -3,10 +3,8 @@ import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join, resolve} from 'node:path'
-import {toolModule} from '../tools/standalone.mjs'
+import {join} from 'node:path'
 import {rangesOf, standaloneReader} from '../tools/reader.mjs'
-import {transfer} from '../tools/transfer.mjs'
 
 const seed = process.env.DX_COMPILER || localCompiler()
 const compiler = standaloneReader(seed)
@@ -39,52 +37,12 @@ function compare(label, source) {
 try {
   execFileSync('./dx', ['build', 'compiler/range.dx', '-o', wasm])
 
-  // Retaining a document must prevent further writes through either input handle.
-  {
-    const reader = toolModule(seed, resolve('tools/span.dx'))
-    const batches = []
-    const api = new WebAssembly.Instance(reader, {reader: {
-      ranges(count) { batches.push(count) }, hit() {}, contains() { assert.fail() }, argument() { assert.fail() },
-    }}).exports
-    const input = api['text-buffer'](1)
-    const name = api['text-buffer'](1)
-    const page = new DataView(api.memory.buffer)
-    page.setUint16(0, 97, true)
-    for (const field of [input, name]) api['copy-units'](field, 0, 1)
-    const [parsed, view, units, skip] = api.document(input, name, 'a', null, 1, 0)
-    assert.deepEqual([view, units, skip], [null, 1, 0])
-    assert.equal(api.units(api['document-error'](parsed)), 0)
-    page.setUint16(0, 41, true)
-    for (const field of [input, name]) {
-      assert.throws(() => api['copy-units'](field, 0, 1), WebAssembly.RuntimeError)
-    }
-    assert.equal(api.memory.buffer.byteLength, 65536)
-    assert.throws(() => api.memory.grow(1), RangeError)
-
-    const {inputText, readText} = transfer(api)
-    // Null reuses the input while empty text replaces the entire file or reports no insertions.
-    const edit = (name, text) => {
-      const result = api[name](inputText(text), inputText('input.dx'))
-      assert.equal(api.units(api['edit-error'](result)), 0)
-      return api['edit-source'](result)
-    }
-    assert.equal(edit('format-file', '(x)'), null)
-    assert.equal(edit('repair', '(x)'), null)
-    assert.equal(readText(edit('format-file', ' \t')), '')
-    assert.equal(readText(edit('repair-edits', '(x)')), '')
-    assert.equal(compiler.format('input.dx', ' \t'), '')
-    assert.equal(compiler.repair('input.dx', '(x)', true), '')
-
-    // A complete page must be delivered exactly once even at the end of the file.
-    for (const [count, expected] of [[0, []], [8192, [8192]], [8193, [8192, 1]]]) {
-      const source = 'λ '.repeat(count)
-      const result = api.ranges(inputText(source), inputText('input.dx'))
-      assert.equal(api.units(api['edit-error'](result)), 0)
-      assert.equal(readText(api['edit-source'](result)), '')
-      assert.deepEqual(batches.splice(0), expected)
-      assert.deepEqual(compiler.form_ranges('input.dx', source),
-        Array.from({length: count}, (_, i) => [2 * i, 2 * i + 1]))
-    }
+  // The span-pages group checks the underlying Wasm calls and page contents.
+  assert.equal(compiler.format('input.dx', ' \t'), '')
+  assert.equal(compiler.repair('input.dx', '(x)', true), '')
+  for (const count of [0, 8192, 8193]) {
+    assert.deepEqual(compiler.form_ranges('input.dx', 'λ '.repeat(count)),
+      Array.from({length: count}, (_, i) => [2 * i, 2 * i + 1]))
   }
 
   // The host can supply units that no UTF-8 source file can contain.

@@ -1,0 +1,21 @@
+(import std/transfer)
+
+; Lets the client inspect the reader memory during each callback.
+(table calls funcref 1)
+; Shares the dispatch table with the client.
+(export "calls" (table calls))
+
+(fn/private ranges [(count i32/T)] unit/T
+  (table/call calls 0 [i32/T] unit/T count))
+; Delivers a range count with no Wasm result.
+(export/values "ranges" ranges)
+
+(fn/private hit [(start i32/T) (end i32/T) (head i32/T) (head-end i32/T) (name i32/T) (name-end i32/T)
+  (replacement (Nullable text/T)) (line i32/T) (column i32/T) (from i32/T) (to i32/T)] unit/T (trap))
+; Rejects unexpected selector hits.
+(export/values "hit" hit)
+
+; Rejects unexpected substring searches.
+(fn contains [(original extern/T) (word text/T)] bool/T (trap))
+; Rejects unexpected command arguments.
+(fn argument [(args extern/T) (index i32/T)] transfer/TextInput (trap))

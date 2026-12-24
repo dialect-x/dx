@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Use `tests/commands.sh --list --changed` to [preview affected checks](docs/spec/compiler-tests.md) when adding shared test helpers and fixture consumers.
-Adding consumers selects their groups and the inventory checks while editing the shared file selects every consumer.
+Run `tests/commands.sh span-pages` to check [the reader’s fixed transfer page](docs/spec/launch-cache.md) without Node.
+The dX host verifies sealed input handles, range batch sizes and UTF-16 pairs across a page boundary.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Check retained reader inputs and range page boundaries from [the source range suite](tests/source-ranges.mjs) with Node blocked.
-Exercise the [span module](tools/span.dx) through its Wasm interface and retain direct coverage of the JavaScript adapter while it ships.
+Compare the [span module](tools/span.dx) against the [range command](compiler/range.dx) over generated and repository inputs without Node.
+Preserve independent parsing of each file and direct checks of the remaining JavaScript adapter.
 
 ## Bootstrap details
 

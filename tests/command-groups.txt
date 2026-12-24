@@ -87,6 +87,7 @@ all cold-tools script tests/commands/cold-tools.sh --compiler
 all search-reuse script tests/commands/search-reuse.sh --compiler
 all search-cache node tests/search-cache.mjs
 all range-values script tests/commands/range-values.sh
+all span-pages script tests/commands/span-pages.sh --compiler
 all source-ranges node tests/source-ranges.mjs
 all batch-plan script tests/commands/batch-plan.sh
 all supervise node tests/supervise.mjs

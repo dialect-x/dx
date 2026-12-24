@@ -208,6 +208,7 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | External scripts, effect paths and annotation erasure | `tests/commands.sh script-effects` |
 | Iterator, ordering and forwarded effects | `tests/commands.sh library-effects` |
 | Widened function references | `tests/commands.sh reference-widening` |
+| Sealed reader inputs, UTF-16 transfers and range pages | `tests/commands.sh span-pages` |
 | Inferred locals, mapped traps and Unicode source positions | `tests/commands.sh local-inference` |
 | Deep projections, control flow and bindings | `tests/commands.sh expression-depth` |
 | Deep enum and record constructors | `tests/commands.sh constructor-depth` |

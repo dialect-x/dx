@@ -76,7 +76,10 @@ The compiler and both readers validate the sealed text before accepting it, incl
 The [source reader](../../tools/span.dx) reports invalid labels, source files and selectors separately.
 After a successful format or repair, `edit-source` returns null when the host can reuse its original input.
 An empty text result still replaces the source or reports that no insertions are needed.
-The [range tests](../../tests/source-ranges.mjs) exercise surrogate pairs across page boundaries and isolated units in separate fields.
+Run `tests/commands.sh span-pages` to [exercise the reader directly](../../tests/commands/span-pages.sh) without Node.
+The [dX client](../../tests/fixtures/span/check.dx) verifies both sealed handles and reads every offset before the next page can overwrite it.
+It checks exact and partial batches of 8,192 ranges and surrogate pairs split between pages of 32,768 UTF-16 units.
+The [adapter tests](../../tests/source-ranges.mjs) also check the JavaScript caller’s view of the results.
 
 On hosts with at least 1 GiB available, one-shot checks and inspection queries in this checkout’s compiler directory can share the bootstrap heap with compiler test workers.
 This lets Wasmtime reuse compiled code across an edit, a check and a focused test.
