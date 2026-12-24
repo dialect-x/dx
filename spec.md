@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh motion` to check [scalar component exports](docs/spec/applications.md) without Node.
-The [dX generator](tests/fixtures/motion.dx) compares the core export with 12,100 step-by-step walks, and ten boundary cases exercise both the core and component.
+Run `tests/commands.sh component-boolean` to check [Boolean component calls](docs/spec/components.md) without Node.
+The fixture verifies typed callbacks, import pruning and preservation of both artifacts after a failed rebuild.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move Boolean component checks from [component integration](tests/component.mjs) to a focused Node-free group.
-Preserve import pruning, typed callback dispatch and the previous artifacts after failed builds.
+Move transitive import and exact WIT version checks from [component integration](tests/component.mjs) into focused Node-free tests.
+Compare reported requirements with the emitted core imports and the final component interface.
 
 ## Bootstrap details
 

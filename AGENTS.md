@@ -119,7 +119,8 @@ Register focused standalone emission checks in [the command group list](tests/co
 The [focused checks](.claude/skills/dx-compiler/references/migration/signatures.md) exercise the freshly built command.
 Run `node tests/signatures.mjs --emit` to compare the command and rebuilt adapter.
 
-For component import or provider changes, run `tests/commands.sh component provider` and `./dx test tools/wit.test.dx tools/provider.test.dx`.
+For scalar exports and string lifting, start with `tests/commands.sh motion component-boolean component-string`.
+For component import or provider changes, run `tests/commands.sh component component-boolean provider` and `./dx test tools/wit.test.dx tools/provider.test.dx`.
 Compare retained core names with the final component's WIT because encoding can remap a compatible version.
 Include `tests/commands.sh --native component-host` for the viewport hosts.
 

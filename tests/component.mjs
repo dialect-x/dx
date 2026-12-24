@@ -12,87 +12,6 @@ const component = join(dir, 'simulation.wasm')
 const embed = ['component', 'embed', '--world', world, wit, core]
 const encode = ['component', 'new', '-']
 
-function booleans() {
-  const cwd = join(dir, 'flags')
-  mkdirSync(cwd)
-  const run = (...args) => execFileSync(resolve('dx'), args, {cwd})
-  const source = join(cwd, 'flag.dx')
-  const helper = join(cwd, 'logic.dx')
-  const contract = join(cwd, 'flag.wit')
-  const output = join(cwd, 'flag.component.wasm')
-  writeFileSync(join(cwd, 'dx.lib'), `(library "flags"
-    (target flag (component "flag.dx") (world "dx:probe/probe@0.1.0" (path "."))))`, {flag: 'wx'})
-  writeFileSync(contract, `package dx:probe@0.1.0;
-world probe {
-  export signal: func(enabled: bool);
-  export invert: func(value: bool) -> bool;
-}`, {flag: 'wx'})
-  writeFileSync(helper, '(fn flip [(value bool/T)] bool/T (! value))', {flag: 'wx'})
-  writeFileSync(source, `(import logic)
-(fn/private signal [(enabled bool/T)] unit/T ())
-(export/values "signal" signal)
-(fn invert [(value bool/T)] bool/T
-  (do (apply (ref/values signal) value) (logic/flip value)))`, {flag: 'wx'})
-  run('check', '--target', 'flag')
-  run('build', '--target', 'flag')
-  execFileSync('wasm-tools', ['validate', output])
-  const invoke = call => execFileSync('wasmtime', ['run', '--invoke', call, output], {encoding: 'utf8'}).trim()
-  assert.equal(invoke('signal(true)'), '()')
-  assert.equal(invoke('signal(false)'), '()')
-  assert.equal(invoke('invert(true)'), 'false')
-  assert.equal(invoke('invert(false)'), 'true')
-  // An unused dependency import needs no WIT declaration or grant.
-  const pure = readFileSync(output)
-  writeFileSync(helper, `(import/fn width "dx:viewport/metrics@0.1.0" "width" [] i32/T)
-(fn unused [] i32/T (width))
-(fn flip [(value bool/T)] bool/T (! value))`)
-  run('build', '--target', 'flag')
-  assert.deepEqual(readFileSync(output), pure)
-  const core = join(cwd, 'flag.core.wasm')
-  run('build', '--module', '--target', 'flag')
-  assert.deepEqual(JSON.parse(run('deps', '--json', '--target', 'flag')).imports, [
-    {module: 'dx:viewport/metrics@0.1.0', name: 'width', path: 'logic.dx', line: 1, column: 12, retained: false},
-  ])
-  assert.deepEqual(JSON.parse(run('deps', '--json', '--target', 'flag', '--resolve', 'browser', 'core')).resolution.bindings, [])
-  const trimmed = readFileSync(core)
-  const module = new WebAssembly.Module(trimmed)
-  assert.deepEqual(WebAssembly.Module.imports(module), [])
-  assert.equal(new WebAssembly.Instance(module).exports.invert(0), 1)
-  run('build', '--module', 'flag.dx')
-  const plain = new WebAssembly.Module(readFileSync(join(cwd, 'flag.wasm')))
-  assert.deepEqual(WebAssembly.Module.imports(plain), [
-    {module: 'dx:viewport/metrics@0.1.0', name: 'width', kind: 'function'},
-  ])
-  writeFileSync(helper, readFileSync(helper, 'utf8').replace('(! value)', '(= (width) 0)'))
-  const required = spawnSync(resolve('dx'), ['build', '--target', 'flag'], {cwd, encoding: 'utf8'})
-  assert.equal(required.status, 1, required.stderr)
-  assert.ok(required.stderr.includes('dx:viewport/metrics@0.1.0'), required.stderr)
-  const badCore = spawnSync(resolve('dx'), ['build', '--module', '--target', 'flag'], {cwd, encoding: 'utf8'})
-  assert.equal(badCore.status, 1, badCore.stderr)
-  assert.equal(badCore.stderr, required.stderr)
-  assert.deepEqual(readFileSync(core), trimmed)
-  assert.deepEqual(readFileSync(output), pure)
-  writeFileSync(helper, '(fn flip [(value bool/T)] bool/T value)')
-  run('build', '--target', 'flag')
-  assert.equal(invoke('invert(true)'), 'true')
-
-  // Lowering a WIT import also needs a structural signature when dX takes a typed reference to it.
-  writeFileSync(contract, `package dx:probe@0.1.0;
-world probe {
-  import source: func(enabled: bool) -> bool;
-  export answer: func(enabled: bool) -> bool;
-}`)
-  writeFileSync(source, `(import/fn read "$root" "source" [bool/T] bool/T)
-(fn answer [(enabled bool/T)] bool/T (apply (ref/func read) enabled))`)
-  run('check', '--target', 'flag')
-  run('build', '--module', '--target', 'flag', '-o', core)
-  const adapted = new WebAssembly.Module(readFileSync(core))
-  assert.deepEqual(WebAssembly.Module.imports(adapted), [{module: '$root', name: 'source', kind: 'function'}])
-  const guest = new WebAssembly.Instance(adapted, {$root: {source: x => 1 - x}})
-  assert.equal(guest.exports.answer(1), 0)
-  assert.equal(guest.exports.answer(0), 1)
-}
-
 // The same import name can occur in distinct declarations, even inside a dependency of a dependency.
 function requirements() {
   const root = join(dir, 'local providers')
@@ -368,7 +287,6 @@ try {
   targets()
   requirements()
   exactVersions()
-  booleans()
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

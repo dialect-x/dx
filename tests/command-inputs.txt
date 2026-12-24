@@ -40,7 +40,7 @@ pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
-tests/commands/binary.sh motion component-string remapped-references command-markers command-references compile-values compile-workspace environment
+tests/commands/binary.sh motion component-boolean component-string remapped-references command-markers command-references compile-values compile-workspace environment
 tests/commands/edit-fixture.sh fix select-directory select-output select-source select-typed
 tests/commands/git-fixture.sh git-graph git-libraries
 tests/commands/tool-checkout.sh cold-tools search-reuse
