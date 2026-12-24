@@ -57,11 +57,15 @@ run_provider() {
   "${engine[@]}" --dir "$work::." --preload "$group=$work/$group.wasm" "$work/check.wasm"
 }
 
+build_trace() {
+  "${engine[@]}" --dir "$work::." --dir std::std "$driver" --std-preopen --entry trace.dx module >"$work/trace.wasm"
+}
+
 build_generated() {
   build_driver "$group/generate"
   "${engine[@]}" --dir "$work::." "$work/generate.wasm"
   build_checker
-  build_driver trace module
+  build_trace
 }
 
 # The command-only binding check shares the depth generator.
@@ -72,4 +76,10 @@ if [[ ! $suite =~ ^[a-z0-9]+(-[a-z0-9]+)*$ || ! -f tests/wasm/$suite/run.sh ]]; 
   exit 2
 fi
 if [[ $kind == --adapter ]]; then build_driver adapter; fi
+# Stage the same shared inputs that --changed uses to select consumers.
+while read -r -a row; do
+  for consumer in "${row[@]:1}"; do
+    if [[ $consumer == "$suite" ]]; then cp "${row[0]}" "$work/"; fi
+  done
+done < tests/wasm/inputs.txt
 source "tests/wasm/$suite/run.sh"

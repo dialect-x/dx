@@ -3,7 +3,7 @@ cp tests/wasm/stdin/{provider,host,check}.dx "$work/"
 compile_fixture provider.dx std/*.dx >"$work/provider.wasm"
 compile_fixture check.dx host.dx std/*.dx >"$work/check.wasm"
 {
-  cat tests/wasm/wasi.wast
+  cat "$work/wasi.wast"
   binary_module provider
   echo '(register "provider")'
   binary_module check

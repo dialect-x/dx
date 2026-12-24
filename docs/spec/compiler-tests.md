@@ -7,7 +7,9 @@ The runner compares the working tree with `HEAD`, adds untracked fixtures and ru
 Pass a base commit after `--changed` to include committed work.
 A move between groups selects both, even if Git would report a rename.
 A group needs both `check.dx` and `run.sh` so edits to its build steps and assertions select the same checks.
-Shared files, unknown paths and missing entry points select the full Wasm suite or the full runtime suite with `--adapter`.
+The runner also selects every consumer of a [shared fixture](../../tests/wasm/inputs.txt).
+For example, editing `tests/wasm/wasi.wast` selects `directory` and `stdin`.
+An edit to the input list itself, an unknown path or a missing entry point selects the full Wasm suite or the full runtime suite with `--adapter`.
 Changes confined to the main guides, specification, skill Markdown or documentation pages do not start a compiler.
 Use the ordinary full command for integration.
 

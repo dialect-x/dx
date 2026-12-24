@@ -1,5 +1,5 @@
 build_checker item.dx
-cp tests/{queue-model,selection-model}.dx tests/wasm/trace.dx tests/wasm/iterators/{host,provider,vector,bad}.dx "$work/"
+cp tests/wasm/iterators/{host,provider,vector,bad}.dx "$work/"
 reject_fixture "4:4: expected 'Item' of 'i/Cursor' to be bool/T, got i32/T" bad.dx std/*.dx
 compile_fixture host.dx trace.dx std/*.dx >"$work/host.wasm"
 compile_fixture provider.dx item.dx std/*.dx >"$work/provider.wasm"

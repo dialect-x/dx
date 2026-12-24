@@ -4,7 +4,7 @@ for name in metadata stat provider check; do
   compile_fixture "$name.dx" std/*.dx >"$work/$name.wasm"
 done
 pair() {
-  cat tests/wasm/wasi.wast
+  cat "$work/wasi.wast"
   binary_module "$1"
   echo '(register "provider")'
   binary_module "$2"

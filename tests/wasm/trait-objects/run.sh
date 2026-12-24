@@ -1,5 +1,5 @@
 build_checker
-build_driver trace module
+build_trace
 modules=(--preload "host=$work/trace.wasm")
 for name in score private joint view alias generic diamond; do
   (

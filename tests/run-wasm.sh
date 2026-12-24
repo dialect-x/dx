@@ -65,16 +65,26 @@ if [[ ${1-} == --changed ]]; then
   broad=no
   set --
   while IFS= read -r -d '' path; do
+    consumers=()
     case $path in
       tests/wasm/*/*)
         group=${path#tests/wasm/}
         group=${group%%/*}
-        if has_checker "$group"; then
-          case " $* " in *" $group "*) ;; *) set -- "$@" "$group" ;; esac
-          continue
-        fi ;;
+        consumers=("$group") ;;
       spec.md|AGENTS.md|README.md|docs/*.md|.claude/skills/*.md) continue ;;
+      *)
+        while read -r -a row; do
+          if [[ ${row[0]} == "$path" ]]; then consumers+=("${row[@]:1}"); fi
+        done < tests/wasm/inputs.txt ;;
     esac
+    if (( ${#consumers[@]} )); then
+      complete=yes
+      for group in "${consumers[@]}"; do
+        if ! has_checker "$group"; then complete=no; break; fi
+        case " $* " in *" $group "*) ;; *) set -- "$@" "$group" ;; esac
+      done
+      if [[ $complete == yes ]]; then continue; fi
+    fi
     printf 'Shared or unrecognized input %q requires the full suite\n' "$path" >&2
     broad=yes
     set --

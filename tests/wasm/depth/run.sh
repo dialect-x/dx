@@ -16,7 +16,7 @@ cmp "$work/initializers.wasm" "$work/initializers-explicit.wasm"
 "${engine[@]}" "${modules[@]}" "$work/check-binding.wasm"
 if [[ $group == binding-depth ]]; then exit 0; fi
 build_checker
-build_driver trace module
+build_trace
 modules=(--preload "test=$work/trace.wasm")
 for name in siblings applications annotations records nullable; do
   imports=()

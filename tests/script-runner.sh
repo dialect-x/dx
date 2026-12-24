@@ -132,12 +132,18 @@ printf '%s\n' --disable-warning=ExperimentalWarning tests/focused.mjs --adapter 
 (
   cd 'sample suite'
   git init -q
+  printf '%s\n' 'tests/wasm/wasi.wast bytes new-group' 'tests/wasm/trace.dx bytes other' > tests/wasm/inputs.txt
   printf 'sample\n' > tests/wasm/bytes/input.dx
   git add -f .
   git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgSign=false commit -qm base
   : > spec.md
   bash "$wasm" --compiler "$candidate" --changed | grep -qx 'No changed Wasm checks'
+  : > tests/wasm/wasi.wast
+  bash "$wasm" --compiler "$candidate" --changed > ../consumers
+  printf 'bytes passed\nnew-group passed\n' | cmp - ../consumers
+  rm tests/wasm/wasi.wast
   git mv tests/wasm/{bytes,new-group}/input.dx
+  : > tests/wasm/wasi.wast
   printf 'edited\n' >> tests/wasm/bytes/check.dx
   bash "$wasm" --adapter "$candidate" --changed HEAD > ../moved
   printf 'bytes passed\nnew-group passed\n' | cmp - ../moved
