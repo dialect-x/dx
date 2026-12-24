@@ -104,6 +104,14 @@ The launcher stages the compiler privately and verifies its input hashes before 
 It keeps the previous bootstrap alongside the current one so undo and redo can reuse either command.
 A newer timestamp alone does not invalidate a checkout compiler.
 Both candidates must pass the same checks on the private binary, seed and source contents.
+
+With a native build host, [checkout commands](../../tests/checkout-commands.sh) can also rebuild when the shared cache cannot be created.
+The launcher keeps the verified compiler in a private copy or pins it with an open file descriptor before removing the temporary directory.
+A named target uses the same compiler for its manifest and source.
+A failed rebuild stops the command before it can replace an output.
+An explicit `--compiler` bypasses the checkout rebuild.
+Source maps can use a private cache for the mapper and trace reader.
+
 For a filtered test file directly in the checkout’s `compiler/` directory, Wasmtime uses `-O opt-level=0` to run a rebuilt compiler whose bytes differ from the seed.
 This shortens the first compilation after a compiler edit but can slow subsequent test edits with that compiler.
 The setting leaves explicit compilers, bootstrap builds and test execution unchanged.

@@ -72,6 +72,7 @@ groups.set('build-session', [process.execPath, 'tests/build-session.mjs', '--com
 groups.set('run-map', [process.execPath, 'tests/run-map.mjs', ...(values.native ? ['--native'] : [])])
 if (values.native) {
   if (process.platform === 'linux' && process.arch === 'x64') {
+    groups.set('checkout-commands', ['bash', 'tests/checkout-commands.sh', command])
     groups.set('eval-terminal', ['bash', 'tests/eval-terminal.sh'])
     groups.set('check-session', [process.execPath, 'tests/build-session.mjs', '--compiler', command, '--native-check'])
   }

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Checks private compiler rebuilds when the ordinary cache cannot be created.
+set -euCo pipefail
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work"/{bin,app,scratch,lib}
+cp -- "$1" "$work/lib/dx.wasm"
+cp -R -- dx compiler std tools "$work/"
+bash "$work/tools/build-host.sh"
+printf '%s\n' '#!/bin/sh' 'echo unexpected-node >&2' 'exit 91' > "$work/bin/node"
+chmod +x "$work/bin/node"
+export TMPDIR="$work/scratch" PATH="$work/bin:$work:$PATH"
+unset DX_COMPILER
+cd "$work/app"
+printf '%s\n' '(import std/cli)' '(fn main [] unit/T (cli/println (compile (+ 40 2))))' > answer.dx
+export DX_CACHE_DIR="$PWD/answer.dx/cache"
+dx check answer.dx
+dx build answer.dx -o answer.wasm
+cp answer.wasm original.wasm
+[[ $(dx run answer.dx) == 42 ]]
+
+# The seed and the edited compiler report different messages for the same missing input.
+source_file=../compiler/library-input.dx
+sed 's/"not found"/"checkout missing"/' "$source_file" > revised
+cp revised "$source_file"
+for command in check build run; do
+  if dx "$command" missing.dx >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+  [[ ! -s result && $(<diagnostic) == 'missing.dx: checkout missing' ]]
+done
+printf '%s\n' '(fn broken [] unit/T 42)' >> "$source_file"
+if dx build answer.dx -o answer.wasm >| result 2>| diagnostic; then exit 1; else [[ $? == 1 ]]; fi
+grep -Fq 'Could not rebuild the dX compiler' diagnostic
+grep -Fq 'library-input.dx:' diagnostic
+cmp original.wasm answer.wasm
+[[ $(dx run --compiler ../lib/dx.wasm --workspace . answer.dx) == 42 ]]
+cp revised "$source_file"
+dx build --source-map answer.dx -o mapped.wasm
+[[ -s mapped.wasm.map && $(dx run --source-map answer.dx) == 42 ]]
+printf '%s\n' '(library "example" (target app (command "answer.dx")))' > dx.lib
+dx check --target app
+dx build --target app -o target.wasm
+[[ $(dx run --target app) == 42 ]]
+[[ -z $(find "$TMPDIR" -mindepth 1 -print -quit) ]]

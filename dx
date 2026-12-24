@@ -481,13 +481,30 @@ bootstrap_session() {
   local cache=${DX_CACHE_DIR:-$repo/_build} mode=run local_seed= entry=$repo/compiler/lookup.dx compiler_choice=default
   release_stream_tool
   work=
-  [[ $cache == /* && /$cache/ != */../* && ! -L $repo/compiler ]] &&
-    type -P sha256sum wasm-tools mv rm >/dev/null &&
-    mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" &&
-    stream_work "$cache/.bootstrap-XXXXXXXX" || return 2
-  local DX_CACHE_DIR=$work standalone=$repo/lib/dx.wasm run_module=$work/command.wasm snapshot base
+  [[ ! -L $repo/compiler ]] && type -P sha256sum wasm-tools mv rm >/dev/null || return 2
+  if [[ $cache != /* || /$cache/ == */../* ]] ||
+      ! mkdir -p -- "$cache/dx-run-v1" "$cache/dx-compiler-v1" 2>/dev/null ||
+      ! stream_work "$cache/.bootstrap-XXXXXXXX"; then
+    # Only a caller holding a copy or an open descriptor can outlive private staging.
+    [[ ${2-} == --private && $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host ]] &&
+      stream_work || return 2
+    cache=
+  fi
+  local DX_CACHE_DIR=$work standalone=$repo/lib/dx.wasm run_module=$work/command.wasm snapshot
   refresh_file --bootstrap || return $?
   cached_checkout "$work/dx.wasm" --capture 2>/dev/null || return 2
+  if [[ -n $cache ]]; then publish_checkout || return 2
+  else published=$work/dx.wasm
+  fi
+  if [[ -n ${1-} ]]; then
+    # Give the caller the verified private copy and its matching input hashes.
+    cp -- "$work/dx.wasm" "$1" || return 2
+    printf '%s' "$snapshot"
+  fi
+}
+# Publish only after the staged command matches its input hashes.
+publish_checkout() {
+  local base
   published=$cache/dx-compiler-v1/${snapshot%% *}.wasm
   base=$(printf '%s' "$entry" | sha256sum) || return 2
   base=dx-run-v1/${base%% *}
@@ -503,16 +520,11 @@ bootstrap_session() {
     mv -fT -- "$work/$base.inputs" "$cache/$base.inputs" &&
     mv -fT -- "$work/command.wasm" "$published" || return 2
   save_entry_hint "$cache/$base"
-  if [[ -n ${1-} ]]; then
-    # Give the caller the verified private copy and its matching input hashes.
-    cp -- "$work/dx.wasm" "$1" || return 2
-    printf '%s' "$snapshot"
-  fi
 }
 # A cold compiler build owns a separate staging directory and cleanup trap.
 prepare_checkout() {
   if cached_checkout "$@" 2>/dev/null; then return 0; fi
-  snapshot=$(work=; bootstrap_session "$1")
+  snapshot=$(work=; bootstrap_session "$1" --private)
 }
 # Keep each verified host command separate from plain WASI and from other hosts.
 save_host_command() (
@@ -736,8 +748,14 @@ prepare_stream_tool() {
   # Verify the published proof again because the checkout can change during compilation.
   if [[ $HOSTTYPE == x86_64 ]] && type -P wasm-tools >/dev/null; then
     local compiler_choice=default
-    refresh_file "$1" </dev/null >/dev/null 2>&1 &&
+    if refresh_file "$1" </dev/null >/dev/null 2>&1; then
       cached_inputs 2>/dev/null
+      return
+    fi
+    # Source mapping needs its own verified helpers even without a writable shared cache.
+    [[ -n ${native_once-} && ( $1 == mapped || $1 == trace ) ]] || return 1
+    local DX_CACHE_DIR=$work/helpers
+    refresh_file "$1" </dev/null >/dev/null 2>&1 && cached_inputs 2>/dev/null
     return
   fi
   # A cold list query can build its shared matcher and report compiler errors in one host.
@@ -1293,7 +1311,7 @@ manifest_compiler() {
 # An open descriptor keeps the verified bytes alive after removing the temporary directory.
 session_compiler() {
   local work= published fd
-  if verified_checkout || bootstrap_session; then
+  if verified_checkout || bootstrap_session "" --private; then
     if exec {fd}<"$work/dx.wasm"; then
       standalone=$published
       # A subshell owns its new descriptors even though $$ still names its parent.
@@ -1308,7 +1326,7 @@ session_compiler() {
     standalone=$(node "$repo/tools/local-compiler.mjs" --save-run </dev/null)
     session_image=$standalone
   fi
-  if [[ $mode == build && $standalone -ef $output ]]; then
+  if [[ $mode == build && $standalone -ef ${output-} ]]; then
     echo "Invalid output path: $output" >&2
     exit 2
   fi
@@ -1638,7 +1656,14 @@ target_name=
 if [[ ${1-} == --target ]]; then
   [[ $# -ge 2 && -n $2 && $2 != -* && $stdio == 0 ]] || { usage; exit 2; }
   # Pin the same compiler generation for manifest resolution and compilation.
-  if [[ -n $local_seed ]]; then standalone=$(manifest_compiler); fi
+  if [[ -n $local_seed ]]; then
+    if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host ]]; then
+      session_image=
+      session_compiler
+      standalone=$session_image
+    else standalone=$(manifest_compiler)
+    fi
+  fi
   # Try the combined command check before requesting a plan for the general runner.
   if [[ $mode == check && $compiler_choice == default && $OSTYPE == linux* && $HOSTTYPE == x86_64 &&
         -z $workspace && $PWD != *::* && $repo != *::* && ! -L $repo/std && -f dx.lib && ! -L dx.lib ]] &&
@@ -1653,6 +1678,12 @@ else
   entry=$1
   shift
 fi
+portable=$repo/tools/standalone.mjs
+native_once=
+if [[ $OSTYPE == linux* && $HOSTTYPE == x86_64 && -x $repo/lib/build-host && ! -L $repo/lib/build-host &&
+      ( ! -f $portable || -f $repo/tools/bootstrap.mjs ) ]]; then
+  native_once=1
+fi
 if [[ $entry == - && ( $mode == check || $mode == build ) ]]; then
   if (( stdio )); then
     echo 'Source on stdin cannot share stdin with a resident session.' >&2
@@ -1662,7 +1693,7 @@ else
   if [[ $mode == check && $stdio == 0 && $entry == ../* ]]; then relative_query "$entry" || :; fi
   case $entry in /*) ;; *) entry=$PWD/${entry#./} ;; esac
   # Normalize parent components without turning a directory link into a direct toolchain path.
-  if [[ ( $stdio == 1 || ! -f $repo/tools/standalone.mjs ) && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
+  if [[ ( $stdio == 1 || -n $native_once ) && $OSTYPE == linux* && $HOSTTYPE == x86_64 ]]; then
     lexical_source "$entry"
     entry=$resolved
   fi
@@ -1673,8 +1704,7 @@ else
     if [[ -f ${resolved%/*}/dx.lib ]]; then entry=$resolved; fi
   fi
 fi
-portable=$repo/tools/standalone.mjs
-if [[ ! -f $portable && $standalone != /* ]]; then
+if [[ -n $native_once && -n $standalone && $standalone != /* ]]; then
   standalone=$(realpath -m -- "$standalone")
 fi
 runner=("$portable" "$standalone")
@@ -1802,13 +1832,13 @@ check_file() (
     query=(check-inputs -- --library-proof "$dir" "$repo" "$digest")
   else
     stream_work || exit 2
-    if [[ -f $portable ]]; then query=(check -- --locations "$dir" "$repo")
+    if [[ ${#source[@]} == 3 && -f $portable ]]; then query=(check -- --locations "$dir" "$repo")
     else query=(check -- --status "$dir" "$repo")
     fi
   fi
   if "${plain_compiler[@]}" --dir "$dir::." --dir "$repo/std::std" "$session_image" --std-preopen \
       "${source[@]}" "${query[@]}" </dev/null >"$work/result" 2>"$work/error"; then
-    if [[ -z $record && ! -f $portable && $(<"$work/result") != ok ]]; then exit 2; fi
+    if [[ ${query[2]} == --status && $(<"$work/result") != ok ]]; then exit 2; fi
     if [[ -n $record ]]; then mv -fT -- "$work/result" "$record" 2>/dev/null || :; fi
     exit 0
   elif [[ $? == 3 ]]; then cat "$work/error" >&2; exit 1
@@ -1897,12 +1927,12 @@ if [[ $mode == check ]]; then
   elif [[ $format == check ]] && reuse_file; then exit 0
   fi
   if prepare_stdin; then query_stdin check /dev/null; exit; fi
-  if [[ ! -f $portable ]]; then
-    if [[ $entry != - && ! -f ${entry%/*}/dx.lib ]]; then
-      if check_file; then exit 0
-      elif [[ $? == 1 ]]; then exit 1
-      fi
+  if [[ -n $native_once && $entry != - && ! -f ${entry%/*}/dx.lib ]]; then
+    if check_file; then exit 0
+    elif [[ $? == 1 ]]; then exit 1
     fi
+  fi
+  if [[ ! -f $portable ]]; then
     echo "Cannot check source: $entry" >&2
     exit 1
   fi
@@ -2189,7 +2219,7 @@ mapped_compile() {
   fi
   if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
   # A mapped library run can identify its imports without a loose-file cache proof.
-  [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || ! -f $portable ]] || return 1
+  [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || -n $native_once ]] || return 1
   local host=$repo/lib/build-host diagnostic=3
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
@@ -2409,18 +2439,19 @@ elif [[ -n $target_name && $compiler_format == run && ( $mode != run || ! -x $re
   imports='false false false'
 elif [[ $compiler_format == run || $compiler_format == module ]] && reuse_wasm; then
   imports=$command_imports
-elif [[ ! -f $portable && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/dx.lib ]] && run_file; then
+elif [[ -n $native_once && $mode == run && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/dx.lib ]] && run_file; then
   imports=$command_imports
-elif [[ ! -f $portable ]]; then
-  if [[ $mode == build && $entry != - && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/dx.lib ]] && check_destination; then
+else
+  if [[ -n $native_once && $mode == build && $entry != - && ${#map_flags[@]} == 0 && ! -f ${entry%/*}/dx.lib ]] && check_destination; then
     if publish_file </dev/null; then exit 0
     else
       case $? in 1) exit 1 ;; 3) exit 2 ;; esac
     fi
   fi
-  echo "Cannot compile source: $entry" >&2
-  exit 1
-else
+  if [[ ! -f $portable ]]; then
+    echo "Cannot compile source: $entry" >&2
+    exit 1
+  fi
   if [[ $format == wat && $compiler_format != wat ]] && ! host_wat_proof; then compiler_format=wat; fi
   if [[ -e $run_module ]]; then rm -f -- "$run_module"; fi
   imports=$(node "${runner[@]}" "$workspace" "$entry" "$run_module" "$compiler_format" ${map_flags[@]+"${map_flags[@]}"} ${module_flags[@]+"${module_flags[@]}"})

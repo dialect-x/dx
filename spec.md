@@ -42,16 +42,16 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-Native Linux amd64 installations now omit all JavaScript tools.
-When the cache is unavailable, `dx check`, `dx build` and `dx run` can use the selected compiler directly for loose files and libraries.
-The [portable distribution](docs/guide/installation.md#working-without-node) still carries JavaScript for other installations.
+With the native build host, Linux amd64 [checkout commands](docs/spec/launcher.md) can rebuild a changed compiler when the shared cache is unavailable.
+Run `tests/commands.sh --native checkout-commands` to exercise changes, failed rebuilds and retries with Node blocked.
+Native Linux amd64 installations omit all JavaScript tools.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments.
 
 ## Next small milestone
 
-Use the native one-shot paths for Linux amd64 development checkouts with a build host.
-Verify that a changed compiler is rebuilt before use even with an unwritable cache.
-Cover a failed rebuild, an explicit compiler and a successful retry without Node.
+Install just the pinned compiler seed without Node and share the download and checksum checks with `tools/bootstrap.sh`.
+Cover existing outputs, corrupt downloads and concurrent installation.
+Update the fresh checkout instructions and release workflow.
 
 ## Bootstrap details
 

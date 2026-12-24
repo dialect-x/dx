@@ -63,6 +63,9 @@ Include any required host adapter in the clean checkout and run the example agai
 See `supervise` for a timer-driven host check.
 
 Use `tests/commands.sh` for portable command checks and `tests/commands.sh --native` to add the Linux x86-64 runner and process host.
+Run `tests/commands.sh --native checkout-commands` for one-shot commands with an unusable cache and Node blocked.
+Change a diagnostic in the isolated compiler to distinguish a successful rebuild from accidentally running the seed.
+
 Run `tests/commands.sh --native check-session` for resident checks of loose files, compiler sources, the standard library and local and workspace libraries.
 The native checker boots an isolated checkout with Node blocked.
 Each check comparison starts a fresh dX checker while the native session stays open across edits.
