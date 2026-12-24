@@ -1,0 +1,18 @@
+(register "provider" $results)
+(assert_return (invoke $results "selected") (i32.const 1))
+(assert_return (invoke $results "selected") (i32.const 0))
+(assert_return (invoke $results "ignored") (i32.const 42))
+(assert_trap (invoke $results "ignored") "integer divide by zero")
+(assert_return (get $host "count") (i32.const 4))
+
+(module $caller
+  (import "host" "failure" (tag $failure (param i32)))
+  (import "provider" "ignored" (func $ignored (result i32)))
+  (func (export "caught") (result i32)
+    (block $catch (result i32)
+      (try_table (catch $failure $catch)
+        (drop (call $ignored))
+        unreachable)
+      unreachable)))
+(assert_return (invoke $caller "caught") (i32.const 73))
+(assert_return (get $host "count") (i32.const 5))

@@ -1,0 +1,6 @@
+(import std/option)
+(fn/private (wrap A) [(x A)] (option/T _) (variant _ Some x))
+(fn/private read [(n i32/T)] (option/T _)
+  (if (= n 0) (return (variant _ None)) (wrap n)))
+; Combines early and ordinary option results.
+(fn answer [] i32/T (+ (option/value-or (read 0) 2) (option/value-or (read 40) 0)))

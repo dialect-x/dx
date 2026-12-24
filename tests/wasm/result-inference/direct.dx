@@ -1,0 +1,4 @@
+; Combines two forward calls with inferred results.
+(fn answer [] i32/T (twice 40))
+(fn/private twice [(x i32/T)] _ (inc (inc x)))
+(fn/private inc [(x i32/T)] _ (+ x 1))

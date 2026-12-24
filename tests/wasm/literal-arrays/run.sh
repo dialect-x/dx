@@ -12,14 +12,9 @@ build_driver literal-arrays/check
 "${engine[@]}" --dir "$work::." "$work/check.wasm" "$group" >"$work/plan"
 if [[ $group == literal-array-command ]]; then
   # Compare stripped commands because module builds retain public functions and declared imports.
-  inputs=() outputs=()
-  while read -r name reference; do
-    inputs+=("$name.dx")
-    outputs+=("$name.wasm")
-  done <"$work/plan"
-  "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build >"$work/unpack.wasm"
-  "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "${inputs[0]}" build -- --batch "${inputs[@]:1}" |
-    "${engine[@]}" --dir "$work::." "$work/unpack.wasm" "${outputs[@]}"
+  cases=()
+  while read -r name reference; do cases+=("$name"); done <"$work/plan"
+  compile_batch "${cases[@]}"
   while read -r name reference; do
     if [[ $reference != - ]]; then cmp "$work/$reference.wasm" "$work/$name.wasm"; fi
   done <"$work/plan"

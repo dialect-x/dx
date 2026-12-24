@@ -46,6 +46,16 @@ compile_provider() {
   fi
 }
 
+# Compile sibling sources with the same compiler and validate every frame before comparison.
+compile_batch() {
+  local mode=module
+  local -a inputs=("${@/%/.dx}") outputs=("${@/%/.wasm}")
+  if [[ $group != "$suite" ]]; then mode=build; fi
+  "${engine[@]}" --dir tools::. --dir std::std "$selected" --std-preopen --entry unpack-builds.dx build >"$work/unpack.wasm"
+  "${engine[@]}" --dir "$work::." --dir std::std "$selected" --std-preopen --entry "${inputs[0]}" "$mode" -- --batch "${inputs[@]:1}" |
+    "${engine[@]}" --dir "$work::." "$work/unpack.wasm" "${outputs[@]}"
+}
+
 reject_fixture() {
   local pattern=$1 status=0
   shift

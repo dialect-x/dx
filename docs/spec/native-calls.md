@@ -41,7 +41,7 @@ Recovery preserves Wasm operand order by capturing arguments before evaluating t
 It can recover nullable array references in indirect call signatures when their types keep the same identity across modules.
 [Recovery tests](../../tests/recovery-fixtures.mjs) compare direct and indirect calls, tail calls and re-exports against original Wasm modules.
 [Callback tests](../../verify/callback-adapter.dx) check boolean normalization, non-null function references and evaluation order.
-[Command tests](../../tests/command-result.mjs) check that a host failure propagates even when every result is ignored.
+[Command tests](../../tests/wasm/result-inference/results.wast) check that a host failure propagates even when every result is ignored.
 
 ## Stored callback signatures
 

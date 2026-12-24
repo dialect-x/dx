@@ -1,0 +1,5 @@
+(fn/private (capture A) [(x A)] _ (lambda [] x))
+(fn/private (identity T) [(x T)] _ x)
+; Instantiates a captured generic result at two types.
+(fn answer [] i32/T
+  (if (apply (capture (identity true))) (apply (capture (identity 42))) 0))

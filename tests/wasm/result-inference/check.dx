@@ -1,0 +1,47 @@
+(import std/array)
+(import std/cli)
+(import std/list)
+(import std/text)
+(import std/utf8)
+(import std/wasm)
+
+; Imports in stripped commands must keep their original order after removing unused entries.
+(fn/private check-imports [(command bool/T)] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok data) data) (_ (trap))))
+    (items (match (wasm/imports bytes) ((Ok entries) entries) (_ (trap))))
+    (host (if command items
+      (match items
+        ((Link {module "missing" name "dead" descriptor (Function _)} rest) rest)
+        (_ (trap)))))]
+    (match host
+      ((Link {module "host" name "read" descriptor (Function _)}
+        (Link {module "host" name "check" descriptor (Function _)} (Empty))) ())
+      (_ (trap)))))
+
+(fn/private replace [(source text/T) (before text/T) (after text/T)] text/T
+  (if (text/contains source before) (text/replace source before after)
+    (do (cli/eprintln (text/format "Missing inferred annotation " before)) (trap))))
+
+(fn/private explicit [(name text/T) (source text/T)] text/T
+  (match name
+    ("direct" (replace source " _ " " i32/T "))
+    ("generic" (replace (replace source " _ (lambda" " (-> A) (lambda") " _ x)" " T x)"))
+    ("optional" (replace (replace source "[(x A)] (option/T _)" "[(x A)] (option/T A)")
+      "[(n i32/T)] (option/T _)" "[(n i32/T)] (option/T i32/T)"))
+    ("captured" (replace source "(option/T _)" "(option/T i32/T)"))
+    ("applied" (replace (replace source "(result/T _ bool/T)" "(result/T i32/T bool/T)") "(n _)" "(n i32/T)"))
+    (_ (trap))))
+
+; Writes explicit versions of the same programs for byte comparisons.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array group :rest names)
+      (do
+        (check-imports (text/= group "results-command"))
+        (array/for-each names (lambda [name]
+          (let/* [
+            (source (match (cli/read-file-text (text/format name ".dx")) ((Ok data) data) (_ (trap))))
+            (bytes (match (utf8/encode (explicit name source)) ((Ok data) data) (_ (trap))))]
+            (match (cli/write-file (text/format name "-explicit.dx") bytes) ((Ok _) ()) (_ (trap))))))))
+    (_ (trap))))

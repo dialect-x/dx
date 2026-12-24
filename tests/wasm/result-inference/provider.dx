@@ -1,0 +1,14 @@
+(import std/pair)
+
+; Exercises removal of an unused native import in stripped commands.
+(import/values unused "missing" "dead" [] (pair/T i32/T i32/T))
+; Supplies a raw boolean beside an ignored integer.
+(import/values read "host" "read" [] (pair/T bool/T i32/T))
+; May fail before delivering its three results.
+(import/values check "host" "check" [] (pair/T i32/T (pair/T bool/T i64/T)))
+
+; Selects the first component and normalizes its boolean value.
+(fn selected [] bool/T (let [ok n] (read) ok))
+
+; Retains a host call even when every result is ignored.
+(fn ignored [] i32/T (let [_ _] (check) 42))

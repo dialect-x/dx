@@ -1,0 +1,7 @@
+(import std/result)
+; Infers the parameter types of an immediately applied lambda.
+(fn answer [] i32/T
+  (let offset 2
+    (apply (lambda [(x (result/T _ bool/T)) (n _)]
+      (+ (result/value-or x 0) n))
+      (variant _ Ok 40) offset)))

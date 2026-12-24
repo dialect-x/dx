@@ -29,6 +29,7 @@ arrays module
 array-data module array-data-command
 passive-elements module elements-command
 indirect-calls module indirect-command
+result-inference module results-command
 base64 module
 utf8 module
 directory module
