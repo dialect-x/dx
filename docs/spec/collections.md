@@ -95,6 +95,9 @@ Queues preserve arrival order and remain available for another traversal.
 The iterator yields an `Ok` per item and at most one final `Err`.
 Normal exhaustion produces no further item and neither terminal case calls the transition again.
 `iter/fold-results` combines successful items with a plain step and returns the first error without pulling again.
+Run `./dx test tests/queue.test.dx` to check the [queue model](../../tests/queue-model.dx) against an array after every history of up to six pops and pushes of two distinct objects with equal payloads.
+A failure reports a shortest history in operation order.
+
 The [fallible collectors](../../tests/collect.test.dx) expose `try-of-iter` in the array, vector, list, queue, map and set namespaces.
 They preserve the ordering and duplicate rules of `of-iter` and return either the complete collection or the original error payload.
 

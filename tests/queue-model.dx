@@ -1,0 +1,60 @@
+(import std/array)
+(import std/iter)
+(import std/queue)
+(import std/text)
+(import std/vector)
+
+(struct/private Item [(value i32/T)])
+(struct/private State [(actual (queue/T Item)) (expected (array/T Item)) (trace text/T)])
+
+(fn/private matches [(q (queue/T Item)) (items (array/T Item))] bool/T
+  (let cursor (iter/of-queue q)
+    (and
+      (iter/all (iter/of-array items) (lambda [item]
+        (match (iter/next cursor)
+          ((Some value) (ref/same value item))
+          (_ false))))
+      (match (iter/next cursor) ((None) true) (_ false)))))
+
+(fn/private extend [(states (vector/T State)) (state State) (items (array/T Item))] bool/T
+  (let/* [
+    (q (get state actual))
+    (xs (get state expected))
+    (trace (get state trace))
+    (cursor (iter/of-queue q))
+    (head (iter/next cursor))
+    (tail (queue/of-iter cursor))
+    (rest (array/of-iter (iter/skip (iter/of-array xs) 1)))
+    (size (array/length xs))]
+    (and
+      (match head
+        ((None) (= size 0))
+        ((Some item) (and (> size 0) (ref/same item (array/get xs 0)))))
+      (match (iter/next cursor) ((None) true) (_ false))
+      (matches tail rest)
+      (do
+        (vector/push states (new State
+          (match (queue/pop q) ((Some [value later]) later) ((None) q))
+          rest (text/format trace " pop")))
+        (iter/for-each (iter/range 0 2) (lambda [i]
+          (let item (array/get items i)
+            (vector/push states (new State (queue/push q item)
+              (array/init (+ size 1) (lambda [j] (if (= j size) item (array/get xs j))))
+              (text/format trace " push" i))))))
+        (matches q xs)))))
+
+; Returns a shortest failing history or empty text when all 1,093 histories agree.
+(fn failure [] text/T
+  (let/* [
+    (items (array/literal _ (new Item 7) (new Item 7)))
+    (states (vector/single (new State ((queue/empty Item)) (array/literal Item) "empty")))]
+    ; The first 364 histories have fewer than six operations and each adds three children.
+    (match (iter/find (iter/range 0 1093) (lambda [i]
+      (let state (vector/get states i)
+        (! (and (matches (get state actual) (get state expected))
+          (or (>= i 364) (extend states state items)))))))
+      ((Some i) (get (vector/get states i) trace))
+      ((None) ""))))
+
+; Exposes the result to Wasm hosts without requiring a text decoder.
+(fn passed [] bool/T (text/= (failure) ""))

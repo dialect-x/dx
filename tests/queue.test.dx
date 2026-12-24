@@ -1,8 +1,12 @@
+(import queue-model)
 (import std/queue)
 (import std/iter)
 (import std/array)
 (import std/option)
 (import std/pair)
+
+(test "all queue histories through six operations preserve identity and earlier versions"
+  (text/= (queue-model/failure) ""))
 
 (fn/private (collect A) [(stream (iter/T A))] (queue/T A)
   (queue/of-iter stream))

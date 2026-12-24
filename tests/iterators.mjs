@@ -173,7 +173,7 @@ export function checkIterators(compile) {
     assert.equal(api.pull(cursor), take ? -1 : 5)
     assert.deepEqual(seen.splice(0), take ? [3] : [])
   }
-  checkQueueModel(api)
+  checkQueueModel(compile, api)
   checkSelections(compile, api)
   assert.throws(() => api['reserved-vector'](-1), WebAssembly.RuntimeError)
   const reserved = api['reserved-vector'](8)
@@ -331,34 +331,25 @@ export function checkIterators(compile) {
   }
 }
 
-// Visit short histories first so a failure reports a shortest reproducing trace.
-// Distinct objects with equal payloads expose accidental copies and reordering.
-function checkQueueModel(api) {
-  const items = [api.item(7), api.item(7)]
-  function check(queue, expected, trace) {
-    const cursor = api.cursor(queue)
-    for (const item of expected) assert.equal(api['next-item'](cursor), item, trace)
-    assert.equal(api['next-item'](cursor), null, trace)
-  }
+function checkQueueModel(compile, api) {
+  const bytes = compile(readFileSync('tests/queue-model.dx', 'utf8'))
+  const model = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports
+  assert.equal(model.passed(), 1)
+  const first = api.item(7)
+  const second = api.item(7)
+  assert.notEqual(first, second)
   const empty = api.queued(api.boxes(api.numbers(0)))
-  let states = [{queue: empty, model: [], trace: 'empty'}]
-  for (let depth = 0; depth < 6; depth++) {
-    const next = []
-    for (const {queue, model, trace} of states) {
-      const cursor = api.cursor(queue)
-      assert.equal(api['next-item'](cursor), model[0] ?? null, trace)
-      const tail = api.queued(cursor)
-      assert.equal(api['next-item'](cursor), null, trace)
-      check(tail, model.slice(1), trace + ' collect tail')
-      next.push({queue: api.dequeue(queue), model: model.slice(1), trace: trace + ' pop'})
-      for (const [index, item] of items.entries()) {
-        next.push({queue: api.enqueue(queue, item), model: [...model, item], trace: trace + ' push' + index})
-      }
-      check(queue, model, trace + ' original')
-    }
-    for (const state of next) check(state.queue, state.model, state.trace)
-    states = next
+  const queue = api.enqueue(api.enqueue(empty, first), second)
+  const cursor = api.cursor(queue)
+  assert.equal(api['next-item'](cursor), first)
+  const tail = api.queued(cursor)
+  assert.equal(api['next-item'](cursor), null)
+  for (const q of [tail, api.dequeue(queue)]) {
+    const rest = api.cursor(q)
+    assert.equal(api['next-item'](rest), second)
+    assert.equal(api['next-item'](rest), null)
   }
+  assert.equal(api['next-item'](api.cursor(queue)), first)
 }
 
 // Run the same exhaustive dX model through both compilers and check row handles across the host boundary.
