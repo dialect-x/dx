@@ -64,18 +64,6 @@ function checkReplacementPermissions() {
   }
 }
 
-function checkReplacementTransfer() {
-  const label = 'transfer.dx'
-  const source = '(f x x y z x)'
-  const input = session.document(label, source)
-  // Split a surrogate pair across transfer pages and interleave edits without host-side replacement metadata.
-  const wide = '"'.padEnd(32767, 'a') + '🙂"'
-  const {plan} = session.compileRequest('(patch (replace (atom x) ' + wide + ') (remove (atom y)) (replace (atom z) x))')
-  const {nodes, updated} = session.matches({plan}, input, true, 'details')
-  assert.deepEqual(nodes.map(hit => hit.replacement), [wide, wide, '', 'x', wide])
-  assert.equal(updated, '(f ' + wide + ' ' + wide + '  x ' + wide + ')')
-}
-
 function checkProjections() {
   const name = 'odd "\\ 🙂\t\n.dx'
   const file = join(dir, name)
@@ -479,7 +467,6 @@ try {
   checkViewCache()
   await checkSession()
   await checkFileSession()
-  checkReplacementTransfer()
   checkProjections()
   {
     writeFileSync(path, `(import std/selector)

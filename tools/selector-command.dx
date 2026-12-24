@@ -1,6 +1,7 @@
 (import std/reader)
 (import std/result)
 (import std/selector)
+(import std/selector-input :as input)
 (import std/text)
 (import std/utf16)
 
@@ -11,6 +12,12 @@
 ; Holds a checked selector command with zero-based argument indices.
 ; The workspace index is -1 when the command uses the default import roots.
 (struct Command [(request selector/Request) (mode text/T) (first i32/T) (workspace i32/T) (write bool/T) (check bool/T)])
+
+; Stores the selected forms or the edits for a replacement command.
+(enum Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
+
+; Retains validated matches until a checked edit can safely publish its preview.
+(struct Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
 
 (fn/private usage [] text/T
   "Usage: dx select [--compiler FILE.wasm] {--stdio | [--json|--forms|--spans|--source] [--check [--workspace DIR]] [--write] QUERY} FILE...")

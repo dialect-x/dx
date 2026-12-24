@@ -242,34 +242,29 @@
           (_ (hit start end (get head start) (get head end) 0 0 replacement line column lo hi))))
       (_ (hit start end 0 0 0 0 replacement line column lo hi)))))
 
-(enum/private Hits (Selected (array/T reader/Form)) (Replaced selector/Batch))
-
-; Retains validated matches until a checked edit can safely publish its preview.
-(struct/private Matches [(doc input/T) (hits Hits) (count i32/T) (buffer u16-array/T)])
-
 ; Matches the original document once and prepares the entire edited source when requested.
 (fn/private matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T)) (batch bool/T)]
-  (result/T Matches text/T)
+  (result/T selector-command/Matches text/T)
   (let/* [
     (request (try/result q))
     (doc (try/result d))
     (hits (match (get request action)
       ((Files) (raise "File listings do not select source forms"))
-      ((Select plan) (variant Hits Selected (try/result (input/try-select-forms doc plan))))
+      ((Select plan) (variant selector-command/Hits Selected (try/result (input/try-select-forms doc plan))))
       ((Replace rules)
-        (variant Hits Replaced (try/result (input/try-replace-many doc rules))))))
+        (variant selector-command/Hits Replaced (try/result (input/try-replace-many doc rules))))))
     (count (match hits
       ((Selected forms) (array/length forms))
       ((Replaced patch) (array/length (get patch edits)))))
     ; Keep short listings proportional to their match count and cap the reusable space at one page.
     (buffer (u16-array/repeat 0 (if (and batch (> count 1))
       (if (< count 64) (* count 512) 32768) 0)))]
-    (variant _ Ok (new Matches doc hits count buffer))))
+    (variant _ Ok (new selector-command/Matches doc hits count buffer))))
 
 ; Only structured replies need head and name ranges.
 ; Raw forms keep their original offsets and source-only patches skip all per-edit reports.
 (fn/private find-matches [(q (result/T selector/Request text/T)) (d (result/T input/T text/T))
-  (details bool/T) (ranges bool/T) (batch bool/T)] (pair/T i32/T (pair/T text/T (result/T Matches text/T)))
+  (details bool/T) (ranges bool/T) (batch bool/T)] (pair/T i32/T (pair/T text/T (result/T selector-command/Matches text/T)))
   (let value (matches q d batch)
     (match value
       ((Err message) (pair/make -1 (pair/make message value)))
@@ -302,14 +297,14 @@
     (text/slice-code-units (ref/cast text/T out) 0 size))
     (pair/make count (pair/make text (pair/make start (pair/make end at))))))
 
-(fn/private original [(hits Hits) (i i32/T)] (pair/T reader/Form text/T)
+(fn/private original [(hits selector-command/Hits) (i i32/T)] (pair/T reader/Form text/T)
   (match hits
     ((Selected forms) (pair/make (array/get forms i) ""))
     ((Replaced patch)
       (let {:form :replacement} (array/get (get patch edits) i)
         (pair/make form (if (text/= replacement "") "<removed>" replacement))))))
 
-(fn/private render-preview [(view Matches) (first i32/T) (i i32/T) (at i32/T)] Preview
+(fn/private render-preview [(view selector-command/Matches) (first i32/T) (i i32/T) (at i32/T)] Preview
   (let/* [
     (doc (get view doc))
     ([form replacement] (original (get view hits) i))
@@ -355,7 +350,7 @@
                 (preview count out end capacity 0 0 0)
                 (render-preview view first next end)))))))))
 
-(fn/private preview-rows [(value (result/T Matches text/T)) (first i32/T)] Preview
+(fn/private preview-rows [(value (result/T selector-command/Matches text/T)) (first i32/T)] Preview
   (match value
     ((Ok view) :when (< first (get view count)) (render-preview view first first 0))
     (_ (pair/make 0 (pair/make "" (pair/make 0 (pair/make 0 0)))))))

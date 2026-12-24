@@ -1,8 +1,10 @@
 (import client)
+(import selector-command)
 (import std/array)
 (import std/iter)
 (import std/pair)
 (import std/result)
+(import std/selector)
 (import std/selector-input :as input)
 (import std/text)
 (import std/transfer)
@@ -140,3 +142,55 @@
             (check-page value expected 32768 (- (units value) 32768)))))
       (text/= (client/edit-error (client/ranges (client/field (text/format prefix ")")) (client/field name)))
         (text/format name ":2:1: unexpected closing delimiter )")))))
+
+; Keeps the compiled selector request in the reader between calls.
+(type/alias Request (result/T selector/Request text/T))
+; Parses one query from staged UTF-16 units.
+(import/fn query "span" "query" [transfer/TextInput] Request)
+; Returns the hit count, updated source and an opaque preview handle.
+(import/values find-matches "span" "find-matches" [Request Document bool/T bool/T bool/T]
+  (pair/T i32/T (pair/T text/T (result/T selector-command/Matches text/T))))
+
+; Tracks the next replacement while the reader is reporting edits.
+(global (mut next-hit) i32/T -1)
+; Retains the literal used for three matches.
+(global (mut literal) (Nullable text/T) (ref/null text/T))
+
+(fn/private same-pages [(actual text/T) (expected text/T) (start i32/T)] bool/T
+  (let left (- (text/code-unit-length expected) start)
+    (if (<= left 32768) (check-page actual expected start left)
+      (and (check-page actual expected start 32768)
+        (same-pages actual expected (+ start 32768))))))
+
+(fn/private same-text [(actual text/T) (expected text/T)] bool/T
+  (and (= (units actual) (text/code-unit-length expected)) (same-pages actual expected 0)))
+
+(fn/private hit [(start i32/T) (end i32/T) (replacement (Nullable text/T))] unit/T
+  (let/* [
+    (i (global/get next-hit))
+    (expected (match i
+      (2 "")
+      (3 "x")
+      (_ (ref/require-non-null (global/get literal)))))]
+    (if (and (>= i 0) (< i 5) (= start (+ 3 (* i 2))) (= end (+ start 1))
+      (same-text (ref/require-non-null replacement) expected))
+      (global/set next-hit (+ i 1))
+      (trap))))
+
+; Checks the replacement returned by the reader on each hit.
+(elements client/calls 1 [(ref/values hit)])
+
+; Splits a surrogate pair at the output page boundary and interleaves a removal and a short edit.
+(fn replacements [(original extern/T)] bool/T
+  (let/* [
+    (doc (document (client/field "(f x x y z x)") (client/field "transfer.dx") original
+      (ref/null (array/T (array/T text/T))) 2147483647 67108864))
+    (wide (text/format "\"" (text/repeat "a" 32766) "🙂\""))
+    (plan (query (client/field (text/format "(patch (replace (atom x) " wide
+      ") (remove (atom y)) (replace (atom z) x))"))))]
+    (do
+      (global/set literal (ref/nullable wide))
+      (global/set next-hit 0)
+      (let reply (find-matches plan (get doc first) true false false)
+        (and (= (get reply first) 5) (= (global/get next-hit) 5)
+          (same-text (get (get reply second) first) (text/format "(f " wide " " wide "  x " wide ")")))))))

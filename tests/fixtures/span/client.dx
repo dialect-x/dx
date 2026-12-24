@@ -7,8 +7,8 @@
 (type/alias Edit (result/T (Nullable text/T) text/T))
 ; Shares the reader's fixed input and output page.
 (import/memory page "span" "memory" 1 1)
-; Receives range pages while the reader is still running.
-(import/table calls "reader" "calls" funcref 1)
+; Receives range pages and replacement hits while the reader is still running.
+(import/table calls "reader" "calls" funcref 2)
 ; Allocates an unsealed text handle.
 (import/fn buffer "span" "text-buffer" [i32/T] transfer/TextInput)
 ; Loads the staged units into a handle.

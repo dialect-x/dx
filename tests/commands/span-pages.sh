@@ -8,9 +8,10 @@ cd -- "$(dirname -- "$0")/../.."
 source tests/commands/binary.sh
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-for name in host check; do
-  ./dx build --compiler "$compiler" --module "tests/fixtures/span/$name.dx" -o "$work/$name.wasm"
-done
+# Both sides import the same named preview type from selector-command.
+cp tests/fixtures/span/{check,client}.dx tools/selector-command.dx "$work/"
+./dx build --compiler "$compiler" --module tests/fixtures/span/host.dx -o "$work/host.wasm"
+./dx build --compiler "$compiler" --module "$work/check.dx" -o "$work/check.wasm"
 ./dx build --compiler "$compiler" --module tools/span.dx -o "$work/span.wasm"
 cd "$work"
 {
@@ -33,6 +34,7 @@ cd "$work"
 (assert_return (invoke "pages" (i32.const 32769)) (i32.const 1))
 (assert_return (invoke "invalid" (ref.extern 1)) (i32.const 1))
 (assert_return (invoke "split-pair") (i32.const 1))
+(assert_return (invoke "replacements" (ref.extern 1)) (i32.const 1))
 WAST
 } >span.wast
 wasmtime wast -W gc=y,function-references=y,tail-call=y span.wast

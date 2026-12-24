@@ -1,7 +1,7 @@
 (import std/transfer)
 
 ; Lets the client inspect the reader memory during each callback.
-(table calls funcref 1)
+(table calls funcref 2)
 ; Shares the dispatch table with the client.
 (export "calls" (table calls))
 
@@ -11,8 +11,9 @@
 (export/values "ranges" ranges)
 
 (fn/private hit [(start i32/T) (end i32/T) (head i32/T) (head-end i32/T) (name i32/T) (name-end i32/T)
-  (replacement (Nullable text/T)) (line i32/T) (column i32/T) (from i32/T) (to i32/T)] unit/T (trap))
-; Rejects unexpected selector hits.
+  (replacement (Nullable text/T)) (line i32/T) (column i32/T) (from i32/T) (to i32/T)] unit/T
+  (table/call calls 1 [i32/T i32/T (Nullable text/T)] unit/T start end replacement))
+; Delivers each original span and its replacement to the checker.
 (export/values "hit" hit)
 
 ; Rejects unexpected substring searches.
