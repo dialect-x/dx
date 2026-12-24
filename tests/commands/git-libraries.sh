@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+set -euo pipefail
+repo=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$repo/tests/commands/git-fixture.sh"
+work=$(mktemp -d "${TMPDIR:-/tmp}/dx pinned libraries XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+plan() {
+  printf '(library "%s" (depend n (git "../%s" "%s")))' "${2-app}" "$name" "$1" > dx.lib
+}
+
+snapshot() (
+  set -e
+  cd "$lib"
+  fixture_git add .
+  fixture_git commit -qm Snapshot
+  fixture_git rev-parse HEAD
+)
+
+reject() {
+  local reason=$1
+  shift
+  check 1 "$@"
+  grep -Fq "$reason" ../err || { cat ../err >&2; exit 1; }
+}
+
+exercise() (
+  local format=$1 name="provider $1" lib="$work/provider $1"
+  fixture_git init -q --object-format="$format" "$work/app-$format"
+  fixture_git init -q --object-format="$format" "$lib"
+  cd "$work/app-$format"
+  entry=$PWD/main.dx
+  mkdir "$lib/src"
+  printf %s '(library "messages" (source "src") (expose api))' > "$lib/dx.lib"
+  printf %s '(import value) (fn message [] text/T (value/get-message))' > "$lib/src/api.dx"
+  settings='src/labels 🌱.json'
+  printf %s '{"message":"pinned 🙂"}' > ../data
+  printf '%s\n' '(import "labels 🌱.json" :as cfg) (fn get-message [] text/T (cfg/message))' > ../source
+  cp ../data "$lib/$settings"
+  printf '\xff' > "$lib/src/example.json"
+  cp ../source "$lib/src/value.dx"
+  printf %s '(import "example.json" :as example)' > "$lib/src/unused.dx"
+  printf ignored > "$lib/README"
+  first=$(snapshot)
+  printf %s '(fn get-message [] text/T "new")' > "$lib/src/value.dx"
+  second=$(snapshot)
+  printf 'broken worktree' > "$lib/src/value.dx"
+  printf %s '(import std/cli) (import n/api) (fn main [] unit/T (cli/println (api/message)))' > main.dx
+  printf %s '(import std/text) (import n/api) (test "pin" (text/= (api/message) "pinned 🙂"))' > app.test.dx
+  plan HEAD
+  reject 'full lowercase commit ID' fetch
+  plan "$first"
+  reject dx.lock check "$entry"
+  check 0 fetch
+  printf 'messages %s\n' "$first" | cmp - ../out
+  cp dx.lock ../original
+  digest=$(python3 -I - "$first" "$settings" <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+raw = pathlib.Path('dx.lock').read_bytes()
+lock = json.loads(raw)
+pin = lock['libraries']['messages']
+assert lock['roots']['n'] == 'messages'
+assert pin['commit'] == sys.argv[1]
+assert re.fullmatch('[a-f0-9]{64}', pin['digest'])
+assert pin['files'] == sorted(['dx.lib', 'src/api.dx', 'src/unused.dx', 'src/value.dx', sys.argv[2]])
+pathlib.Path('../altered').write_bytes(raw.replace(pin['digest'].encode(), b'0' * 64, 1))
+print(pin['digest'])
+PY
+)
+  cached=_build/dx-deps/$digest
+  value=$cached/src/value.dx
+  cmp ../source "$value"
+  cmp ../data "$cached/$settings"
+  cp ../altered dx.lock
+  reject 'differs from dx.lock' fetch
+  cmp ../altered dx.lock
+  cp ../original dx.lock
+  rm -r "$cached"
+  check 0 fetch --locked .
+  cmp ../original dx.lock
+  mv "$lib" "$lib.offline"
+  check 0 check "$entry"
+  check 0 build "$entry" -o app.wasm --source-map
+  python3 -I - "$value" "$cached/$settings" <<'PY'
+import json
+import pathlib
+import sys
+from urllib.parse import unquote
+
+sources = json.loads(pathlib.Path('app.wasm.map').read_bytes())['sources']
+assert sys.argv[1] in sources, sources
+assert sys.argv[2] in [unquote(path, errors='strict') for path in sources], sources
+PY
+  check 0 run "$entry"
+  printf 'pinned 🙂\n' | cmp - ../out
+  check 0 test app.test.dx
+  grep -Fq '1 passed' ../out
+
+  # The full snapshot includes unused sources and imported data.
+  printf changed > "$cached/src/unused.dx"
+  reject 'differs from dx.lock' run "$entry"
+  reject 'differs from dx.lock' test app.test.dx
+  cp "$lib.offline/src/unused.dx" "$cached/src/unused.dx"
+  printf %s '{"message":"pinned 😀"}' > "$cached/$settings"
+  reject 'differs from dx.lock' test app.test.dx
+  cp ../data "$cached/$settings"
+  rm dx.lock
+  reject dx.lock run "$entry"
+  reject dx.lock test app.test.dx
+  cp ../original dx.lock
+  check 0 deps
+  grep -Fq "$first" ../out
+  check 0 deps --json
+  python3 -I - "$first" "$digest" <<'PY'
+import json
+import pathlib
+import sys
+
+pin = json.loads(pathlib.Path('dx.lock').read_bytes())['libraries']['messages']
+reported = json.loads(pathlib.Path('../out').read_bytes())['libraries'][1]['git']
+assert reported == dict(repository=pin['repository'], commit=sys.argv[1], digest=sys.argv[2])
+PY
+  printf broken > "$value"
+  reject 'differs from dx.lock' deps
+  reject 'differs from dx.lock' run "$entry"
+  reject 'differs from dx.lock' check "$entry"
+  reject 'differs from dx.lock' test app.test.dx
+  rm "$value"
+  reject value.dx run "$entry"
+  cp ../source "$value"
+
+  # Failed updates leave the last usable lock intact.
+  plan "$second"
+  reject 'stale Git dependency' run "$entry"
+  check 1 fetch
+  cmp ../original dx.lock
+  mv "$lib.offline" "$lib"
+  plan "$second" messages
+  reject 'conflicting library' fetch
+  cmp ../original dx.lock
+  plan "$second"
+  check 0 fetch
+  check 0 run "$entry"
+  printf 'new\n' | cmp - ../out
+  cp dx.lock ../updated
+  python3 -I -c 'import json, sys
+assert json.load(sys.stdin)["libraries"]["messages"]["files"] == [
+    "dx.lib", "src/api.dx", "src/unused.dx", "src/value.dx"]' < dx.lock
+  printf %s '(library "app")' > dx.lib
+  reject 'stale dx.lock' deps
+  cp ../source "$lib/src/value.dx"
+  rm "$lib/$settings"
+  revision=$(snapshot)
+  plan "$revision"
+  reject "Missing Git source entry \"$settings\"" fetch
+  cmp ../updated dx.lock
+  ln -s value.dx "$lib/$settings"
+  revision=$(snapshot)
+  plan "$revision"
+  reject "Unsupported Git source entry \"$settings\"" fetch
+  rm "$lib/$settings"
+  ln -s value.dx "$lib/src/alias.dx"
+  revision=$(snapshot)
+  plan "$revision"
+  reject 'Unsupported Git source entry' fetch
+  cmp ../updated dx.lock
+)
+
+exercise sha1
+exercise sha256

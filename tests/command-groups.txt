@@ -58,7 +58,7 @@ all search node tests/search.mjs --compiler @compiler
 all select node tests/select.mjs --compiler @compiler
 all deps node tests/deps.mjs --compiler @compiler
 all git-graph script tests/commands/git-graph.sh --compiler
-all git-libraries node tests/git-libraries.mjs --compiler @compiler
+all git-libraries script tests/commands/git-libraries.sh --compiler
 all codec script tests/commands/codec.sh
 all json-directory script tests/commands/json-directory.sh
 all command-runner node tests/command-runner.mjs

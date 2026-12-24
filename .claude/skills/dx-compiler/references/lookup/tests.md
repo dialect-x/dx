@@ -43,7 +43,7 @@ When changing this layout, rebuild from the seed and check the new command again
 Its `inputs` field and the test module's `dx.inputs` custom section contain pairs of source paths and SHA-256 digests.
 Library resolution records each manifest, every verified file and the lockfile with a null digest if absent.
 Record workspace paths starting with `std/` as `./std/...` so the host can distinguish them from its own standard library.
-Use `node tests/deps.mjs --compiler FILE.wasm` and `node tests/git-libraries.mjs --compiler FILE.wasm` for library cache checks.
+Use `node tests/deps.mjs --compiler FILE.wasm` and `tests/commands.sh --compiler FILE.wasm git-libraries git-graph` for library cache checks.
 Hash the text used for compilation before view expansion so an edit during compilation cannot label old code with a new digest.
 Run `tests/commands.sh --compiler FILE.wasm dx-test doc-test local-compiler` for cache reuse, edits and replay.
 The local compiler check also verifies the runner's exact arguments after editing a shared dependency.

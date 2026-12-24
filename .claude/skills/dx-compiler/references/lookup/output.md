@@ -54,6 +54,7 @@ Each frame starts with its decimal byte count and a newline.
 With `--trace ROOT REPO SNAPSHOT` or `--stream ROOT REPO SNAPSHOT` the compiler also writes a `dx-trace-v1` header and input proof to stderr for a loose WASI command.
 For a loose command with custom imports, `--stream ROOT REPO SNAPSHOT` reports `dx-mapped-v1` so an explicit compiler can publish the build without a direct-run cache entry.
 Run `tests/commands.sh remapped-references` to check this path and the retained import order.
+When an explicit compiler returns no trace header for a build, the launcher can use a complete `DXWASM1` response verified by the build host if no cache proof was requested.
 For a module use `mapped-module` with the same stream arguments and leave out command trace proofs.
 Use `--entry FILE --library mapped-build -- --stream ROOT REPO` for local and workspace libraries and substitute `--trace` for runs.
 For a workspace, pass the entry relative to the physical workspace root and use the same root for the mapper.

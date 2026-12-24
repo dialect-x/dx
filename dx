@@ -2260,14 +2260,14 @@ mapped_compile() {
     snapshot="${snapshot%% *}  $standalone"
   fi
   if [[ -n $trace_base && ${#snapshot} -le 65536 ]]; then proof=("$snapshot"); fi
-  # A mapped library run can identify its imports without a loose-file cache proof.
-  [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || -n $native_once ]] || return 1
-  local host=$repo/lib/build-host diagnostic=3
+  local host=$repo/lib/build-host diagnostic=3 framed=false
   local -a args=("${plain_compiler[@]}" --env DX_SCALAR_HOST=defer)
   if [[ -x $host && -f $host && ! -L $host && ! -L $repo/tools ]]; then
     args=("$host" --stream "$repo/tools" "${plain_compiler[@]}" --env DX_SCALAR_HOST=binary)
     diagnostic=1
+    framed=true
   fi
+  [[ $compiler_choice == default || ${#proof[@]} == 1 || $1 == --trace || $framed == true ]] || return 1
   "${args[@]}" --dir "$root::." --dir "$repo/std::std" "$compiler" --std-preopen \
     "${source[@]}" "$query" -- "$1" "$root" "$repo" ${proof[@]+"${proof[@]}"} </dev/null >"$work/mapping" 2>"$work/error" || status=$?
   if [[ $status == "$diagnostic" && -s $work/error ]]; then cat "$work/error" >&2; exit 1; fi
@@ -2286,7 +2286,9 @@ mapped_compile() {
     [[ ${header%% *} == dx-$trace_mode-v1 || $compiler_choice == default ]] || return 1
     if [[ -n $trace_base ]]; then trace_base=${cache%/*}/dx-$trace_mode-v1/${trace_base##*/}; fi
   elif [[ $compiler_choice == explicit ]]; then
-    return 1
+    # The host already checked the DXWASM1 frame for builds without a cache proof.
+    # Runs still need the import tag and a cache entry still needs its proof.
+    [[ $framed == true && $1 == --stream && -z $trace_base ]] || return 1
   fi
 }
 # Compile the entry and keep both artifacts in the pinned output directory until validation.

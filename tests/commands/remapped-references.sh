@@ -21,6 +21,17 @@ for name in local imports; do
 done
 grep -Fq $'\tlocal.dx:23:15' local.positions
 grep -Fq $'\timports.dx:18:23' imports.positions
+# Neither mapped modules nor library builds have a reusable loose-command proof.
+mkdir library
+printf '%s\n' '(library "example")' > library/dx.lib
+printf '%s\n' '(fn answer [] i32/T 42)' '(fn main [] unit/T (if (= (answer) 42) () (trap)))' > library/main.dx
+for kind in command module; do
+  flags=()
+  if [[ $kind == module ]]; then flags=(--module); fi
+  "$repo/dx" build "${flags[@]}" library/main.dx --source-map -o "$kind.wasm"
+  "$repo/dx" locate --segments < "$kind.wasm.map" > "$kind.positions"
+  grep -Fq 'library/main.dx:' "$kind.positions"
+done
 if compgen -G "$DX_CACHE_DIR/dx-*trace-v1/*.frames" >/dev/null; then
   echo "Mapped custom host unexpectedly produced a direct-run cache entry" >&2
   exit 1
