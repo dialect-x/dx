@@ -88,12 +88,18 @@ PY
   python3 -I - "$value" "$cached/$settings" <<'PY'
 import json
 import pathlib
+import re
 import sys
 from urllib.parse import unquote
 
 sources = json.loads(pathlib.Path('app.wasm.map').read_bytes())['sources']
 assert sys.argv[1] in sources, sources
-assert sys.argv[2] in [unquote(path, errors='strict') for path in sources], sources
+# Split before decoding so an escaped slash cannot introduce a directory.
+paths = []
+for path in sources:
+    assert not re.search(r'%(?![0-9A-Fa-f]{2})', path), path
+    paths.append([unquote(part, errors='strict') for part in path.split('/')])
+assert sys.argv[2].split('/') in paths, sources
 PY
   check 0 run "$entry"
   printf 'pinned 🙂\n' | cmp - ../out

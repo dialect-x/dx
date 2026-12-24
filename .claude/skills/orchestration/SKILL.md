@@ -38,6 +38,7 @@ Compare the number and order of invocations as well as their contents.
 For Node removal, run the original command cases with a failing `node` first on `PATH` inside the test driver.
 Record which launcher calls still invoke it after installing matching native helpers and check those cases again after migration.
 When replacing a reference library, check the generated inputs too, since a different encoder can change the cases under test.
+Probe differences in what the decoders accept, such as whether an escaped slash in a source URL can become a path separator.
 Deliberately perturb one result to confirm the new check detects the error.
 For example, add a byte to the output of a rejected command and check that the comparison fails even when its exit status and diagnostic match.
 Run the [affected groups and integration checks](../../../AGENTS.md) in the primary checkout.
