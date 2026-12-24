@@ -1,0 +1,36 @@
+(import pkg/callbacks :as cb)
+
+; Widens the first typed callback to a function reference.
+(fn widen [] funcref (array/get (array/from-elements funcref cb/steps 0 1) 0))
+
+; Allocates both non-null callbacks from the shared segment.
+(fn build [] (array/T cb/F) (array/from-elements cb/steps 0 2))
+
+; Allocates a nullable pair from the independent segment.
+(fn choices [] (array/T cb/Slot) (array/from-elements cb/choices 0 2))
+
+; Infers the element type inside a generic function.
+(fn (call-at A) [(ignored A) (at i32/T)] i32/T
+  (apply (array/get (array/from-elements cb/steps at 1) 0) 20))
+
+; Instantiates the generic call for a boolean witness.
+(fn invoke [(at i32/T)] i32/T (call-at true at))
+
+; Calls the indexed function or reports an empty slot.
+(fn read [(slots (array/T cb/Slot)) (at i32/T)] i32/T
+  (match (array/get slots at) (null -1) ((non-null f) (f 20))))
+
+; Copies a range of non-null references into nullable slots.
+(fn patch [(slots (array/T cb/Slot)) (dst i32/T) (src i32/T) (n i32/T)] unit/T
+  (array/init-elements cb/steps slots dst src n))
+
+; Copies a nullable callback into erased storage.
+(fn erased [] funcref
+  (let slots (array/new-default funcref 1)
+    (do (array/init-elements cb/choices slots 0 1 1) (array/get slots 0))))
+
+; Returns before evaluating the trapping destination index.
+(fn early [] i32/T (do (array/init-elements cb/steps (return 17) (trap) 0 1) 0))
+
+; Drops the segment used for both allocation and patching.
+(fn discard [] unit/T (elements/drop cb/steps))

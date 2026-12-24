@@ -26,6 +26,7 @@ bulk-memory module bulk-command
 literal-arrays module literal-array-command
 arrays module
 array-data module array-data-command
+passive-elements module elements-command
 base64 module
 utf8 module
 directory module

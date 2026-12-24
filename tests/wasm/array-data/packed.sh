@@ -9,7 +9,7 @@ if [[ $group == array-data-command ]]; then
     echo '(fn main [] unit/T ())'
   } >>"$work/packed.dx"
 fi
-compile_data packed pkg/blobs.dx
+compile_provider packed pkg/blobs.dx
 compile_fixture packed-check.dx >"$work/packed-check.wasm"
 {
   binary_module packed 'definition $source'

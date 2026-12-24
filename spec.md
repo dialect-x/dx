@@ -112,14 +112,15 @@ Use `tests/changed.sh --explain --list` to [identify changed inputs or stale lis
 Editing the shared CSV reader now selects both filter groups and editing the JSON projection also selects source location and size checks.
 Run `tests/run-wasm.sh literal-arrays literal-array-command` for [large array literals](docs/spec/emission-tests.md#optimization-checks), ordered traps and stripped command comparisons without Node.
 Use `tests/run-wasm.sh array-data array-data-command` to [check passive data](.claude/skills/dx/references/wasm-interop/memory.md) in packed, scalar and vector arrays.
+Use `tests/run-wasm.sh passive-elements elements-command` to [check shared elements](docs/spec/external.md) across tables, arrays and fresh instances.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move [passive element checks](tests/passive-elements.mjs) to shared dX fixtures.
-Preserve reference identity, element drops and trap ordering in module and command builds.
+Move the [indirect call checks](tests/command-exports.mjs) to dX fixtures for both module and command builds.
+Compare callback identity, signature mismatches, boolean normalization and tail dispatch instructions.
 
 ## Bootstrap details
 

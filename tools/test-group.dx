@@ -21,6 +21,7 @@
       (new Row "data-runs" (variant Area Wasm) "Scalar and vector data against independent Wasm stores")
       (new Row "integer-data" (variant Area Wasm) "Active and passive packed integer data")
       (new Row "scalar-memory" (variant Area Wasm) "Scalar loads, stores and effective addresses")
+      (new Row "passive-elements" (variant Area Wasm) "Shared passive elements in tables and arrays")
       (new Row "array-data" (variant Area Wasm) "Passive array segments and trapping initialization")
       (new Row "literal-arrays" (variant Area Wasm) "Literal array reads, chunk boundaries and fresh storage")
       (new Row "bulk-memory" (variant Area Wasm) "Overlapping copies, fills and passive segment lifetimes")

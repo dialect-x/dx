@@ -1,0 +1,49 @@
+; Reads the provider's active and passive table entries.
+(import/table slots "provider" "slots" funcref 3)
+; Allocates a slice from the imported segment.
+(import/fn make "provider" "make" [i32/T i32/T] (array/T funcref))
+; Reads an erased callback.
+(import/fn read "provider" "read" [(array/T funcref) i32/T] funcref)
+; Copies into the first array.
+(import/fn patch "provider" "patch" [(array/T funcref) i32/T i32/T i32/T] unit/T
+  :wasm/type (FnRef (array/T funcref) i32/T i32/T i32/T unit/T))
+
+; Retains the array receiving patches.
+(global (mut target) (Nullable (array/T funcref)) (ref/null (array/T funcref)))
+; Retains an untouched copy across traps and drops.
+(global (mut other) (Nullable (array/T funcref)) (ref/null (array/T funcref)))
+
+(fn/private call [(f funcref)] i32/T
+  (if (ref/is-null f) -1 (apply (ref/cast (FnRef i32/T) f))))
+
+; Calls a table slot or reports an empty entry.
+(fn slot [(at i32/T)] i32/T (call (table/get slots at)))
+
+; Checks all slots after a successful or trapping initialization.
+(fn installed [] bool/T (and (= (slot 0) 42) (= (slot 1) -1) (= (slot 2) 7)))
+
+; Checks the two empty slots around the active element.
+(fn active [] bool/T (and (= (slot 0) -1) (= (slot 1) 7) (= (slot 2) -1)))
+
+; Calls the original first callback through the untouched copy.
+(fn retained [] i32/T (call (read (ref/require-non-null (global/get other)) 0)))
+
+; Allocates two independent arrays from the shared table segment.
+(fn setup [] bool/T
+  (let a (make 0 3)
+    (do
+      (global/set target (ref/nullable a))
+      (global/set other (ref/nullable (make 0 3)))
+      (and (= (call (read a 0)) 42) (ref/is-null (read a 1)) (= (call (read a 2)) 7)))))
+
+; Attempts a patch of the retained destination.
+(fn write [(to i32/T) (from i32/T) (n i32/T)] unit/T
+  (patch (ref/require-non-null (global/get target)) to from n))
+
+; Checks the entire patched destination and the independent copy.
+(fn patched [] bool/T
+  (let a (ref/require-non-null (global/get target))
+    (and (ref/is-null (read a 0)) (= (call (read a 1)) 7) (= (call (read a 2)) 7) (= (retained) 42))))
+
+; Checks the empty slice at the end of the segment.
+(fn empty [] i32/T (array/length (make 3 0)))

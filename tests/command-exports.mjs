@@ -8,7 +8,6 @@ import {checkCommandResults} from './command-result.mjs'
 import {checkAggregates} from './aggregate.mjs'
 import {checkClosures} from './closure.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
-import {checkPassiveElements} from './passive-elements.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
@@ -1386,7 +1385,7 @@ const checks = new Map([
   ['extern', () => execFileSync('bash', ['tests/wasm/group.sh', 'extern', ...selected], {stdio: 'inherit'})],
   ['active-elements', checkActiveElements],
   ['table-limits', checkTableLimits],
-  ['passive-elements', () => checkSegments(checkPassiveElements)],
+  ['passive-elements', () => execFileSync('bash', ['tests/wasm/group.sh', 'elements-command', ...selected], {stdio: 'inherit'})],
   ['bindings', checkBindings],
   ['known-branches', () => residentBuilds(build => checkKnownBranches(build))],
   ['command-results', () => residentBuilds(checkCommandResults)],

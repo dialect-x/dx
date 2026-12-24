@@ -1,0 +1,52 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Function) index i}) i)
+    (_ (trap))))
+
+(fn/private target [(body (list/T wasm/Instruction))] i32/T
+  (match body
+    ((Link (RefFunc i) (Link (End) (Empty))) i)
+    ((Link (RefNull (Func)) (Link (End) (Empty))) -1)
+    (_ (trap))))
+
+; Verify that a nonempty passive segment and both later modes require multi-byte indices.
+(fn/private boundary [] bool/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "tables.wasm" 1048576) ((Ok b) b) (_ (trap))))
+    (segments (match (wasm/element-segments bytes) ((Ok items) (list/drop items 128)) (_ (trap))))]
+    (and
+      (list/any segments (lambda [item]
+        (match item
+          ({mode (Passive) items (Expressions (Link _ _))} true)
+          ({mode (Passive) items (Functions (Link _ _))} true)
+          (_ false))))
+      (list/any segments (lambda [item] (match (get item mode) ((Active _ _) true) (_ false))))
+      (list/any segments (lambda [item] (match (get item mode) ((Declarative) true) (_ false)))))))
+
+; Compares the actual function indices because calling a wrapper can return the same value.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok b) b) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (first (index exports "first"))
+    (second (index exports "second"))
+    (segments (match (wasm/element-segments bytes) ((Ok items) items) (_ (trap))))]
+    (if (and (boundary) (!= first second)
+      (list/any segments (lambda [item]
+        (match item
+          ({mode (Passive) items (Expressions (Link a (Link b (Link c (Empty)))))}
+            (and (= (target a) first) (= (target b) -1) (= (target c) second)))
+          (_ false))))
+      (list/any segments (lambda [item]
+        (match item
+          ({mode (Passive) items (Expressions (Link a (Empty)))} :when
+            (match a ((Link (RefFunc _) _) true) (_ false)) (= (target a) second))
+          (_ false))))
+      (list/any segments (lambda [item]
+        (match item
+          ({mode (Active 0 _) items (Expressions (Link a (Empty)))} (= (target a) second))
+          (_ false))))) () (trap))))

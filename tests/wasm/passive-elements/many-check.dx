@@ -1,0 +1,6 @@
+; Receives an active initializer and a replacement from a passive segment.
+(import/table right "many" "right" funcref 1)
+
+; Calls the function currently stored in the second table.
+(fn run [] i32/T
+  (apply (ref/cast (FnRef i32/T) (table/get right 0))))

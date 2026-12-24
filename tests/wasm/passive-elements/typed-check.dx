@@ -1,0 +1,37 @@
+; Describes the original typed callbacks.
+(type/alias F (FnRef i32/T i32/T))
+; Matches the nullable slots exported by the provider.
+(type/alias Slots (array/T (Nullable F)))
+
+; Returns the increment function through an erased array.
+(import/fn widen "typed" "widen" [] funcref)
+; Returns the doubling function after an erased write.
+(import/fn erased "typed" "erased" [] funcref)
+; Creates the target array.
+(import/fn choices "typed" "choices" [] Slots)
+; Reads one slot through the provider.
+(import/fn read "typed" "read" [Slots i32/T] i32/T)
+; Copies a range from the passive segment.
+(import/fn patch "typed" "patch" [Slots i32/T i32/T i32/T] unit/T
+  :wasm/type (FnRef Slots i32/T i32/T i32/T unit/T))
+
+; Retains the array across traps and segment drops.
+(global (mut saved) (Nullable Slots) (ref/null Slots))
+
+(fn/private slots [] Slots (ref/require-non-null (global/get saved)))
+
+; Calls the widened function after restoring its signature.
+(fn increment [] i32/T (apply (ref/cast F (widen)) 41))
+
+; Calls the erased function after restoring its signature.
+(fn double [] i32/T (apply (ref/cast F (erased)) 20))
+
+; Stores a single array for all subsequent writes.
+(fn setup [] unit/T (global/set saved (ref/nullable (choices))))
+
+; Checks both slots including the original second callback.
+(fn contents [(first i32/T)] bool/T
+  (and (= (read (slots) 0) first) (= (read (slots) 1) 40)))
+
+; Updates the retained array through the provider.
+(fn write [(dst i32/T) (src i32/T) (n i32/T)] unit/T (patch (slots) dst src n))

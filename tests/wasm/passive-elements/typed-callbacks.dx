@@ -1,0 +1,12 @@
+; Describes an integer transformation.
+(type/alias F (FnRef i32/T i32/T))
+; Allows an empty callback slot.
+(type/alias Slot (Nullable F))
+
+(fn/private inc [(x i32/T)] i32/T (+ x 1))
+(fn/private twice [(x i32/T)] i32/T (* x 2))
+
+; Supplies two distinct transformations.
+(passive-elements steps F [inc twice])
+; Starts with an empty slot followed by the doubling function.
+(passive-elements choices Slot [(ref/null F) twice])

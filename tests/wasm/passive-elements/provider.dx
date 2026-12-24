@@ -1,0 +1,34 @@
+(import app/hooks :as h)
+
+; Receives active, local and imported elements.
+(table slots funcref 3)
+(elements slots 1 [h/second])
+(passive-elements/private entries [h/second])
+
+; Installs a slice of the imported segment.
+(fn install [(dst i32/T) (src i32/T) (n i32/T)] unit/T (table/init slots h/entries dst src n))
+
+; Reads the local segment even after dropping its imported namesake.
+(fn local [] unit/T (table/init slots entries 0 0 1))
+
+; Returns before evaluating the remaining operands.
+(fn stop [] i32/T (table/init slots h/entries (return 19) (trap) (trap)))
+
+; Copies a slice of the imported segment.
+(fn make [(at i32/T) (n i32/T)] (array/T funcref) (array/from-elements h/entries at n))
+
+; Reads one stored function reference.
+(fn read [(a (array/T funcref)) (at i32/T)] funcref (array/get a at))
+
+; Copies a slice into an existing array.
+(fn patch [(a (array/T funcref)) (to i32/T) (from i32/T) (n i32/T)] unit/T
+  (array/init-elements h/entries a to from n))
+
+; Drops the shared segment for both array and table initialization.
+(fn drop [] unit/T (elements/drop h/entries))
+
+(export "slots" (table slots))
+(export "row" h/row)
+(export "discard" h/discard)
+(export "first" h/first)
+(export "second" h/second)

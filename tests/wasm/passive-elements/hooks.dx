@@ -1,0 +1,19 @@
+(struct/private Row [(id i32/T)])
+(passive-elements/private seed Row [(new Row 42)])
+
+; Reads an immutable array from the private segment.
+(fn row [] i32/T
+  (let rows (immutable-array/from-elements Row seed 0 1)
+    (get (immutable-array/get rows 0) id)))
+
+; Drops the private record segment.
+(fn discard [] unit/T (elements/drop seed))
+
+; Identifies the first callback.
+(fn first [] i32/T 42)
+
+; Identifies the second callback.
+(fn second [] i32/T 7)
+
+; Shares two callback identities and an empty slot with the importing module.
+(passive-elements entries [first (ref/null-func) second])

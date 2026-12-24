@@ -21,6 +21,20 @@ compile_fixture() {
   fi
 }
 
+# Compare fresh and resident commands when running the export companion of a module fixture.
+compile_provider() {
+  local entry=$1
+  shift
+  if [[ $group != "$suite" ]]; then
+    "${engine[@]}" --dir "$work::." "$selected" --entry "$entry.dx" build >"$work/$entry.wasm"
+    printf 'build\n' | ./dx build --compiler "$selected" --stdio "$work/$entry.dx" -o "$work/$entry-resident.wasm" |
+      grep -Fx '{"ok":true}' >/dev/null
+    cmp "$work/$entry.wasm" "$work/$entry-resident.wasm"
+  else
+    compile_fixture "$entry.dx" "$@" >"$work/$entry.wasm"
+  fi
+}
+
 reject_fixture() {
   local pattern=$1 status=0
   shift

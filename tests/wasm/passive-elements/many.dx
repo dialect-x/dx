@@ -1,0 +1,18 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+
+; Forces element indices past the one-byte unsigned LEB128 boundary.
+(fn main [] unit/T
+  (let pads (array/init 128 (lambda [i] (text/format "pad" i)))
+    (do
+      (cli/println "(table left funcref 1)\n(table right funcref 1)")
+      (cli/println "(fn/private kept [] i32/T 42)\n(fn/private initial [] i32/T 7)")
+      (cli/println "(elements right 0 [initial])\n(passive-elements saved [kept])")
+      (array/for-each pads (lambda [name] (cli/println (text/format "(passive-elements " name " [])"))))
+      (cli/println "(fn install-many [] unit/T\n  (do\n    (table/set left 0 (ref/null-func))")
+      (array/for-each pads (lambda [name] (cli/println (text/format "    (elements/drop " name ")"))))
+      (cli/println "    (table/init right saved 0 0 1)))\n(export \"right\" (table right))")
+      (match (cli/args)
+        ((:array "elements-command") (cli/println "(export \"install-many\" install-many)\n(fn main [] unit/T ())"))
+        (_ ())))))

@@ -80,7 +80,9 @@ Use `(passive-elements/private seed Row [(new Row 42)])` to keep a segment in it
 The owner can use a private element type and initialize tables or arrays from the segment.
 Other namespaces can call a public function that reads the entries but cannot access or drop the segment directly.
 Public and private segments share one set of names within each namespace.
-The [execution tests](../../tests/passive-elements.mjs) check that dropping a private segment affects only the current instance.
+The [execution tests](../../tests/wasm/passive-elements/check.wast) check that dropping a private segment affects only the current instance.
+Run `tests/run-wasm.sh passive-elements elements-command` to check shared segments in modules and commands.
+The [segment reader](../../tests/wasm/passive-elements/inspect.dx) compares callback indices with the exported functions and checks that the large fixture crosses index 127.
 
 ## Table diagnostics
 
