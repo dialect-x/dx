@@ -81,7 +81,7 @@ all source-ranges node tests/source-ranges.mjs
 all supervise node tests/supervise.mjs
 all tree-query script tests/commands/tree-query.sh
 all dependency-graph script tests/commands/dependency-graph.sh --compiler
-all tree-tools node tests/tree-tools.mjs
+all tree-tools script tests/commands/tree-tools.sh
 all calendar script tests/calendar.sh
 all clock script tests/commands/clock.sh --native
 all markdown-input script tests/markdown-input.sh

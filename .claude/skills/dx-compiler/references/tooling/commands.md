@@ -203,7 +203,8 @@ When inspecting WAT, match complete immediates in both flat and parenthesized in
 | Command test driver | `tests/commands.sh command-runner` |
 | Namespace traversal, module names and graph diagnostics | `tests/commands.sh dependency-graph` |
 | JSON conversion and tagged records | `tests/commands.sh tree-query` |
-| Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries tree-tools test-report completion format-errors` |
+| Directory discovery, JSON projections and manifests | `tests/commands.sh tree-tools` |
+| Standalone workspace grants and source tools | `tests/commands.sh --compiler dx.wasm libraries test-report completion format-errors` |
 | Standalone callback and global references | `tests/commands.sh --compiler dx.wasm remapped-references` |
 | Private and cross-module type markers | `tests/commands.sh --compiler dx.wasm command-markers` |
 

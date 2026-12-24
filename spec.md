@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh dependency-graph` to [check namespace traversal](docs/spec/runtime.md) without Node.
-The graph tool and compiler agree on import diagnostics, and a dX fixture checks emitted names for data and module imports.
+Run `tests/commands.sh tree-tools` to [check directory and manifest selection](docs/spec/self-checks.md) without Node.
+The launcher checks cover original JSON field ranges, hidden entries, symlink cycles and rejected writes.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the remaining [tree tool checks](tests/tree-tools.mjs) to a focused launcher script.
-Verify directory discovery, manifest selection and read-only JSON queries with Node blocked while preserving direct selector checks.
+Make [supervisor](app/supervise.dx) admission and pacing decisions callable from dX while preserving the Wasm exports.
+Test deadline ties, stop delivery and worker slot reuse directly in dX alongside the existing host checks.
 
 ## Bootstrap details
 
