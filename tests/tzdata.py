@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zoneinfo import ZoneInfo
+import argparse
 import json
 import struct
 import subprocess
@@ -96,10 +97,12 @@ def check(path, wasm):
 
 def main():
     version = json.loads(Path("tools/tzdata.json").read_text())["version"]
-    root = Path("lib/tzdata") / version
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path("lib/tzdata"), help="parent of the installed release")
+    root = parser.parse_args().output / version
     files = [p for p in root.rglob("*") if p.is_file() and p.name != ".sha256"]
     if not files:
-        raise SystemExit("Run node tools/tzdata.mjs first")
+        raise SystemExit("Run tools/tzdata.sh first")
     with TemporaryDirectory() as work:
         wasm = Path(work) / "zone.wasm"
         subprocess.run(["./dx", "build", "app/zone.dx", "-o", wasm], check=True)

@@ -97,15 +97,17 @@ Run `./dx test --filter 'zoned prefixes' tests/zoned.test.dx` to compare every c
 
 ## Refreshing time zone data
 
-Run `node tools/tzdata.mjs` from the repository root to download the pinned [IANA release](https://www.iana.org/time-zones), verify its SHA-256 and compile the named sources with `zic -b slim`.
+Run `tools/tzdata.sh` from the repository root to download the pinned [IANA release](https://www.iana.org/time-zones), verify its SHA-256 and compile the named sources with `zic -b slim`.
+The [dX installer](../../../../../tools/tzdata.dx) runs on Linux amd64 with the native process host, curl, tar and zic.
 The command prints the versioned directory under `lib/tzdata`.
 Use `--output DIR` to change the parent directory or `--archive FILE` to install a previously downloaded pinned archive offline.
+Run `python3 tests/tzdata.py --output DIR` to check an alternate installation against Python’s zoneinfo reader.
 Compiled files are local build products and applications choose which files to supply.
 The release pin identifies the source archive and the installed zic version can affect binary layout.
 
-Use `node tools/tzdata.mjs --check` in a periodic job.
+Use `tools/tzdata.sh --check` in a periodic job.
 It exits 0 for a matching version and 1 for a different release.
-Run `node tools/tzdata.mjs --update` to download the current release over HTTPS, compile it and record the new version and digest in `tools/tzdata.json`.
+Run `tools/tzdata.sh --update` to download the current release over HTTPS, compile it and record the new version and digest in `tools/tzdata.json`.
 Review the pin change and run `python3 tests/tzdata.py` to compare the installed zones with an independent reader before publishing.
 Existing version directories remain available.
 

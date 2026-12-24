@@ -1,0 +1,128 @@
+(import std/array)
+(import std/ascii)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/path)
+(import std/process)
+(import std/result)
+(import std/sha256)
+(import std/text)
+(import std/utf8)
+
+(struct/private Pin [(version text/T) (sha256 text/T)] :derive [json/Decode])
+(struct/private Job [(root text/T) (work text/T) (curl text/T) (tar text/T) (zic text/T)])
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+; Accepts an IANA release year followed by one or more lowercase ASCII letters.
+(fn valid-version [(s text/T)] bool/T
+  (let n (text/code-unit-length s)
+    (and (> n 4)
+      (iter/all (iter/range 0 n) (lambda [i]
+        (let c (text/code-unit-at s i)
+          (if (< i 4) (ascii/is-digit c) (and (>= c 97) (<= c 122)))))))))
+
+(fn/private read [(file text/T)] text/T
+  (match (cli/read-file-text file)
+    ((Ok data) data)
+    (_ (do (fail (text/format "Cannot read " file)) (trap)))))
+
+(fn/private pin [(source text/T)] Pin
+  (match (json/read source)
+    ((Ok value)
+      (match ((json/decode Pin) value)
+        ((Ok data) :when (valid-version (get data version)) data)
+        (_ (do (fail "Invalid tzdata pin") (trap)))))
+    (_ (do (fail "Invalid tzdata JSON") (trap)))))
+
+(fn/private save [(file text/T) (bytes byte-array/T)] unit/T
+  (match (cli/write-file file bytes)
+    ((Ok _) ())
+    (_ (fail (text/format "Cannot write " file)))))
+
+(fn/private write [(file text/T) (s text/T)] unit/T
+  (match (utf8/encode s) ((Ok bytes) (save file bytes)) (_ (trap))))
+
+(fn/private capture [(program text/T) (args (array/T text/T))] byte-array/T
+  (match (process/capture program args 8388608)
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    (_ (do (fail (text/format "Failed to run " program)) (trap)))))
+
+(fn/private download [(job Job) (name text/T)] byte-array/T
+  (capture (get job curl) (array/literal _ "--fail" "--silent" "--show-error" "--location" "--proto" "=https"
+    "--max-time" "60" "--retry" "2" (text/format "https://data.iana.org/time-zones/" name))))
+
+(fn/private latest [(job Job)] text/T
+  (match (utf8/decode (download job "tzdb/version"))
+    ((Ok data) :when (valid-version (text/trim data)) (text/trim data))
+    (_ (do (fail "Invalid tzdata version") (trap)))))
+
+(fn/private extract [(job Job) (data byte-array/T) (name text/T)] byte-array/T
+  (match (process/capture-input (get job tar) (array/literal _ "-xzOf" "-" name) data 8388608)
+    ((Ok {status (Exited 0) :stdout}) stdout)
+    (_ (do (fail (text/format "Cannot extract " name)) (trap)))))
+
+(fn/private build [(job Job) (data byte-array/T) (version text/T) (stage text/T)] unit/T
+  (let/* [
+    (names (array/literal _ "africa" "antarctica" "asia" "australasia" "europe" "northamerica" "southamerica"
+      "etcetera" "factory" "backward"))
+    (_ (match (utf8/decode (extract job data "version"))
+      ((Ok s) :when (text/= (text/trim s) version) ())
+      (_ (fail "tzdata version mismatch"))))
+    (sources (array/map names (lambda [name]
+      (let file (path/join (get job work) name)
+        (do (save file (extract job data name)) (path/join (get job root) file))))))
+    (prefix (array/literal _ "-b" "slim" "-d" (path/join (get job root) stage)))
+    (args (match (array/concat (array/literal _ prefix sources)) ((Some items) items) (_ (trap))))]
+    (match (process/run (get job zic) args)
+      ((Ok (Exited 0)) ())
+      (_ (fail "Cannot compile tzdata")))))
+
+(fn/private publish [(stage text/T) (version text/T) (digest text/T)] unit/T
+  (match (cli/path-kind-at 3 version)
+    ((Ok _)
+      (if (text/= (text/trim (read (path/join version ".sha256"))) digest) ()
+        (fail "Existing dataset differs")))
+    ((Err 44)
+      (do
+        (write (path/join stage ".sha256") (text/format digest "\n"))
+        (match (cli/rename stage version)
+          ((Ok _) ())
+          (_ (fail "Cannot publish tzdata")))))
+    (_ (fail "Cannot inspect existing dataset"))))
+
+(fn/private install [(job Job) (mode text/T) (current Pin) (version text/T)] unit/T
+  (let/* [
+    (work (get job work))
+    (stage (path/join work "zones"))
+    (data (if (text/= mode "offline")
+      (match (cli/read-file-bytes (path/join work "archive") 8388608)
+        ((Ok bytes) bytes) (_ (do (fail "Cannot read tzdata archive") (trap))))
+      (download job (text/format "releases/tzdata" version ".tar.gz"))))
+    (digest (sha256/hex data))
+    (changed (! (text/= version (get current version))))]
+    (do
+      (if (or changed (text/= digest (get current sha256))) () (fail "tzdata checksum mismatch"))
+      (build job data version stage)
+      (publish stage version digest)
+      (if changed
+        (write (path/join work "next.json") (text/format "{\n  \"version\": \"" version "\",\n  \"sha256\": \"" digest "\"\n}\n")) ())
+      (write (path/join work "destination") (text/format (path/join (get job root) version) "\n")))))
+
+; Checks the upstream version or compiles the named source files into a versioned directory.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array mode root work curl tar zic)
+      (let/* [
+        (job (new Job root work curl tar zic))
+        (current (pin (read (path/join work "pin.json"))))
+        (check (text/= mode "check"))
+        (version (if (or check (text/= mode "update")) (latest job) (get current version)))]
+        (if check
+          (do
+            (cli/println (text/format "Pinned " (get current version) ", available " version))
+            (if (text/= (get current version) version) () (cli/exit 1)))
+          (install job mode current version))))
+    (_ (cli/exit 2))))

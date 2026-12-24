@@ -87,14 +87,15 @@ The [pipeline benchmark](bench/generics.md#pipeline-depth) compares adapter diag
 The [payment benchmark](bench/builds.md#structured-text-and-dependency-edits) compares fresh and resident modules byte for byte and checks totals and invalid inputs in Wasmtime.
 The [core workload runner](bench/workloads.md#workloads) checks every emitted module and times map operations through typed imports in Wasmtime.
 The [benchmark drivers](bench/README.md) run without Node and check cached launch output, emitted modules and streaming results in dX.
+The [time zone installer](.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) checks and compiles pinned IANA releases with dX and supports offline archives.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Port the [time zone data tool](.claude/skills/dx/references/standard-library/time.md) to dX.
-Keep the offline archive path and verify the generated zone files with the existing time zone tests.
+Run the [deep arithmetic checks](docs/spec/depth.md) with a dX driver through `tests/run-wasm.sh arithmetic` without Node.
+Keep coverage of evaluation order, early exits, shadowed operators and the invalid operand diagnostic.
 
 ## Bootstrap details
 

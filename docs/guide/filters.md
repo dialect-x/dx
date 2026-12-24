@@ -196,10 +196,10 @@ printf '%s\n' '2026-10-25T02:30:00+02:00 first' '2026-10-25T02:30:00+01:00 secon
 
 The [zone converter](../../app/zone.dx) takes a single binary zone file on stdin.
 These two instants are an hour apart even though both clocks read 02:30 in Zurich.
-Use an installed TZif file or fetch the [pinned IANA data](../../.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) with Node.js, curl, tar and zic.
+Use an installed TZif file or fetch the [pinned IANA data](../../.claude/skills/dx/references/standard-library/time.md#refreshing-time-zone-data) with dX, curl, tar and zic.
 
 ```sh
-zones=$(node tools/tzdata.mjs)
+zones=$(tools/tzdata.sh)
 ./dx run app/zone.dx 2026-10-25T00:30:00Z 2026-10-25T01:30:00Z < "$zones/Europe/Zurich"
 # 2026-10-25T02:30:00+02:00
 # 2026-10-25T02:30:00+01:00

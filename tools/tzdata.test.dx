@@ -1,0 +1,14 @@
+(import tzdata)
+
+(test "IANA versions allow suffixes beyond the first 26 releases"
+  (and
+    (tzdata/valid-version "2026f")
+    (tzdata/valid-version "1996aa")
+    (! (tzdata/valid-version ""))
+    (! (tzdata/valid-version "2026"))
+    (! (tzdata/valid-version "202f"))
+    (! (tzdata/valid-version "20260a"))
+    (! (tzdata/valid-version "2026F"))
+    (! (tzdata/valid-version "2026é"))
+    (! (tzdata/valid-version "2026a\n"))
+    (! (tzdata/valid-version "2026a/asia"))))
