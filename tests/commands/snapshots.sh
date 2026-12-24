@@ -9,7 +9,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/dx snapshots.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 work=$(cd -P "$work" && pwd)
 cd "$repo"
-./dx build --compiler "$compiler" --workspace . tests/fixtures/snapshot/calls.dx -o "$work/calls.wasm"
+for name in calls bindings; do
+  ./dx build --compiler "$compiler" --workspace . "tests/fixtures/snapshot/$name.dx" -o "$work/$name.wasm"
+done
 cd "$work"
 engine=(wasmtime run -W gc=y,function-references=y,tail-call=y)
 run() {
@@ -32,3 +34,23 @@ run broken 1 calls "$work/schedule.dx"
 printf "%s:3:21: unbound name 'missing'\n" "$work/timer.dx" | cmp - broken.err
 run extra 2 calls "$work/schedule.dx" extra
 grep -q '^Usage: dx calls ' extra.err
+
+"${engine[@]}" bindings.wasm locals >locals.dx
+run bindings 0 bindings "$work/locals.dx"
+"${engine[@]}" bindings.wasm check <bindings.out
+run simple 0 calls "$work/locals.dx"
+run combined 0 calls --bindings "$work/locals.dx"
+simple=$(<simple.out)
+[[ $simple == *')' ]]
+printf '%s %s)\n' "${simple%)}" "$(<bindings.out)" | cmp - combined.out
+run missing 2 calls --bindings
+cmp extra.err missing.err
+
+printf '\n(fn broken [] i32/T missing)' >>locals.dx
+run invalid 1 bindings "$work/locals.dx"
+printf "%s:10:21: unbound name 'missing'\n" "$work/locals.dx" | cmp - invalid.err
+run surplus 2 bindings "$work/locals.dx" extra
+grep -q '^Usage: dx bindings ' surplus.err
+"${engine[@]}" bindings.wasm shorthand >|locals.dx
+run shorthand 0 bindings "$work/locals.dx"
+"${engine[@]}" bindings.wasm fields <shorthand.out

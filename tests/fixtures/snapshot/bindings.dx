@@ -1,0 +1,81 @@
+(import analysis/binding)
+(import std/array)
+(import std/cli)
+(import std/text)
+
+(fn/private locals [] text/T
+  (text/join (array/literal text/T
+    "; 🙂"
+    "(struct Point [(x i32/T) (y i32/T)])"
+    "(fn f [(x i32/T) (p Point)] i32/T"
+    "  (let/* ["
+    "    (unused x)"
+    "    ({x a y b} p)"
+    "    (x (+ x a))"
+    "    (k (lambda [(z i32/T)] i32/T (+ x z)))]"
+    "    (k b)))") "\r\n"))
+
+(fn/private shorthand [] text/T
+  (text/join (array/literal text/T
+    "(struct Entry [(count i32/T)])"
+    "(fn read [(e Entry)] i32/T (let {:count} e count))"
+    "(fn make [(count i32/T)] Entry (new Entry {:count}))") "\n"))
+
+(fn/private parse [(source text/T)] binding/T
+  (match (cli/read-stdin-text)
+    ((Ok report)
+      (match (binding/try-parse source report)
+        ((Ok facts) :when (text/= (get facts path) "locals.dx") facts)
+        ((Err reason) (do (cli/eprintln reason) (trap)))
+        (_ (trap))))
+    (_ (trap))))
+
+; Compares token positions independently of row order and the compiler's choice of IDs.
+(fn/private edge [(facts binding/T) (at i32/T) (binder i32/T)] unit/T
+  (if (array/any (get facts reads) (lambda [use]
+    (and (= (get (get use span) start) at)
+      (array/any (get facts locals) (lambda [local]
+        (and (= (get local id) (get use id)) (= (get (get local span) start) binder)))))))
+    () (do (cli/eprintln (text/format "Expected read at " at " to resolve to " binder)) (cli/exit 1))))
+
+(fn/private offset [(source text/T) (fragment text/T)] i32/T
+  (match (text/index-of source fragment) ((Some at) at) (_ (trap))))
+
+(fn/private check [] unit/T
+  (let/* [
+    (source (locals))
+    (facts (parse source))
+    (names (array/literal text/T "x i32/T) (p" "p Point" "unused" "a y" "b}" "x (+" "k (lambda" "z i32"))
+    (read (lambda [(use text/T) (name text/T)] unit/T
+      (edge facts (offset source use) (offset source name))))]
+    (do
+      (if (and (= (array/length (get facts locals)) 8) (= (array/length (get facts reads)) 8)) () (trap))
+      (array/for-each names (lambda [name]
+        (if (array/any (get facts locals) (lambda [local]
+          (= (get (get local span) start) (offset source name)))) () (trap))))
+      (read "x)\r" "x i32/T) (p")
+      (read "p)\r" "p Point")
+      (read "x a)" "x i32/T) (p")
+      (read "a))" "a y")
+      (read "x z)" "x (+")
+      (read "z))" "z i32")
+      (read "k b)" "k (lambda")
+      (read "b))" "b}"))))
+
+; Checks both directions of the shorthand between a local and a record field.
+(fn/private fields [] unit/T
+  (let facts (parse (shorthand))
+    (do
+      (if (and (= (array/length (get facts locals)) 3) (= (array/length (get facts reads)) 3)) () (trap))
+      (edge facts 72 42)
+      (edge facts 74 64)
+      (edge facts 125 93))))
+
+; Generates each source or checks its complete binding graph against the corresponding source.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "locals") (cli/print (locals)))
+    ((:array "shorthand") (cli/print (shorthand)))
+    ((:array "check") (check))
+    ((:array "fields") (fields))
+    (_ (cli/exit 2))))

@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import {spawn, spawnSync} from 'node:child_process'
-import {createHash} from 'node:crypto'
 import {once} from 'node:events'
 import {protocolLines} from '../tools/standalone-session.mjs'
 import {projectHeap} from '../tools/standalone.mjs'
@@ -178,51 +177,6 @@ try {
   const imported = callColumn('h/value')
   {
     const args = ['--compiler', standalone]
-    const fixture = join(cwd, 'locals.dx')
-    const code = `; 🙂
-(struct Point [(x i32/T) (y i32/T)])
-(fn f [(x i32/T) (p Point)] i32/T
-  (let/* [
-    (unused x)
-    ({x a y b} p)
-    (x (+ x a))
-    (k (lambda [(z i32/T)] i32/T (+ x z)))]
-    (k b)))`.replaceAll('\n', '\r\n')
-    writeFileSync(fixture, code)
-    const snapshot = run(0, 'bindings', ...args, fixture).stdout
-    const digest = createHash('sha256').update(code).digest('hex')
-    assert.ok(snapshot.startsWith(`(bindings 1 (file "locals.dx" "sha256:${digest}")`), snapshot)
-    const simple = run(0, 'calls', ...args, fixture).stdout.trimEnd()
-    const combined = run(0, 'calls', ...args, '--bindings', fixture).stdout
-    assert.equal(combined, simple.slice(0, -1) + ' ' + snapshot.trimEnd() + ')\n')
-    run(2, 'calls', ...args, '--bindings')
-    const declarations = new Map()
-    for (const [, id, name, start, end] of snapshot.matchAll(/\(bind (\d+) "(\w+)" (\d+) (\d+)\)/g)) {
-      assert.equal(code.slice(start, end), name)
-      assert.ok(!declarations.has(id))
-      declarations.set(id, Number(start))
-    }
-    assert.deepEqual([...declarations.values()].sort((a, b) => a - b),
-      ['x i32/T) (p', 'p Point', 'unused', 'a y', 'b}', 'x (+', 'k (lambda', 'z i32'].map(s => code.indexOf(s)))
-    const edges = [...snapshot.matchAll(/\(read (\d+) (\d+) (\d+)\)/g)].map(([, id, start, end]) => {
-      const binder = declarations.get(id)
-      assert.equal(code.slice(start, end), code[binder])
-      return [Number(start), binder]
-    })
-    assert.deepEqual(edges.sort(([a], [b]) => a - b), [
-      ['x)\r', 'x i32/T) (p'], ['p)\r', 'p Point'], ['x a)', 'x i32/T) (p'], ['a))', 'a y'],
-      ['x z)', 'x (+'], ['z))', 'z i32'], ['k b)', 'k (lambda'], ['b))', 'b}']
-    ].map(([read, bind]) => [code.indexOf(read), code.indexOf(bind)]))
-    writeFileSync(fixture, code + '\n(fn broken [] i32/T missing)')
-    assert.match(run(1, 'bindings', ...args, fixture).stderr, /unbound name 'missing'/)
-    run(2, 'bindings', ...args, fixture, 'extra')
-    const shorthand = `(struct Entry [(count i32/T)])
-(fn read [(e Entry)] i32/T (let {:count} e count))
-(fn make [(count i32/T)] Entry (new Entry {:count}))`
-    writeFileSync(fixture, shorthand)
-    const fields = run(0, 'bindings', ...args, fixture).stdout
-    assert.match(fields, /\(bind (\d+) "count" 64 70\).*\(read \1 74 79\)/)
-    assert.match(fields, /\(bind (\d+) "count" 93 98\).*\(read \1 125 131\)/)
     const hit = JSON.parse(run(0, 'select', ...args, '--json', '(atom h/value)', calls).stdout)
     assert.equal(hit.start, readFileSync(calls, 'utf8').indexOf('h/value'))
     const selector = '(atom value)'

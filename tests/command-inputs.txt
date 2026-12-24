@@ -126,6 +126,7 @@ tests/fixtures/remapped/local.dx remapped-references
 tests/fixtures/remapped/model.dx remapped-references
 tests/fixtures/repository-queries.dx repository-queries
 tests/fixtures/script-depth.dx expression-depth constructor-depth
+tests/fixtures/snapshot/bindings.dx snapshots
 tests/fixtures/snapshot/calls.dx snapshots
 tests/fixtures/snapshot/dx.lib snapshots
 tests/fixtures/span/check.dx span-pages

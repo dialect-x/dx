@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh snapshots` to check `dx calls` through the [dX analysis library](pkg/analysis/call.dx) without Node.
-The [fixture](tests/fixtures/snapshot/calls.dx) distinguishes same-named declarations at identical offsets in different files and checks written and omitted arguments.
+Run `tests/commands.sh snapshots` to check [call](tests/fixtures/snapshot/calls.dx) and [binding](tests/fixtures/snapshot/bindings.dx) snapshots with the dX analysis library without Node.
+The combined report must preserve both standalone snapshots, including the exact source revisions.
 
 Custom `--module` hosts that link `std/cli` need the WASI Preview 1 functions `path_remove_directory` and `path_symlink`.
 Command builds keep only the functions they use.
@@ -126,8 +126,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [binding snapshot checks](tests/type-query.mjs) into the dX fixture.
-Verify each read against its declaration, including shadowing, captures and record shorthand, and compare combined output with both standalone reports.
+Move [offset and selector queries](tests/type-query.mjs) for local, imported and shadowed names to dX.
+Keep the same checker alive across the dependency edit and verify repeated offsets, missing answers, references, replacements and invalid UTF-16 positions.
 
 ## Bootstrap details
 

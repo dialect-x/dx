@@ -511,6 +511,8 @@ Run `tests/commands.sh snapshots` to check the [call snapshot fixture](../../tes
 Two `wait` declarations start at the same UTF-16 offset in different files.
 The [analysis library](../../pkg/analysis/call.dx) checks source revisions and links calls to declarations before the fixture compares argument slots in written order.
 An edit to the dependency must produce the source diagnostic and no partial snapshot.
+The [binding fixture](../../tests/fixtures/snapshot/bindings.dx) checks each read against the declaration selected through shadowing, record shorthand and closure capture.
+The combined `dx calls --bindings` report must contain the exact standalone reports joined into one expression.
 
 Run `tests/commands.sh repository-queries` to compare batched UTF-16 offsets with one-based line and scalar column requests without Node.
 The [dX fixture](../../tests/fixtures/repository-queries.dx) finds each unique source fragment and resolves the token on the same line.

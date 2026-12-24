@@ -83,7 +83,7 @@ Use `--items` for associated type constraints and edits to imported implementati
 
 Add repeated position assertions to the [local definition checks](../../../../../tests/commands/local-definitions.sh) so edits also test cache invalidation.
 Use [repository queries](../../../../../tests/fixtures/repository-queries.dx) for offsets anchored to unique fragments in existing sources.
-Use `tests/commands.sh snapshots` to check the compiler’s call reports through the analysis library.
+Use `tests/commands.sh snapshots` to check the compiler’s call and binding reports through the analysis library.
 When sharing imported signatures, test two call sites and a dependency whose annotations resolve back into the recorded file.
 Check that both calls retain their destinations and the annotations still produce reports.
 Keep one-shot commands for output formatting, exit codes and launcher diagnostics.
