@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh manual documentation` for [documentation tools](docs/spec/documentation.md) without Node on Linux amd64.
-The manual checks cover invalid UTF-8, Unicode search and exact section bytes across mixed line endings.
+Run `tests/commands.sh guide-examples` to [test the plugin example and nested guides](docs/spec/documentation.md) without Node on Linux amd64.
+The check follows the public catalog and verifies the source path of each selected example.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the public plugin and Markdown catalog checks from [documentation integration](tests/doc-test.mjs) into a focused group.
-Verify that the installed plugin example and nested reference tests are discovered with Node blocked.
+Move the `@example` checks from [documentation integration](tests/doc-test.mjs) into a focused group.
+Compare source locations from the runner and `std/comment` across line endings with Node blocked.
 
 ## Bootstrap details
 

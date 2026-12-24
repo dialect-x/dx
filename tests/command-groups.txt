@@ -120,6 +120,7 @@ all completion script tests/completion.bash
 all dx-test wasi tests/dx-test.mjs
 all documentation script tests/commands/documentation.sh
 all manual script tests/commands/manual.sh
+all guide-examples script tests/commands/guide-examples.sh
 all doc-test node tests/doc-test.mjs
 all build-session node tests/build-session.mjs --compiler @compiler @native
 all run-map script tests/commands/run-map.sh --native

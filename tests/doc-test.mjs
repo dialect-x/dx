@@ -129,21 +129,6 @@ try {
     (and (= (array/length ranges) ${lines.length})
       ${lines.map((line, i) => `(= (get (array/get ranges ${i}) start) ${line})`).join('\n      ')})))`, {flag: 'wx'})
   assert.match(run(0, 'consumer/location.test.dx').stdout, /1 passed/)
-
-  // Follow the public catalog to the example a plugin user receives.
-  const marketplace = JSON.parse(readFileSync(join(repo, '.claude-plugin/marketplace.json'), 'utf8'))
-  assert.equal(marketplace.name, 'dialect-x')
-  const language = marketplace.plugins.find(plugin => plugin.name === 'dx-language')
-  assert.equal(language?.source, './plugins/dx-language')
-  const plugin = join(repo, language.source)
-  assert.equal(JSON.parse(readFileSync(join(plugin, 'plugin.json'), 'utf8')).name, language.name)
-
-  const guides = join(repo, '.claude/skills/dx/references')
-  const docs = run(0, '--markdown', join(repo, 'tests/comment.test.dx'), join(repo, 'README.md'), join(plugin, 'skills/dx/SKILL.md'), guides)
-  assert.match(docs.stdout, /comment\.test\.dx · /)
-  assert.match(docs.stdout, /README\.md · /)
-  assert.match(docs.stdout, /SKILL\.md · two rounds score six/)
-  assert.match(docs.stdout, /standard-library[/\\]arrays\.md · /)
 } finally {
   rmSync(cache(0, join(cwd, 'consumer/location.test.dx')), {force: true})
   rmSync(cache(0, join(cwd, 'guide/example.dx')), {force: true})
