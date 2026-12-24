@@ -225,6 +225,7 @@ Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.
 The [resident selector](../../tools/select.dx) compares every file with its last successful byte sequence before decoding it again.
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
 [Session tests](../../tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.
+The [directory session checks](../../tests/commands/select-directory.sh) follow repeated roots through syntax errors, deletion of all matches and creation of a new file.
 
 The [`nth` selector](../../.claude/skills/dx/references/commands/select.md) extracts children by written position, counting backward from the end for negative indices.
 For example, `(nth (form fn filter-map) 2 1 0)` selects the name of the second parameter in [`array/filter-map`](../../std/array.dx).

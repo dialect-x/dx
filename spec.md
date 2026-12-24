@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh select-output` for [large selector output](tests/commands/select-output.sh) without Node on Linux amd64.
-The checks cover UTF-16 spans, quoted file names, partial results, long replacements and closed pipes.
+Run `tests/commands.sh select-directory` for [live directory selection](tests/commands/select-directory.sh) without Node on Linux amd64.
+Repeated roots retain their order as files change, disappear and return during a session.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the live directory session from [selector integration](tests/select.mjs) to a focused command group.
-Check repeated roots, partial failures and recovery after file edits and deletions in one process.
+Move [mapped run checks](tests/run-map.mjs) to a Node-free command script.
+Compare mapped traps, input, exit status and diagnostics after edits for both compiler selection modes.
 
 ## Bootstrap details
 

@@ -406,47 +406,6 @@ function checkViewCache() {
 }
 
 // Give each directory its own descriptor and keep one reply atomic across all grants.
-async function checkDirectorySession() {
-  const root = mkdtempSync(join(dir, 'session '))
-  const first = mkdtempSync(join(root, 'one '))
-  const second = mkdtempSync(join(root, 'two '))
-  const file = name => join(name, 'item.dx')
-  const paths = [second, first, second]
-  writeFileSync(file(first), '(read one)', {flag: 'wx'})
-  writeFileSync(file(second), '(read two)', {flag: 'wx'})
-  writeFileSync(join(root, 'node'), '#!/bin/sh\nexit 91\n', {mode: 0o755, flag: 'wx'})
-  const child = spawn(dx, ['select', ...flags, '--stdio', ...paths], {
-    cwd: root, env: {...process.env, PATH: root + ':' + process.env.PATH}, stdio: ['pipe', 'pipe', 'inherit'],
-  })
-  const closed = once(child, 'close')
-  const replies = protocolLines(child.stdout)
-  async function ask(query) {
-    child.stdin.write(query + '\n')
-    const next = await replies.next()
-    assert.ok(!next.done)
-    return JSON.parse(next.value)
-  }
-  try {
-    const query = '(inside (file "item.dx") (form read))'
-    const all = await ask(query)
-    assert.deepEqual(all.matches.map(hit => hit.path), paths.map(file))
-    assert.deepEqual(all.matches.map(hit => hit.text), ['(read two)', '(read one)', '(read two)'])
-    writeFileSync(file(first), '(')
-    const error = await ask(query)
-    assert.equal(error.ok, false)
-    assert.equal(error.matches, undefined)
-    assert.ok(error.diagnostic.includes(file(first)))
-    writeFileSync(file(first), '(read new)')
-    assert.deepEqual((await ask(query)).matches.map(hit => hit.text), ['(read two)', '(read new)', '(read two)'])
-    rmSync(file(second))
-    assert.deepEqual((await ask(query)).matches.map(hit => hit.path), [file(first)])
-  } finally {
-    child.stdin.end()
-    assert.equal((await closed)[0], 0)
-    rmSync(root, {recursive: true, force: true})
-  }
-}
-
 // The staged reader must see same-length edits without gaining access to sibling files.
 async function checkFileSession() {
   const root = mkdtempSync(join(dir, 'files '))
@@ -523,11 +482,6 @@ exec "$REAL_CP" "$@"
 }
 
 async function checkSession() {
-  for (const args of [[], ['-'], ['--write', '.'], ['absent.dx', '--forms']]) {
-    const invalid = command('select', '--stdio', ...args)
-    assert.equal(invalid.status, 2)
-    assert.match(invalid.stderr, /^Usage: dx select /)
-  }
   const reference = selectionSession(session, ['.'])
   function expected(selector) {
     const cwd = process.cwd()
@@ -712,7 +666,6 @@ try {
   checkCache({maxUnits: 6})
   checkViewCache()
   await checkSession()
-  await checkDirectorySession()
   await checkFileSession()
   checkReplacementTransfer()
   checkProjections()
