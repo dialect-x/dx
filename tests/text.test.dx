@@ -201,6 +201,46 @@
         ((Some {first a second b}) (and (text/= a high) (text/= b "🙂")))
         (_ false)))))
 
+(test "last-index-of includes overlapping starts and the empty suffix"
+  (and
+    (match (text/last-index-of "🙂caaaa!" "aaa") ((Some 4) true) (_ false))
+    (match (text/last-index-of "🙂" "") ((Some 2) true) (_ false))
+    (match (text/last-index-of "" "") ((Some 0) true) (_ false))
+    (match (text/last-index-of "" "a") ((None) true) (_ false))
+    (match (text/last-index-of "xx" "xxx") ((None) true) (_ false))
+    (match (text/last-index-of "aAa" "A") ((Some 1) true) (_ false))))
+
+(test "last-index-of falls back to prefix search without dropping overlapping matches"
+  (let/* [
+    (tail (text/repeat "a" 100000))
+    (needle "aaaaabaaaaa")
+    (source (text/format "aaaaabaaaaab" tail))]
+    (and
+      (match (text/last-index-of source needle) ((Some 6) true) (_ false))
+      (match (text/last-index-of tail needle) ((None) true) (_ false))
+      (match (text/last-index-of tail "b") ((None) true) (_ false)))))
+
+; Uses each bit after the leading one to select a high or low surrogate.
+(fn/private binary-text [(bits i32/T)] text/T
+  (if (= bits 1) ""
+    (let unit (if (= (i32/& bits 1) 0) 55357 56898)
+      (text/join (array/literal _ (binary-text (i32/>>> bits 1)) (ref/cast text/T (units/literal unit))) ""))))
+
+(fn/private direct-last [(source text/T) (needle text/T) (at i32/T)] i32/T
+  (if (< at 0) -1
+    (if (text/= (text/slice-code-units source at (+ at (text/code-unit-length needle))) needle) at
+      (direct-last source needle (- at 1)))))
+
+(test "last-index-of agrees with a slice scan across paired and isolated UTF-16 units"
+  (let needles (array/init 63 (lambda [i] (binary-text (+ i 1))))
+    (iter/all (iter/range 1 512) (lambda [bits]
+      (let source (binary-text bits)
+        (array/all needles (lambda [needle]
+          (let expected (direct-last source needle (- (text/code-unit-length source) (text/code-unit-length needle)))
+            (match (text/last-index-of source needle)
+              ((Some at) (= at expected))
+              ((None) (= expected -1)))))))))))
+
 (test "literal searches keep overlapping candidates after a false ending"
   (let/* [
     (source "caaaa!")

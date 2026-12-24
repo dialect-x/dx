@@ -361,6 +361,35 @@
   (let at (locate source needle)
     (if (< at 0) (variant _ None) (variant _ Some at))))
 
+; Resumes at the end of each match with its longest proper border already matched.
+; This keeps overlapping candidates without rescanning the shared units.
+(fn/private last-prefix [(source text/T) (needle text/T) (table (array/T i32/T))
+  (start i32/T) (matched i32/T) (last i32/T)] i32/T
+  (let at (find-prefix source needle table start matched)
+    (if (< at 0) last
+      (let n (text/code-unit-length needle)
+        (last-prefix source needle table (+ at n) (array/get table (- n 1)) at)))))
+
+; Each rejected start costs one mismatch plus the units matched before it.
+; Allow one source length of matched units before switching to linear prefix search.
+(fn/private locate-last [(source text/T) (needle text/T) (at i32/T) (budget i32/T)] i32/T
+  (if (< at 0) -1
+    (let failed (mismatch source at needle 0)
+      (if (< failed 0) at
+        (if (< failed budget) (locate-last source needle (- at 1) (- budget failed))
+          (let table (array/new-default i32/T (text/code-unit-length needle))
+            (do (build-prefixes needle table 1 0)
+              (last-prefix source needle table 0 0 -1))))))))
+
+; Locates the last occurrence of a substring, including overlapping matches.
+; An empty needle matches at the end of the source.
+; @returns `Some` with the last UTF-16 offset or `None` on a miss.
+(fn last-index-of [(source text/T) (needle text/T)] (option/T i32/T)
+  (let/* [
+    (length (text/code-unit-length source))
+    (at (locate-last source needle (- length (text/code-unit-length needle)) length))]
+    (if (< at 0) (variant _ None) (variant _ Some at))))
+
 ; Separates a key from its value.
 ; @returns the text on either side of the first separator or `None` if absent.
 (fn split-once [(source text/T) (separator text/T)] (option/T (pair/T text/T text/T))

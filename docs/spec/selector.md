@@ -222,6 +222,10 @@ A collision in the low six bits only keeps extra candidates for exact comparison
 Full comparisons in this window scan stay disjoint until the last possible start or a switch to linear prefix search.
 Splitting at every occurrence of a single UTF-16 unit also uses the direct scan.
 
+`text/last-index-of` compares candidate starts from right to left and accepts the empty needle at the end.
+After one source length of successful unit comparisons across rejected starts, it switches to a forward prefix search to keep the total work linear.
+After each match the prefix search keeps the longest proper prefix that is also a suffix, so it can find a later overlapping match.
+
 The [resident selector](../../tools/select.dx) compares every file with its last successful byte sequence before decoding it again.
 It checks through the end of the file on each request so a same-length edit is visible even with unchanged timestamps.
 [Session tests](../../tests/select.mjs) cover a split UTF-8 character, invalid input, recovery, truncation and growth.

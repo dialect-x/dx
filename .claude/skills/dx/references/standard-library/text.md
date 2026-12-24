@@ -152,14 +152,16 @@ An empty search returns the original text and an empty replacement deletes each 
 For example, `(text/replace "aaaaa" "aa" "x")` returns `"xxa"`.
 See the [file editing command](../../../../../app/replace.dx) for preview and write modes.
 
-Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains` and `text/index-of`.
+Import `std/text` for `text/starts-with`, `text/ends-with`, `text/contains`, `text/index-of` and `text/last-index-of`.
 Each takes the source followed by the search text.
 `index-of` returns the first UTF-16 code-unit offset as `Some`, or `None` for a miss.
-An empty search matches at zero.
+For `index-of`, an empty search matches at zero.
 Comparisons are exact and case-sensitive.
 Substring search takes linear time in the combined input length.
 For `index-of`, `contains` and `split-once`, longer needles can skip groups of impossible starts and need a prefix table only for overlapping candidates.
 For example, `(text/index-of "🙂caaaa!" "aaa")` returns `(Some 3)` because the emoji takes two UTF-16 units and the first match starts just after the `c`.
+For the same inputs, `text/last-index-of` returns `(Some 4)` because overlapping matches count.
+An empty needle matches at the end for `last-index-of`.
 
 Import `std/text` and use `(text/format "line " line ", column " column)` to assemble one text value.
 The form evaluates each argument once, left to right, and renders it before evaluating the next one.
