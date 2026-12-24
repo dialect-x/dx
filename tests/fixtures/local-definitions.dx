@@ -217,6 +217,33 @@
       (query 7 "m/T" ":3:18")
       (query 7 "m/id" ":4:8"))))
 
+(fn/private holes [] (array/T text/T)
+  (array/literal text/T
+    "(import std/result :as r)"
+    "(type/alias (Flip E A) (r/T A E))"
+    "(fn/private split [(x i32/T)] (Flip _ _)"
+    "  (if (= x 0) (return (variant _ Err false)) (variant _ Ok x)))"
+    "(fn/private value [] _ 42)"
+    "(fn items [] (array/T i32/T) (array/literal _ (value)))"
+    "(fn run [] i32/T (let (x _) (value) x))"
+    "(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))"))
+
+(fn/private inferred [(path text/T)] unit/T
+  (let/* [
+    (lines (holes))
+    (query (lambda [(line i32/T) (col i32/T) (answer text/T)] unit/T
+      (if (= (text/code-unit-at (array/get lines (- line 1)) (- col 1)) 95)
+        (position path "type" line col answer)
+        (do (cli/eprintln (text/format "Expected _ at " line ":" col)) (cli/exit 1)))))]
+    (do
+      (query 3 37 "bool/T")
+      (query 3 39 "i32/T")
+      (query 5 22 "i32/T")
+      (query 6 45 "i32/T")
+      (query 7 26 "i32/T")
+      (query 8 41 "i32/T")
+      (query 8 45 "i32/T"))))
+
 ; Emits each source, its checker requests or the expected replies.
 (fn main [] unit/T
   (match (cli/args)
@@ -239,4 +266,7 @@
     ((:array "inline" "source") (cli/print (text/join (namespaces) "\r\n")))
     ((:array "inline" "requests") (declarations ""))
     ((:array "inline" "expected" path) (declarations path))
+    ((:array "holes" "source") (cli/print (text/join (holes) "\n")))
+    ((:array "holes" "requests") (inferred ""))
+    ((:array "holes" "expected" path) (inferred path))
     (_ (imported/generate (cli/args)))))

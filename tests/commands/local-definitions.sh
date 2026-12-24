@@ -59,6 +59,10 @@ check_session() {
   diff -u "$work/$name.expected" "$work/$name.actual"
 }
 mkfifo "$work/input" "$work/output"
+entry=$work/holeFile.dx
+check_session holes 7
+stop_checker
+
 entry=$work/sample.dx
 check_session functions 16
 standalone type --compiler "$compiler" "$entry" 12 5 >"$work/effects"

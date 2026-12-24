@@ -418,25 +418,6 @@ try {
       assert.equal(await position(target, mode, line, column), expected)
     }
   }
-  const holeFile = join(cwd, 'holeFile.dx')
-  const code = [
-    '(import std/result :as r)',
-    '(type/alias (Flip E A) (r/T A E))',
-    '(fn/private split [(x i32/T)] (Flip _ _)',
-    '  (if (= x 0) (return (variant _ Err false)) (variant _ Ok x)))',
-    '(fn/private value [] _ 42)',
-    '(fn items [] (array/T i32/T) (array/literal _ (value)))',
-    '(fn run [] i32/T (let (x _) (value) x))',
-    '(fn inc [] (-> i32/T i32/T) (lambda [(x _)] _ (+ x 1)))',
-  ]
-  writeFileSync(holeFile, code.join('\n'))
-  for (const [line, column, type] of [
-    [3, 37, 'bool/T'], [3, 39, 'i32/T'], [5, 22, 'i32/T'], [6, 45, 'i32/T'],
-    [7, 26, 'i32/T'], [8, 41, 'i32/T'], [8, 45, 'i32/T'],
-  ]) {
-    assert.equal(code[line - 1][column - 1], '_')
-    assert.equal(await position(holeFile, 'type', line, column), type)
-  }
   const edited = join(cwd, 'std', 'map.dx')
   mkdirSync(join(cwd, 'std'))
   writeFileSync(edited, '(fn get [] i32/T missing)')

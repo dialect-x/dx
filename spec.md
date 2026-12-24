@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh local-definitions` for [98 checker session queries](docs/spec/tests.md) and 14 standalone commands without Node.
-The [inline namespace fixture](tests/fixtures/local-definitions.dx) compares declaration locations on CRLF input and checks exact lookup diagnostics.
+Run `tests/commands.sh local-definitions` for [105 checker session queries](docs/spec/tests.md) and 14 standalone commands without Node.
+The [dX fixture](tests/fixtures/local-definitions.dx) verifies each inferred type hole at the underscore, including reordered result parameters.
 
 Standalone module hosts that link `std/process` need the new `dx_process_v1.capture-streams` import for [separate stderr capture](.claude/skills/dx/references/commands/processes.md#capturing-stdout-and-stderr).
 
@@ -124,8 +124,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move the [inferred type hole queries](tests/type-query.mjs) to dX.
-Check that every requested position points to an underscore and verify the type of each hole in aliases, return annotations, arrays, local bindings and lambdas.
+Move the [repository type and definition queries](tests/type-query.mjs) into dX.
+Use unique source fragments and [line-index](std/line-index.dx) to compare batched UTF-16 offsets with individual line and scalar column requests.
 
 ## Bootstrap details
 
