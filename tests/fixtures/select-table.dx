@@ -1,0 +1,34 @@
+(import std/json)
+(import std/text)
+(import query-file :as file)
+
+(fn/private ready [(count text/T)] text/T
+  (text/format "(new Log \"alpha\" (variant Status ; comment\n  Ready) " count ")"))
+
+(fn/private pending [] text/T
+  "(new Log \"alpha\" (variant Status Pending) 3)")
+
+(fn/private expression [] text/T
+  "(new Log \"beta\" (variant Status Ready) (+ 1 2))")
+
+; Returns the table before or after editing the first count.
+(fn source [(count text/T)] text/T
+  (text/format "(struct Log [(topic text/T) (state Status) (count i32/T)])\n"
+    (ready count) "\n" (pending) "\n" (expression)))
+
+(fn/private hit [(path text/T) (line i32/T) (column i32/T) (start i32/T) (end i32/T) (body text/T) (row bool/T)] text/T
+  (text/format "{\"path\":" (json/quote path) ",\"line\":" line ",\"column\":" column
+    ",\"start\":" start ",\"end\":" end ",\"text\":" (json/quote body)
+    (if row ",\"head\":\"new\",\"name\":\"Log\"}" "}")))
+
+; Writes the exact rows and projected topics for the unmodified table.
+(fn prepare [(path text/T)] unit/T
+  (let/* [
+    (first (hit path 2 1 59 113 (ready "3") true))
+    (second (hit path 4 1 114 158 (pending) true))
+    (last (hit path 5 1 159 206 (expression) true))]
+    (do
+      (file/save "table" (source "3"))
+      (file/line "topics" (text/format (hit path 2 10 68 75 "\"alpha\"" false) "\n" (hit path 5 10 168 174 "\"beta\"" false)))
+      (file/line "literal" (text/format first "\n" second))
+      (file/line "rows" (text/format first "\n" second "\n" last)))))

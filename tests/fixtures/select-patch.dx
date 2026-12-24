@@ -4,6 +4,7 @@
 (import std/json)
 (import std/text)
 (import query-file :as file)
+(import select-table :as table)
 
 ; Describes a single preview and write on the same file.
 (struct Case [(input text/T) (query text/T) (expected text/T) (diagnostic text/T) (status i32/T)])
@@ -16,11 +17,17 @@
 
 (fn/private cases [(path text/T)] (array/T Case)
   (let/* [
+    (rows (table/source "3"))
+    (edit "(replace (column (where (where (rows Log) state (variant Status Ready)) topic \"alpha\") count) 4)")
+    (arity "Expected 3 positional fields for Log")
     (wide (text/repeat "🙂" 17000))
     (overlap (text/format "Overlapping matches in " path))
     (merge "Replacement would merge with adjacent syntax")
     (syntax "Expected (replace SELECTOR FORM), (rewrite SELECTOR FORM), (splice SELECTOR [FORM ...]) or (remove SELECTOR) with optional :expect N")]
     (array/literal Case
+      (accept rows edit (table/source "4"))
+      (reject (text/format rows "\n(new Log \"short\")") edit arity)
+      (reject (text/format rows "\n(new Log {topic \"x\"})") edit arity)
       (reject "(f [🙂 x])" "(replace (path 5) name)" overlap)
       (accept "(f [🙂 x])" "(replace (at 5) name)" "(f [name x])")
       (accept "((get walk read) ; file\n path) ((get walk read) other)"
@@ -106,10 +113,12 @@
   (match (cli/args)
     ((:array mode path)
       (let items (cases path)
-        (iter/for-each (iter/range 0 (array/length items))
-          (lambda [i]
-            (match mode
-              ("prepare" (prepare i (array/get items i)))
-              ("replay" (replay i (array/get items i)))
-              (_ (cli/exit 2)))))))
+        (do
+          (if (text/= mode "prepare") (table/prepare path) ())
+          (iter/for-each (iter/range 0 (array/length items))
+            (lambda [i]
+              (match mode
+                ("prepare" (prepare i (array/get items i)))
+                ("replay" (replay i (array/get items i)))
+                (_ (cli/exit 2))))))))
     (_ (cli/exit 2))))

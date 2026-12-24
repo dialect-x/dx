@@ -503,33 +503,6 @@ try {
   assert.equal(nested.at(-1), `(span ${JSON.stringify(path)} 4005 4008)`)
   assert.equal(query(enclosing)[0].text, read())
 
-  const table = [
-    '(struct Log [(topic text/T) (state Status) (count i32/T)])',
-    '(new Log "alpha" (variant Status ; comment',
-    '  Ready) 3)',
-    '(new Log "alpha" (variant Status Pending) 3)',
-    '(new Log "beta" (variant Status Ready) (+ 1 2))',
-  ].join('\n')
-  writeFileSync(path, table)
-  const ready = '(where (rows Log) state (variant Status Ready))'
-  assert.deepEqual(query(`(column ${ready} topic)`).map(m => m.text), ['"alpha"', '"beta"'])
-  assert.equal(query('(where (rows Log) count 3)').length, 2)
-  assert.equal(query('(where (rows Log) topic alpha)').length, 0)
-  assert.equal(query('(rows Log)').length, 3)
-  assert.throws(() => query('(rows Other)'), /local struct/)
-  assert.throws(() => query('(column (rows Log) typo)'), /Unknown column/)
-  assert.throws(() => query('(where (rows Log) state)'), /Expected/)
-  const patch = `(replace (column (where ${ready} topic "alpha") count) 4)`
-  assert.equal(query(patch)[0].text, '3')
-  assert.equal(read(), table)
-  query('--write', patch)
-  assert.equal(read(), table.replace('Ready) 3', 'Ready) 4'))
-  for (const bad of ['(new Log "short")', '(new Log {topic "x"})']) {
-    writeFileSync(path, table + '\n' + bad)
-    assert.throws(() => query('--write', patch), /positional/)
-    assert.equal(read(), table + '\n' + bad)
-  }
-
   const broken = '(fn f [] i32/T\r\n  (+ 1 2 ; ))\r\n; gap\r\n(fn g [] text/T "🙂;)"'
   const fixed = broken.replace('2 ;', '2)) ;') + ')'
   const edits = "code.dx:2:9: insert '))'\ncode.dx:4:22: insert ')'\n"

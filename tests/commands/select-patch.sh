@@ -8,6 +8,27 @@ path=$work/code.dx
 "${fixture[@]}" prepare "$path" >cases
 [[ -s cases ]]
 
+# Check the filtered rows before applying edits to the same table.
+cp table code.dx
+table_query() {
+  local expected=$1 selector=$2
+  invoke 0 "$(<"$expected")"$'\n' /dev/null select --compiler "$compiler" --json "$selector" "$path"
+  [[ ! -s err ]]
+}
+table_error() {
+  invoke 2 '' /dev/null select --compiler "$compiler" --json "$1" "$path"
+  printf '%s\n' "$2" | cmp - err
+}
+table_query topics '(column (where (rows Log) state (variant Status Ready)) topic)'
+table_query literal '(where (rows Log) count 3)'
+invoke 1 '' /dev/null select --compiler "$compiler" --json '(where (rows Log) topic alpha)' "$path"
+[[ ! -s err ]]
+table_query rows '(rows Log)'
+table_error '(rows Other)' 'Expected one local struct declaration for Other'
+table_error '(column (rows Log) typo)' 'Unknown column Log.typo'
+table_error '(where (rows Log) state)' 'Expected (where ROWS FIELD VALUE)'
+cmp table code.dx
+
 attempt() {
   local status=0
   "$repo/dx" select --compiler "$compiler" --json "$@" "$query" "$path" </dev/null >|out 2>|err || status=$?

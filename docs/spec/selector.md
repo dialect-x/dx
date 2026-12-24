@@ -197,6 +197,8 @@ The [dX fixture](../../tests/fixtures/select-output.dx) computes expected UTF-16
 Run `tests/commands.sh select-patch` for [patch previews and writes](../../tests/commands/select-patch.sh) without Node.
 The [dX fixture](../../tests/fixtures/select-patch.dx) replays the preview in reverse order and compares the result with the expected source.
 The runner checks the same bytes after a write and requires rejected edits to leave the original file intact.
+The [table fixture](../../tests/fixtures/select-table.dx) checks ordered rows and projected topics before editing a single count.
+A numeric filter matches a literal of the same spelling and leaves an arithmetic expression unevaluated.
 Replacing an atom with itself reports a match and exits successfully.
 An unmatched selector prints no rows and exits with status 1.
 

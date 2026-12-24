@@ -14,7 +14,7 @@ work=$PWD
 invoke() {
   local code=$1 output=$2 stdin=$3 status=0
   shift 3
-  "$repo/dx" "$@" <"$stdin" >out 2>err || status=$?
+  "$repo/dx" "$@" <"$stdin" >|out 2>|err || status=$?
   if [[ $status != "$code" ]] || ! printf %s "$output" | cmp - out; then
     printf 'Unexpected result (%s) for %s\n' "$status" "$*" >&2
     cat err >&2
