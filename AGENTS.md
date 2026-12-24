@@ -144,7 +144,8 @@ List each group in `tools/test-group.dx`.
 Run `tests/commands.sh test-report` to check that the lists agree and add `command-runner` to verify execution order.
 
 Start with `tests/commands.sh --list --changed` for edits to [registered command scripts](tests/command-groups.txt) or [their inputs](tests/command-inputs.txt) and omit `--list` to run them.
-When adding a fixture for existing shell groups, list every consumer in [the input inventory](tests/command-inputs.txt) and check that `--list --changed` includes `script-runner` and the consumers.
+When adding a script group or fixture, list every fixture consumer in [the input inventory](tests/command-inputs.txt).
+For [additions to either inventory](docs/spec/compiler-tests.md), check that `--list --changed` includes `script-runner` and the affected groups.
 Use `tests/commands.sh --list` for focused command checks.
 On Linux amd64, use `tests/commands.sh --native check-session` for resident checker edits and `tests/commands.sh --native build-session` for build and publication changes.
 Use `tests/commands.sh --compiler FILE.wasm --list` for standalone groups such as `command-references`, which checks that unused library imports leave stripped Wasm unchanged.

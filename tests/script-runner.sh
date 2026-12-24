@@ -225,6 +225,52 @@ printf '%s\n' 'bytes module export-bytes' 'calls module' 'new-group module' >| "
   printf '%s\n' before first second bad proof model script-runner slow silent command-exports extra after | cmp - ../native
   bash "$runner" --list --changed > ../empty
   [[ ! -s ../empty ]]
+  # New scripts and fixture mappings can land together without running unrelated groups.
+  mkdir -p tests/commands
+  printf '%s\n' 'echo "added $*"' >tests/commands/added.sh
+  file=tests/command-groups.txt
+  {
+    head -n 1 "$file"
+    echo 'all added script tests/commands/added.sh --compiler'
+    tail -n +2 "$file"
+  } >../groups
+  cp ../groups "$file"
+  git add "$file"
+  bash "$runner" --list --changed >../new-script
+  printf 'script-runner\nadded\n' | cmp - ../new-script
+  printf 'all another script tests/commands/added.sh --native\n' >>"$file"
+  printf 'tests/fixtures/existing.dx added second\n' >>tests/command-inputs.txt
+  bash "$runner" --list --changed >../new-both
+  printf 'script-runner\nadded\nanother\nsecond\n' | cmp - ../new-both
+  bash "$runner" --native --jobs 1 --compiler "$candidate" --changed >../new-run
+  printf 'inventory\nadded --compiler %s\nadded --native\nsecond\ndX command checks passed\n' "$candidate" |
+    cmp - ../new-run
+  git restore --staged --worktree "$file" tests/command-inputs.txt
+  # Verify the inventory itself triggers fallback before untracked files are considered.
+  expect_broad_inventory() {
+    bash "$runner" --list --changed >|../group-list 2>|../group-why
+    grep -q 'Changed command mapping requires the full command suite' ../group-why
+    bash "$runner" --list | cmp - ../group-list
+    git restore "$file"
+  }
+  ln -s added.sh tests/commands/alias.sh
+  for row in 'all first script tests/commands/added.sh' 'all before script tests/commands/added.sh' \
+      'all new script tests/commands/absent.sh' 'all new script tests/commands/alias.sh' \
+      'all new script tests/commands/added.sh --unknown' 'native new script tests/commands/added.sh' \
+      'all new node tests/commands/added.sh' 'all new script tests/first.sh'; do
+    printf '%s\n' "$row" >>"$file"
+    expect_broad_inventory
+  done
+  rm tests/commands/alias.sh
+  cp ../groups "$file"
+  printf 'all added script tests/commands/added.sh\n' >>"$file"
+  expect_broad_inventory
+  # Inserting a valid group cannot mask a removed, reordered or replaced row.
+  for change in '1d' '1h;1d;3G' 's/first.sh/second.sh/'; do
+    sed "$change" ../groups >|"$file"
+    expect_broad_inventory
+  done
+  rm tests/commands/added.sh
   # Adding a new fixture mapping runs the inventory check and each consumer once.
   printf '%s\n' 'tests/fixtures/existing.dx second first' >>tests/command-inputs.txt
   git add tests/command-inputs.txt

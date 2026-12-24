@@ -36,9 +36,13 @@ Run `tests/commands.sh script-runner` to check that each listed application incl
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.
 The command runner includes staged, unstaged and untracked paths and skips the project overview, specification, agent instructions and Markdown under docs and skills.
-When the input list only adds rows for previously unmapped files under `tests/fixtures/`, the runner selects `script-runner` and every newly listed consumer.
-The earlier rows must remain in order and each added fixture must exist with a unique mapping to registered groups.
-Removing or changing a mapping, adding a shared input outside the fixture tree or changing the script inventory selects the full command suite.
+Adding a script group selects `script-runner` and the new group.
+Use a unique name and a regular file directly under `tests/commands/`, as in `all motion script tests/commands/motion.sh`.
+The optional flag can be `--compiler`, `--native` or `--check`.
+New mappings for previously unmapped files under `tests/fixtures/` also select `script-runner` and every newly listed consumer.
+Both additions can land together and the runner schedules each affected group once.
+Keep all earlier rows in order in both inventories.
+Replacing, removing or reordering rows, adding duplicate names or mapping shared inputs outside the fixture tree selects the full command suite.
 A deleted script or any other unrecognized input also selects the full command suite.
 Executing the full suite still requires Node.
 Keep full integration checks for shared changes.

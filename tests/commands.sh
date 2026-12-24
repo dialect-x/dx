@@ -55,16 +55,20 @@ select_script() {
   return 1
 }
 
-# Limit inventory edits to new fixture paths and keep every previous row in order.
-select_added_fixtures() {
-  local file=tests/command-inputs.txt row input consumers group index=0 added=0 paths=' '
+# Keep all previous rows in order and admit only new script names or fixture paths.
+select_additions() {
+  local file=$1 row input consumers group index=0 added=0 keys=' ' key flag
   local old=() groups=()
   [[ -f $repo/$file && ! -L $repo/$file ]] || return 1
   git -C "$repo" cat-file blob "$changed:$file" >"$work/previous" || return 1
   while IFS= read -r row || [[ -n $row ]]; do
     old+=("$row")
-    read -r input consumers <<< "$row"
-    paths+="$input "
+    if [[ $file == tests/command-groups.txt ]]; then
+      read -r _ key _ <<< "$row"
+    else
+      read -r key _ <<< "$row"
+    fi
+    keys+="$key "
   done < "$work/previous"
   [[ -z $(tail -c 1 "$repo/$file") ]] || return 1
   select_script script-runner || return 1
@@ -73,11 +77,20 @@ select_added_fixtures() {
       index=$((index + 1))
       continue
     fi
-    read -r input consumers <<< "$row"
-    [[ $input == tests/fixtures/* && $input != *..* && -f $repo/$input && ! -L $repo/$input &&
-       $paths != *" $input "* && -n $consumers ]] || return 1
+    if [[ $file == tests/command-groups.txt ]]; then
+      read -r _ key _ input flag <<< "$row"
+      [[ $row == "all $key script $input${flag:+ $flag}" && $key =~ ^[a-z0-9][a-z0-9-]*$ &&
+         $input =~ ^tests/commands/[a-z0-9][a-z0-9-]*\.sh$ &&
+         ( -z $flag || $flag == --compiler || $flag == --native || $flag == --check ) ]] || return 1
+      consumers=$key
+    else
+      read -r input consumers <<< "$row"
+      [[ $input == tests/fixtures/* && $input != *..* && -n $consumers ]] || return 1
+      key=$input
+    fi
+    [[ -f $repo/$input && ! -L $repo/$input && $keys != *" $key "* ]] || return 1
     added=$((added + 1))
-    paths+="$input "
+    keys+="$key "
     read -r -a groups <<< "$consumers"
     for group in "${groups[@]}"; do
       select_script "$group" || return 1
@@ -147,8 +160,8 @@ if [[ -n $changed ]]; then
   git -C "$repo" ls-files --others --exclude-standard -z >> "$work/changes"
   while IFS= read -r -d '' path; do
     case $path in
-      tests/command-inputs.txt)
-        if select_added_fixtures; then continue; fi
+      tests/command-inputs.txt|tests/command-groups.txt)
+        if select_additions "$path"; then continue; fi
         echo 'Changed command mapping requires the full command suite' >&2
         if "$preview"; then list_groups; exit 0; fi
         rm -rf -- "$work"

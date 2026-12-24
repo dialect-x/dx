@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh provider component-imports` to check [provider selection](docs/spec/providers.md) and retained interfaces without Node on Linux amd64.
-Changes to the motion example now select the component, motion and provider checks together.
+Use `tests/commands.sh --list --changed` to preview [focused checks](docs/spec/compiler-tests.md) for newly registered scripts and fixtures.
+Adding both together runs the inventory check and each affected group once, while changes to existing registrations still select full integration.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Teach `tests/commands.sh --changed` to recognize newly registered command scripts alongside new fixtures.
-Run the script inventory check and all affected groups once, keeping full integration for replaced, removed or ambiguous registrations.
+Separate the public declaration and Markdown link checks in [documentation integration](tests/doc-test.mjs) into a Node-free command group.
+Preserve exact diagnostics and ordering across link validation, route checks and combined runs.
 
 ## Bootstrap details
 
