@@ -272,6 +272,11 @@
       (let checked (try/result (apply (get parser decode) opts))
         (result/map-error checked (variant/fn argument/Error InvalidCombination))))))
 
+; Converts a decoded value and reports a failed conversion as an invalid argument combination.
+; Keeps the original declarations for help and completion.
+(fn (try-map A B) [(parser (Parser A)) (transform (-> A (result/T B text/T)))] (Parser B)
+  (validate (map parser transform)))
+
 ; Builds a value from two argument parsers.
 ; Merges their declarations and passes both decoded results to the constructor in order.
 (fn (combine A B C) [(left (Parser A)) (right (Parser B)) (make (-> A B C))] (Parser C)

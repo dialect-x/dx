@@ -51,8 +51,9 @@ In a supplied array the same word follows ordinary option parsing.
 
 Use `command/map` to turn a parser for one type into a parser for another without changing its declarations.
 The transformation runs only after successful decoding.
-Compose it with `command/validate` when the transformation returns a result.
-The [CSV to JSON Lines filter](../../../../../app/csv-json.dx) wraps that pair in `command/when-supplied` to validate explicit names only when present.
+Use `command/try-map` when the transformation returns `(result/T B text/T)`.
+A failure becomes `(InvalidCombination message)` and stops later decoders.
+The [CSV to JSON Lines filter](../../../../../app/csv-json.dx) wraps the conversion in `command/when-supplied` to validate explicit names only when present.
 
 ```dx
 (import std/command)
@@ -62,6 +63,26 @@ The [CSV to JSON Lines filter](../../../../../app/csv-json.dx) wraps that pair i
     (match (command/parse "demo" "" parser (array/literal _ "-vv"))
       ((Ok (Run true)) true)
       (_ false))))
+```
+
+For example, decode a positional Base64 value before passing bytes to the command.
+
+```dx
+(import std/base64)
+(import std/command)
+(import std/result)
+
+(fn/private payload [(word text/T)] (result/T byte-array/T text/T)
+  (result/map-error (base64/decode word) (lambda [_] "expected Base64 data")))
+
+(test "the command receives decoded bytes"
+  (let parser (command/try-map (command/required "data") payload)
+    (and
+      (match (command/parse "demo" "" parser (array/literal _ "Kg=="))
+        ((Ok (Run bytes)) (and (= (byte-array/length bytes) 1) (= (byte-array/get bytes 0) 42)))
+        (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "!"))
+        ((Err (InvalidCombination "expected Base64 data")) true) (_ false)))))
 ```
 
 ## Validate combinations

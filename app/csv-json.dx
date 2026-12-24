@@ -62,9 +62,9 @@
 ; Streams CSV to JSON Lines using explicit keys or a header of distinct nonempty names.
 (fn main [] unit/T
   (let names (cli/parse-as "csv-json" "Write one JSON object per CSV row. The first record supplies keys by default."
-    (command/when-supplied (command/validate (command/map
+    (command/when-supplied (command/try-map
       (command/rest "name" "Column names for headerless input, in field order.")
-      supplied))))
+      supplied)))
     (match (run (csv-input/rows) names)
       ((Ok _) ())
       ((Err {at position message reason})

@@ -16,9 +16,27 @@
   (command/combine (command/empty) parser (lambda [ignored item] (step trace digit item))))
 
 (fn/private checked [(trace (array/T i32/T)) (digit i32/T) (name text/T)] (command/Parser i32/T)
-  (command/validate (command/map (command/flag name)
+  (command/try-map (command/flag name)
     (lambda [bad] (result/T i32/T text/T)
-      (if (step trace digit bad) (raise name) (variant _ Ok digit))))))
+      (if (step trace digit bad) (raise name) (variant _ Ok digit)))))
+
+(test "try-map preserves argument errors and transforms only explicit valid inputs"
+  (let/* [
+    (trace (array/literal _ 0))
+    (parser (command/when-supplied (command/try-map (command/integer-or "jobs" 2 "j" :min 1)
+      (lambda [n] (result/T text/T text/T)
+        (if (!= (step trace 1 n) 2) (raise "expected a pair") (variant _ Ok (text/of n)))))))]
+    (and
+      (match (command/parse "demo" "" parser (array/literal text/T))
+        ((Ok (Run (None))) true) (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "--jobs" "0"))
+        ((Err (InvalidInteger "--jobs" "0" 1 _)) true) (_ false))
+      (= (array/get trace 0) 0)
+      (match (command/parse "demo" "" parser (array/literal _ "-j" "1"))
+        ((Err (InvalidCombination "expected a pair")) true) (_ false))
+      (match (command/parse "demo" "" parser (array/literal _ "--jobs=2"))
+        ((Ok (Run (Some "2"))) true) (_ false))
+      (= (array/get trace 0) 11))))
 
 (test "mapping a validated argument changes its type only on success"
   (let/* [
