@@ -49,7 +49,7 @@ Scheduling the original match after lowering it to a sequence can reenter the sa
 Use `body/reject-arm` to keep setup while discarding an impossible result.
 A synthetic trap must have an exit type for the emitter to supply Wasm `unreachable`.
 
-Run `node tests/command-exports.mjs --compiler FILE.wasm conditional-depth` for deep conditions and both arm directions.
+Run `tests/run-wasm.sh --compiler FILE.wasm conditional-depth conditional-command` for deep conditions and both arm directions.
 Test `dx check` and `dx build` separately because the checker and emitter have independent work lists.
 For protected bindings, run `tests/run-wasm.sh depth` and `bash tests/wasm/group.sh binding-depth --compiler FILE.wasm`.
 Both paths use the [same dX driver](../../../../../tests/wasm/depth/check-binding.dx) to check the exports of modules and executable commands.

@@ -1,0 +1,26 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private repeat [(value text/T)] text/T
+  (text/join (array/repeat value 2048) ""))
+
+(fn/private save [(name text/T) (body text/T)] unit/T
+  (let source (text/format "(import/fn observe \"host\" \"observe\" [i32/T] i32/T)\n"
+    "(fn run [(flag bool/T)] i32/T (do " body "))\n")
+    (match (utf8/encode source)
+      ((Ok bytes)
+        (match (cli/write-file (text/format name ".dx") bytes)
+          ((Ok _) ())
+          (_ (trap))))
+      (_ (trap)))))
+
+; Generates deep nests in either arm and in the condition of a predicted branch.
+(fn main [] unit/T
+  (do
+    (save "right" (text/format (repeat "(if flag 0 ") "(observe 1)" (repeat ")") " 42"))
+    (save "left" (text/format (repeat "(if flag ") "(observe 1)" (repeat " 0)") " 42"))
+    (save "condition" (text/format
+      "(if/likely " (repeat "(if ") "flag" (repeat " true false)") " (observe 1) (observe 2))\n"
+      "(select (observe 3) (observe 4) flag)"))))

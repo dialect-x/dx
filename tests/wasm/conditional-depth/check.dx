@@ -1,0 +1,36 @@
+(import std/cli)
+(import std/wasm)
+
+; Checks and clears the recorded operands.
+(import/fn matches "host" "matches" [(array/T i32/T)] bool/T)
+; Evaluates the deeply nested true arm.
+(import/fn left "left" "run" [bool/T] i32/T)
+; Evaluates the deeply nested false arm.
+(import/fn right "right" "run" [bool/T] i32/T)
+; Evaluates the deeply nested condition.
+(import/fn condition "condition" "run" [bool/T] i32/T)
+; Exits before the unreachable host call.
+(import/fn choose "folded" "choose" [] i32/T)
+
+(fn/private arm [(run (-> bool/T i32/T)) (flag bool/T)] bool/T
+  (and (= (run (bool/! flag)) 42) (matches (array/literal i32/T))
+    (= (run flag) 42) (matches (array/literal _ 1))))
+
+(fn/private predicted [] bool/T
+  (let bytes (match (cli/read-file-bytes "condition.wasm" 1048576) ((Ok data) data) (_ (trap)))
+    (match (wasm/custom-sections bytes "metadata.code.branch_hint")
+      ((Ok (:array _)) true)
+      (_ false))))
+
+(fn/private expect [(label text/T) (ok bool/T)] unit/T
+  (if ok () (do (cli/eprintln label) (trap))))
+
+; Checks the skipped and taken arms, prediction metadata and strict selection order.
+(fn main [] unit/T
+  (do
+    (expect "Unexpected false arm" (arm right false))
+    (expect "Unexpected true arm" (arm left true))
+    (expect "Expected a single prediction section" (predicted))
+    (expect "Unexpected selection results" (and (= (condition true) 3) (= (condition false) 4)))
+    (expect "Unexpected operand order" (matches (array/literal _ 1 3 4 2 3 4)))
+    (expect "Unexpected folded return" (= (choose) 42))))

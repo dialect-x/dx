@@ -1,0 +1,2 @@
+; Supplies the declared boolean import only for unstripped modules.
+(fn missing [] bool/T (trap))

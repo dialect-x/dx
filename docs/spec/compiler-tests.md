@@ -100,6 +100,8 @@ The [program tests](../../compiler/program.test.dx) verify that a reported missi
 
 The [diagnostic suite](../../compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
 The [checker session](../../tests/check-session.mjs) exercises aliases, generic inference and iterator errors across revisions.
+Use `tests/run-wasm.sh conditional-depth conditional-command` to [nest conditionals](../../tests/wasm/conditional-depth/generate.dx) 2,048 levels deep in either arm and in a predicted condition.
+The [command check](../../tests/wasm/conditional-depth/run.sh) replaces one file between resident builds and compares each result with its independently batched binary.
 Run `tests/run-wasm.sh branch-hints` to check the [branch hint payload](../../tests/wasm/branch-hints/check.dx) and compare hinted and plain execution.
 A return in the condition must leave no prediction metadata.
 The [placement check](../../tests/wasm/branch-hints/placement.dx) reads the independent `wasm-tools print` output to verify that each prediction immediately precedes its conditional instruction.

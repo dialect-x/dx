@@ -55,6 +55,7 @@
       (new Row "link" (variant Area Wasm) "Host function imports, re-exports and recursive signatures")
       (new Row "constants" (variant Area Wasm) "Reference globals and constant table expressions")
       (new Row "function-refs" (variant Area Wasm) "Native function reference signatures and nullability")
+      (new Row "conditional-depth" (variant Area Wasm) "Deep conditional arms and prediction metadata")
       (new Row "depth" (variant Area Wasm) "Nested inference, records and field assignments")
       (new Row "calls" (variant Area Wasm) "Deep callback chains and call evaluation order")
       (new Row "arithmetic" (variant Area Wasm) "Deep arithmetic, operand order and early exits")

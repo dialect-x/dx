@@ -1,0 +1,5 @@
+; Fails if the folded condition reaches its discarded operand.
+(import/fn missing "absent" "missing" [] bool/T)
+
+; Returns immediately from a known branch.
+(fn choose [] i32/T (if (if (< 3 2) (missing) true) (return 42) 0))

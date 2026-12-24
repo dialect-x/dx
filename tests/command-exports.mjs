@@ -1,5 +1,4 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
-import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkAtomicMemory} from './atomic-memory.mjs'
 import assert from 'node:assert/strict'
 import {execFileSync, spawnSync} from 'node:child_process'
@@ -144,7 +143,7 @@ function exercise(bytes) {
 }
 
 // Reuse the compiled command for independent emission checks.
-// Keep launcher comparisons for file output, resident builds and deep inputs.
+// Keep launcher comparisons for file output and resident builds.
 function emit() {
   return fixtureCommand(compiled, cwd, entry, 'build')
 }
@@ -1139,72 +1138,6 @@ function checkHostBindings(indirect) {
   }
 }
 
-// Keep one session for the same entry and directory grants across all emission groups.
-const compiler = standaloneSession(selected[1], entry)
-let firstGroup = true
-async function residentBuilds(check) {
-  // A fresh command checks the first result of every group.
-  // Use the public launcher for the first group and keep Wasmtime's stack for deep inputs.
-  let compare = firstGroup || check === checkConditionalDepth ? () => build(selected, 'cold.wasm') : emit
-  firstGroup = false
-  await check(async program => {
-    writeFileSync(entry, program)
-    const reply = await compiler.build()
-    assert.equal(reply.ok, true, reply.diagnostic)
-    const bytes = Buffer.from(reply.wasm, 'base64')
-    if (compare) {
-      assert.deepEqual(bytes, compare())
-      compare = undefined
-    }
-    return bytes
-  })
-}
-
-async function checkConditionalDepth(build) {
-  const depth = 2048
-  for (const left of [false, true]) {
-    const arm = (left ? '(if flag ' : '(if flag 0 ').repeat(depth) +
-      '(observe 1)' + (left ? ' 0)' : ')').repeat(depth)
-    const bytes = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
-(fn run [(flag bool/T)] i32/T (do ${arm} 42))
-(export "run" run)
-(fn main [] unit/T ())`)
-    const events = []
-    const {run} = new WebAssembly.Instance(new WebAssembly.Module(bytes), {
-      host: {observe(n) { events.push(n); return n }}
-    }).exports
-    assert.equal(run(!left), 42)
-    assert.deepEqual(events, [])
-    assert.equal(run(left), 42)
-    assert.deepEqual(events, [1])
-  }
-
-  // A nested test produces a boolean even when the outer result is discarded.
-  const test = '(if '.repeat(depth) + 'flag' + ' true false)'.repeat(depth)
-  const bytes = await build(`(import/fn observe "host" "observe" [i32/T] i32/T)
-(fn run [(flag bool/T)] i32/T
-  (do
-    (if/likely ${test} (observe 1) (observe 2))
-    (select (observe 3) (observe 4) flag)))
-(export "run" run)
-(fn main [] unit/T ())`)
-  const events = []
-  const module = new WebAssembly.Module(bytes)
-  assert.equal(WebAssembly.Module.customSections(module, 'metadata.code.branch_hint').length, 1)
-  const {run} = new WebAssembly.Instance(module, {
-    host: {observe(n) { events.push(n); return n }}
-  }).exports
-  assert.equal(run(1), 3)
-  assert.equal(run(0), 4)
-  assert.deepEqual(events, [1, 3, 4, 2, 3, 4])
-
-  const folded = await build(`(import/fn missing "absent" "missing" [] bool/T)
-(fn choose [] i32/T (if (if (< 3 2) (missing) true) (return 42) 0))
-(export "choose" choose)
-(fn main [] unit/T ())`)
-  assert.equal((await WebAssembly.instantiate(folded)).instance.exports.choose(), 42)
-}
-
 const checks = new Map([
   ['memory', checkMemory],
   ['atomic-memory', checkAtomics],
@@ -1235,7 +1168,7 @@ const checks = new Map([
   ['trait-reachability', 'reachability-command'],
   ['discarded-calls', 'calls-command'],
   ['discard', ['discard-command', 'discarded-branch-command']],
-  ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
+  ['conditional-depth', 'conditional-command'],
   ['order', 'order'],
   ['exports', checkExports],
   ['globals', checkGlobals],
@@ -1273,6 +1206,5 @@ try {
     execFileSync('bash', ['tests/run-wasm.sh', ...args], {stdio: 'inherit'})
   }
 } finally {
-  compiler.close()
   rmSync(cwd, {recursive: true, force: true})
 }

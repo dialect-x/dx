@@ -2,6 +2,7 @@ link module order
 constants module
 function-refs module
 depth module binding-depth
+conditional-depth module conditional-command
 calls module
 arithmetic module
 wide module

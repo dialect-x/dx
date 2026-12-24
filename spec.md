@@ -122,14 +122,15 @@ Use `tests/run-wasm.sh aggregates aggregate-command` to [verify aggregate scalar
 Use `tests/run-wasm.sh --changed` to select [branch, selection, propagation and fallback checks](docs/spec/emission-tests.md#optimization-checks) independently for modules and commands.
 Run `tests/run-wasm.sh derivations derivation-command` to [check enum derivations](bench/enums.md), including fresh allocations across 10,001 tags.
 Run the [discard and reachability groups](docs/spec/emission-tests.md#optimization-checks) separately for unused operands, branches, calls and trait imports.
+Use `tests/run-wasm.sh conditional-depth conditional-command` for [deep branches and resident rebuilds](docs/spec/compiler-tests.md).
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move the [deep conditional checks](tests/command-exports.mjs) to shared dX fixtures.
-Exercise both nesting directions and prediction metadata and remove the remaining resident build wrapper from the export runner.
+Move the [table limit and active element checks](tests/command-exports.mjs) to shared dX fixtures.
+Verify unsigned limits, imported and owned table indices and initialization order.
 
 ## Bootstrap details
 
