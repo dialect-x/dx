@@ -1,0 +1,28 @@
+; Limits exports to the functions exercised by the host.
+(module/exports explicit)
+; Names a host parameter type.
+(type/alias Count i32/T)
+; Records an operand and increments its value.
+(import/fn mark "host" "mark" [Count] Count)
+; Returns an arbitrary host integer as a boolean.
+(import/fn flag "host" "flag" [i32/T] bool/T)
+; Records a value without returning a result.
+(import/fn record "host" "record" [i32/T] unit/T)
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Observes left-to-right evaluation across two calls.
+(fn run [(x i32/T)] i32/T (- (mark (* x 2)) (mark (+ 1 x))))
+; Composes two calls to the same import.
+(fn chain [] i32/T (mark (mark -1)))
+; Converts a host flag to a canonical boolean.
+(fn normalized [(n i32/T)] bool/T (flag (mark n)))
+; Checks conditional evaluation after an effect.
+(fn guarded [(n i32/T)] i32/T (do (record n) (if (flag n) (mark n) 0)))
+; Exposes the subtraction.
+(export "run" run)
+; Exposes nested calls.
+(export "chain" chain)
+; Exposes boolean normalization.
+(export "normalized" normalized)
+; Exposes the guarded call.
+(export "guarded" guarded)

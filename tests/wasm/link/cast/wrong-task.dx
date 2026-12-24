@@ -1,0 +1,4 @@
+; Widens the payload while retaining the recursive step.
+(enum Task (Done i64/T) (Step (-> i32/T Task)))
+; Requires an evaluator for the widened task.
+(import/fn evaluator "p" "evaluator" [] (FnRef Task i32/T))

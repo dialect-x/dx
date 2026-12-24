@@ -1,0 +1,10 @@
+; Shifts the local type indices with another closure.
+(struct Noise [(f (-> i64/T i64/T))])
+; Embeds a closure returning the task type.
+(enum Task (Done i32/T) (Step (-> i32/T Task)))
+; Obtains the provider evaluator.
+(import/fn evaluator "p" "evaluator" [] (FnRef Task i32/T))
+; Runs a task whose closure captures its input.
+(fn run [(n i32/T)] i32/T
+  (apply (evaluator)
+    (variant Task Step (lambda [(x i32/T)] Task (variant Task Done (+ x n))))))

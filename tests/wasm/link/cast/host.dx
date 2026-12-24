@@ -1,0 +1,18 @@
+(import shape :as m)
+
+; Keeps the original reference across calls.
+(global (mut node) (Nullable m/Node) (ref/null m/Node))
+; Counts the consumer's calls.
+(global (mut count) i32/T 0)
+
+; Saves a node returned by the provider.
+(fn save [(v m/Node)] unit/T (global/set node (ref/nullable v)))
+
+; Serves the original node to the consumer.
+(fn make [] m/Node
+  (do
+    (global/set count (+ 1 (global/get count)))
+    (ref/require-non-null (global/get node))))
+
+; Reports the number of calls.
+(fn calls [] i32/T (global/get count))

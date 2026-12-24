@@ -1,0 +1,26 @@
+(import std/cli)
+(import std/list)
+(import std/wasm)
+
+(fn/private index [(exports (list/T wasm/Export)) (name text/T)] i32/T
+  (match (list/find exports (lambda [item] (text/= (get item name) name)))
+    ((Some {kind (Function) index i}) i)
+    (_ (trap))))
+
+; Wasm cannot compare function references directly.
+; Check that each factory returns the exported function itself.
+(fn main [] unit/T
+  (let/* [
+    (bytes (match (cli/read-file-bytes "provider.wasm" 1048576) ((Ok b) b) (_ (trap))))
+    (exports (match (wasm/exports bytes) ((Ok items) items) (_ (trap))))
+    (bodies (match (wasm/code-bodies bytes) ((Ok items) items) (_ (trap))))
+    (check (lambda [(factory text/T) (name text/T)] unit/T
+      (let body (array/get bodies (index exports factory))
+        (match (wasm/body-instructions bytes body)
+          ((Ok (Link (RefFunc target) (Link (End) (Empty))))
+            (if (= target (index exports name)) () (trap)))
+          (_ (trap))))))]
+    (do
+      (match (wasm/imports bytes) ((Ok (Empty)) ()) (_ (trap)))
+      (check "factory" "direct")
+      (check "codec" "decode"))))

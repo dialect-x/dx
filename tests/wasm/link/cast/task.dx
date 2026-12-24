@@ -1,0 +1,9 @@
+; Embeds a closure returning the task type.
+(enum Task (Done i32/T) (Step (-> i32/T Task)))
+; Runs each step with a constant input.
+(fn evaluate [(task Task)] i32/T
+  (match task
+    ((Done n) n)
+    ((Step f) (evaluate (f 2)))))
+; Exposes the evaluator as a native function.
+(fn evaluator [] (FnRef Task i32/T) (ref/func evaluate))

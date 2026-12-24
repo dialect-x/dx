@@ -1,0 +1,21 @@
+(import std/pair)
+; Reads the host seed.
+(import/global seed "h" "seed" i32/T)
+; Records one integer.
+(import/fn put "h" "put" [i32/T] unit/T)
+; Exposes a mutable host result.
+(import/global (mut result) "h" "result" i32/T)
+; Samples the host floating-point function.
+(import/fn sample "h" "sample" [f32/T] f64/T)
+; Returns two native results.
+(import/values split "h" "split" [i64/T] (pair/T i64/T i32/T))
+; Exports the zero-result procedure.
+(export "put" put)
+; Exports the floating-point function.
+(export "sample" sample)
+; Exports the native result pair.
+(export "split" split)
+; Exports a second label for the same function.
+(export "alias" split)
+; Updates the host result.
+(fn run [] unit/T (global/set result (+ 1 (global/get seed))))

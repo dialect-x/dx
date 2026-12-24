@@ -1,0 +1,24 @@
+(import std/pair)
+(fn/private notify [] unit/T ())
+; Exports a zero-result procedure.
+(export/values "notify" notify)
+; Initializes both slots with the native procedure.
+(table handlers funcref 2 :init (ref/values notify))
+; Overrides the first handler with the same procedure.
+(elements handlers 0 [(ref/values notify)])
+; Stores the procedure in a global.
+(global saved funcref (ref/values notify))
+; Returns the saved handler.
+(fn original [] funcref (global/get saved))
+; Reads one handler.
+(fn handler [(i i32/T)] funcref (table/get handlers i))
+; Restores the first slot.
+(fn reset [] unit/T (table/set handlers 0 (ref/values notify)))
+; Initializes all slots with the default result pair.
+(table parts funcref 3 5 :init (ref/values fallback))
+; Overrides the middle slot.
+(elements parts 1 [(ref/values patch)])
+(fn/private fallback [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 7)))
+(fn/private patch [(n i32/T)] (pair/T i32/T i64/T) (pair/make (+ n 1) (i64/from-i32 -1)))
+; Reads a function returning two native results.
+(fn entry [(i i32/T)] funcref (table/get parts i))

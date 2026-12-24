@@ -1,0 +1,14 @@
+; Describes the unary callback.
+(type/alias Unary (FnRef i32/T i32/T))
+; Describes a callback factory.
+(type/alias Choose (FnRef Unary i32/T Unary))
+; Selects a native callback.
+(import/fn choose "p" "choose" [Unary i32/T] Unary)
+; Doubles the input.
+(fn twice [(x i32/T)] i32/T (* x 2))
+; Returns the imported factory.
+(fn pick [] Choose (ref/func choose))
+; Calls the selected callback directly.
+(fn direct [(n i32/T)] i32/T (apply (choose (ref/func twice) n) 20))
+; Calls the selected callback through the returned factory.
+(fn indirect [(n i32/T)] i32/T (apply (apply (pick) (ref/func twice) n) 20))

@@ -1,0 +1,8 @@
+(import left)
+(import right)
+; Adds a nested declaration after both dependencies.
+(namespace extra
+  ; Supplies the nested count.
+  (import/global count "h" "extra" i32/T))
+; Ends the list with a function in the entry module.
+(import/fn read "h" "entry" [] i32/T)

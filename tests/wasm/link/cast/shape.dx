@@ -1,0 +1,8 @@
+; Carries a visitor on its own type.
+(struct Node [(visit (FnRef Node Node))])
+; Encodes text into optional bytes.
+(type/alias Encode (FnRef text/T (Nullable byte-array/T)))
+; Decodes bytes into optional text.
+(type/alias Decode (FnRef byte-array/T (Nullable text/T)))
+; Chooses a decoder for an encoder.
+(type/alias Codec (FnRef Encode Decode))

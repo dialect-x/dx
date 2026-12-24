@@ -1,0 +1,88 @@
+(import std/pair)
+
+; Represents a unary callback.
+(type/alias Step (FnRef i32/T i32/T))
+; Represents a widening callback.
+(type/alias Wide (FnRef i32/T i64/T))
+; Describes a selector with two native results.
+(type/alias Selector (FnRef Step [Step Wide]))
+; Describes a table entry with two integer results.
+(type/alias Parts (FnRef i32/T [i32/T i64/T]))
+
+; Calls the native zero-result entry.
+(import/fn notify "entry" "notify" [] unit/T)
+; Returns the saved procedure.
+(import/fn original "entry" "original" [] funcref)
+; Returns a procedure from the handler table.
+(import/fn handler "entry" "handler" [i32/T] funcref)
+; Restores the first handler.
+(import/fn reset "entry" "reset" [] unit/T :wasm/type (FnRef unit/T))
+; Returns the default or overridden pair procedure.
+(import/fn entry "entry" "entry" [i32/T] funcref)
+
+(fn/private call [(f funcref)] unit/T (apply (ref/cast (FnRef []) f)))
+
+(fn/private parts [(slot i32/T) (first i32/T) (second i32/T)] bool/T
+  (let [a b] (apply (ref/cast Parts (entry slot)) 41)
+    (and (= a first) (i64/= b (i64/from-i32 second)))))
+
+; Checks procedure and pair entries after initialization and assignment.
+(fn entries [] bool/T
+  (do
+    (notify)
+    (call (original))
+    (call (handler 0))
+    (call (handler 1))
+    (reset)
+    (call (handler 0))
+    (and (parts 0 41 7) (parts 1 42 -1) (parts 2 41 7))))
+
+; Counts calls across the receiver and the provider.
+(import/fn count "p" "count-calls" [] i32/T)
+; Calls the selector directly.
+(import/fn direct "receiver" "direct" [i32/T] i64/T)
+; Calls the selector through a table.
+(import/fn indirect "receiver" "indirect" [i32/T] i64/T)
+; Calls the re-exported selector.
+(import/values again "receiver" "again" [Step] (pair/T Step Wide))
+; Doubles the input.
+(import/fn twice "receiver" "twice" [i32/T] i32/T)
+; Returns the erased selector.
+(import/fn erased "receiver" "erased" [] non-null-funcref)
+; Returns the typed selector.
+(import/fn typed "receiver" "typed" [] Selector)
+
+; Records the effect of the callback supplied by this module.
+(global (mut seen) i32/T 0)
+
+(fn/private mark [(x i32/T)] i32/T
+  (do (global/set seen x) (+ x 1)))
+
+(fn/private invoke [(f Selector) (x i32/T)] bool/T
+  (let [step wide] (apply f (ref/func mark))
+    (and (i64/= (wide (step x)) (i64/from-i32 (+ x 1))) (= (global/get seen) x))))
+
+; Checks native result order and observes callback identity across modules.
+(fn results [] bool/T
+  (and (i64/= (direct -7) (i64/from-i32 -14))
+    (i64/= (indirect 21) (i64/from-i32 42))
+    (let [step wide] (again (ref/func twice))
+      (i64/= (wide (step 9)) (i64/from-i32 18)))
+    (= (count) 3)
+    (invoke (ref/cast Selector (erased)) 17)
+    (invoke (typed) -20)
+    (= (count) 5)))
+
+; Updates a mutable host global.
+(import/fn run "alias" "run" [] unit/T :wasm/type (FnRef unit/T))
+; Exposes the host global written by the alias module.
+(import/global (mut result) "h" "result" i32/T)
+; Forwards the host result.
+(import/fn put "alias" "put" [i32/T] unit/T)
+
+; Sends the computed global value to the re-exported host function.
+(fn forward [] i32/T
+  (do
+    (run)
+    (put (global/get result))
+    (global/get result)))

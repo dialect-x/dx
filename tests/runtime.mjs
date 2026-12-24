@@ -1,5 +1,5 @@
 import {execFileSync} from 'node:child_process'
-import {driverGroups, moduleGroups} from './module-group.mjs'
+import {driverGroups} from './module-group.mjs'
 import {checkPassiveElements} from './passive-elements.mjs'
 import {checkArrayData} from './array-data.mjs'
 import assert from 'node:assert/strict'
@@ -23,12 +23,9 @@ if (!work || (!command && !adapter) || args.length) throw new Error('Usage: node
 const memory = adapter && memoryFixtures(adapter)
 const compile = memory?.compile ?? moduleCompiler(work, command, {precompile: true})
 // The command scheduler owns the drivers in core mode and preserves serial execution with one job.
-if (adapter && driverGroups.length) {
-  execFileSync('bash', ['tests/run-wasm.sh', '--adapter', adapter, ...driverGroups], {stdio: 'inherit'})
-}
-for (const [name, check] of Object.entries(moduleGroups)) {
-  if ((core || adapter) && driverGroups.includes(name)) continue
-  check(work, compile, adapter ? ['--adapter', adapter] : ['--compiler', command])
+if (!core) {
+  const selection = adapter ? ['--adapter', adapter] : ['--compiler', command, '--jobs', '1']
+  execFileSync('bash', ['tests/run-wasm.sh', ...selection, ...driverGroups], {stdio: 'inherit'})
 }
 
 {

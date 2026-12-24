@@ -1,0 +1,4 @@
+; Names a wider callback.
+(type/alias Wide (FnRef i64/T i64/T))
+; Requests an incompatible nested callback signature.
+(import/fn choose "p" "choose" [Wide i32/T] Wide)

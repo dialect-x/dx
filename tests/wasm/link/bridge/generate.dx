@@ -1,0 +1,26 @@
+(import std/array)
+(import std/cli)
+(import std/text)
+(import std/utf8)
+
+(fn/private save [(path text/T) (source text/T)] unit/T
+  (match (utf8/encode source)
+    ((Ok bytes) (match (cli/write-file path bytes) ((Ok _) ()) (_ (trap))))
+    (_ (trap))))
+
+; Places the two provider functions immediately beyond the single-byte import index range.
+(fn main [] unit/T
+  (do
+    (save "environment.wast" (text/format "(module\n"
+      (text/join (array/init 128 (lambda [i]
+        (text/format "  (func (export \"f" i "\") (result i32) i32.const " i ")"))) "\n")
+      ")\n(register \"env\")\n"))
+    (save "indices.dx" (text/format
+      (text/join (array/init 128 (lambda [i]
+        (text/format "(import/fn f" i " \"env\" \"f" i "\" [] i32/T)"))) "\n")
+      "\n(import/fn inc \"p\" \"inc\" [i32/T] i32/T)\n"
+      "(import/fn dec \"p\" \"dec\" [i32/T] i32/T)\n"
+      "(export \"again\" inc)\n"
+      "(fn increment [] (FnRef i32/T i32/T) (ref/func inc))\n"
+      "(fn decrement [] (FnRef i32/T i32/T) (ref/func dec))\n"
+      "(fn local [(x i32/T)] i32/T (inc (inc x)))\n"))))

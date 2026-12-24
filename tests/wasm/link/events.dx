@@ -1,0 +1,15 @@
+(import/tag failure "trace" "failure" [i32/T]) ; Identifies a failed operand.
+(import/fn count "trace" "count" [] i32/T) ; Reads the verified trace length.
+(import/fn run "operand" "run" [i32/T] i32/T) ; Calls the two operands.
+(import/fn chain "operand" "chain" [] i32/T) ; Calls nested imports.
+(import/fn normalized "raw" "normalized" [i32/T] i32/T) ; Exposes the raw boolean result.
+(import/fn guarded "operand" "guarded" [i32/T] i32/T) ; Observes guarded effects.
+
+; Checks evaluation order and requires an exception to skip the second operand.
+(fn verify [] bool/T
+  (and (= (run 5) 4) (= (count) 2)
+    (try (do (run 7) false) (catch failure [n] (= n 14)))
+    (= (count) 3)
+    (= (chain) 3) (= (count) 5)
+    (= (normalized -5) 1) (= (count) 7)
+    (= (guarded 0) 0) (= (guarded -3) -1) (= (count) 12)))

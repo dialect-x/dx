@@ -1,0 +1,11 @@
+; Declares the callback before its parameter type.
+(struct Right [(n i32/T) (f (FnRef Left i32/T))])
+; Completes the cycle through an array.
+(struct Left [(right (array/T Right))])
+; Obtains the provider reader.
+(import/fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))
+; Provides an alternative local callback.
+(fn zero [(l Left)] i32/T 0)
+; Applies the reader to a locally built record.
+(fn run [(n i32/T)] i32/T
+  (apply (forward (ref/func zero)) (new Left (array/literal Right (new Right n (ref/func zero))))))

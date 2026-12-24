@@ -1,0 +1,14 @@
+; Perturbs the consumer type inventory.
+(struct ConsumerOnly [(names (array/T text/T))])
+; Stores a reader that accepts its containing record.
+(struct Box [(n i32/T) (read (FnRef Box i32/T))])
+; Names the recursive reader.
+(type/alias Read (FnRef Box i32/T))
+; Passes the reader through a separately compiled provider.
+(import/fn forward "p" "forward" [Read] Read)
+; Reads the stored value.
+(fn unbox [(b Box)] i32/T (get b n))
+; Uses the returned reader on its own container.
+(fn run [(n i32/T)] i32/T
+  (let read (forward (ref/func unbox))
+    (apply read (new Box n read))))

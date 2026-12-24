@@ -1,0 +1,14 @@
+; Stores a reader that accepts its containing record.
+(struct Box [(n i32/T) (read (FnRef Box i32/T))])
+; Names the recursive reader.
+(type/alias Read (FnRef Box i32/T))
+; Passes the reader through a host function.
+(import/fn forward "env" "forward" [Read] Read)
+; Stores the imported function in a global.
+(global forwarder (FnRef Read Read) (ref/func forward))
+; Reads the stored value.
+(fn unbox [(b Box)] i32/T (get b n))
+; Calls the global and then the returned reader.
+(fn run [(n i32/T)] i32/T
+  (let read (apply (global/get forwarder) (ref/func unbox))
+    (apply read (new Box n read))))

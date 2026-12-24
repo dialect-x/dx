@@ -1,0 +1,49 @@
+(import shape :as m)
+
+; Creates the original node.
+(import/fn make "p" "make" [] m/Node)
+; Returns the original node.
+(import/fn echo "p" "echo" [m/Node] m/Node)
+; Represents the encoder signature.
+(import/fn encode "p" "encode" [text/T] (Nullable byte-array/T))
+; Represents the decoder signature.
+(import/fn decode "p" "decode" [byte-array/T] (Nullable text/T))
+; Returns the provider's decoder.
+(import/fn codec "p" "codec" [m/Encode] m/Decode)
+; Stores the original node before the consumer requests it.
+(import/fn save "host" "save" [m/Node] unit/T :wasm/type (FnRef m/Node unit/T))
+; Reads the number of requests.
+(import/fn calls "host" "calls" [] i32/T)
+; Retrieves the node through an erased reference.
+(import/fn recover "consumer" "recover" [] m/Node)
+; Sends the node through both modules.
+(import/fn pass "consumer" "pass" [m/Node] m/Node)
+; Narrows an erased function to the nested signature.
+(import/fn cast "consumer" "cast" [funcref] (Nullable m/Codec))
+; Classifies an erased reference.
+(import/fn kind "consumer" "kind" [funcref] i32/T)
+
+; Checks reference identity and distinguishes recursive and packed signatures.
+(fn references [] bool/T
+  (let node (make)
+    (do
+      (save node)
+      (and (ref/same (recover) node)
+        (= (calls) 1)
+        (ref/same (pass node) node)
+        (= (kind (ref/func pass)) 4)
+        (= (kind (ref/func echo)) 4)
+        (= (kind (ref/func encode)) 1)
+        (= (kind (ref/func decode)) 2)
+        (= (kind (ref/func codec)) 3)
+        (ref/is-null (cast (ref/null-func)))))))
+
+; Calls the decoder returned through the recovered nested function.
+(fn nested [] bool/T
+  (let/* [
+    (choose (ref/require-non-null (cast (ref/func codec))))
+    (reader (choose (ref/func encode)))]
+    (and (= (kind reader) 2) (ref/is-null (reader (byte-array/repeat 0 1))))))
+
+; Traps on an encoder passed as a codec.
+(fn wrong [] (Nullable m/Codec) (cast (ref/func encode)))

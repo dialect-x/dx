@@ -1,0 +1,6 @@
+; Names a unary callback.
+(type/alias Unary (FnRef i32/T i32/T))
+; Increments the input.
+(fn inc [(x i32/T)] i32/T (+ x 1))
+; Chooses a local or supplied callback.
+(fn choose [(f Unary) (n i32/T)] Unary (if (< n 0) (ref/func inc) f))

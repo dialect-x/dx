@@ -1,0 +1,62 @@
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/list)
+(import std/text)
+(import std/wasm)
+
+(fn/private read [(name text/T)] byte-array/T
+  (match (cli/read-file-bytes name 1048576) ((Ok bytes) bytes) (_ (trap))))
+
+(fn/private imports [(bytes byte-array/T)] (array/T wasm/Import)
+  (match (wasm/imports bytes) ((Ok items) (array/of-list items)) (_ (trap))))
+
+(fn/private dependencies [] unit/T
+  (match (imports (read "dependencies.wasm"))
+    ((:array {name "now"} {name "common"} {name "left"} {name "right"} {name "extra"} {name "entry"}) ())
+    (_ (trap))))
+
+(fn/private order [(bytes byte-array/T) (command bool/T) (last text/T)] unit/T
+  (let items (imports bytes)
+    (do
+      (if (iter/all (iter/range 0 (array/length items)) (lambda [i]
+        (text/= (get (array/get items i) module) "h"))) () (trap))
+      (match items
+        ((:array {name "seed" descriptor (Global _ _)} {name "read" descriptor (Function _)}
+          {name "heap" descriptor (Memory _)} {name "dead" descriptor (Function _)}
+          {name "signal" descriptor (Tag _)} {name "slots" descriptor (Table _ _)}
+          {name field descriptor (Function _)})
+          (if (and (! command) (text/= field last)) () (trap)))
+        ((:array {name "seed" descriptor (Global _ _)} {name "read" descriptor (Function _)}
+          {name "heap" descriptor (Memory _)} {name "signal" descriptor (Tag _)}
+          {name "slots" descriptor (Table _ _)} {name field descriptor (Function _)})
+          (if (and command (text/= field last)) () (trap)))
+        (_ (trap))))))
+
+; A Wasm registry resolves both imports to the same function.
+; Rename the last occurrence in a copy so two distinct results expose reversed indices.
+(fn/private split [(bytes byte-array/T)] unit/T
+  (let/* [
+    (sections (match (wasm/sections bytes) ((Ok entries) entries) (_ (trap))))
+    (section (match (list/find sections (lambda [s] (= (get s id) 2)))
+      ((Some s) s) (_ (trap))))
+    (start (get section payload-offset))
+    (end (+ start (get section length)))
+    (at (iter/fold (iter/range (+ start 4) end) -1 (lambda [last i]
+      (if (and (= (byte-array/get bytes (- i 4)) 4)
+        (iter/all (iter/range 0 4) (lambda [j]
+          (= (byte-array/get bytes (+ (- i 3) j)) (text/code-unit-at "read" j)))))
+        i last))))]
+    (byte-array/set bytes at (text/code-unit-at "2" 0))))
+
+; Checks the original import sequence before separating the two host lookups.
+(fn main [] unit/T
+  (let/* [
+    (command (match (cli/args) ((:array "order") true) ((:array "link") false) (_ (trap))))
+    (bytes (read "order.wasm"))]
+    (do
+      (if command () (dependencies))
+      (order bytes command "read")
+      (split bytes)
+      (order bytes command "rea2")
+      (cli/write-bytes bytes))))

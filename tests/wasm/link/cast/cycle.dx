@@ -1,0 +1,8 @@
+; Points to an array of callback records.
+(struct Left [(right (array/T Right))])
+; Carries a callback on the enclosing record.
+(struct Right [(n i32/T) (f (FnRef Left i32/T))])
+; Reads the first record.
+(fn read [(l Left)] i32/T (get (array/get (get l right) 0) n))
+; Returns the reader through a recursive signature.
+(fn forward [(ignored (FnRef Left i32/T))] (FnRef Left i32/T) (ref/func read))

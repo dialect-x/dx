@@ -1,0 +1,11 @@
+(import std/pair)
+; Names a narrow count.
+(type/alias Count i32/T)
+; Names the widened value.
+(type/alias Wide i64/T)
+; Describes an empty host result.
+(type/alias Done unit/T)
+; Names an erased callback.
+(type/alias Callback funcref)
+; Pairs the two widths.
+(type/alias Parts (pair/T Count Wide))

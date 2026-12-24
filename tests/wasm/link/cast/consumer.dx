@@ -1,0 +1,30 @@
+(import shape :as m)
+(import std/pair)
+; Requests a node from the host.
+(import/fn make "host" "make" [] m/Node)
+; Passes a node through the provider.
+(import/fn echo "p" "echo" [m/Node] m/Node)
+; Receives a pair of words.
+(import/fn words "p" "words" [i32/T] (pair/T i32/T i64/T))
+; Receives a flag and an integer.
+(import/fn flags "p" "flags" [] (pair/T bool/T i32/T))
+; Returns both word sizes as native results.
+(export/values "split" words)
+; Returns a native flag and integer.
+(export/values "bits" flags)
+; Narrows a host result after erasure.
+(fn recover [] m/Node (ref/cast m/Node (eq/of-ref (make))))
+; Returns a node through an imported function.
+(fn pass [(v m/Node)] m/Node (echo v))
+; Checks an optional nested function signature.
+(fn cast [(f funcref)] (Nullable m/Codec) (ref/cast (Nullable m/Codec) f))
+; Distinguishes six native function signatures.
+(fn kind [(f funcref)] i32/T
+  (match f
+    ((:is m/Encode _) 1)
+    ((:is m/Decode _) 2)
+    ((:is m/Codec _) 3)
+    ((:is (FnRef m/Node m/Node) _) 4)
+    ((:is (FnRef bool/T unit/T i32/T) _) 5)
+    ((:is (FnRef i32/T i32/T i32/T) _) 6)
+    (_ 0)))

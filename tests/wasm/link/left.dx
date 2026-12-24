@@ -1,0 +1,3 @@
+(import common)
+; Adds the first sibling import.
+(import/global value "h" "left" i32/T)

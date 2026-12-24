@@ -1,0 +1,36 @@
+(import data/types :as t)
+; Renames a count through a second module.
+(type/alias Local t/Count)
+; Widens an argument in the host.
+(import/fn widen "host" "widen" [Local] t/Wide)
+; Reports a wide value.
+(import/fn note "host" "note" [t/Wide] t/Done)
+; Returns both widths as separate results.
+(import/values split "host" "split" [Local] t/Parts)
+; Carries a narrow and a wide value.
+(import/tag signal "host" "signal" [Local t/Wide])
+; Shares a running total with the host.
+(import/global (mut total) "host" "total" t/Wide)
+; Supplies a constant offset.
+(global initial Local 3)
+; Keeps the imported function reference.
+(global callback t/Callback (ref/func widen))
+; Updates the host total through an indirect call.
+(fn store [(n Local)] t/Wide
+  (do
+    (table/set calls 0 (global/get callback))
+    (global/set total (table/call calls 0 [Local] t/Wide (+ n (global/get initial))))
+    (global/get total)))
+; Holds the two imported functions.
+(table calls funcref 2)
+; Initializes the callback slots.
+(elements calls 0 [widen split])
+; Returns the second native result.
+(fn direct [(n Local)] t/Wide (get (split n) second))
+; Reports the first call and returns the second wide result.
+(fn indirect [(n Local)] t/Wide
+  (do
+    (note (table/call calls 0 [Local] t/Wide n))
+    (get (table/call-values calls 1 [Local] t/Parts n) second)))
+; Raises the imported signal with both widths.
+(fn send [(n Local)] unit/T (throw signal n (widen n)))

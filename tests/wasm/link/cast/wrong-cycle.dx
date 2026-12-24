@@ -1,0 +1,6 @@
+; Points to an array of callback records.
+(struct Left [(right (array/T Right))])
+; Changes the payload width within the cycle.
+(struct Right [(n i64/T) (f (FnRef Left i32/T))])
+; Requires a reader of the widened record.
+(import/fn forward "p" "forward" [(FnRef Left i32/T)] (FnRef Left i32/T))

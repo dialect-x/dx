@@ -1,0 +1,3 @@
+(import common)
+; Adds the second sibling import.
+(import/fn read "h" "right" [] i32/T)

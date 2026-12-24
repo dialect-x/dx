@@ -44,7 +44,7 @@ A literal with an inferred element requires an array context or enough evidence 
 
 The standalone compiler's `module` query exports public monomorphic functions in the entry namespace by default.
 Use explicit exports to expose functions from dependencies under stable host names.
-[Linking tests](../../tests/link.mjs) check imported functions against separately compiled providers.
+[Linking tests](../../tests/wasm/link/run.sh) check imported functions against separately compiled providers.
 Plain modules retain declared host functions even when no call reaches them.
 Command builds omit unused host functions.
 When a live WASI Preview 1 import comes from a namespace that exports its memory as `memory`, standalone commands and [test suites](../../compiler/pipeline.test.dx) retain that export.

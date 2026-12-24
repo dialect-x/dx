@@ -1,0 +1,8 @@
+; Stores a reader that accepts its containing record.
+(struct Box [(n i32/T) (read (FnRef Box i32/T))])
+; Names the recursive reader.
+(type/alias Read (FnRef Box i32/T))
+; Perturbs the provider type inventory.
+(struct ProviderOnly [(n i64/T)])
+; Returns the original reader.
+(fn forward [(read Read)] Read read)

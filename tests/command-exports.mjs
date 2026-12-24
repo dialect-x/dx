@@ -1,5 +1,4 @@
 import {fixtureCommand, fixtureResult} from './fixture.mjs'
-import {checkImportOrder} from './link.mjs'
 import {standaloneSession} from '../tools/standalone-session.mjs'
 import {checkDerivations} from './derivation.mjs'
 import {checkLiteralArrays} from './literal-array.mjs'
@@ -1416,12 +1415,7 @@ const checks = new Map([
   ['discarded-calls', () => residentBuilds(checkDiscardedCalls)],
   ['discard', () => residentBuilds(checkDiscard)],
   ['conditional-depth', () => residentBuilds(checkConditionalDepth)],
-  ['order', () => {
-    checkImportOrder(source => {
-      writeFileSync(entry, source)
-      return emit()
-    }, true)
-  }],
+  ['order', () => execFileSync('bash', ['tests/wasm/group.sh', 'order', ...selected], {stdio: 'inherit'})],
   ['exports', checkExports],
   ['globals', checkGlobals],
   ['boolean-globals', checkBooleanGlobals],

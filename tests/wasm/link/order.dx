@@ -1,0 +1,26 @@
+; Limits exports to the functions exercised by the host.
+(module/exports explicit)
+; Provides a scalar before the functions.
+(import/global seed "h" "seed" i32/T)
+; Imports the first occurrence of the repeated name.
+(import/fn first "h" "read" [] i32/T)
+; Places a memory between callbacks.
+(import/memory heap "h" "heap" 0)
+; Tests retention of an unused function in module mode.
+(import/fn dead "h" "dead" [] i32/T)
+; Adds a tag to the import sequence.
+(import/tag signal "h" "signal" [])
+; Adds a table to the import sequence.
+(import/table slots "h" "slots" funcref 0)
+; Imports the second occurrence of the repeated name.
+(import/fn second "h" "read" [] i32/T)
+; Provides the command entry point.
+(fn main [] unit/T ())
+; Weights the functions differently to expose swapped indices.
+(fn run [] i32/T (+ (second) (* 10 (first))))
+; Exports the second import first.
+(export "second" second)
+; Exports the weighted result.
+(export "run" run)
+; Exports the first import last.
+(export "first" first)

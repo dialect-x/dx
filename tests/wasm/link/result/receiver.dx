@@ -1,0 +1,29 @@
+(import std/pair)
+; Describes an integer callback.
+(type/alias Step (FnRef i32/T i32/T))
+; Describes a widening callback.
+(type/alias Wide (FnRef i32/T i64/T))
+; Pairs callbacks for a native two-result return.
+(type/alias Callbacks (pair/T Step Wide))
+; Imports the callback selector.
+(import/values choose "p" "choose" [Step] Callbacks)
+; Re-exports the imported selector.
+(export/values "again" choose)
+; Returns its erased reference.
+(fn erased [] non-null-funcref (ref/func choose))
+; Returns its exact signature.
+(fn typed [] (FnRef Step [Step Wide]) (ref/values choose))
+; Stores an erased callback.
+(table selectors funcref 1)
+; Initializes the selector slot.
+(elements selectors 0 [choose])
+; Doubles its argument.
+(fn twice [(x i32/T)] i32/T (* x 2))
+; Invokes both returned callbacks.
+(fn direct [(n i32/T)] i64/T
+  (let [step wide] (choose (ref/func twice))
+    (apply wide (apply step n))))
+; Obtains both callbacks through a table call.
+(fn indirect [(n i32/T)] i64/T
+  (let [step wide] (table/call-values selectors 0 [Step] Callbacks (ref/func twice))
+    (apply wide (apply step n))))

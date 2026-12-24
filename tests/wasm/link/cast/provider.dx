@@ -1,0 +1,22 @@
+(import shape :as s)
+(import std/pair)
+; Returns the original node.
+(fn echo [(node s/Node)] s/Node node)
+; Creates a node with a native visitor.
+(fn make [] s/Node (new s/Node (ref/func echo)))
+; Returns a missing encoded value.
+(fn encode [(text text/T)] (Nullable byte-array/T) (ref/null byte-array/T))
+; Returns a missing decoded value.
+(fn decode [(bytes byte-array/T)] (Nullable text/T) (ref/null text/T))
+; Selects the decoder.
+(fn codec [(write s/Encode)] s/Decode (ref/func decode))
+; Accepts a boolean and unit value.
+(fn direct [(flag bool/T) (ignored unit/T)] i32/T (if flag 42 0))
+; Returns the function with tagged parameters.
+(fn factory [] (FnRef bool/T unit/T i32/T) (ref/func direct))
+; Adds two untagged parameters.
+(fn integer [(left i32/T) (right i32/T)] i32/T (+ left right))
+; Returns a narrow and a wide word.
+(fn words [(n i32/T)] (pair/T i32/T i64/T) (pair/make n (i64/from-i32 n)))
+; Returns a flag and an integer.
+(fn flags [] (pair/T bool/T i32/T) (pair/make true 42))

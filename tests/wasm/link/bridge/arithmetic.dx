@@ -1,0 +1,4 @@
+; Increments the input.
+(fn inc [(n i32/T)] i32/T (+ n 1))
+; Decrements the input.
+(fn dec [(n i32/T)] i32/T (- n 1))

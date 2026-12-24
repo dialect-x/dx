@@ -32,11 +32,11 @@ The [source map tests](../../tests/source-map.mjs) follow nested named arguments
 
 The [pipeline tests](../../compiler/pipeline.test.dx) check unused generic bodies in dependencies and distinguish implicit entry exports from explicit reexports.
 The [Wasm tests](../../tests/standalone/wasm.test.dx) distinguish an empty recovery request from an unknown export.
-The [link tests](../../tests/link.mjs) verify import order and function identity across aliases of a multi-result host function.
+The [link tests](../../tests/wasm/link/result/run.sh) verify import order and function identity across aliases of a multi-result host function.
 
 The [program tests](../../compiler/program.test.dx) check missing reference patterns, cast eligibility through nested callbacks and opacity after narrowing.
 The [reference tests](../../tests/standalone/reference.test.dx) distinguish generic applications even without payloads.
-The [link tests](../../tests/link.mjs) exercise recursive callback signatures, nullable i31 imports and direct host references across independently compiled modules.
+The [link tests](../../tests/wasm/link/cast/run.sh) exercise recursive callback signatures, nullable i31 imports and direct host references across independently compiled modules.
 
 The [specialization tests](../../tests/standalone/specialization.test.dx) exercise packed methods returning `Self` and default methods returning a fixed record type.
 The [diagnostic tests](../../compiler/diagnostic.test.dx) check trait object visibility, inherited requirements and distinct packed types with identical methods.
@@ -56,7 +56,7 @@ The [emission checks](../../tests/signatures.mjs) verify that byte and floating-
 
 The [pipeline tests](../../compiler/pipeline.test.dx) compare pair parameters with explicit bindings and check packed masks on fresh nested records.
 The [aggregate tests](../../tests/aggregate.mjs) verify initializer order, traps and delayed reads through shared references.
-The [link tests](../../tests/link.mjs) compare native procedure identities and call two-result entries through table defaults and overrides.
+The [link tests](../../tests/wasm/link/result/check.dx) compare native procedure identities and call two-result entries through table defaults and overrides.
 The [program tests](../../compiler/program.test.dx) verify that a reported missing constructor pattern completes its original match.
 
 The [diagnostic suite](../../compiler/diagnostic.test.dx) checks source positions after sequential binding expansion, nested trait requirements, conditional joins and match coverage in imported files.
@@ -96,7 +96,9 @@ They also verify that making a record opaque prevents construction through an un
 The [alias tests](../../tests/standalone/alias.test.dx) exercise nominal identity, recursive layouts and nested native references.
 
 The [pipeline tests](../../compiler/pipeline.test.dx) decode emitted Wasm to check signature sharing, grouped locals, parameter indices, tail calls and conditional arms.
-The [link checks](../../tests/link.mjs) exercise arithmetic operand order, host exceptions and boolean normalization in modules and commands.
+The [link checks](../../tests/wasm/link/events.dx) exercise arithmetic operand order, host exceptions and boolean normalization in modules and commands.
+The [import checker](../../tests/wasm/link/check.dx) checks the original import order and changes only the last repeated name in a copy.
+The copy can bind two different host functions so the test can detect a reversed call or export index.
 
 The [pipeline checks](../../compiler/pipeline.test.dx) preserve export diagnostics across position queries and count displayed columns after non-BMP text.
 The [command checks](../../tests/command-exports.mjs) locate invalid exports in plain modules and commands.

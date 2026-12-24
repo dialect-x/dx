@@ -1,0 +1,44 @@
+; Carries both widths from the exported throwing call.
+(import/tag signal "host" "signal" [i32/T i64/T])
+; Reads the value stored through the imported global.
+(import/global (mut total) "host" "total" i64/T)
+; Counts observed host notifications.
+(import/global (mut count) "host" "count" i32/T)
+; Reads the last reported value.
+(import/global (mut seen) "host" "seen" i64/T)
+; Stores a widened value.
+(import/fn store "exports" "app/bridge/store" [i32/T] i64/T)
+; Reads the wide result directly.
+(import/fn direct "exports" "app/bridge/direct" [i32/T] i64/T)
+; Reads the wide result through a table.
+(import/fn indirect "exports" "app/bridge/indirect" [i32/T] i64/T)
+; Throws the host signal.
+(import/fn send "exports" "app/bridge/send" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
+
+; Calls the re-exported provider function.
+(import/fn again "indices" "again" [i32/T] i32/T)
+; Obtains the first two-byte index.
+(import/fn increment "indices" "increment" [] (FnRef i32/T i32/T))
+; Obtains the adjacent two-byte index.
+(import/fn decrement "indices" "decrement" [] (FnRef i32/T i32/T))
+; Invokes the imported increment twice.
+(import/fn local "indices" "local" [i32/T] i32/T)
+
+; Checks aliases across calls, global and table accesses and exception payloads.
+(fn bridge [] bool/T
+  (let expected (i64/literal "5497558138880")
+    (and (i64/= (store 2) expected)
+      (i64/= (global/get total) expected)
+      (i64/= (direct 5) (i64/from-i32 105))
+      (i64/= (indirect -7) (i64/from-i32 93))
+      (= (global/get count) 1)
+      (i64/= (global/get seen) (i64/literal "-7696581394432"))
+      (try (do (send 9) false)
+        (catch signal [n wide] (and (= n 9) (i64/= wide (i64/literal "9895604649984"))))))))
+
+; Distinguishes the two adjacent imported references after the 128 preceding imports.
+(fn indices [] bool/T
+  (and (= (again 41) 42)
+    (= (apply (increment) 41) 42)
+    (= (apply (decrement) 41) 40)
+    (= (local 40) 42)))

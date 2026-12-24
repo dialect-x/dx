@@ -1,0 +1,9 @@
+(import std/pair)
+; Describes an integer callback.
+(type/alias Step (FnRef i32/T i32/T))
+; Describes a widening callback.
+(type/alias Wide (FnRef i32/T i64/T))
+; Pairs callbacks for a native two-result return.
+(type/alias Callbacks (pair/T Step Wide))
+; Requires an incompatible result order.
+(import/values choose "p" "choose" [Step] (pair/T Wide Step))

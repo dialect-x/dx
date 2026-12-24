@@ -1,0 +1,29 @@
+(import std/array)
+
+; Tracks calls made while evaluating successive expressions.
+(global (mut index) i32/T 0)
+; Carries the first failing operand.
+(tag failure [i32/T])
+; Lets the checker distinguish the host failure from other exceptions.
+(export "failure" (tag failure))
+
+(fn/private event [(kind i32/T) (value i32/T)] unit/T
+  (let i (global/get index)
+    (if (and
+      (= kind (array/get (array/literal i32/T 1 1 1 1 1 1 2 3 2 3 2 1) i))
+      (= value (array/get (array/literal i32/T 10 6 14 -1 1 -5 -3 0 0 -3 -3 -3) i)))
+      (global/set index (+ i 1)) (trap))))
+
+; Records the operand before returning or throwing.
+(fn mark [(n i32/T)] i32/T
+  (do (event 1 n) (if (= n 14) (throw failure n) (+ n 2))))
+
+; Returns the raw integer for boolean normalization by the caller.
+(fn flag [(n i32/T)] i32/T (do (event 2 n) n))
+
+(fn/private record [(n i32/T)] unit/T (event 3 n))
+; Records an effect through a zero-result host signature.
+(export/values "record" record)
+
+; Returns the number of verified operations.
+(fn count [] i32/T (global/get index))

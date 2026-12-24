@@ -1,0 +1,18 @@
+(import std/pair)
+; Describes an integer callback.
+(type/alias Step (FnRef i32/T i32/T))
+; Describes a widening callback.
+(type/alias Wide (FnRef i32/T i64/T))
+; Pairs callbacks for a native two-result return.
+(type/alias Callbacks (pair/T Step Wide))
+; Counts selections made by the receiver.
+(global (mut count) i32/T 0)
+; Reports how many callbacks were selected.
+(fn count-calls [] i32/T (global/get count))
+(fn/private widen [(n i32/T)] i64/T (i64/from-i32 n))
+(fn/private choose [(step Step)] Callbacks
+  (do
+    (global/set count (+ (global/get count) 1))
+    (new Callbacks step (ref/func widen))))
+; Exports the two callbacks as separate results.
+(export/values "choose" choose)

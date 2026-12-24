@@ -1,0 +1,22 @@
+; Supplies a value before truncation.
+(import/global seed "host" "seed" i32/T)
+; Maps zero to null.
+(import/fn maybe "host" "maybe" [i31/T] (Nullable i31/T))
+; Substitutes a default for null.
+(import/fn present "host" "present" [(Nullable i31/T)] i31/T)
+; Truncates the incremented seed to 31 bits.
+(global first i31/T (i31/from-i32 (+ (global/get seed) 1)))
+; Stores the initial integer in a nullable slot.
+(global (mut slot) (Nullable i31/T) (ref/nullable (global/get first)))
+; Erases the integer to an equality reference.
+(global (mut cell) eq/T (eq/of-ref (as i31/T (global/get first))))
+; Erases a null integer.
+(global absent (Nullable eq/T) (eq/of-ref (ref/null i31/T)))
+; Reads the initial signed integer.
+(fn initial [] i32/T (i32/from-i31 (ref/require-non-null (global/get slot))))
+; Narrows the erased integer.
+(fn read [] i32/T (i32/from-i31 (ref/cast i31/T (global/get cell))))
+; Tests the erased null.
+(fn empty [] bool/T (ref/is-null (global/get absent)))
+; Passes the integer through both imports.
+(fn forward [] i32/T (i32/from-i31 (present (maybe (global/get first)))))

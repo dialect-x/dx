@@ -1,0 +1,11 @@
+; Limits the module interface to four bridge functions.
+(module/exports explicit)
+(import app/bridge :as api)
+; Exports the total update.
+(export "app/bridge/store" api/store)
+; Exports the direct call.
+(export "app/bridge/direct" api/direct)
+; Exports the indirect call.
+(export "app/bridge/indirect" api/indirect)
+; Exports the throwing call.
+(export "app/bridge/send" api/send)

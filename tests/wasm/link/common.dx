@@ -1,0 +1,3 @@
+(import std/clock)
+; Declares a global shared through two dependency paths.
+(import/global value "h" "common" i32/T)

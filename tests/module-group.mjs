@@ -1,4 +1,3 @@
-import {checkLink} from './link.mjs'
 import {readFileSync} from 'node:fs'
 import {execFileSync} from 'node:child_process'
 
@@ -7,16 +6,12 @@ function dxGroup(name) {
     execFileSync('bash', ['tests/wasm/group.sh', name, ...selection], {stdio: 'inherit'})
 }
 
-const remaining = {
-  link: (work, compile) => checkLink(compile),
-}
-
-/** Runs shared modules in inventory order, using the dX driver for each migrated group. */
+/** Runs shared dX module checks in inventory order. */
 export const moduleGroups = Object.fromEntries(
   readFileSync(new URL('./wasm-groups.txt', import.meta.url), 'utf8').trimEnd().split('\n')
     .map(line => line.split(' '))
     .filter(([, kind]) => kind === 'module')
-    .map(([name]) => [name, remaining[name] ?? dxGroup(name)]))
+    .map(([name]) => [name, dxGroup(name)]))
 
 /** Lists independent dX drivers that can share the suite's worker pool. */
-export const driverGroups = Object.keys(moduleGroups).filter(name => !Object.hasOwn(remaining, name))
+export const driverGroups = Object.keys(moduleGroups)
