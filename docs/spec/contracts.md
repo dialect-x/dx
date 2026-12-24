@@ -23,7 +23,8 @@ The [selection model](../../verify/control-flow.md#eager-selection) compares bot
 The editor invalidates a choice when an imported arm changes the slot it restricts.
 
 Eager `select` tracks possible callback targets through helpers, factories and immutable fields.
-The [eager model](../../verify/control-flow.md#eager-selection) counts host calls and the [runtime trace](../../tests/script.mjs) checks operand order with both flag values.
+The [eager model](../../verify/control-flow.md#eager-selection) counts host calls and the [runtime trace](../../tests/commands/callback-order.sh) checks operand order with both flag values.
+Run `tests/commands.sh callback-order` for eager selection, conditional selection and discarded callbacks without Node.
 
 A checked helper can now pass through the final expression of `do`, `let` or `let/*`.
 The editor follows a 4,000-link argument alias chain and rechecks a change to the imported helper’s body.

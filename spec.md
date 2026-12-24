@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh script-effects` to [check transitive host effect paths](docs/spec/effect-paths.md) from an external project without Node.
-The checks compare the output of an annotated array transformation with the unannotated Wasm bytes.
+Run `tests/commands.sh callback-order` to [trace eager and conditional callback selection](docs/spec/contracts.md) without Node.
+The Wasm checks distinguish construction, condition evaluation and invocation even when the result is discarded.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Move eager and lazy callback selection from [script integration](tests/script.mjs) into a focused Wasm check.
-Verify the exact order of host calls for both flag values and the discarded callback case without Node.
+Move returned closure and multi-result callback checks from [script integration](tests/script.mjs) into a focused Wasm group.
+Compare annotated and plain module bytes and verify construction and invocation traces with Node blocked.
 
 ## Bootstrap details
 

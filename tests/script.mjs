@@ -79,32 +79,6 @@ function exercise(command, script) {
   }
   const constrainedModule = new WebAssembly.Module(constrainedBytes)
   assert.equal(new WebAssembly.Instance(constrainedModule).exports.run(41), 42)
-  // Trace construction, the condition and the single call separately.
-  write('eager.dx', `(import/fn mark "env" "mark" [i32/T] i32/T)
-(fn/private left [] i32/T (mark 4))
-(fn/private right [] i32/T (mark 5))
-(fn eager [(flag bool/T)] i32/T :effects [mark]
-  (apply (select (do (mark 1) left) (do (mark 2) right) (do (mark 3) flag))))
-(fn lazy [(flag bool/T)] i32/T :effects [mark]
-  (apply (if (do (mark 3) flag) (do (mark 1) left) (do (mark 2) right))))
-(fn discard [(flag bool/T)] i32/T :effects [mark]
-  (do (select (do (mark 1) left) (do (mark 2) right) (do (mark 3) flag)) 0))`)
-  invoke('build', ['--module', 'eager.dx', '-o', 'eager.wasm'], 0)
-  const events = []
-  const eagerModule = new WebAssembly.Module(readFileSync(join(script, 'eager.wasm')))
-  const choices = new WebAssembly.Instance(eagerModule, {env: {mark(n) {
-    events.push(n)
-    return n
-  }}}).exports
-  for (const flag of [0, 1]) {
-    const result = flag ? 4 : 5
-    assert.equal(choices.eager(flag), result)
-    assert.deepEqual(events.splice(0), [1, 2, 3, result])
-    assert.equal(choices.lazy(flag), result)
-    assert.deepEqual(events.splice(0), [3, flag ? 1 : 2, result])
-    assert.equal(choices.discard(flag), 0)
-    assert.deepEqual(events.splice(0), [1, 2, 3])
-  }
 
   const higher = `(fn/private invoke [(f (-> i32/T :effects []))] i32/T (f))
 (fn/private pass [(k (-> (-> i32/T :effects []) i32/T)) (n i32/T)] i32/T
