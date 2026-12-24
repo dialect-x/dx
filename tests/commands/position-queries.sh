@@ -91,4 +91,4 @@ reject 1 'no definition at this position' definition calls.dx 3 1
 reject 2 'Usage: dx definition' definition calls.dx 0 1
 invoke 0 definition --help
 grep -Fq 'Usage: dx definition' actual
-stop_checker
+stop_session

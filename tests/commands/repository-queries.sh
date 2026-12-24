@@ -27,7 +27,7 @@ compare() {
   diff -u "$work/$name.expected" "$work/$name.batch"
   start_checker
   check_replies "$name"
-  stop_checker
+  stop_session
 }
 
 # The emoji occupies two UTF-16 units and one scalar column after the CRLF.

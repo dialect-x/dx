@@ -38,7 +38,7 @@ cat records | check report type --sexp - --select "$names"
 check inputs type --with-definition --sexp sample.dx --select '(atom input)'
 check_replies sample
 check pair definition sample.dx 4 13
-stop_checker
+stop_session
 
 # A missing type is a successful null reply but a failed command.
 for column in 0 -1 1.2 2147483648; do
@@ -55,4 +55,4 @@ ask type missing type 1 2
 ask type missing type 3 17
 ask type missing type 8 1
 reject 1 'sample.dx:3:17: no type at this position' type sample.dx 3 17
-stop_checker
+stop_session

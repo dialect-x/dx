@@ -14,13 +14,16 @@
     "(fn shadow [(x bool/T)] i32/T (let x 42 x))"
     "(fn unpack [] bool/T (let [n flag] (p/make 1 true) flag))") "\n"))
 
+; Creates a fixture from the exact bytes supplied.
+(fn save-bytes [(path text/T) (bytes byte-array/T)] unit/T
+  (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
+    ((Ok _) ())
+    ((Err code) (do (cli/eprintln (text/format path " errno " code)) (trap)))))
+
 ; Creates a UTF-8 fixture without adding a newline.
 (fn save [(path text/T) (contents text/T)] unit/T
   (match (utf8/encode contents)
-    ((Ok bytes)
-      (match (cli/with-create-new path (lambda [writer] (cli/write-chunk writer bytes)))
-        ((Ok _) ())
-        ((Err code) (do (cli/eprintln (text/format path " errno " code)) (trap)))))
+    ((Ok bytes) (save-bytes path bytes))
     (_ (trap))))
 
 ; Creates a UTF-8 fixture with a final newline.

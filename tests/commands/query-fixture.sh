@@ -1,4 +1,4 @@
-# Shares checker sessions across query groups.
+# Shares command sessions across query groups.
 query_dx=$PWD/dx
 pid=
 cleanup() {
@@ -22,11 +22,14 @@ standalone() {
 }
 # Keep one process alive until all requests for this path have replies.
 start_checker() {
-  "$query_dx" check --compiler "$compiler" --stdio "$entry" <"$work/input" >"$work/output" &
+  start_session check --compiler "$compiler" --stdio "$entry"
+}
+start_session() {
+  "$query_dx" "$@" <"$work/input" >"$work/output" &
   pid=$!
   exec 3>"$work/input" 4<"$work/output"
 }
-stop_checker() {
+stop_session() {
   exec 3>&-
   cat <&4 >|"$work/extra"
   exec 4<&-
@@ -72,10 +75,15 @@ reject() {
   grep -Fq -- "$message" error || { cat error >&2; exit 1; }
 }
 ask() {
-  local field=$1 file=$2 reply
+  local field=$1 file=$2
   shift 2
+  printf '{"ok":true,"%s":%s}\n' "$field" "$(<"$file")" >|expected
+  ask_exact expected "$@"
+}
+ask_exact() {
+  local expected_file=$1 reply
+  shift
   printf '%s\n' "$*" >&3
   IFS= read -r -t 20 reply <&4 || { echo "Missing reply for $*" >&2; exit 1; }
-  printf '{"ok":true,"%s":%s}\n' "$field" "$(<"$file")" >|expected
-  printf '%s\n' "$reply" | diff -u expected -
+  printf '%s\n' "$reply" | diff -u "$expected_file" -
 }

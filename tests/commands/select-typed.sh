@@ -2,6 +2,7 @@
 # Checks typed patch previews, writes and recovery from invalid source.
 set -euo pipefail
 source "$(dirname -- "$0")/edit-fixture.sh"
+"$repo/dx" check --compiler "$compiler" "$repo/tests/fixtures/select-bounded.dx"
 folder=$(mktemp -d "$work/checked patch XXXXXX")
 file=$folder/entry.dx
 definition='(fn answer [] i32/T (dep/value))'

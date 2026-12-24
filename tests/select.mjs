@@ -431,42 +431,6 @@ try {
   checkViewCache()
   await checkSession()
   await checkFileSession()
-  {
-    writeFileSync(path, `(import std/selector)
-(import std/result)
-(fn change [(source text/T)] (result/T selector/Patch text/T) :effects []
-  (let/* [
-    (doc (try/result (selector/try-read "sample.dx" source)))
-    (q (try/result (selector/try-parse "(atom x)")))]
-    (selector/try-replace q doc "longer-name")))`, {flag: 'wx'})
-    const bounded = command('check', 'code.dx')
-    assert.equal(bounded.status, 0, bounded.stderr)
-  }
-  {
-    writeFileSync(path, '🙂 x\r\n  x\r🙂🙂 x\nx')
-    const select = selectionSession(session, [path])
-    const expected = [[1, 3, 3], [2, 3, 8], [3, 4, 15], [4, 1, 17]].map(([line, column, start]) =>
-      ({path, line, column, start, end: start + 1, text: 'x'}))
-    assert.deepEqual(select('(atom x)'), expected)
-    assert.deepEqual(select('(at 3)'), expected.slice(0, 1))
-    assert.deepEqual(query('(replace (atom x) longer)'), expected.map(hit => ({...hit, replacement: 'longer'})))
-    // Split an atom across the comparison buffer and keep a form past the next read.
-    const prefix = '\ufeff;' + 'x'.repeat(65529) + '\n('
-    const suffix = ') ;' + 'x'.repeat(65536) + '\n(end)'
-    writeFileSync(path, prefix + 'λ' + suffix)
-    assert.equal(select('(atom λ)')[0].start, prefix.length)
-    const forms = () => select('(form)').map(match => match.text)
-    writeFileSync(path, prefix + 'μ' + suffix)
-    assert.deepEqual(forms(), ['(μ)', '(end)'])
-    const bytes = Buffer.from(prefix + 'μ' + suffix)
-    bytes[65536] = 0xff
-    writeFileSync(path, bytes)
-    assert.throws(() => select('(atom absent)'), {code: 'ERR_ENCODING_INVALID_ENCODED_DATA'})
-    writeFileSync(path, prefix + 'μ)')
-    assert.deepEqual(forms(), ['(μ)'])
-    writeFileSync(path, prefix + 'μ' + suffix)
-    assert.deepEqual(forms(), ['(μ)', '(end)'])
-  }
   writeFileSync(path, ' (f [🙂 x]) ; gap\n ()')
   assert.deepEqual(query('(path 6)').map(m => m.text), ['(f [🙂 x])', '[🙂 x]', '🙂'])
   assert.deepEqual(query('(atom x)')[0], {path, line: 1, column: 8, start: 8, end: 9, text: 'x'})

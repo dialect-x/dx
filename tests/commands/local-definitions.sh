@@ -20,7 +20,7 @@ check_session() {
 }
 entry=$work/holeFile.dx
 check_session holes 7
-stop_checker
+stop_session
 
 entry=$work/sample.dx
 check_session functions 16
@@ -55,11 +55,11 @@ done
 check_session traits 12 "$work"
 standalone definition --compiler "$compiler" "$entry" 5 7 >"$work/impl"
 printf '%s:3:16\n' "$entry" | cmp - "$work/impl"
-stop_checker
+stop_session
 
 entry=$work/inline.dx
 check_session inline 4
-stop_checker
+stop_session
 lookup=(wasmtime run -W gc=y,function-references=y,tail-call=y "$compiler")
 "${query[@]}" inline expected '<stdin>' >"$work/stdin.expected"
 {
