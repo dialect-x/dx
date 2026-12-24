@@ -15,6 +15,7 @@ The primary agent owns design decisions, review, integration and publication.
 | --- | --- | --- | --- |
 | Find references or inventory straightforward cases | `gpt-6-luna` | `medium` | Search tracked files and verify counts and indices mechanically. |
 | Port a bounded fixture with a known baseline | `gpt-6.2-sol` | `medium` | Compare old and new outputs and run a negative control. |
+| Audit a bounded test migration against the original | `gpt-6.2-sol` | `medium` | Replay the old and new sequences and verify reported gaps independently. |
 | Port interacting fixtures with traps and shared state | `gpt-6.2-sol` | `high` | Check every observable effect, trap and byte comparison. |
 | Independently review a sample or resolve ambiguous semantics | `gpt-6.3-astra` | `medium` | Check conclusions against source and executable evidence. |
 
@@ -39,6 +40,8 @@ For command test migrations, capture each invocation’s arguments, input bytes,
 Compare the number and order of invocations as well as their contents.
 For [position queries](../../../tests/fixtures/local-definitions.dx), compare the requested line and column even when answers agree.
 Two uses of the same type can resolve to the same declaration.
+For [resident checkers](../../../tests/commands/local-definitions.sh), preserve file paths, edit order, process reuse and whether the client waits for each reply.
+Trace the process ID and input bytes at each request to verify that a fresh process cannot hide stale state.
 For [callback traces](../../../tests/commands/callback-results.sh), check host calls after each invocation, including calls that discard a callback.
 Move an expected event across an invocation boundary and confirm the check fails even though the combined trace stays the same.
 For [line ending tests](../../../tests/commands/comment-examples.sh), capture fixture bytes before each invocation because text readers can silently normalize CRLF and CR to LF.

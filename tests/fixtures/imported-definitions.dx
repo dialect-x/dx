@@ -50,12 +50,12 @@
       (query 3 "i32/T" 0 "")
       (query 5 "value" 0 field)
       (query 7 "value" 0 field)
-      (query 7 "value" 1 "uses.dx:6:23")
+      (query 7 "value" 1 "sample.dx:6:23")
       (query 7 "value" 2 field)
       (query 8 "value" 1 field)
-      (query 8 "value" 2 "uses.dx:8:12")
+      (query 8 "value" 2 "sample.dx:8:12")
       (query 9 "value" 0 field)
-      (query 9 "value" 1 "uses.dx:9:34"))))
+      (query 9 "value" 1 "sample.dx:9:34"))))
 
 ; Queries the slash in each qualified name and the final unqualified parameter use.
 (fn/private qualified [(root text/T)] unit/T
@@ -74,7 +74,7 @@
       (query 6 "a/T" 0)
       (query 6 "b/T" 0)
       (match (text/last-index-of (array/get lines 4) "b")
-        ((Some at) (emit root 5 (+ at 1) "annotations.dx:4:12"))
+        ((Some at) (emit root 5 (+ at 1) "sample.dx:4:12"))
         ((None) (trap))))))
 
 (fn/private traits [] (array/T text/T)
@@ -96,7 +96,7 @@
     (at (lambda [(line i32/T) (name text/T)] i32/T
       (column (array/get lines (- line 1)) name 0)))
     (local (lambda [(line i32/T) (name text/T) (target text/T)] unit/T
-      (emit root line (at line name) (text/format "traits.dx:" target))))
+      (emit root line (at line name) (text/format "sample.dx:" target))))
     (imported (lambda [(name text/T) (target text/T)] unit/T
       (let method (+ (at 8 name) (+ (text/code-unit-length name) 1))
         (do

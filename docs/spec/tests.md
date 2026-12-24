@@ -504,6 +504,8 @@ The [batch checks](../../tests/dx-test.mjs) compare Wasmtime output for each mod
 For documentation the instance reads one block on its own input stream.
 
 Run `tests/commands.sh local-definitions` to check shadowing, closure captures, function aliases and enum constructor resolution without Node.
+One resident checker answers 94 requests across eight rewrites of `sample.dx`, including changes to both imported modules.
+The client waits for each reply before sending the next request and starts a new checker for `inline.dx`.
 The [dX fixture](../../tests/fixtures/local-definitions.dx) checks declarations at fixed positions or locates the final use on a line.
 Function queries check generic calls, references, missing type information and the inferred effect row of a shadowing callback.
 An explicit function reference and a same-named parameter resolve to separate declarations in the same expression.

@@ -6,7 +6,16 @@ compiler=$2
 if [[ $compiler != /* ]]; then compiler=$PWD/$compiler; fi
 cd -- "$(dirname -- "$0")/../.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/dx definitions.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
+pid=
+cleanup() {
+  if [[ $pid ]]; then
+    exec 3>&- 4<&-
+    kill "$pid" 2>/dev/null || :
+    wait "$pid" || :
+  fi
+  rm -rf -- "$work"
+}
+trap cleanup EXIT
 work=$(cd "$work" && pwd -P)
 ./dx build --compiler "$compiler" tests/fixtures/local-definitions.dx -o "$work/query.wasm"
 query=(wasmtime run -W gc=y,function-references=y,tail-call=y "$work/query.wasm")
@@ -18,49 +27,76 @@ standalone() {
     exit 1
   fi
 }
-check_session() {
-  local name=$1 count=$2 dir=${4:-$work}
-  "${query[@]}" "$name" source >"$dir/$name.dx"
-  "${query[@]}" "$name" expected "${3:-$dir/$name.dx}" >"$dir/$name.expected"
-  [[ $(wc -l <"$dir/$name.expected") == "$count" ]]
-  "${query[@]}" "$name" requests | ./dx check --compiler "$compiler" --stdio "$dir/$name.dx" >"$dir/$name.actual"
-  diff -u "$dir/$name.expected" "$dir/$name.actual"
+# Rewrite the same file between groups and wait for each reply before sending the next request.
+start_checker() {
+  ./dx check --compiler "$compiler" --stdio "$entry" <"$work/input" >"$work/output" &
+  pid=$!
+  exec 3>"$work/input" 4<"$work/output"
 }
-check_session local 11
-check_session defaults 6 "$(pwd -P)/std/option.dx" <std/option.dx
-check_session fields 21
+stop_checker() {
+  exec 3>&-
+  cat <&4 >|"$work/extra"
+  exec 4<&-
+  wait "$pid"
+  pid=
+  [[ ! -s $work/extra ]] || { cat "$work/extra" >&2; exit 1; }
+}
+check_session() {
+  local name=$1 count=$2 request reply
+  "${query[@]}" "$name" source >|"$entry"
+  "${query[@]}" "$name" expected "${3:-$entry}" >"$work/$name.expected"
+  [[ $(wc -l <"$work/$name.expected") == "$count" ]]
+  "${query[@]}" "$name" requests >"$work/$name.requests"
+  if [[ ! $pid ]]; then start_checker; fi
+  while IFS= read -r request; do
+    printf '%s\n' "$request" >&3
+    if ! IFS= read -r -t 20 reply <&4; then
+      echo "Missing checker reply for $name $request" >&2
+      exit 1
+    fi
+    printf '%s\n' "$reply"
+  done <"$work/$name.requests" >"$work/$name.actual"
+  diff -u "$work/$name.expected" "$work/$name.actual"
+}
+mkfifo "$work/input" "$work/output"
+entry=$work/sample.dx
 check_session functions 16
-standalone type --compiler "$compiler" "$work/functions.dx" 12 5 >"$work/effects"
+standalone type --compiler "$compiler" "$entry" 12 5 >"$work/effects"
 printf '%s\n' '(-> (-> bool/T bool/T :effects [(row 0)]) bool/T :effects [(row 0)])' | cmp - "$work/effects"
-standalone type --compiler "$compiler" "$work/functions.dx" 7 18 >"$work/generic"
+standalone type --compiler "$compiler" "$entry" 7 18 >"$work/generic"
 printf '%s\n' '(-> i32/T bool/T (p/T i32/T bool/T))' | cmp - "$work/generic"
+check_session local 11
 check_session enum 7
 column=$("${query[@]}" enum column)
-standalone type --compiler "$compiler" "$work/enum.dx" 2 "$column" >"$work/type"
+standalone type --compiler "$compiler" "$entry" 2 "$column" >"$work/type"
 printf '%s\n' '(-> bool/T i32/T Answer)' | cmp - "$work/type"
+check_session defaults 6 "$(pwd -P)/std/option.dx" <std/option.dx
+check_session fields 21
 
 for module in left right; do
   "${query[@]}" "$module" source >"$work/$module.dx"
 done
 check_session uses 12 "$work"
-check_session annotations 9 "$work"
 # Following an alias stops at its declaration before entering the imported module.
-standalone definition --compiler "$compiler" "$work/uses.dx" 4 14 >"$work/alias"
-printf '%s:3:13\n' "$work/uses.dx" | cmp - "$work/alias"
+standalone definition --compiler "$compiler" "$entry" 4 14 >"$work/alias"
+printf '%s:3:13\n' "$entry" | cmp - "$work/alias"
 column=$("${query[@]}" uses column)
-standalone definition --compiler "$compiler" "$work/uses.dx" 5 "$column" >"$work/field"
+standalone definition --compiler "$compiler" "$entry" 5 "$column" >"$work/field"
 printf '%s:1:13\n' "$work/right.dx" | cmp - "$work/field"
+check_session annotations 9 "$work"
 
 # The same signature appears on a different line in each imported module.
-mkdir "$work/traits"
 for module in left right; do
-  "${query[@]}" traits "$module" >"$work/traits/$module.dx"
+  "${query[@]}" traits "$module" >|"$work/$module.dx"
 done
-check_session traits 12 "$work/traits" "$work/traits"
-standalone definition --compiler "$compiler" "$work/traits/traits.dx" 5 7 >"$work/impl"
-printf '%s:3:16\n' "$work/traits/traits.dx" | cmp - "$work/impl"
+check_session traits 12 "$work"
+standalone definition --compiler "$compiler" "$entry" 5 7 >"$work/impl"
+printf '%s:3:16\n' "$entry" | cmp - "$work/impl"
+stop_checker
 
+entry=$work/inline.dx
 check_session inline 4
+stop_checker
 lookup=(wasmtime run -W gc=y,function-references=y,tail-call=y "$compiler")
 "${query[@]}" inline expected '<stdin>' >"$work/stdin.expected"
 {
