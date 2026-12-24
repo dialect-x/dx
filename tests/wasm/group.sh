@@ -45,8 +45,17 @@ if [[ $group == branch-hints ]]; then
   "${engine[@]}" --dir "$work::." "${modules[@]}" "$work/check.wasm"
   exit 0
 fi
+build_checker() {
+  if [[ $kind == --adapter ]]; then
+    # The checker uses import syntax newer than the seed that builds the adapter client.
+    cp "tests/wasm/$group/check.dx" "$work/"
+    compile_fixture --command check.dx std/*.dx >"$work/check.wasm"
+  else
+    build_driver "$group/check"
+  fi
+}
 if [[ $group == constants ]]; then
-  build_driver constants/check
+  build_checker
   cp tests/wasm/constants/{tables,segments,library,exceptions}.dx "$work/"
   compile_fixture tables.dx >"$work/tables.wasm"
   compile_fixture segments.dx library.dx >"$work/segments.wasm"
@@ -56,7 +65,7 @@ if [[ $group == constants ]]; then
     printf '(module (global (export "seed") i32 (i32.const %s)))\n' "$seed" >"$work/$seed.wat"
     "${engine[@]}" --preload "input=$work/$seed.wat" --preload m=tests/wasm/constants/host.wat \
       --preload "tables=$work/tables.wasm" --preload "segments=$work/segments.wasm" \
-      --preload unit=tests/wasm/constants/unit.wat "$work/check.wasm"
+      "$work/check.wasm"
   done
   exit 0
 fi
@@ -94,7 +103,7 @@ else
   build_driver "$group/generate"
   "${engine[@]}" --dir "$work::." "$work/generate.wasm"
 fi
-build_driver "$group/check"
+build_checker
 build_driver trace module
 case $group in
   loops)

@@ -4,9 +4,9 @@
 ; Verifies the sequence of reads and visits and clears it.
 (import/fn matches "test" "matches" [(array/T i32/T)] bool/T)
 ; Iterates until exhaustion or a labeled break.
-(import/fn patterns "patterns" "run-probe" [i32/T] i32/T)
+(import/fn patterns "patterns" "run" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))
 ; Iterates until the guard fails.
-(import/fn guarded "patterns" "guard-probe" [] i32/T)
+(import/fn guarded "patterns" "guarded" [] unit/T :wasm/type (FnRef unit/T))
 ; Reads a field with an interrupted receiver.
 (import/fn read "control" "read" [] i32/T)
 ; Writes a field with an interrupted receiver.
@@ -33,10 +33,10 @@
 (fn main [] unit/T
   (let order (array/literal _ -1 0 -1 -1 2 -1)
     (do
-      (expect "empty cursor" (and (= (patterns 0) 0) (matches (array/literal _ -1))))
-      (expect "exhaustion" (and (= (patterns 3) 0) (matches order)))
-      (expect "labeled break" (and (= (patterns 6) 0) (matches order)))
-      (expect "failed guard" (and (= (guarded) 0) (matches (array/literal _ -1 0 10 -1 1 11 -1 2))))
+      (expect "empty cursor" (do (patterns 0) (matches (array/literal _ -1))))
+      (expect "exhaustion" (do (patterns 3) (matches order)))
+      (expect "labeled break" (do (patterns 6) (matches order)))
+      (expect "failed guard" (do (guarded) (matches (array/literal _ -1 0 10 -1 1 11 -1 2))))
       (expect "field read" (= (read) 42))
       (expect "field write" (= (write) 42))
       (expect "callee exit" (= (invoke) 42))

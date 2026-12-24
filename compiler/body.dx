@@ -3387,16 +3387,6 @@
             (label (if (= i count) "table result" (text/format "table parameter " (+ i 1))))]
             (raise (error scope token (text/format label (mismatch scope expected actual)))))))))))
 
-; Only a literal anonymous callback can request dispatch independently of table storage.
-; Aliases and named annotations keep the declared callback's identity.
-(fn/private table-annotation [(ctx signature/Context) (token reader/Form)] (result/T signature/Type signature/Error)
-  (match (get token value)
-    ((Group 40 (:array {value (Symbol "FnRef")} :rest))
-      (match (try/result (signature/annotation ctx token))
-        ((:as {head (Builtin) name "FnRef" native-id null args (:array _ :rest)} type) (variant _ Ok type))
-        (_ (raise (signature/error ctx token "expected an anonymous FnRef for table dispatch")))))
-    (_ (signature/named-function ctx token))))
-
 ; Keeps the dispatch signature separate from the table's storage type.
 (fn/private table-signature [(scope Scope) (items (array/T reader/Form)) (type signature/Type)
   (annotation (option/T reader/Form)) (parts (array/T signature/Type)) (multiple bool/T)] (result/T signature/Type signature/Error)
@@ -3408,7 +3398,7 @@
     (form (array/get items 4))
     (explicit (match annotation
       ((Some token) (variant (option/T signature/Type) Some
-        (try/result (table-annotation (get scope context) token))))
+        (try/result (signature/explicit-function (get scope context) token))))
       (_ (variant _ None))))
     (bare (match explicit ((Some {native-id null}) true) (_ false)))
     (native (if multiple (try/result (signature/native-parts parts "table/call-values" :pair-only true)) parts))

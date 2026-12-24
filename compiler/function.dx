@@ -1137,7 +1137,7 @@
           (_ (pair/make value (variant _ None))))))
     (_ (pair/make value (variant _ None)))))
 
-; Identifies a named callback whose native entry drops unit or unpacks a pair.
+; Identifies a callback whose native entry drops unit or unpacks a pair.
 (fn native-values [(sig declaration/Function)] bool/T
   (match (get sig native)
     ((Some type) (text/= (get (array/get (get type args) (array/length (get sig parameters))) name) "[values]"))
@@ -1149,7 +1149,10 @@
     ((None) (variant _ Ok sig))
     ((Some token)
       (let/* [
-        (type (try/result (signature/named-function ctx token)))
+        (type (try/result (match (get (get (get sig definition) form) value)
+          ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))
+            (signature/explicit-function ctx token))
+          (_ (signature/named-function ctx token)))))
         (params (get sig parameters))
         (count (array/length params))
         (parts (get type args))]
@@ -1227,8 +1230,8 @@
           (let sig (try/result (bind-native ctx (new declaration/Function (array/literal signature/Bound) item (array/literal reader/Form)
             inputs output (variant _ None) ctx false false 0 false priority (variant _ None)) native))
             (match native
-              ((Some token) :when (! (bool/= (native-values sig)
-                (or (imports-values item) (text/= (get (signature/underlying output) name) "unit/T"))))
+              ((Some token) :when (and (! (text/= (get (signature/underlying output) name) "unit/T"))
+                (! (bool/= (native-values sig) (imports-values item))))
                 (raise (signature/error ctx token ":wasm/type must match the import's native result convention")))
               (_ (variant _ Ok sig))))))
       ((Group 40 (:array {value (Symbol (:or "import/fn" "import/values"))} :rest))

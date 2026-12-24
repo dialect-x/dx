@@ -5496,6 +5496,17 @@
       ((Ok (Empty)) true)
       (_ false))))
 
+(test "explicit unit results keep their slot on re-export"
+  (let bytes (output (editor (text/format
+    "(import/fn plain \"host\" \"plain\" [] unit/T) "
+    "(import/fn empty \"host\" \"empty\" [] unit/T :wasm/type (FnRef [])) "
+    "(import/fn single \"host\" \"single\" [] unit/T :wasm/type (FnRef unit/T)) "
+    "(export \"plain\" plain) (export \"empty\" empty) (export \"single\" single)")) false)
+    (and
+      (match (exported bytes "plain") ({results (Empty)} true) (_ false))
+      (match (exported bytes "empty") ({results (Empty)} true) (_ false))
+      (match (exported bytes "single") ({results (Link (Numeric (I32)) (Empty))} true) (_ false)))))
+
 (test "native unit aliases share one wrapper and re-export the import directly"
   (let bytes (output (editor (text/format
     "(import/fn sink \"host\" \"sink\" [i32/T] unit/T) "

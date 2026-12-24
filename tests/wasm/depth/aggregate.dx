@@ -80,5 +80,4 @@
       "(fn inferred-records [] i32/T (let " pattern " " (nested 160 "" "new pair/T") " leaf))\n"
       "(fn variants [] i32/T (let value " (nested 160 "Box" "variant Box Wrap") " " unwrap "))\n"
       "(fn inferred [] i32/T (let value " (nested 160 "" "variant Box Wrap") " " unwrap "))\n"
-      "(fn early [] i32/T (let value (as Row0 (new pair/T (return (mark 7)) (mark 8))) 0))\n"
-      "(fn order-probe [] i32/T (do (ordered) 0))")))
+      "(fn early [] i32/T (let value (as Row0 (new pair/T (return (mark 7)) (mark 8))) 0))\n")))

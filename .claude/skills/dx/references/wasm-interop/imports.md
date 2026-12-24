@@ -22,6 +22,13 @@ Each instantiation must supply a matching function.
 Use `(export "sample" observe)` to expose an imported function to a module's clients.
 An imported binding has no implicit export.
 
+An ordinary dX function returning `unit/T` exports one tagged Wasm result.
+To call it directly, give the import the same parameter and result types as the provider.
+For example, `(import/fn run "patterns" "run" [i32/T] unit/T :wasm/type (FnRef i32/T unit/T))` preserves the single result.
+Use `:wasm/type (FnRef i32/T [])` or omit the annotation for a provider with no results.
+Both forms yield `()` in dX and keep the imported signature on re-export.
+A bare `i32/T` result does not match the tagged function type.
+
 Append `:wasm/type` to an import when the provider uses a [named callback](../types/native.md) in a WasmGC recursion group.
 The provider must match the complete group in binary order.
 
@@ -36,7 +43,7 @@ The provider must match the complete group in binary order.
   (read))
 ```
 
-Use `import/fn` with `unit/T` for an empty native result list and `import/values` with a pair for multiple results.
+Use `import/values` with a pair for multiple results.
 The annotation preserves the host effect and the ordinary identity checks on each imported parameter and result.
 
 Append `:wasm/exact` to `import/fn` or `import/values` to require the provider’s exact dynamic function type.

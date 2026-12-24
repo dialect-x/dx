@@ -13,9 +13,9 @@
 ; Exchanges a nullable reference with the mutable global.
 (import/fn swap "tables" "swap" [(Nullable eq/T)] (Nullable eq/T))
 ; Runs the passive element initializer.
-(import/fn update "unit" "update" [] unit/T)
+(import/fn update "tables" "update" [] unit/T :wasm/type (FnRef unit/T))
 ; Runs the passive data initializers.
-(import/fn patch "unit" "patch" [] unit/T)
+(import/fn patch "segments" "apply-patches" [] unit/T :wasm/type (FnRef unit/T))
 ; Shares the table initialized by the dependency and the importer.
 (import/table slots "segments" "slots" funcref 2)
 ; Shares the memory initialized by both modules.

@@ -24,9 +24,7 @@
         "            (if (= x 3) (break :outer) (break))))\n"
         "        (do (visit x) ()))")) "))\n"
       "(fn guarded [] unit/T\n  (let cursor (iter/range 0 5)\n    "
-      (loop-body "" " :when (visit x)" "(do (visit (+ x 10)) ())") "))\n"
-      "(fn run-probe [(end i32/T)] i32/T (do (run end) 0))\n"
-      "(fn guard-probe [] i32/T (do (guarded) 0))")))
+      (loop-body "" " :when (visit x)" "(do (visit (+ x 10)) ())") "))\n")))
 
 ; Generates matching loop lowerings and independently rejected control transfers.
 (fn main [] unit/T

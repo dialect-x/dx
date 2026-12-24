@@ -2498,8 +2498,22 @@
         ((Err {message "cannot verify :effects []: run -> read -> env.read"}) true)
         (_ false))
       (! (accept (text/format read "(import/fn read \"env\" \"read\" [i32/T] i32/T :wasm/type Read)")))
-      (! (accept "(fn/type F (FnRef unit/T)) (import/fn f \"env\" \"f\" [] unit/T :wasm/type F)"))
+      (accept "(fn/type F (FnRef unit/T)) (import/fn f \"env\" \"f\" [] unit/T :wasm/type F)")
       (! (accept "(struct R []) (fn/type F (FnRef R)) (import/fn f \"env\" \"f\" [] R :wasm/type F)")))))
+
+(test "host imports distinguish a single unit result from no results"
+  (let/* [
+    (host "(import/fn send \"env\" \"send\" [i32/T] unit/T :wasm/type ")
+    (single (text/format host "(FnRef i32/T unit/T)) "))
+    (accept (lambda [source] (result/is-ok (check source ""))))]
+    (and
+      (accept (text/format host "(FnRef i32/T []))"))
+      (accept (text/format single "(fn run [] unit/T :effects [send] (send 1))"))
+      (accept (text/format single "(fn saved [] (FnRef i32/T unit/T) (ref/func send))"))
+      (! (accept (text/format single "(fn run [] unit/T :effects [] (send 1))")))
+      (! (accept (text/format host "(FnRef i64/T unit/T))")))
+      (! (accept (text/format host "(FnRef i32/T i32/T))")))
+      (! (accept "(import/fn read \"env\" \"read\" [] i32/T :wasm/type (FnRef []))")))))
 
 (test "exact host imports preserve native signature and effect checks"
   (let/* [

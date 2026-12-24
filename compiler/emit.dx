@@ -4290,6 +4290,11 @@
   (let boolean (lambda [(type signature/Type)] bool/T (text/= (get (signature/underlying type) name) "bool/T"))
     (or (array/any slots boolean) (array/any (get sig parameters) (lambda [param] (boolean (get param type)))))))
 
+; A plain unit import has no result unless its explicit signature requests a unit slot.
+(fn/private empty-host-result [(sig declaration/Function)] bool/T
+  (and (text/= (get (signature/underlying (get sig result)) name) "unit/T")
+    (match (get sig native) ((None) true) ((Some _) (function/native-values sig)))))
+
 ; Repeated references share a declaration but distinct declarations can observe different host values.
 (fn/private host-binding [(plan Plan) (sig declaration/Function)] (result/T HostBinding signature/Error)
   (let/* [
@@ -4307,7 +4312,7 @@
           (params (try/result (array/try-map (get sig parameters) (lambda [param] (lower (get param type))))))
           (type (get sig result))
           (slots (if (function/imports-values target) (try/result (function/import-results (symbol/entry (get plan symbols)) type))
-            (if (text/= (get (signature/underlying type) name) "unit/T")
+            (if (empty-host-result sig)
               (array/literal signature/Type) (array/literal signature/Type type))))
           (results (try/result (array/try-map slots lower)))
           (signature (match (get sig native)
@@ -4829,8 +4834,7 @@
       (raise (signature/problem (get target source) (get target token)
         "cannot export a function with checked callback fields or payloads")) ()))
     (host-procedure (match (get (get target form) value)
-      ((Group 40 (:array {value (Symbol "import/fn")} :rest))
-        (text/= (get (signature/underlying (get sig result)) name) "unit/T"))
+      ((Group 40 (:array {value (Symbol "import/fn")} :rest)) (empty-host-result sig))
       (_ false)))
     (instance (new specialization/T target (array/literal signature/Type) (variant _ None)))]
     (if (! (or native host-procedure (function/imports-values target) (function/native-values sig)))

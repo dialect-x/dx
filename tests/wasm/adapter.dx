@@ -3,7 +3,7 @@
 (import std/result)
 (import std/text)
 
-; Compiles a standalone Wasm module from a fresh in-memory workspace.
+; Compiles a module or command from a fresh in-memory workspace.
 (import/fn build "adapter" "build-files" [text/T (array/T text/T) (array/T text/T) bool/T]
   (result/T byte-array/T text/T))
 
@@ -14,9 +14,14 @@
     ((Ok source) source)
     (_ (do (cli/eprintln (text/format "Cannot read fixture " path)) (cli/exit 2) (trap)))))
 
-; Emits the first file as a module with the remaining files available as imports.
+(fn/private emit [(paths (array/T text/T)) (command bool/T)] unit/T
+  (match (build (array/get paths 0) paths (array/map paths read) command)
+    ((Ok bytes) (cli/write-bytes bytes))
+    ((Err message) (do (cli/eprintln message) (cli/exit 1)))))
+
+; Emits a module or command with the remaining files available as imports.
 (fn main [] unit/T
-  (let paths (cli/args)
-    (match (build (array/get paths 0) paths (array/map paths read) false)
-      ((Ok bytes) (cli/write-bytes bytes))
-      ((Err message) (do (cli/eprintln message) (cli/exit 1))))))
+  (let args (cli/args)
+    (match args
+      ((:array "--command" :rest paths) (emit paths true))
+      (_ (emit args false)))))

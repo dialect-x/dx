@@ -1211,6 +1211,15 @@
     ((:as {name "FnRef" native-id (non-null _)} type) (variant _ Ok type))
     (_ (raise (error ctx token ":wasm/type expects a named fn/type")))))
 
+; Resolves a literal FnRef or the identity of a named callback for an import or table call.
+(fn explicit-function [(ctx Context) (token reader/Form)] (result/T Type Error)
+  (match (get token value)
+    ((Group 40 (:array {value (Symbol "FnRef")} :rest))
+      (match (try/result (annotation ctx token))
+        ((:as {head (Builtin) name "FnRef" native-id null args (:array _ :rest)} type) (variant _ Ok type))
+        (_ (raise (error ctx token "expected an anonymous FnRef")))))
+    (_ (named-function ctx token))))
+
 ; Restores one layer of a named native signature before inspecting its slots.
 ; A reference carries its declaration alone and a complete FnRef always has a result slot.
 (fn native-shape [(index symbol/T) (type Type)] (result/T Type Error)

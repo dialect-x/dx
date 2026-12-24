@@ -56,8 +56,8 @@
 (import/fn receiver-exit "records" "receiver-exit" [] bool/T)
 ; Returns after evaluating the receiver.
 (import/fn rhs-exit "records" "rhs-exit" [] i32/T)
-; Exposes the unit-returning ordered writes through an integer result.
-(import/fn order-probe "records" "order-probe" [] i32/T)
+; Writes fields in source order.
+(import/fn ordered "records" "ordered" [] unit/T :wasm/type (FnRef unit/T))
 ; Interrupts a chain of nested field assignments.
 (import/fn stop "records" "stop" [] i32/T)
 ; Counts nullable links or returns at the innermost initializer.
@@ -70,8 +70,11 @@
 (fn/private marked [(name text/T) (actual i32/T) (expected i32/T) (order (array/T i32/T))] unit/T
   (do
     (expect name actual expected)
-    (if (matches order) ()
-      (do (cli/eprintln (text/format "Unexpected evaluation order in " name)) (cli/exit 1)))))
+    (expect-order name order)))
+
+(fn/private expect-order [(name text/T) (order (array/T i32/T))] unit/T
+  (if (matches order) ()
+    (do (cli/eprintln (text/format "Unexpected evaluation order in " name)) (cli/exit 1))))
 
 (fn/private descending [(depth i32/T)] (array/T i32/T)
   (array/init (+ depth 1) (lambda [i] (if (= i depth) 42 (- (- depth 1) i)))))
@@ -102,7 +105,8 @@
       (marked "writes" (run-writes) 17 (array/literal i32/T))
       (marked "receiver exit" (if (receiver-exit) 1 0) 1 (array/literal i32/T))
       (marked "value exit" (rhs-exit) 2 (array/literal _ 1 2))
-      (marked "write order" (order-probe) 0 (array/literal _ 1 2 3))
+      (ordered)
+      (expect-order "write order" (array/literal _ 1 2 3))
       (marked "interrupted writes" (stop) 9 (array/literal _ 9)))))
 
 ; Checks inferred inputs, captured arguments and side effects at the default stack size.
