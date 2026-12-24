@@ -36,6 +36,8 @@ The self-host suite checks that the inferred host effect set of `route` is empty
 
 The [JSON-RPC handler](../../app/shared/rpc.dx) can reuse one document index across an array of selectors.
 It bounds query count, total selector length and total matches before returning results in request order.
+Run `tests/commands.sh selector-rpc` for [JSON-RPC selector comparisons](../../tests/commands/selector-rpc.sh) without Node.
+The [dX queries](../../tests/fixtures/rpc-query.dx) check individual and batched UTF-16 spans, repeated selectors and the first successful request after a rejected batch.
 
 The [patch preview](../../app/shared/rpc.dx) accepts `dx/replace` with a selector, source and literal replacement form.
 It returns original UTF-16 spans and one replacement string after checking the edited syntax and output length.

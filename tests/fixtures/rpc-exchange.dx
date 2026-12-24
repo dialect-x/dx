@@ -1,0 +1,41 @@
+(import query-file :as file)
+(import std/array)
+(import std/json)
+(import std/text)
+(import std/vector)
+
+; Collects the request and response lines for a single service process.
+(struct T [(method text/T) (requests (vector/T text/T)) (replies (vector/T text/T))])
+
+; Starts an exchange with request ID zero.
+(fn start [(method text/T)] T
+  (new T method ((vector/create text/T)) ((vector/create text/T))))
+
+; Joins already encoded JSON values into an array.
+(fn values [(items (array/T text/T))] text/T
+  (text/format "[" (text/join items ",") "]"))
+
+; Pairs a raw first parameter with a quoted source string.
+(fn params [(first text/T) (source text/T)] text/T
+  (text/format "[" first "," (json/quote source) "]"))
+
+(fn/private add [(batch T) (args text/T) (reply text/T)] unit/T
+  (let id (vector/length (get batch requests))
+    (do
+      (vector/push (get batch requests) (text/format "{\"jsonrpc\":\"2.0\",\"method\":"
+        (json/quote (get batch method)) ",\"params\":" args ",\"id\":" id "}"))
+      (vector/push (get batch replies) (text/format "{\"jsonrpc\":\"2.0\",\"id\":" id "," reply "}")))))
+
+; Records a successful call with its expected JSON result.
+(fn accept [(batch T) (args text/T) (result text/T)] unit/T
+  (add batch args (text/format "\"result\":" result)))
+
+; Records an invalid parameter error with its complete diagnostic.
+(fn reject [(batch T) (args text/T) (message text/T)] unit/T
+  (add batch args (text/format "\"error\":{\"code\":-32602,\"message\":" (json/quote message) "}")))
+
+; Writes complete JSON Lines streams for the service and the comparison.
+(fn save [(batch T) (name text/T)] unit/T
+  (do
+    (file/line (text/format name ".input") (text/join (array/of-vector (get batch requests)) "\n"))
+    (file/line (text/format name ".expected") (text/join (array/of-vector (get batch replies)) "\n"))))

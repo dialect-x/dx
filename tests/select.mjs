@@ -69,7 +69,6 @@ function compareRpc() {
   const build = spawnSync(dx, ['build', ...flags, 'app/jsonrpc.dx', '-o', rpc],
     {cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8'})
   assert.equal(build.status, 0, build.stderr)
-  compareRpcQueries(rpc)
   compareRpcPatches(rpc)
   compareRpcBatches(rpc)
 }
@@ -83,43 +82,6 @@ function messages(rpc, method, requests) {
   const replies = result.stdout.trim().split('\n').map(line => JSON.parse(line))
   assert.deepEqual(replies.map(r => r.id), requests.map((_, i) => i))
   return replies
-}
-
-function compareRpcQueries(rpc) {
-  const source = '; 🙂\r\n(fn f x "x" x) (fn g x)'
-  const selectors = ['(form fn)', '(atom absent)', '(inside (form fn f) (atom x))', '(form fn)', '(at 15)', '(at 4)',
-    '(path 15)', '(path 20)', '(path 25)', '(nth (form fn) -1)', '(any (form fn f) (atom x) (at 15))']
-  const table = '(struct R [(a T)]) (new R 7)'
-  const cell = '(column (where (rows R) a 7) a)'
-  const [single, batch, missing] = messages(rpc, 'dx/select', [
-    [cell, table], [[cell, '(atom 7)'], table], [['(atom 7)', '(rows Other)'], table],
-  ])
-  const start = table.indexOf('7')
-  assert.deepEqual(single.result, [[start, start + 1]])
-  assert.deepEqual(batch.result, [single.result, single.result])
-  assert.equal(missing.error.code, -32602)
-  const atom = '(atom x)'
-  const full = Array(4).fill(atom.padEnd(1024))
-  const requests = [
-    [selectors, source], ...selectors.map(s => [s, source]),
-    [[], source], [full, 'x'], [Array(32).fill(atom), 'x'],
-    [[atom, 1], source], [[atom, '('], source], [[], '('],
-    [Array(33).fill(atom), ''], [[...full, atom], ''], [[atom.padEnd(1025)], ''],
-    [[atom, atom, atom], 'x '.repeat(32768)],
-    [[atom], 'x'],
-  ]
-  const [group, ...rest] = messages(rpc, 'dx/select', requests)
-  assert.deepEqual(group.result, rest.splice(0, selectors.length).map(r => r.result))
-  assert.deepEqual(group.result[2], [[12, 13], [18, 19]])
-  assert.deepEqual(group.result.slice(4), [
-    [[14, 17]], [], [[6, 20], [14, 17]], [], [[21, 29], [25, 26]],
-    [[18, 19], [27, 28]],
-    [[6, 20], [12, 13], [14, 17], [18, 19], [27, 28]],
-  ])
-  assert.deepEqual(rest.shift().result, [])
-  for (const count of [4, 32]) assert.deepEqual(rest.shift().result, Array(count).fill([[0, 1]]))
-  for (const reply of rest.slice(0, -1)) assert.equal(reply.error.code, -32602)
-  assert.deepEqual(rest.at(-1).result, [[[0, 1]]])
 }
 
 // Replay the service's original offsets in reverse so earlier positions remain valid.

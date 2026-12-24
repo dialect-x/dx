@@ -79,6 +79,7 @@ all select-output script tests/commands/select-output.sh --compiler
 all select-patch script tests/commands/select-patch.sh --compiler
 all select-source script tests/commands/select-source.sh --compiler
 all select-spans script tests/commands/select-spans.sh --compiler
+all selector-rpc script tests/commands/selector-rpc.sh --compiler
 all select-typed script tests/commands/select-typed.sh --compiler
 all select node tests/select.mjs --compiler @compiler
 all deps script tests/commands/deps.sh --compiler

@@ -1,0 +1,73 @@
+(import rpc-exchange :as rpc)
+(import std/array)
+(import std/json)
+(import std/text)
+
+(fn/private cells [] unit/T
+  (let/* [
+    (batch (rpc/start "dx/select"))
+    (source "(struct R [(a T)]) (new R 7)")
+    (cell (json/quote "(column (where (rows R) a 7) a)"))
+    (atom (json/quote "(atom 7)"))]
+    (do
+      (rpc/accept batch (rpc/params cell source) "[[26,27]]")
+      (rpc/accept batch (rpc/params (rpc/values (array/literal text/T cell atom)) source) "[[[26,27]],[[26,27]]]")
+      (rpc/reject batch (rpc/params (rpc/values (array/literal text/T atom (json/quote "(rows Other)"))) source)
+        "Expected one local struct declaration for Other")
+      (rpc/save batch "table"))))
+
+; Keeps each query beside the UTF-16 spans expected in both modes.
+(struct Query [(selector text/T) (spans text/T)])
+
+(fn/private cursors [(batch rpc/T) (source text/T)] unit/T
+  (let items (array/literal Query
+    (new Query "(form fn)" "[[6,20],[21,29]]")
+    (new Query "(atom absent)" "[]")
+    (new Query "(inside (form fn f) (atom x))" "[[12,13],[18,19]]")
+    (new Query "(form fn)" "[[6,20],[21,29]]")
+    (new Query "(at 15)" "[[14,17]]")
+    (new Query "(at 4)" "[]")
+    (new Query "(path 15)" "[[6,20],[14,17]]")
+    (new Query "(path 20)" "[]")
+    (new Query "(path 25)" "[[21,29],[25,26]]")
+    (new Query "(nth (form fn) -1)" "[[18,19],[27,28]]")
+    (new Query "(any (form fn f) (atom x) (at 15))" "[[6,20],[12,13],[14,17],[18,19],[27,28]]"))
+    (do
+      (rpc/accept batch
+        (rpc/params (rpc/values (array/map items (lambda [item] (json/quote (get item selector))))) source)
+        (rpc/values (array/map items (lambda [item] (get item spans)))))
+      (array/for-each items (lambda [item]
+        (rpc/accept batch (rpc/params (json/quote (get item selector)) source) (get item spans)))))))
+
+(fn/private repeated [(value text/T) (count i32/T)] text/T
+  (rpc/values (array/init count (lambda [_] value))))
+
+(fn/private limits [(batch rpc/T) (source text/T)] unit/T
+  (let/* [
+    (atom "(atom x)")
+    (quoted (json/quote atom))
+    (long (text/format atom (text/repeat " " (- 1024 (text/code-unit-length atom)))))
+    (full (json/quote long))]
+    (do
+      (rpc/accept batch (rpc/params "[]" source) "[]")
+      (rpc/accept batch (rpc/params (repeated full 4) "x") (repeated "[[0,1]]" 4))
+      (rpc/accept batch (rpc/params (repeated quoted 32) "x") (repeated "[[0,1]]" 32))
+      (rpc/reject batch (rpc/params "[\"(atom x)\",1]" source) "Expected selector strings")
+      (rpc/reject batch (rpc/params "[\"(atom x)\",\"(\"]" source) "<selector>:1:1: unclosed delimiter, expected )")
+      (rpc/reject batch (rpc/params "[]" "(") "<source>:1:1: unclosed delimiter, expected )")
+      (rpc/reject batch (rpc/params (repeated quoted 33) "") "Too many selectors")
+      (rpc/reject batch (rpc/params (rpc/values (array/literal text/T full full full full quoted)) "") "Selectors too long")
+      (rpc/reject batch (rpc/params (repeated (json/quote (text/format long " ")) 1) "") "Selector too long")
+      (rpc/reject batch (rpc/params (repeated quoted 3) (text/repeat "x " 32768)) "Too many matches")
+      (rpc/accept batch (rpc/params (repeated quoted 1) "x") "[[[0,1]]]"))))
+
+; Generates the two selector sessions with independent span and error expectations.
+(fn main [] unit/T
+  (let/* [
+    (batch (rpc/start "dx/select"))
+    (source "; 🙂\r\n(fn f x \"x\" x) (fn g x)")]
+    (do
+      (cells)
+      (cursors batch source)
+      (limits batch source)
+      (rpc/save batch "queries"))))
