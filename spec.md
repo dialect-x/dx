@@ -113,8 +113,8 @@ Editing the shared CSV reader now selects both filter groups and editing the JSO
 Use `tests/run-wasm.sh --changed` to [select affected module and command fixtures](docs/spec/compiler-tests.md) and `tests/run-wasm.sh --exports` to run every shared command fixture without Node.
 The [emission checks](docs/spec/emission-tests.md) cover optimization and control flow while the [runtime checks](docs/spec/runtime-tests.md) cover data lifetimes and imported memory.
 
-Run `tests/commands.sh offline-help completion packaging` for [help, completion and packaging checks](docs/spec/compiler-tests.md) without Node.
-Add `--native` to verify the native executable alongside the portable command.
+Run `tests/commands.sh directory environment` to [exercise portable directory, argument and environment handling](docs/spec/compiler-tests.md) without Node.
+The WASI fixture checks empty vectors and records both size and data requests.
 
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
@@ -122,8 +122,8 @@ Rebuild native commands that use `process/capture-input` to pick up the fix for 
 
 ## Next small milestone
 
-Run the [directory](tests/commands/directory.sh) and [argument and environment](tests/commands/environment.sh) groups without Node.
-Keep the three WASI input combinations, including a truly empty argument vector, and compare the portable and native results.
+Separate the [proposal checks](tests/commands/proposals.sh) that run on Wasmtime from the custom descriptor checks that require another engine.
+Keep all positive and negative cases in full integration and make the portable and native Wasmtime cases selectable without Node.
 
 ## Bootstrap details
 

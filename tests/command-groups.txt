@@ -122,5 +122,5 @@ native process-host bash tests/process-host.sh
 native capabilities bash tests/capabilities.sh
 all packaging script tests/commands/packaging.sh --native
 all proposals bash tests/commands/proposals.sh @native
-all directory bash tests/commands/directory.sh @native
-all environment bash tests/commands/environment.sh @native
+all directory script tests/commands/directory.sh --native
+all environment script tests/commands/environment.sh --native

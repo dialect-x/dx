@@ -16,6 +16,8 @@ For example, `app/shared/csv-input.dx` selects both `formats` and `csv-json`.
 The projection in `app/json-csv.dx` also serves `locate` and `size`.
 Run `tests/commands.sh offline-help completion packaging` to exercise the help catalog, Bash completions and packaged command output without Node.
 Add `--native` to include the native executable in the packaging check.
+Run `tests/commands.sh directory environment` to check directory listings, file summaries and WASI argument and environment reads without Node.
+The [empty vector checks](../../tests/fixtures/environment/empty.wast) supply zero or one entry for each vector and trap if the program tries to read data for an empty vector.
 Run `tests/commands.sh script-runner` to check that each listed application includes all shell groups that use its literal path.
 Check indirect imports separately before adding a shared module.
 Keep shared files out of this list unless the mapped groups cover all their command checks.

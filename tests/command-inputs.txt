@@ -1,8 +1,10 @@
 app/csv-columns.dx formats
 app/csv-json.dx csv-json
 app/csv-row.dx formats
+app/file-summary.dx directory
 app/json-csv.dx formats csv-json locate size
 app/json-field.dx formats
+app/list-directory.dx directory
 app/median.dx median
 app/number-lines.dx lines
 app/reindent.dx lines
@@ -26,7 +28,7 @@ pkg/flow-source.dx lint
 pkg/flow-source.test.dx lint
 pkg/flow-tag.dx lint
 releases/v0.5.0.md lint
-tests/commands/binary.sh remapped-references command-markers command-references compile-values compile-workspace
+tests/commands/binary.sh remapped-references command-markers command-references compile-values compile-workspace environment
 tests/fixtures/compile-refresh/check.dx compile-refresh
 tests/fixtures/compile-values/badge.dx compile-values
 tests/fixtures/compile-values/defaults.dx compile-values
@@ -36,6 +38,8 @@ tests/fixtures/compile-values/oversized.dx compile-values
 tests/fixtures/compile-values/values.dx compile-values compile-session
 tests/fixtures/compile-workspace/exchange.dx compile-workspace
 tests/fixtures/compile-workspace/units.wast compile-workspace
+tests/fixtures/environment/empty.wast environment
+tests/fixtures/environment/wasi.wast environment
 tests/fixtures/markers/bridge.dx command-markers
 tests/fixtures/markers/collision.dx command-markers
 tests/fixtures/markers/generate.dx command-markers

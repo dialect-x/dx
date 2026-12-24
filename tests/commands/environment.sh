@@ -38,7 +38,7 @@ if grep -Fq '"wasi_snapshot_preview1" "args_' env-only.wat; then
 fi
 
 # With zero entries the WASI pointer table and string buffer can have the same base.
-# The Node host rejects such a call even when both buffers have zero length.
+# The fixture traps if a reader requests data after observing zero entries.
 cat > empty.dx <<'DX'
 (import std/cli)
 (fn/private no-arguments [] bool/T :effects [cli/args-sizes cli/get-args]
@@ -59,16 +59,14 @@ for reader in args env; do
 done
 
 "$repo/dx" build empty.dx -o empty.wasm
-node --disable-warning=ExperimentalWarning --input-type=module <<'NODE'
-import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-import {WASI} from 'node:wasi'
-const module = new WebAssembly.Module(readFileSync('empty.wasm'))
-for (const [args, env] of [[[], {}], [['empty'], {}], [[], {OTHER: 'value'}]]) {
-  const host = new WASI({version: 'preview1', args, env, returnOnExit: true})
-  assert.equal(host.start(new WebAssembly.Instance(module, host.getImportObject())), 0)
-}
-NODE
+wasmtime run -W gc=y,function-references=y,tail-call=y empty.wasm
+source "$repo/tests/commands/binary.sh"
+{
+  cat "$repo/tests/fixtures/environment/wasi.wast"
+  binary_module empty
+  cat "$repo/tests/fixtures/environment/empty.wast"
+} >empty.wast
+wasmtime wast -W gc=y,function-references=y,tail-call=y empty.wast
 
 if [[ ${1-} == --native ]]; then
   "$repo/dx" build environment.dx --format native -o isolated
