@@ -1,5 +1,53 @@
 (import adapter)
 (import std/array)
+(import std/line-index)
+(import std/text-change)
+
+(fn/private change [(start i32/T) (end i32/T) (value text/T)] text-change/T
+  (variant _ Edit (new line-index/Position 0 start) (new line-index/Position 0 end) value))
+
+(test "checked edits advance from the last success and roll back failed batches"
+  (let/* [
+    (entry "main.dx")
+    (paths (array/literal _ entry))
+    (sources (array/literal _ "(fn n [] i32/T 0)"))
+    (session (adapter/prepare-edits entry paths sources))]
+    (match session
+      ((Ok edit)
+        (do
+          (array/set sources 0 "invalid")
+          (and
+            (match (edit entry (array/literal _ (change 15 16 "42") (change 16 17 "3")))
+              ((Ok "(fn n [] i32/T 43)") true) (_ false))
+            (match (edit entry (array/literal _ (change 15 17 "false"))) ((Err _) true) (_ false))
+            (match (edit entry (array/literal _ (change 15 17 "1") (change 50 51 "2")))
+              ((Err "invalid range at change 1") true) (_ false))
+            (match (edit "other.dx" (array/literal text-change/T))
+              ((Err "unknown document") true) (_ false))
+            (match (edit entry (array/literal _ (change 16 17 "4")))
+              ((Ok "(fn n [] i32/T 44)") true) (_ false)))))
+      (_ false))))
+
+(test "changing a dependency checks the entry and preserves its imports on failure"
+  (let/* [
+    (entry "main.dx")
+    (dep "dep.dx")
+    (paths (array/literal _ entry dep))
+    (sources (array/literal _ "(import dep) (fn main [] i32/T (dep/n))" "(fn n [] i32/T 1)"))]
+    (match (adapter/prepare-edits entry paths sources)
+      ((Ok edit)
+        (and
+          (match (edit dep (array/literal text-change/T (variant _ Replace "(fn n [] bool/T true)")))
+            ((Err _) true) (_ false))
+          (match (edit dep (array/literal _ (change 15 16 "9")))
+            ((Ok "(fn n [] i32/T 9)") true) (_ false))
+          (match (edit entry (array/literal text-change/T (variant _ Replace "(import dep) (fn main [] i32/T (dep/n))")))
+            ((Ok _) true) (_ false))))
+      (_ false))))
+
+(test "checked edit sessions reject an invalid initial snapshot"
+  (match (adapter/prepare-edits "main.dx" (array/literal _ "main.dx") (array/literal _ "(fn n [] i32/T false)"))
+    ((Err _) true) (_ false)))
 
 (test "prepared queries keep the checked snapshot across batches"
   (let/* [

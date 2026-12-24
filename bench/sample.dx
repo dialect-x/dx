@@ -9,6 +9,14 @@
 (fn now [] i64/T
   (if (= (clock 1 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (trap)))
 
+; Returns thread CPU time in nanoseconds or a negative value when the host lacks this clock.
+(fn thread-cpu [] i64/T
+  (if (= (clock 3 (i64/from-i32 1) 0) 0) (memory/load-i64 cli/scratch 0) (i64/from-i32 -1)))
+
+; Formats a nanosecond measurement as milliseconds without rounding to whole microseconds.
+(fn milliseconds [(ns i64/T)] text/T
+  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
+
 ; Reports the median of an odd, nonempty nanosecond sample in milliseconds rounded to three places.
 (fn median-ms [(samples (array/T i64/T))] text/T
   (let/* [

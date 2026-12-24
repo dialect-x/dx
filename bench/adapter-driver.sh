@@ -6,6 +6,7 @@ shift
 case $driver in
   definition-batch) export_name=prepare-queries; reply=Query ;;
   rename) export_name=prepare-renames; reply=Preview ;;
+  snapshot-edit) export_name=prepare-edits; reply=Edit ;;
   *) exit 2 ;;
 esac
 if (( $# == 0 )); then
@@ -34,12 +35,15 @@ queries=()
 "$repo/dx" build "$work/driver.dx" -o "$work/driver.wasm"
 grants=()
 files=()
-if [[ $driver == rename ]]; then
-  for dir in std tools compiler; do
+if [[ $driver == rename || $driver == snapshot-edit ]]; then
+  dirs=(std)
+  if [[ $driver == rename ]]; then dirs+=(tools compiler); fi
+  for dir in "${dirs[@]}"; do
     grants+=(--dir "$repo/$dir::$dir")
     (cd "$repo" && find "$dir" -type f -name '*.dx' ! -name '*.test.dx' -print0) > "$work/$dir.files"
     while IFS= read -r -d '' file; do files+=("$file"); done < "$work/$dir.files"
   done
+  if [[ $driver == snapshot-edit ]]; then grants+=(--dir "$repo/app::app"); fi
 fi
 wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=67108864 \
   "${imports[@]}" ${grants[@]+"${grants[@]}"} "$work/driver.wasm" "$@" ${files[@]+"${files[@]}"}

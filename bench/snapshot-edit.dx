@@ -1,0 +1,93 @@
+(import sample)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/line-index)
+(import std/result)
+(import std/text)
+(import std/text-change)
+
+; Checks an ordered batch against the last accepted file snapshot.
+(type/alias Edit (-> text/T (array/T text-change/T) (result/T text/T text/T)))
+; Checks the entry and opens an independent revision history.
+(type/alias Prepare (-> text/T (array/T text/T) (array/T text/T) (result/T Edit text/T)))
+
+(fn/private fail [(why text/T)] unit/T
+  (do (cli/eprintln why) (cli/exit 1)))
+
+; Finds the only initial accumulator digit and rejects ambiguous or missing fixtures.
+(fn anchor [(source text/T)] (result/T i32/T text/T)
+  (let/* [
+    (token "(get batch payments) (i64/literal \"0\"")
+    (start (try/option (text/index-of source token) :error "missing accumulator"))
+    (after (+ start (text/code-unit-length token)))]
+    (if (text/contains (text/slice-code-units source after (text/code-unit-length source)) token)
+      (raise "ambiguous accumulator")
+      (variant _ Ok (- after 2)))))
+
+(fn/private read [(dir i32/T) (path text/T)] text/T
+  (match (cli/read-file-text-at dir path)
+    ((Ok input) input)
+    (_ (do (fail (text/format "cannot read " path)) (trap)))))
+
+(struct/private Case [(adapter text/T) (edit Edit) (times (array/T i64/T)) (cpu (array/T i64/T))])
+
+(fn/private measure [(item Case) (entry text/T) (batch (array/T text-change/T)) (expected text/T) (round i32/T)] unit/T
+  (let/* [
+    (edit (get item edit))
+    (cpu (sample/thread-cpu))
+    (start (sample/now))
+    (reply (edit entry batch))
+    (elapsed (i64/- (sample/now) start))
+    (end (sample/thread-cpu))]
+    (do
+      (match reply
+        ((Err why) (fail (text/format (get item adapter) ": " why)))
+        ((Ok text) (if (text/= text expected) () (fail (text/format (get item adapter) ": incorrect revision " round)))))
+      (if (< round 4) ()
+        (do
+          (array/set (get item times) (- round 4) elapsed)
+          (if (or (i64/< cpu (i64/from-i32 0)) (i64/< end cpu)) ()
+            (array/set (get item cpu) (- round 4) (i64/- end cpu))))))))
+
+(fn/private median [(times (array/T i64/T))] text/T
+  (sample/milliseconds (array/get (array/sorted times) 4)))
+
+(fn/private report [(item Case)] text/T
+  (let times (get item times)
+    (text/format "{\"adapter\":" (json/quote (get item adapter)) ",\"median_ms\":" (median times)
+      ",\"samples_ms\":[" (text/join (array/map times sample/milliseconds) ",") "]"
+      (if (array/all (get item cpu) (lambda [n] (i64/>= n (i64/from-i32 0))))
+        (text/format ",\"median_thread_cpu_ms\":" (median (get item cpu))) "") "}")))
+
+; Alternates adapter order and checks every revision before reporting nine samples per adapter.
+(fn run [(adapters (array/T Prepare))] unit/T
+  (let/* [
+    (entry "app/json-total.dx")
+    (args (cli/args))
+    (count (array/length adapters))
+    (paths (array/init (+ 1 (- (array/length args) count)) (lambda [i]
+      (if (= i 0) entry (array/get args (+ count (- i 1)))))))
+    (sources (array/map-indexed paths (lambda [i path]
+      (if (= i 0) (read 4 "json-total.dx") (read 3 (text/slice-code-units path 4 (text/code-unit-length path)))))))
+    (input (array/get sources 0))
+    (at (match (anchor input) ((Ok n) n) ((Err why) (do (fail why) (trap)))))
+    (start (line-index/utf16-position (line-index/create input) at))
+    (end (with start {column (+ 1 (get start column))}))
+    (cases (array/map-indexed adapters (lambda [i prepare]
+      (let name (array/get args i)
+        (match (prepare entry paths sources)
+          ((Ok edit) (new Case name edit (array/repeat (i64/from-i32 0) 9) (array/repeat (i64/from-i32 -1) 9)))
+          ((Err why) (do (fail (text/format name ": " why)) (trap))))))))]
+    (do
+      (iter/for-each (iter/range 0 13) (lambda [round]
+        (let/* [
+          (digit (text/of-i32 (+ 1 (i32/% round 9))))
+          (batch (array/literal text-change/T (variant _ Edit start end digit)))
+          (expected (text/format (text/slice-code-units input 0 at) digit
+            (text/slice-code-units input (+ at 1) (text/code-unit-length input))))]
+          (iter/for-each (iter/range 0 count) (lambda [j]
+            (let i (if (= (i32/& round 1) 0) j (- (- count 1) j))
+              (measure (array/get cases i) entry batch expected round)))))))
+      (cli/println (text/format "[" (text/join (array/map cases report) ",") "]")))))

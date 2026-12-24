@@ -49,13 +49,10 @@
       ((Ok _) (do (fail adapter "unexpected definition batch") (trap)))
       ((Err error) (do (fail adapter error) (trap))))))
 
-(fn/private ms [(ns i64/T)] text/T
-  (text/of-f64 (f64// (f64/from-i64 ns) (f64/from-i32 1000000))))
-
 (fn/private report [(adapter text/T) (lines i32/T) (times (array/T i64/T))] text/T
   (text/format "{\"adapter\":" (json/quote adapter) ",\"lines\":" lines
-    ",\"median_ms\":" (ms (array/get (array/sorted times) 4))
-    ",\"samples_ms\":[" (text/join (array/map times ms) ",") "]}"))
+    ",\"median_ms\":" (sample/milliseconds (array/get (array/sorted times) 4))
+    ",\"samples_ms\":[" (text/join (array/map times sample/milliseconds) ",") "]}"))
 
 ; Reverses fixture and adapter order after each round and discards four warmups.
 (fn run [(adapters (array/T Prepare))] unit/T

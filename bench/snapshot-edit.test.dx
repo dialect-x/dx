@@ -1,0 +1,14 @@
+(import snapshot-edit)
+(import std/text)
+
+(test "snapshot edit locates the digit in UTF-16 units across a line break"
+  (let input "; 🙂\r\n(get batch payments) (i64/literal \"0\""
+    (match (snapshot-edit/anchor input)
+      ((Ok offset) (= offset (- (text/code-unit-length input) 2)))
+      (_ false))))
+
+(test "snapshot edit rejects missing and repeated accumulators"
+  (let token "(get batch payments) (i64/literal \"0\""
+    (and
+      (match (snapshot-edit/anchor "") ((Err _) true) (_ false))
+      (match (snapshot-edit/anchor (text/format token token)) ((Err _) true) (_ false)))))

@@ -261,11 +261,14 @@
   (value text/T)] unit/T
   (vector/push batch (variant _ Edit (new line-index/Position line column) (new line-index/Position end-line end-column) value)))
 
+(fn/private revised-text [(files Files) (path text/T) (batch (array/T text-change/T))] (result/T text/T text/T)
+  (let input (try/result (result/of-option (map/get (get files texts) path) "unknown document"))
+    (result/map-error (text-change/try-apply input batch)
+      (lambda [i] (text/format "invalid range at change " i)))))
+
 ; Applies a batch to an existing workspace file without changing its source table.
 (fn apply-changes [(files Files) (path text/T) (batch (vector/T text-change/T))] (result/T text/T text/T)
-  (let input (try/result (result/of-option (map/get (get files texts) path) "unknown document"))
-    (result/map-error (text-change/try-apply input (array/of-vector batch))
-      (lambda [i] (text/format "invalid range at change " i)))))
+  (revised-text files path (array/of-vector batch)))
 
 ; Shares immutable texts and bounded caches without keeping the parent workspace.
 (fn copy-files [(files Files)] Files
@@ -329,13 +332,38 @@
       (put table (array/get paths index) (array/get sources index))
       (supply-files table paths sources (+ index 1)))))
 
-(fn/private workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
+(fn/private files-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Files text/T)
   (if (= (array/length paths) (array/length sources))
     (let table (files)
       (do
         (supply-files table paths sources 0)
-        (variant _ Ok (loader table (files)))))
+        (variant _ Ok table)))
     (variant _ Err "expected one source per path")))
+
+(fn/private workspace-of [(paths (array/T text/T)) (sources (array/T text/T))] (result/T Workspace text/T)
+  (variant _ Ok (loader (try/result (files-of paths sources)) (files))))
+
+(struct/private EditSession [(mut current Files)])
+
+; Checks the initial entry and returns a callback for sequential changes to one file per request.
+; A successful entry check commits the batch and returns the revised file text.
+; An invalid range or failed check leaves the last successful snapshot in place.
+(fn prepare-edits [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
+  (result/T (-> text/T (array/T text-change/T) (result/T text/T text/T)) text/T)
+  (let/* [
+    (initial (try/result (files-of paths sources)))
+    (library (files))
+    (_ (try/result (check (open entry (loader initial library) true))))
+    (session (new EditSession initial))]
+    (variant _ Ok (lambda [path batch]
+      (let/* [
+        (before (get session current))
+        (text (try/result (revised-text before path batch)))
+        (next (new Files (map/clone (get before texts)) (source/fork-cache (get before cache))
+          (pipeline/fork-history (get before history)) (get before builds)))
+        (_ (put next path text))
+        (_ (try/result (check (open entry (loader next library) true))))]
+        (do (set session current next) (variant _ Ok text)))))))
 
 ; Checks an entry from parallel arrays of paths and source texts and returns empty text on success.
 (fn check-files [(entry text/T) (paths (array/T text/T)) (sources (array/T text/T))]
