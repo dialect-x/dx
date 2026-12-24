@@ -1,0 +1,159 @@
+(import host :as h)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/text)
+
+; Compares the asset with a generated pattern or its saved copy.
+(import/fn compare "provider" "compare" [i32/T i32/T i32/T] i32/T)
+; Reads text and its original bytes from a single descriptor.
+(import/fn capture "provider" "capture" [] cli/FileSnapshot)
+; Reports the decoded length in UTF-16 units.
+(import/fn units "provider" "units" [cli/FileSnapshot] i32/T)
+; Returns a decoded code unit.
+(import/fn unit "provider" "unit" [cli/FileSnapshot i32/T] i32/T)
+; Compares a second read with the captured bytes.
+(import/fn matches "provider" "matches" [cli/FileSnapshot] i32/T)
+; Reports the failing byte offset or a negative I/O error.
+(import/fn failure "provider" "failure" [] i64/T)
+
+(fn/private repeat [(code i32/T) (n i32/T)] text/T
+  (ref/cast text/T (u16-array/repeat code n)))
+
+(fn/private asset [(counts (array/T i32/T)) (closing i32/T :default 0)
+  (data (Nullable byte-array/T) :default (ref/null _))] unit/T
+  (h/begin (text/format "o" (repeat 114 (array/length counts)) "c") counts
+    :mode "compare" :closing closing :data data))
+
+(fn/private pattern [(n i32/T) (reads (array/T i32/T)) (expected i32/T)
+  (change i32/T :default -1) (closing i32/T :default 0)] unit/T
+  (iter/for-each (iter/range 0 2) (lambda [save]
+    (do
+      (asset reads :closing closing)
+      (h/expect (= (compare n change save) expected))
+      (h/finish)))))
+
+(fn/private edges [(n i32/T)] unit/T
+  (do
+    (pattern n (array/literal _ n 0) 1)
+    (pattern n (array/literal _ n) 0 :change 0)
+    (pattern n (array/literal _ n) 0 :change (- n 1))))
+
+; Checks early exits, read alignment and error priority for direct and saved comparisons.
+(fn comparisons [] unit/T
+  (let page 65520
+    (do
+      (iter/for-each (iter/range 0 2) (lambda [save]
+        (do
+          (h/begin "o" (array/literal _) :mode "compare" :opening 44)
+          (h/expect (= (compare 0 -1 save) -44))
+          (h/finish))))
+      (pattern 0 (array/literal _ 0) 1)
+      (pattern 0 (array/literal _ 1) 0)
+      (iter/for-each (iter/range 1 97) edges)
+      (array/for-each (array/literal i32/T 255 256 257 4095 4096) edges)
+      ; Move the mismatch through eight complete blocks and their tail.
+      (iter/for-each (iter/range 0 145) (lambda [i]
+        (pattern 145 (array/literal _ 145) 0 :change i)))
+      (iter/for-each (iter/range 1 16) (lambda [i]
+        (do
+          (pattern 257 (array/literal _ i (- 257 i) 0) 1)
+          (pattern 257 (array/literal _ i (- 257 i)) 0 :change (+ 128 i)))))
+      (pattern page (array/literal _ page 0) 1)
+      (pattern page (array/literal _ page) 0 :change (- page 1))
+      (pattern (- page 1) (array/literal _ page) 0)
+      (pattern (+ page 1) (array/literal _ page 1 0) 1)
+      (pattern (+ page 1) (array/literal _ page 1) 0 :change page)
+      ; A short first read leaves an unaligned offset for the next full page.
+      (pattern page (array/literal _ 1 (- page 1) 0) 1)
+      (pattern (+ page 1) (array/literal _ 1 page 0) 1)
+      (pattern (+ page 1) (array/literal _ 1 page) 0 :change page)
+      (pattern (+ page 2) (array/literal _ 1 page 1 0) 1)
+      (pattern (+ page 2) (array/literal _ 1 page 1) 0 :change (+ page 1))
+      (pattern 4097 (array/literal _ 4096 1 0) 1)
+      (pattern 4097 (array/literal _ 4096 1) 0 :change 4096)
+      (pattern 4097 (array/literal _ 4096 1 1) 0)
+      (pattern 9 (array/literal _ 1 2 3 3 0) 1)
+      (pattern 9 (array/literal _ 3 4) 0 :change 4)
+      (pattern 9 (array/literal _ 3 4 0) 0)
+      (pattern 9 (array/literal _ 1 -5) -5 :closing 29)
+      (pattern 9 (array/literal _ 9 0) -29 :closing 29)
+      (pattern 9 (array/literal _ 9) -29 :change 8 :closing 29))))
+
+(fn/private save [(bytes byte-array/T) (reads (array/T i32/T))] cli/FileSnapshot
+  (do
+    (asset reads :data (ref/nullable bytes))
+    (let saved (capture) (do (h/finish) saved))))
+
+(fn/private verify [(saved cli/FileSnapshot) (bytes byte-array/T) (reads (array/T i32/T))
+  (expected i32/T)] unit/T
+  (do
+    (asset reads :data (ref/nullable bytes))
+    (h/expect (= (matches saved) expected))
+    (h/finish)))
+
+(fn/private invalid [(bytes byte-array/T) (reads (array/T i32/T)) (closing i32/T) (expected i32/T)] unit/T
+  (do
+    (asset reads :closing closing :data (ref/nullable bytes))
+    (h/expect (i64/= (failure) (i64/from-i32 expected)))
+    (h/finish)))
+
+(fn/private ascii [(n i32/T)] byte-array/T
+  (let bytes (byte-array/repeat 0 n)
+    (do
+      (iter/for-each (iter/range 0 n) (lambda [i] (byte-array/set bytes i (i32/& i 127))))
+      bytes)))
+
+(fn/private short [(n i32/T)] unit/T
+  (let/* [
+    (bytes (ascii n))
+    (saved (save bytes (if (= n 0) (array/literal _ 0) (array/literal _ n 0))))]
+    (do
+      (h/expect (= (units saved) n))
+      (verify saved bytes (array/init (+ n 1) (lambda [i] (if (= i n) 0 1))) 1))))
+
+(fn/private flip [(bytes byte-array/T) (index i32/T) (mask i32/T)] unit/T
+  (byte-array/set bytes index (i32/^ (byte-array/get bytes index) mask)))
+
+(fn/private split-block [(split i32/T)] unit/T
+  (let/* [
+    (bytes (ascii 273))
+    (saved (save bytes (array/literal _ split (- 273 split) 0)))
+    (other (- 16 split))]
+    (do
+      (verify saved bytes (array/literal _ other (- 273 other) 0) 1)
+      ; Equal bit changes in separate blocks must survive the combined comparison.
+      (flip bytes split 32)
+      (flip bytes (+ split 112) 32)
+      (verify saved bytes (array/literal _ 273) 0))))
+
+; Checks decoded units and saved bytes across decoder reads and 16 KiB page boundaries.
+(fn snapshots [] unit/T
+  (do
+    (iter/for-each (iter/range 0 65) short)
+    (iter/for-each (iter/range 1 16) split-block)
+    (let/* [
+      (sample (text/format (repeat 97 4095) "🙂é" (repeat 98 12282) "🙂" (repeat 122 4097)))
+      (bytes (h/bytes sample))
+      (n (byte-array/length bytes))
+      (saved (save bytes (array/literal _ 3 4093 1 4096 4096 4096 4096 3 0)))]
+      (do
+        (verify saved bytes (array/literal _ n 0) 1)
+        (h/expect (= (units saved) (text/code-unit-length sample)))
+        (iter/for-each (iter/range 0 (text/code-unit-length sample)) (lambda [i]
+          (h/expect (= (unit saved i) (text/code-unit-at sample i)))))
+        (array/for-each (array/literal i32/T 0 2 3 7 8 4095 4096 4097 8191 8192 16383 16384 16385 (- n 1))
+          (lambda [index]
+            (do
+              (flip bytes index 128)
+              (verify saved bytes (if (= index 0) (array/literal _ 1) (array/literal _ 1 (- n 1))) 0)
+              (flip bytes index 128))))
+        (verify saved bytes (array/literal _ 1 (- n 1) 0) 1)
+        (verify saved bytes (array/literal _ 1 (- n 2) 0) 0)
+        (invalid bytes (array/literal _ 4096 1 0) 0 4095)
+        (h/begin "o" (array/literal _) :mode "compare" :opening 44)
+        (h/expect (i64/= (failure) (i64/from-i32 -44)))
+        (h/finish)
+        (invalid bytes (array/literal _ 3 -5) 29 -5)
+        (invalid bytes (array/literal _ 3 0) 29 -29)
+        (invalid bytes (array/literal _ 4096 0) 29 4095)))))

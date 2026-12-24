@@ -1,0 +1,100 @@
+(import host :as h)
+(import std/array)
+(import std/cli)
+
+; Returns a borrowed standard output writer.
+(import/fn stdout "provider" "stdout" [] cli/Writer)
+; Sends the two-page payload to an existing writer.
+(import/fn send "provider" "send" [cli/Writer] i32/T)
+; Sends the payload through an owned file writer.
+(import/fn write "provider" "write" [] i32/T)
+; Stages and publishes the payload in the selected directory.
+(import/fn replace "provider" "replace" [i32/T] i32/T)
+; Returns an alias after its scope has closed the writer.
+(import/fn writer-alias "provider" "writer-alias" [] cli/Writer)
+; Attempts to write an empty chunk.
+(import/fn empty-write "provider" "empty-write" [cli/Writer] i32/T)
+; Writes two chunks and calls back before closing a truncated file.
+(import/fn parts "provider" "parts" [] i32/T)
+; Writes the same chunks to an exclusively created file.
+(import/fn create "provider" "create" [] i32/T)
+
+(fn/private borrowed [(out cli/Writer) (events text/T) (counts (array/T i32/T)) (expected i32/T)] unit/T
+  (do
+    (h/begin events counts :mode "stdout")
+    (h/expect (= (send out) expected))
+    (h/finish)))
+
+(fn/private owned [(events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
+  (do
+    (h/begin events counts :mode "write" :closing close)
+    (h/expect (= (write) expected))
+    (h/finish)))
+
+(fn/private scoped [(run (-> i32/T)) (flags i32/T)] unit/T
+  (do
+    (h/begin "o" (array/literal _) :mode "parts" :flags flags :opening 20)
+    (h/expect (= (run) -20))
+    (h/finish)
+    (array/for-each (array/literal i32/T 0 29) (lambda [close]
+      (do
+        (h/begin "owwbc" (array/literal _) :mode "parts" :flags flags :closing close)
+        (h/expect (= (run) (if (= close 0) 42 -29)))
+        (h/finish)
+        (h/begin "owwbc" (array/literal _) :mode "parts" :flags flags :closing close :callback -17)
+        (h/expect (= (run) -17))
+        (h/finish)
+        (h/begin "owwbc" (array/literal _) :mode "parts" :flags flags :closing close :throwing true)
+        (h/throws run)
+        (h/finish))))))
+
+; Checks partial writes, borrowed writer reuse and the lifetime of owned writers.
+(fn writers [] unit/T
+  (let/* [
+    (page (- 65536 16))
+    (out (stdout))]
+    (do
+      (h/expect (= (empty-write out) 0))
+      (borrowed out "ww" (array/literal _ 42 -51) 51)
+      (borrowed out "w" (array/literal _ 0) 29)
+      (borrowed out "w" (array/literal _ (+ page 1)) 29)
+      ; Reports an unsigned count of 0xffffffff without returning a WASI error.
+      (borrowed out "w" (array/literal _ -1) 29)
+      (borrowed out "ww" (array/literal _ (- page 1) 2) 29)
+      (borrowed out "www" (array/literal _ page 3 0) 29)
+      (borrowed out "www" (array/literal _ page 3 -51) 51)
+      (borrowed out "wwww" (array/literal _ 100 (- page 100) 1 6) 0)
+      (owned "owwwc" (array/literal _ 100 (- page 100) 7) 0 0)
+      (owned "owwc" (array/literal _ page 7) 5 5)
+      (owned "owwwc" (array/literal _ page 2 -51) 5 51)
+      (owned "owc" (array/literal _ 0) 0 29)
+      (owned "owwc" (array/literal _ page 8) 0 29)
+      (h/begin "oc" (array/literal _) :mode "parts")
+      (let escaped (writer-alias)
+        (do
+          (h/finish)
+          (h/expect (= (empty-write escaped) 8))))
+      (scoped parts 9)
+      (scoped create 5))))
+
+(fn/private stage [(events text/T) (counts (array/T i32/T)) (close i32/T)
+  (rename i32/T) (cleanup i32/T) (expected i32/T)] unit/T
+  (array/for-each (array/literal i32/T 3 9) (lambda [dir]
+    (do
+      (h/begin events counts :mode "replace" :flags 5 :dir dir
+        :closing close :rename-error rename :cleanup-error cleanup)
+      (h/expect (= (replace dir) expected))
+      (h/finish)))))
+
+; Checks publication and cleanup after creation, write, close and rename failures.
+(fn replacements [] unit/T
+  (let page (- 65536 16)
+    (do
+      (h/begin "o" (array/literal _) :mode "replace" :flags 5 :opening 20)
+      (h/expect (= (replace 3) 120))
+      (h/finish)
+      (stage "owwcn" (array/literal _ page 7) 0 0 0 0)
+      (stage "owwwcu" (array/literal _ page 1 -51) 5 0 0 251)
+      (stage "owwcu" (array/literal _ page 7) 5 0 0 205)
+      (stage "owwcnu" (array/literal _ page 7) 0 44 0 344)
+      (stage "owwcnu" (array/literal _ page 7) 0 44 29 4429))))

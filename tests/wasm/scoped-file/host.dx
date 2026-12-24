@@ -1,0 +1,163 @@
+(import std/iter)
+(import std/utf8)
+
+; Dispatches calls from the shared WASI fixture.
+(import/table callbacks "test" "calls" funcref 10)
+; Exposes the provider's actual path and I/O buffers.
+(import/memory scratch "provider" "memory" 1)
+
+; Tracks a single operation, including its expected calls and short transfers.
+(struct/opaque Request [
+  (events text/T) (counts (array/T i32/T)) (mode text/T)
+  (opening i32/T) (closing i32/T) (data (Nullable byte-array/T))
+  (callback i32/T) (throwing bool/T) (flags i32/T) (dir i32/T)
+  (rename-error i32/T) (cleanup-error i32/T)
+  (mut event i32/T) (mut transfer i32/T) (mut offset i32/T)])
+
+; Holds the current request only while its provider runs.
+(global (mut active) (Nullable Request) (ref/null Request))
+; Carries the original request through the provider's finalizer.
+(tag interrupted [Request i32/T])
+
+; Rejects an unexpected result or call.
+(fn expect [(ok bool/T)] unit/T (if ok () (trap)))
+
+; Encodes the expected path or file contents.
+(fn bytes [(s text/T)] byte-array/T (match (utf8/encode s) ((Ok b) b) (_ (trap))))
+
+; Installs the expected sequence of opens, reads, writes, callbacks, closes, renames and unlinks.
+(fn begin [(events text/T) (counts (array/T i32/T)) (mode text/T :default "read")
+  (opening i32/T :default 0) (closing i32/T :default 0)
+  (data (Nullable byte-array/T) :default (ref/null _))
+  (callback i32/T :default 42) (throwing bool/T :default false)
+  (flags i32/T :default 9) (dir i32/T :default 3)
+  (rename-error i32/T :default 0) (cleanup-error i32/T :default 0)] unit/T
+  (do
+    (expect (ref/is-null (global/get active)))
+    (global/set active (ref/nullable (new Request events counts mode opening closing data
+      callback throwing flags dir rename-error cleanup-error 0 0 0)))))
+
+(fn/private current [] Request (ref/require-non-null (global/get active)))
+
+(fn/private event [(kind text/T)] Request
+  (let r (current)
+    (do
+      (expect (= (text/code-unit-at (get r events) (get r event)) (text/code-unit-at kind 0)))
+      (set r event (+ (get r event) 1))
+      r)))
+
+(fn/private next [(r Request)] i32/T
+  (let i (get r transfer)
+    (do (set r transfer (+ i 1)) (array/get (get r counts) i))))
+
+; Checks that every call and transfer occurred before disabling the host.
+(fn finish [] unit/T
+  (let r (current)
+    (do
+      (expect (= (get r event) (text/code-unit-length (get r events))))
+      (expect (= (get r transfer) (array/length (get r counts))))
+      (global/set active (ref/null Request)))))
+
+; Requires the callback exception to retain its original reference and status.
+(fn throws [(action (-> i32/T))] unit/T
+  (expect (try (do (action) false)
+    (catch interrupted [r n] (and (ref/same r (current)) (= n 123))))))
+
+(fn/private callback [] i32/T
+  (let r (event "b")
+    (if (get r throwing) (throw interrupted r 123) (get r callback))))
+
+(fn/private path [(ptr i32/T) (length i32/T) (name text/T)] unit/T
+  (let b (bytes name)
+    (expect (and (= length (byte-array/length b))
+      (iter/all (iter/range 0 length) (lambda [i]
+        (= (memory/load-byte scratch (+ ptr i)) (byte-array/get b i))))))))
+
+(fn/private open [(dir i32/T) (lookup i32/T) (ptr i32/T) (length i32/T) (flags i32/T)
+  (rights i64/T) (inherited i64/T) (fdflags i32/T) (out i32/T)] i32/T
+  (let/* [
+    (r (event "o"))
+    (mode (get r mode))
+    (asset (or (text/= mode "compare") (text/= mode "exact")))
+    (stage (text/= mode "replace"))
+    (writing (or stage (text/= mode "write") (text/= mode "parts")))]
+    (do
+      (path ptr length (if asset "asset" (if stage "sub/δ.dx-stage" "file")))
+      (expect (= dir (if asset 9 (get r dir))))
+      (expect (= lookup (if (or stage asset) 0 1)))
+      (expect (= flags (if writing (get r flags) 0)))
+      (expect (i64/= rights (i64/from-i32 (if writing 64 2))))
+      (expect (and (= fdflags 0) (i64/= inherited (i64/from-i32 0))))
+      (if (= (get r opening) 0) (memory/store-i32 scratch out 4) ())
+      (get r opening))))
+
+(fn/private close [(fd i32/T)] i32/T
+  (do (expect (= fd 4)) (get (event "c") closing)))
+
+(fn/private rename [(dir i32/T) (ptr i32/T) (length i32/T) (dest i32/T) (name i32/T) (size i32/T)] i32/T
+  (let r (event "n")
+    (do
+      (expect (and (= dir (get r dir)) (= dest dir)))
+      (path ptr length "sub/δ.dx-stage")
+      (path name size "sub/δ")
+      (get r rename-error))))
+
+(fn/private unlink [(dir i32/T) (ptr i32/T) (length i32/T)] i32/T
+  (let r (event "u")
+    (do
+      (expect (= dir (get r dir)))
+      (path ptr length "sub/δ.dx-stage")
+      (get r cleanup-error))))
+
+(fn/private read [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+  (let/* [
+    (r (event "r"))
+    (n (next r))
+    (ptr (memory/load-i32 scratch iov))
+    (data (get r data))
+    (at (get r offset))]
+    (do
+      (expect (and (= fd 4) (= count 1)))
+      (if (< n 0) (- 0 n)
+        (do
+          (expect (<= n (memory/load-i32 scratch (+ iov 4))))
+          (iter/for-each (iter/range 0 n) (lambda [i]
+            (memory/store-byte scratch (+ ptr i)
+              (if (ref/is-null data) (+ at i)
+                (byte-array/get (ref/require-non-null data) (+ at i))))))
+          (set r offset (+ at n))
+          (memory/store-i32 scratch out n)
+          0)))))
+
+(fn/private write [(fd i32/T) (iov i32/T) (count i32/T) (out i32/T)] i32/T
+  (let/* [
+    (r (event "w"))
+    (ptr (memory/load-i32 scratch iov))
+    (size (memory/load-i32 scratch (+ iov 4)))
+    (at (get r offset))
+    (parts (text/= (get r mode) "parts"))
+    (n (if parts size (next r)))]
+    (do
+      (expect (and (= fd (if (text/= (get r mode) "stdout") 1 4)) (= count 1)))
+      (if parts
+        (expect (or (and (= at 0) (= size 2)) (and (= at 2) (= size 3))))
+        (let start (if (< at 65520) 0 65520)
+          (do
+            (expect (= ptr (+ 16 (- at start))))
+            (expect (= size (- (if (= start 0) 65520 65527) at))))))
+      ; A count of -1 represents the unsigned WASI result 0xffffffff.
+      (if (= n -51) 51
+        (do
+          (if (and (>= n 0) (<= n size))
+            (do
+              (iter/for-each (iter/range 0 n) (lambda [i]
+                (expect (= (memory/load-byte scratch (+ ptr i))
+                  (if parts (if (= at 0) 65 66) (i32/& (+ at i) 255))))))
+              (set r offset (+ at n))) ())
+          (memory/store-i32 scratch out n)
+          0)))))
+
+; Routes descriptor operations to the host.
+(elements callbacks 0 [read write open close])
+; Routes rename, unlink and the scoped callback to the host.
+(elements callbacks 7 [rename unlink callback])

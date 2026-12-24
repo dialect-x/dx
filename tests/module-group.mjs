@@ -1,4 +1,3 @@
-import {checkScopedFile} from './scoped-file.mjs'
 import {checkLink} from './link.mjs'
 import {checkFunctionReferences} from './function-reference.mjs'
 import {readFileSync} from 'node:fs'
@@ -23,7 +22,6 @@ const remaining = {
   },
   exceptions: (work, compile) => checkExceptions(compile),
   'extern-refs': (work, compile) => checkExternReferences(input => compile(input)),
-  'scoped-file': (work, compile) => checkScopedFile(compile),
   websocket: (work, compile) => checkWebSocket(compile),
   random: (work, compile) => checkRandom(compile),
 }

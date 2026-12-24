@@ -1,0 +1,115 @@
+(import std/cli)
+(import std/result)
+; Supplies the callback result or throws through the finalizer.
+(import/fn callback "test" "callback" [] i32/T)
+(fn/private use [(f cli/File)] (result/T i32/T i32/T)
+  (let n (callback)
+    (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n))))
+; Reports the callback result or the first file error.
+(fn run [] i32/T
+  (match (cli/with-open-read "file" use) ((Ok n) n) ((Err e) (- 0 e))))
+; Returns the closed handle after the callback exits.
+(fn alias [] cli/File
+  (match (cli/with-open-read "file" (lambda [(f cli/File)] (result/T cli/File i32/T) (variant result/T Ok f)))
+    ((Ok f) f) ((Err _) (trap))))
+; Returns the read error on an escaped handle.
+(fn read-status [(f cli/File)] i32/T
+  (match (cli/read-file f) ((Ok _) 0) ((Err e) e)))
+(fn/private length [(data (result/T byte-array/T cli/ByteReadError))] i32/T
+  (match data
+    ((Ok bytes) (byte-array/length bytes))
+    ((Err (Io e)) (- 0 e))
+    ((Err (InputLimit)) -1000)))
+; Reads the file under a byte limit.
+(fn whole [(limit i32/T)] i32/T
+  (length (cli/read-file-bytes "file" limit)))
+; Reads an asset without following its final symlink.
+(fn exact [] i32/T
+  (length (cli/read-file-bytes-at 9 "asset" 4097 :follow false)))
+(fn/private step [(n i64/T) (b byte-array/T)] (result/T i64/T i32/T)
+  (let status (callback)
+    (if (< status 0) (variant result/T Err (- 0 status))
+      (variant result/T Ok (i64/+ (i64/* n (i64/from-i32 10)) (i64/from-i32 (byte-array/length b)))))))
+; Accumulates chunk lengths as decimal digits.
+(fn fold [] i64/T
+  (match (cli/fold-file "file" (i64/from-i32 1) step)
+    ((Ok n) n) ((Err e) (i64/from-i32 (- 0 e)))))
+(fn/private fill [(bytes byte-array/T) (i i32/T)] byte-array/T
+  (if (= i (byte-array/length bytes)) bytes
+    (do (byte-array/set bytes i i) (fill bytes (+ i 1)))))
+; Compares a byte pattern with the asset after an optional one-byte change.
+(fn compare [(size i32/T) (change i32/T) (save i32/T)] i32/T
+  (let bytes (fill (byte-array/repeat 0 size) 0)
+    (do
+      (if (< change 0) () (byte-array/set bytes change (+ change 1)))
+      (match (if (= save 0)
+        (cli/file-equals-at 9 "asset" bytes :follow false)
+        (let saved (cli/file-content bytes)
+          (do
+            ; A later mutation of the caller's array must not change the comparison.
+            (if (= size 0) () (byte-array/set bytes 0 255))
+            (cli/file-matches-at 9 "asset" saved :follow false))))
+        ((Ok same) (if same 1 0))
+        ((Err code) (- 0 code))))))
+; Decodes the asset from one open descriptor and retains its original bytes.
+(fn capture [] cli/FileSnapshot
+  (match (cli/read-file-snapshot-at 9 "asset" :follow false)
+    ((Ok data) data)
+    (_ (trap))))
+; Makes the decoded value observable separately from comparisons.
+(fn units [(data cli/FileSnapshot)] i32/T
+  (text/code-unit-length (get data text)))
+; Reads one decoded code unit from the same snapshot.
+(fn unit [(data cli/FileSnapshot) (i i32/T)] i32/T
+  (text/code-unit-at (get data text) i))
+; Compares with another read after the original descriptor was closed.
+(fn matches [(data cli/FileSnapshot)] i32/T
+  (match (cli/file-matches-at 9 "asset" (get data saved) :follow false)
+    ((Ok same) (if same 1 0))
+    ((Err code) (- 0 code))))
+; Distinguishes an I/O failure from an absolute UTF-8 byte offset.
+(fn failure [] i64/T
+  (match (cli/read-file-snapshot-at 9 "asset" :follow false)
+    ((Err (Io code)) (i64/from-i32 (- 0 code)))
+    ((Err (InvalidUtf8 at)) at)
+    (_ (trap))))
+(fn/private payload [] byte-array/T (fill (byte-array/repeat 0 65527) 0))
+; Writes seven bytes beyond the scratch page.
+(fn write [] i32/T
+  (match (cli/write-file "file" (payload)) ((Ok _) 0) ((Err e) e)))
+; Encodes creation, save, rename and cleanup errors separately.
+(fn replace [(dir i32/T)] i32/T
+  (match (if (= dir 3) (cli/replace-file "sub/δ" (payload)) (cli/replace-file-at dir "sub/δ" (payload)))
+    ((Ok _) 0)
+    ((Err (Create e)) (+ 100 e))
+    ((Err (Save e)) (+ 200 e))
+    ((Err (Rename e)) (+ 300 e))
+    ((Err (Cleanup (Rename e) code)) (+ (* e 100) code))
+    (_ (trap))))
+; Returns the borrowed output writer.
+(fn stdout [] cli/Writer (cli/stdout))
+; Writes the payload through an existing writer.
+(fn send [(w cli/Writer)] i32/T
+  (match (cli/write-chunk w (payload)) ((Ok _) 0) ((Err e) e)))
+; Returns the writer after its scope exits.
+(fn writer-alias [] cli/Writer
+  (match (cli/with-open-write "file" (lambda [(w cli/Writer)] (result/T cli/Writer i32/T)
+    (variant result/T Ok w))) ((Ok w) w) ((Err _) (trap))))
+; Tests whether the writer still accepts an empty chunk.
+(fn empty-write [(w cli/Writer)] i32/T
+  (match (cli/write-chunk w (byte-array/repeat 0 0)) ((Ok _) 0) ((Err e) e)))
+(fn/private write-parts [(w cli/Writer)] (result/T i32/T i32/T)
+  (do (try/result (cli/write-chunk w (byte-array/repeat 65 2)))
+    (try/result (cli/write-chunk w (byte-array/repeat 0 0)))
+    (try/result (cli/write-chunk w (byte-array/repeat 66 3)))
+    (let n (callback)
+      (if (< n 0) (variant result/T Err (- 0 n)) (variant result/T Ok n)))))
+; Writes chunks before invoking the callback on a truncated file.
+(fn parts [] i32/T
+  (match (cli/with-open-write "file" write-parts) ((Ok n) n) ((Err e) (- 0 e))))
+; Writes chunks before invoking the callback on an exclusively created file.
+(fn create [] i32/T
+  (match (cli/with-create-new "file" write-parts) ((Ok n) n) ((Err e) (- 0 e))))
+; Closes the handle inside the callback.
+(fn early-close [] i32/T
+  (match (cli/with-open-read "file" cli/close-file) ((Ok _) 0) ((Err e) e)))

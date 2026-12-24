@@ -8,7 +8,7 @@ It backs up one unit only when the cut would split a surrogate pair.
 The [source proof](../../verify/text-prefix.md) checks bounds and maximality over arbitrary UTF-16 input.
 
 The [command library](../../std/cli.dx) reads a UTF-8 [file snapshot](../../.claude/skills/dx/references/commands/streams.md) from one descriptor, returning decoded text and the original bytes for exact comparisons.
-The [file tests](../../tests/scoped-file.mjs) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
+The [file tests](../../tests/wasm/scoped-file/reader.dx) vary the sizes of successive reads and check malformed sequences, changed bytes and I/O failures.
 
 [Open file line iterators](../../.claude/skills/dx/references/commands/streams.md) borrow the file and check the handle on each read.
 The [paste command](../../app/paste.dx) uses `iter/try-zip-longest` to pair these lines and stops on the first error without waiting for the right stream when the left fails.
@@ -78,7 +78,7 @@ One import alias covers the type, built-in operations and library functions.
 
 The [CLI library](../../std/cli.dx) lends a `Writer` for standard output through `cli/stdout`.
 The [copy command](../../app/copy.dx) uses the same streaming loop for a file and standard output and exits with the first I/O error.
-The [writer tests](../../tests/scoped-file.mjs) exercise partial writes, invalid counts and reuse after a failed write.
+The [writer tests](../../tests/wasm/scoped-file/writer.dx) exercise partial writes, invalid counts and reuse after a failed write.
 
 The [CLI byte reader](../../std/cli.dx) combines short reads in a scratch page before copying complete pages into the result.
 A whole-stream read of oversized stdin consumes one byte beyond the limit and leaves all later bytes for the next read.
@@ -92,4 +92,4 @@ The metadata check writes the result before reading the path to detect overlappi
 
 The [CLI byte writer](../../std/cli.dx) fills the first scratch page before writing the next slice.
 It retries only the unwritten suffix and reports a host error on invalid progress.
-The [file tests](../../tests/scoped-file.mjs) exercise short writes, partial failures and path restoration during replacement.
+The [file tests](../../tests/wasm/scoped-file/writer.dx) exercise short writes, partial failures and path restoration during replacement.

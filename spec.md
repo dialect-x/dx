@@ -99,34 +99,18 @@ A [typed import](docs/spec/external.md) can call a dX export returning `unit/T` 
 The [trait object checks](docs/spec/compiler-tests.md) exercise inherited methods and shared receivers on both compiler interfaces without Node.
 The [CSV host checks](docs/spec/xml.md) pass malformed text across modules and compare encoded records with Python without Node.
 The [byte checks](.claude/skills/dx-compiler/references/tooling/testing.md) exercise packed matches, both byte orders and signed and unsigned LEB128 without Node.
-The [focused Wasm runner](.claude/skills/dx-compiler/references/migration/wasm.md) shares the command worker pool for Node-free groups and honors `--jobs` while reporting in request order.
-The [graph checks](.claude/skills/dx/references/standard-library/graphs.md) compare 9,216 multi-root traversals against transitive closure and verify lazy tree expansion without Node.
-
-The [argument checks](docs/spec/compiler-tests.md) exercise optional calls, Unicode suggestions, command routing and completion arrays across Wasm modules without Node.
-The [iterator checks](docs/spec/compiler-tests.md) observe cursor sharing, identity and vector state after traps without Node.
-The [text driver](docs/spec/ordered.md) checks malformed UTF-16 and scalar edits while the [decimal driver](docs/spec/decimal.md) verifies 17,122 reference cases without Node.
-The [UTF-8 checks](docs/spec/codecs.md) verify strict streaming errors, lossy chunk boundaries and every Unicode scalar in both directions between Wasm instances without Node.
-The [JSON checks](docs/spec/json.md) verify duplicate member identity, exact number tokens, derived encoders and malformed UTF-16 without Node.
-The [JSON-RPC checks](docs/spec/collections.md) verify import-free providers, exact batch replies and pending request identity without Node.
-The [focused Wasm runner](tests/run-wasm.sh) discovers dX checkers directly and keeps mixed requests together.
-The [array checks](docs/spec/collections.md) verify stable sorting, search costs and reference identity on both compiler interfaces without Node.
-The [Wasm runner](docs/spec/compiler-tests.md) selects affected fixture groups with `tests/run-wasm.sh --changed` and runs the full suite for shared inputs.
-The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale Wasm helpers without relinking an unchanged native test host.
-A full selection preview skips building the checkout compiler, so `tests/changed.sh --list` works during incomplete compiler edits.
-The [Base64 checks](docs/spec/codecs.md) verify canonical padding, chunk output and exact failure positions across Wasm modules without Node.
-The [stdin checks](docs/spec/codecs.md#command-streams) control WASI reads and verify byte limits, cursor errors, CSV rows and descriptor lifetimes without Node.
-The [directory checks](docs/spec/codecs.md#command-streams) verify all file type codes, high-bit cookies and retries after partial entries through a shared WASI adapter without Node.
-The [Wasm inventory](tests/wasm-groups.txt) supplies both interface listings and the runtime order, and `tests/commands.sh test-report` verifies the catalog without Node.
-The [process checks](docs/spec/launcher.md) compare packed arguments and binary stdin with independent bytes and verify capture limits and exit status mapping without Node.
-The [packed reference checks](docs/spec/codecs.md) verify casts and reference identity against independently assembled Wasm types without Node.
+The [Wasm runner](docs/spec/compiler-tests.md) selects affected groups with `tests/run-wasm.sh --changed`, including consumers of shared fixtures.
+The [changed-suite runner](docs/spec/tests.md#native-test-discovery) selects dX suites by verified dependencies and refreshes stale helpers.
+Use `tests/changed.sh --list` to preview the selection during compiler edits.
+The [scoped file checks](docs/spec/codecs.md#command-streams) verify callback exits, snapshots, partial writes and staged replacement on both compiler interfaces without Node.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Move scoped file checks to dX on both compiler interfaces without Node.
-Check the order of reads, partial writes, callback exits, snapshot comparisons and staged file replacement.
+Move typed and erased function reference checks to dX on both compiler interfaces without Node.
+Check nullability, branch selection, callback signatures and traps across module boundaries.
 
 ## Bootstrap details
 

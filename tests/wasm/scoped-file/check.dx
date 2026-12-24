@@ -1,0 +1,110 @@
+(import host :as h)
+(import reader)
+(import writer)
+(import std/array)
+(import std/cli)
+
+; Runs a callback against a borrowed file.
+(import/fn run "provider" "run" [] i32/T)
+; Closes a file inside its callback.
+(import/fn early-close "provider" "early-close" [] i32/T)
+; Returns a file after its scope exits.
+(import/fn alias "provider" "alias" [] cli/File)
+; Attempts a read through an escaped alias.
+(import/fn read-status "provider" "read-status" [cli/File] i32/T)
+; Reads a file up to the supplied limit.
+(import/fn whole "provider" "whole" [i32/T] i32/T)
+; Reads an asset with an exact limit.
+(import/fn exact "provider" "exact" [] i32/T)
+; Accumulates the lengths of successive reads.
+(import/fn fold "provider" "fold" [] i64/T)
+
+(fn/private bounded [(limit i32/T) (events text/T) (counts (array/T i32/T)) (close i32/T) (expected i32/T)] unit/T
+  (do
+    (h/begin events counts :closing close)
+    (h/expect (= (whole limit) expected))
+    (h/finish)))
+
+; Checks callback exits, close errors and escaped aliases.
+(fn lifetime [] bool/T
+  (do
+    (h/begin "o" (array/literal _) :opening 44)
+    (h/expect (= (run) -44))
+    (h/finish)
+    (array/for-each (array/literal i32/T 0 29) (lambda [close]
+      (do
+        (h/begin "obc" (array/literal _) :closing close)
+        (h/expect (= (run) (if (= close 0) 42 -29)))
+        (h/finish)
+        (h/begin "obc" (array/literal _) :closing close :callback -17)
+        (h/expect (= (run) -17))
+        (h/finish)
+        (h/begin "obc" (array/literal _) :closing close :throwing true)
+        (h/throws run)
+        (h/finish)
+        (h/begin "oc" (array/literal _) :closing close)
+        (h/expect (= (early-close) close))
+        (h/finish))))
+    (h/begin "oc" (array/literal _))
+    (let escaped (alias)
+      (do (h/finish) (h/expect (= (read-status escaped) 8))))
+    true))
+
+; Checks exact and exceeded limits, including close failures.
+(fn limits [] bool/T
+  (do
+    (h/begin "orrrc" (array/literal _ 4096 1 0) :mode "exact")
+    (h/expect (= (exact) 4097))
+    (h/finish)
+    (h/expect (= (whole -1) -1000))
+    (h/begin "o" (array/literal _) :opening 20)
+    (h/expect (= (whole 10) -20))
+    (h/finish)
+    (bounded 0 "orc" (array/literal _ 0) 0 0)
+    (bounded 0 "orc" (array/literal _ 1) 0 -1000)
+    (bounded 5 "orrrrc" (array/literal _ 2 1 2 0) 0 5)
+    (bounded 4096 "orrc" (array/literal _ 4096 1) 29 -1000)
+    (bounded 10 "orrc" (array/literal _ 1 -5) 29 -5)
+    (bounded 10 "orrc" (array/literal _ 1 0) 29 -29)
+    true))
+
+; Checks termination at the first error or end of input.
+(fn folds [] bool/T
+  (do
+    (h/begin "orbrbrc" (array/literal _ 2 3 0))
+    (h/expect (i64/= (fold) (i64/from-i32 123)))
+    (h/finish)
+    (h/begin "orc" (array/literal _ 0))
+    (h/expect (i64/= (fold) (i64/from-i32 1)))
+    (h/finish)
+    (h/begin "orc" (array/literal _ -5) :closing 29)
+    (h/expect (i64/= (fold) (i64/from-i32 -5)))
+    (h/finish)
+    (h/begin "orbc" (array/literal _ 1) :closing 29 :callback -17)
+    (h/expect (i64/= (fold) (i64/from-i32 -17)))
+    (h/finish)
+    true))
+
+; Runs the comparisons checks.
+(fn comparisons [] bool/T
+  (do
+    (reader/comparisons)
+    true))
+
+; Runs the snapshots checks.
+(fn snapshots [] bool/T
+  (do
+    (reader/snapshots)
+    true))
+
+; Runs the writers checks.
+(fn writers [] bool/T
+  (do
+    (writer/writers)
+    true))
+
+; Runs the replacements checks.
+(fn replacements [] bool/T
+  (do
+    (writer/replacements)
+    true))
