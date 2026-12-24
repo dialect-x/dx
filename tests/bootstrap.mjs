@@ -89,7 +89,7 @@ async function verify() {
     'application', 'editor', 'frontend', 'propagation', 'in-memory', 'compile-snapshot', 'session-edits', 'compiler-tools', 'self-host-check', 'self-host-suite', 'rebuild',
   ].map(name => join(repo, 'tests', name + '.mjs')))
   hostChecks.add(join(repo, 'tests/scanner-corpus.json'))
-  for (const file of ['effect.sh', 'effect-replay.sh', 'effect-environment.wast', 'effect-exchange.wast']) {
+  for (const file of ['effect.sh', 'effect-mutation.sh', 'effect-replay.sh', 'effect-environment.wast', 'effect-exchange.wast']) {
     hostChecks.add(join(repo, 'verify', file))
   }
   hostChecks.add(join(repo, 'tests/leaf-corpus.json'))
@@ -165,7 +165,7 @@ async function verify() {
   const path = join(work, 'without node')
   mkdirSync(path)
   const required = ['bash', 'cp', 'link', 'mkdir', 'mktemp', 'rm', 'wasmtime']
-  if (direct) required.push('cat', 'chmod', 'cmp', 'dirname', 'grep', 'ln', 'mv', 'od', 'sed', 'sha256sum', 'wasm-tools')
+  if (direct) required.push('cat', 'chmod', 'cmp', 'dirname', 'grep', 'ln', 'mkfifo', 'mv', 'od', 'sed', 'sha256sum', 'wasm-tools')
   for (const tool of required) linkTool(tool, path)
   const shell = {cwd, env: {...env, PATH: path}, encoding: 'utf8'}
   const bootstrap = (...args) => execFileSync('bash', ['tools/bootstrap.sh', ...args], {...shell, stdio: 'inherit'})

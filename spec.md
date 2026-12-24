@@ -42,18 +42,17 @@ See [installation and upgrades](docs/guide/installation.md) for the managed tool
 For compiler development, see [resident sessions](docs/spec/sessions.md), [the launcher](docs/spec/launcher.md) and [native tests](docs/spec/tests.md#native-focused-tests).
 The [specification index](docs/spec/index.md) links to the detailed rules for each command and language feature.
 
-The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models and replays 63,338 modules over 117,940 executions without Node.
-The ordinary `effect-model` command uses this runner and the [mutation suite](verify/mutations.md) still uses Node to coordinate modified compilers.
-Use `verify/effect.sh --list` for coverage and `--jobs N` to bound concurrent compiler sessions.
+The [standalone effect verifier](verify/effects.md) checks all 67,744 programs across 308 models without Node.
+For the 112 models marked `check` or `run`, use [standalone mutations](verify/mutations.md#run-mutation-checks) such as `verify/effect.sh --model callbacks --mutate`.
+The full mutation suite still uses Node for row substitution, specialization and shape collisions.
 After updating a checkout with a native test host, rerun `tools/test-host.sh` to refresh its recorded inputs.
 After updating a checkout that has a native build host, rerun `tools/build-host.sh` to match the launcher's session arguments and refresh the process host.
 Rebuild native commands that use `process/capture-input` to pick up the fix for closed stdin.
 
 ## Next small milestone
 
-Run the [callback mutations](verify/mutations.md#callback-identities-and-bounds) without Node.
-Use the original predictions to detect the missing report and replay the first unsound acceptance against the witness host.
-Keep the checkout compiler sources untouched.
+Run the remaining [effect mutation comparisons](verify/effects.md#compare-compiler-revisions) with dX and Wasmtime.
+Preserve byte equality for row substitution, check specialization and collision cases and compare all 308 witnesses with the existing suite.
 
 ## Bootstrap details
 

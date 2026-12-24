@@ -67,7 +67,11 @@
 (fn/private schedule [(items (array/T model/T))] text/T
   (text/join (array/map items (lambda [item]
     (text/format (get item name) " " (get item count) " "
-      (match (get item mode) ((Check) "check") (_ "run"))))) "\n"))
+      (match (get item mode)
+        ((Check) "check")
+        ((Run) "run")
+        ((Rows) "rows")
+        ((Collision) "collision"))))) "\n"))
 
 ; Validates all mutation sites and writes the selected driver and its work list.
 (fn main [] unit/T

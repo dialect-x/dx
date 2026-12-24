@@ -18,10 +18,11 @@ The [driver](effect-check.dx) generates each program once and checks the ordered
 For each pipeline case it compiles the declared program on acceptance or the unbounded program on rejection.
 The [replay host](effect-replay.dx) checks the result, call count and arguments at each stage, including early exits.
 
-Use `node verify/effect.mjs --mutate` for the [mutation suite](effect.mjs), which checks the original programs before changing the compiler.
+Use `verify/effect.sh --model callbacks --mutate` for a [standalone mutation check](mutations.md#run-mutation-checks).
+Use `node verify/effect.mjs --mutate` for the [full mutation suite](effect.mjs), including row substitution and shape collisions.
 Both runners build the checkout compiler by default and accept `--compiler FILE.wasm` to use a particular command.
 The selected command must support [grouped source inspections](../.claude/skills/dx-compiler/references/lookup.md).
-The mutation runner also needs streaming support for `module-inputs` to load a missing writer or generator.
+The Node runner also needs streaming support for `module-inputs` to load a missing writer or generator.
 For repeated compiler edits, use `--adapter ADAPTER.wasm` with a trusted import-free [compiler seed](../docs/guide/compiler.md#bootstrap-the-standalone-compiler).
 The adapter builds a fresh command from the checkout and reuses the same compiler and standard library sources for mutations.
 With `--mutate` and no explicit adapter, the selected command builds `compiler/adapter.dx` once after the baseline passes.
@@ -72,11 +73,11 @@ The standalone runner assigns independent models to workers in round-robin order
 It uses the processor count from `nproc` or `getconf` and defaults to eight workers when neither is available.
 Both runners accept `--jobs N` to change the limit or `--jobs 1` for serial execution.
 
-The mutation runner uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
+The Node runner uses up to 16 workers by default, bounded by available CPUs and one GiB of available memory per worker.
 Parallel workers can finish revisions in a different order, which changes the order of printed witnesses.
 Compare complete witnesses by model or use `--jobs 1` to compare the combined logs byte for byte.
 
-In the mutation runner the first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
+In the Node runner the first worker waits for a compiler reply before the others start so that Wasmtime can reuse compiled code on a cold run.
 Each model uses a private entry path and runs its cases in order.
 Each request supplies one complete entry source in memory.
 A worker submits the revisions of up to four consecutive cases so compilation can overlap reply checks.
@@ -112,6 +113,10 @@ Each replay model must run every generated program on at least one input.
 ## Compare compiler revisions
 
 Mutation checks start after the selected models pass.
+For `check` and `run` models the standalone runner groups identical edits and uses a named pipe for one request and reply at a time.
+It stops at the first changed decision and checks the same witness as the Node runner.
+
+The following additional comparisons use the Node runner.
 The row substitution comparison uses a second standalone command.
 The comparison runs the selected row models through fresh sessions and compares the original type and check replies and Wasm modules byte for byte.
 
@@ -142,7 +147,7 @@ Before any worker starts, it writes each shared library once and rejects conflic
 A generator can also read a fixture directly through the separate test directory grant.
 The [inspection plan](effect-program.dx) groups adjacent queries by source and preserves setup calls, forbidden imports and module equality checks for replay.
 
-The mutation runner shares the same cases across the original and mutated compilers.
+The Node runner shares the same cases across the original and mutated compilers.
 The [tool loader](../tools/standalone-session.mjs) checks the writer and each selected generator against the current compiler and source files.
 The first miss starts one Wasmtime process for the remaining misses, so the writer can select generators without starting another compiler.
 Each output has an independent cache entry.

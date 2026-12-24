@@ -1,0 +1,37 @@
+(import effect-mutation :as mutation)
+(import model)
+(import std/array)
+(import std/json)
+(import std/result)
+(import std/text)
+
+(test "checker edits require one nonempty effective replacement"
+  (let edit (new model/Edit "compiler/effect.dx" "(before)" "(after)")
+    (and
+      (match (mutation/change "a (before) b" edit) ((Ok "a (after) b") true) (_ false))
+      (result/is-err (mutation/change "absent" edit))
+      (result/is-err (mutation/change "(before) (before)" edit))
+      (result/is-err (mutation/change "(before)" (with edit {after "(before)"})))
+      (result/is-err (mutation/change "(before)" (with edit {before ""}))))))
+
+(test "matching edits share a compiler only when file and replacement agree"
+  (let/* [
+    (sample (array/get (get (model/table) models) 0))
+    (edit (new model/Edit "compiler/effect.dx" "before" "after"))
+    (first (with sample {name "first" edit edit}))
+    (other (with first {name "other" edit (with edit {file "compiler/body.dx"})}))
+    (last (with first {name "last" edit (with edit {after "different"})}))]
+    (match (mutation/groups (array/literal _ first other (with first {name "again"}) last))
+      ((:array (:array "first" "again") (:array "other") (:array "last")) true)
+      (_ false))))
+
+(test "witness replay preserves the original input and restrictions and omits missing fields"
+  (let row (match (json/read "{\"text\":\"x\",\"input\":0,\"denied\":[\"tick\"],\"setup\":\"read\"}")
+    ((Ok value) value) (_ (trap)))
+    (and
+      (match (json/write (mutation/witness row "A"))
+        ((Ok value) (text/= value "{\"wasm\":\"A\",\"input\":0,\"denied\":[\"tick\"],\"setup\":\"read\"}"))
+        (_ false))
+      (match (json/write (mutation/witness (variant _ Object (array/literal json/Member)) "B"))
+        ((Ok value) (text/= value "{\"wasm\":\"B\"}"))
+        (_ false)))))

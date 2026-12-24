@@ -3,12 +3,13 @@
 set -euCo pipefail
 unset CDPATH DX_COMPILER
 usage() {
-  echo 'Usage: verify/effect.sh [--compiler FILE.wasm] [--jobs N] [--list] [--model NAME ...]' >&2
+  echo 'Usage: verify/effect.sh [--compiler FILE.wasm] [--jobs N] [--list | --mutate] [--model NAME ...]' >&2
   exit 2
 }
 compiler=
 limit=
 list=no
+mutate=no
 models=()
 while (( $# )); do
   case $1 in
@@ -21,7 +22,14 @@ while (( $# )); do
       [[ -z $limit && ${2-} =~ ^[1-9][0-9]{0,8}$ ]] || usage
       limit=$2
       ;;
+    --mutate)
+      [[ $list == no ]] || usage
+      mutate=yes
+      shift
+      continue
+      ;;
     --list)
+      [[ $mutate == no ]] || usage
       list=yes
       shift
       continue
@@ -48,10 +56,21 @@ fi
 run=(wasmtime run -W gc=y,function-references=y,tail-call=y,exceptions=y -O gc-heap-initial-size=33554432)
 build=("${run[@]}" --dir verify::. --dir std::std "$compiler" --std-preopen)
 "${build[@]}" --entry effect-select.dx build > "$work/select.wasm"
-"${run[@]}" --dir "$work::out" --dir compiler::. "$work/select.wasm" "${models[@]}" > "$work/models"
+sources=compiler
+if [[ $mutate == yes ]]; then
+  sources=$work/snapshot
+  mkdir "$sources"
+  cp compiler/*.dx "$sources/"
+fi
+"${run[@]}" --dir "$work::out" --dir "$sources::." "$work/select.wasm" "${models[@]}" > "$work/models"
 if [[ $list == yes ]]; then
   cat "$work/models"
   exit 0
+fi
+if [[ $mutate == yes ]]; then
+  "${build[@]}" --entry effect-mutation.dx build > "$work/mutation.wasm"
+  "${run[@]}" "$work/mutation.wasm" plan "${models[@]}" > "$work/edits"
+  bash verify/effect-replay.sh prepare "$work" "$compiler"
 fi
 "${build[@]}" build < "$work/driver.dx" > "$work/driver.wasm"
 "${run[@]}" --dir "$work::." --dir tests/fixtures::fixtures "$work/driver.wasm" setup
@@ -62,7 +81,7 @@ check() {
     < "$work/$name.requests" | "${run[@]}" --dir "$work::." "$work/driver.wasm" check "$name" > "$work/$name.counts"
   read -r denied runs < "$work/$name.counts"
   echo "Host effect model ($name) agreed on $((count - denied)) accepted and $denied rejected programs"
-  if [[ $mode == run ]]; then
+  if [[ $mode != check ]]; then
     bash verify/effect-replay.sh run "$work" "$work/$name.dx.jsonl" "$count" "$runs"
     echo "Matched results and host calls in $count Wasm modules over $runs executions ($name)"
   fi
@@ -83,8 +102,8 @@ worker() {
 size=0
 while read -r name count mode; do
   programs=$((programs + count))
-  if [[ $mode == run ]]; then
-    if (( modules == 0 )); then bash verify/effect-replay.sh prepare-run "$work" "$compiler" </dev/null; fi
+  if [[ $mode != check ]]; then
+    if (( modules == 0 )) && [[ $mutate == no ]]; then bash verify/effect-replay.sh prepare-run "$work" "$compiler" </dev/null; fi
     modules=$((modules + count))
   fi
   size=$((size + 1))
@@ -101,3 +120,6 @@ while read -r name count mode; do
   cat "$work/$name.log"
 done < "$work/models"
 echo "Verified $programs programs across $size models with $executions executions of $modules Wasm modules"
+if [[ $mutate == yes ]]; then
+  bash verify/effect-mutation.sh "$work" "$limit" "$compiler"
+fi

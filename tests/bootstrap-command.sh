@@ -26,6 +26,9 @@ selected=$("${effects[@]}" --list --model caughtCases --model pipelineExits --mo
 # Cover every mode and fixture source on the minimal PATH before the full command suite.
 "${effects[@]}" --model callbacks --model pipelineExits --model caughtCases --model alternatives \
   --model resultProducers --model resultPayloads --model resultFields --model partial --model nestedPulls
+"${effects[@]}" --model callbacks --mutate > "$work/callbacks"
+grep -Fqx 'Mutation hid a reachable import from the report:' "$work/callbacks"
+grep -Fqx 'Mutation accepted and executed a reachable import:' "$work/callbacks"
 
 reject() {
   local expected=$1

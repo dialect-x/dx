@@ -1,0 +1,164 @@
+(import effect-check :as check)
+(import effect-program :as program)
+(import effect-reply :as reply)
+(import model)
+(import site)
+(import std/array)
+(import std/cli)
+(import std/iter)
+(import std/json)
+(import std/map)
+(import std/result)
+(import std/text)
+(import std/utf8)
+(import std/vector)
+
+(fn/private fail [(message text/T)] unit/T
+  (do (cli/eprintln message) (cli/exit 1)))
+
+(fn/private (require A E) [(value (result/T A E)) (message text/T)] A
+  (match value
+    ((Ok item) item)
+    (_ (do (fail message) (trap)))))
+
+; Applies a single effective edit and rejects stale or ambiguous sites.
+(fn change [(source text/T) (edit model/Edit)] (result/T text/T text/T)
+  (let/* [
+    (before (get edit before))
+    (after (get edit after))]
+    (if (or (text/= before "") (text/= before after)) (variant _ Err "Empty or unchanged mutation")
+      (match (text/split-once source before)
+        ((Some [left right]) :when (! (text/contains right before))
+          (variant _ Ok (text/format left after right)))
+        (_ (variant _ Err "Expected one mutation site"))))))
+
+; Groups models with identical checker edits in first occurrence order.
+(fn groups [(items (array/T model/T))] (array/T (array/T text/T))
+  (let/* [
+    (names ((map/create text/T (vector/T text/T))))
+    (keys ((vector/create text/T)))]
+    (do
+      (array/for-each items (lambda [item]
+        (let key (match (json/write (get item edit)) ((Ok value) value) (_ (trap)))
+          (do
+            (if (map/contains names key) () (vector/push keys key))
+            (map/push names key (get item name))))))
+      (array/map (array/of-vector keys) (lambda [key]
+        (match (map/get names key) ((Some values) (array/of-vector values)) (_ (trap))))))))
+
+(fn/private plan [(names (array/T text/T))] unit/T
+  (let/* [
+    (table (model/table))
+    (indices (match (model/select table names)
+      ((Ok items) items)
+      ((Err message) (return (fail message)))))
+    (items (array/map indices (lambda [i] (array/get (get table models) i))))]
+    (do
+      (array/for-each items (lambda [item]
+        (match (get item mode)
+          ((:or (Check) (Run)) ())
+          (_ (fail (text/format (get item name) " requires the additional comparisons in node verify/effect.mjs --mutate"))))))
+      (array/for-each items (lambda [item]
+        (match (get item probe)
+          ((Report) (cli/println (text/format "report " (get item name))))
+          (_ ()))))
+      (array/for-each (groups items) (lambda [group] (cli/println (text/format "bound " (text/join group " "))))))))
+
+(fn/private lookup [(name text/T)] model/T
+  (match (array/find (get (model/table) models) (lambda [item] (text/= name (get item name))))
+    ((Some item) item)
+    (_ (do (fail (text/format "Unknown model " name)) (trap)))))
+
+; The only directory grant here is a disposable copy of the compiler.
+(fn/private patch [(kind text/T) (item model/T)] unit/T
+  (let/* [
+    (edit (match kind
+      ("report" (get (get (model/table) reporting) edit))
+      ("bound" (get item edit))
+      (_ (trap))))
+    (file (get edit file))
+    (local (match (text/split-once file "/") ((Some ["compiler" path]) path) (_ (trap))))
+    (modified (match (change (site/load-at 3 file) edit)
+      ((Ok source) source)
+      ((Err reason) (return (fail (text/format file ": " reason))))))]
+    (require (cli/overwrite-file-at 3 local (require (utf8/encode modified) file)) file)))
+
+(fn/private report [(file text/T) (lines check/Replies) (row json/T)] bool/T
+  (let read (lambda [(group program/Group)]
+    (do (cli/println (program/request group)) (check/next lines file)))
+    (match (json/field row "report")
+      ((Some (String expected)) :when (! (text/= expected "(effects)"))
+        (let/* [
+          (group (array/get (program/plan row (check/source row) false) 0))
+          (root (new program/Group (get group program) (vector/single (variant program/Query Effects "root" expected))))
+          (answer (read root))]
+          (if (reply/matches answer "effects" "(effects)") true
+            (do (fail (text/format file " expected a hidden import, got " answer)) false))))
+      (_ (do (check/compare file read row false (vector/create)) false)))))
+
+(fn/private bound [(file text/T) (lines check/Replies) (row json/T)] bool/T
+  (let/* [
+    (expected (require (json/decode-field row "expected" json/decode-bool) file))
+    (diagnostics (require (json/decode-field row "diagnostics" (json/decode-array json/decode-text)) file))
+    (_ (cli/println (text/format "inspect-source " (json/quote (check/source row)) "\tcheck")))
+    (answer (check/next lines file))]
+    (if (and expected (reply/checked answer file false diagnostics)) true
+      (if (reply/checked answer file expected diagnostics) false
+        (do (fail (text/format file " unexpected mutant reply: " answer "\n" (check/source row))) false)))))
+
+; Request one case at a time so no later program can obscure the first witness.
+(fn/private probe [(kind text/T) (item model/T)] unit/T
+  (let/* [
+    (name (get item name))
+    (file (text/format name ".dx"))
+    (lines (cli/stdin-lines))
+    (found (array/find (check/predictions item) (lambda [row]
+      (match kind
+        ("report" (report file lines row))
+        ("bound" (bound file lines row))
+        (_ (trap))))))]
+    (match found
+      ((None) (fail (text/format name " " kind " mutation escaped detection")))
+      ((Some row)
+        (let code (check/source row)
+          (if (text/= kind "report")
+            (check/supply (text/format name ".report") (text/format "Mutation hid a reachable import from the report:\n" code "\n"))
+            (do
+              (check/supply (text/format name ".accepted") (require (json/write row) file))
+              (check/supply (text/format name ".emit") (text/format "inspect-source " (json/quote code) "\tmodule\n")))))))))
+
+; Keeps the original input and host restrictions when replaying an unsound acceptance.
+(fn witness [(row json/T) (wasm text/T)] json/T
+  (let fields (vector/single (new json/Member "wasm" (json/of wasm)))
+    (do
+      (array/for-each (array/literal text/T "input" "denied" "setup") (lambda [key]
+        (match (json/field row key)
+          ((Some value) (vector/push fields (new json/Member key value)))
+          (_ ()))))
+      (variant _ Object (array/of-vector fields)))))
+
+(fn/private emitted [(name text/T)] unit/T
+  (let/* [
+    (file (text/format name ".dx"))
+    (path (text/format name ".accepted"))
+    (row (require (json/read (require (cli/read-file-text path) path)) path))
+    (lines (cli/stdin-lines))
+    (wasm (match (reply/compiled (check/next lines file) file)
+      ((Some value) value)
+      (_ (return (fail (text/format "Cannot compile witness for " name))))))]
+    (match (iter/next lines)
+      ((None)
+        (do
+          (check/supply (text/format name ".witness") (require (json/write (witness row wasm)) file))
+          (check/supply (text/format name ".bound")
+            (text/format "Mutation accepted and executed a reachable import:\n" (check/source row) "\n"))))
+      (_ (fail (text/format "Extra compiler reply for " name))))))
+
+; Selects edits, patches private sources and checks the first changed decision.
+(fn main [] unit/T
+  (match (cli/args)
+    ((:array "plan" :rest names) (plan names))
+    ((:array "patch" kind name) (patch kind (lookup name)))
+    ((:array "probe" kind name) (probe kind (lookup name)))
+    ((:array "emitted" name) (emitted name))
+    (_ (cli/exit 2))))

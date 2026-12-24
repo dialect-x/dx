@@ -26,7 +26,8 @@
     ((Some item) item)
     (_ (do (fail (text/format "Unknown model " name)) (trap)))))
 
-(fn/private source [(row json/T)] text/T
+; Retrieves the bounded source used for the model decision.
+(fn source [(row json/T)] text/T
   (require (json/decode-field row "text" json/decode-text) "Missing program text"))
 
 (fn/private executable [(item model/T)] bool/T
@@ -62,18 +63,21 @@
       (save path (require (json/write (variant json/T Array cases)) path))
       (array/for-each cases (lambda [row]
         (array/for-each (program/plan row (source row) (executable item)) (lambda [group]
-          (cli/println (text/format "inspect-source " (json/quote (get group program)) "\t"
-            (text/join (array/map (array/of-vector (get group queries)) program/command) "\t"))))))))))
+          (cli/println (program/request group)))))))))
 
-(type/alias/private Replies (iter/T (result/T text/T cli/TextReadError)))
+; Reads one compiler reply per revision.
+(type/alias Replies (iter/T (result/T text/T cli/TextReadError)))
 
-(fn/private next [(lines Replies) (file text/T)] text/T
+; Requires another reply for the selected model.
+(fn next [(lines Replies) (file text/T)] text/T
   (match (iter/next lines)
     ((Some (Ok line)) line)
     ((Some (Err e)) (do (fail (cli/format-stdin-error e)) (trap)))
     (_ (do (fail (text/format "Missing compiler reply for " file)) (trap)))))
 
-(fn/private compare [(file text/T) (lines Replies) (row json/T) (execute bool/T) (modules (vector/T json/T))] i32/T
+; Checks one program against its predictions and collects modules for replay.
+(fn compare [(file text/T) (read (-> program/Group text/T)) (row json/T)
+  (execute bool/T) (modules (vector/T json/T))] i32/T
   (let/* [
     (rejected (require (json/decode-field row "expected" json/decode-bool) "Missing bound prediction"))
     (diagnostics (require (json/decode-field row "diagnostics" (json/decode-array json/decode-text)) "Missing diagnostics"))
@@ -90,7 +94,7 @@
     (do
       (array/for-each (program/plan row (source row) execute) (lambda [group]
         (let/* [
-          (answers (text/split (next lines file) "\t"))
+          (answers (text/split (read group) "\t"))
           (queries (get group queries))]
           (do
             (if (= (array/length answers) (vector/length queries)) ()
@@ -110,18 +114,24 @@
       (array/fold rows 0 (lambda [total row]
         (match (json/field row "runs") ((Some (Array runs)) (+ total (array/length runs))) (_ (trap))))))))
 
+; Loads the original predictions for a baseline, mutation or independent replay.
+(fn predictions [(item model/T)] (array/T json/T)
+  (let/* [
+    (path (text/format (get item name) ".json"))
+    (data (require (cli/read-file-text path) path))]
+    (match (require (json/read data) path)
+      ((Array values) :when (= (array/length values) (get item count)) values)
+      (_ (do (fail (text/format "Invalid predictions for " (get item name))) (trap))))))
+
 (fn/private check [(item model/T)] unit/T
   (let/* [
     (name (get item name))
-    (path (text/format name ".json"))
     (file (text/format name ".dx"))
-    (data (require (cli/read-file-text path) path))
-    (cases (match (require (json/read data) path)
-      ((Array values) :when (= (array/length values) (get item count)) values)
-      (_ (do (fail (text/format "Invalid predictions for " name)) (trap)))))
+    (cases (predictions item))
     (lines (cli/stdin-lines))
     (modules ((vector/create json/T)))
-    (denied (array/fold cases 0 (lambda [n row] (+ n (compare file lines row (executable item) modules)))))]
+    (read (lambda [(_ program/Group)] (next lines file)))
+    (denied (array/fold cases 0 (lambda [n row] (+ n (compare file read row (executable item) modules)))))]
     (match (iter/next lines)
       ((None) (cli/println (text/format denied " " (if (executable item) (replay file modules) 0))))
       (_ (fail (text/format "Unexpected extra compiler reply for " file))))))

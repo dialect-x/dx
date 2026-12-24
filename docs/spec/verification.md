@@ -25,6 +25,9 @@ Each request must name a sibling of the initial entry and checks all source dige
 
 The [command runner](../../tests/commands.mjs) runs `verify/effect.sh` for `effect-model` by default.
 With `--mutate` it runs the mutation suite once with its own baseline checks.
+For focused mutations without Node, run `verify/effect.sh --model callbacks --mutate` or select other [checker and ordinary replay models](../../verify/mutations.md#run-mutation-checks).
+The [standalone driver](../../verify/effect-mutation.dx) checks each earlier reply before accepting the first counterexample.
+The [runner](../../verify/effect-mutation.sh) builds each distinct edit once from a private compiler snapshot and uses a fresh compiler process to emit each witness.
 Use `tests/commands.sh --mutate effect-model` for that group alone or add `--mutate` to [bootstrap](../../tests/bootstrap.mjs) with `--native` or `--commands-only`.
 The native bootstrap shares its verified adapter across the complete emission suite and effect mutations.
 With `--commands-only`, pass `--shared-adapter FILE.wasm` from the same build to reuse it while the selected command checks the original programs.

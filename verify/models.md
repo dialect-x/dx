@@ -13,7 +13,8 @@ See [running the verifier](effects.md) for compiler selection, concurrency and r
 ## Reachable host calls
 
 Use `verify/effect.sh --list` for all models available without Node.
-The `check` models compare compiler replies and the `run` models also replay generated modules in Wasmtime.
+The `check` models compare compiler replies and all other modes also replay generated modules in Wasmtime.
+For [standalone mutations](mutations.md#run-mutation-checks), select `check` or `run` models.
 Repeat `--model NAME` to select a subset.
 
 | Check | `--model` selectors |
